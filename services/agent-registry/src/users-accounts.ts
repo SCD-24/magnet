@@ -6,7 +6,6 @@ import { claimFirstAdmin, isFirstAdmin } from './first-admin.js';
 
 const FALLBACK_USERNAME = 'user';
 const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
-/** SQLSTATE decide_account raises when approving at the account cap (0250_account_cap.sql). */
 const ACCOUNT_CAP_REACHED = 'MA001';
 
 interface EnsureRow {
@@ -24,7 +23,6 @@ interface EnsureReq {
   email: string;
   emailVerified: boolean;
   name: string;
-  /** Verified lease cap from Platform API; passed to the database as given (it reads < 1 as 1). */
   cap: number;
 }
 
@@ -34,7 +32,6 @@ interface EnsureResult {
   defaultAgentId: string;
   created: boolean;
   status: string;
-  /** Holds the local-mode first-admin claim (0327); false unless MAGNET_FIRST_USER_ADMIN=1. */
   firstAdmin: boolean;
 }
 
@@ -47,34 +44,16 @@ interface AccountRow {
   status: string;
 }
 
-/**
- * Whether the caller is an admin: a verified email that is in MAGNET_ADMIN_EMAILS (read per call,
- * fail closed). Nothing is stored.
- * @param email - the actor's email.
- * @param emailVerified - whether the identity provider verified it.
- * @returns true for an admin actor.
- */
 export function isAdminActor(email: string, emailVerified: boolean): boolean {
   return isAdminEmail(email, emailVerified);
 }
 
-/**
- * Require a ULID value.
- * @param value - value to check.
- * @param field - field name for the error.
- */
 export function requireUlid(value: string, field: string): void {
   if (!ULID_RE.test(value)) {
     throw new ConnectError(`${field} must be a ULID`, Code.InvalidArgument);
   }
 }
 
-/**
- * Require an admin actor: a verified email in MAGNET_ADMIN_EMAILS, or the holder of the local-mode
- * first-admin claim (only while MAGNET_FIRST_USER_ADMIN=1).
- * @param pool - pg pool.
- * @param req - the actor's user id, email and verified flag.
- */
 export async function requireAdmin(
   pool: pg.Pool,
   req: { actorUserId: string; actorEmail: string; actorEmailVerified: boolean },
@@ -84,33 +63,18 @@ export async function requireAdmin(
   throw new ConnectError('admin only', Code.PermissionDenied);
 }
 
-/**
- * Sanitise a preferred username to [a-z0-9-]; falls back to 'user' when empty.
- * @param raw - preferred_username claim.
- * @returns a non-empty lowercase username.
- */
 export function sanitizeUsername(raw: string): string {
   const cleaned = raw.toLowerCase().replace(/[^a-z0-9-]/g, '');
   return cleaned === '' ? FALLBACK_USERNAME : cleaned;
 }
 
-/**
- * Require issuer and subject.
- * @param req - request carrying the identity.
- */
 export function requireIdentity(req: { issuer: string; subject: string }): void {
   if (req.issuer === '' || req.subject === '') {
     throw new ConnectError('issuer and subject are required', Code.InvalidArgument);
   }
 }
 
-/**
- * Build ensure_user SQL params.
- * @param req - ensure request.
- * @returns positional params.
- */
 export function toEnsureParams(req: EnsureReq): unknown[] {
-  // Only a verified email is trusted, for admin matching and for storage.
   const email = req.email.trim().toLowerCase();
   return [
     ulid(),
@@ -125,11 +89,6 @@ export function toEnsureParams(req: EnsureReq): unknown[] {
   ];
 }
 
-/**
- * Map an ensure_user row to the response.
- * @param row - the row, if any.
- * @returns the ensure result.
- */
 export function toEnsureResult(row: EnsureRow | undefined): EnsureResult {
   if (row === undefined) throw new ConnectError('ensure_user returned no row', Code.Internal);
   return {
@@ -142,11 +101,6 @@ export function toEnsureResult(row: EnsureRow | undefined): EnsureResult {
   };
 }
 
-/**
- * Build the ensureUser handler.
- * @param pool - pg pool.
- * @returns the handler.
- */
 export function makeEnsureUser(pool: pg.Pool): (req: EnsureReq) => Promise<EnsureResult> {
   return async (req) => {
     requireIdentity(req);
@@ -156,7 +110,6 @@ export function makeEnsureUser(pool: pg.Pool): (req: EnsureReq) => Promise<Ensur
       toEnsureParams(req),
     );
     const user = toEnsureResult(res.rows[0]);
-    // Local-mode first-admin rule (0327): off unless MAGNET_FIRST_USER_ADMIN=1 and a loopback http issuer.
     if (!(await claimFirstAdmin(pool, user.userId, req.issuer))) return user;
     return { ...user, firstAdmin: true, status: await accountStatus(pool, user.userId) };
   };
@@ -170,11 +123,6 @@ async function accountStatus(pool: pg.Pool, userId: string): Promise<string> {
   return st.rows[0]?.status ?? 'pending';
 }
 
-/**
- * Build the resolveUser handler.
- * @param pool - pg pool.
- * @returns the handler.
- */
 export function makeResolveUser(
   pool: pg.Pool,
 ): (req: { issuer: string; subject: string }) => Promise<{ userId: string; status: string }> {
@@ -186,16 +134,10 @@ export function makeResolveUser(
     );
     const id = res.rows[0]?.user_id ?? null;
     if (id === null) throw new ConnectError('user not found', Code.NotFound);
-    // Read-only: never ensure_user. No account row reads as pending.
     return { userId: id, status: await accountStatus(pool, id) };
   };
 }
 
-/**
- * Build the getAccountStatus handler.
- * @param pool - pg pool.
- * @returns the handler.
- */
 export function makeGetAccountStatus(
   pool: pg.Pool,
 ): (req: { userId: string }) => Promise<{ status: string }> {
@@ -205,11 +147,6 @@ export function makeGetAccountStatus(
   };
 }
 
-/**
- * Validate the list status filter and pick the SQL function.
- * @param status - requested status.
- * @returns the registry function name.
- */
 export function requireListStatus(status: string): string {
   if (status !== '' && status !== 'pending' && status !== 'rejected') {
     throw new ConnectError('status must be pending or rejected', Code.InvalidArgument);
@@ -217,11 +154,6 @@ export function requireListStatus(status: string): string {
   return status === 'rejected' ? 'list_rejected_accounts' : 'list_pending_accounts';
 }
 
-/**
- * Map an account row to the response shape.
- * @param r - db row.
- * @returns the account message.
- */
 export function mapAccountRow(r: AccountRow): {
   userId: string;
   username: string;
@@ -240,11 +172,6 @@ export function mapAccountRow(r: AccountRow): {
   };
 }
 
-/**
- * Build the listPendingAccounts handler.
- * @param pool - pg pool.
- * @returns the handler.
- */
 export function makeListPendingAccounts(pool: pg.Pool) {
   return async (req: {
     actorUserId: string;
@@ -262,13 +189,7 @@ export function makeListPendingAccounts(pool: pg.Pool) {
   };
 }
 
-/**
- * Translate a decide_account DB error into a ConnectError (or rethrow).
- * @param err - the thrown error.
- * @returns never; always throws.
- */
 export function translateDecideError(err: unknown): never {
-  // Matched on the SQLSTATE, never the message text; distinct from 'invalid account decision'.
   if ((err as { code?: unknown } | null)?.code === ACCOUNT_CAP_REACHED) {
     throw new ConnectError('account_cap_reached', Code.ResourceExhausted);
   }
@@ -301,11 +222,6 @@ async function requireDecideRequest(
   }
 }
 
-/**
- * Build the decideAccount handler.
- * @param pool - pg pool.
- * @returns the handler.
- */
 export function makeDecideAccount(pool: pg.Pool) {
   return async (req: {
     actorUserId: string;

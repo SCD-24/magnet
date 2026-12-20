@@ -1,8 +1,3 @@
-//! Holding an agent action until the package check and automatic reinstall after a bring-up
-//! have settled. Each VM has at most one hold, taken when its check starts and kept through
-//! the automatic reinstall that check starts; an action waits for it to drop, never past its
-//! deadline. A wait that runs out marks the hold given up, so later actions do not wait again.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -12,26 +7,18 @@ use tokio::time::{timeout_at, Instant};
 
 use crate::lifecycle::Lifecycle;
 
-/// One VM's hold as the gate keeps it.
 #[derive(Debug)]
 struct Entry {
-    /// Closes when the hold drops; nothing is ever sent on it.
     done: watch::Receiver<()>,
-    /// Whether a waiter ran out of time on this hold.
     given_up: bool,
 }
 
-/// The VMs with a package check, or the automatic reinstall it started, in flight, so each VM
-/// has at most one at a time and actions can wait for it.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct OfferGate(Arc<Mutex<HashMap<String, Entry>>>);
 
-/// The gate's hold on one VM; dropping it (also on a panic or a cancelled task) lets the VM's
-/// next check in and releases every action waiting on it.
 pub(crate) struct OfferHold {
     gate: OfferGate,
     vm_id: String,
-    /// Dropped after the entry is removed, which closes every waiter's receiver.
     _done: watch::Sender<()>,
 }
 
@@ -44,7 +31,6 @@ impl Drop for OfferHold {
 }
 
 impl OfferGate {
-    /// Holds `vm_id`; `None` while another check holds it.
     pub(super) fn hold(&self, vm_id: &str) -> Option<OfferHold> {
         let mut vms = self.0.lock().ok()?;
         if vms.contains_key(vm_id) {
@@ -63,13 +49,10 @@ impl OfferGate {
         })
     }
 
-    /// Whether a wait on `vm_id` would wait for a hold: one is in flight and no waiter gave up.
     pub(crate) fn pending(&self, vm_id: &str) -> bool {
         self.waiter(vm_id).is_some()
     }
 
-    /// Waits until the hold on `vm_id` drops or `deadline` passes; at once when there is no
-    /// hold or a waiter already gave up on it. Running out of time gives the hold up.
     async fn settle(&self, vm_id: &str, deadline: Instant) {
         let Some(mut done) = self.waiter(vm_id) else {
             return;
@@ -80,14 +63,12 @@ impl OfferGate {
         }
     }
 
-    /// A receiver on `vm_id`'s hold, unless there is none or it was given up.
     fn waiter(&self, vm_id: &str) -> Option<watch::Receiver<()>> {
         let vms = self.0.lock().ok()?;
         let entry = vms.get(vm_id).filter(|e| !e.given_up)?;
         Some(entry.done.clone())
     }
 
-    /// Marks `vm_id`'s hold given up, if it is still the one `done` waited on.
     fn give_up(&self, vm_id: &str, done: &watch::Receiver<()>) {
         let Ok(mut vms) = self.0.lock() else {
             return;
@@ -99,15 +80,11 @@ impl OfferGate {
 }
 
 impl Lifecycle {
-    /// When an action that arrives now stops waiting: `claim_timeout` from now, the budget its
-    /// VM wait and its package wait share.
     pub(crate) fn claim_deadline(&self) -> Instant {
         let budget = Duration::from_secs(u64::try_from(self.claim_timeout).unwrap_or(0));
         Instant::now() + budget
     }
 
-    /// Waits, until `deadline` at most, for the package check of `vm_id` and the automatic
-    /// reinstall it started to end; at once when none is in flight.
     pub(crate) async fn wait_packages(&self, vm_id: &str, deadline: Instant) {
         self.offering.settle(vm_id, deadline).await;
     }
@@ -140,13 +117,9 @@ mod tests {
     const START: i64 = 1_000_000;
     const EXEC: &str = "computer@1:exec";
     const LIST: &str = "computer@1:list_programs";
-    /// An automatic reinstall that takes a minute (virtual time).
     const REINSTALL: Duration = Duration::from_secs(60);
-    /// A reinstall far longer than the claim timeout (virtual time).
     const HOUR: Duration = Duration::from_secs(3600);
-    /// The default claim timeout, the action's whole wait budget.
     const BUDGET: Duration = Duration::from_secs(300);
-    /// Longer than a bring-up and a quick check take (virtual time).
     const QUICK: Duration = Duration::from_secs(5);
 
     struct Fx {
@@ -155,7 +128,6 @@ mod tests {
         packages: Arc<PackagesMem>,
     }
 
-    /// A lifecycle that executes actions, with `htop` approved and the switch `auto`.
     async fn fixture(auto: bool) -> Fx {
         let store = Arc::new(MemStore::new());
         store.add_agent(USER, AGENT);
@@ -222,7 +194,6 @@ mod tests {
         }
     }
 
-    /// Runs `tool_ref` under `decision`; its outcome and how long it took.
     async fn act(lc: &Arc<Lifecycle>, decision: &str, tool_ref: &str) -> (Outcome, Duration) {
         let input = input_of(tool_ref, &arguments(tool_ref)).unwrap();
         let began = Instant::now();

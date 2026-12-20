@@ -1,10 +1,3 @@
-/**
- * Agent archive through the real agent-registry (dev plaintext AgentAdmin) on plain Postgres.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. Covers the whole path:
- * DELETE archives, GET still reads the agent, the list hides it, another tenant gets 404, a repeat
- * DELETE is a no-op, and the agent's thread events stay readable.
- */
 import { createPool, withUserContext } from '@magnet/db';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';
@@ -38,7 +31,6 @@ describe.skipIf(!hasDb)('DELETE /v1/agents/:id on a real registry (requires DATA
   let registry: GrpcServer;
   let platform: HttpServer;
   let base: string;
-  /** USER_A's first agent: the registry makes it the default, which can't be archived. */
   let defaultAgentId: string;
 
   const call = (method: string, path: string, user = 'a', body?: unknown): Promise<Response> =>

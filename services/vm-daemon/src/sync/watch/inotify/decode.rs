@@ -1,6 +1,3 @@
-//! Turning inotify records into [`FsEvent`]s, kept apart from the descriptor so it can be tested
-//! without one (adding a watch takes the descriptor as an argument).
-
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::os::fd::RawFd;
@@ -14,13 +11,9 @@ const IN_ISDIR: u32 = 0x4000_0000;
 const IN_Q_OVERFLOW: u32 = 0x4000;
 const IN_HEADER: usize = 16;
 
-/// The watched directories and the pending half of a rename.
 pub(super) struct Decoder {
     root: PathBuf,
-    /// Watch descriptor to the watched directory, relative to `root` ("" is the root).
     dirs: HashMap<i32, String>,
-    /// The cookie and path of a "from" waiting for its "to". The kernel queues both halves back
-    /// to back, so any other event (or the source's pair wait) turns it into a deletion.
     from_cookie: Option<(u32, String)>,
     queue: VecDeque<FsEvent>,
 }
@@ -43,7 +36,6 @@ impl Decoder {
         self.from_cookie.is_some()
     }
 
-    /// Gives up waiting for the pending "from"'s "to": it becomes a deletion.
     pub(super) fn flush_move(&mut self) {
         if let Some((_, path)) = self.from_cookie.take() {
             self.push(FsChange::Deleted { path }, None);
@@ -64,12 +56,6 @@ impl Decoder {
         self.rescan();
     }
 
-    /// Watches `rel_dir` and the directories below it; returns the files already inside. A
-    /// subdirectory that cannot be watched is logged and queues a rescan; a listed entry that is
-    /// not a directory (`ENOTDIR`, symlinks included) is skipped.
-    ///
-    /// # Errors
-    /// When `rel_dir` itself cannot be watched or listed.
     pub(super) fn add_tree(&mut self, fd: RawFd, rel_dir: &str) -> io::Result<Vec<String>> {
         let wd = add_watch(fd, &self.root, rel_dir)?;
         self.dirs.insert(wd, rel_dir.to_string());
@@ -90,7 +76,6 @@ impl Decoder {
         Ok(files)
     }
 
-    /// Re-points the watches below a renamed directory.
     fn rename_dir(&mut self, from: &str, to: &str) {
         for dir in self.dirs.values_mut() {
             if dir == from {
@@ -106,8 +91,6 @@ impl Decoder {
         self.push(FsChange::Written { path }, uid);
     }
 
-    /// Queues the events of one `read(2)`; `fd` is the inotify instance new directories are
-    /// watched on.
     pub(super) fn feed(&mut self, fd: RawFd, buf: &[u8]) {
         let mut off = 0;
         while off + IN_HEADER <= buf.len() {
@@ -187,7 +170,6 @@ pub(super) mod tests {
     #![allow(clippy::assert_is_empty)]
     use super::*;
 
-    /// One inotify record.
     pub(in crate::sync::watch::inotify) fn event(
         wd: i32,
         mask: u32,
@@ -208,7 +190,6 @@ pub(super) mod tests {
         ev
     }
 
-    /// A decoder rooted at `/shared` whose watch 1 is `docs`.
     pub(in crate::sync::watch::inotify) fn decoder_with_docs() -> Decoder {
         let mut d = Decoder::new(Path::new("/shared"));
         d.dirs.insert(1, "docs".into());

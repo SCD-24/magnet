@@ -1,6 +1,3 @@
-//! `StreamDesktop` over real mTLS gRPC: viewer input reaches the desktop only while the user holds
-//! the agent's input lock and the stream holds a valid control token for the agent.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -31,7 +28,6 @@ const HANDSHAKE: &[u8] = b"RFB 003.008\n\x01\x01";
 const KEY: &[u8] = &[4, 1, 0, 0, 0, 0, 0, 0x61];
 const UPDATE: &[u8] = &[3, 1, 0, 0, 0, 0, 5, 0, 3, 32];
 
-/// Keys of a root-signed set naming `guard`, as the Policy Guard publishes them.
 fn trusted(guard: &SigningKey, now: u64) -> Arc<TrustedKeys> {
     let root = root();
     let keys = Arc::new(TrustedKeys::new(Some(root.public_key_bytes())));
@@ -118,7 +114,6 @@ async fn serve(keys: Arc<TrustedKeys>) -> Desktop {
     }
 }
 
-/// One open viewer stream and the desktop end of its VNC socket.
 struct Viewer {
     tx: mpsc::Sender<StreamDesktopRequest>,
     _out: Streaming<StreamDesktopResponse>,
@@ -144,7 +139,6 @@ impl Viewer {
         got
     }
 
-    /// Sends a key event then a screen update; true when the key reached the desktop.
     async fn key_passes(&mut self, control_token: String) -> bool {
         self.send(&[KEY, UPDATE].concat(), control_token).await;
         let got = self.read_n(UPDATE.len()).await;
@@ -158,8 +152,6 @@ impl Viewer {
 }
 
 impl Desktop {
-    /// Opens a stream whose first message carries the handshake, a key event and an update; the
-    /// key never passes there because no token came with or before it.
     async fn open(&mut self) -> Viewer {
         let (tx, rx) = mpsc::channel(8);
         let opening = StreamDesktopRequest {

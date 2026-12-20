@@ -1,11 +1,3 @@
-/**
- * The caller's shared computer status route (`GET /v1/computer`) over real Postgres, a real
- * agent-registry and the recording Computer Runtime stub: the caller's own user id is the only
- * thing forwarded, and the runtime's agent ids are named through the registry, dropping any id
- * the registry does not know for this caller.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it.
- */
 import { SharedComputerStatus } from '@magnet/api-contract';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';

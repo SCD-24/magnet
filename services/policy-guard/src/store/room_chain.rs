@@ -1,17 +1,9 @@
-//! Room-chain approval scopes (`policy.room_chain_approval`) and the task facts they key on.
-//!
-//! The room and chain are resolved from the guard's own database, never from the caller: the
-//! chain is `runtime.task.correlation_id`, the room is the thread of the task's own
-//! `task.created` event (written by agent-runtime as a system event) when that thread is one of
-//! the user's rooms.
-
 use sqlx::Row;
 
 use super::{Store, Tx};
 use crate::eval::room_chain::{ChainScope, RoomChainFacts, TaskRoom};
 use crate::eval::STAGE_TAINT;
 
-/// The room and chain of task `$1`; no row when the task is outside a room chain.
 const TASK_ROOM_SQL: &str = "SELECT r.id::text AS room_id, t.correlation_id::text AS chain_id \
      FROM runtime.task t \
      JOIN event_log.event e ON e.task_id = t.id AND e.user_id = t.user_id \
@@ -19,41 +11,28 @@ const TASK_ROOM_SQL: &str = "SELECT r.id::text AS room_id, t.correlation_id::tex
      JOIN runtime.room r ON r.id::text = e.payload->>'threadId' AND r.user_id = t.user_id \
      WHERE t.id = $1::text AND t.correlation_id IS NOT NULL LIMIT 1";
 
-/// A proposing task's place in a room conversation, with the room's members.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskRoomRow {
-    /// The room (thread) the task runs in.
     pub room_id: String,
-    /// The task's conversation chain.
     pub chain_id: String,
-    /// Agent ids of the room's members.
     pub members: Vec<String>,
 }
 
-/// A stored room-chain scope.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChainScopeRow {
-    /// User who approved.
     pub user_id: String,
-    /// Room covered.
     pub room_id: String,
-    /// Chain covered.
     pub chain_id: String,
-    /// True when `expires_at` has passed.
     pub expired: bool,
 }
 
-/// The room-chain facts of one task: its room and chain, and the latest scope stored for them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RoomChainRow {
-    /// The task's room, chain and members.
     pub task: TaskRoomRow,
-    /// The scope with the latest expiry for that room and chain, if any.
     pub scope: Option<ChainScopeRow>,
 }
 
 impl RoomChainRow {
-    /// The evaluation facts of this row for the task's owning user `user_id`.
     #[must_use]
     pub fn facts<'a>(&'a self, user_id: &'a str) -> RoomChainFacts<'a> {
         RoomChainFacts {
@@ -74,8 +53,6 @@ impl RoomChainRow {
 }
 
 impl Store {
-    /// The room-chain facts of `task_id` for `user_id`; `None` when the task is not in a room
-    /// chain.
     pub async fn room_chain(
         &self,
         user_id: &str,
@@ -92,7 +69,6 @@ impl Store {
     }
 }
 
-/// The task's room, chain and room members, inside `tx`.
 async fn task_room_in(tx: &mut Tx, task_id: &str) -> Result<Option<TaskRoomRow>, sqlx::Error> {
     let row = sqlx::query(TASK_ROOM_SQL)
         .bind(task_id)
@@ -119,7 +95,6 @@ async fn task_room_in(tx: &mut Tx, task_id: &str) -> Result<Option<TaskRoomRow>,
     }))
 }
 
-/// The scope with the latest expiry for `room_id` and `chain_id`, inside `tx`.
 async fn scope_in(
     tx: &mut Tx,
     room_id: &str,
@@ -145,9 +120,6 @@ async fn scope_in(
     .transpose()
 }
 
-/// Records the room-chain scope of a just-consumed approval, inside the consuming `tx`: only for
-/// a consumed MESSAGE approval whose ASK was raised by web taint and whose task is in a room
-/// chain, expiring with the approval. Returns whether a scope was written.
 pub async fn record_room_chain_scope(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
     let Some(task_id) = consumed_message_task(tx, approval_id).await? else {
         return Ok(false);
@@ -169,8 +141,6 @@ pub async fn record_room_chain_scope(tx: &mut Tx, approval_id: &str) -> Result<b
     Ok(res.rows_affected() == 1)
 }
 
-/// The task of `approval_id` when it is a consumed MESSAGE approval whose latest ASK decision
-/// (same request, same transaction, tenant-scoped) was the taint stage, inside `tx`.
 async fn consumed_message_task(
     tx: &mut Tx,
     approval_id: &str,

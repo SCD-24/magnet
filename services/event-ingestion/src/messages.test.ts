@@ -122,10 +122,6 @@ describe('POST /v1/messages (no db)', () => {
   });
 });
 
-/**
- * Pool whose client records every query, so the stored event payload can be read back. Threads
- * listed in `archived` answer the thread_state read with an archived_at; every other read is empty.
- */
 function recordingPool(archived: string[] = []): { pool: pg.Pool; inserts: unknown[][] } {
   const inserts: unknown[][] = [];
   const client = {

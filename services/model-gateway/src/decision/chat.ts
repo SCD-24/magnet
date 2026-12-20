@@ -18,13 +18,8 @@ import type {
   DecisionResult,
 } from './types.js';
 
-/** Output budget for one short JSON object. */
 const CHAT_DECISION_MAX_TOKENS = 256;
 
-/**
- * Fixed system prompt. Nothing from a request is ever interpolated into it, so the state can
- * only appear inside the delimited untrusted-data block of the user message.
- */
 export const CHAT_DECISION_SYSTEM_PROMPT = [
   'You make one decision: choose exactly one of the allowed options for the content given.',
   '',
@@ -41,11 +36,6 @@ export const CHAT_DECISION_SYSTEM_PROMPT = [
 const escapeData = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/**
- * Render the user message: the options, then the state as one delimited untrusted-data block.
- * @param input - validated decision input.
- * @returns the user message text.
- */
 export function buildChatDecisionPrompt(input: DecisionInput): string {
   const options = `<options>\n${escapeData(JSON.stringify(input.options))}\n</options>`;
   const state = `<untrusted_data name="state">\n${escapeData(input.state)}\n</untrusted_data>`;
@@ -54,13 +44,6 @@ export function buildChatDecisionPrompt(input: DecisionInput): string {
 
 const FENCE = /^```(?:json)?\s*([\s\S]*?)\s*```$/;
 
-/**
- * Parse the model's answer strictly: the whole output (optionally in one code fence) must be a
- * JSON object whose only key is `choice` and whose value is exactly one of the options.
- * @param text - the model's text output.
- * @param options - the allowed answers.
- * @returns the option, or undefined for anything else.
- */
 export function parseChatChoice(text: string, options: readonly string[]): string | undefined {
   let raw = text.trim();
   const fenced = FENCE.exec(raw);
@@ -106,7 +89,6 @@ const CONNECT_KINDS: Partial<Record<Code, DecisionErrorKind>> = {
   [Code.FailedPrecondition]: 'not_connected',
 };
 
-/** Map a callProvider failure to a decision error; a fired signal is always `timeout`. */
 function toDecisionError(err: unknown, signal?: AbortSignal): DecisionError {
   if (signal?.aborted === true) return new DecisionError('timeout');
   if (err instanceof DecisionError) return err;
@@ -114,7 +96,6 @@ function toDecisionError(err: unknown, signal?: AbortSignal): DecisionError {
   return new DecisionError(kind ?? 'unavailable');
 }
 
-/** Settle with the call, or reject with `timeout` as soon as the signal fires. */
 function untilAborted<T>(call: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new DecisionError('timeout'));
@@ -123,7 +104,6 @@ function untilAborted<T>(call: Promise<T>, signal: AbortSignal): Promise<T> {
   });
 }
 
-/** Cached catalogue price for the decider (never calls the provider); undefined on any failure. */
 async function pricingOf(deps: GenerateDeps, userId: string, ref: ModelRef) {
   try {
     const connected = await loadConnections(deps, userId, [ref.provider], CACHED_MISS);
@@ -147,11 +127,6 @@ function toResult(reply: ProviderReply, choice: string, pricing?: CatalogPricing
 const textOf = (reply: ProviderReply): string =>
   reply.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
 
-/**
- * Every chat model the user can pick: the configured defaults and allowlist, then each connected
- * provider's own catalogue, so a provider missing from the default lists (or a mix of providers)
- * still offers its models as deciders.
- */
 async function listChatModels(deps: GenerateDeps, userId: string): Promise<DecisionModelOut[]> {
   const connected = await loadConnections(deps, userId, PROVIDERS, CACHED_MISS);
   const out = new Map<string, DecisionModelOut>();
@@ -163,13 +138,6 @@ async function listChatModels(deps: GenerateDeps, userId: string): Promise<Decis
   return [...out.values()];
 }
 
-/**
- * The chat decision adapter: runs any connected chat model (`provider:model`) through
- * callProvider with a fixed JSON-only system prompt and the state as delimited untrusted data,
- * then accepts only an answer that is exactly one of the options. Never logs the state.
- * @param deps - gateway dependencies (credentials, adapters, catalogue).
- * @returns the adapter.
- */
 export function createChatDecisionAdapter(deps: GenerateDeps): DecisionAdapter {
   return {
     async decide(auth, input, signal) {

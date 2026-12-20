@@ -6,7 +6,6 @@ const PANEL_NAME = `@${HANDLE} details`;
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const TAB_PRESSES = 12;
 
-/** Opens the desktop side panel from the header toggle. */
 async function openPanel(page: Page): Promise<Locator> {
   await page.locator('.chat-header-toggle').click();
   const panel = page.getByRole('complementary', { name: PANEL_NAME });

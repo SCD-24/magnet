@@ -1,6 +1,3 @@
-//! Tests of `renewal.rs`: the expiry record against a clock, and restores (local and from cold
-//! storage) of a VM whose identity is due, which cold-boot and keep the workspace.
-
 use super::super::archive::{self, tests::env, tests::hibernated};
 use super::super::identity::VALIDITY;
 use super::super::ops::tests::{image, stand_in_cfg};
@@ -9,7 +6,6 @@ use super::super::ImageDriver;
 use super::*;
 use crate::driver::{ColdBootReason, Restored, VmDriver};
 
-/// Records an identity expiring `secs` seconds from now (in the past when negative).
 pub(crate) fn expires_in(layout: &VmLayout, secs: i64) {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -19,14 +15,11 @@ pub(crate) fn expires_in(layout: &VmLayout, secs: i64) {
     std::fs::write(layout.identity_expiry(), format!("{at}\n")).unwrap();
 }
 
-/// How many requests of the stand-in API start with `prefix`.
 fn count(seen: &Seen, prefix: &str) -> usize {
     let seen = seen.lock().unwrap();
     seen.iter().filter(|r| r.starts_with(prefix)).count()
 }
 
-/// The guest reports a leaf as expiring within the margin the host renews at; were they to
-/// differ, the daemon's report and the host's cold boot would disagree about the same leaf.
 #[test]
 fn the_renewal_margins_of_host_and_guest_agree() {
     assert_eq!(
@@ -58,9 +51,6 @@ async fn the_record_is_due_when_missing_unreadable_expired_or_within_the_margin(
     assert!(!l.identity_expiry().with_extension("tmp").exists());
 }
 
-/// A snapshot whose identity has expired, expires within the margin, or was never recorded (a
-/// snapshot from before records existed) is not restored: the VM cold-boots with a new identity
-/// and keeps its workspace, and the snapshot is gone.
 #[tokio::test]
 async fn a_restore_of_an_identity_due_for_renewal_cold_boots_and_keeps_the_workspace() {
     for expiry in [Some(-60), Some(3600), None] {
@@ -94,8 +84,6 @@ async fn a_restore_of_an_identity_due_for_renewal_cold_boots_and_keeps_the_works
     }
 }
 
-/// From cold storage, a snapshot whose identity is due is not fetched: the VM cold-boots with
-/// the archived workspace.
 #[tokio::test]
 async fn an_archived_snapshot_due_for_renewal_is_left_and_the_vm_cold_boots() {
     let env = env();

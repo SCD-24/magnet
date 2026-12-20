@@ -1,20 +1,16 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 
-/** One entry of the overflow menu. */
 export interface OverflowItem {
   key: string;
   label: string;
 }
 
-/** Props of OverflowMenu. */
 export interface OverflowMenuProps {
-  /** Accessible name of the trigger. */
   label: string;
   items: ReadonlyArray<OverflowItem>;
   onChoose: (key: string) => void;
 }
 
-/** Focus movement per arrow key. */
 const STEPS: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
 
 function useOutsideClose(open: boolean, root: RefObject<HTMLElement | null>, close: () => void) {
@@ -59,7 +55,6 @@ type Overflow = ReturnType<typeof useOverflow>;
 function MenuList({ items, m }: { items: OverflowMenuProps['items']; m: Overflow }) {
   useEffect(() => {
     m.itemRefs.current[0]?.focus();
-    // Runs once, when the menu opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
@@ -83,11 +78,6 @@ function MenuList({ items, m }: { items: OverflowMenuProps['items']; m: Overflow
   );
 }
 
-/**
- * A "…" button that opens a menu of actions; Escape or an outside click closes it.
- * @param props - trigger label, items and the choose callback.
- * @returns the trigger and, when open, the menu.
- */
 export function OverflowMenu({ label, items, onChoose }: OverflowMenuProps) {
   const m = useOverflow(items.length, onChoose);
   return (

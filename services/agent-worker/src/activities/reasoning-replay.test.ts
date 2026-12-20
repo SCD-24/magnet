@@ -21,7 +21,6 @@ describe('replayableReasoning', () => {
   it('sends every block back while nothing earlier changed', () => {
     const first = replayableReasoning(round1, []);
     expect(sigs(first)).toEqual(['s1']);
-    // An equal copy of an earlier message (rebuilt by trimming) is not a change.
     const copy = [...round2.slice(0, 2), result('big result'), ...round2.slice(3)];
     expect(sigs(replayableReasoning(copy, first))).toEqual(['s1', 's2']);
   });
@@ -31,7 +30,6 @@ describe('replayableReasoning', () => {
     const trimmed = [...round2.slice(0, 2), result('[trimmed]'), ...round2.slice(3)];
     const second = replayableReasoning(trimmed, first);
     expect(sigs(second)).toEqual(['s1']);
-    // s2 stays dropped; s3 answered the trimmed conversation, so it goes back.
     const third = replayableReasoning([...trimmed, said('c', 's3'), result('r3')], second);
     expect(sigs(third)).toEqual(['s1', 's3']);
   });

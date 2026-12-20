@@ -15,7 +15,6 @@ export interface ApprovalsHarness {
   url: () => string;
 }
 
-/** Registers the hooks that serve createRoutes with a mocked guard; call at module top level. */
 export function useApprovalsServer(
   pool: pg.Pool,
   users: { a: string; b: string },

@@ -40,7 +40,6 @@ const GUARD_ROLE = 'policy_owner';
 
 type Row = Record<string, unknown>;
 
-/** A lead task of `agent` and a plan it created with `extra` over the default arguments. */
 async function plan(
   c: pg.Client,
   agent: string,
@@ -52,12 +51,10 @@ async function plan(
   return { lead, id: p.id };
 }
 
-/** Sets the status of a plan as the owner. */
 async function setStatus(c: pg.Client, id: string, status: string): Promise<void> {
   await asOwner(c, U, 'UPDATE runtime.plan SET status = $2 WHERE id = $1', [id, status]);
 }
 
-/** The rows of a policy function as the Guard's role under `user`. */
 async function guard(c: pg.Client, user: string, sql: string, params: unknown[]): Promise<Row[]> {
   await asRole(c, GUARD_ROLE, user);
   return (await c.query(sql, params)).rows;
@@ -71,7 +68,6 @@ const hosts = async (c: pg.Client, user = U): Promise<string[]> =>
     (r) => r['h'] as string,
   );
 
-/** Expects a create of `agent` with `extra` to be refused with `code`. */
 async function createRefused(
   c: pg.Client,
   agent: string,

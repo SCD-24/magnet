@@ -6,13 +6,8 @@ import { DEV_SETTING_FALLBACK, loadDevSettings } from './dev-settings.js';
 
 const TIMEOUT_MS = 30_000;
 const DATABASE_URL = process.env['DATABASE_URL'];
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 
-/*
- * Settings are written through runtime.dev_setting_put as platform_api_plans and read as
- * runtime_service; every user row is deleted again in afterAll.
- */
 describe.skipIf(!DATABASE_URL)('dev settings against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });

@@ -1,12 +1,8 @@
-//! Seeds for the development setting reads: the user's stored `registry_hosts` value, a
-//! `job_minutes_max` cap, and open tasks of the agent with or without a run, attended or not.
-
 use serde_json::Value;
 
 use super::{new_id, Seed};
 
 impl Seed {
-    /// Stores `value` as the user's `registry_hosts` setting, as the tenant, unchecked.
     pub async fn set_registry_hosts(&self, value: &Value) {
         let mut tx = self.tx().await;
         sqlx::query(
@@ -22,8 +18,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// Stores `minutes` as the `job_minutes_max` setting, as the tenant: the user's row when
-    /// `agent` is `None`, else that agent's row.
     pub async fn set_job_minutes_max(&self, agent: Option<&str>, minutes: i64) {
         let (scope, scope_id) = agent.map_or(("user", ""), |a| ("agent", a));
         let mut tx = self.tx().await;
@@ -42,8 +36,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// A new running task of this agent, in `run` when given, unattended when `unattended`;
-    /// returns its id.
     pub async fn open_task(&self, run: Option<&str>, unattended: bool) -> String {
         let id = new_id();
         let mut tx = self.tx().await;
@@ -64,7 +56,6 @@ impl Seed {
         id
     }
 
-    /// `cleanup`, plus the user's development settings.
     pub async fn cleanup_dev_settings(&self) {
         let mut tx = self.tx().await;
         sqlx::query("DELETE FROM runtime.dev_setting")

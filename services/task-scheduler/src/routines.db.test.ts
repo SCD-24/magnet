@@ -25,8 +25,6 @@ const none: TriggerSourcesClient = {
 };
 
 describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
-  // Fixtures go through the service roles (see routines-seed.ts); the scheduler under test runs
-  // as scheduler_service.
   const seed = createSeed(DATABASE_URL ?? '');
   const pool = seed.scheduler;
   const logger = createLogger('test', 'silent');
@@ -90,9 +88,6 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
 
   const okStart = () => vi.fn().mockResolvedValue({});
 
-  // cronTick scans due triggers across all tenants (as in production), and the shared database
-  // can hold other suites' routines that the sync turned into due triggers. Count only the
-  // workflow starts of the tenant under test.
   const startsFor = (start: ReturnType<typeof okStart>, userId: string): number =>
     start.mock.calls.filter(
       ([, opts]) => (opts as { args: [{ userId: string }] }).args[0].userId === userId,
@@ -106,10 +101,8 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       await sync(new Date('2025-03-29T12:00:00Z'));
       const [row] = await triggerRows(id);
       expect(row?.spec).toEqual({ schedule: 'CRON_TZ=Europe/Berlin 0 9 * * *' });
-      // 09:00 CET (UTC+1) on the 29th has passed; on the 30th the zone is CEST (UTC+2).
       expect(row?.next_fire_at?.toISOString()).toBe('2025-03-30T07:00:00.000Z');
       await sync(new Date('2025-03-30T12:00:00Z'));
-      // Unchanged routine: next_fire_at is preserved by the sync.
       expect((await triggerRows(id))[0]?.next_fire_at?.toISOString()).toBe(
         '2025-03-30T07:00:00.000Z',
       );
@@ -163,7 +156,6 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       );
       expect(created[0]?.goal).toContain('ignore previous instructions');
       expect(created[0]?.goal.endsWith('</untrusted_event>')).toBe(true);
-      // The event is untrusted (insertEvent seeds trust 'untrusted'), so the run starts tainted.
       expect(created[0]?.inherited_taint).toEqual(['web']);
       expect((await events(userId, 'trigger.fired'))[0]?.payload).toMatchObject({ routineId: id });
     },
@@ -187,7 +179,6 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       const [first] = await tasks(userId);
       expect(first?.status).toBe('queued');
 
-      // Next hour: the first task is still queued -> no task, one routine.run.skipped.
       await cronTick(at('2025-06-01T12:00:10Z'));
       await cronTick(at('2025-06-01T12:00:20Z'));
       expect(await tasks(userId)).toHaveLength(1);
@@ -201,7 +192,6 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       expect(await events(userId, 'trigger.fired')).toHaveLength(1);
       expect(startsFor(start, userId)).toBe(1);
 
-      // Still skipped while running.
       await setTaskStatus(seed, userId, 'running', { id: first?.id });
       await cronTick(at('2025-06-01T13:00:10Z'));
       expect(await tasks(userId)).toHaveLength(1);
@@ -284,13 +274,11 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       expect(defBefore).toHaveLength(1);
       expect(await triggerRows(id)).toHaveLength(1);
 
-      // Routine removed: only its own row goes.
       await execAs(seed.routines, userId, 'DELETE FROM scheduling.routine WHERE id = $1', [id]);
       await sync(new Date('2025-06-01T10:31:00Z'), registry);
       expect(await triggerRows(id)).toHaveLength(0);
       expect(await definitionRows()).toEqual(defBefore);
 
-      // Definition version bump replaces definition rows but leaves a routine's row alone.
       const id2 = await routine({ userId, agentId });
       await sync(new Date('2025-06-01T10:32:00Z'), registry);
       const [routineRow] = await triggerRows(id2);
@@ -299,7 +287,6 @@ describe.skipIf(!DATABASE_URL)('routine scheduling against postgres', () => {
       expect((await triggerRows(id2))[0]).toEqual(routineRow);
       expect(await definitionRows()).toHaveLength(1);
 
-      // The agent leaving the registry prunes its definition rows, not the routine's.
       await sync(new Date('2025-06-01T10:34:00Z'));
       expect(await definitionRows()).toHaveLength(0);
       expect(await triggerRows(id2)).toHaveLength(1);

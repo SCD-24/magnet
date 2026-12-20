@@ -1,9 +1,3 @@
-//! Shadow gate: asks the Policy Guard what it would do with a VM request and
-//! logs the answer, refusing nothing and never making the connection wait.
-//!
-//! Only `shadow` mode observes; `enforce` asks through `gate`. Nothing in this
-//! module may refuse or delay a request.
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -21,15 +15,10 @@ use super::GateMode;
 use super::VmConfig;
 use crate::decision::{emit_gate, GateEvent, GateOutcome};
 
-/// Env var with the Policy Guard gRPC URL (https); read only when the gate is on.
 pub const GUARD_URL_ENV: &str = "GUARD_URL";
-/// Longest a single Guard check may run before it is logged as failed.
 pub const CHECK_TIMEOUT: Duration = Duration::from_secs(2);
-/// How long a successful answer is reused for the same user, agent and host.
 pub const CACHE_TTL: Duration = Duration::from_secs(30);
-/// Most answers kept; a full cache of live entries stops storing new ones.
 pub const MAX_CACHE_ENTRIES: usize = 1024;
-/// Most checks in flight (running or queued as tasks) at once.
 pub const MAX_CONCURRENT_CHECKS: usize = 32;
 
 const REASON_ALLOW: &str = "allow";
@@ -40,10 +29,8 @@ pub(super) const REASON_CAP: &str = "check_cap";
 pub(super) const REASON_UNSPECIFIED: &str = "unspecified_decision";
 const REASON_OTHER: &str = "grpc_error";
 
-/// The Guard's egress question, abstracted so tests need no network.
 #[tonic::async_trait]
 pub trait EgressCheck: Send + Sync {
-    /// Asks whether `agent_id` of `user_id` may reach `host` without an approval.
     async fn check(
         &self,
         user_id: &str,
@@ -52,16 +39,11 @@ pub trait EgressCheck: Send + Sync {
     ) -> Result<EgressDecision, Status>;
 }
 
-/// `CheckEgress` over a lazily connecting mTLS channel.
 pub struct GuardCheck {
     pub(super) client: PolicyGuardClient<Channel>,
 }
 
 impl GuardCheck {
-    /// Builds the client; nothing is dialled until the first check.
-    ///
-    /// # Errors
-    /// Fails when `url` is not an https URL or the TLS material is unusable.
     pub fn connect(url: &str, tls: &MtlsConfig) -> Result<Self, String> {
         let bad = || format!("{GUARD_URL_ENV} must be an https URL");
         let uri = url.parse::<http::Uri>().map_err(|_| bad())?;
@@ -100,7 +82,6 @@ type Key = (String, String, String);
 type Verdict = (GateOutcome, &'static str);
 type Sink = Arc<dyn Fn(&GateEvent) + Send + Sync>;
 
-/// Asks the Guard in the background and logs what it would do.
 pub struct ShadowChecker {
     backend: Arc<dyn EgressCheck>,
     sink: Sink,
@@ -135,13 +116,11 @@ fn verdict_of(decision: EgressDecision) -> Verdict {
 }
 
 impl ShadowChecker {
-    /// A checker that logs through `egress.decision`.
     #[must_use]
     pub fn new(backend: Arc<dyn EgressCheck>) -> Self {
         Self::with_sink(backend, Arc::new(emit_gate))
     }
 
-    /// A checker that reports each observation to `sink`.
     #[must_use]
     pub fn with_sink(backend: Arc<dyn EgressCheck>, sink: Sink) -> Self {
         Self {
@@ -152,7 +131,6 @@ impl ShadowChecker {
         }
     }
 
-    /// Entries currently cached.
     #[cfg(test)]
     #[must_use]
     pub fn cache_len(&self) -> usize {
@@ -173,8 +151,6 @@ impl ShadowChecker {
         });
     }
 
-    /// Logs the Guard's answer for one request without waiting for it. A
-    /// missing user or agent id has nothing to ask: logged `would_ask`.
     pub fn observe(self: &Arc<Self>, user: Option<&str>, agent: Option<&str>, host: &str) {
         let host = normalize_host(host);
         let (Some(user), Some(agent)) = (user, agent) else {
@@ -215,8 +191,6 @@ impl ShadowChecker {
         (at.elapsed() < CACHE_TTL).then_some(*verdict)
     }
 
-    /// Keeps `verdict`; a cache still full after dropping expired entries
-    /// skips the insert rather than growing.
     fn store(&self, key: Key, verdict: Verdict) {
         let mut cache = self.lock();
         if cache.len() >= MAX_CACHE_ENTRIES {
@@ -228,8 +202,6 @@ impl ShadowChecker {
     }
 }
 
-/// Entry point for one VM request: does nothing unless the mode is `shadow`,
-/// and nothing for the root system's traffic.
 pub fn observe_request(
     cfg: &VmConfig,
     user: Option<&str>,

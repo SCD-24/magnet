@@ -1,15 +1,3 @@
--- Owning component: operational-store (schemas runtime, tools, policy and registry; additive, idempotent).
--- User secrets: a name, one pinned host and how the value is sent. The value itself lives only in
--- Vault and is never stored in Postgres. Adds `secrets` as the seventh first-party tool:
--- 1. runtime.user_secret with RLS, plus the roles platform_api_secrets (reads, creates and
---    updates rows) and agent_worker_secrets (reads and creates pending requests), as 0081.
--- 2. Seeds `secrets` as a global catalogue row and approved version 1, as 0082 does for `skills`.
---    The row must equal the `secrets` entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts. Existing agents are not backfilled.
--- 3. Widens the user_tool_defaults tool_id CHECK, the first-party grant and default-rule policies
---    and registry.purge_agent to name 'secrets' (0082 and 0083 did this in two files).
-
--- 1. Table and roles.
 DO $$
 DECLARE
   r text;
@@ -45,7 +33,6 @@ CREATE TABLE IF NOT EXISTS runtime.user_secret (
   UNIQUE (user_id, name)
 );
 
--- One live secret per user and host; a revoked row frees its host.
 CREATE UNIQUE INDEX IF NOT EXISTS user_secret_user_host_active
   ON runtime.user_secret (user_id, host) WHERE status <> 'revoked';
 
@@ -61,7 +48,6 @@ GRANT USAGE ON SCHEMA runtime TO platform_api_secrets, agent_worker_secrets;
 GRANT SELECT, INSERT, UPDATE ON runtime.user_secret TO platform_api_secrets;
 GRANT SELECT, INSERT ON runtime.user_secret TO agent_worker_secrets;
 
--- Dev service roles inherit the NOLOGIN roles, only where they exist.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN
@@ -73,8 +59,6 @@ BEGIN
 END
 $$;
 
--- 2. Seed. As 0082: the system user id is set and FORCE is lifted for the seed, then restored in
---    this same transaction.
 ALTER TABLE tools.tool NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
@@ -152,12 +136,10 @@ ALTER TABLE tools.tool FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 3. user_tool_defaults CHECK, as 0082 section 2.
 ALTER TABLE runtime.user_tool_defaults DROP CONSTRAINT IF EXISTS user_tool_defaults_tool_id_check;
 ALTER TABLE runtime.user_tool_defaults ADD CONSTRAINT user_tool_defaults_tool_id_check
   CHECK (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets'));
 
--- Policies and purge, as 0083 with 'secrets' in the first-party list. ALTER POLICY keeps the names and RESTRICTIVE kind set by 0056 and 0064.
 ALTER POLICY registry_first_party_insert ON policy."grant"
   WITH CHECK (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets')
     OR policy.registry_tool_visible(tool_id, user_id)));
@@ -186,7 +168,6 @@ ALTER POLICY registry_default_rule_delete ON policy.policy_rule
           NOT IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets')
         AND policy.registry_tool_visible(policy.registry_rule_tool_id(conditions), user_id))));
 
--- Purge. As 0083, with 'secrets' in the first-party list.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER

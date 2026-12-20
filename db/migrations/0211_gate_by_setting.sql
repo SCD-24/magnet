@@ -1,41 +1,3 @@
--- Owning component: operational-store (the ship gate by setting: clauses the user switched off,
--- the no-checks setting read from the store, and the Guard told of a reduced gate; additive,
--- idempotent).
--- The gate proves that the user-approved commands exited 0 on this commit and that a reviewer
--- started by magnet recorded its findings on it. A clause the user switched off is not proven: it
--- is stored and shown as off, never as passed.
--- Every setting is read from runtime.dev_setting (0207) only through its helpers: the agent's row,
--- else the user's row, else the default; a row whose value does not fit its key reads as the
--- default, so a bad row never switches a clause off.
--- A. runtime.plan_gate_store_clauses (0199) replaced: the checks clause reads "this repository has
---    no checks" with runtime.dev_setting_bool(user, NULL, repo key, 'no_checks') instead of the
---    table runtime.repo_setting. Nothing else changes.
--- B. runtime.plan_gate_finish (0208) replaced. The clauses off for the plan's agent are the string
---    elements of gate_clauses_off that are one of checks, findings, base, check_files (tasks,
---    secrets and approval can never be listed off), plus review when review_mode is 'off', plus
---    approval when the plan has a true risk flag and plan_approval is 'never'. A clause off is
---    still evaluated, then replaced by {id, ok: true, off: true, detail: 'off by setting'}; the
---    evaluated detail text is not kept. The state is
---    computed from the clauses as before. The answer's gate object gains `reduced`: true when any
---    clause is off. Facts validation, the acknowledgement, ready_to_ship and the lock order are
---    unchanged.
--- C. policy.dev_branch_gate (0209) replaced: its gate_acked is also true when any clause of the
---    stored gate is off, so the Guard never approves the pull request of a reduced gate on its own.
---    Same signature, result columns, owner and grants.
--- Plain helpers are owned by runtime_owner, closed to PUBLIC and granted to nobody; a SECURITY
--- DEFINER function is owned by runtime_owner, closed to PUBLIC and granted to exactly the role
--- named. Every function is SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, so
--- no temporary object a caller creates can shadow a name, and every table, type and function is
--- named schema-qualified anyway. Reading runtime.dev_setting takes no row lock; this migration
--- replaces functions only and locks no table. Previous-release pods get the same answer keys plus
--- `reduced`, and under the default settings the same answers.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
-
--- A. The clauses tasks, checks, review and findings: what the plan store says of p_plan at p_head.
--- checks: a passed plan-scope verify run on p_head with at least one result that is not setup,
--- or the user set the repository to have no checks (the store's no_checks of the repo key).
--- review: the newest recorded review of the plan on p_head (by recorded_at, then id) has the
--- verdict pass. findings: as plan_ship_gates tests them.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_store_clauses(p_plan runtime.plan, p_head text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 DECLARE
@@ -71,14 +33,6 @@ END $$;
 ALTER FUNCTION runtime.plan_gate_store_clauses(runtime.plan, text) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.plan_gate_store_clauses(runtime.plan, text) FROM PUBLIC;
 
--- B. plan_gate_finish -> {gate: {state, commit, clauses, check_files, reduced}, required, ready,
--- mode, force_with_lease, plan}, or {refused: 'plan_not_open'}: a running gate run gets the facts
--- of its commit. A plan no longer open is not a raise, so the run's failure is kept: the run fails
--- and no gate row is written. The plan is made ready_to_ship when the gate passed, or, for an
--- agent that does not require the gate, when the ship checks of plan_ship_gates pass; mode is then
--- the ship mode, else NULL. A required gate never asks plan_ship_gates: its clauses cover those
--- checks. A clause the plan's settings switch off is stored off and makes the gate reduced.
--- The run passes when the plan was made ready, else fails.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_finish(p_run_id public.ulid, p_facts jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -152,8 +106,6 @@ ALTER FUNCTION runtime.plan_gate_finish(public.ulid, jsonb) OWNER TO runtime_own
 REVOKE ALL ON FUNCTION runtime.plan_gate_finish(public.ulid, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.plan_gate_finish(public.ulid, jsonb) TO runtime_service;
 
--- C. policy.dev_branch_gate: as 0209, but gate_acked is also true when any clause of the gate row
--- is off.
 DROP FUNCTION IF EXISTS policy.dev_branch_gate(text, text, text, boolean);
 CREATE FUNCTION policy.dev_branch_gate(
   p_agent_id text, p_repo_key text, p_branch text, p_fold_case boolean)

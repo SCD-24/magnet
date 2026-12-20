@@ -1,5 +1,3 @@
-//! `SettingsStore` over `computer.agent_settings`.
-
 use async_trait::async_trait;
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -14,7 +12,6 @@ use super::{backend, code_of, PgStore, Tx, EVENT_SOURCE, INSUFFICIENT_PRIVILEGE}
 const SETTINGS_COLUMNS: &str =
     "isolated, shared_enabled, root_enabled, version, vcpus, mem_mib, workspace_gib, size_failure";
 
-/// A nullable int column holding a size, which the columns' checks keep positive.
 fn size_of(r: &PgRow, column: &str) -> Result<Option<u32>, sqlx::Error> {
     let value: Option<i32> = r.try_get(column)?;
     value
@@ -22,7 +19,6 @@ fn size_of(r: &PgRow, column: &str) -> Result<Option<u32>, sqlx::Error> {
         .transpose()
 }
 
-/// A size as its nullable int column; a value too large for it was refused long before.
 fn column_of(value: Option<u32>) -> Option<i32> {
     value.map(|v| i32::try_from(v).unwrap_or(i32::MAX))
 }
@@ -45,7 +41,6 @@ fn settings_of(r: &PgRow) -> Result<Settings, sqlx::Error> {
     })
 }
 
-/// Appends one `computer.settings_changed` event inside `tx`.
 async fn insert_settings_event(
     tx: &mut Tx,
     user_id: &str,
@@ -109,8 +104,6 @@ impl SettingsStore for PgStore {
         now: i64,
     ) -> Result<Option<Settings>, StoreError> {
         let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
-        // Version 0 means no row yet: insert (a concurrent first writer wins the conflict);
-        // otherwise compare-and-set on the version.
         let res = if change.expected_version == 0 {
             let sql = format!(
                 "INSERT INTO computer.agent_settings (user_id, agent_id, isolated, shared_enabled, \
@@ -155,7 +148,6 @@ impl SettingsStore for PgStore {
                 .await
         };
         let saved = res.map_err(|e| {
-            // The tenant policy only admits settings for agents the user owns.
             if code_of(&e).as_deref() == Some(INSUFFICIENT_PRIVILEGE) {
                 StoreError::AgentNotOwned
             } else {

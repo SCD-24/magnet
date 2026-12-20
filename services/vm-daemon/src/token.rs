@@ -1,7 +1,3 @@
-//! Authorization of each `AgentInput` by the Policy Guard's action token: the token must be signed
-//! by a trusted key, bound to exactly this input, fresh, and unused.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 use std::collections::HashMap;
@@ -14,30 +10,15 @@ use token_verify::action::{verify, Bound};
 use token_verify::input::input_of;
 use tonic::Status;
 
-/// Grace past a token's `exp` (and around its key's window): the agent-worker action deadline,
-/// which covers waking the VM before the input is sent.
 pub const DAEMON_EXPIRY_GRACE_SECS: u64 = 420;
 
-/// What [`Ledger::mark_once`] found for a decision.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Mark {
-    /// Not used before: now marked used.
     Fresh,
-    /// Already used.
     Used,
-    /// Its `until` is before the highest time the ledger has seen: refused without a lookup.
     Expired,
 }
 
-/// Decisions already executed, each kept until its token can no longer be accepted.
-///
-/// The guest clock can step back (`SetClock`), so pruning on the current time alone would forget
-/// a decision whose token verifies again after the step. The ledger therefore keeps `high`, the
-/// highest time it has seen, prunes only entries whose `until` is below `high`, and refuses any
-/// decision whose `until` is below `high`. Correct because `high` never decreases: an entry that
-/// is gone was pruned with `until < high`, so a later request for it is refused by the same test;
-/// an entry with `until >= high` was never pruned, so the lookup finds it. A step back thus never
-/// reopens a used token, and a step forward still expires one.
 #[derive(Default)]
 pub struct Ledger {
     state: Mutex<State>,
@@ -50,17 +31,11 @@ struct State {
 }
 
 impl Ledger {
-    /// Creates an empty ledger.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Marks decision `did` used until `until` at `now`, unless it already was or `until` is
-    /// before the highest time seen. Drops entries whose `until` is before that time.
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     pub fn mark_once(&self, did: &str, until: u64, now: u64) -> Mark {
         let mut state = self.state.lock().expect("ledger lock");
         let high = state.high.max(now);
@@ -87,9 +62,6 @@ fn refuse(reason: &'static str, jti: Option<&str>) -> Status {
     Status::failed_precondition(reason)
 }
 
-/// Authorizes `r` at `now` against the trusted `keys`, and marks its decision used. Every refusal
-/// is `FAILED_PRECONDITION` with the reason as message. Returns whether the token says no user
-/// attends the task (`una`, set by the Guard): the daemon fences an unattended `exec` from X.
 pub fn authorize(
     keys: &KeySet,
     ledger: &Ledger,
@@ -320,9 +292,6 @@ mod tests {
         assert_eq!(reason(&keys, &r, last + 1), "token_expired");
     }
 
-    /// A guest restored from a snapshot runs behind until the runtime sets its clock: a token still
-    /// fresh on the stale clock is expired once the clock steps forward, also when its decision was
-    /// used before the step.
     #[test]
     fn a_forward_clock_step_expires_a_token() {
         let (key, keys) = guard();
@@ -335,9 +304,6 @@ mod tests {
         assert_eq!(stepped.message(), "token_expired");
     }
 
-    /// A guest running ahead of the host uses a token, prunes its decision from the ledger later,
-    /// and then has its clock stepped back to where the token verifies again: the token stays
-    /// refused, both before and after the prune.
     #[test]
     fn a_backward_clock_step_never_reopens_a_used_token() {
         let (key, keys) = guard();

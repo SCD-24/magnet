@@ -1,30 +1,7 @@
--- Owning component: operational-store (the routine a task descends from; additive, idempotent).
--- Refs #860 (M1 of the Guard grant stage, infosec review of #1357). The grant stage reads a
--- routine's grant for the task whose runtime.task.routine_id is set. A routine run's delegated
--- children, sub-agents and agent-message wakes are unattended too but carried no routine_id, so
--- they skipped the grant. routine_id itself must stay on the routine's own run (the overlap gate,
--- the run caps and the run list count it), so the origin travels in its own column:
--- runtime.task.origin_routine_id is the routine a task descends from, copied by agent-runtime from
--- the parent task (its routine_id, else its own origin) when it inserts a delegated child, a
--- sub-agent's child or a wake task. NULL means no routine in the lineage. Nothing sets it from a
--- request or a model: it is written by the same inserts that write parent_task_id.
--- Locks: ALTER TABLE takes an ACCESS EXCLUSIVE lock on runtime.task until this migration commits;
--- adding a nullable column is a catalog change only, and lock_timeout bounds the wait (on a
--- timeout the transaction rolls back and the next migrate run retries the file).
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE runtime.task ADD COLUMN IF NOT EXISTS origin_routine_id public.ulid;
 
--- The Guard's one answer: the routine a task runs for or descends from, and whether that could be
--- decided. Sources, in order: the task's own routine_id or origin_routine_id, the nearest ancestor
--- (parent_task_id) that has either, and the routine of the root task of the task's run (run_id is
--- the routine run's own task id, and every descendant keeps it), so a child made before this column
--- existed still resolves. resolved is true when a routine was found or the chain ended at a task
--- with no parent; it is false when the task is not visible, a parent row is missing, or the chain
--- is deeper than 32, so the Guard can refuse in enforce instead of reading "no routine". Same
--- shape as policy.run_request (0230): SECURITY DEFINER owned by runtime_owner, EXECUTE only for
--- policy_owner. runtime_owner's task_principal_lookup policy (0010) sees every tenant's tasks, so
--- the function filters on app.user_id itself, for every task it reads.
 DROP FUNCTION IF EXISTS policy.task_routine_origin(public.ulid);
 
 CREATE FUNCTION policy.task_routine_origin(p_task_id public.ulid)

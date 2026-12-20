@@ -36,7 +36,6 @@ const CONTEXT = 'Check the parser change.';
 const BLOCKING = { severity: 'blocking', file: 'src/parser.ts', line: 3, text: 'Breaks input.' };
 const MINOR = { severity: 'minor', text: 'Rename the helper.' };
 
-/** The p_args of a record with `findings`. */
 const recordArgs = (findings: PlanArgs[], extra: PlanArgs = {}): PlanArgs => ({
   verdict: 'changes_requested',
   summary: 'Two issues.',
@@ -44,7 +43,6 @@ const recordArgs = (findings: PlanArgs[], extra: PlanArgs = {}): PlanArgs => ({
   ...extra,
 });
 
-/** Records the review of `review` as its reviewer's own task. */
 function record(
   c: pg.Client,
   review: StartedReview,
@@ -54,12 +52,10 @@ function record(
   return callPlan(c, U, 'record_review', review.childTaskId, args, tainted);
 }
 
-/** Expects record_review from `taskId` to refuse with `code`. */
 function recordRefused(c: pg.Client, taskId: string, args: PlanArgs, code: string): Promise<void> {
   return expectRefused(c, U, { fn: 'record_review', taskId, args }, code);
 }
 
-/** Expects request_review from `taskId` to refuse with `code`. */
 function requestRefused(c: pg.Client, taskId: string, args: PlanArgs, code: string): Promise<void> {
   return expectRefused(c, U, { fn: 'request_review', taskId, args }, code);
 }

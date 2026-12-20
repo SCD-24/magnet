@@ -11,14 +11,12 @@ const NO_EFFORT = 'This model has no effort setting';
 const EFFORT_USAGE = 'Use /effort [low|medium|high|default].';
 const FEEDBACK_USAGE = 'Use /feedback [bug|idea] <text>.';
 const REPORT = /^(?:(?<kind>bug|idea)(?=\s|$))?(?<text>[\s\S]*)$/i;
-/** The contract's limits on a report; longer client values are cut rather than refused. */
 const TEXT_MAX = 5000;
 const USER_AGENT_MAX = 512;
 const PATH_MAX = 2048;
 const APP_VERSION_MAX = 64;
 const HTTP_TOO_MANY = 429;
 
-/** The level to save (null clears it), or undefined when the word is not a level. */
 function parseEffort(word: string): AgentEffort | null | undefined {
   const wanted = word.toLowerCase();
   if (wanted === 'default') return null;
@@ -26,7 +24,6 @@ function parseEffort(word: string): AgentEffort | null | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** False only when the catalogue says the agent's model takes no effort; else the server decides. */
 async function takesEffort(ctx: CommandContext, detail: AgentDetail): Promise<boolean> {
   const { provider, model } = detail.effective_model ?? {
     provider: detail.model_provider,
@@ -37,7 +34,6 @@ async function takesEffort(ctx: CommandContext, detail: AgentDetail): Promise<bo
   return option?.supports_effort !== false;
 }
 
-/** The agent as read now, or undefined after saying its model has no effort setting. */
 async function readAgent(ctx: CommandContext, agentId: string): Promise<AgentDetail | undefined> {
   const detail = await ctx.api.getAgentDetail(agentId);
   if (await takesEffort(ctx, detail)) return detail;
@@ -116,7 +112,6 @@ function parseReport(raw: string): { kind: FeedbackKind; text: string } {
   return { kind, text: (groups?.text ?? '').trim() };
 }
 
-/** Where the report is sent from; the path carries no query or fragment. */
 function clientInfo() {
   const version = getWebBuild().version;
   return {
@@ -134,7 +129,6 @@ function sendFailure(error: unknown): string {
   return 'Your feedback was not sent. Try again later.';
 }
 
-/** Throws on a failure, so the composer reports it and puts the typed report back. */
 async function sendFeedback(ctx: CommandContext, { raw }: CommandArgs): Promise<void> {
   const report = parseReport(raw);
   if (report.text === '') return fail(ctx, 'Write your feedback', FEEDBACK_USAGE);
@@ -162,5 +156,4 @@ const feedbackCommand: SlashCommand = {
   run: sendFeedback,
 };
 
-/** `/effort` and `/feedback`. */
 export const settingsCommands: readonly SlashCommand[] = [effortCommand, feedbackCommand];

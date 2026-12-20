@@ -1,5 +1,3 @@
-//! Unit tests of the `install` agent input.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,9 +22,6 @@ pub(crate) const STRIP: &str =
 pub(crate) const CLEAR_LISTS: &str = "find /var/lib/apt/lists -mindepth 1 -delete";
 pub(crate) const DPKG: &str = "dpkg-query -W --showformat=${Package}=${Version}\\n";
 
-/// A [`FakeHost`] whose package listing changes once the apt unit ran; with a gate, the apt
-/// unit (or, with `strip_gate`, the setuid strip) says when it started and waits to be
-/// released. With `panics`, the apt unit panics.
 #[derive(Default)]
 pub(crate) struct AptHost {
     pub(crate) inner: FakeHost,
@@ -64,7 +59,6 @@ impl AptHost {
     }
 }
 
-/// Says that `gate` was reached and waits to be released; nothing without a gate.
 async fn pass(gate: Option<&(Notify, Notify)>) {
     if let Some((started, release)) = gate {
         started.notify_one();
@@ -168,7 +162,6 @@ fn parse_refuses_every_privilege_package() {
     }
 }
 
-/// The `sh` script the install unit must run.
 fn expected_script() -> String {
     let proxy = "-o Acquire::http::Proxy=http://127.0.0.1:3128 -o Acquire::https::Proxy=http://127.0.0.1:3128";
     format!(
@@ -208,7 +201,6 @@ fn the_unit_runs_apt_as_root_behind_the_egress_relay_only() {
         .any(|a| a.starts_with("--uid") || a.starts_with("--gid")));
 }
 
-/// Installs `jq` on a host where apt prints `Setting up jq` and exits 0.
 async fn install_jq() -> (Arc<AptHost>, InputOutput) {
     let host = AptHost::new();
     let reply = LimitedReply {
@@ -330,7 +322,6 @@ async fn a_second_install_while_one_runs_is_refused_not_queued() {
     assert_eq!(units.count(), 2, "the refused install never ran");
 }
 
-/// A manager with `AGENT`'s desktop running on display 3.
 async fn running(host: &Arc<AptHost>) -> (DesktopManager, tempfile::TempDir) {
     host.inner.reply("id -u", 0, "20001\n");
     host.inner.reply("systemctl is-active", 3, "");

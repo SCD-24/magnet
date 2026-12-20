@@ -1,5 +1,3 @@
--- Owning component: memory-store (schema memory).
--- The ANN index on embedding is deferred: the vector column is unsized for now.
 CREATE TABLE IF NOT EXISTS memory.memory_item (
   id public.ulid PRIMARY KEY,
   scope text NOT NULL CHECK (scope IN ('private', 'team', 'profile')),

@@ -1,7 +1,3 @@
-//! A RUNNING VM off the target image is never reset because it is used: the idle loop moves it
-//! onto the target once it has been quiet for `IMAGE_MOVE_QUIET_SECS` and a restart would hurt no
-//! work on it. `RestartToApply` and `Reset` move it at once.
-
 use std::sync::Arc;
 
 use computer_runtime::config::IdleTimers;
@@ -16,7 +12,6 @@ use crate::common::{isolated, Fixture, AGENT, USER};
 use crate::image::TARGET;
 use crate::wake_sleep::syncs;
 
-/// A lifecycle over `e`'s stores, driver and clock whose target image is [`TARGET`].
 fn retargeted(e: &Env<Fixture>) -> Lifecycle {
     Lifecycle::new(
         e.f.store.clone(),
@@ -30,7 +25,6 @@ fn retargeted(e: &Env<Fixture>) -> Lifecycle {
     .with_programs(e.programs.clone())
 }
 
-/// `AGENT`'s isolated VM, RUNNING on digest `digest-a`.
 async fn running_vm(e: &Env<Fixture>) -> VmRow {
     let change = Change {
         isolated: true,
@@ -152,8 +146,6 @@ async fn an_input_hold_stops_the_quiet_move_until_it_is_released() {
     assert_eq!(e.f.driver.count("reset"), 1);
 }
 
-/// The quiet move of a RUNNING VM onto the target image flushes its guest's filesystems before
-/// the reset deletes its snapshot.
 #[tokio::test]
 async fn the_quiet_move_of_a_running_vm_syncs_its_filesystems_first() {
     let e = env();

@@ -1,21 +1,11 @@
-//! What `/healthz` says about the `/shared` sync (audit finding M10): a sync that stopped, lost
-//! its watcher or no longer pulls is reported, instead of the daemon looking healthy.
-//!
-//! Nothing is reported until the sync loop has started: a daemon whose sync is off by
-//! configuration, or still waiting for the shared disk, stays healthy as before.
-
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-/// A sync with no successful pull for this long (ten pull intervals) is reported as stalled.
 pub const PULL_STALE_AFTER: Duration = Duration::from_secs(300);
-/// A watcher that has been down this long (the longest reopen back-off) is reported; a shorter
-/// gap is the watcher reopening itself.
 pub const WATCHER_DOWN_AFTER: Duration = Duration::from_secs(60);
 
-/// The sync's health, written by the sync tasks and read by the health endpoint; cheap to clone.
 #[derive(Debug, Clone, Default)]
 pub struct SyncHealth(Arc<Mutex<State>>);
 
@@ -28,7 +18,6 @@ struct State {
     stale_logged: bool,
 }
 
-/// The health of this process's `/shared` sync, which `/healthz` reads.
 #[must_use]
 pub fn sync_health() -> SyncHealth {
     static HEALTH: OnceLock<SyncHealth> = OnceLock::new();
@@ -40,20 +29,16 @@ impl SyncHealth {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The sync loop started at `now`: from here on its pulls and watcher are watched.
     pub fn running(&self, now: Instant) {
         let mut st = self.state();
         st.running = true;
         st.last_pull_ok = Some(now);
     }
 
-    /// A pull finished without error at `now`.
     pub fn pull_ok(&self, now: Instant) {
         self.progress(now);
     }
 
-    /// The sync got somewhere at `now`: a pull finished, or a change of a pull still going was
-    /// applied. A long pull (a fresh disk restoring) that keeps progressing is not stalled.
     pub fn progress(&self, now: Instant) {
         let mut st = self.state();
         st.last_pull_ok = Some(now);
@@ -62,31 +47,25 @@ impl SyncHealth {
         }
     }
 
-    /// The watcher ended at `now`; it is being reopened.
     pub fn watcher_down(&self, now: Instant) {
         self.state().watcher_down_since.get_or_insert(now);
     }
 
-    /// A watcher is open again.
     pub fn watcher_up(&self) {
         self.state().watcher_down_since = None;
     }
 
-    /// The sync stopped for good; health reports `reason` until the daemon restarts. `/healthz`
-    /// is unauthenticated, so `reason` is a fixed code: put the details in the log instead.
     pub fn failed(&self, reason: &'static str) {
         tracing::error!(reason, "shared sync stopped: health reports it");
         self.state().failed = Some(reason.to_owned());
     }
 
-    /// The sync loop ended on a clean shutdown: nothing to report.
     pub fn finished(&self) {
         let mut st = self.state();
         st.running = false;
         st.watcher_down_since = None;
     }
 
-    /// What is wrong with the sync at `now`, `None` when nothing is.
     #[must_use]
     pub fn problem_at(&self, now: Instant) -> Option<String> {
         let mut st = self.state();
@@ -123,7 +102,6 @@ impl SyncHealth {
         ))
     }
 
-    /// [`Self::problem_at`] for the current time.
     #[must_use]
     pub fn problem(&self) -> Option<String> {
         self.problem_at(Instant::now())

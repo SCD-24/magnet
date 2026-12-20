@@ -1,4 +1,3 @@
-//! Approval lifecycle integration tests (DB-gated on `DATABASE_URL`, fake clients).
 #![allow(clippy::result_large_err)]
 mod common;
 

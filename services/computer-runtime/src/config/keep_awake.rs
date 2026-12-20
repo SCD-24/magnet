@@ -1,26 +1,13 @@
-//! Bounds of a background program's keep-awake time, the grace time of an unanswered check and
-//! the most minutes a `run_job` may run.
-
 use token_verify::input::{KEEP_AWAKE_MINUTES_CODEC_MAX, RUN_JOB_MINUTES_CODEC_MAX};
 
 use super::ConfigError;
 
-/// Fewest minutes a keep-awake time may have when `PROGRAM_KEEP_AWAKE_MIN_MINUTES` is unset.
 pub const DEFAULT_KEEP_AWAKE_MIN_MINUTES: i64 = 10;
-/// Most minutes a keep-awake time may have when `PROGRAM_KEEP_AWAKE_MAX_MINUTES` is unset (a day).
 pub const DEFAULT_KEEP_AWAKE_MAX_MINUTES: i64 = 1_440;
-/// Seconds an asked check keeps the VM awake without an answer when
-/// `PROGRAM_KEEP_AWAKE_GRACE_SECS` is unset (15 minutes).
 pub const DEFAULT_KEEP_AWAKE_GRACE_SECS: i64 = 900;
-/// Most minutes a `run_job` may run when `RUN_JOB_MAX_MINUTES` is unset.
 pub const DEFAULT_RUN_JOB_MAX_MINUTES: i64 = 120;
-/// Automatic renewals in a row when `PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX` is unset: none, so a check
-/// that comes due always asks the agent.
 pub const DEFAULT_KEEP_AWAKE_AUTO_RENEW_MAX: i64 = 0;
-/// Most automatic renewals in a row the setting may allow.
 pub const KEEP_AWAKE_AUTO_RENEW_MAX_CEILING: i64 = 10;
-/// Most minutes of automatic renewals in a row, all together, when
-/// `PROGRAM_KEEP_AWAKE_AUTO_RENEW_TOTAL_MINUTES` is unset (a day).
 pub const DEFAULT_KEEP_AWAKE_AUTO_RENEW_TOTAL_MINUTES: i64 = 1_440;
 
 const MIN_KEY: &str = "PROGRAM_KEEP_AWAKE_MIN_MINUTES";
@@ -30,25 +17,13 @@ const RUN_JOB_MAX_KEY: &str = "RUN_JOB_MAX_MINUTES";
 const AUTO_RENEW_KEY: &str = "PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX";
 const AUTO_RENEW_TOTAL_KEY: &str = "PROGRAM_KEEP_AWAKE_AUTO_RENEW_TOTAL_MINUTES";
 
-/// The deployment's keep-awake bounds: `start_program`'s `keep_awake_minutes` and
-/// `keep_program_awake`'s `minutes` must lie in `min_minutes..=max_minutes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeepAwakeLimits {
-    /// Fewest minutes (`PROGRAM_KEEP_AWAKE_MIN_MINUTES`).
     pub min_minutes: i64,
-    /// Most minutes (`PROGRAM_KEEP_AWAKE_MAX_MINUTES`), at most the codec's own bound.
     pub max_minutes: i64,
-    /// Seconds an asked, unanswered check keeps holding (`PROGRAM_KEEP_AWAKE_GRACE_SECS`).
     pub grace_secs: i64,
-    /// Most minutes a `run_job` may run (`RUN_JOB_MAX_MINUTES`), at most the codec's own bound.
     pub run_job_max_minutes: i64,
-    /// Most renewals in a row a due check makes without asking the agent, because its program's
-    /// log changed since the last look (`PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX`, 0 to 10). 0, the
-    /// default, turns it off: every due check asks the agent.
     pub auto_renew_max: i64,
-    /// Most minutes all the automatic renewals since the agent's own last renewal may add up to
-    /// (`PROGRAM_KEEP_AWAKE_AUTO_RENEW_TOTAL_MINUTES`, default a day). A renewal that would pass
-    /// it asks the agent instead, so a long `minutes` cannot be repeated `auto_renew_max` times.
     pub auto_renew_total_minutes: i64,
 }
 
@@ -65,7 +40,6 @@ impl Default for KeepAwakeLimits {
     }
 }
 
-/// `key` as a positive whole number no larger than `most`, or `default` when unset.
 fn positive(
     get: &impl Fn(&str) -> Option<String>,
     key: &str,
@@ -83,8 +57,6 @@ fn positive(
 }
 
 impl KeepAwakeLimits {
-    /// Reads the limits through `get` (an environment lookup). A minimum above the maximum is an
-    /// error on `PROGRAM_KEEP_AWAKE_MIN_MINUTES`.
     pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let defaults = Self::default();
         let most = KEEP_AWAKE_MINUTES_CODEC_MAX;

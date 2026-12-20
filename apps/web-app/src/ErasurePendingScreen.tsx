@@ -3,15 +3,10 @@ import { ApiError } from './api';
 import type { AccountErasureApi, ErasureStatus } from './accountErasureApi';
 import type { AuthClient, StepUpState } from './auth';
 
-/** Props of ErasurePendingScreen. */
 export interface ErasurePendingScreenProps {
-  /** Erasure client; without it the screen only explains and offers sign out. */
   erasure: AccountErasureApi | undefined;
-  /** Re-authenticates with the step-up level; the cancel needs a fresh sign-in. */
   stepUp: (state: StepUpState) => Promise<void>;
-  /** True when the user just came back from the step-up redirect started by the cancel button. */
   confirmed: boolean;
-  /** Called once the request is cancelled, so the session loads again. */
   onCancelled: () => void;
   onSignOut: () => void;
 }
@@ -39,7 +34,6 @@ interface GraceDate {
   text: string;
 }
 
-/** The end of the grace period as an instant with its zone, so a reader knows until when. */
 function graceOf(status: ErasureStatus | null): GraceDate | null {
   if (status?.graceUntil == null) return null;
   const date = new Date(status.graceUntil);
@@ -50,34 +44,26 @@ function graceOf(status: ErasureStatus | null): GraceDate | null {
   };
 }
 
-/** When this page last reloaded for an ended request; the fallback when sessionStorage throws. */
 let lastEndedReloadAt = 0;
 
-/** Test hook: forget the in-memory timestamp. */
 export function resetEndedReloadGuard(): void {
   lastEndedReloadAt = 0;
 }
 
-/** True once per gap: a status that keeps saying "ended" while the gate stays must not loop. */
 function mayReloadForEnded(): boolean {
   const now = Date.now();
   let last = lastEndedReloadAt;
   try {
     last = Math.max(last, Number(window.sessionStorage.getItem(ENDED_RELOAD_KEY) ?? '0'));
-  } catch {
-    // Storage blocked: the in-memory timestamp still limits the reloads.
-  }
+  } catch {}
   if (now - last < ENDED_RELOAD_GAP_MS) return false;
   lastEndedReloadAt = now;
   try {
     window.sessionStorage.setItem(ENDED_RELOAD_KEY, String(now));
-  } catch {
-    // Storage blocked: nothing more to record.
-  }
+  } catch {}
   return true;
 }
 
-/** Reads the request once so the notice can name the deadline and the state. */
 function useErasureStatus(
   erasure: AccountErasureApi | undefined,
   onEnded: () => void,
@@ -85,7 +71,6 @@ function useErasureStatus(
   const [status, setStatus] = useState<ErasureStatus | null>(null);
   useEffect(() => {
     let alive = true;
-    // A failed read only hides the date; the cancel still works.
     void erasure?.getStatus().then(
       (s) => {
         if (!alive) return;
@@ -97,13 +82,11 @@ function useErasureStatus(
     return () => {
       alive = false;
     };
-    // The status is read once per client; onEnded is the session reload and may change identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [erasure]);
   return status;
 }
 
-/** Cancels the request; a stale sign-in goes through the step-up redirect and returns here. */
 function useCancel(props: ErasurePendingScreenProps): { state: Cancel; run: () => void } {
   const { erasure, stepUp, onCancelled } = props;
   const [state, setState] = useState<Cancel>('idle');
@@ -115,7 +98,6 @@ function useCancel(props: ErasurePendingScreenProps): { state: Cancel; run: () =
         void stepUp(STEP_UP_FROM_CANCEL).catch(() => setState('failed'));
         return;
       }
-      // 404 no_pending_request: the request ended meanwhile, so reloading shows the real state.
       if (error instanceof ApiError && error.status === HTTP_NOT_FOUND) return onCancelled();
       setState('failed');
     });
@@ -185,12 +167,6 @@ function CancelButton({ cancel }: { cancel: { state: Cancel; run: () => void } }
   );
 }
 
-/**
- * Shown instead of the app while the account has an open erasure request (the grace period).
- * The only thing the user can do is cancel the request (after a fresh sign-in) or sign out.
- * @param props - the erasure client, the step-up redirect and the handlers.
- * @returns the screen.
- */
 export function ErasurePendingScreen(props: ErasurePendingScreenProps) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
@@ -216,7 +192,6 @@ export function ErasurePendingScreen(props: ErasurePendingScreenProps) {
   );
 }
 
-/** What App passes down: the clients and handlers the screen is built from. */
 export interface ErasureGateProps {
   accountErasure?: AccountErasureApi | undefined;
   auth: Pick<AuthClient, 'stepUp' | 'signOut'>;
@@ -224,11 +199,6 @@ export interface ErasureGateProps {
   onRetry: () => void;
 }
 
-/**
- * The screen wired to the app's auth client and session reload.
- * @param props - what App has at hand.
- * @returns the screen.
- */
 export function ErasureGate(props: ErasureGateProps) {
   return (
     <ErasurePendingScreen

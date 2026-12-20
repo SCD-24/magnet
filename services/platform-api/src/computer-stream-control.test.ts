@@ -13,10 +13,6 @@ import type { SessionCtx } from './computer-stream-session.js';
 import { memoryViewStore } from './view-store-harness.js';
 import type { MemoryViewStore } from './view-store-harness.js';
 
-/**
- * The input holder's stream turns an explicit take over (the grant row) into control tokens for
- * the VM daemon, and nothing else does: the runtime saying the user holds the lock is not enough.
- */
 const USER = ulid();
 const AGENT = ulid();
 const BEARER = 'user-bearer-secret';
@@ -26,9 +22,7 @@ const RENEWALS = 3;
 interface Fixture {
   session: Session;
   store: MemoryViewStore;
-  /** Control tokens sent upstream on OpenStream, in order. */
   sent: string[];
-  /** IssueControlToken requests. */
   minted: unknown[];
   warnings: Record<string, unknown>[];
   emit: (signal: ControlSignal) => void;
@@ -52,10 +46,6 @@ function fakeWs(): EventEmitter & { closed: boolean } {
   return ws;
 }
 
-/**
- * A session, registered as the hub does, whose runtime reports a user hold and whose viewer
- * adopts input (no grant yet).
- */
 async function start(withGuard = true): Promise<Fixture> {
   const store = memoryViewStore();
   const sent: string[] = [];
@@ -132,12 +122,10 @@ describe('control tokens on the holder stream', () => {
   it('mints nothing on runtime lock state alone, then a token per renewal once the user took over', async () => {
     const f = await start();
     await vi.advanceTimersByTimeAsync(CONTROL_RENEW_MS * RENEWALS);
-    // The runtime says USER and the viewer adopted input, but nobody clicked take over.
     expect(f.store.holders.size).toBe(1);
     expect(f.minted).toEqual([]);
     expect(f.sent).toEqual([]);
 
-    // The take over: the control route opens the grant, then announces the holder.
     await f.store.openGrant(USER, AGENT);
     f.emit({ to: 'user' });
     await vi.advanceTimersByTimeAsync(0);

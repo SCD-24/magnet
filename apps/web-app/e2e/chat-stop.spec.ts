@@ -29,20 +29,17 @@ function created(app: Harness, taskId: string): void {
   });
 }
 
-/** The running task is known once Send now shows; a clock run after it starts from the event. */
 async function running(page: Page, app: Harness): Promise<void> {
   created(app, RUNNING);
   await expect(page.getByRole('button', { name: 'Send now' })).toBeVisible();
 }
 
-/** The queued task, known once its first tool line shows (Send now already shows). */
 async function queued(page: Page, app: Harness): Promise<void> {
   created(app, QUEUED);
   app.push(toolCallEvents(QUEUED, 1)[0]);
   await expect(page.locator('.tool-progress-item')).toHaveText('Command — running');
 }
 
-/** Saves a screenshot of the page at desktop width and at 390px. */
 async function shoot(page: Page, name: string): Promise<void> {
   await page.setViewportSize(DESKTOP_VIEWPORT);
   await page.screenshot({ path: `${SHOTS}${name}-desktop.png` });
@@ -108,7 +105,6 @@ test.describe('Send now', () => {
   });
 });
 
-/** Opens the seeded room with its lead (triage) and the second agent both working. */
 async function openWorkingRoom(page: Page): Promise<PushEvent> {
   await page.clock.install();
   const push = await signInWithStream(page);

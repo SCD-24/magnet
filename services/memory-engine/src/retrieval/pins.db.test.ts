@@ -1,11 +1,3 @@
-/**
- * Pinned documents over real Postgres, read and written as a role with exactly memory-engine's two
- * privilege roles. Most tests run in one transaction that takes the migration lock first and is
- * always rolled back (inTx of retrieval-harness.ts); the pin functions' own transactions become
- * savepoints of it. The two concurrent-create tests commit through a pool under withGuard, wait on
- * pg_locks (never on time) and delete their pins in a finally block.
- * Skipped without DATABASE_URL.
- */
 import { createHash } from 'node:crypto';
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
@@ -37,21 +29,18 @@ const FILE_SQL = `INSERT INTO computer.shared_file
 const REWRITE_SQL = 'UPDATE computer.shared_file SET sha256 = $2, size_bytes = $3 WHERE path = $1';
 const REMOVE_SQL = 'DELETE FROM computer.shared_file WHERE path = $1';
 const PIN_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended('pins:' || $1::text, 0))`;
-/** Backends waiting for the agent's pin lock (a bigint key: classid high, objid low 32 bits). */
 const WAITING_SQL = `SELECT count(*)::int AS n FROM pg_locks l,
     (SELECT hashtextextended('pins:' || $1::text, 0) AS k) h
   WHERE l.locktype = 'advisory' AND NOT l.granted AND l.objsubid = 1
     AND l.classid::text::bigint = (h.k >> 32) & 4294967295
     AND l.objid::text::bigint = h.k & 4294967295`;
 
-/** The store's transaction statements, as savepoints of the test transaction. */
 const NESTED: Record<string, string> = {
   BEGIN: 'SAVEPOINT pins_store',
   COMMIT: 'RELEASE SAVEPOINT pins_store',
   ROLLBACK: 'ROLLBACK TO SAVEPOINT pins_store',
 };
 
-/** A pool whose one client is the test transaction, switched to the engine role. */
 function txPool(c: pg.PoolClient): pg.Pool {
   const client = {
     query: (sql: string, params?: unknown[]) => c.query(NESTED[sql] ?? sql, params),
@@ -77,7 +66,6 @@ interface FileSeed {
   size?: number;
 }
 
-/** Stores a shared file row of `user` (as the test role) and its bytes; returns the object key. */
 async function seedFile(c: pg.PoolClient, store: RecordingStore, user: string, seed: FileSeed) {
   const key = seed.key ?? `shared/${user}/${unique()}`;
   const body =
@@ -93,7 +81,6 @@ async function seedFile(c: pg.PoolClient, store: RecordingStore, user: string, s
   return key;
 }
 
-/** Rewrites the file at `path` with `body`: new bytes in the store, new sha256 on the row. */
 async function rewrite(
   c: pg.PoolClient,
   store: RecordingStore,
@@ -109,7 +96,6 @@ async function rewrite(
   store.objects.set(key, bytes);
 }
 
-/** Removes the file row at `path` of `user`. */
 async function removeFile(c: pg.PoolClient, user: string, path: string): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, user);
@@ -134,7 +120,6 @@ const errorOf = (p: Promise<unknown>): Promise<ConnectError> =>
     (e: unknown) => ConnectError.from(e),
   );
 
-/** Expects `p` to be refused with `code` and its message to be the code alone. */
 async function refused(p: Promise<unknown>, message: string, code: Code): Promise<void> {
   const err = await errorOf(p);
   expect([err.rawMessage, err.code]).toEqual([message, code]);
@@ -150,7 +135,6 @@ describe.skipIf(!hasDb)('pinned documents (requires DATABASE_URL)', () => {
   });
 
   type Ctx = { c: pg.PoolClient; p: pg.Pool; user: string; agent: string; store: RecordingStore };
-  /** Runs `fn` with a fresh user and agent, the engine role and a pool over the test transaction. */
   const run = (fn: (t: Ctx) => Promise<void>) => {
     const [user, agent] = [unique(), unique()];
     return inTx(pool, user, async (c) => {
@@ -323,7 +307,6 @@ describe.skipIf(!hasDb)('pinned documents (requires DATABASE_URL)', () => {
       expect((await list(t, t.user, peer)).pins).toHaveLength(1);
     }));
 
-  /** Holds the agent's pin lock while two creates start, then lets them race; returns both. */
   async function race(guard: pg.PoolClient, user: string, agent: string, chars: number) {
     await guard.query('BEGIN');
     await guard.query(PIN_LOCK_SQL, [agent]);
@@ -335,13 +318,11 @@ describe.skipIf(!hasDb)('pinned documents (requires DATABASE_URL)', () => {
       waiting = (await guard.query<{ n: number }>(WAITING_SQL, [agent])).rows[0]?.n ?? 0;
     }
     await guard.query('COMMIT');
-    // Both creates settle before any check, so the finally block deletes every pin they wrote.
     const results = await both;
     if (waiting < 2) throw new Error('the creates never waited for the pin lock');
     return results;
   }
 
-  /** Two concurrent creates where only one fits: exactly one wins, the other is pin_limit. */
   const oneWins = (seeds: number[], chars: number) => {
     const [user, agent] = [unique(), unique()];
     return withGuard(pool, [user], async (guard) => {

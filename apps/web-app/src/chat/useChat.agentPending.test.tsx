@@ -48,7 +48,6 @@ describe('useChat room: one clock per woken agent', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  // In steps, so each phase change re-renders and arms the next timer, as real time would.
   const advance = (ms: number): void => {
     for (let left = ms; left > 0; left -= 1_000) {
       act(() => {

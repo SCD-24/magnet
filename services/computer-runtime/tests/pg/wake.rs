@@ -1,7 +1,3 @@
-//! Wakes against Postgres (migrations 0154, 0155): the shared store behaviour, the
-//! `computer.wake_fired` event and its contract payload, tenant isolation, the cross-tenant sweep
-//! listing, and a Stop read through `computer.task_is_cancelled`.
-
 use computer_runtime::config::WakeLimits;
 use computer_runtime::store::VmRow;
 use computer_runtime::wake::{FiredReason, FiredWake, Registered, WakeStore, WAKE_FIRED_EVENT};
@@ -11,14 +7,12 @@ use crate::common::shared;
 use crate::common::wake::{behaves_as_a_wake_store, wake, NOW};
 use crate::programs::add_task;
 
-/// A seeded user's RUNNING shared VM; returns `(user, agent, vm)`.
 async fn running(e: &Env) -> (String, String, VmRow) {
     let (user, agent) = seed(&e.admin).await;
     let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
     (user, agent, vm)
 }
 
-/// The `computer.wake_fired` payloads of `user` naming `vm_id`.
 async fn fired_payloads(e: &Env, user: &str, vm_id: &str) -> Vec<(serde_json::Value,)> {
     read_events(
         &e.admin,
@@ -94,7 +88,6 @@ async fn the_sweep_listing_reads_pending_wakes_across_tenants_in_deadline_pages(
     let Some(e) = env().await else { return };
     let (_, a, vm_a) = running(&e).await;
     let (_, b, vm_b) = running(&e).await;
-    // Deadlines below any real one, so these two lead the listing.
     let first = wake(&vm_a, &a, &ulid(), false, i64::MIN + 1);
     let second = wake(&vm_b, &b, &ulid(), true, i64::MIN + 2);
     let limits = WakeLimits::default();

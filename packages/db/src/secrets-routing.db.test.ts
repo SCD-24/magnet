@@ -28,12 +28,10 @@ const AGENT_Y = fixture('Y1');
 const AGENT_Z = fixture('Z1');
 const MAX_PREFIXES = 8;
 
-/** One routed secret of `user` on HOST; `agents` empty means no agent (#45 W8): it clashes with nothing. */
 function route(user: string, name: string, prefixes: string[], agents: string[] = [], def = false) {
   return [user, name, HOST, prefixes, agents, def];
 }
 
-/** Runs `sql`, returning the error's code and detail (undefined when it succeeds). */
 async function failure(c: pg.Client, sql: string, params: unknown[]) {
   await c.query('SAVEPOINT attempt');
   try {
@@ -60,7 +58,6 @@ describe.skipIf(!dbUrl)('user secret routing (integration)', () => {
     await c.end();
   });
 
-  /** Runs `fn` as `role` for `user` in a transaction that is always rolled back. */
   async function asRole(role: string, user: string, fn: () => Promise<void>): Promise<void> {
     await c.query('BEGIN');
     try {

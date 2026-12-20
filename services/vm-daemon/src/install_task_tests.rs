@@ -1,5 +1,3 @@
-//! Unit tests of the `install` task outliving its caller.
-
 use std::sync::Arc;
 
 use crate::error::DesktopError;

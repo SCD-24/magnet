@@ -20,9 +20,6 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// deploy/uninstall.sh (#1020, S7 items 21-25): --uninstall and --purge. Docker is replaced by
-// deploy/backup/test/fake-docker.mjs, and backup.sh (real age) makes the backups. The tests check what is
-// deleted, what is kept, the gates and the exact-name volume matching, not Docker or disk scrubbing.
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 const DOMAIN = 'magnet.example.com';
@@ -40,7 +37,6 @@ const PROJECT_VOLUMES = [
   'spire-agent-admin',
   'spire-server-socket',
 ];
-// Volumes of another project and look-alikes: none of these may be deleted.
 const OTHERS = ['other_vault-data', 'p_vault-data-old', 'xp_vault-data', 'p_extra', 'p'];
 
 const hasAge =
@@ -51,7 +47,6 @@ if (!hasAge)
   console.warn('WARNING: age not installed, skipping scripts/uninstall.test.mjs (apt install age)');
 const suite = hasAge ? describe : describe.skip;
 
-// Runs a command on a pseudo terminal and types ANSWER at the first prompt that says "type ".
 const PTY = `
 import os, pty, sys, select
 answers = sys.argv[1].split('|')
@@ -101,7 +96,6 @@ suite('deploy/uninstall.sh', () => {
     cpSync(join(repoRoot, 'deploy/uninstall.sh'), join(repo, 'deploy/uninstall.sh'));
     writeFileSync(
       join(bin, 'docker'),
-      // node would read a `--env-file` after the script name as its own option: drop Compose's global flags here.
       `#!/bin/sh\nif [ "$1" = compose ]; then shift; while [ "$1" = --env-file ] || [ "$1" = -f ]; do shift 2; done; set -- compose "$@"; fi\nexec node "${join(repo, 'deploy/backup/test/fake-docker.mjs')}" "$@"\n`,
     );
     chmodSync(join(bin, 'docker'), 0o755);
@@ -117,7 +111,6 @@ suite('deploy/uninstall.sh', () => {
       mkdirSync(join(state, 'volumes', v), { recursive: true });
     writeFileSync(join(state, 'volumes/p_vault-init-data/unseal-key'), 'UNSEAL');
     writeFileSync(join(state, 'volumes/other_vault-data/keep'), 'other project');
-    // backup.sh writes a version marker (#1090) and needs one migration file in the checkout.
     mkdirSync(join(repo, 'db/migrations'), { recursive: true });
     writeFileSync(join(repo, 'db/migrations/0001_init.sql'), '-- x\n');
     writeFileSync(join(repo, '.env'), `MAGNET_DOMAIN=${DOMAIN}\nTEMPORAL_PAYLOAD_KEY=k1:SECRET\n`);
@@ -160,7 +153,6 @@ suite('deploy/uninstall.sh', () => {
         join(inst.repo, 'deploy/backup/backup.sh'),
         '--recipient',
         pub,
-        // classical test key: this suite tests uninstall, not which keys backup.sh accepts (see backup.test.mjs)
         '--allow-legacy-recipient',
         '--out',
         inst.out,
@@ -171,7 +163,6 @@ suite('deploy/uninstall.sh', () => {
     assert.equal(r.status, 0, r.stderr);
     return readdirSync(inst.out).find((f) => f.endsWith('.tar.age'));
   };
-  /** Everything is still there. */
   function assertIntact(inst) {
     assert.deepEqual(volumes(inst), [...PROJECT_VOLUMES.map((v) => `p_${v}`), ...OTHERS].sort());
     for (const f of ['.env', 'deploy/rendered/realm/magnet-realm.json', '.agent-vm-image/rootfs']) {
@@ -253,7 +244,6 @@ suite('deploy/uninstall.sh', () => {
       assert.match(r.stderr, /no magnet-backup/);
       const file = makeBackup(inst);
       const path = join(inst.out, file);
-      // A stale backup.
       const old = new Date('2020-01-01T00:00:00Z');
       const staleName = 'magnet-backup-20200101T000000Z.tar.age';
       rmSync(path);
@@ -266,7 +256,6 @@ suite('deploy/uninstall.sh', () => {
       assert.match(r.stderr, /older than 24 hours/);
       rmSync(join(inst.out, staleName));
       rmSync(join(inst.out, `${staleName}.sha256`));
-      // Recent name but no checksum file, empty file, damaged file.
       const stamp = file;
       writeFileSync(join(inst.out, stamp), 'data');
       r = run(inst, args);
@@ -284,7 +273,7 @@ suite('deploy/uninstall.sh', () => {
       const inst = makeInstall();
       const file = makeBackup(inst);
       const old = new Date('2020-01-01T00:00:00Z');
-      utimesSync(join(inst.out, file), old, old); // old mtime, fresh name: accepted
+      utimesSync(join(inst.out, file), old, old);
       const r = run(inst, ['--purge', '--out', inst.out, '--confirm-domain', DOMAIN]);
       assert.equal(r.status, 0, r.stdout + r.stderr);
     });
@@ -358,7 +347,6 @@ suite('deploy/uninstall.sh', () => {
         calls(inst).filter((c) => /^compose down/.test(c)),
         ['compose down'],
       );
-      // The order: list names, down, then rm.
       const c = calls(inst);
       assert.ok(
         c.findIndex((x) => x === 'compose config --volumes') <
@@ -372,7 +360,6 @@ suite('deploy/uninstall.sh', () => {
       }
       assert.ok(!existsSync(inst.tls), 'TLS directory');
       assert.ok(!existsSync(join(inst.out, '.magnet-restore.Zz9')), 'leftover restore directory');
-      // The backups are not touched.
       assert.ok(existsSync(join(inst.out, file)) && existsSync(join(inst.out, `${file}.sha256`)));
       assert.ok(existsSync(join(inst.repo, 'deploy/uninstall.sh')), 'the checkout stays');
       assert.match(r.stdout, /Deleting is not scrubbing/);
@@ -412,7 +399,7 @@ suite('deploy/uninstall.sh', () => {
 
     test('matches volume names exactly: a look-alike does not make a missing volume "exist"', () => {
       const inst = makeInstall();
-      rmSync(join(inst.state, 'volumes/p_vault-data'), { recursive: true }); // p_vault-data-old stays
+      rmSync(join(inst.state, 'volumes/p_vault-data'), { recursive: true });
       const r = run(inst, ['--purge', '--no-backup', '--confirm-domain', DOMAIN]);
       assert.equal(r.status, 0, r.stdout + r.stderr);
       assert.ok(
@@ -439,7 +426,6 @@ suite('deploy/uninstall.sh', () => {
       let r = run(inst, ['--purge', '--no-backup', '--confirm-domain', DOMAIN]);
       assert.equal(r.status, 0);
       assert.ok(existsSync(keyCopy), 'not looked for, not removed');
-      // With --identity and no terminal: refused without the second confirmation.
       const inst2 = makeInstall();
       const key2 = join(inst2.dir, 'restore-key.txt');
       cpSync(identity, key2);
@@ -495,7 +481,6 @@ suite('deploy/uninstall.sh', () => {
   });
 
   describe('--purge reads MAGNET_TLS_DIR from .env (infosec M1 on #1094)', () => {
-    // The install keeps its TLS directory only in .env, as Compose reads it; the shell has no MAGNET_TLS_DIR.
     function envOnlyInstall(value) {
       const inst = makeInstall();
       delete inst.env.MAGNET_TLS_DIR;
@@ -691,7 +676,7 @@ suite('deploy/uninstall.sh', () => {
       const stuck = join(inst.repo, 'tls-stuck');
       mkdirSync(join(stuck, 'ca'), { recursive: true });
       writeFileSync(join(stuck, 'ca/ca.key'), 'CA-KEY');
-      chmodSync(join(stuck, 'ca'), 0o500); // rm cannot unlink ca.key
+      chmodSync(join(stuck, 'ca'), 0o500);
       try {
         const r = run(inst, args);
         assert.notEqual(r.status, 0, r.stdout + r.stderr);
@@ -708,7 +693,7 @@ suite('deploy/uninstall.sh', () => {
       if (process.getuid?.() === 0) return t.skip('root can delete in a read-only directory');
       const inst = envOnlyInstall('tls-i2');
       mkdirSync(join(inst.repo, 'tls-i2'));
-      chmodSync(inst.repo, 0o500); // .env cannot be unlinked from a directory without write permission
+      chmodSync(inst.repo, 0o500);
       try {
         const r = run(inst, args);
         assert.notEqual(r.status, 0, r.stdout + r.stderr);

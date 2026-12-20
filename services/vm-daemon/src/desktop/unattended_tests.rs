@@ -1,7 +1,3 @@
-//! Tests of what an unattended task (the Guard's token says `una`) may not run in the daemon:
-//! `exec_root` and `install` are refused before any command, whatever the Guard decided, and
-//! `exec` and `start_program` run unattended on the vsock transport only (#860).
-
 use super::programs_tests::{start_args, vsock_running};
 use super::session_tests::{healthy_host, running, strings, AGENT};
 use crate::error::DesktopError;
@@ -51,8 +47,6 @@ async fn an_attended_token_still_runs_exec_root() {
 
 #[tokio::test]
 async fn a_malformed_root_input_is_still_malformed_when_unattended() {
-    // The kind is parsed first: a bad argument list is an invalid argument, not a policy refusal,
-    // so the refusal never hides a client bug.
     let host = healthy_host();
     let (m, _) = running(&host).await;
     let err = m
@@ -113,7 +107,6 @@ async fn an_attended_token_still_runs_exec_on_tcp() {
 
 #[tokio::test]
 async fn the_tcp_refusal_comes_after_the_arguments_are_checked() {
-    // A bad argument list is an invalid argument, whatever the transport.
     let host = healthy_host();
     let (m, _) = running(&host).await;
     let err = m

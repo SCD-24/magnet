@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TaskCancelRecord } from './task-cancel-record.js';
 import type { WorkflowDescriber } from './task-reconcile.js';
 
-/** The task row the closing step reads in the tenant's context; undefined: no longer unfinished. */
 let taskRow: Record<string, unknown> | undefined;
 const closed: TaskCancelRecord[] = [];
 let closeKind = 'cancelled';
@@ -41,7 +40,6 @@ const NOW = Date.UTC(2026, 11, 6, 12, 0, 0);
 
 const logger = { error: vi.fn(), info: vi.fn(), warn: vi.fn(), debug: vi.fn() };
 
-/** A pool whose lister returns `rows` and records its parameters. */
 function poolListing(rows: { id: string; user_id: string; workflow_id: string }[]) {
   const calls: unknown[][] = [];
   const pool = {
@@ -53,7 +51,6 @@ function poolListing(rows: { id: string; user_id: string; workflow_id: string }[
   return { pool, calls };
 }
 
-/** A Temporal fake: describe answers by workflow id with a status name, or throws. */
 function temporalOf(answers: Record<string, string | Error>): WorkflowDescriber & {
   asked: string[];
 } {
@@ -328,7 +325,6 @@ describe('reconcileTasks', () => {
 });
 
 describe('createTaskReconcileTimer', () => {
-  /** A pool that grants (or refuses) the advisory lock and lists `rows`. */
   function lockPool(got: boolean, rows: unknown[]): { pool: pg.Pool; released: boolean[] } {
     const released: boolean[] = [];
     const holder = {

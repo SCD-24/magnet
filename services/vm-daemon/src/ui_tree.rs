@@ -1,54 +1,34 @@
-//! Plain-text rendering of the `ui_tree` helper's records. The helper only collects: it prints
-//! one JSON object holding flat records of the visible accessibility nodes. This module orders
-//! them (page content before browser chrome), formats one line per element, adds the visible
-//! static text and fits everything into [`OUTPUT_MAX_CHARS`], so the worker's text cap never
-//! cuts the output mid-structure. The output is untrusted page content, and secrets in it are
-//! redacted: password-field values are never shown and token-like strings are replaced.
-
 use std::fmt::Write as _;
 
 use serde_json::Value;
 
 use crate::ui_redact::{is_secret_role, redact_capped, REDACTED};
 
-/// Largest rendered output, in bytes. Below the worker's 24000-character cap on computer text.
 pub const OUTPUT_MAX_CHARS: usize = 5_800;
-/// Longest element value kept, in characters.
 const VALUE_MAX_CHARS: usize = 120;
-/// Longest role, name or window title kept, in characters.
 const NAME_MAX_CHARS: usize = 200;
-/// Longest line of the `Text:` section, in characters.
 const TEXT_LINE_MAX_CHARS: usize = 300;
-/// Marks a value or name cut to its limit.
 const ELLIPSIS: &str = "...";
-/// Heading of the static-text section.
 const TEXT_HEADING: &str = "Text:";
-/// Length of a screen-coordinates box: x, y, width, height.
 const BOUNDS_LEN: usize = 4;
 
-/// One visible accessibility node.
 struct Record {
     role: String,
     name: String,
     value: Option<String>,
     states: Vec<String>,
     bounds: [i64; BOUNDS_LEN],
-    /// Static text, listed in the `Text:` section instead of as an element.
     text: bool,
-    /// Inside the browser's document subtree rather than its chrome.
     page: bool,
 }
 
-/// What the helper printed.
 struct Collected {
     focused_title: Option<String>,
     error: Option<String>,
     records: Vec<Record>,
-    /// Records the helper left out to fit its own node and byte budgets.
     dropped: usize,
 }
 
-/// Renders the helper's JSON output as the model-facing text; `Err` when it is not that JSON.
 pub fn render(raw: &[u8]) -> Result<String, String> {
     let value: Value = serde_json::from_slice(raw).map_err(|e| e.to_string())?;
     Ok(format_tree(&parse(&value)))
@@ -77,7 +57,6 @@ fn parse(v: &Value) -> Collected {
     }
 }
 
-/// The `[left, top, width, height]` of a record, or `None` when absent or malformed.
 fn bounds_of(v: &Value) -> Option<[i64; BOUNDS_LEN]> {
     let b = v["bounds"].as_array()?;
     if b.len() != BOUNDS_LEN {
@@ -90,7 +69,6 @@ fn bounds_of(v: &Value) -> Option<[i64; BOUNDS_LEN]> {
     Some(bounds)
 }
 
-/// The cleaned `(name, value)` of a record; text lines get the longer cap and carry no value.
 fn name_and_value(v: &Value, text: bool) -> (String, Option<String>) {
     let (name_max, value_max) = if text {
         (TEXT_LINE_MAX_CHARS, TEXT_LINE_MAX_CHARS)
@@ -111,7 +89,6 @@ fn record_of(v: &Value) -> Option<Record> {
     let role = clean(v["role"].as_str()?, NAME_MAX_CHARS);
     let (name, mut value) = name_and_value(v, text);
     if is_secret_role(&role) {
-        // Whatever the helper sent, a password is never shown; only that the field is filled.
         value = value.map(|_| REDACTED.to_string());
     }
     if text && name.is_empty() {
@@ -136,11 +113,6 @@ fn states_of(v: &Value) -> Vec<String> {
         .collect()
 }
 
-/// One line of text: control characters (newlines included) become spaces, so page text cannot
-/// break a line, and quotes become apostrophes, so it cannot close a quoted name; over-long text
-/// is cut to `max` chars. Token-like strings are redacted before the cut, so a cut cannot leave
-/// half of one. Text far longer than `max` is cut before redaction (see [`redact_capped`]), which
-/// bounds the time redaction takes.
 fn clean(s: &str, max: usize) -> String {
     let flat: String = s
         .chars()
@@ -187,7 +159,6 @@ fn trailer(dropped: usize) -> String {
     format!("(truncated: {dropped} more elements)")
 }
 
-/// How many of `lines` fit `budget` bytes, each costing its length plus a newline.
 fn fit(lines: &[String], budget: usize) -> usize {
     let mut used = 0;
     lines
@@ -206,7 +177,6 @@ fn append(out: &mut String, lines: &[String]) {
     }
 }
 
-/// The numbered element lines (page content first) and the text lines (page content first).
 fn split_lines(c: &Collected) -> (Vec<String>, Vec<String>) {
     let (mut text, mut elements): (Vec<&Record>, Vec<&Record>) =
         c.records.iter().partition(|r| r.text);
@@ -219,8 +189,6 @@ fn split_lines(c: &Collected) -> (Vec<String>, Vec<String>) {
     (lines, text.iter().map(|r| r.name.clone()).collect())
 }
 
-/// Header, elements (page content first) and text lines fitted to the output cap minus
-/// `reserve`; also the number of records left out.
 fn layout(c: &Collected, reserve: usize) -> (String, usize) {
     let mut out = header(c);
     let (lines, texts) = split_lines(c);

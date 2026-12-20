@@ -22,13 +22,11 @@ const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 const ROOM = { id: THREAD, leadAgentId: AGENT, archived: false, members: [] };
 
-/** A pool answering every read with no rows. */
 const pool = (): pg.Pool => {
   const query = () => Promise.resolve({ rows: [], rowCount: 0 });
   return { connect: () => Promise.resolve({ query, release: () => undefined }) } as never;
 };
 
-/** One buildContext for TASK; the tool names offered. */
 async function offered(over: { spawnDisabled?: boolean; limits?: boolean } = {}) {
   const deps: RuntimeActivityDeps = {
     pool: pool(),

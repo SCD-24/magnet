@@ -1,9 +1,5 @@
-/** Simple line diff of approved text against proposed text. Pure; no dependency. */
-
-/** Which side a line is on. */
 export type DiffKind = 'same' | 'added' | 'removed';
 
-/** One line of the diff. */
 export interface DiffLine {
   readonly kind: DiffKind;
   readonly text: string;
@@ -13,7 +9,6 @@ function toLines(text: string): string[] {
   return text === '' ? [] : text.split('\n');
 }
 
-/** Table where cell [i][j] is the common length of a[i..] and b[j..]. */
 function commonLengths(a: readonly string[], b: readonly string[]): number[][] {
   const lcs: number[][] = Array.from({ length: a.length + 1 }, () =>
     new Array<number>(b.length + 1).fill(0),
@@ -26,13 +21,6 @@ function commonLengths(a: readonly string[], b: readonly string[]): number[][] {
   return lcs;
 }
 
-/**
- * Diff two texts line by line using the longest common subsequence.
- * A changed line shows as its removal followed by its addition.
- * @param approved - the text already approved.
- * @param proposed - the text now proposed.
- * @returns the lines in order, each marked same, added or removed.
- */
 export function lineDiff(approved: string, proposed: string): DiffLine[] {
   const a = toLines(approved);
   const b = toLines(proposed);

@@ -1,6 +1,3 @@
-//! Per-agent computer settings and VM placement against a real database (skipped without
-//! `DATABASE_URL`, which CI sets): versioning, the one-event-per-save audit rule, row-level
-//! security, concurrency and placement through `Lifecycle` with the real `PgStore`.
 mod common;
 
 use std::sync::Arc;
@@ -18,8 +15,6 @@ use sqlx::postgres::{PgPool, PgPoolOptions};
 use sqlx::{Postgres, Transaction};
 use tonic::Code;
 
-// `PgStore` implements both `VmStore` and `SettingsStore`, which share method names, so the
-// VM-store calls are qualified here instead of importing the trait.
 async fn vm_by_key(store: &PgStore, key: &VmKey) -> Option<VmRow> {
     computer_runtime::store::VmStore::get(store, key)
         .await
@@ -44,10 +39,6 @@ struct Env {
     clock: Arc<FakeClock>,
 }
 
-/// Connects the store as `computer_service` (so row-level security applies) and a plain pool
-/// for seeding and inspection; `None` when `DATABASE_URL` is unset.
-/// Panics instead when `REQUIRE_INTEGRATION_SERVICES=1`, so CI never skips silently.
-/// Refuses any database whose name does not end in `_test`.
 async fn env() -> Option<Env> {
     let Some(url) = service_kit::test_db::database_url() else {
         assert!(
@@ -106,7 +97,6 @@ async fn env() -> Option<Env> {
     })
 }
 
-/// Seeds a user owning one agent; returns `(user, agent)`.
 async fn seed(pool: &PgPool) -> (String, String) {
     let (user, agent) = (ulid(), ulid());
     let mut tx = pool.begin().await.unwrap();
@@ -137,7 +127,6 @@ async fn add_agent(tx: &mut Transaction<'_, Postgres>, user: &str, agent: &str) 
     .unwrap();
 }
 
-/// Gives `user` one more agent.
 async fn extra_agent(pool: &PgPool, user: &str) -> String {
     let agent = ulid();
     let mut tx = pool.begin().await.unwrap();
@@ -160,10 +149,6 @@ fn change(isolated: bool, shared_enabled: bool, expected_version: i32) -> Change
     }
 }
 
-/// `(trust, source, user_id, payload)` of every `computer.settings_changed` event of `agent`,
-/// ordered by payload version. Read as `platform_api_reader` scoped to the owning `user`, so
-/// row-level security applies exactly as for the product's own readers (the plain login sees
-/// no event rows under CI's non-superuser `DATABASE_URL`).
 async fn audit(
     pool: &PgPool,
     user: &str,
@@ -183,7 +168,6 @@ async fn audit(
     rows
 }
 
-/// Whether `r` failed with `insufficient_privilege` (row-level security refusal).
 fn refused<T>(r: &Result<T, sqlx::Error>) -> bool {
     match r {
         Err(e) => {
@@ -230,7 +214,6 @@ async fn no_row_means_defaults_and_versions_chain_with_conflicts_keeping_current
         .unwrap();
     assert_eq!(v2.version, 2);
 
-    // Stale versions: create over an existing row, and update with an old or future version.
     for stale in [0, 1, 7] {
         assert_eq!(
             e.store
@@ -321,7 +304,6 @@ async fn a_failing_event_insert_rolls_the_settings_row_back() {
         .unwrap()
         .unwrap();
 
-    // A trigger that only fires for this test's two agents, so parallel tests are unaffected.
     let name = format!("inject_{}", create_agent.to_lowercase());
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE FUNCTION public.{name}() RETURNS trigger LANGUAGE plpgsql AS \
@@ -349,7 +331,6 @@ async fn a_failing_event_insert_rolls_the_settings_row_back() {
     let create_after = e.store.get(&user, &create_agent).await;
     let update_after = e.store.get(&user, &update_agent).await;
 
-    // Remove the injection before asserting, so a failure cannot leave it behind.
     sqlx::query(sqlx::AssertSqlSafe(format!(
         "DROP TRIGGER IF EXISTS {name} ON event_log.event"
     )))
@@ -371,7 +352,6 @@ async fn a_failing_event_insert_rolls_the_settings_row_back() {
     assert_eq!(audit(&e.admin, &user, &create_agent).await.len(), 0);
     assert_eq!(audit(&e.admin, &user, &update_agent).await.len(), 1);
 
-    // With the injection gone the same save succeeds.
     let ok = e
         .store
         .save(&user, &create_agent, &change(true, true, 0), 13)
@@ -387,7 +367,6 @@ async fn the_event_policy_refuses_wrong_trust_wrong_source_and_another_tenant() 
     let (other, _) = seed(&e.admin).await;
     let ty = "computer.settings_changed";
 
-    // Control: the permitted shape is admitted.
     let mut tx = scoped(&e.admin, "computer_service", &user).await;
     let ok = sqlx::query(EVENT_INSERT)
         .bind(ulid())
@@ -401,7 +380,6 @@ async fn the_event_policy_refuses_wrong_trust_wrong_source_and_another_tenant() 
     assert!(ok.is_ok(), "{ok:?}");
     tx.rollback().await.unwrap();
 
-    // (trust, source, event user_id) - each differs from the permitted shape in one way.
     let cases = [
         ("user", "computer-runtime", &user),
         ("system", "platform-api", &user),
@@ -437,7 +415,6 @@ async fn direct_sql_cannot_write_settings_for_unowned_agents_or_change_the_owner
     let insert =
         "INSERT INTO computer.agent_settings (user_id, agent_id) VALUES ($1::text, $2::text)";
 
-    // Own tenant, but an agent owned by someone else.
     let mut tx = scoped(&e.admin, "computer_service", &user).await;
     let r = sqlx::query(insert)
         .bind(&user)
@@ -447,7 +424,6 @@ async fn direct_sql_cannot_write_settings_for_unowned_agents_or_change_the_owner
     assert!(refused(&r), "{r:?}");
     tx.rollback().await.unwrap();
 
-    // Another tenant's user_id (with their own agent) under this tenant's GUC.
     let mut tx = scoped(&e.admin, "computer_service", &user).await;
     let r = sqlx::query(insert)
         .bind(&other)
@@ -457,7 +433,6 @@ async fn direct_sql_cannot_write_settings_for_unowned_agents_or_change_the_owner
     assert!(refused(&r), "{r:?}");
     tx.rollback().await.unwrap();
 
-    // Updating an own row to another user, or to an unowned agent.
     for sql in [
         "UPDATE computer.agent_settings SET user_id = $2::text WHERE agent_id = $1::text",
         "UPDATE computer.agent_settings SET agent_id = $2::text WHERE agent_id = $1::text",
@@ -477,7 +452,6 @@ async fn direct_sql_cannot_write_settings_for_unowned_agents_or_change_the_owner
         tx.rollback().await.unwrap();
     }
 
-    // Another tenant's row cannot be updated at all (invisible: zero rows).
     let mut tx = scoped(&e.admin, "computer_service", &other).await;
     let r =
         sqlx::query("UPDATE computer.agent_settings SET isolated = true WHERE agent_id = $1::text")
@@ -520,7 +494,6 @@ async fn settings_rows_are_invisible_across_tenants_to_every_reading_role() {
         "platform_api_reader",
         "platform_api_computer",
     ] {
-        // The owner sees exactly their own row.
         let mut tx = scoped(&e.admin, role, &u).await;
         let own: Vec<(String,)> = sqlx::query_as(
             "SELECT agent_id::text FROM computer.agent_settings \
@@ -534,7 +507,6 @@ async fn settings_rows_are_invisible_across_tenants_to_every_reading_role() {
         assert_eq!(own, vec![(u_agent.clone(),)], "{role} as U");
         tx.rollback().await.unwrap();
 
-        // V sees U's row neither by agent nor by user, and only their own by agent.
         let mut tx = scoped(&e.admin, role, &v).await;
         let by_agent: Vec<(String,)> = sqlx::query_as(
             "SELECT agent_id::text FROM computer.agent_settings WHERE agent_id = $1::text",
@@ -563,7 +535,6 @@ async fn settings_rows_are_invisible_across_tenants_to_every_reading_role() {
         assert_eq!(all, 1, "{role} as V sees only their own row");
         tx.rollback().await.unwrap();
 
-        // Without any tenant GUC nothing is visible.
         let mut tx = e.admin.begin().await.unwrap();
         sqlx::query(sqlx::AssertSqlSafe(format!("SET LOCAL ROLE {role}")))
             .execute(&mut *tx)
@@ -580,7 +551,6 @@ async fn settings_rows_are_invisible_across_tenants_to_every_reading_role() {
         tx.rollback().await.unwrap();
     }
 
-    // Through the store, V reads defaults for U's agent.
     assert_eq!(e.store.get(&v, &u_agent).await.unwrap(), Settings::DEFAULT);
 }
 
@@ -633,7 +603,6 @@ async fn parallel_saves_with_one_expected_version_have_a_single_winner() {
     assert_eq!(e.store.get(&user, &agent).await.unwrap().version, 1);
     assert_eq!(audit(&e.admin, &user, &agent).await.len(), 1);
 
-    // The same race on an update from version 1.
     let mut tasks = Vec::new();
     for i in 0..6 {
         let (store, user, agent) = (e.store.clone(), user.clone(), agent.clone());
@@ -681,9 +650,6 @@ async fn sequential_saves_chain_versions_with_one_event_each() {
     assert_eq!(versions, [1, 2, 3, 4, 5]);
 }
 
-// ---------------------------------------------------------------------------------------------
-// Placement through Lifecycle with the real PgStore as VM store and settings source.
-
 #[tokio::test]
 async fn default_agents_share_one_vm_and_isolation_moves_only_the_flipped_agent() {
     let Some(e) = env().await else { return };
@@ -707,7 +673,6 @@ async fn default_agents_share_one_vm_and_isolation_moves_only_the_flipped_agent(
     assert_eq!(vm1.kind, VmKind::Shared);
     assert_eq!(e.driver.count("start"), 1, "the driver started one VM");
 
-    // A2 goes isolated: its own VM; A1 stays on the shared one.
     e.lifecycle
         .update_settings(&u, &a2, &change(true, false, 0))
         .await
@@ -724,7 +689,6 @@ async fn default_agents_share_one_vm_and_isolation_moves_only_the_flipped_agent(
     assert_eq!(still.id, vm1.id);
     assert_eq!(e.driver.count("start"), 2);
 
-    // Back to non-isolated: A2 returns to the user's shared VM.
     e.lifecycle
         .update_settings(&u, &a2, &change(false, false, 1))
         .await
@@ -759,7 +723,6 @@ async fn another_users_agents_never_resolve_to_this_users_vms() {
     assert_eq!(v_shared.user_id, v);
     assert_ne!(v_shared.id, u_shared.id);
     assert_ne!(v_shared.id, u_iso.id);
-    // V cannot even read U's VMs, and cannot raise an isolated VM for U's agent.
     assert!(vm_by_id(&e.store, &v, &u_shared.id).await.is_none());
     assert!(vm_by_id(&e.store, &v, &u_iso.id).await.is_none());
     assert!(e
@@ -767,12 +730,10 @@ async fn another_users_agents_never_resolve_to_this_users_vms() {
         .ensure_running(&isolated(&v, &ua))
         .await
         .is_err());
-    // V's view of U's agent settings is the default, so it places on V's own shared VM.
     let sneaky = e.lifecycle.place(&v, &ua).await.unwrap();
     assert_eq!(sneaky.key, shared(&v));
 }
 
-/// A settings source that always fails.
 struct BrokenSettings;
 
 #[async_trait]
@@ -818,13 +779,10 @@ async fn a_failing_settings_source_fails_closed_and_starts_no_vm() {
     )
     .with_settings(Arc::new(BrokenSettings));
 
-    // EnsureRunning: place, then ensure_running on the resolved key.
     let ensure = lifecycle.place(&u, &agent).await;
     assert_eq!(ensure.unwrap_err().code(), Code::Internal);
-    // GetStatus: place, then status on the resolved key.
     let status = lifecycle.place(&u, &agent).await;
     assert_eq!(status.unwrap_err().code(), Code::Internal);
-    // An isolated key reads the settings itself (shared_enabled) and fails too.
     assert!(lifecycle
         .ensure_running(&isolated(&u, &agent))
         .await

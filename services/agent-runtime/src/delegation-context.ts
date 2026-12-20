@@ -14,13 +14,11 @@ const TOOL_DESCRIPTION =
   "the teammate's final answer. To work in parallel call delegate_task once per teammate in " +
   'the same turn; all results arrive before the next turn.';
 
-/** What the activities need of the runtime: messaging deps plus the registry's getAgent. */
 export interface DelegationSources {
   messaging: AgentMessageDeps | undefined;
   getAgent: DelegationDeps['agents']['getAgent'];
 }
 
-/** The built-in delegate_task tool exposed to the model when the agent has delegation targets. */
 export function delegateTool(): AgentTool {
   return {
     modelName: DELEGATE_TOOL_NAME,
@@ -35,7 +33,6 @@ export function delegateTool(): AgentTool {
   };
 }
 
-/** The handle of one delegation target; undefined when it no longer resolves. */
 async function handleOfTarget(
   getAgent: DelegationSources['getAgent'],
   userId: string,
@@ -49,14 +46,6 @@ async function handleOfTarget(
   }
 }
 
-/**
- * The delegate_task tool and the run-context delegation of a turn. Offered only when the turn has
- * delegation targets (see delegationTargets: none without the Guard) that still resolve.
- * @param sources - registry getAgent.
- * @param ids - the agent ids the turn may delegate to.
- * @param turn - the user and the tools found so far.
- * @returns the tools with delegate_task appended when offered, and the delegation handles.
- */
 export async function delegationOffer(
   sources: Pick<DelegationSources, 'getAgent'>,
   ids: string[],
@@ -70,7 +59,6 @@ export async function delegationOffer(
   return { tools: [...turn.found.tools, delegateTool()], handles };
 }
 
-/** The delegation activities; rejecting stand-ins when messaging (Guard + resolver) is not wired. */
 export function delegationActivities(
   sources: DelegationSources,
 ): Pick<RuntimeActivities, 'prepareDelegation' | 'collectDelegationResult'> {

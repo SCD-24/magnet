@@ -1,5 +1,3 @@
-//! Host index documents (`{handle}` or `{handle?, routes}`) and the cache of their answers.
-
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -10,11 +8,8 @@ use tokio::time::Instant;
 use super::{default_route, safe_handle, CredError, CredentialStore};
 use crate::vm::route_select::Route;
 
-/// How long a host index answer (present or missing) is reused.
 pub const INDEX_TTL: Duration = Duration::from_secs(30);
-/// Most host index answers kept in memory.
 pub const INDEX_CACHE_MAX: usize = 1024;
-/// Most path prefixes one route of a host index may carry.
 const MAX_ROUTE_PREFIXES: usize = 8;
 
 #[derive(Deserialize)]
@@ -24,19 +19,16 @@ struct RouteEntry {
     agents: Vec<String>,
     unscoped_default: bool,
     respect_existing_auth: bool,
-    /// Absent in documents written before the flag existed: false.
     #[serde(default)]
     ask_each_time: bool,
 }
 
-/// A host index document: the legacy `{handle}` or `{handle?, routes}`.
 #[derive(Deserialize)]
 pub(crate) struct HostDoc {
     handle: Option<String>,
     routes: Option<Vec<RouteEntry>>,
 }
 
-/// Leading `/`, then non-empty segments: no trailing `/`, no empty segment.
 fn canonical_prefix(p: &str) -> bool {
     p.strip_prefix('/')
         .is_some_and(|rest| rest.split('/').all(|seg| !seg.is_empty()))
@@ -62,10 +54,6 @@ impl RouteEntry {
 }
 
 impl HostDoc {
-    /// The routes of the document; routes win over a top-level handle. Fails
-    /// closed on anything malformed, never returning a partial list. A document
-    /// of `routes: []` and no handle (the placeholder left when the last route
-    /// was removed) holds no route: none, not an error.
     pub(crate) fn into_routes(self) -> Result<Vec<Route>, CredError> {
         match (self.routes, self.handle) {
             (Some(routes), _) if !routes.is_empty() => {
@@ -90,8 +78,6 @@ impl IndexAnswer {
     }
 }
 
-/// Host index answers per `(uid, host)`, for [`INDEX_TTL`]. Errors are never
-/// cached: the next caller asks the store again.
 #[derive(Default)]
 pub struct HostIndexCache {
     entries: Mutex<HashMap<(String, String), IndexAnswer>>,
@@ -114,22 +100,16 @@ impl HostIndexCache {
         entries.insert(key, IndexAnswer { routes, read_at });
     }
 
-    /// Answers currently held.
     #[must_use]
     pub fn len(&self) -> usize {
         self.lock().len()
     }
 
-    /// True when no answer is held.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0
     }
 
-    /// The routes `uid` stored for `host`, from the cache or `creds`.
-    ///
-    /// # Errors
-    /// The store failed.
     pub async fn lookup_routes(
         &self,
         creds: &dyn CredentialStore,

@@ -1,7 +1,3 @@
-//! Shared canonicalization and Action Hash vectors (`testdata/vectors.json`). The TypeScript side
-//! (`services/agent-worker/src/guard/jcs.vectors.test.ts`) reads the same file, so both
-//! implementations are pinned to identical bytes and hashes.
-
 use action_hash::{
     action_hash, action_hash_value, canonical_arguments, canonicalize, HashInput, KIND_TOOL_CALL,
 };

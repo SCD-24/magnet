@@ -19,7 +19,6 @@ const WAKE_FILE = '0065_wake_abandoned_event.sql';
 const INSERT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust, payload)
   VALUES ($1, $2, $3, now(), $4, $5, $6::jsonb)`;
 
-/** Positional args for INSERT_SQL with a text-free wake-abandoned payload. */
 function args(user: string, type: string, source: string, trust: string): unknown[] {
   const payload = {
     subscriber: 'agent-runtime',

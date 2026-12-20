@@ -1,18 +1,3 @@
--- Owning component: operational-store (the plan store, sub-agent plan columns and the purge of a
--- deleted agent's plans; additive, idempotent).
--- 1. Role agent_worker_plan, as 0088 does for agent_worker_rooms. It gets no table privilege, now
---    or later: it only executes the functions of 0179, 0180 and 0181.
--- 2. Nine tenant-isolated tables in schema runtime: a plan (one open plan per user, agent and
---    repository), its tasks, task attempts, links to runtime tasks, checks, reviews, review
---    findings and notes, plus the repository map, which outlives a plan. Every child row carries
---    user_id and goes with its plan (ON DELETE CASCADE). Every `tainted` column is
---    boolean NOT NULL DEFAULT false; plan_review and plan_finding are written from set B-3 on.
--- 3. runtime_service reads plan and plan_task; no other table grant.
--- 4. runtime.sub_agent gains plan_id, plan_task_id and review_id (nullable, no foreign key), and
---    policy.task_sub_agent returns them.
--- 5. runtime.purge_agent_plans removes a deleted agent's plans and repository maps.
-
--- 1. Role.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_worker_plan') THEN
@@ -28,7 +13,6 @@ $$;
 
 GRANT USAGE ON SCHEMA runtime TO agent_worker_plan;
 
--- The dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_agent_worker') THEN
@@ -37,7 +21,6 @@ BEGIN
 END
 $$;
 
--- 2. Tables.
 CREATE TABLE IF NOT EXISTS runtime.plan (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,
@@ -57,8 +40,6 @@ CREATE TABLE IF NOT EXISTS runtime.plan (
   base_sha text CHECK (base_sha ~ '^[0-9a-f]{40}$'),
   branch text CHECK (char_length(branch) <= 200),
   pr_number integer CHECK (pr_number > 0),
-  -- The Plan view (set B-3) renders it as a link, so no other scheme is ever stored, and no
-  -- credentials: the host part holds no '@'.
   pr_url text CHECK (char_length(pr_url) <= 500)
     CHECK (pr_url ~ '^https://[^[:space:]"<>@/]+(/[^[:space:]"<>]*)?$'),
   pushed_sha text CHECK (pushed_sha ~ '^[0-9a-f]{40}$'),
@@ -98,8 +79,6 @@ CREATE TABLE IF NOT EXISTS runtime.plan_task (
   PRIMARY KEY (plan_id, id)
 );
 
--- tainted is set from actor.tainted whenever detail holds model text; any view that ever returns
--- detail ORs it in.
 CREATE TABLE IF NOT EXISTS runtime.plan_attempt (
   plan_id public.ulid NOT NULL REFERENCES runtime.plan (id) ON DELETE CASCADE,
   task_id text NOT NULL,
@@ -113,7 +92,6 @@ CREATE TABLE IF NOT EXISTS runtime.plan_attempt (
   FOREIGN KEY (plan_id, task_id) REFERENCES runtime.plan_task (plan_id, id) ON DELETE CASCADE
 );
 
--- task_id is a runtime.task id with no foreign key: tasks are purged on their own.
 CREATE TABLE IF NOT EXISTS runtime.plan_link (
   plan_id public.ulid NOT NULL REFERENCES runtime.plan (id) ON DELETE CASCADE,
   task_id public.ulid NOT NULL,
@@ -179,7 +157,6 @@ CREATE TABLE IF NOT EXISTS runtime.plan_finding (
 );
 CREATE INDEX IF NOT EXISTS plan_finding_plan_status_idx ON runtime.plan_finding (plan_id, status);
 
--- task_id is the writing task.
 CREATE TABLE IF NOT EXISTS runtime.plan_note (
   id public.ulid PRIMARY KEY,
   plan_id public.ulid NOT NULL REFERENCES runtime.plan (id) ON DELETE CASCADE,
@@ -195,7 +172,6 @@ CREATE TABLE IF NOT EXISTS runtime.plan_note (
 );
 CREATE INDEX IF NOT EXISTS plan_note_plan_at_idx ON runtime.plan_note (plan_id, at);
 
--- No plan_id: a repository map outlives a plan.
 CREATE TABLE IF NOT EXISTS runtime.repo_map (
   user_id public.ulid NOT NULL,
   agent_id public.ulid NOT NULL,
@@ -278,10 +254,8 @@ CREATE POLICY tenant_isolation ON runtime.repo_map
   USING (user_id = current_setting('app.user_id', true))
   WITH CHECK (user_id = current_setting('app.user_id', true));
 
--- 3. Grants.
 GRANT SELECT ON runtime.plan, runtime.plan_task TO runtime_service;
 
--- 4. Sub-agent plan columns.
 ALTER TABLE runtime.sub_agent
   ADD COLUMN IF NOT EXISTS plan_id public.ulid,
   ADD COLUMN IF NOT EXISTS plan_task_id text,
@@ -333,9 +307,6 @@ REVOKE CREATE ON SCHEMA policy FROM runtime_owner;
 REVOKE EXECUTE ON FUNCTION policy.task_sub_agent(public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION policy.task_sub_agent(public.ulid) TO policy_owner;
 
--- 5. runtime.purge_agent_plans(agent) -> the number of plans removed in the current tenant. The
--- cascade removes each plan's children; the agent's repository maps go too. It does not check
--- that the agent still exists, so a second run returns 0.
 CREATE OR REPLACE FUNCTION runtime.purge_agent_plans(p_agent_id public.ulid)
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER

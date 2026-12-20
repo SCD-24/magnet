@@ -12,10 +12,8 @@ import { stubDirectory, stubVerifier } from './test-helpers.js';
 
 const HTTP_OK = 200;
 const USER = ulid();
-/** An agent the registry no longer knows, so a skill scoped to it is orphaned. */
 const GONE = ulid();
 
-/** A stored custom skill; `scope` is its agent, null for every agent. */
 interface Stored {
   key: string;
   scope: string | null;
@@ -25,7 +23,6 @@ let stored: Stored[] = [];
 
 const rowsOf = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length });
 
-/** Answers the skill statements of the list routes from `stored`; anything else gets no rows. */
 function fakePool(): pg.Pool {
   const query = vi.fn((sql: string) => {
     if (sql.includes('runtime.skill_setting')) return rowsOf([]);

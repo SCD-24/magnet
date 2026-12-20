@@ -1,5 +1,3 @@
-//! `devflow test-dups`: repeated setup blocks and duplicate test names.
-
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs;
 use std::path::Path;
@@ -15,19 +13,15 @@ use crate::out::{Fail, Report};
 const USAGE: &str = "usage: devflow test-dups";
 const NO_TESTS: &str = "no test files found";
 
-/// Lines in a repeated block.
 const BLOCK_LINES: usize = 6;
 
-/// Files a block must appear in to be reported.
 const MIN_FILES: usize = 3;
 
-/// Occurrences that make a test name a duplicate.
 const MIN_NAME_USES: usize = 2;
 
 const TEST_DIRS: &[&str] = &["tests", "test", "__tests__", "spec"];
 const TEST_MARKS: &[&str] = &[".test", ".spec", "_test"];
 
-/// Patterns whose first group is a test name.
 const NAME_PATTERNS: &[&str] = &[
     r#"\b(?:it|test|describe)\s*\(\s*["'`]([^"'`]+)["'`]"#,
     r"^\s*(?:async\s+)?def\s+(test\w*)",
@@ -35,21 +29,17 @@ const NAME_PATTERNS: &[&str] = &[
     r"\bvoid\s+(test\w*)\s*\(",
 ];
 
-/// Rust test functions: the name on the line after a test attribute.
 const RUST_FN: &str = r"^\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)";
 
-/// A test file's text, as non-blank lines with their file line numbers.
 struct Source {
     path: String,
     lines: Vec<(usize, String)>,
 }
 
-/// A repeated block: where it starts in each file.
 struct Block {
     places: Vec<(String, usize)>,
 }
 
-/// `devflow test-dups`.
 pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     if !args.is_empty() {
         return Err(Fail::usage(USAGE));
@@ -125,7 +115,6 @@ fn load(root: &Path) -> Result<Vec<Source>, Fail> {
         .collect())
 }
 
-/// Same convention as `devflow tests-for`.
 fn is_test_path(path: &str) -> bool {
     let in_dir = Path::new(path).components().any(|part| {
         let part = part.as_os_str().to_string_lossy();
@@ -138,7 +127,6 @@ fn is_test_path(path: &str) -> bool {
     !path.is_empty() && (in_dir || marked || stem.starts_with("test_"))
 }
 
-/// Non-blank lines with whitespace collapsed to single spaces.
 fn numbered(text: &str) -> Vec<(usize, String)> {
     text.lines()
         .enumerate()
@@ -161,7 +149,6 @@ fn window_hash(window: &[(usize, String)]) -> String {
     hex::encode(hasher.finalize())
 }
 
-/// Window hashes of one file, in order, with the window's first line number.
 fn windows(source: &Source) -> Vec<(String, usize)> {
     source
         .lines
@@ -170,8 +157,6 @@ fn windows(source: &Source) -> Vec<(String, usize)> {
         .collect()
 }
 
-/// Blocks seen in `MIN_FILES`+ files. Of a run of overlapping windows only the
-/// first is reported, so one long repeated region is one group.
 fn repeated_blocks(sources: &[Source]) -> Vec<Block> {
     let all: Vec<_> = sources.iter().map(windows).collect();
     let mut files: BTreeMap<&str, BTreeSet<usize>> = BTreeMap::new();
@@ -200,7 +185,6 @@ fn repeated_blocks(sources: &[Source]) -> Vec<Block> {
     groups.into_values().collect()
 }
 
-/// Test names used more than once, with every `file:line`, sorted by name.
 fn duplicate_names(sources: &[Source]) -> Result<Vec<(String, Vec<String>)>, Fail> {
     let mut patterns = Vec::new();
     for pattern in NAME_PATTERNS.iter().chain(&[RUST_FN]) {

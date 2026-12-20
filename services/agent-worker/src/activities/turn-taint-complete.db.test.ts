@@ -1,10 +1,3 @@
-/**
- * history.interaction_turn.taint_complete (migration 0339) over real Postgres, as the deployed
- * worker role (agent_worker_writer, RLS forced): a row written without the column reads NULL, the
- * writer's table-level INSERT grant covers the new column, and a worker step stores the flag.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it.
- */
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -91,9 +84,6 @@ describe.skipIf(databaseUrl === undefined)('turn taint_complete (requires DATABA
     ]);
   });
 
-  // The agent row is the round's flag: true only in enforce. The user row is the waking turn's own
-  // flag, never the round's: a human message inherits no labels, so its empty taint is complete
-  // whatever the Guard's mode (infosec ruling W5-2).
   it.each([
     ['off', false],
     ['shadow', false],

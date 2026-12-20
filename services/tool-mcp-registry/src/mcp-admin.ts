@@ -28,29 +28,24 @@ import { RISK_CLASS_NAMES, validateRiskClasses } from './tool-schema.js';
 
 const DEFAULT_ACTION = 'call';
 const PREFIX_RE = /^[a-z][a-z0-9_]{0,23}$/;
-/** Model-facing tool names must match this. */
 const MODEL_TOOL_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 type ServerInit = MessageInitShape<typeof McpServerSchema>;
 type Classes = Readonly<Record<string, string>>;
-/** Server a tool version is pinned on: id, owner, tool name prefix and the toolSlugs of its tools. */
 export type PinTarget = {
   id: string;
   userId: string;
   prefix: string;
   slugs?: ReadonlyMap<string, string>;
-  /** Id of a tool by raw name (toolIdsOf); wins over `slugs` and is what stored versions are keyed on. */
   idOf?: (name: string) => string;
 };
 
-/** `<prefix>_<slug>`; InvalidArgument unless it is a valid model tool name. */
 function modelToolName(prefix: string, name: string, slug: string): string {
   const full = `${prefix}_${slug}`;
   if (!MODEL_TOOL_NAME_RE.test(full)) throw invalid(`tool name out of range: ${name}`);
   return full;
 }
 
-/** @throws ConnectError InvalidArgument when a description fails lint or a tool name is empty or collides. */
 export function assertTools(serverId: string, tools: readonly McpToolInfo[]): void {
   const ids = new Set<string>();
   const idOf = toolIdsOf(serverId, tools);
@@ -73,10 +68,6 @@ function ownerOf(names: readonly string[], key: string): string | undefined {
   return owners.sort((a, b) => b.length - a.length)[0];
 }
 
-/**
- * Group '<tool>:<action>' / '<tool>' keyed risk classes by MCP tool (a bare tool key means action 'call').
- * @throws ConnectError InvalidArgument when a key names no tool.
- */
 export function groupRiskClasses(
   tools: readonly McpToolInfo[],
   classes: Classes,
@@ -92,16 +83,11 @@ export function groupRiskClasses(
   return new Map([...grouped].map(([name, actions]) => [name, Object.fromEntries(actions)]));
 }
 
-/** Rank in RISK_CLASS_NAMES (least to most strict); an unknown name ranks highest so validation still rejects it. */
 function strictness(cls: string): number {
   const i = RISK_CLASS_NAMES.indexOf(cls);
   return i === -1 ? RISK_CLASS_NAMES.length : i;
 }
 
-/**
- * Every action of an MCP tool sends the same upstream tools/call, so a tool is exposed as one
- * action carrying the strictest of its supplied classes.
- */
 export function collapseClasses(classes: Classes | undefined): Classes | undefined {
   const supplied = Object.values(classes ?? {});
   if (supplied.length === 0) return undefined;
@@ -113,7 +99,6 @@ function schemaOf(tool: McpToolInfo, classes: Classes): Record<string, unknown> 
   return { actions: Object.keys(classes), input_schema: tool.inputSchema, mcp_tool: tool.name };
 }
 
-/** @throws ConnectError InvalidArgument unless `classes` is a valid class set for the tool. */
 export function requiredClasses(tool: McpToolInfo, classes: Classes | undefined): Classes {
   const problems =
     classes === undefined
@@ -125,7 +110,6 @@ export function requiredClasses(tool: McpToolInfo, classes: Classes | undefined)
   return classes;
 }
 
-/** Version insert parameters of `tool` on `server`. */
 export function versionInput(
   server: PinTarget,
   tool: McpToolInfo,
@@ -137,7 +121,6 @@ export function versionInput(
     serverId: server.id,
     userId: server.userId,
     toolId,
-    // the model name ends in the same slug as the id, so the two never disagree
     name: modelToolName(server.prefix, tool.name, toolId.slice(`mcp_${server.id}_`.length)),
     description: tool.description,
     version,
@@ -146,7 +129,6 @@ export function versionInput(
   };
 }
 
-/** Listing a server was pinned from: the listed connector id and the revision of its tools. */
 export interface ListedPin {
   id: string;
   revision: string;
@@ -161,10 +143,6 @@ async function markListed(c: pg.PoolClient, serverId: string, listed?: ListedPin
   ]);
 }
 
-/**
- * Pin `tools` (already reviewed and hashed); every write happens after all validation.
- * @param listed - set when the tools come from a listed connector; recorded on the server row.
- */
 export async function pinServer(
   pool: pg.Pool,
   req: Req<RegisterMcpServerRequest>,
@@ -211,14 +189,6 @@ function createRegister(pool: pg.Pool, introspect: McpIntrospector, logger: Tool
   };
 }
 
-/**
- * Build the MCP half of the ToolAdmin service: PreviewMcpServer (introspect, lint, hash; no write),
- * RegisterMcpServer (re-introspect, require the reviewed schema_hash, pin),
- * RefreshMcpServer, ApproveMcpServerChange and GetMcpServerChanges (change review; mcp-refresh.ts).
- * @param pool - pg pool; every query runs under RLS for the acting user.
- * @param logger - structured logger.
- * @param introspect - lists a server's tools (Policy Guard IntrospectMcpServer client).
- */
 export function createMcpAdmin(pool: pg.Pool, logger: ToolRiskLogger, introspect: McpIntrospector) {
   return {
     previewMcpServer: createPreview(introspect, logger),

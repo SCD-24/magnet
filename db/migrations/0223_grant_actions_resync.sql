@@ -1,24 +1,3 @@
--- Owning component: operational-store (schema policy; backfill reads schema registry; idempotent)
--- Refs #830. Re-runs the grant action backfill of 0222_grant_actions.sql.
--- Why: the two migrations named 0222 sort 0222_grant_actions.sql before 0222_web_reach_tools.sql.
--- So on a database that applies both together (or that had only the first), web-reach ran after the
--- backfill and:
---   * gave every agent's `computer` entry the new action `read_page` while the grant row kept the
---     list copied before it, so the Guard answered action_not_granted for computer read_page;
---   * inserted the resolve_link and linkedin_jobs grants with no actions list (NULL, all actions,
---     until some later registry sync writes the list).
--- This sets policy."grant".actions to the union of the actions of the entries naming the tool in
--- the agent's ACTIVE definition, for every grant that has such an entry and whose list differs
--- from it (NULL included). That is the value syncFirstPartyGrants/setGrantActions keeps, so a
--- grant the registry already synced does not change. A grant with no matching entry (a tool no
--- longer on the allowlist, an agent without an active definition, the NULL tool_id wildcard) is
--- left as it is, as in 0222_grant_actions.sql. Running it again changes nothing.
--- Only string elements of an entry's actions list count: jsonb_array_elements_text would turn a JSON
--- null into a SQL NULL element (the registry insert/update policies refuse such a list), and a
--- number or object into its text. The list is rebuilt from scratch, so this also repairs a list
--- 0222 wrote from such a definition.
--- As in 0064, FORCE RLS is lifted only for the backfill (the migrator has no app.user_id) on the
--- three tables read or written and restored in this same transaction.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE registry.agent NO FORCE ROW LEVEL SECURITY;

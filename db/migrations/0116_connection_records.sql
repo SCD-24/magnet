@@ -1,8 +1,3 @@
--- Owning component: operational-store (schema tools; additive, idempotent).
--- Connection-record columns on tools.oauth_connection. name, auth_kind, host and mcp_server_id
--- are nullable so existing rows survive; created_at is backfilled by its default.
--- status gains needs_reconnect. tool_registry_service now creates and updates connections;
--- it still gets no DELETE (revocation is a status change) and tenant_isolation still applies.
 ALTER TABLE tools.oauth_connection ADD COLUMN IF NOT EXISTS name text;
 ALTER TABLE tools.oauth_connection ADD COLUMN IF NOT EXISTS auth_kind text;
 ALTER TABLE tools.oauth_connection ADD COLUMN IF NOT EXISTS host text;

@@ -1,6 +1,3 @@
-//! `HomeDiskStore` over the placement columns of `computer.vm` (migration 0344). Runs under the
-//! user's `app.user_id`, as the table's row-level security requires.
-
 use async_trait::async_trait;
 use sqlx::Row;
 

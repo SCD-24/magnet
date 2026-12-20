@@ -7,26 +7,17 @@ import { agentRoleTitle } from './agentLogo';
 import { formatHandle } from './handle';
 import { AGENT_PANEL_ID, type AgentPanelSection, type AgentPanelTab } from './useAgentPanel';
 
-/** Props of AgentPanel. */
 export interface AgentPanelProps {
   agent: Agent;
-  /** True under 640px: render a full-screen modal dialog instead of a side panel. */
   narrow: boolean;
   onClose: () => void;
-  /** Section to focus on mount; without one the close button is focused. */
   section?: AgentPanelSection;
-  /** Tab to show; defaults to Overview. */
   tab?: AgentPanelTab;
   onTabChange?: (tab: AgentPanelTab) => void;
-  /** Overview tab: the model picker and notification settings. */
   overview?: ReactNode;
-  /** Routines tab. */
   routines?: ReactNode;
-  /** Computer tab. */
   computer?: ReactNode;
-  /** Plans tab; without it there is no Plans tab. */
   plans?: ReactNode;
-  /** A plan waits on the user: the Plans tab shows a dot and says so. */
   plansNeedYou?: boolean;
 }
 
@@ -41,7 +32,6 @@ function useTabTrap(ref: RefObject<HTMLElement | null>, active: boolean): void {
   }, [ref, active]);
 }
 
-/** Focuses the requested section inside the panel on mount, else the close button. */
 function useInitialFocus(
   closeButton: RefObject<HTMLElement | null>,
   section?: AgentPanelSection,
@@ -51,21 +41,17 @@ function useInitialFocus(
       ? document.querySelector<HTMLElement>(`#${AGENT_PANEL_ID} [data-panel-section='${section}']`)
       : null;
     (target ?? closeButton.current)?.focus();
-    // Mount only: the panel follows agent changes without stealing focus.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }
 
-function noop(): void {
-  // Without a handler the tab stays where the parent put it.
-}
+function noop(): void {}
 
 const ICON_PATHS = {
   close: 'M4 4l10 10M14 4L4 14',
   back: 'M15 9H3m5-5L3 9l5 5',
 };
 
-/** 18px stroke icon drawn in the current text colour. */
 function Icon({ name }: { name: keyof typeof ICON_PATHS }) {
   return (
     <svg
@@ -83,7 +69,6 @@ function Icon({ name }: { name: keyof typeof ICON_PATHS }) {
   );
 }
 
-/** Ghost icon button: a close X at the right of the header, or a leading back arrow when narrow. */
 function CloseButton({
   narrow,
   onClose,
@@ -147,12 +132,6 @@ function PanelContent(props: AgentPanelProps) {
   );
 }
 
-/**
- * Right-side details panel for the selected agent; a modal dialog sheet with a Tab trap when narrow.
- * Focus moves to the requested section, else the close button, on mount and is not moved again when the agent changes.
- * @param props - agent, narrow flag, close callback, active tab and the content of each tab.
- * @returns the panel.
- */
 export function AgentPanel(props: AgentPanelProps) {
   const label = `${formatHandle(props.agent.handle)} details`;
   const sheet = useRef<HTMLDivElement>(null);

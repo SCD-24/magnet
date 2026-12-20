@@ -1,42 +1,5 @@
--- Owning component: operational-store (what the Policy Guard may read about the plans of a pushed
--- host, and the branch rules of a plan; additive, idempotent).
--- A. Two answers for the Guard, whose role has no read on runtime.plan or runtime.plan_gate (0177,
---    0198). Each is SECURITY DEFINER, owned by runtime_owner and executable by policy_owner only
---    (as the functions of 0201).
---    1. policy.dev_push_plans(agent, host): every plan of the user (of any of the user's agents)
---       that is not abandoned and whose repo key is not local and has the host part (the part
---       before the first '/') lower(host). A host part with ':port' never matches. gate_commit is
---       the commit of the plan's gate only when that gate passed and the plan is ready_to_ship;
---       any other stored pass is stale (0201).
---    2. policy.dev_plan_hosts(agent): the distinct host parts of every plan of the user that is not
---       abandoned and whose repo key is not local.
---    The user is never an argument: both take it from app.user_id and filter every table by it.
---    With no user, both return no row.
--- B. The branch rules of a plan, as a BEFORE trigger on runtime.plan, so that every writer obeys
---    them, including the released ones that are not changed here: plan_create (0179),
---    plan_state's reopen (0184), plan_update_fields (0184), plan_ship_result (0181, 0205) and
---    plan_gate_finish through plan_gate_ship (0199). For a row with a branch:
---    (i)   an update that changes the branch while the plan has a gate row: 'plan_branch_frozen';
---    and for a repo key that is not local:
---    (ii)  the branch is the base ref, both normalised by runtime.plan_ref_norm:
---          'plan_branch_is_base'; tested on insert, when the branch or the base ref changes, when
---          the repo key changes, or when the status moves into a live state;
---    (iii) while the row is live (open, paused, needs_user, ready_to_ship), a live plan of another
---          agent of the same user on the same repo key has the same normalised branch:
---          'plan_branch_taken'; tested on insert and when the status, the branch or the repo key
---          changes. Two plans of one agent on one key already meet plan_one_open (0177).
---    An abandon or a ship result never makes the row live, so neither is refused for a rule the
---    row already broke; a row that breaks a rule is left alone until it is next written so.
--- A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one code. Previous-release
--- pods name every column they write and meet the same refusals as codes they already map to
--- plan_invalid, so they keep working.
--- Every function is SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, so no
--- temporary object a caller creates can shadow a name inside the body, and every table, type and
--- function is named schema-qualified anyway; built-ins resolve in pg_catalog, which comes first.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- A1. The plans of a pushed host.
 DROP FUNCTION IF EXISTS policy.dev_push_plans(text, text);
 CREATE FUNCTION policy.dev_push_plans(p_agent_id text, p_host text)
 RETURNS TABLE (
@@ -66,7 +29,6 @@ AS $$
   ORDER BY p.updated_at DESC, p.id DESC
 $$;
 
--- A2. The hosts of the user's plans.
 DROP FUNCTION IF EXISTS policy.dev_plan_hosts(text);
 CREATE FUNCTION policy.dev_plan_hosts(p_agent_id text)
 RETURNS SETOF text
@@ -90,13 +52,11 @@ REVOKE EXECUTE ON FUNCTION policy.dev_plan_hosts(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION policy.dev_push_plans(text, text) TO policy_owner;
 GRANT EXECUTE ON FUNCTION policy.dev_plan_hosts(text) TO policy_owner;
 
--- B1. A ref without one leading 'refs/heads/', then without one leading 'origin/'.
 CREATE OR REPLACE FUNCTION runtime.plan_ref_norm(p_ref text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT regexp_replace(regexp_replace(p_ref, '^refs/heads/', ''), '^origin/', '')
 $$;
 
--- B2. The trigger function. It runs as the writer: runtime_owner inside every plan function.
 CREATE OR REPLACE FUNCTION runtime.plan_branch_rules() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 DECLARE

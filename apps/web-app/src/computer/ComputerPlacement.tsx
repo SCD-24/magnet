@@ -11,30 +11,20 @@ import { useComputerRestart, useRestartRefresh, type RestartControl } from './us
 import { useComputerSettings, type ComputerSettingsControl } from './useComputerSettings';
 import { sizePending } from './sizeRange';
 
-/** Props of ComputerPlacement. */
 export interface ComputerPlacementProps {
   api: ComputerApi;
   agentId: string;
-  /** The agent's handle with its leading @, or a stand-in such as "The agent". */
   handle: string;
-  /** True while the Computer tab is showing; the settings load the first time it is. */
   active: boolean;
-  /** The computer's state when known: decides whether a save waits for the next wake. */
   computerState?: ComputerViewState | undefined;
-  /** The Computer tab's polled status; its own_computer drives the leftover notice. */
   status: ComputerStatus | null;
-  /** Reads the tab's status again now, as after a placement save or a delete. */
   refreshStatus: () => void;
-  /** Called once a restart was accepted, to show the computer as waking. */
   onRestarted?: (() => void) | undefined;
   onUnauthorized: () => void;
-  /** What follows the controls once the settings load, by the saved placement. */
   aside?: PlacementAside | undefined;
-  /** Turning root on may need a step-up; without it Verify is not offered. */
   root?: RootStepUp | undefined;
 }
 
-/** States in which the computer runs or is starting, so a saved change waits for the next wake. */
 const RUNNING: ReadonlySet<ComputerViewState> = new Set<ComputerViewState>([
   'agent',
   'user',
@@ -44,7 +34,6 @@ const CONFLICT_TEXT = 'These settings changed in another tab. Review and save ag
 
 interface OptionProps {
   type: 'radio' | 'checkbox';
-  /** Radio group name; a checkbox has none. */
   name?: string;
   checked: boolean;
   disabled: boolean;
@@ -194,7 +183,6 @@ function statusText(
   return 'Saved.';
 }
 
-/** Polite status line: what a save means for the running computer, or the conflict notice. */
 function StatusLine(props: {
   text: string;
   warning: boolean;
@@ -218,10 +206,6 @@ function StatusLine(props: {
   );
 }
 
-/**
- * Keeps the keyboard in the save area: when a save settles or Cancel hides the buttons and focus
- * fell to the page, it goes to Save if still shown, else to the chosen radio.
- */
 function useKeepFocus(
   formRef: RefObject<HTMLFormElement | null>,
   dirty: boolean,
@@ -302,21 +286,12 @@ function Body(props: FormProps) {
   );
 }
 
-/** The restart control; an accepted restart arms one settings read for when the computer is back. */
 function useRestart(props: ComputerPlacementProps, onSettled: () => void) {
   const { api, agentId, computerState, onRestarted, onUnauthorized } = props;
   const accepted = useRestartRefresh(computerState, onSettled, onRestarted);
   return useComputerRestart({ api, agentId, onSettled, onRestarted: accepted, onUnauthorized });
 }
 
-/**
- * Where the agent's computer runs, in the Computer tab: the user's shared computer or one of its
- * own, and for its own whether it can use the Shared files. The choice is a draft until Save; the
- * server applies it the next time the computer wakes. Another tab saving first loads its settings
- * as the clean state with a warning line. It loads and fails apart from the live view above it.
- * @param props - api, agent, handle, tab activity, computer state and the sign-out callback.
- * @returns the placement block, or nothing when the agent has no settings.
- */
 export function ComputerPlacement(props: ComputerPlacementProps) {
   const { agentId, handle, active, computerState, onUnauthorized } = props;
   const raw = useComputerSettings({ api: props.api, agentId, enabled: active, onUnauthorized });
@@ -342,7 +317,6 @@ export function ComputerPlacement(props: ComputerPlacementProps) {
   );
 }
 
-/** The settings control whose edit and save first forget the last delete and restart messages. */
 function useForgetting(raw: ComputerSettingsControl, ...forget: (() => void)[]) {
   return {
     ...raw,
@@ -357,10 +331,6 @@ function useForgetting(raw: ComputerSettingsControl, ...forget: (() => void)[]) 
   };
 }
 
-/**
- * The leftover own computer from the tab's status, and its delete. A placement edit or save forgets
- * the delete message; a saved placement reads the tab's status again at once, not after its poll.
- */
 function useOwnComputer(
   props: ComputerPlacementProps,
   raw: ComputerSettingsControl,
@@ -377,7 +347,6 @@ function useOwnComputer(
   return { own, owned, settings };
 }
 
-/** The leftover notice, only while the saved placement is the shared computer. */
 function LeftoverOwn(props: {
   settings: ComputerSettingsControl;
   own: OwnComputer | undefined;

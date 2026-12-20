@@ -17,18 +17,11 @@ import {
 import type { SkillVersionOrigin } from '@magnet/db';
 import type pg from 'pg';
 
-/**
- * Why a custom skill could not be added; 'reserved' when its key is one of RESERVED_SKILL_KEYS.
- */
 export type CreateRefusal = 'invalid_name' | 'name_taken' | 'limit' | 'reserved';
 
-/** The accepted agent proposal a write applies. */
 export interface ProposalSource {
-  /** Proposal ULID, recorded on the version. */
   id: string;
-  /** The key the agent proposed (a new skill keeps it rather than deriving one from its name). */
   key: string;
-  /** The proposing agent; a new skill is scoped to it until widened. */
   agentId: string;
 }
 
@@ -54,11 +47,9 @@ const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
 const texts = (b: SkillBody) => [b.name, b.description, b.instructions];
 
-/** Take the per-user skills lock; it holds until the transaction ends. */
 export const lockSkills = (client: pg.PoolClient, userId: string) =>
   client.query(LOCK_SQL, [`skills:${userId}`]);
 
-/** Append the version a write just made, in the writer's transaction (lock already held). */
 async function recordVersion(
   client: pg.PoolClient,
   key: string,
@@ -69,20 +60,9 @@ async function recordVersion(
   await appendVersion(client, { key, origin, ...body, proposalId });
 }
 
-/** The version origin of a write: an accepted proposal's, else `origin`. */
 const originOf = (origin: SkillVersionOrigin, proposalId: string | undefined) =>
   proposalId === undefined ? origin : 'agent_proposal';
 
-/**
- * Store the user's override of a built-in skill.
- * @param client - a client running under the user's RLS context.
- * @param userId - tenant ULID.
- * @param def - the built-in skill.
- * @param body - the override texts.
- * @param origin - how the version came to be (a user edit, or a rollback).
- * @param proposalId - the accepted agent proposal this applies; the version's origin is then
- *   `agent_proposal`.
- */
 export async function saveOverride(
   client: pg.PoolClient,
   userId: string,
@@ -97,17 +77,6 @@ export async function saveOverride(
   return { key: def.key, builtin: true, customized: true, ...body };
 }
 
-/**
- * Add a custom skill keyed by its name, under a per-user transaction lock so concurrent adds
- * cannot pass the limit together.
- * @param client - a client running under the user's RLS context, inside its transaction.
- * @param userId - tenant ULID.
- * @param body - the skill texts.
- * @param proposal - the accepted agent proposal this applies: the skill takes the proposed key
- *   (same key rules), is scoped to the proposing agent, and its version has origin
- *   `agent_proposal`.
- * @returns the new skill, or why it was refused.
- */
 export async function createCustom(
   client: pg.PoolClient,
   userId: string,
@@ -127,17 +96,6 @@ export async function createCustom(
   return { key, builtin: false, customized: false, ...body };
 }
 
-/**
- * Replace a custom skill's texts; its key stays.
- * @param client - a client running under the user's RLS context.
- * @param userId - tenant ULID.
- * @param key - custom key.
- * @param body - the new texts.
- * @param origin - how the version came to be (a user edit, or a rollback).
- * @param proposalId - the accepted agent proposal this applies; the version's origin is then
- *   `agent_proposal`.
- * @returns the skill, or undefined when the user has no custom skill with that key.
- */
 export async function updateCustom(
   client: pg.PoolClient,
   userId: string,
@@ -153,15 +111,6 @@ export async function updateCustom(
   return { key, builtin: false, customized: false, ...body };
 }
 
-/**
- * Delete one row: a built-in key's override (reset to default) or a custom skill together with
- * its runtime.skill_setting rows (every agent's and the user's default). Resetting a built-in appends a 'reset' version holding the default
- * texts; deleting a custom skill appends nothing, so its history stays readable.
- * @param client - a client running under the user's RLS context.
- * @param userId - tenant ULID.
- * @param key - the skill key.
- * @returns whether a row was deleted.
- */
 export async function deleteSkill(
   client: pg.PoolClient,
   userId: string,
@@ -176,13 +125,6 @@ export async function deleteSkill(
   return true;
 }
 
-/**
- * Delete every override of a built-in skill except those of the kept keys (each deleted one
- * appends a 'reset' version); custom skills and skill settings stay.
- * @param client - a client running under the user's RLS context.
- * @param userId - tenant ULID.
- * @param keep - built-in keys whose override stays, with no version appended.
- */
 export async function resetBuiltins(
   client: pg.PoolClient,
   userId: string,
@@ -196,13 +138,6 @@ export async function resetBuiltins(
   }
 }
 
-/**
- * Make a skill reach every agent of the user (scope_agent_id NULL); its texts and versions stay.
- * @param client - a client running under the user's RLS context.
- * @param userId - tenant ULID.
- * @param key - the skill key.
- * @returns whether the user has a stored skill with that key.
- */
 export async function widenSkill(
   client: pg.PoolClient,
   userId: string,
@@ -212,19 +147,6 @@ export async function widenSkill(
   return ((await client.query(WIDEN_SQL, [userId, key])).rowCount ?? 0) > 0;
 }
 
-/**
- * Switch one skill on or off for one agent, under the per-user skills lock. A value equal to the
- * user's current default for the skill (the user's default, else the skill's own) removes the
- * agent's runtime.skill_setting row, whoever wrote it, so the agent follows later changes of the
- * default; any other value is stored as the user's row (source 'user'), replacing a setup's.
- * @param client - a client running under the user's RLS context.
- * @param userId - tenant ULID.
- * @param agentId - the agent's ULID (its ownership already checked).
- * @param key - the skill key.
- * @param enabled - the new value.
- * @returns the agent's skill (source 'default' when the row was removed, else 'user'), or
- *   undefined when the user has no skill with that key.
- */
 export async function setAgentSkill(
   client: pg.PoolClient,
   userId: string,

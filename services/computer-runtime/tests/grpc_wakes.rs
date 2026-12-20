@@ -1,5 +1,3 @@
-//! `ListWakes` and `CancelWake` over a real mTLS gRPC channel: they name a user's wakes by the
-//! user alone, so only the Platform API may call them.
 mod common;
 
 use common::grpc::serve;
@@ -7,7 +5,6 @@ use common::USER;
 use guard_proto::computer::v1::{CancelWakeRequest, ListWakesRequest};
 use tonic::Code;
 
-/// A well-formed id of a wake nobody registered.
 const WAKE: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
 fn list() -> ListWakesRequest {

@@ -10,7 +10,6 @@ import {
 
 const KEY = 'BSA-secret-k9x2';
 const KEY_HINT = 'k9x2';
-/** The mock rejects this key with invalid_api_key. */
 const BAD_KEY = 'bad-key';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const MIN_TOUCH_TARGET = 44;
@@ -27,7 +26,6 @@ async function openRow(page: Page): Promise<Locator> {
   return row;
 }
 
-/** Opens the in-place entry (Add key when Off, Replace key when On) unless it is already open. */
 async function openEntry(row: Locator): Promise<Locator> {
   const field = row.getByLabel(/Brave Search API key/);
   if ((await field.count()) === 0) {

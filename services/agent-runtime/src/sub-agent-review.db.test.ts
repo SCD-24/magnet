@@ -11,7 +11,6 @@ import { prepareSubAgent } from './sub-agent.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
-/** What a lead needs to start a reviewer, plus one tool a reviewer never gets. */
 const TOOLS = [
   { toolId: 'files', version: 1, actions: ['read', 'write'] },
   { toolId: 'plan', version: 1, actions: ['show', 'record_review', 'review'] },
@@ -57,7 +56,6 @@ describe.skipIf(!DATABASE_URL)('plan review spawn against postgres', () => {
       [plan.id, plan.user],
     );
   };
-  /** A requested review of the plan, as runtime.plan_request_review stores one. */
   const addReview = async (user: string, plan: string): Promise<string> => {
     const id = ulid();
     await withUserContext(admin, user, (c) =>
@@ -95,7 +93,6 @@ describe.skipIf(!DATABASE_URL)('plan review spawn against postgres', () => {
     ...{ guard: { proposeAction: () => Promise.resolve(ALLOW) }, newId: ulid },
     limits: { maxConcurrent: 20, maxDepth: 2, maxTotal: 50 },
   });
-  /** User A's lead starts the reviewer of `reviewId`. */
   const start = (reviewId: string): Promise<PrepareSubAgentResult> =>
     prepare({
       ...{ userId: userA, taskId: rootA, parentAgentId: agentA, definitionVersion: '1' },

@@ -1,35 +1,3 @@
--- Owning component: operational-store (schema registry; additive, idempotent).
--- Refs #171, #1430 (account erasure, stage 10; docs/architecture/account-erasure-worker.md sections 4
--- and 4.1). Builds on 0310 (registry.erasure_request), 0313 (status_read) and 0343
--- (computer.erasure_count).
---
--- registry.erasure_verify(request_id): the counting half of stage 10. It reads the request row,
--- takes the user id FROM THE ROW (the caller names a request, never a user), counts the user's
--- computer.vm rows with computer.erasure_count and, when that count is above 0 and the request has
--- already completed stage 3 (agents_done) or a later stage, rewinds stage to secrets_done (the stage
--- before agents) and clears cursor, so the worker runs stage 3 again. It returns the counts as jsonb:
---   {"counts": {"computer.vm": N}, "rewound": true|false, "inventory_complete": false}.
--- It refuses (42501, no detail) unless the request is running with its grace period over, the same
--- proof computer.erasure_running (0341) gives.
---
--- WHAT THIS DOES NOT DO YET, on purpose:
---  * It never sets stage = 'db_verified'. Only the computer schema has a count function; the other
---    schemas of the inventory (db/erasure-inventory.yaml) have none, so a zero here proves nothing
---    about the rest, and "inventory_complete" stays false. The function that sets db_verified is
---    this one, extended with the other schemas' counts, once they exist (#1430).
---  * It has no claim_id or lease check and no guard trigger on stage: the worker loop, the claim
---    and the gate of section 3 are not built, and registry.erasure_request has no claim columns.
---    Because of that EXECUTE stays with registry_owner only: no service or job role can call it
---    until the gate and the job role's own grant arrive in the migration that adds them.
---
--- Rights it needs: registry_owner gets USAGE on schema computer and EXECUTE on computer.erasure_count
--- (0343 left that grant to this migration), and an UPDATE policy on registry.erasure_request limited
--- to current_user = 'registry_owner' (0313 gave it a SELECT policy only; the table is FORCE RLS).
--- The policy lets registry_owner's own definer functions update a request row; no other role is
--- affected, and registry_owner cannot sign in (it is a nologin role).
--- Locks: CREATE POLICY and CREATE OR REPLACE FUNCTION take a brief catalog lock and a lock on the
--- small registry.erasure_request, bounded by lock_timeout.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 GRANT USAGE ON SCHEMA computer TO registry_owner;

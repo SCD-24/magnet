@@ -40,9 +40,7 @@ import type { RoomInfo } from './room-routing.js';
 import { pinnableVersionOf } from './routing-version.js';
 import { MissingActiveVersionError } from './routing-version.js';
 
-/** Registry surface of the delegation activities (owner-scoped). */
 export interface DelegationAgents extends HandleResolver {
-  /** The agent's active definition: its version, handle and delegation targets. */
   getAgent(req: { userId: string; agentId: string }): Promise<{
     definitionVersion?: string;
     handle?: string;
@@ -50,29 +48,22 @@ export interface DelegationAgents extends HandleResolver {
   }>;
 }
 
-/** Dependencies of the prepareDelegation activity. */
 export interface DelegationDeps {
   pool: pg.Pool;
   agents: DelegationAgents;
-  /** Policy Guard (mTLS as the agent runtime workload). */
   guard: GuardClient;
   newId: () => string;
-  /** Hop cap; the contract defaults apply when unset. */
   limits?: AgentMessageLimits;
-  /** Receives agent_wake.guard_unauthenticated when the Guard refuses the runtime's credential. */
   alerts?: AlertRecorder;
 }
 
-/** The coordinator task a delegation is made from. */
 interface Parent {
   hop: number;
   correlationId: string | null;
   depth: number;
-  /** The coordinator's thread (from its source event); undefined when unknown. */
   threadId: string | undefined;
 }
 
-/** A delegation cleared by every check: the parsed call, its delegate and the coordinator. */
 interface Plan {
   input: PrepareDelegationInput;
   call: DelegateToolInput;
@@ -81,7 +72,6 @@ interface Plan {
   parent: Parent;
 }
 
-/** The delegation row as stored (the first one on a retry). */
 interface Written {
   messageId: string;
   eventId: string;
@@ -93,7 +83,6 @@ const PRIORITY = 'normal';
 const NOT_STARTED = 'delegation could not be started';
 const NO_VERSION = 'recipient agent has no active version; delegation not started';
 
-/** Rolls the delegation transaction back: the task holding its key is not this parent's child. */
 class ForeignTaskError extends Error {}
 
 const SELECT_PARENT = `SELECT t.hop, t.correlation_id, t.delegation_depth,
@@ -106,13 +95,11 @@ const SELECT_WRITTEN =
 
 const rejected = (error: string): PrepareDelegationResult => ({ status: 'rejected', error });
 
-/** The text the delegation row stores and the delegate reads: the task, then its criteria. */
 export function delegationText(call: DelegateToolInput): string {
   const criteria = call.acceptance_criteria;
   return criteria === undefined ? call.task : `${call.task}\n\nAcceptance criteria:\n${criteria}`;
 }
 
-/** The coordinator task; undefined when it is not the sender's. */
 async function loadParent(
   pool: pg.Pool,
   input: PrepareDelegationInput,
@@ -136,10 +123,8 @@ async function loadParent(
   });
 }
 
-/** A delegate cleared by the target checks, and the sender's handle. */
 type Target = { recipientId: string; senderHandle: string | undefined };
 
-/** The delegate's id and the sender's handle, or why the target is refused (1:1 rules). */
 async function checkTarget(
   deps: DelegationDeps,
   input: PrepareDelegationInput,
@@ -155,10 +140,6 @@ async function checkTarget(
   return { recipientId, senderHandle: sender.handle };
 }
 
-/**
- * The room rules in place of the 1:1 ones: only the room's current lead delegates, and only to
- * another current member; canDelegateTo does not apply.
- */
 async function checkRoomTarget(
   deps: DelegationDeps,
   input: PrepareDelegationInput,
@@ -174,7 +155,6 @@ async function checkRoomTarget(
   return { recipientId, senderHandle: sender.handle };
 }
 
-/** The target checks of the coordinator's place: a room's rules, else the 1:1 ones. */
 async function checkPlace(
   deps: DelegationDeps,
   input: PrepareDelegationInput,
@@ -186,7 +166,6 @@ async function checkPlace(
   return checkTarget(deps, input, call);
 }
 
-/** Why the coordinator may not delegate (depth, hop, size); undefined when it may. */
 function checkLimits(
   deps: DelegationDeps,
   call: DelegateToolInput,
@@ -205,7 +184,6 @@ function checkLimits(
   return undefined;
 }
 
-/** The non-ALLOW Guard outcomes as results; undefined on ALLOW. */
 function verdictOf(out: ActionOutcome): PrepareDelegationResult | undefined {
   if (out.outcome === Outcome.ALLOW) return undefined;
   if (out.outcome === Outcome.ASK) {
@@ -217,7 +195,6 @@ function verdictOf(out: ActionOutcome): PrepareDelegationResult | undefined {
   return rejected(`delegation not permitted (${name}): ${out.reason}`);
 }
 
-/** Ask the Guard (DELEGATE, hashes only) under the stable request id; undefined on ALLOW. */
 async function askGuard(
   deps: DelegationDeps,
   plan: Plan,
@@ -236,7 +213,6 @@ async function askGuard(
   return verdictOf(out);
 }
 
-/** The delegation row: sent by the coordinator into a new child thread (its own id). */
 function writeArgsOf(deps: DelegationDeps, plan: Plan): WriteArgs {
   const { input, call, recipientId, parent } = plan;
   const messageId = deps.newId();
@@ -247,7 +223,6 @@ function writeArgsOf(deps: DelegationDeps, plan: Plan): WriteArgs {
       ...{ definitionVersion: input.definitionVersion, requestId: input.requestId, input: {} },
       ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
       ...originField(input.origin),
-      // The coordinator's thread, where the delegation and its result are shown.
       ...(threadId === undefined ? {} : { threadId }),
     },
     ...{ msg: { text: delegationText(call), in_reply_to: null }, recipientId, priority: PRIORITY },
@@ -256,13 +231,11 @@ function writeArgsOf(deps: DelegationDeps, plan: Plan): WriteArgs {
   };
 }
 
-/** The delegation row's lineage: its own new thread in the coordinator's conversation. */
 function delegationLineage(plan: Plan, messageId: string): Lineage {
   const correlationId = plan.parent.correlationId ?? messageId;
   return { threadId: messageId, correlationId, hop: nextHop(plan.parent), inReplyTo: null };
 }
 
-/** The delegation row as stored (the first one on a retry), read on the caller's transaction. */
 async function readWritten(c: pg.PoolClient, messageId: string): Promise<Written> {
   const found = await c.query<{ event_id: string; hop: number; correlation_id: string }>(
     SELECT_WRITTEN,
@@ -273,7 +246,6 @@ async function readWritten(c: pg.PoolClient, messageId: string): Promise<Written
   return { messageId, eventId: row.event_id, hop: row.hop, correlationId: row.correlation_id };
 }
 
-/** The child workflow input: the delegate runs in the child thread with the coordinator's taint. */
 function childInputOf(plan: Plan, w: Written, childTaskId: string): TaskWorkflowInput {
   const { input, call, recipientId, senderHandle } = plan;
   const userText = frameAgentMessage({
@@ -289,7 +261,6 @@ function childInputOf(plan: Plan, w: Written, childTaskId: string): TaskWorkflow
   };
 }
 
-/** Create (idempotently) the child task of the written delegation on the same transaction. */
 async function createChild(
   c: pg.PoolClient,
   deps: DelegationDeps,
@@ -311,7 +282,6 @@ async function createChild(
   return childTaskId;
 }
 
-/** Write the delegation row (once per request id) and its child task on one transaction. */
 async function writeDelegation(
   c: pg.PoolClient,
   deps: DelegationDeps,
@@ -334,11 +304,6 @@ async function writeDelegation(
   };
 }
 
-/**
- * Write the delegation row and its event and create (idempotently) the child task in one
- * transaction, so no reader ever sees the delegation event without its child task; never starts
- * the child. A task holding the event's key that is not this parent's child rolls it all back.
- */
 async function delegate(deps: DelegationDeps, plan: Plan): Promise<PrepareDelegationResult> {
   const { userId } = plan.input;
   try {
@@ -352,7 +317,6 @@ async function delegate(deps: DelegationDeps, plan: Plan): Promise<PrepareDelega
   }
 }
 
-/** Every check before the Guard; the plan, or why the delegation is refused. */
 async function planOf(
   deps: DelegationDeps,
   input: PrepareDelegationInput,
@@ -370,18 +334,6 @@ async function planOf(
   return { input, call, parent, ...target };
 }
 
-/**
- * Build the prepareDelegation activity: validate the model input, refuse an unknown task or
- * recipient, a self-delegation, a recipient outside the sender's delegation targets, a task
- * delegated out of a room, and a delegation over the depth or hop limit. In a room (the task's
- * thread is a room) only the room's current lead may delegate, and only to another current
- * member, whatever its delegation targets (the Guard's room rule, refused here first). Ask the
- * Guard (DELEGATE, only hashes of the text) under the call's stable request id, so a retry after
- * an approval is answered from it; then on ALLOW write the delegation row (kind 'delegation', a new child thread) and create
- * the child task. Retries with the same request id write nothing new and return the same
- * child task and workflow input. The child workflow is started by the coordinator workflow.
- * @param deps - pool, registry, Guard client and id generator.
- */
 export function prepareDelegation(
   deps: DelegationDeps,
 ): (input: PrepareDelegationInput) => Promise<PrepareDelegationResult> {

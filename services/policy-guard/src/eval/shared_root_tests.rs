@@ -1,6 +1,3 @@
-//! Tests of the shared-root label: a `files@1:edit` of a '/'-path is labelled as a read of one,
-//! and the label changes no decision of an edit or a write.
-
 use serde_json::{json, Value};
 
 use super::taint::TAINT_LABEL_WEB;
@@ -38,7 +35,6 @@ fn an_own_folder_or_pathless_edit_is_not_labelled() {
     }
 }
 
-/// The decision of `tool_ref` on `path` with `taint`, through the stages and the judge.
 fn decide(gate: GateMode, tool_ref: &str, path: &str, taint: &[String]) -> Decision {
     let args = json!({"path": path, "old_string": "x", "new_string": "y"});
     let domains = vec![INTERNAL_FILES_DESTINATION.to_string()];

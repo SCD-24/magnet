@@ -1,11 +1,3 @@
-//! After a runtime restart: each HIBERNATED or PAUSED VM with recorded programs
-//! ([`crate::vm_programs`]) is woken once through [`Lifecycle::ensure_running`], so its programs
-//! come back instead of waiting for someone to use the VM. A VM without recorded programs is
-//! left as it is.
-//!
-//! The VMs are listed through `list_idle`, the one cross-tenant listing of VM rows; the program
-//! rows are tenant-scoped, so they are read per VM.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use futures_util::stream::{self, StreamExt};
@@ -15,19 +7,12 @@ use crate::store::{IdleVm, VmKey, VmRow};
 
 use super::{Lifecycle, SHUTDOWN_HIBERNATE_CONCURRENCY};
 
-/// Most VMs woken at once: as many as the shutdown hibernate drives.
 pub const STARTUP_WAKE_CONCURRENCY: usize = SHUTDOWN_HIBERNATE_CONCURRENCY;
-/// Event reason logged with every wake the startup pass makes.
 pub const REASON_STARTUP_RECORDED_PROGRAMS: &str = "startup_recorded_programs";
-/// Rows listed per state by the startup pass: every row in one page (`list_idle` has no offset).
 const STARTUP_WAKE_LIMIT: i64 = i32::MAX as i64;
-/// The states a startup wake starts from: a restart leaves PAUSED rows to the idle sweep.
 const WAKEABLE_STATES: [VmState; 2] = [VmState::Hibernated, VmState::Paused];
 
 impl Lifecycle {
-    /// Wakes every HIBERNATED or PAUSED VM that has recorded programs, at most
-    /// [`STARTUP_WAKE_CONCURRENCY`] at once. Best effort: every failure is logged and the VM
-    /// skipped, and the VM's next use wakes it as before. Returns the number of VMs woken.
     pub async fn wake_recorded_program_vms(&self) -> usize {
         let vms = match self.list_wakeable().await {
             Ok(vms) => vms,
@@ -47,7 +32,6 @@ impl Lifecycle {
         woken.into_inner()
     }
 
-    /// The VMs in [`WAKEABLE_STATES`], each once.
     async fn list_wakeable(&self) -> Result<Vec<IdleVm>, crate::store::StoreError> {
         let now = self.clock.now_secs();
         let mut vms: Vec<IdleVm> = Vec::new();
@@ -61,8 +45,6 @@ impl Lifecycle {
         Ok(vms)
     }
 
-    /// Wakes `idle` when it is still HIBERNATED or PAUSED, unclaimed and has recorded programs; whether it
-    /// was woken.
     async fn wake_if_recorded(&self, idle: &IdleVm) -> bool {
         let Some(vm) = self.wakeable_with_programs(idle).await else {
             return false;
@@ -86,8 +68,6 @@ impl Lifecycle {
         }
     }
 
-    /// The row of `idle` when it is HIBERNATED or PAUSED, unclaimed and has recorded programs; `None`
-    /// (logged when a read fails) otherwise.
     async fn wakeable_with_programs(&self, idle: &IdleVm) -> Option<VmRow> {
         let vm = match self.store.get_by_id(&idle.user_id, &idle.id).await {
             Ok(Some(vm)) if WAKEABLE_STATES.contains(&vm.state) && vm.pending.is_none() => vm,
@@ -140,7 +120,6 @@ mod tests {
         store: Arc<MemStore>,
     }
 
-    /// Two HIBERNATED shared VMs; only `WITH_PROGRAMS`'s records a program.
     async fn hibernated_pair() -> Fixture {
         let store = Arc::new(MemStore::new());
         let driver = Arc::new(FakeDriver::strict());
@@ -188,8 +167,6 @@ mod tests {
         f.store.get(&key(user)).await.unwrap().unwrap().state
     }
 
-    /// The VM with recorded programs is woken once, through the restore a use would run; the one
-    /// without stays hibernated.
     #[tokio::test]
     async fn only_the_vm_with_recorded_programs_is_woken_once() {
         let f = hibernated_pair().await;
@@ -197,16 +174,13 @@ mod tests {
         assert_eq!(state(&f, WITH_PROGRAMS).await, VmState::Running);
         assert_eq!(state(&f, WITHOUT_PROGRAMS).await, VmState::Hibernated);
         assert_eq!(f.driver.count("restore"), 1);
-        // The VM is RUNNING now: a second pass wakes nothing.
         assert_eq!(f.lifecycle.wake_recorded_program_vms().await, 0);
         assert_eq!(f.driver.count("restore"), 1);
     }
 
-    /// A PAUSED VM with a recorded program is woken once; one without stays PAUSED.
     #[tokio::test]
     async fn a_paused_vm_is_woken_only_with_recorded_programs() {
         let f = hibernated_pair().await;
-        // Back to PAUSED: a hibernated VM's restore leaves it RUNNING, one sleep pauses it.
         for user in [WITH_PROGRAMS, WITHOUT_PROGRAMS] {
             f.lifecycle.ensure_running(&key(user)).await.unwrap();
             f.lifecycle.sleep(&key(user)).await.unwrap();
@@ -220,7 +194,6 @@ mod tests {
         assert_eq!(f.driver.count("restore"), restores);
     }
 
-    /// A wake that fails is skipped: the pass ends, the VM is not woken, nothing panics.
     #[tokio::test]
     async fn a_failing_wake_is_skipped() {
         let f = hibernated_pair().await;

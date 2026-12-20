@@ -1,8 +1,3 @@
--- Owning component: computer-runtime (schema computer; additive, idempotent).
--- An approved package (0077) installs either from the VM's apt repositories or from a local
--- .deb file in the user's home. A deb row remembers the file's path, its SHA-256 and the package
--- version inside it, so a reinstall can check the file is still the one approved. Existing rows
--- are apt rows. The grants of 0077 already cover the new columns.
 ALTER TABLE computer.approved_package
   ADD COLUMN IF NOT EXISTS source text NOT NULL DEFAULT 'apt',
   ADD COLUMN IF NOT EXISTS deb_path text NULL,
@@ -14,7 +9,6 @@ ALTER TABLE computer.approved_package
 ALTER TABLE computer.approved_package
   ADD CONSTRAINT approved_package_source_check CHECK (source IN ('apt', 'deb'));
 
--- An apt row has no deb columns; a deb row has all three, well formed.
 ALTER TABLE computer.approved_package
   DROP CONSTRAINT IF EXISTS approved_package_deb_check;
 ALTER TABLE computer.approved_package

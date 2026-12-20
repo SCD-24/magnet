@@ -1,8 +1,3 @@
-//! A restore that cold-boots instead of loading the snapshot appends one
-//! `computer.restore_fell_back` event `{vm_id, reason, kind, agent_id}` (migration 0340), for the
-//! routine identity renewal too; a restore of the guest appends nothing and a failed append
-//! changes nothing for the wake.
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -21,8 +16,6 @@ use computer_runtime::store::VmKey;
 
 use crate::common::{isolated, shared, Fixture, AGENT, USER};
 
-/// Every reason a snapshot restore cold-boots for, each one reported: the five fallbacks and the
-/// routine identity renewal.
 const REASONS: [ColdBootReason; 6] = [
     ColdBootReason::IdentityRenewal,
     ColdBootReason::NoSnapshot,
@@ -32,7 +25,6 @@ const REASONS: [ColdBootReason; 6] = [
     ColdBootReason::OwnerMismatch,
 ];
 
-/// The `computer.restore_fell_back` payloads appended so far.
 fn fell_back(e: &Env<Fixture>) -> Vec<Value> {
     let events = e.vm_programs.events();
     let kept = events
@@ -41,7 +33,6 @@ fn fell_back(e: &Env<Fixture>) -> Vec<Value> {
     kept.map(|(_, payload)| payload).collect()
 }
 
-/// Puts the VM of `key` to sleep until it holds a snapshot, or (`archived`) is in cold storage.
 async fn asleep_as(e: &Env<Fixture>, key: &VmKey, archived: bool) -> VmRow {
     e.lifecycle.ensure_running(key).await.unwrap();
     e.lifecycle.sleep(key).await.unwrap();
@@ -57,13 +48,10 @@ async fn asleep_as(e: &Env<Fixture>, key: &VmKey, archived: bool) -> VmRow {
     row
 }
 
-/// [`asleep_as`] for the user's shared VM.
 async fn asleep(e: &Env<Fixture>, archived: bool) -> VmRow {
     asleep_as(e, &shared(USER), archived).await
 }
 
-/// Makes the next restore of `row` cold-boot for `reason`: the renewal is due, or the snapshot is
-/// unusable.
 fn cold_boots_for(e: &Env<Fixture>, row: &VmRow, reason: ColdBootReason) {
     match reason {
         ColdBootReason::IdentityRenewal => e.f.driver.set_renewal_due(&row.id),
@@ -139,7 +127,6 @@ async fn a_fallback_still_forgets_the_programs_and_reports_beside_it() {
     assert_eq!(fell_back(&e).len(), 1);
 }
 
-/// A program store whose fallback event cannot be appended.
 struct Failing(MemVmPrograms);
 
 #[async_trait]
@@ -170,8 +157,6 @@ impl VmProgramStore for Failing {
     }
 }
 
-/// The audit event is best effort: the guest is already up, so a lost append is logged and the
-/// wake still ends RUNNING.
 #[tokio::test]
 async fn a_lost_event_does_not_fail_the_wake() {
     let f = Fixture::new();

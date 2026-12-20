@@ -82,7 +82,6 @@ function toolResult(h: ReturnType<typeof harness>) {
   };
 }
 
-/** A model reply calling `name` with the given raw input JSON. */
 function useWith(name: string, inputJson: string) {
   const res = useRes(name);
   (res.blocks?.[0]?.block.value as { inputJson: string }).inputJson = inputJson;
@@ -246,7 +245,6 @@ describe('files tool execution after ALLOW', () => {
 });
 
 describe('files@1 read and list outside the own folder', () => {
-  // The gateway block drops `taint`, so the taint is read where it acts: the next proposal.
   it('wraps a read of a /path and taints the next proposal web', async () => {
     const { client } = fake('shared text');
     const h = harness(
@@ -336,7 +334,6 @@ describe('files@1 grep, glob and edit', () => {
 
   const SHARED_EDIT = '{"path":"/page.txt","old_string":"x","new_string":"y"}';
   const OWN_EDIT = '{"path":"notes/a.txt","old_string":"x","new_string":"y"}';
-  // Bodies as the runtime's edit answers them: the changed lines, or lines of the file around a miss.
   const EDITED =
     '{"path":"/page.txt","version":2,"size_bytes":9,"start_line":1,"end_line":1,"lines":["page line"]}';
   const NOT_FOUND = '{"error":"edit_not_found","line":3,"message":"closest match:\\n3: page line"}';

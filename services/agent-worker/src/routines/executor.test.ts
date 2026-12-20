@@ -21,7 +21,6 @@ const ROUTINE_ID = '01HZY000000000000000000MN6';
 const NEW_ROUTINE = { name: 'Digest', cron: '0 9 * * *', timezone: 'UTC', prompt: 'summarise' };
 const NOT_FOUND = { ok: false, text: 'not_found: routine not found' } as const;
 
-/** A fake platform-api client answering every request with `answer`, recording what it got. */
 function fakeOwner(answer: () => Promise<RoutineActionResponse>) {
   const sent: RoutineActionRequest[] = [];
   const client: RoutinesClient = {
@@ -33,7 +32,6 @@ function fakeOwner(answer: () => Promise<RoutineActionResponse>) {
   return { client, sent };
 }
 
-/** One mutation call as tools.ts builds it after an ALLOW, with overrides. */
 function call(action: string, over: Partial<RoutinesCall> = {}) {
   const { pool, calls } = fakePool();
   const warn = vi.fn();
@@ -133,7 +131,6 @@ describe('createRoutinesClient', () => {
   const fx = (name: string): Buffer => readFileSync(new URL(`${FIXTURES}${name}`, import.meta.url));
   const HTTP_OK = 200;
   const HTTP_CONFLICT = 409;
-  /** One byte over the client's response cap (1 MiB). */
   const OVERSIZED_BYTES = 1024 * 1024 + 1;
   const tls = { cert: fx('test-allowed.crt'), key: fx('test-allowed.key'), ca: fx('test-ca.crt') };
   const request: RoutineActionRequest = {
@@ -142,7 +139,6 @@ describe('createRoutinesClient', () => {
     arguments: { routine_id: ROUTINE_ID },
   };
 
-  /** What the server saw of the last request. */
   interface Seen {
     method?: string | undefined;
     url?: string | undefined;

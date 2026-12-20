@@ -1,5 +1,3 @@
-//! mTLS end-to-end tests for `PublishKeys`.
-
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 

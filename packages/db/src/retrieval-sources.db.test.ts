@@ -33,15 +33,12 @@ const CHUNK_SQL = `INSERT INTO memory.index_chunk
 const CHUNKS_SQL = `SELECT source || ':' || source_id || ':' || chunk_no AS ref
   FROM memory.index_chunk WHERE user_id = $1 ORDER BY 1`;
 
-/** One source table, written as its real writer role. `insert` takes [id, user], the rest [id]. */
 interface Source {
   name: 'memory' | 'turn' | 'skill';
   writer: string;
-  /** Turns are deleted only by a room purge, which runs as runtime_owner. */
   deleter: string;
   newId: () => string;
   insert: string;
-  /** Turns are never updated. */
   update: string | null;
   remove: string;
 }
@@ -81,7 +78,6 @@ const SOURCES = [MEMORY, TURN, SKILL];
 
 type Row = Record<string, unknown>;
 
-/** Runs `fn` in a rolled-back transaction that takes the migration lock before anything else. */
 function tx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);
@@ -89,7 +85,6 @@ function tx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   });
 }
 
-/** Runs one statement as `role` under the tenant `user`. */
 async function run(
   c: pg.Client,
   role: string,
@@ -103,23 +98,18 @@ async function run(
   return c.query<Row>(sql, params);
 }
 
-/** Gives `user` the memory.index_state row that makes them indexed. */
 const enable = (c: pg.Client, user: string): Promise<unknown> =>
   run(c, WRITER, user, STATE_SQL, [user]);
 
-/** The queue rows of `user`. */
 const queue = async (c: pg.Client, user: string): Promise<Row[]> =>
   (await run(c, WRITER, user, QUEUE_SQL, [user])).rows;
 
-/** The source ids `user` has queued. */
 const queued = async (c: pg.Client, user: string): Promise<unknown[]> =>
   (await queue(c, user)).map((r) => r['source_id']);
 
-/** The chunks of `user` as `source:source_id:chunk_no`. */
 const chunks = async (c: pg.Client, user: string): Promise<unknown[]> =>
   (await run(c, WRITER, user, CHUNKS_SQL, [user])).rows.map((r) => r['ref']);
 
-/** Stores one chunk of a source of `user`. */
 const addChunk = (
   c: pg.Client,
   user: string,
@@ -128,14 +118,12 @@ const addChunk = (
   no = 0,
 ): Promise<unknown> => run(c, WRITER, user, CHUNK_SQL, [randomUlid(), user, source, id, no]);
 
-/** Inserts, updates (where the source has updates) and deletes one source of `user`. */
 async function writeAll(c: pg.Client, s: Source, user: string, id: string): Promise<void> {
   expect((await run(c, s.writer, user, s.insert, [id, user])).rowCount).toBe(1);
   if (s.update) expect((await run(c, s.writer, user, s.update, [id])).rowCount).toBe(1);
   expect((await run(c, s.deleter, user, s.remove, [id])).rowCount).toBe(1);
 }
 
-/** How an insert of a row of user A ends under the tenant `tenant`: 'ok' or the SQLSTATE. */
 async function insertOutcome(c: pg.Client, s: Source, tenant: string): Promise<string> {
   await c.query('SAVEPOINT outcome');
   try {
@@ -148,7 +136,6 @@ async function insertOutcome(c: pg.Client, s: Source, tenant: string): Promise<s
   }
 }
 
-/** Runs `fn` in a transaction of `c` that takes the migration lock first and is committed. */
 async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   await c.query('BEGIN');
   try {
@@ -162,7 +149,6 @@ async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Whether the backend `pid` comes to wait for a lock, read through `c`. */
 async function waitsForLock(c: pg.Client, pid: number): Promise<boolean> {
   const sql = 'SELECT count(*)::int AS n FROM pg_locks WHERE pid = $1 AND NOT granted';
   for (let i = 0; i < MAX_LOCK_POLLS; i += 1) {
@@ -171,11 +157,6 @@ async function waitsForLock(c: pg.Client, pid: number): Promise<boolean> {
   return false;
 }
 
-/**
- * Runs `fn` with two connections that commit rows of the fresh user `user`, and removes those rows
- * afterwards. `a` alone holds the migration lock, for its session and before either connection
- * touches a table, until it closes: the two must run at the same time, so `b` cannot hold it too.
- */
 async function withPair(
   user: string,
   fn: (a: pg.Client, b: pg.Client) => Promise<void>,
@@ -196,7 +177,6 @@ async function withPair(
         }
       });
     } finally {
-      // Closing `a` releases its session lock.
       await Promise.all([a.end(), b.end()]);
     }
   }
@@ -211,13 +191,9 @@ describe.skipIf(!dbUrl)('0187_retrieval_sources (integration)', () => {
     expect(MIGRATION_SQL.indexOf('SET LOCAL lock_timeout')).toBeLessThan(
       MIGRATION_SQL.indexOf('DROP TRIGGER'),
     );
-    // The tombstone, then the chunks: no other statement and no exception handler.
     expect(MIGRATION_SQL).toMatch(
       /index_forget\(\) RETURNS trigger[^$]*\$\$\s*BEGIN\s+INSERT INTO memory\.index_queue[^;]*;\s*DELETE FROM memory\.index_chunk[^;]*;\s*RETURN NULL;\s*END\s*\$\$/,
     );
-    const prose = MIGRATION_SQL.replace(/\n-- /g, ' ');
-    expect(prose).toContain('never deadlocks with the indexer; it may wait for at most one drain');
-    expect(prose).not.toMatch(/never waits/);
   });
 
   it('re-applies as a no-op', async () => {
@@ -226,7 +202,6 @@ describe.skipIf(!dbUrl)('0187_retrieval_sources (integration)', () => {
     await inTx(async (c) => {
       await reapplyMigrationSql(c, MIGRATION_SQL);
       const before = (await c.query(triggers)).rows;
-      // Two per source, plus index_enqueue/index_forget on computer.shared_file (0189).
       expect(before).toHaveLength(SOURCES.length * 2 + 2);
       await reapplyMigrationSql(c, MIGRATION_SQL);
       expect((await c.query(triggers)).rows).toEqual(before);
@@ -377,7 +352,6 @@ describe.skipIf(!dbUrl)('0187_retrieval_sources (integration)', () => {
         await enable(a, user);
         await run(a, MEMORY.writer, user, MEMORY.insert, [id, user]);
       });
-      // The indexer holds the queue row and writes a chunk of the source.
       await b.query('BEGIN');
       const hold = `SELECT source_id FROM memory.index_queue WHERE user_id = $1
         FOR UPDATE SKIP LOCKED`;

@@ -8,7 +8,6 @@ import type { Connected } from './connected.js';
 import { isUserId } from './deps.js';
 import type { GenerateDeps } from './deps.js';
 
-/** Response shape of the ResolveModel RPC. */
 export interface ResolveModelOut {
   provider: string;
   model: string;
@@ -25,7 +24,6 @@ function unusableStatus(provider: Provider, connected: Connected): ModelResolveS
   return undefined;
 }
 
-/** Map an error thrown by resolveModel to a status; undefined means it is not a resolution outcome. */
 function statusOf(
   err: unknown,
   provider: string,
@@ -38,20 +36,10 @@ function statusOf(
     return undefined;
   }
   if (e.code !== Code.PermissionDenied) return undefined;
-  // An unlisted pair on a provider the user cannot use is reported as the connection problem.
   const unusable = unusableStatus(provider as Provider, connected);
   return unusable ?? ModelResolveStatus.MODEL_NOT_ALLOWED;
 }
 
-/**
- * Build the ResolveModel RPC implementation: the provider/model Generate would pick for the
- * request, reported with a status instead of an error. Never calls a provider generate endpoint.
- * @param deps - store, defaults, allowlist, catalogue and logger.
- * @returns an async handler from request to response.
- * @throws ConnectError InvalidArgument for a bad user_id, task_class or half-set pair; Unavailable
- *   when Vault fails (fail closed, like Generate) or when the user's model catalogue could not be
- *   read to vouch for an override.
- */
 export function createResolveModel(deps: GenerateDeps) {
   return async (req: ResolveModelRequest): Promise<ResolveModelOut> => {
     if (!isUserId(req.userId)) {

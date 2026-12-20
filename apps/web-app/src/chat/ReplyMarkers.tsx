@@ -4,7 +4,6 @@ import type { Turn } from './chatTypes';
 import { FailureTurn } from './FailureTurn';
 import { LessonMarker } from './LessonMarker';
 
-/** The durable markers under an agent reply: lessons the task used, then calls the judge blocked. */
 export function ReplyMarkers({ turn }: { turn: Turn }) {
   return (
     <>
@@ -18,7 +17,6 @@ export function ReplyMarkers({ turn }: { turn: Turn }) {
   );
 }
 
-/** A failure card, then a line naming the calls the judge blocked in that task (when any). */
 export function FailureTurnWithMarkers(props: ComponentProps<typeof FailureTurn>) {
   return (
     <>

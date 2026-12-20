@@ -4,10 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 const SRC = path.dirname(fileURLToPath(import.meta.url));
-// agent-wake.ts is the one waker; routing.ts defines createTaskFromSeed (and uses it for users).
-// keep-awake-check-subscriber.ts: system-started check-in, not an agent wake.
-// wake-fired-subscriber.ts: system-started task when an agent's own wake_when fires.
-// programs-restored-subscriber.ts: system-started continuation after a VM restart replays programs.
 const ALLOWED = new Set([
   'agent-wake.ts',
   'routing.ts',
@@ -17,7 +13,6 @@ const ALLOWED = new Set([
 ]);
 const FORBIDDEN = [/createTaskFromSeed/, /requestedBy:\s*`agent:/];
 
-/** Source files (not tests) under dir, relative to the src root. */
 function sources(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
     const full = path.join(dir, e.name);
@@ -27,7 +22,6 @@ function sources(dir: string): string[] {
   });
 }
 
-/** The files, other than the allowed ones, whose content matches a forbidden pattern. */
 function offenders(files: Record<string, string>): string[] {
   return Object.entries(files)
     .filter(([file]) => !ALLOWED.has(path.basename(file)))

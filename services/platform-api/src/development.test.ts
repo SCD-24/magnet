@@ -26,20 +26,14 @@ const AGENT = ulid();
 const ME_URL = '/v1/me/development';
 const AGENT_URL = `/v1/agents/${AGENT}/development`;
 const PUT_SQL = 'SELECT runtime.dev_setting_put($1, $2, $3::jsonb, $4::jsonb) AS r';
-/** Every key on, as a later catalogue may have them. */
 const ALL_ON = Object.fromEntries(
   Object.entries(DEV_SETTINGS).map(([key, spec]) => [key, { ...spec, on: true }]),
 ) as DevSettingsCatalogue;
 
 type Values = Record<string, unknown>;
 
-/** A refusal as the pg driver raises it for RAISE EXCEPTION. */
 const refusal = (message: string) => Object.assign(new Error(message), { code: 'P0001' });
 
-/**
- * A pool that keeps user and agent rows and answers dev_settings_for as the store does: the agent
- * row, else the user row, else the default. `put` answers the write instead of storing it.
- */
 function store(user: Values = {}, agent: Values = {}, put?: () => unknown) {
   const rows = { user: { ...user }, agent: { ...agent } };
   const resolve = (agentId: unknown) =>
@@ -65,7 +59,6 @@ function store(user: Values = {}, agent: Values = {}, put?: () => unknown) {
   return { ...p, rows };
 }
 
-/** Deps whose registry owns the agent, or answers NotFound for it (`owned` false). */
 function deps(p: ReturnType<typeof fakePool>, owned = true, flag = true): DevelopmentDeps {
   const getAgent = owned
     ? vi.fn(() => Promise.resolve({}))
@@ -88,7 +81,6 @@ interface CallOpts {
   catalogue?: DevSettingsCatalogue;
 }
 
-/** Sends one request through dispatchDevelopment. */
 async function call(
   d: DevelopmentDeps,
   method: string,

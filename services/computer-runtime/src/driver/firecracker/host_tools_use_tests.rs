@@ -1,7 +1,3 @@
-//! The driver reaches the host programs only through its `HostTools`: each caller of the seam is
-//! run over the recording fake, which proves what it asks for, in what order and what it does with
-//! the answer (nothing here runs `cp`, `mkfs.ext4`, `e2fsck` or `resize2fs`).
-
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -22,7 +18,6 @@ fn guard(layout: &VmLayout) -> OpGuard {
     super::launcher::test_guard(layout)
 }
 
-/// The paths of the calls of one kind, in order.
 fn copies(calls: &[Call]) -> Vec<(PathBuf, PathBuf)> {
     calls
         .iter()
@@ -48,7 +43,6 @@ async fn a_cold_boot_builds_every_disk_through_the_tools() {
         .unwrap();
     let mut g = guard(&l);
 
-    // The recorder starts no hypervisor, so the boot ends at the spawn, after every disk step.
     let err = d.boot(&mut g, &l, &spec(ID), None).await.unwrap_err();
     assert!(err.message().contains("no hypervisor"), "{err}");
     g.disarm();
@@ -132,12 +126,10 @@ async fn a_grow_checks_then_resizes_and_stops_at_a_failed_check() {
     );
     assert_eq!(std::fs::metadata(&vol).unwrap().len(), GIB, "extended");
 
-    // Nothing to do at the size it has: no tool runs.
     let idle = FakeHostTools::default();
     grow_volume(&idle, &vol, GIB, GROW_TIMEOUT).await.unwrap();
     assert_eq!(idle.calls(), []);
 
-    // A check that leaves errors stops the grow before the file or filesystem changes.
     let small = dir.path().join("small.ext4");
     std::fs::write(&small, vec![0u8; 8192]).unwrap();
     let failing = FakeHostTools::with_checks([Check::Exit(4)]);
@@ -152,7 +144,6 @@ async fn a_grow_checks_then_resizes_and_stops_at_a_failed_check() {
         "not extended"
     );
 
-    // A resize that fails is a failed grow too.
     let broken = FakeHostTools::default();
     broken.fail("grow");
     let e = grow_volume(&broken, &small, GIB, GROW_TIMEOUT)
@@ -161,7 +152,6 @@ async fn a_grow_checks_then_resizes_and_stops_at_a_failed_check() {
     assert_eq!(e.kind(), DriverErrorKind::WorkspaceGrowFailed);
 }
 
-/// What `e2fsck` prints can name files inside the guest disk; the error is logged, so it must not.
 const GUEST_FILES: &str = "/home/user/secret-plans.txt has issues\n/etc/shadow-copy: bad inode\n";
 
 #[tokio::test]
@@ -174,7 +164,6 @@ async fn a_failed_check_reports_its_status_and_line_count_but_no_file_names() {
     let why = grow::fsck(&fake, &vol).await.unwrap_err();
     assert_eq!(why, "e2fsck: exit status: 4, 2 lines of output");
 
-    // The same through a grow, whose error is what reaches the log.
     let fake = FakeHostTools::with_checks([Check::ExitPrinting(4, GUEST_FILES)]);
     let e = grow_volume(&fake, &vol, GIB, GROW_TIMEOUT)
         .await
@@ -227,7 +216,6 @@ async fn a_shared_disk_whose_check_cannot_run_is_kept() {
         let mut g = guard(&l);
         shared_disk::prepare(&fake, &cfg, &l, &mut g).await.unwrap();
         g.disarm();
-        // The (fake) grow only extends the file; its start is still the kept disk.
         let mut head = [0u8; 4];
         let mut disk = std::fs::File::open(l.shared_disk()).unwrap();
         std::io::Read::read_exact(&mut disk, &mut head).unwrap();

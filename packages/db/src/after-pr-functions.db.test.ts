@@ -57,7 +57,6 @@ interface Report {
   follow_up: string;
 }
 
-/** The user and the agent in the registry: the routine's WITH CHECK reads registry.agent. */
 async function register(c: pg.Client): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, U);
@@ -66,7 +65,6 @@ async function register(c: pg.Client): Promise<void> {
   await c.query(sql, [AGENT, U]);
 }
 
-/** A plan of AGENT made ready to ship in `mode` ('pr' with the PR tool, else push-only). */
 async function ready(c: pg.Client, mode: 'pr' | 'push-only', extra: PlanArgs = {}): Promise<Lead> {
   const lead = await seedTask(c, U, AGENT);
   const args = createArgs({ tasks: [taskItem('t1')], branch: 'feature/x', ...extra });
@@ -76,20 +74,17 @@ async function ready(c: pg.Client, mode: 'pr' | 'push-only', extra: PlanArgs = {
   return { lead, id: plan.id };
 }
 
-/** Ships a ready plan with its result: the pr_url in mode pr. */
 async function ship(c: pg.Client, p: Lead, result: Row = { pr_url: PR_URL }): Promise<void> {
   const res = await callPlan(c, U, 'ship', p.lead, { plan: p.id, result });
   expect(res.plan.status).toBe('shipped');
 }
 
-/** Reopens a shipped plan and makes it ready to ship in mode pr again. */
 async function reship(c: pg.Client, p: Lead): Promise<void> {
   await callPlan(c, U, 'state', p.lead, { plan: p.id, to: 'reopen' });
   await callPlan(c, U, 'ship', p.lead, { plan: p.id, has_pr_tool: true });
   await ship(c, p);
 }
 
-/** The follow-up routines of a plan, as their owner. */
 async function routines(c: pg.Client, planId: string): Promise<Row[]> {
   await asRole(c, SCHED, U);
   const sql = `SELECT *, ends_at - now() AS left_for FROM scheduling.routine WHERE plan_id = $1`;

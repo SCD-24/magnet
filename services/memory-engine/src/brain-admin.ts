@@ -1,8 +1,3 @@
-/**
- * BrainAdmin RPC handlers (proto/platform/v1/brain.proto): review, pin, edit and delete the
- * lessons the brain learned, pause or delete a group, set modes, start over and read statistics.
- * Every query runs in withUserContext(user_id) as brain_writer, so RLS scopes it to the tenant.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ConnectRouter, HandlerContext } from '@connectrpc/connect';
 import { BrainAdmin, BrainMode, GroupKind } from '@magnet/guard-proto';
@@ -16,9 +11,7 @@ import { readStats } from './brain-stats.js';
 import { lessonText } from './brain-text.js';
 import { thresholdHandlers } from './brain-thresholds-admin.js';
 
-/** Most characters of a user's lesson text. */
 export const MAX_USER_TEXT_CHARS = 1000;
-/** Most characters of a group name (a tool or program name). */
 export const MAX_GROUP_NAME_CHARS = 200;
 
 type DbMode = 'off' | 'shadow' | 'on';
@@ -60,7 +53,6 @@ const TOMBSTONE_SQL = `UPDATE brain.lesson SET deleted_at = now(), version = ver
 const IN_GROUP = `deleted_at IS NULL AND (($1 = 'tool' AND tool = $2)
   OR ($1 = 'program' AND program = $2))`;
 const PAUSED_SQL = 'SELECT kind, name FROM brain.paused_group WHERE paused';
-// A toggle keeping the row; a resume sets learn_from so no paused-period outcome is learned.
 const PAUSE_GROUP_SQL = `INSERT INTO brain.paused_group AS p (user_id, kind, name)
   VALUES (current_setting('app.user_id', true), $1, $2) ON CONFLICT (user_id, kind, name)
   DO UPDATE SET paused = NOT p.paused, learn_from = CASE WHEN p.paused THEN now() END,
@@ -71,7 +63,6 @@ const DELETE_GROUP_SQL = `WITH unpaused AS (DELETE FROM brain.paused_group WHERE
 const MODES_SQL = 'SELECT agent_id, mode FROM brain.setting ORDER BY agent_id NULLS FIRST';
 const SET_MODE_SQL = `INSERT INTO brain.setting (user_id, agent_id, mode) VALUES ($1, $2, $3)
   ON CONFLICT (user_id, (COALESCE(agent_id::text, ''))) DO UPDATE SET mode = EXCLUDED.mode`;
-// Start over takes the job's per-user lock so a run in flight cannot write back what it read.
 const JOB_LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 const CLEAR_LESSONS_SQL = 'DELETE FROM brain.lesson WHERE $1::boolean OR deleted_at IS NULL';
 const LEARN_FROM_SQL = `INSERT INTO brain.job_state (user_id, learn_from) VALUES ($1, now())
@@ -137,7 +128,6 @@ function checkEdit(req: EditReq): void {
   if (req.userText.length > MAX_USER_TEXT_CHARS) {
     throw invalidArgument(`user_text must be at most ${String(MAX_USER_TEXT_CHARS)} characters`);
   }
-  // Postgres text cannot store NUL.
   if (req.userText.includes('\u0000')) throw invalidArgument('user_text must not contain NUL');
 }
 
@@ -152,13 +142,11 @@ function groupColumn(req: GroupReq): 'tool' | 'program' {
 }
 
 function groupOf(r: LessonRow, by: GroupKind) {
-  // A lesson without a program sits in its tool's group when grouping by program.
   return by === GroupKind.PROGRAM && r.program !== null
     ? { kind: GroupKind.PROGRAM, name: r.program }
     : { kind: GroupKind.TOOL, name: r.tool };
 }
 
-/** The user's own text when they edited the lesson, else the text built in code. */
 function templateOf(r: LessonRow): string {
   if (r.user_text !== null) return r.user_text;
   const { kind, fix, tool } = r;
@@ -172,7 +160,6 @@ function provenanceOf(r: LessonRow) {
     firstSeen: r.first_seen.toISOString(),
     lastSeen: r.last_seen.toISOString(),
     cleanEvidence: r.clean_evidence,
-    // Evidence rows carry no taint flag; clean_evidence is set once any clean task is seen.
     taintOnly: r.task_count > 0 && !r.clean_evidence,
   };
 }
@@ -193,7 +180,6 @@ const keyOf = (g: Group): string => `${String(g.kind)}:${g.name}`;
 const NO_LESSONS = { lessonCount: 0, worked: 0, failed: 0 };
 const zero = (group: Group, paused: boolean) => ({ group, paused, ...NO_LESSONS });
 
-/** Group sums; paused by its own row only. Unlisted paused groups of the kind get an entry. */
 function totals(lessons: readonly LessonOut[], paused: readonly Group[], by: GroupKind) {
   const isPaused = new Set(paused.map(keyOf));
   const byGroup = new Map<string, ReturnType<typeof zero>>();
@@ -317,13 +303,6 @@ async function stats({ pool, jobIntervalMs }: Deps, req: UserReq): Promise<Stats
   return { ...res, jobEnabled: jobIntervalMs > 0, jobIntervalMs: BigInt(jobIntervalMs) };
 }
 
-/**
- * Build the BrainAdmin RPC handlers (RLS-scoped per user as brain_writer, platform-api only).
- * @param pool - pg pool whose login can SET ROLE brain_writer.
- * @param logger - structured logger for destructive actions (ids and counts only).
- * @param options - `jobIntervalMs`: the brain job interval, reported by Stats (unset when absent).
- * @returns handler implementations for the BrainAdmin service.
- */
 export function createBrainAdminHandlers(
   pool: pg.Pool,
   logger: Logger,
@@ -348,13 +327,6 @@ export function createBrainAdminHandlers(
   };
 }
 
-/**
- * Register the BrainAdmin service on a Connect router.
- * @param router - router to register on.
- * @param pool - pg pool backing the handlers.
- * @param logger - structured logger for the handlers.
- * @param options - `jobIntervalMs`: the brain job interval, reported by Stats.
- */
 export function registerBrainAdmin(
   router: ConnectRouter,
   pool: pg.Pool,

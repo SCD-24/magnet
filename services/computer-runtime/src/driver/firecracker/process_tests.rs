@@ -1,6 +1,3 @@
-//! Tests of `process.rs`: argv, leftovers, the API-socket wait, spawning with relays, `launch`
-//! and `OpGuard` kills.
-
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
@@ -22,10 +19,8 @@ use crate::driver::launcher::OpGuard;
 use crate::driver::relay_tls::tests as tls;
 
 const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
-/// A bound against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// A config rooted in `dir`; jailed with `ids` as uid/gid when given.
 fn cfg_in(dir: &Path, ids: Option<(u32, u32)>, network: bool) -> FirecrackerConfig {
     let mut env = base_env();
     env.insert("FIRECRACKER_STATE_DIR", dir.display().to_string());
@@ -44,15 +39,12 @@ fn strings(argv: &[OsString]) -> Vec<String> {
         .collect()
 }
 
-/// Spawns `sleep 60` through [`Vmm::spawn`] as a stand-in VMM owning `relays`.
 fn stand_in(layout: &VmLayout, relays: Relays) -> Vmm {
     std::fs::create_dir_all(layout.run_dir()).unwrap();
     let argv: [OsString; 2] = ["sleep".into(), "60".into()];
     Vmm::spawn(&argv, &layout.log(), api(layout), relays).unwrap()
 }
 
-/// A `sleep 60` adopted as the jailed VMM of a VM under `dir` through the stand-in proc tree
-/// `<dir>/proc`, which records start time 7: the process, that tree, the layout and the owner.
 fn adopted_sleep(dir: &Path) -> (std::process::Child, PathBuf, VmLayout, Owner) {
     let cfg = cfg_in(&dir.join("state"), Some((1, 1)), false);
     let layout = VmLayout::new(&cfg, ID).unwrap();
@@ -74,9 +66,6 @@ fn api(layout: &VmLayout) -> ApiClient {
     ApiClient::new(layout.api_socket(), Duration::from_secs(1))
 }
 
-/// A process passing `layout`'s API socket to `--api-sock`, as its unjailed VMM does; it blocks
-/// on the returned stdin until killed. Returns once it has said it runs: `spawn` returns while
-/// the exec is still finishing, when `/proc/<pid>/cmdline` is still empty.
 pub(crate) fn vmm_like(layout: &VmLayout) -> (std::process::Child, std::process::ChildStdin) {
     let mut child = std::process::Command::new("sh")
         .args(["-c", "echo up; read x", "sh", "--api-sock"])
@@ -96,8 +85,6 @@ pub(crate) fn vmm_like(layout: &VmLayout) -> (std::process::Child, std::process:
     (child, stdin)
 }
 
-/// Reaps `pid` and asserts it died of SIGKILL. `ECHILD` means tokio's orphan reaper got there
-/// first, which also proves it exited.
 pub(crate) async fn assert_killed(pid: u32) {
     let pid = libc::pid_t::try_from(pid).unwrap();
     let reaped = tokio::task::spawn_blocking(move || {
@@ -226,7 +213,6 @@ async fn the_wait_fails_fast_when_the_vmm_exits() {
     );
 }
 
-/// A VMM spawns with the relays bound before it and owns them from the start.
 #[tokio::test]
 async fn a_vmm_spawns_owning_the_relays_bound_before_it() {
     let dir = tempfile::tempdir().unwrap();
@@ -242,9 +228,6 @@ async fn a_vmm_spawns_owning_the_relays_bound_before_it() {
     vmm.terminate(WAIT).await.unwrap();
 }
 
-/// The relays of a launched VMM stop with it: a guest connection is relayed while the VMM runs,
-/// closed when the VMM is terminated, new ones are refused, and the socket file stays for the
-/// driver to release.
 #[tokio::test]
 async fn the_relays_stop_with_the_vmm_and_the_socket_file_stays() {
     let env = env();
@@ -295,9 +278,6 @@ async fn the_relays_stop_with_the_vmm_and_the_socket_file_stays() {
     server.abort();
 }
 
-/// A dropped guard SIGKILLs its VMM without waiting, so it keeps the VMM's pidfile and sockets,
-/// relay sockets included (the next operation's reconcile releases them once the VMM is gone);
-/// without a VMM it removes them. Its temp files go either way.
 #[tokio::test]
 async fn dropping_an_armed_guard_kills_the_vmm_and_keeps_its_pidfile() {
     let dir = tempfile::tempdir().unwrap();
@@ -353,8 +333,6 @@ async fn dropping_an_armed_guard_kills_an_adopted_vmm() {
     assert_eq!(status.signal(), Some(libc::SIGKILL));
 }
 
-/// An adopted pid that no longer names the process adopted (it exited and the pid was reused:
-/// another start time) is never signalled, by a dropped guard or by `terminate`.
 #[tokio::test]
 async fn an_adopted_pid_reused_by_another_process_is_not_signalled() {
     let dir = tempfile::tempdir().unwrap();
@@ -373,8 +351,6 @@ async fn an_adopted_pid_reused_by_another_process_is_not_signalled() {
     other.wait().unwrap();
 }
 
-/// An adopted VMM that `/proc` can no longer identify may still run: a dropped guard neither
-/// signals it nor removes its pidfile and sockets.
 #[test]
 fn a_dropped_guard_keeps_the_pidfile_of_an_unidentifiable_vmm() {
     let dir = tempfile::tempdir().unwrap();

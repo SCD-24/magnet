@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The value objects engineering skill. */
 export const VALUE_OBJECTS: EngineeringSkill = {
   key: 'value-objects',
   name: 'value-objects',

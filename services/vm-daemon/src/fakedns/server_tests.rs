@@ -1,5 +1,3 @@
-//! Tests of the UDP and TCP servers of the stub on loopback.
-
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -10,10 +8,8 @@ use tokio::task::JoinHandle;
 use crate::fakedns::{serve, FakeDns, NOERROR};
 use crate::fakedns_tests::{decode, query, A, AAAA, MX};
 
-/// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// A running server on loopback; dropping it stops it.
 struct Server {
     udp: SocketAddr,
     tcp: SocketAddr,
@@ -93,7 +89,6 @@ async fn read_framed(sock: &mut TcpStream) -> Vec<u8> {
         .expect("no tcp reply")
 }
 
-/// Reads `sock` to its end: the server must close it without sending anything.
 async fn read_eof(sock: &mut TcpStream) {
     let mut buf = [0u8; 1];
     let n = tokio::time::timeout(WAIT, sock.read(&mut buf))

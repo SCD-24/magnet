@@ -7,7 +7,6 @@ import { wrapUpAsked } from './wrap-up-request.js';
 
 const FLAG = 'wrap_up_requested_at';
 
-/** A harness whose task row reads as asked to wrap up from the `askedAt`-th flag read on (0 = from the start). */
 function asked(
   responses: Response[],
   askedAt: number,

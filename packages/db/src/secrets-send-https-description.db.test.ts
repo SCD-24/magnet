@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationsDir, MIGRATION_LOCK_KEY } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
-/** 0325 follows 0323 (the https-only url text); 0336 then moves the texts to the window rule and 0337 the only_this_agent text. The row ends equal to the contract. */
 const MIGRATION_FILES = [
   '0323_secrets_send_action.sql',
   '0325_secrets_send_https_description.sql',

@@ -1,16 +1,3 @@
-//! Each guest's mTLS identity, without which its VM daemon serves no gRPC API: a leaf
-//! certificate with a new key, minted on every cold boot (never on a restore: the restored
-//! daemon serves the certificate it loaded at boot) and signed by the issuer CA
-//! ([`super::config::IssuerCa`]), and the read-only config drive carrying it. When it must be
-//! renewed is [`super::renewal`]'s.
-//!
-//! The drive is [`VmLayout::config_drive`], attached as drive `config` (the third drive, guest
-//! `/dev/vdc`) and mounted by the guest at `/etc/magnet`. Its root holds [`ENV_FILE`],
-//! [`CERT_FILE`], [`KEY_FILE`] (mode 0600), [`BUNDLE_FILE`] and, when a VM CA is configured,
-//! [`VM_CA_FILE`] and, when operator CAs are configured, [`EXTRA_CA_FILE`]. The files are staged in
-//! [`VmLayout::config_staging`], inside the VM root, so the private key never leaves it; the
-//! staging directory is removed once the image is built.
-
 use std::fs::Permissions;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
@@ -33,52 +20,24 @@ use crate::driver::launcher::OpGuard;
 use crate::driver::{DriverError, VmSpec};
 use crate::machine::VmKind;
 
-/// A VM's SPIFFE ID without its id: the runtime admits `/vm/<vm_id>` as that VM.
 pub const VM_SPIFFE_PREFIX: &str = "spiffe://magnet.local/vm/";
-/// How long a minted leaf certificate is valid: 30 days. The VM daemon loads its certificate
-/// once, at boot, and a snapshot restore resumes that process from memory, so the leaf must
-/// outlast every pause, hibernate and restore until the next cold boot. A VM whose leaf comes
-/// within [`super::renewal::RENEWAL_MARGIN`] of this is cold-booted for a new one.
 pub const VALIDITY: Duration = Duration::from_hours(30 * 24);
-/// The VM daemon's environment file on the drive.
 pub const ENV_FILE: &str = "vm-daemon.env";
-/// The leaf certificate followed by the issuer CA certificate on the drive: the issuer may be an
-/// intermediate of the bundle's root, so a peer verifying against the bundle needs it presented.
 pub const CERT_FILE: &str = "tls.crt";
-/// The leaf's private key on the drive (mode 0600).
 pub const KEY_FILE: &str = "tls.key";
-/// The trust bundle on the drive.
 pub const BUNDLE_FILE: &str = "bundle.pem";
-/// The VM CA certificate on the drive (mode 0644), staged only when
-/// [`super::config::IssuerCa::vm_ca_cert`] is set. The guest's VM daemon installs it into its trust
-/// store.
 pub const VM_CA_FILE: &str = "magnet-ca.crt";
-/// The operator CA certificates on the drive (mode 0644), staged only when
-/// [`super::config::IssuerCa::extra_ca_certs`] is set; the guest sees it at
-/// `/etc/magnet/extra-ca.crt`: PEM, one or more CA certificates.
 pub const EXTRA_CA_FILE: &str = "extra-ca.crt";
-/// Mode of [`VM_CA_FILE`] and [`EXTRA_CA_FILE`]: they are public certificates.
 const VM_CA_MODE: u32 = 0o644;
-/// Where the guest mounts the drive.
 const GUEST_DIR: &str = "/etc/magnet";
-/// Where the guest sees the shared disk, the fourth drive after the root, workspace and config
-/// drives.
 const SHARED_DISK_DEVICE: &str = "/dev/vdd";
-/// Size of the drive image: an ext4 without a journal, holding four small files.
 const DRIVE_BYTES: u64 = 1 << 20;
 
-/// A minted leaf certificate and its private key, in PEM. No `Debug`: the key is never logged.
 pub struct Identity {
-    /// The leaf certificate.
     pub cert_pem: String,
-    /// The leaf's private key.
     pub key_pem: String,
 }
 
-/// Mints a leaf for `vm_id` with a new key, signed by the CA (`ca_cert_pem`, `ca_key_pem`):
-/// SAN URI `spiffe://magnet.local/vm/<vm_id>`, SAN DNS [`DEFAULT_VM_DAEMON_TLS_DOMAIN`] (the
-/// name the runtime dials the daemon by), server and client auth, valid from `now` (whole
-/// seconds) for [`VALIDITY`].
 pub fn mint(
     ca_cert_pem: &str,
     ca_key_pem: &str,
@@ -99,8 +58,6 @@ pub fn mint(
     })
 }
 
-/// Refuses an issuer certificate rcgen 0.13 could not convert ([`service_kit::ca_cert::is_ca`]);
-/// whether it is a CA is left to the issuer, as before.
 fn check_issuer(ca_cert_pem: &str) -> Result<(), Box<dyn std::error::Error>> {
     let (_, pem) = x509_parser::pem::parse_x509_pem(ca_cert_pem.as_bytes())?;
     service_kit::ca_cert::is_ca(&pem.contents)?;
@@ -121,13 +78,11 @@ fn leaf_params(vm_id: &str, now: SystemTime) -> Result<CertificateParams, Driver
         ExtendedKeyUsagePurpose::ClientAuth,
     ];
     params.use_authority_key_identifier_extension = true;
-    // rcgen's own epoch, so this crate needs no direct `time` dependency.
     params.not_before = rcgen::date_time_ymd(1970, 1, 1) + since_epoch(now)?;
     params.not_after = params.not_before + VALIDITY;
     Ok(params)
 }
 
-/// `now` since the Unix epoch, in whole seconds (a leaf's precision).
 fn since_epoch(now: SystemTime) -> Result<Duration, DriverError> {
     let since = now
         .duration_since(UNIX_EPOCH)
@@ -135,7 +90,6 @@ fn since_epoch(now: SystemTime) -> Result<Duration, DriverError> {
     Ok(Duration::from_secs(since.as_secs()))
 }
 
-/// The notAfter of a leaf minted at `now`: [`VALIDITY`] after `now` in whole seconds.
 pub fn not_after(now: SystemTime) -> Result<SystemTime, DriverError> {
     Ok(UNIX_EPOCH + since_epoch(now)? + VALIDITY)
 }
@@ -144,12 +98,6 @@ fn failed(what: &str, e: &dyn std::fmt::Display) -> DriverError {
     DriverError::new(format!("{what}: {e}"))
 }
 
-/// Mints a fresh identity for the VM and rebuilds its config drive, for a cold boot: the files
-/// are staged, packed into an ext4 image ([`HostTools::make_ext4_from_dir`]) as `config.ext4.tmp` (mode 0600, handed to the
-/// jailer uid like the other drives), which is renamed over the drive; the leaf's notAfter is
-/// then recorded ([`renewal::record`], which syncs the VM root). The staging directory is
-/// removed whether or not that worked; `guard` removes both temps if the call is dropped or
-/// fails. `vm` supplies the ids in the env file ([`daemon_env`]).
 pub async fn write_config_drive(
     tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
@@ -174,7 +122,6 @@ pub async fn write_config_drive(
     renewal::record(layout, not_after(now)?).await
 }
 
-/// Writes the drive's files, with a leaf minted at `now`, into a fresh `dir` (mode 0700).
 async fn stage(
     cfg: &FirecrackerConfig,
     vm: &VmSpec,
@@ -200,16 +147,10 @@ async fn stage(
     stage_extra_ca(cfg, dir).await
 }
 
-/// The PEM certificates of `file` and nothing else ([`certificates_pem`]), for a file whose
-/// contents go to a guest's drive as they are on the host: the issuer certificate and the trust
-/// bundle. A key, or anything else that is not a certificate, in either is refused (`what`
-/// names the file), so it can never reach a drive.
 async fn certificates(file: &Path, what: &str) -> Result<String, DriverError> {
     certificates_pem(&read(file).await?).ok_or_else(|| failed(what, &"not only PEM certificates"))
 }
 
-/// Writes [`VM_CA_FILE`] when a VM CA is configured. Only the one certificate
-/// ([`ca_certificate_pem`]) of the configured file is written, never anything else it holds.
 async fn stage_vm_ca(cfg: &FirecrackerConfig, dir: &Path) -> Result<(), DriverError> {
     let Some(file) = &cfg.issuer.vm_ca_cert else {
         return Ok(());
@@ -223,8 +164,6 @@ async fn stage_vm_ca(cfg: &FirecrackerConfig, dir: &Path) -> Result<(), DriverEr
         .map_err(|e| io_err(&staged, &e))
 }
 
-/// Writes [`EXTRA_CA_FILE`] when operator CAs are configured. Only the CA certificates
-/// ([`ca_certificates_pem`]) of the configured file are written, never anything else it holds.
 async fn stage_extra_ca(cfg: &FirecrackerConfig, dir: &Path) -> Result<(), DriverError> {
     let Some(file) = &cfg.issuer.extra_ca_certs else {
         return Ok(());
@@ -238,21 +177,11 @@ async fn stage_extra_ca(cfg: &FirecrackerConfig, dir: &Path) -> Result<(), Drive
         .map_err(|e| io_err(&staged, &e))
 }
 
-/// The leaf PEM followed by the issuer CA PEM (the [`CERT_FILE`] chain).
 fn chain_pem(leaf: &str, issuer: &str) -> String {
     let sep = if leaf.ends_with('\n') { "" } else { "\n" };
     format!("{leaf}{sep}{issuer}")
 }
 
-/// The VM daemon's environment: `VM_DAEMON_TLS_*` naming the files where the guest mounts them,
-/// and `VM_DAEMON_USER_ID` and `VM_DAEMON_VM_ID`, which switch on its `/shared` sync, and
-/// `VM_DAEMON_SHARED_DISK`, the device holding `/shared` and the sync state. An
-/// own-computer (isolated) VM also gets `VM_DAEMON_SYNC_AGENT_ID`, the agent the sync pulls and
-/// writes for; a shared VM has none.
-///
-/// # Errors
-/// When an id is empty or has a character outside ASCII letters and digits, so no id can add a
-/// line to the file.
 fn daemon_env(vm: &VmSpec) -> Result<String, DriverError> {
     let mut env = format!(
         "VM_DAEMON_TLS_CERT={GUEST_DIR}/{CERT_FILE}\n\
@@ -271,7 +200,6 @@ fn daemon_env(vm: &VmSpec) -> Result<String, DriverError> {
     Ok(env)
 }
 
-/// `id` if it is safe as an env file value.
 fn env_id<'a>(what: &str, id: &'a str) -> Result<&'a str, DriverError> {
     if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric()) {
         return Ok(id);
@@ -279,7 +207,6 @@ fn env_id<'a>(what: &str, id: &'a str) -> Result<&'a str, DriverError> {
     Err(failed(what, &"not alphanumeric"))
 }
 
-/// Packs `dir` into a new ext4 image at `image` (mode 0600, root owned by uid 0).
 async fn pack(tools: &dyn HostTools, dir: &Path, image: &Path) -> Result<(), DriverError> {
     let file = std::fs::OpenOptions::new()
         .write(true)
@@ -299,11 +226,6 @@ async fn read(path: &Path) -> Result<String, DriverError> {
         .map_err(|e| io_err(path, &e))
 }
 
-/// Refuses to restore a snapshot taken before the config drive existed, or whose drive is
-/// gone (a restore loads the drive as it is): its guest has no `/dev/vdc`, so no identity, and
-/// only a reset (a cold boot of the image, keeping `/home`) brings the VM back with one.
-/// Firecracker writes each drive's host path into `vmstate` verbatim, so a snapshot with the
-/// drive names [`VmLayout::config_drive`] there.
 pub async fn check_snapshot(layout: &VmLayout) -> Result<(), DriverError> {
     if !layout.config_drive().is_file() {
         return Err(DriverError::snapshot_unusable(

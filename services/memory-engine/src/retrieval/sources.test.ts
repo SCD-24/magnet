@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import { loadSource, turnTaint } from './sources.js';
 import type { Db, SourceDocument } from './sources.js';
 
-/** A client whose one statement answers one turn row (or none). */
 function turnClient(row: Record<string, unknown> | undefined): Db {
   const query = () => Promise.resolve({ rows: row === undefined ? [] : [row] });
   return { query } as unknown as Db;

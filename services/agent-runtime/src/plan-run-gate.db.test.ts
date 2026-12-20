@@ -7,7 +7,6 @@ import { createRunPlanRun } from './plan-run.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const REPO_PATH = '~/code/app';
 const HEAD = 'c'.repeat(40);
@@ -20,11 +19,6 @@ const changes = (checkFiles: string[] = []) =>
 const secrets = (n = 0) =>
   machine({ findings: Array.from({ length: n }, () => ({ path: 'a', line: 1, rule: 'k' })) }, n);
 
-/*
- * Rows are seeded in committed transactions that take the migration lock first (seeds as the
- * store's owner, as plan-run.db.test.ts does) and deleted again in afterAll. The activity runs
- * as runtime_service while this file holds the lock on a session. The agent requires the gate.
- */
 describe.skipIf(!DATABASE_URL)('gate run against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -54,10 +48,6 @@ describe.skipIf(!DATABASE_URL)('gate run against postgres', () => {
     }
   };
 
-  /**
-   * A plan of `repo` whose every clause the store decides is ok (its task done, the repository
-   * set to have no checks, a passed review of HEAD) and a requested gate run of it.
-   */
   const seedPlan = (repo: string) =>
     owner(async (c) => {
       const [plan, run, requester] = [ulid(), ulid(), ulid()];

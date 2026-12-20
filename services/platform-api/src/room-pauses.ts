@@ -18,25 +18,17 @@ import {
 } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 
-/** Path of a room's pauses (POST pauses the room); capture 1 is the room id. */
 export const ROOM_PAUSES_PATH = /^\/v1\/rooms\/([^/]+)\/pauses$/;
-/** Path of a room pause resume; capture 1 is the room id, capture 2 the correlation id. */
 export const ROOM_PAUSE_RESUME_PATH = /^\/v1\/rooms\/([^/]+)\/pauses\/([^/]+)\/resume$/;
 
-/** Dependencies of the room pause endpoint. */
 export interface RoomPausesDeps {
   pool: pg.Pool;
 }
 
 const ROOM_SQL = 'SELECT 1 FROM runtime.room WHERE id = $1 AND user_id = $2';
 const ROOM_STATE_SQL = 'SELECT archived_at FROM runtime.room WHERE id = $1 AND user_id = $2';
-/**
- * The per-room user pause lock, EXCLUSIVE here; agent-runtime takes the matching
- * pg_advisory_xact_lock_shared on the same key inside its task-insert transaction.
- */
 const LOCK_SQL = `SELECT pg_advisory_xact_lock(
   hashtextextended('room-pause:' || $1::text || ':' || $2::text, 0))`;
-/** The newest room.paused of the room whose correlation has no room.pause_resumed. */
 const OPEN_PAUSE_SQL = `SELECT p.id FROM event_log.event p
   WHERE p.type = 'room.paused' AND p.user_id = $1 AND p.payload->>'roomId' = $2
     AND NOT EXISTS (SELECT 1 FROM event_log.event r
@@ -68,27 +60,14 @@ interface HeldRow {
   recipient: string | null;
 }
 
-/**
- * Whether a request is a room pause route (pause, or resume).
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isRoomPauseRoute(method: string | undefined, path: string): boolean {
   return method === 'POST' && (ROOM_PAUSES_PATH.test(path) || ROOM_PAUSE_RESUME_PATH.test(path));
 }
 
-/** Take the room's user pause lock (exclusive) until the transaction ends. */
 async function lockRoomPause(c: pg.PoolClient, userId: string, roomId: string): Promise<void> {
   await c.query(LOCK_SQL, [userId, roomId]);
 }
 
-/**
- * The user pause in force in a room: the newest room.paused with no room.pause_resumed of its
- * correlation id; null when the room is not paused. Runs under the caller's tenant context.
- * @param c - client in the caller's user context.
- * @param userId - room owner.
- * @param roomId - the room.
- */
 export async function activePause(
   c: pg.PoolClient,
   userId: string,
@@ -98,7 +77,6 @@ export async function activePause(
   return id === undefined ? null : { id, correlationId: id };
 }
 
-/** The agents a pause held: the union of every drop row's heldAgentIds and recipient. */
 function heldAgents(rows: HeldRow[]): string[] {
   const ids = rows.flatMap(({ held, recipient }) => [
     ...(recipient === null ? [] : [recipient]),
@@ -107,17 +85,11 @@ function heldAgents(rows: HeldRow[]): string[] {
   return [...new Set(ids)];
 }
 
-/**
- * Append a room event as the event-insert role (the grant lives on `platform_api_room_events`,
- * which nothing inherits); answers the rows inserted. `SET LOCAL` ends with the transaction, so
- * this must be the last statement.
- */
 async function appendRoomEvent(c: pg.PoolClient, sql: string, params: unknown[]): Promise<number> {
   await c.query('SET LOCAL ROLE platform_api_room_events');
   return (await c.query(sql, params)).rowCount ?? 0;
 }
 
-/** Record the resume; false when this pause was already resumed. */
 async function recordResume(
   c: pg.PoolClient,
   userId: string,
@@ -126,7 +98,6 @@ async function recordResume(
   return (await appendRoomEvent(c, INSERT_SQL, [ulid(), JSON.stringify(payload), userId])) !== 0;
 }
 
-/** Split the held agents into those still in the room and those who left. */
 async function splitByMembership(c: pg.PoolClient, roomId: string, held: string[]) {
   const rows = (await c.query<{ agent_id: string }>(MEMBERS_SQL, [roomId])).rows;
   const members = new Set(rows.map((m) => m.agent_id));
@@ -136,7 +107,6 @@ async function splitByMembership(c: pg.PoolClient, roomId: string, held: string[
   };
 }
 
-/** The agents a user pause held: every room.wake_held of the pause (none is allowed). */
 async function userPauseHeld(
   c: pg.PoolClient,
   userId: string,
@@ -148,7 +118,6 @@ async function userPauseHeld(
   return rows.rows.map((r) => r.agent_id);
 }
 
-/** The agents a hop_limit (loop-guard) pause held; null when there is no such pause. */
 async function hopLimitHeld(
   c: pg.PoolClient,
   userId: string,
@@ -175,7 +144,6 @@ async function resume(
   return { status: HTTP_OK, body };
 }
 
-/** Append a new room.paused whose correlation id is its own id. */
 async function recordPause(c: pg.PoolClient, userId: string, roomId: string): Promise<RoomPause> {
   const id = ulid();
   const payload = roomPausedPayloadSchema.parse({
@@ -202,13 +170,11 @@ async function pause(c: pg.PoolClient, userId: string, roomId: string): Promise<
   return { status: HTTP_OK, body };
 }
 
-/** POST /v1/rooms/:roomId/pauses. */
 async function handleCreate(deps: RoomPausesDeps, userId: string, roomId: string | undefined) {
   if (roomId === undefined || !ULID.test(roomId)) return invalidId('room');
   return withUserContext(deps.pool, userId, (c) => pause(c, userId, roomId));
 }
 
-/** POST /v1/rooms/:roomId/pauses/:correlationId/resume. */
 async function handleResume(deps: RoomPausesDeps, userId: string, path: string) {
   const [, roomId, correlationId] = ROOM_PAUSE_RESUME_PATH.exec(path) ?? [];
   const parsed = ResumeRoomPauseParams.safeParse({ roomId, correlationId });
@@ -216,17 +182,6 @@ async function handleResume(deps: RoomPausesDeps, userId: string, path: string) 
   return withUserContext(deps.pool, userId, (c) => resume(c, userId, parsed.data));
 }
 
-/**
- * Handle the room pause routes. POST /v1/rooms/:roomId/pauses pauses the room for the user, once:
- * a room already paused answers its pause with `alreadyPaused` true; an archived room is a 409.
- * POST /v1/rooms/:roomId/pauses/:correlationId/resume records, once, that the user chose to
- * continue a room paused by the user or at the hop limit. Another user's room or an unknown pause
- * is a 404. Pause and user-pause resume hold the room's pause advisory lock.
- * @param deps - database pool.
- * @param userId - authenticated caller.
- * @param path - request path.
- * @param res - response.
- */
 export async function handleRoomPause(
   deps: RoomPausesDeps,
   userId: string,

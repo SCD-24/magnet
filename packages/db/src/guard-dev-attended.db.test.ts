@@ -23,14 +23,12 @@ const U = fixture('GTA');
 const OTHER = fixture('GTV');
 const ATTENDED_SQL = 'SELECT policy.dev_agent_attended($1) AS a';
 
-/** What to set on a seeded task, as the table owner. */
 interface TaskSeed {
   run?: boolean;
   unattended?: boolean;
   status?: string;
 }
 
-/** Seeds a task of `agent` for `user` (TASK_SQL gives it agent = user = `id`) and sets columns. */
 async function task(c: pg.Client, user: string, seed: TaskSeed = {}): Promise<string> {
   const id = randomUlid();
   await asOwner(c, user, TASK_SQL, [id, user, null]);
@@ -38,7 +36,6 @@ async function task(c: pg.Client, user: string, seed: TaskSeed = {}): Promise<st
   return id;
 }
 
-/** Sets the run, the unattended flag and the status of task `id` as the table owner. */
 async function setColumns(c: pg.Client, user: string, id: string, seed: TaskSeed) {
   await asOwner(
     c,
@@ -55,7 +52,6 @@ async function setColumns(c: pg.Client, user: string, id: string, seed: TaskSeed
   );
 }
 
-/** policy.dev_agent_attended as the Guard for `user`. */
 async function attended(c: pg.Client, user: string, agent: string): Promise<unknown> {
   await asRole(c, GUARD_ROLE, user);
   return (await c.query<{ a: unknown }>(ATTENDED_SQL, [agent])).rows[0]!.a;

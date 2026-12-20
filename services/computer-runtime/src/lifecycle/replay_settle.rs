@@ -1,6 +1,3 @@
-//! The settle step of a replay: once every agent's programs are started, the wait and the check
-//! of which ended meanwhile, then each agent's confirmation and report.
-
 use std::time::Duration;
 
 use crate::desktop::ProgramExit;
@@ -9,11 +6,8 @@ use crate::store::VmRow;
 use super::replay::{Replayed, Started};
 use super::Lifecycle;
 
-/// How long, once after the programs of a replay were started, they get to die before the replay
-/// reports them restored: a program still running by then is confirmed running.
 pub(super) const REPLAY_SETTLE: Duration = Duration::from_secs(5);
 
-/// Why a replayed program that `exit` ended is not restored.
 fn exited_reason(exit: &ProgramExit) -> String {
     format!(
         "exited: status {}, result {}",
@@ -22,9 +16,6 @@ fn exited_reason(exit: &ProgramExit) -> String {
 }
 
 impl Lifecycle {
-    /// Waits [`REPLAY_SETTLE`] once for the whole batch when anything was restored, then confirms
-    /// and reports each agent of `started`. The newer cold boot's replay starts and reports an
-    /// agent again when it superseded this one.
     pub(super) async fn settle_and_report(&self, vm: &VmRow, started: Vec<Started>) {
         if started.iter().any(|s| !s.out.restored.is_empty()) {
             tokio::time::sleep(REPLAY_SETTLE).await;
@@ -48,10 +39,6 @@ impl Lifecycle {
         }
     }
 
-    /// Moves each of `out`'s restored programs that the daemon reports ended to `out` as failed,
-    /// with its exit status and systemd result; one that exited cleanly finished its job, so its
-    /// record is forgotten and it is neither restored nor failed. Unreadable exits leave them
-    /// restored.
     async fn drop_early_exits(&self, vm: &VmRow, agent_id: &str, out: &mut Replayed) {
         if out.restored.is_empty() {
             return;

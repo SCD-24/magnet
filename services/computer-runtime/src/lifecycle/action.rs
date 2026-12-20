@@ -1,5 +1,3 @@
-//! Carrying out one authorized action on an agent's VM.
-
 use std::sync::Arc;
 
 use token_verify::input::{is_control_free, is_home_file, is_home_read};
@@ -19,58 +17,17 @@ use super::programs::{RUN_JOB_KIND, START_PROGRAM_KIND};
 use super::summary::summarize;
 use super::{driver_status, vm_busy, Lifecycle};
 
-/// The reason the Policy Guard writes on the decision of an agent's own restart of a program in a
-/// continuation. Source of truth: `REASON_RESTART_CONTINUATION` in
-/// services/policy-guard/src/eval/hard.rs:94.
 const REASON_RESTART_CONTINUATION: &str = "restart_continuation";
-/// Error of an action whose VM is not running after preparation; it consumes the decision.
 const VM_NOT_RUNNING: &str = "vm_not_running";
-/// Display sent with a control-free input: it has no desktop, and the daemon ignores this.
 const CONTROL_FREE_DISPLAY: i32 = 0;
-/// Kind of an action that runs a shell command as the agent's user.
 pub(super) const EXEC_KIND: &str = "exec";
-/// Kind of an action that runs a shell command as root; only when the agent's settings allow it.
 pub(super) const EXEC_ROOT_KIND: &str = "exec_root";
-/// Kind of an action that reads a web page in the VM; it boots the VM but needs no desktop.
 const READ_PAGE_KIND: &str = "read_page";
-/// Error of an `exec_root` while the agent's `root_enabled` is off; it consumes nothing.
 const ROOT_NOT_ENABLED: &str = "root_not_enabled";
-/// The answer when the root taint of a VM cannot be written, so no root command was sent.
 const ROOT_TAINT_NOT_RECORDED: &str = "root_taint_not_recorded";
-/// Error of a home input, a `run_job` or an `exec` with options while the VM is off the target
-/// image, whose daemon may not know them; it consumes nothing.
 const VM_IMAGE_OUTDATED: &str = "vm_image_outdated";
 
 impl Lifecycle {
-    /// Carries out `input` on the agent's desktop, but only after re-checking the Policy Guard's
-    /// decision: it must be an unexpired ALLOW for exactly this action, not executed before, and
-    /// the user must not hold the input lock. A decision that already executed is not run again:
-    /// the call answers `Outcome::Replayed` with the recorded summary and touches no VM.
-    /// Otherwise the VM is placed from the agent's settings and woken if needed, before the
-    /// input lock is read and the decision claimed: a VM not RUNNING within `claim_timeout`
-    /// answers `UNAVAILABLE` (`vm_not_ready`) and leaves the decision unused and unaudited. The
-    /// decision's age is judged when the call arrives, so a slow wake never expires it. A
-    /// refusal executes nothing and is audited. A failure while preparing the desktop, before
-    /// the input is sent, releases the claim, so the same request may retry; a VM that is not
-    /// running (`vm_not_running`), and every failure of sending the input, consumes the
-    /// decision. The end of an execution is recorded durably: when it cannot be, the call
-    /// answers `INTERNAL` (`audit_not_recorded`) instead of success. A control-free input (see
-    /// [`is_control_free`]) ignores the input lock and leaves it exactly as it was; during a hold
-    /// it also leaves the VM as it is ([`Self::running_as_is`]), so it never wakes, renews or
-    /// resets the machine the user is working on, and answers `vm_not_running` when it is not up.
-    /// An `exec_root` while the agent's `root_enabled` is off answers `FAILED_PRECONDITION`
-    /// (`root_not_enabled`) before any wake or claim, leaving the decision unused and unaudited.
-    /// A keep-awake time outside the deployment's limits answers `INVALID_ARGUMENT`
-    /// (`keep_awake_minutes_out_of_range`) the same way, and so do the minutes of a `run_job`
-    /// above the deployment's maximum (`run_job_minutes_out_of_range`).
-    /// Once the VM is RUNNING, the action also waits for its package check and automatic
-    /// reinstall after a bring-up ([`Self::wait_packages`]), within the same `claim_timeout`
-    /// from arrival; a wait that runs out proceeds. A control-free input during a hold does not.
-    /// A home input (see [`is_home_file`]) needs no desktop: a home read runs during a hold as a
-    /// control-free input does, and a home write, edit or delete is refused like any other input.
-    /// A home input, a `run_job` or an `exec` with options on a VM off the target image answers
-    /// `FAILED_PRECONDITION` (`vm_image_outdated`) before the claim, leaving the decision unused
-    /// and unaudited.
     pub async fn execute_action(
         self: &Arc<Self>,
         req: &ActionRequest,
@@ -110,11 +67,6 @@ impl Lifecycle {
         })?
     }
 
-    /// Claims the decision of `req`, then carries `input` out and records
-    /// how that ended: a preparation failure other than `vm_not_running` releases the claim,
-    /// any other end is finished durably. Runs on its own task: once claimed, a decision always
-    /// gets its audit. A call of a decision this instance is still carrying out joins that run
-    /// ([`execute_once`]) and answers its output as [`Outcome::Joined`].
     async fn claim_and_perform(
         &self,
         actions: &dyn ActionStore,
@@ -130,7 +82,6 @@ impl Lifecycle {
         .await
     }
 
-    /// Carries `input` out under the claim `claim_id` and records how that ended.
     async fn perform(
         &self,
         actions: &dyn ActionStore,
@@ -178,11 +129,6 @@ impl Lifecycle {
         Ok(output)
     }
 
-    /// Before an `exec_root` is sent, records on the VM row that root ran there
-    /// (`computer.vm.root_tainted`, #900): the Guard then injects no agent-scoped secret on a
-    /// shared VM until the VM cold-boots on a fresh system disk. Fails closed: when the taint
-    /// cannot be written the input is not sent and the answer is `UNAVAILABLE`
-    /// (`root_taint_not_recorded`), with the claim released. Any other input passes.
     async fn taint_before_root(&self, vm: &VmRow, input: &Input) -> Result<(), Status> {
         if input.kind != EXEC_ROOT_KIND {
             return Ok(());
@@ -193,14 +139,6 @@ impl Lifecycle {
         })
     }
 
-    /// After an `exec_root` was sent, records the taint again (#924). A Reset that claimed the
-    /// VM between [`Self::taint_before_root`] and the send can cold-boot on a fresh disk and
-    /// clear the taint; the root command then ran in that new guest, so the write before the
-    /// send does not cover it. Writing again once the send returned, success or error, leaves
-    /// the VM tainted whatever the Reset did. `sent` is returned unchanged: the command may have
-    /// run, so refusing now would only invite a retry that runs root again. A write that fails
-    /// here is logged at error level (the first write already succeeded, so only the race and a
-    /// store fault together leave the VM untainted). Any other input passes.
     async fn taint_after_root(
         &self,
         vm: &VmRow,
@@ -213,11 +151,6 @@ impl Lifecycle {
         sent
     }
 
-    /// Confirms the VM at `key` is running (the claim came after `wait_running`) and brings up
-    /// the agent's desktop; returns the VM and the desktop's display. A control-free or home input
-    /// starts no desktop, so it works with a broken one, and pushes no lock; it sends
-    /// [`CONTROL_FREE_DISPLAY`]. A `start_program` is recorded last, so that only the send follows
-    /// the record; a `run_job` is recorded the same way, but never counted as a restart. The hold is read again here because `wait_running` may have taken minutes.
     pub(super) async fn prepare(
         &self,
         req: &ActionRequest,
@@ -247,10 +180,6 @@ impl Lifecycle {
         Ok((vm, display))
     }
 
-    /// Counts a `start_program` whose decision the Policy Guard wrote as an agent's own restart
-    /// in a continuation ([`REASON_RESTART_CONTINUATION`]) against the program's restart cap, as
-    /// a replay does. The reason is read from the stored decision, never from `req`. Counts
-    /// nothing when no row of the program exists yet, or when the reason is unreadable.
     async fn count_continuation_restart(&self, vm: &VmRow, req: &ActionRequest, input: &Input) {
         let Some(name) = input.args.first() else {
             return;
@@ -271,8 +200,6 @@ impl Lifecycle {
         }
     }
 
-    /// Whether the stored decision of `req` carries [`REASON_RESTART_CONTINUATION`]; an
-    /// unreadable decision is not one.
     async fn is_restart_continuation(&self, vm: &VmRow, req: &ActionRequest) -> bool {
         let Some(actions) = self.actions.as_ref() else {
             return false;
@@ -286,8 +213,6 @@ impl Lifecycle {
         }
     }
 
-    /// Whether the user's hold refuses `input`: it holds the agent's input lock and `input` is
-    /// neither control-free nor a home read.
     async fn held(&self, req: &ActionRequest, input: &Input) -> Result<bool, Status> {
         if skips_hold(input.kind) {
             return Ok(false);
@@ -296,9 +221,6 @@ impl Lifecycle {
         Ok(control.state.blocks_agent())
     }
 
-    /// Refuses a home input, a `run_job` or an `exec` with options ([`needs_current_image`]) with
-    /// `vm_image_outdated` when the VM at `key` is off the target image. No VM yet passes: the
-    /// action then answers as it would without this check.
     async fn refuse_off_target(&self, key: &VmKey, input: &Input) -> Result<(), Status> {
         if !needs_current_image(input.kind, &input.args) {
             return Ok(());
@@ -312,8 +234,6 @@ impl Lifecycle {
         Ok(())
     }
 
-    /// Whether `input` runs during a hold (control-free or a home read) and the user holds the
-    /// agent's input lock.
     async fn control_free_during_hold(
         &self,
         req: &ActionRequest,
@@ -326,12 +246,6 @@ impl Lifecycle {
         Ok(control.state.blocks_agent())
     }
 
-    /// The VM at `key` exactly as it is, for a control-free input during a hold: unlike
-    /// [`Self::ensure_running`] it never renews or resets a RUNNING VM, because that would kill
-    /// the desktop under the user for a list or a log. A guest whose identity has expired is
-    /// used all the same; the daemon call then fails and that error is the answer. Not RUNNING
-    /// answers `vm_not_running`; a live driver call on it answers `vm_busy`, which stays free to
-    /// retry.
     pub(super) async fn running_as_is(&self, key: &VmKey) -> Result<VmRow, Status> {
         let vm = self.store.get(key).await?;
         let vm = vm.filter(|vm| vm.state == VmState::Running);
@@ -342,9 +256,6 @@ impl Lifecycle {
         Ok(vm)
     }
 
-    /// Forwards `input` to the daemon of a prepared desktop, with `req`'s action token and the
-    /// Action Hash inputs the daemon checks it against, then settles what the answer means for
-    /// the agent's program record and keep-awake times.
     async fn send(
         &self,
         vm: &VmRow,
@@ -376,18 +287,14 @@ impl Lifecycle {
     }
 }
 
-/// Whether an input of `kind` runs while the user holds the lock: control-free or a home read.
 fn skips_hold(kind: &str) -> bool {
     is_control_free(kind) || is_home_read(kind)
 }
 
-/// Whether an input of `kind` needs neither the desktop nor a display: control-free, a home
-/// input or a `read_page`.
 fn needs_no_desktop(kind: &str) -> bool {
     is_control_free(kind) || is_home_file(kind) || kind == READ_PAGE_KIND
 }
 
-/// Refuses an `exec_root` unless `settings` enable root.
 fn refuse_root_unless_enabled(input: &Input, settings: &Settings) -> Result<(), Status> {
     if input.kind == EXEC_ROOT_KIND && !settings.root_enabled {
         return Err(Status::failed_precondition(ROOT_NOT_ENABLED));

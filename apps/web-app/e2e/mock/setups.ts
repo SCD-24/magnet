@@ -30,26 +30,19 @@ const SETUPS_PATH = '/v1/me/setups';
 const SETUP_PATH = /^\/v1\/me\/setups\/([^/]+)$/;
 const AGENT_SETUP_PATH = /^\/v1\/agents\/([^/]+)\/setup$/;
 const AGENT_PREVIEW_PATH = /^\/v1\/agents\/([^/]+)\/setup\/preview$/;
-/** A positive decimal integer of at most ten digits. */
 const VERSION = /^[1-9]\d{0,9}$/;
-/** Definition version of an agent whose setup has never been changed. */
 const FIRST_VERSION = 1;
 
-/** The setups the user saved, oldest first. */
 let saved: SetupItem[] = [];
-/** Sequence number of the next saved key, so a deleted key is never reused. */
 let nextSaved = 1;
-/** Per agent id: the recorded setup key (null for General) and the active definition version. */
 let applied = new Map<string, { key: string | null; version: number }>();
 
-/** Forgets every saved setup and every agent's recorded setup. */
 export function resetSetups(): void {
   saved = [];
   nextSaved = 1;
   applied = new Map();
 }
 
-/** The built-in setups as GET lists them: General only, with no additions over the defaults. */
 function builtins(): SetupItem[] {
   return BUILTIN_SETUPS.filter((s) => s.listed === 'always').map((s) => ({
     key: s.key,
@@ -63,12 +56,10 @@ function builtins(): SetupItem[] {
   }));
 }
 
-/** Every setup a caller may choose: the built-ins, then the saved ones. */
 function listed(): SetupItem[] {
   return [...builtins(), ...saved];
 }
 
-/** The body validated against `schema`, or undefined when it is not JSON or does not match. */
 async function parse<T>(req: IncomingMessage, schema: ZodType<T>): Promise<T | undefined> {
   try {
     const parsed = schema.safeParse(JSON.parse(await readBody(req)));
@@ -109,7 +100,6 @@ async function save(req: IncomingMessage, res: ServerResponse): Promise<void> {
   sendJson(res, STATUS_CREATED, item);
 }
 
-/** Serves DELETE /v1/me/setups/:key: 204 for a saved setup; 404 for a built-in or unknown key. */
 function remove(res: ServerResponse, key: string): void {
   if (!CustomSetupKey.safeParse(key).success || !saved.some((s) => s.key === key)) {
     return unknownSetup(res);
@@ -118,12 +108,10 @@ function remove(res: ServerResponse, key: string): void {
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
-/** The agent's recorded setup; an agent never changed is on General at the first version. */
 function appliedOf(agentId: string): { key: string | null; version: number } {
   return applied.get(agentId) ?? { key: null, version: FIRST_VERSION };
 }
 
-/** The agent's setup as GET and the writes answer it. */
 function stateOf(agentId: string): AgentSetupState {
   const { key, version } = appliedOf(agentId);
   const title = listed().find((s) => s.key === (key ?? GENERAL_SETUP_KEY))?.title ?? key ?? '';
@@ -154,7 +142,6 @@ function preview(res: ServerResponse, agentId: string, key: string | null): void
   sendJson(res, STATUS_OK, body);
 }
 
-/** Records `key` (null for General) on the agent when `expected` is its version, else 409. */
 function switchTo(res: ServerResponse, agentId: string, key: string | null, expected: number) {
   const current = appliedOf(agentId);
   if (current.version !== expected) {
@@ -180,7 +167,6 @@ function clear(res: ServerResponse, agentId: string, raw: string | null): void {
   switchTo(res, agentId, null, expected);
 }
 
-/** Serves the /v1/agents/:id/setup routes; false when the method does not fit the path. */
 function handleAgentSetup(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   const previewHit = AGENT_PREVIEW_PATH.exec(url.pathname);
   if (previewHit) {
@@ -198,17 +184,6 @@ function handleAgentSetup(req: IncomingMessage, res: ServerResponse, url: URL): 
   return true;
 }
 
-/**
- * Serves the setups like platform-api: GET and POST /v1/me/setups (201 `SetupItem`; 409
- * `setup_limit` at the limit), DELETE /v1/me/setups/:key (204; 404 `unknown_setup`) and, per
- * agent, GET /v1/agents/:id/setup, GET .../setup/preview?key=, PUT .../setup and DELETE
- * .../setup?expected_version= (the writes answer 200 with the agent's setup; 409
- * `version_conflict` when the expected definition version is stale). Built-ins are General only.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the setups.
- */
 export const handleSetups: Handler = (req, res, url) => {
   const { pathname } = url;
   if (pathname === SETUPS_PATH && req.method === 'GET') {

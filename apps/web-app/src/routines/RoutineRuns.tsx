@@ -3,16 +3,12 @@ import type { RoutineJson, RoutineRunJson, RoutinesApi } from '../routinesApi';
 import { formatNextFire } from './scheduleText';
 import { useRoutineRuns, type RunsModel } from './useRoutineRuns';
 
-/** Props of RoutineRuns. */
 export interface RoutineRunsProps {
   api: Pick<RoutinesApi, 'listRoutineRuns'>;
   routine: Pick<RoutineJson, 'id' | 'timezone'>;
   onUnauthorized: () => void;
-  /** Opens a run's conversation; without it the run links to `?thread=<id>`. */
   onOpenThread?: (threadId: string) => void;
-  /** Changes when the history should be fetched again, for example after the routine fired. */
   runsKey?: number;
-  /** Called with the runs shown, so the owner can tell which tasks belong to this routine. */
   onLoaded?: (runs: readonly RoutineRunJson[]) => void;
 }
 
@@ -89,11 +85,6 @@ function RunsFooter({ model }: { model: RunsModel }) {
   );
 }
 
-/**
- * Run history of one routine, fetched when first mounted.
- * @param props - backend, the routine, handlers and the key that triggers a reload.
- * @returns the run list.
- */
 export function RoutineRuns(props: RoutineRunsProps) {
   const { api, routine, onUnauthorized, onOpenThread, runsKey, onLoaded } = props;
   const model = useRoutineRuns(api, routine.id, onUnauthorized, runsKey);

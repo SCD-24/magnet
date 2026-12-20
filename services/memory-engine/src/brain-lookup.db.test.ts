@@ -1,8 +1,3 @@
-/**
- * BrainLookup over real Postgres RLS: the handler runs as brain_writer in withUserContext. Needs a
- * migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); the DB suite is
- * skipped cleanly without it. The caller check needs no database.
- */
 import { createHash } from 'node:crypto';
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
@@ -307,7 +302,6 @@ describe.skipIf(databaseUrl === undefined)('BrainLookup (requires DATABASE_URL)'
       rows(user, 'SELECT member_lessons, excluded_programs FROM brain.lesson_link');
     const connectNow = (user: string, outcomes: Parameters<typeof connect>[3] = []) =>
       asWriter(user, async (c) => {
-        // Tombstones left out here, as the pure step would leave them out.
         const sql = `SELECT ${LESSON_COLUMNS}, l.rollup FROM brain.lesson l WHERE l.deleted_at IS NULL`;
         const found = await c.query<LessonRow & { rollup: boolean }>(sql);
         const lessons = found.rows.map((r) => ({ ...toLesson(r), rollup: r.rollup }));
@@ -315,7 +309,6 @@ describe.skipIf(databaseUrl === undefined)('BrainLookup (requires DATABASE_URL)'
         await connect(c, run, { lessons, paused: pausedGroups([]) }, outcomes);
       });
     const before = createBeforeCallHandlers(pool);
-    /** hg, svn and bzr each earned the same fix (strong); bzr has the best record. */
     async function linked(user: string, fix = FIX): Promise<string[]> {
       const ids: string[] = [];
       for (const [i, program] of ['hg', 'svn', 'bzr'].entries()) {

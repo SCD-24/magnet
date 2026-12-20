@@ -26,10 +26,8 @@ describe.skipIf(!dbUrl)('work-item review fixes (0262, 0263, integration)', () =
       await planTx(async (c) => {
         await registerAll(c);
         const { id, task } = await createItem(c);
-        // ASSIGNER assigns the item to OWNER; OWNER hands it to PEER, then tries to set done.
         await setItem(c, id, `assigner_agent_id = '${ASSIGNER}'`);
         const handed = await callWork(c, 'handoff', task, { item: id, agent: PEER });
-        // The assigner who gave the work stays the one who confirms it.
         expect(handed.item).toMatchObject({ owner_agent_id: PEER, assigner_agent_id: ASSIGNER });
         for (const state of ['open', 'in_progress', 'waiting', 'blocked']) {
           await setItem(c, id, `state = '${state}', waiting_on_agent_id = NULL`);
@@ -44,7 +42,6 @@ describe.skipIf(!dbUrl)('work-item review fixes (0262, 0263, integration)', () =
         await registerAll(c);
         const { id, task } = await createItem(c);
         await callWork(c, 'handoff', task, { item: id, agent: PEER });
-        // OWNER is now the assigner; done from open (or any state but waiting on it) is refused.
         const done = { fn: 'state' as const, taskId: task, args: { item: id, to: 'done' } };
         await expectWorkRefused(c, done, 'work_item_not_allowed');
         await callWork(c, 'state', await taskOf(c, PEER), {
@@ -207,7 +204,6 @@ describe.skipIf(!dbUrl)('work-item review fixes (0262, 0263, integration)', () =
           c.query(insert, [randomUlid(), USER, 'work_item.transitioned']),
         ).rejects.toMatchObject({ code: '42501' });
         await c.query('ROLLBACK TO no');
-        // The migrator, which inherits registry_owner, is not bound by the new policy.
         await c.query('RESET ROLE');
         await c.query(insert, [randomUlid(), USER, 'work_item.transitioned']);
         expect(

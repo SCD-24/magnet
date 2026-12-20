@@ -27,7 +27,6 @@ const task = fixture('T2');
 const request = fixture('R2');
 const d1 = fixture('D4');
 
-/** Run `fn` as policy_owner (the guard's inherited role) for tenant A. */
 async function asGuard(c: pg.Client, fn: () => Promise<void>): Promise<void> {
   await c.query('SET LOCAL ROLE policy_owner');
   await asTenant(c, A);

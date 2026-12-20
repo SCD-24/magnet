@@ -1,11 +1,8 @@
-//! Control locks against Postgres: versioning, tenancy and expiry.
-
 use computer_runtime::control::{Action, ControlError, ControlState, IDLE_SECS};
 use sqlx::postgres::PgPool;
 
 use crate::common::pg::{env, read_events, seed, sweeping_all_vms, vms_undisturbed};
 
-/// Payloads of the `computer.control_changed` state changes of `agent`, in version order.
 async fn control_events(pool: &PgPool, user: &str, agent: &str) -> Vec<serde_json::Value> {
     let rows: Vec<(serde_json::Value,)> = read_events(
         pool,
@@ -97,13 +94,11 @@ async fn control_lock_is_tenant_isolated_and_needs_an_owned_agent() {
     let (user, agent) = seed(&e.admin).await;
     let (other, _) = seed(&e.admin).await;
     let c = &e.lifecycle.control;
-    // Another tenant cannot lock this agent...
     let err = c
         .apply(&other, &agent, Action::TakeOver, None)
         .await
         .unwrap_err();
     assert_eq!(err, ControlError::AgentNotOwned);
-    // ...nor see its lock once the owner holds it.
     c.apply(&user, &agent, Action::TakeOver, None)
         .await
         .unwrap();

@@ -1,7 +1,3 @@
-//! `AgentRows` over the in-memory desktops and control locks of [`MemStore`]. The control locks
-//! here are only the rows tests declare with [`MemStore::add_control_lock`]; the lifecycle's own
-//! in-memory lock service (`control::MemLockStore`) is separate.
-
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
@@ -12,13 +8,11 @@ use crate::store::{AgentRef, AgentRows, DesktopRow, FolderBatch, StoreError};
 use super::MemStore;
 
 impl MemStore {
-    /// Declares a `computer.control_lock` row of `agent_id` (test setup).
     pub fn add_control_lock(&self, user_id: &str, agent_id: &str) {
         let pair = (user_id.to_string(), agent_id.to_string());
         self.0.lock().unwrap().control_locks.insert(pair);
     }
 
-    /// Every declared control lock, as `(user_id, agent_id)`, in order.
     #[must_use]
     pub fn control_locks(&self) -> Vec<(String, String)> {
         let g = self.0.lock().unwrap();
@@ -26,8 +20,6 @@ impl MemStore {
         locks.into_iter().collect()
     }
 
-    /// Declares a shared file of `user_id` at `path` whose bytes are `object_key` (test setup for
-    /// [`AgentRows::release_folder_batch`]).
     pub fn add_folder_file(&self, user_id: &str, path: &str, object_key: &str) {
         let row = (
             user_id.to_string(),
@@ -37,7 +29,6 @@ impl MemStore {
         self.0.lock().unwrap().folder_files.push(row);
     }
 
-    /// The paths of `user_id`'s shared files, sorted.
     #[must_use]
     pub fn folder_paths(&self, user_id: &str) -> Vec<String> {
         let g = self.0.lock().unwrap();
@@ -49,7 +40,6 @@ impl MemStore {
         paths
     }
 
-    /// The object keys `user_id` released so far, sorted.
     #[must_use]
     pub fn folder_releases(&self, user_id: &str) -> Vec<String> {
         let g = self.0.lock().unwrap();
@@ -57,19 +47,15 @@ impl MemStore {
         keys.map(|(_, k)| k.clone()).collect()
     }
 
-    /// The counts of every folder release batch that deleted something, in order.
     #[must_use]
     pub fn folder_events(&self) -> Vec<(String, String, FolderBatch)> {
         self.0.lock().unwrap().folder_events.clone()
     }
 
-    /// Makes every folder release batch after the next `ok` ones fail (test hook; `None` clears).
     pub fn fail_folder_release_after(&self, ok: Option<usize>) {
         self.0.lock().unwrap().folder_ok_left = ok;
     }
 
-    /// Forgets that `user_id` owns `agent_id` and records the `agent.deleted` evidence, as a
-    /// permanent delete in the registry does.
     pub fn remove_agent(&self, user_id: &str, agent_id: &str) {
         let pair = (user_id.to_string(), agent_id.to_string());
         let mut g = self.0.lock().unwrap();
@@ -186,8 +172,6 @@ impl AgentRows for MemStore {
         let found = g.folder_files.iter().filter_map(|(u, p, _)| {
             let rest = p.strip_prefix("agents/")?;
             let agent = rest.split('/').next().filter(|a| ulid(a))?;
-            // Only an agent that was permanently deleted: a folder for any other ulid is a
-            // user's own files.
             g.purged_agents
                 .contains(&(u.clone(), agent.to_string()))
                 .then_some(())?;

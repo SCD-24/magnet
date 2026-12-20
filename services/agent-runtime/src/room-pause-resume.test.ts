@@ -25,7 +25,6 @@ import type { FakeOpts, Hold, Row } from './room-pause-resume-harness.js';
 
 describe('resuming a room pause', () => {
   it('wakes exactly the resumed agents, never the skipped ones', async () => {
-    // C is still a held member here, so only the payload's split keeps it asleep.
     const r = await route([RESUME_ROW], { members: [SENDER, A, B, C], held: [A, B, C] });
     expect([...r.tasks.keys()].sort()).toEqual([`${RESUME}:${A}`, `${RESUME}:${B}`]);
     expect(r.start).toHaveBeenCalledTimes(2);
@@ -105,7 +104,6 @@ describe('resuming a room pause: the Policy Guard', () => {
       ]),
     );
     expect(f.notes[0]).toMatchObject({ approvalId: APPROVAL, correlationId: RESUME, hop: 0 });
-    // Every fake hold names APPROVAL: keep only A's, so granting it is the approval of A's wake.
     f.notes.splice(0, f.notes.length, ...f.notes.filter((n) => n['recipientAgentId'] === A));
     events.push(decided(true));
     await createHeldWakeApprovalSubscriber(f.deps).drain();
@@ -137,14 +135,12 @@ describe('a room the user paused', () => {
     await handlePauseResumed(f.deps, RESUME_ROW);
     expect(f.tasks.size).toBe(0);
     expect(f.pause.holds).toEqual([held(A), held(B)]);
-    // Held before the Guard: no proposal, so no approval card while the room is paused.
     expect(f.proposals).toHaveLength(0);
     f.pause.active = false;
     await handlePauseResumed(f.deps, USER_RESUME_ROW);
     await handlePauseResumed(f.deps, USER_RESUME_ROW);
     expect([...f.tasks.keys()].sort()).toEqual([`${RESUME}:${A}`, `${RESUME}:${B}`]);
     expect(f.tasks.get(`${RESUME}:${A}`)).toMatchObject({ hop: 0, correlationId: RESUME });
-    // The second resume re-attempts each start; Temporal refuses it as a duplicate.
     expect(new Set(f.inputs().map((i) => i.ownerAgentId))).toEqual(new Set([A, B]));
     expect(f.inputs().every((i) => i.taint?.join() === 'web')).toBe(true);
     const ids = new Set(f.proposals.map((p) => p.requestId));
@@ -178,7 +174,6 @@ describe('a room the user paused', () => {
 
   it('gives up on a replay the Guard keeps failing with an alert per agent, never silently', async () => {
     const unavailable = new ConnectError('down', Code.Unavailable);
-    // The pause holds the Continue before the Guard: only the replay asks it, and it is down.
     const guard = guardOf(unavailable);
     const f = fakeDeps([USER_RESUME_ROW], { guard });
     f.pause.active = true;

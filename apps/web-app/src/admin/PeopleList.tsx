@@ -61,7 +61,6 @@ function Rows(props: Omit<RowProps, 'user'> & { users: PendingUser[] }) {
   );
 }
 
-/** Props of PeopleList. */
 export interface PeopleListProps {
   list: ListStatus;
   title: string;
@@ -71,7 +70,6 @@ export interface PeopleListProps {
   decide: RowProps['decide'];
 }
 
-/** The calm empty state of the Pending tab: a check mark and one sentence. */
 export function PendingEmpty() {
   return (
     <p className="people-empty">
@@ -94,7 +92,6 @@ export function PendingEmpty() {
   );
 }
 
-/** One list of people with its loading, error and empty states; the heading is for focus only. */
 export function PeopleList({ list, title, state, empty, busy, decide }: PeopleListProps) {
   return (
     <div data-list={list}>

@@ -10,7 +10,6 @@ const ROUTINE =
   'Your computer restarted for a routine security refresh. Open windows were closed. Files in your home folder are kept.';
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
-/** The note's gap to the line above it (--space-2). */
 const GAP_PX = 8;
 
 test.beforeEach(async ({ request }) => {
@@ -26,7 +25,6 @@ test.afterEach(async ({ request }) => {
 
 const notes = (page: Page): Locator => page.locator('.turn-note[data-reason^="computer.restart"]');
 
-/** Opens the latest chat and delivers one fallback and one routine restart on the live stream. */
 async function openWithRestarts(page: Page): Promise<PushEvent> {
   const push = await signInWithStream(page);
   await expect(page.getByRole('list', { name: 'Conversation' })).toContainText(
@@ -60,7 +58,6 @@ for (const scheme of ['light', 'dark'] as const) {
         els.map((el) => el.getBoundingClientRect()),
       );
       if (!first || !second) throw new Error('two notes expected');
-      // Separate lines: the second starts at least one gap below the first ends.
       expect(second.top - first.bottom).toBeGreaterThanOrEqual(GAP_PX - 1);
       await expectNoViolations(page, '.thread-list');
     });

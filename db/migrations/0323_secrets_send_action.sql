@@ -1,15 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Refs #45. The secrets tool gains the action `send` (risk class write-irreversible): one GET, or a
--- POST with a JSON body, to the host of one of the caller's secrets, with that secret attached by
--- the egress proxy outside the agent's computer. It has destination_arg url and no fixed destination
--- or credential handle: the Policy Guard derives the handle from the secret name and dispatches the
--- call to connector-runner. The tool description now names it.
--- As 0304: the row then equals the `secrets` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. No agent definition and no grant changes: send is
--- not in DEFAULT_AGENT_TOOLS, so an agent may call it only once a definition the user saves lists it
--- (syncFirstPartyGrants then writes it to the grant). FORCE is lifted for the update, with the
--- system user id set, and the immutability trigger only for the update; both are restored below
--- (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

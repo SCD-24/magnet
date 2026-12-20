@@ -89,7 +89,6 @@ fn store() -> MemActions {
     s
 }
 
-/// Claims `req()` at `at`; the claim id of the run it must start.
 async fn claimed(s: &MemActions, at: i64) -> String {
     match s.claim(&req(), false, at).await.unwrap() {
         Ok(Claim::Run(id)) => id,
@@ -135,7 +134,6 @@ async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
     let first = claimed(&s, 110).await;
     s.release(&req(), &first, 110).await.unwrap();
     let second = claimed(&s, 111).await;
-    // The first claim's release and finish, retried after their replies were lost.
     s.release(&req(), &first, 111).await.unwrap();
     s.finish(&req(), &first, true, None, &summary(), 111)
         .await
@@ -339,12 +337,10 @@ fn out(text: &str) -> AgentOutput {
     }
 }
 
-/// The action of a call that must not run: it claimed nothing.
 fn never(_: String) -> std::future::Ready<Result<AgentOutput, Status>> {
     panic!("a call that joins or is refused must not run the action")
 }
 
-/// Polls `f` once: its output when it is ready at once, else `None`.
 async fn poll_once<F: Future + Unpin>(f: &mut F) -> Option<F::Output> {
     tokio::select! {
         biased;
@@ -353,15 +349,12 @@ async fn poll_once<F: Future + Unpin>(f: &mut F) -> Option<F::Output> {
     }
 }
 
-/// How a gated run ends once its gate opens.
 enum End {
     Ok(AgentOutput),
     Err,
     Panic,
 }
 
-/// A store, the in-flight map and two gates: `started` is signalled once a run is inside its
-/// action, which then waits for `gate`.
 struct Gated {
     s: Arc<MemActions>,
     in_flight: Arc<InFlight>,
@@ -382,8 +375,6 @@ impl Gated {
         }
     }
 
-    /// Spawns a call of `r` whose action waits for the gate, then ends as `end`; returns once
-    /// that call is inside its action.
     async fn spawn(
         &self,
         r: ActionRequest,
@@ -432,10 +423,8 @@ async fn a_second_call_while_the_first_runs_joins_it_and_gets_its_output() {
         first.await.unwrap().unwrap(),
         Outcome::Executed(out("first"))
     );
-    // Only the run is audited: its executed event and tool.outcome, no refusal for the join.
     assert_eq!(reasons(&g.s), ["-"]);
     assert_eq!(g.in_flight.len(), 0);
-    // Once it ended and no call holds the entry, the record answers.
     assert!(matches!(g.call().await, Ok(Outcome::Replayed(_))));
     assert_eq!(g.in_flight.len(), 0);
 }
@@ -482,7 +471,6 @@ async fn a_cancelled_run_leaves_its_joiners_decision_used_and_no_entry() {
 
 #[tokio::test]
 async fn a_claim_held_without_a_run_here_is_still_refused_as_decision_used() {
-    // The claim of a run before a restart: the row is started, this runtime has no entry.
     let g = Gated::new();
     assert!(matches!(
         g.s.claim(&req(), false, 100).await.unwrap(),

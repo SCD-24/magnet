@@ -1,5 +1,3 @@
-//! VM claims against Postgres: idle steps and resets under live claims, stuck starts and the sweep.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::config::IdleTimers;
 use computer_runtime::machine::{RestorePath, Transition, VmState};
@@ -13,8 +11,6 @@ use crate::common::{isolated, scoped, shared, IMAGE};
 
 use super::{entered, events, set_claim, within, Gate, GatedDriver};
 
-/// Inserts a shared VM row as `computer_service` (the production role) in `state`, holding
-/// `claim` (`(op, until)`); stands in for a driver call whose caller is gone. Returns its id.
 async fn seed_vm(pool: &PgPool, user: &str, state: &str, claim: Option<(&str, i64)>) -> String {
     let id = ulid();
     let mut tx = scoped(pool, "computer_service", user).await;
@@ -43,8 +39,6 @@ async fn an_idle_pause_never_lands_under_a_caller_told_the_vm_is_running() {
     let key = shared(&user);
     let vm = e.lifecycle.ensure_running(&key).await.unwrap();
 
-    // The idle loop read the row, then a caller was told "running": activity bumps the version,
-    // so the pause loses its claim and never reaches the driver.
     let stale = e.lifecycle.status(&key).await.unwrap();
     e.lifecycle.ensure_running(&key).await.unwrap();
     let err = e
@@ -59,7 +53,6 @@ async fn an_idle_pause_never_lands_under_a_caller_told_the_vm_is_running() {
         VmState::Running
     );
 
-    // A pause already in flight: callers are told to retry, never "running".
     let until = e.clock.now_secs() + 300;
     set_claim(&e.admin, &user, &vm.id, "running", ("pause", until)).await;
     for err in [
@@ -70,8 +63,6 @@ async fn an_idle_pause_never_lands_under_a_caller_told_the_vm_is_running() {
         assert_eq!(err.message(), "vm_busy");
     }
 
-    // A wake in flight: the row keeps reporting paused (so GetStatus keeps a resume ETA) and
-    // no second driver call is made.
     set_claim(&e.admin, &user, &vm.id, "paused", ("wake", until)).await;
     let waking = e.lifecycle.ensure_running(&key).await.unwrap();
     assert_eq!(waking.state, VmState::Paused);
@@ -103,8 +94,6 @@ async fn a_reset_during_a_start_is_busy_and_the_start_settles() {
     let start = tokio::spawn(async move { lc.ensure_running(&start_key).await });
     entered(&start_gate).await;
 
-    // The start's claim is live: a reset must not displace it (a live claim excludes other
-    // drivers), so it is told to retry and never reaches the driver.
     let err = e.lifecycle.reset(&key).await.unwrap_err();
     assert_eq!((err.code(), err.message()), (Code::Unavailable, "vm_busy"));
     assert_eq!(reset_gate.entered.available_permits(), 0);
@@ -158,7 +147,6 @@ async fn stuck_starts_are_re_driven_by_ensure_running_and_failed_by_the_idle_swe
     );
 }
 
-/// Sets a VM's `last_active_at` directly.
 async fn set_last_active(pool: &PgPool, user: &str, id: &str, at: i64) {
     let mut tx = scoped(pool, "computer_service", user).await;
     sqlx::query(
@@ -206,7 +194,6 @@ async fn the_sweep_fails_expired_pause_wake_and_hibernate_claims() {
     let row = e.lifecycle.status(&shared(&held)).await.unwrap();
     assert_eq!(row.state, VmState::Running);
     assert!(row.pending.is_some());
-    // Only this test's VMs: the sweep may also pause VMs left idle by other runs.
     let ours: Vec<&str> = vms
         .iter()
         .map(|(_, id, _)| id.as_str())
@@ -220,8 +207,6 @@ async fn the_sweep_fails_expired_pause_wake_and_hibernate_claims() {
     assert_eq!(calls.count(), 0);
 }
 
-/// A starting row without a claim comes from an instance older than claims (a rolling deploy):
-/// it is stale only once it has been starting for the claim timeout.
 #[tokio::test]
 async fn an_unclaimed_starting_vm_is_stale_only_after_the_claim_timeout() {
     let _guard = sweeping_all_vms().await;
@@ -243,7 +228,6 @@ async fn an_unclaimed_starting_vm_is_stale_only_after_the_claim_timeout() {
         e.lifecycle.status(&shared(&old)).await.unwrap().state,
         VmState::Failed
     );
-    // ensure_running leaves the young one to the instance driving it.
     let row = e.lifecycle.ensure_running(&shared(&young)).await.unwrap();
     assert_eq!((row.state, row.pending), (VmState::Starting, None));
     assert_eq!(e.driver.count("start"), 0);

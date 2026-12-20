@@ -4,12 +4,10 @@ import { formatHandle } from '../chat/handle';
 import type { AgentSetupState, SetupItem, SetupPreview } from './setupsApi';
 import { useSetup, type SetupSectionState, type UseSetupProps } from './useSetup';
 
-/** Props of SetupSection. */
 export type SetupSectionProps = UseSetupProps;
 
 type Addition = SetupPreview['adds'][number];
 
-/** One tool's actions as a line, e.g. `files: read, write`. */
 function additionText(addition: Addition): string {
   return `${addition.tool_id}: ${addition.actions.join(', ')}`;
 }
@@ -36,7 +34,6 @@ function Current({ section, state }: { section: SetupSectionState; state: AgentS
   );
 }
 
-/** Remove setup's stale skills with no setup recorded; else re-apply the recorded one, if listed. */
 function StaleAction({ section, state }: { section: SetupSectionState; state: AgentSetupState }) {
   const general = state.key === null;
   if (!general && !section.setups?.some((setup) => setup.key === state.key)) return null;
@@ -52,10 +49,6 @@ function StaleAction({ section, state }: { section: SetupSectionState; state: Ag
   );
 }
 
-/**
- * Skills a former setup left on. With no setup recorded they are offered for removal; with a
- * listed setup recorded, re-applying it removes them; otherwise they are only named.
- */
 function Stale({ section, state }: { section: SetupSectionState; state: AgentSetupState }) {
   const skills = state.staleSkills ?? [];
   if (skills.length === 0) return null;
@@ -106,7 +99,6 @@ function Picker({ section, setups }: { section: SetupSectionState; setups: Setup
   );
 }
 
-/** A labelled list of tool actions and skills; nothing when both are empty. */
 function ChangeList({
   label,
   tools,
@@ -189,7 +181,6 @@ function SaveActions({ disabled, onCancel }: { disabled: boolean; onCancel: () =
   );
 }
 
-/** The texts of Save as setup and the submit that saves them once. */
 function useSaveForm(section: SetupSectionState, onDone: () => void) {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -201,7 +192,6 @@ function useSaveForm(section: SetupSectionState, onDone: () => void) {
   return { title, setTitle, description, setDescription, blocked, submit };
 }
 
-/** The fields of Save as setup; the form closes once the setup was saved. */
 function SaveForm({ section, onDone }: { section: SetupSectionState; onDone: () => void }) {
   const id = useId();
   const form = useSaveForm(section, onDone);
@@ -251,14 +241,6 @@ function Body({ section, state }: { section: SetupSectionState; state: AgentSetu
   );
 }
 
-/**
- * Setup of one agent: the current setup and whether it uses sub-agents, a picker whose choice
- * previews what turns on and off before Apply, Remove setup, Re-apply of skills not switched on
- * yet, a notice of skills a former setup left on, and Save as setup. Nothing is shown when the agent's setup cannot be read. Keyed by agent
- * where it is mounted, so switching agents starts fresh.
- * @param props - the setups client, the agent and the callbacks.
- * @returns the section, or null.
- */
 export function SetupSection(props: SetupSectionProps) {
   const headingId = useId();
   const section = useSetup(props);

@@ -6,7 +6,6 @@ import { SettingRow } from '../settings/SettingRow';
 import { Switch } from '../routines/Switch';
 import type { ToolItem } from './toolsApi';
 
-/** Plain-language label of each risk class. */
 export const RISK_LABELS: Record<ToolCatalogAction['risk'], string> = {
   read: 'Only reads',
   'write-reversible': 'Changes things that can be undone',
@@ -14,20 +13,17 @@ export const RISK_LABELS: Record<ToolCatalogAction['risk'], string> = {
   spend: 'Costs money',
 };
 
-/** Props of ToolCard. */
 export interface ToolCardProps {
   tool: ToolItem;
   onToggle: (next: boolean) => Promise<void>;
   onReset: () => Promise<void>;
 }
 
-/** Status line of a card: a polite message, or an alert after a failure. */
 interface Notice {
   text: string;
   failed: boolean;
 }
 
-/** Busy flag and status line of a card, with a runner that reports an action's outcome. */
 function useRunner() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -46,16 +42,10 @@ function useRunner() {
   return { busy, notice, run };
 }
 
-/** The card's switch button, if rendered. */
 function switchOf(root: RefObject<HTMLElement | null>): HTMLElement | null | undefined {
   return root.current?.querySelector<HTMLElement>('[role="switch"]');
 }
 
-/**
- * Toggle and reset handlers of one card. The switch is disabled while a save runs, which drops
- * its focus; once the save ends, focus goes back to it after a reset, or after a toggle made
- * while it had focus.
- */
 function useCard({ tool, onToggle, onReset }: ToolCardProps) {
   const root = useRef<HTMLElement>(null);
   const refocus = useRef(false);
@@ -77,7 +67,6 @@ function useCard({ tool, onToggle, onReset }: ToolCardProps) {
   return { root, busy, notice, toggle, reset };
 }
 
-/** The disclosed list of what a tool can do, with its risk labels. */
 function ActionList({ actions }: { actions: ToolItem['actions'] }) {
   return (
     <ul>
@@ -92,15 +81,12 @@ function ActionList({ actions }: { actions: ToolItem['actions'] }) {
   );
 }
 
-/** Props of MoreDetails. */
 interface MoreDetailsProps {
   tool: ToolItem;
-  /** True while a save runs; reset is disabled so a click is not silently dropped. */
   busy: boolean;
   onReset: () => void;
 }
 
-/** Disclosure with the per-tool actions: reset to default (when changed) and the action list. */
 function MoreDetails({ tool, busy, onReset }: MoreDetailsProps) {
   const changed = tool.includeInNewAgents !== tool.default;
   return (
@@ -119,12 +105,6 @@ function MoreDetails({ tool, busy, onReset }: MoreDetailsProps) {
   );
 }
 
-/**
- * One tool as a setting row: name, description, the "New agents get this" switch, and a
- * disclosure with reset and the tool's actions.
- * @param props - the tool and the toggle and reset actions.
- * @returns the row.
- */
 export function ToolCard(props: ToolCardProps) {
   const { tool } = props;
   const card = useCard(props);

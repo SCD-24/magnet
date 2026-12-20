@@ -19,7 +19,6 @@ const WORKSPACE_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_id, par
     isolation, workspace_repo, workspace_kind, workspace_branch, workspace_path, workspace_state)
   VALUES ($1, $2, $3, $4, $4, $5, 1, 'worker', 'b', '[]', 'running', $6, 't1',
     'workspace', '~/proj/app', 'worktree', $7, $8, $9)`;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const CHECK_SQL = `INSERT INTO runtime.repo_check (user_id, repo_key, id, tier, command,
     script_sha256, approval_hash, timeout_s) VALUES ($1, $2, 'unit', 'fast', 'pnpm test', $3, $3, 600)`;
@@ -47,21 +46,18 @@ interface Summary {
 
 describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
-  // The worker's own role cannot run the plan functions; the executor switches role itself.
   const worker = new pg.Pool({ connectionString: dbUrl });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   afterAll(async () => {
     await Promise.all([worker.end(), admin.end()]);
   });
 
-  /** Run `fn` as `user` in a committed transaction that takes the migration lock first. */
   const tx = <T>(user: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     withUserContext(admin, user, async (c) => {
       await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
       return fn(c);
     });
 
-  /** Run `fn` (a worker call this file does not open the transaction of) under the migration lock. */
   const locked = async <T>(fn: () => Promise<T>): Promise<T> => {
     const lock = await admin.connect();
     await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
@@ -73,7 +69,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     }
   };
 
-  /** A fresh tenant with one agent and one runtime task, and a helper running plan actions. */
   async function seed() {
     const [userId, agentId, taskId] = [ulid(), ulid(), ulid()] as const;
     await tx(userId, async (c) => {
@@ -85,7 +80,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     return { step, run: (action: string, input: Json) => runOk(step, action, input) };
   }
 
-  /** Run one plan use of `step` that must end in a tool result. */
   async function call(step: PlanStep, action: string, input: Json) {
     const out = await locked(() =>
       runPlanCall(step, {
@@ -96,22 +90,18 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     return out.result;
   }
 
-  /** Run one plan use that must succeed, and return its unwrapped result. */
   async function runOk(step: PlanStep, action: string, input: Json): Promise<Json> {
     const result = await call(step, action, input);
     expect(result.isError, String(result.content)).toBe(false);
-    // The wrapped result: the open tag, the JSON on one line, the close tag and the notice.
     return JSON.parse(String(result.content).split('\n')[1]) as Json;
   }
 
-  /** Run one plan use that must be refused, and return its error text. */
   async function refused(step: PlanStep, action: string, input: Json): Promise<string> {
     const result = await call(step, action, input);
     expect(result.isError).toBe(true);
     return String(result.content);
   }
 
-  /** Start the reviewer of a review as the runtime does: its task, its row and the started mark. */
   async function startReviewer(lead: PlanStep, planId: string, reviewId: string) {
     const { userId, agentId } = lead;
     const taskId = ulid();
@@ -125,7 +115,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     return step;
   }
 
-  /** A plan with a base whose only task is done at SHA, and a review of SHA requested. */
   async function reviewedPlan() {
     const s = await seed();
     const { id } = (await s.run('create', { ...CREATE, base_sha: BASE_SHA }))['plan'] as Summary;
@@ -173,7 +162,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     expect(shipped).toMatchObject({ mode: 'local', plan: { status: 'shipped' } });
   });
 
-  /** A plan on a remote repository, verified and shipped with a pull request url. */
   async function shipWithPr(withPr: boolean) {
     const s = await seed();
     const tools = [{ toolId: 'pr', action: 'open', devRole: 'open_pr' }];
@@ -281,10 +269,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('runPlanCall (integration)', () =>
     }
   });
 
-  /**
-   * Add one sub-agent row of the lead with a workspace. The transaction takes the migration lock
-   * first (tx); the rows belong to a fresh tenant and are left in place, as the tenant is.
-   */
   async function addWorkspace(lead: PlanStep, planId: string, state: string, branch: string) {
     const { userId, agentId } = lead;
     const taskId = ulid();

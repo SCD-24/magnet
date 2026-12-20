@@ -1,7 +1,3 @@
-//! The automatic reinstall after a bring-up: with the user's switch on, the approved packages
-//! the VM is missing are installed without an answer while the VM is kept awake; with it off,
-//! or unreadable, the offer waits for the user as before.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -26,15 +22,10 @@ use super::activity_interval;
 pub(super) const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 pub(super) const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const START: i64 = 1_000_000;
-/// Long enough for a bring-up, its check and a quick reinstall to settle (virtual time).
 pub(super) const SETTLED: Duration = Duration::from_secs(5);
-/// A configured pause timeout far shorter than the default, in seconds.
 const SHORT_PAUSE: i64 = 30;
-/// Longer than every busy retry of one reinstall call (virtual time).
 pub(super) const ALL_RETRIES: Duration = Duration::from_secs(600);
 
-/// [`PackagesMem`] whose `auto_reinstall` switch cannot be read (`switch_fails`) or whose
-/// `start_offer` fails (`start_fails`).
 #[derive(Default)]
 struct Faults {
     mem: PackagesMem,
@@ -122,14 +113,11 @@ pub(super) struct Fx {
     pub(super) lc: Lifecycle,
     pub(super) desktops: Arc<FakeDesktopDriver>,
     pub(super) packages: Arc<dyn PackageStore>,
-    /// The VM store `lc` runs on, to read the root taint and to inject write faults.
     pub(super) mem: Arc<MemStore>,
     clock: Arc<FakeClock>,
-    /// Every event appended so far, as `(type, payload)`.
     pub(super) events: Box<dyn Fn() -> Vec<(String, Value)>>,
 }
 
-/// The in-memory lifecycle over `packages`.
 fn fixture_over(
     packages: Arc<dyn PackageStore>,
     events: Box<dyn Fn() -> Vec<(String, Value)>>,
@@ -155,7 +143,6 @@ fn fixture_over(
     }
 }
 
-/// Every `(type, payload)` `mem` recorded.
 fn events_of(mem: &PackagesMem) -> Vec<(String, Value)> {
     let events = mem.events().into_iter();
     events.map(|(_, _, t, payload)| (t, payload)).collect()
@@ -180,7 +167,6 @@ pub(super) fn names(list: &[&str]) -> Vec<String> {
 }
 
 impl Fx {
-    /// Approves `approved` and brings the VM up; its row once the check settled.
     pub(super) async fn bring_up(&self, approved: &[&str]) -> VmRow {
         let approved = names(approved);
         self.packages.approve(USER, AGENT, &approved).await.unwrap();
@@ -189,13 +175,11 @@ impl Fx {
         row
     }
 
-    /// The VM's latest offer.
     pub(super) async fn offer(&self, row: &VmRow) -> Offer {
         let latest = self.packages.offer_for_vm(USER, &row.id).await;
         latest.unwrap().unwrap()
     }
 
-    /// The payloads of every event of `event_type`.
     pub(super) fn payloads(&self, event_type: &str) -> Vec<Value> {
         let events = (self.events)().into_iter();
         events

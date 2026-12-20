@@ -2,18 +2,14 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import type { AliveStatus } from '@magnet/runtime-contracts';
 import { pushAlive, signInWithStream, type PushEvent } from './a11y';
 
-/** The opened app: stream push, recorded sends and send-failure control. */
 export interface Harness {
   push: PushEvent;
-  /** Pushes an alive frame for a task; a status is a retrying or slow step. */
   alive: (taskId: string, status?: AliveStatus) => void;
-  /** Texts of every POST /v1/messages so far. */
   posts: string[];
   threadId: () => string;
   failSends: (fail: boolean) => void;
 }
 
-/** Opens the app on a fake clock with POST /v1/messages stubbed (202) and a controllable stream. */
 export async function open(page: Page): Promise<Harness> {
   await page.clock.install();
   const posts: string[] = [];
@@ -40,14 +36,12 @@ export async function open(page: Page): Promise<Harness> {
   };
 }
 
-/** Types a message into the composer and presses Enter. */
 export async function send(page: Page, text: string): Promise<void> {
   const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill(text);
   await box.press('Enter');
 }
 
-/** Sends a message and waits for the typing indicator. */
 export async function start(
   page: Page,
   app: Harness,
@@ -58,7 +52,6 @@ export async function start(
   await expect(page.locator('.turn-streaming')).toBeVisible();
 }
 
-/** Pushes task.created then task.failed (with raw backend text and an optional code). */
 export function failEvent(app: Harness, code?: string, id = 'f-1') {
   app.push({
     id: `task.created-${id}`,
@@ -77,11 +70,9 @@ export function failEvent(app: Harness, code?: string, id = 'f-1') {
   });
 }
 
-/** The thread's one polite live region. */
 export const live = (page: Page): Locator =>
   page.locator('.thread > .visually-hidden[aria-live="polite"]');
 
-/** Asserts the composer accepts input. */
 export async function expectComposerEnabled(page: Page): Promise<void> {
   const box = page.getByRole('textbox', { name: 'Message' });
   await expect(box).toBeEnabled();

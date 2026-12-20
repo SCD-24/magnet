@@ -1,16 +1,3 @@
--- Owning component: operational-store (schema runtime; additive, idempotent).
--- The store of approved repository checks, check proposals, the no-checks setting, verify runs,
--- their per-check results and test timings. Tenant-isolated tables in schema runtime, owned by
--- runtime_owner, forced RLS on app.user_id. An approved check belongs to a user and a repository
--- key (the plan store's repo_key), never to one agent. The counts (one setup check, fifteen other
--- checks with timeouts summing to at most 6000 s, 32 pending proposals, 2000 test rows per check)
--- are enforced by functions, not here. runtime_service reads the tables; no role writes them
--- here, and agent_worker_plan has no privilege on them.
--- script_bound (generated, on repo_check and repo_check_proposal): false = UNBOUND: the check was
--- approved by its command text only, nothing was hashed (its script text is empty, so script_sha256
--- is the sha256 of the empty string).
-
--- 1. The approval hash: the one place its formula is written.
 CREATE OR REPLACE FUNCTION runtime.repo_check_hash(
   tier text, command text, script_sha256 text, affected_command text, report_path text,
   timeout_s integer
@@ -25,7 +12,6 @@ AS $$
 $$;
 REVOKE ALL ON FUNCTION runtime.repo_check_hash(text, text, text, text, text, integer) FROM PUBLIC;
 
--- 2. Tables. A text column cannot hold a NUL byte, so the no-NUL rule of `command` needs no constraint.
 CREATE TABLE IF NOT EXISTS runtime.repo_check (
   user_id public.ulid NOT NULL,
   repo_key text NOT NULL,
@@ -75,7 +61,6 @@ CREATE TABLE IF NOT EXISTS runtime.repo_check_proposal (
   timeout_s integer NOT NULL,
   state text NOT NULL DEFAULT 'pending',
   source text NOT NULL DEFAULT 'proposed',
-  -- No plan_id foreign key: a proposal outlives its plan.
   agent_id public.ulid NOT NULL,
   plan_id public.ulid,
   tainted boolean NOT NULL DEFAULT false,
@@ -180,7 +165,6 @@ COMMENT ON COLUMN runtime.repo_check.script_bound IS
 COMMENT ON COLUMN runtime.repo_check_proposal.script_bound IS
   'script_bound false = UNBOUND: the check was approved by its command text only, nothing was hashed';
 
--- 3. Ownership and row-level security.
 ALTER TABLE runtime.repo_check OWNER TO runtime_owner;
 ALTER TABLE runtime.repo_check ENABLE ROW LEVEL SECURITY;
 ALTER TABLE runtime.repo_check FORCE ROW LEVEL SECURITY;
@@ -229,6 +213,5 @@ CREATE POLICY tenant_isolation ON runtime.verify_test
   USING (user_id = current_setting('app.user_id', true))
   WITH CHECK (user_id = current_setting('app.user_id', true));
 
--- 4. Grants.
 GRANT SELECT ON runtime.repo_check, runtime.repo_check_proposal, runtime.repo_setting,
   runtime.verify_run, runtime.verify_result, runtime.verify_test TO runtime_service;

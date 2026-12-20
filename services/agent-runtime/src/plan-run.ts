@@ -17,40 +17,27 @@ const MS_PER_SECOND = 1000;
 const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const ERROR_PREFIX = /^[a-z_]{1,40}/;
 const LIVE: ReadonlySet<string> = new Set(['requested', 'running']);
-/** The run kinds this runtime runs. */
 const KINDS: ReadonlySet<string> = new Set(['verify', 'resolve', 'gate']);
 
-/** The part of the activity context a plan run uses. */
 export interface PlanRunActivityContext {
   heartbeat(): void;
   cancellationSignal: AbortSignal;
 }
 
-/** Receives a plan run's unexpected errors; never a command, path, output or report. */
 export interface PlanRunLogger {
   warn(obj: object, msg: string): void;
 }
 
-/** What the plan-run activities need. */
 export interface PlanRunDeps {
   pool: pg.Pool;
-  /** The VM client; unset (NATIVE_DEVELOPMENT off or no COMPUTER_URL) fails every run. */
   planRuns?: PlanRunClient;
-  /** PLAN_RUN_MAX_MINUTES. */
   maxMinutes: number;
   logger?: PlanRunLogger;
-  /** The running activity's context; unset runs without heartbeats or cancellation. */
   activity?: () => PlanRunActivityContext | undefined;
 }
 
 const FAILED: RunPlanRunResult = { content: PLAN_RUN_FAILED_TEXT, taint: [], isError: true };
 
-/**
- * Run `fn`, heartbeating every PLAN_RUN_TICK_SECONDS on a timer that is cleared when it ends.
- * @param ctx - the activity context, when there is one.
- * @param fn - the whole activity.
- * @returns what `fn` returns.
- */
 export async function withHeartbeat<T>(
   ctx: PlanRunActivityContext | undefined,
   fn: () => Promise<T>,
@@ -65,23 +52,19 @@ export async function withHeartbeat<T>(
   }
 }
 
-/** Stop the run's daemon runs, best effort. */
 async function stopDaemonRuns(planRuns: PlanRunClient, userId: string, run: PlanRunRow) {
   const ids = run.rerunId === null ? [run.id] : [run.id, run.rerunId];
   const stops = ids.map((runId) => planRuns.stop({ userId, agentId: run.agentId, runId }));
   await Promise.allSettled(stops);
 }
 
-/** The CancelledFailure message the worker gives when it shuts down; the run is retried. */
 const WORKER_SHUTDOWN = 'WORKER_SHUTDOWN';
 
-/** Whether the abort is a real cancellation: not a worker shutdown, whose retry resumes the run. */
 function isRealCancel(signal: AbortSignal): boolean {
   const { reason } = signal;
   return reason instanceof CancelledFailure && reason.message !== WORKER_SHUTDOWN;
 }
 
-/** Rejects when the activity is cancelled; never settles otherwise. */
 function cancelled(signal: AbortSignal): Promise<never> {
   return new Promise((_, reject) => {
     if (signal.aborted) reject(signal.reason as Error);
@@ -97,10 +80,6 @@ interface Running {
   run: PlanRunRow;
 }
 
-/**
- * The run's work: a resolve run files proposals, a gate run computes the ship gate, a verify run
- * runs the approved checks.
- */
 function startWork(r: Running, ctx: PlanRunActivityContext | undefined) {
   const { deps, planRuns, store, userId, run } = r;
   const signal = ctx?.cancellationSignal;
@@ -115,7 +94,6 @@ function startWork(r: Running, ctx: PlanRunActivityContext | undefined) {
   return runVerify({ ...common, store, maxMinutes: deps.maxMinutes, pool, logger }, run);
 }
 
-/** The run's work, raced against cancellation: a cancelled run is stopped, failed lost, rethrown. */
 async function runOrCancel(r: Running, ctx: PlanRunActivityContext | undefined) {
   const { planRuns, store, userId, run } = r;
   const signal = ctx?.cancellationSignal;
@@ -157,14 +135,6 @@ async function dispatch(deps: PlanRunDeps, input: RunPlanRunInput, ctx?: PlanRun
   return runOrCancel(running, ctx);
 }
 
-/**
- * Build the runPlanRun activity: run one requested plan run of the caller's plan in the VM and
- * record its outcome through the store's functions. Another user's run, another agent's run or
- * plan, and a run another task requested get the failure text and nothing is written. An
- * unexpected error is logged by name only and rethrown, so Temporal retries the activity.
- * @param deps - pool, VM client, run budget, logger and activity context.
- * @returns the activity.
- */
 export function createRunPlanRun(
   deps: PlanRunDeps,
 ): (input: RunPlanRunInput) => Promise<RunPlanRunResult> {
@@ -183,14 +153,6 @@ export function createRunPlanRun(
   };
 }
 
-/**
- * Build the failPlanRun activity the workflow runs after the last failed attempt: a run of that
- * user that is still requested or running fails lost with the error (its leading [a-z_]
- * characters, at most 40) and its daemon runs are stopped, best effort; a finished or unknown
- * run is left alone.
- * @param deps - pool and VM client.
- * @returns the activity.
- */
 export function createFailPlanRun(
   deps: Pick<PlanRunDeps, 'pool' | 'planRuns'>,
 ): (input: FailPlanRunInput) => Promise<void> {

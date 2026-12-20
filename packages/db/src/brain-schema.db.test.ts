@@ -37,7 +37,6 @@ const BASE_RATE_SQL = `INSERT INTO brain.base_rate (user_id, key_level, key, win
 const SERVED_SQL = `INSERT INTO brain.served (id, user_id, agent_id, task_id, lesson_id, stage, mode)
   VALUES ($1, $2, $2, $2, $3, $4, $5)`;
 
-/** One insert per brain table, each taking (user_id) and writing a row owned by it. */
 const TABLE_INSERTS: readonly { table: string; sql: string; params: (u: string) => unknown[] }[] = [
   { table: 'brain.setting', sql: SETTING_SQL, params: (u) => [u, null, 'shadow'] },
   {
@@ -76,7 +75,6 @@ const TABLE_INSERTS: readonly { table: string; sql: string; params: (u: string) 
   },
 ];
 
-/** Types the brain_reader_event_types policy admits to memory_engine_reader (0115, 0124). */
 const BRAIN_READABLE: readonly string[] = [
   EVENT_TYPES.toolOutcome,
   EVENT_TYPES.taskCompleted,
@@ -94,7 +92,6 @@ const BRAIN_DENIED = [
 const sorted = (types: readonly string[]): string[] =>
   [...types].sort((x, y) => x.localeCompare(y));
 
-/** Seeds one tenant-A event per type; returns the types memory_engine_reader sees as `tenant`. */
 async function readerVisibleTypes(c: pg.Client, tenant: string): Promise<string[]> {
   const types = [...new Set([...BRAIN_READABLE, ...BRAIN_DENIED])];
   const ids = types.map(() => randomUlid());
@@ -134,7 +131,6 @@ describe.skipIf(!dbUrl)('0115_brain (integration)', () => {
         const del = await c.query(`DELETE FROM ${t.table}`);
         expect(del.rowCount, t.table).toBe(0);
       }
-      // B's context cannot write a row carrying A's user_id (WITH CHECK).
       await expectDenied(c, SETTING_SQL, [A, fixture('G1'), 'on'], PG_INSUFFICIENT_PRIVILEGE);
       await asTenant(c, A);
       for (const t of TABLE_INSERTS) {

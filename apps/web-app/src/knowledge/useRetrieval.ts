@@ -7,14 +7,10 @@ const HTTP_CONFLICT = 409;
 const CONFLICT = 'This setting changed elsewhere. Check it and save again.';
 const SAVE_FAILED = 'Could not save this setting. Try again.';
 
-/** What useRetrieval returns. */
 export interface Retrieval {
-  /** Undefined until the first load ends; null when the feature is off or the load failed. */
   status: RetrievalStatus | null | undefined;
-  /** Result of the last save. */
   message: string;
   saving: boolean;
-  /** Saves the setting at the loaded version; a stale version reloads and says so. */
   save: (setting: PutEmbeddingSetting) => Promise<void>;
 }
 
@@ -34,12 +30,6 @@ async function read(api: Api, onUnauthorized: () => void): Promise<RetrievalStat
   }
 }
 
-/**
- * Loads the user's retrieval status and saves the embedding setting.
- * @param api - backend client; one without the retrieval calls counts as the feature being off.
- * @param onUnauthorized - called when the session ended.
- * @returns the status, the last save message and the save action.
- */
 export function useRetrieval(api: Api, onUnauthorized: () => void): Retrieval {
   const [state, patch] = usePatchState<State>({ status: undefined, message: '', saving: false });
   const load = useCallback(

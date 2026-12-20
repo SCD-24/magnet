@@ -1,7 +1,3 @@
-//! The `OAuthFlow` gRPC service: authorization code flow with PKCE (S256) and single-use state,
-//! refresh records kept for token refresh, and revocation.
-
-// `tonic::Status` is the error type fixed by the generated service trait.
 #![allow(clippy::result_large_err)]
 
 use std::fmt;
@@ -22,16 +18,12 @@ use crate::state::{random_token, s256_challenge, Clock, Pending, StateStore};
 use crate::token::TokenExchange;
 use crate::vault::{safe_id, ApiKeyRecord, CredentialVault, RefreshRecord, RefreshStore, Secret};
 
-/// Header and scheme the Egress Proxy attaches the access token with.
 const TOKEN_HEADER: &str = "Authorization";
 const TOKEN_SCHEME: &str = "Bearer";
 pub const NOT_CONFIGURED: &str = "listed_connector_not_configured";
-/// Registry `SetConnectionStatus` value of a revoked connection.
 pub const REVOKED: &str = "revoked";
-/// Revoke removed the tokens but the registry status was not set; Revoke can be retried.
 const STATUS_NOT_SET: &str = "connection_status_not_set";
 
-/// Validates a completion before its `state` is consumed. Errors never echo the code.
 fn validate_complete(req: &OAuthFlowCompleteAuthorizationRequest) -> Result<(), Status> {
     if !safe_id(&req.user_id) {
         return Err(Status::invalid_argument("user_id is not a valid id"));
@@ -42,7 +34,6 @@ fn validate_complete(req: &OAuthFlowCompleteAuthorizationRequest) -> Result<(), 
     Ok(())
 }
 
-/// The record the Egress Proxy attaches `token` with, pinned to `host`.
 pub fn bearer_record(token: &Secret, host: &str) -> ApiKeyRecord {
     ApiKeyRecord {
         header: TOKEN_HEADER.into(),
@@ -51,10 +42,8 @@ pub fn bearer_record(token: &Secret, host: &str) -> ApiKeyRecord {
     }
 }
 
-/// The tool registry's `ToolAdmin.SetConnectionWriteEnabled`.
 #[tonic::async_trait]
 pub trait WriteFlag: Send + Sync {
-    /// Turns write tools on or off for connection `connection_id` of `user_id`.
     async fn set_write_enabled(
         &self,
         user_id: &str,
@@ -63,7 +52,6 @@ pub trait WriteFlag: Send + Sync {
     ) -> Result<(), Status>;
 }
 
-/// What the flow talks to: token endpoint, credential and refresh stores, tool registry.
 pub struct Backends {
     pub exchange: Arc<dyn TokenExchange>,
     pub creds: Arc<dyn CredentialVault>,
@@ -72,7 +60,6 @@ pub struct Backends {
     pub write_flag: Arc<dyn WriteFlag>,
 }
 
-/// The `OAuthFlow` service implementation.
 pub struct Flow {
     config: FlowConfig,
     states: StateStore,
@@ -89,7 +76,6 @@ impl fmt::Debug for Flow {
 }
 
 impl Flow {
-    /// Creates the service; `clock` times `state`, `wall` dates token expiry.
     #[must_use]
     pub fn new(config: FlowConfig, backends: Backends, clock: Clock, wall: WallClock) -> Self {
         let states = StateStore::new(clock);
@@ -101,7 +87,6 @@ impl Flow {
         }
     }
 
-    /// Wraps the service for a tonic server.
     #[must_use]
     pub fn into_server(self) -> OAuthFlowServer<Self> {
         OAuthFlowServer::new(self)
@@ -132,8 +117,6 @@ impl Flow {
         Ok(p.authorize_url(redirect, &state, &challenge, write))
     }
 
-    /// Stores the access and refresh tokens, then enables write tools when write was asked for.
-    /// A registry failure is returned and the connection stays read-only.
     async fn complete(
         &self,
         req: OAuthFlowCompleteAuthorizationRequest,
@@ -164,7 +147,6 @@ impl Flow {
         })
     }
 
-    /// Stores the refresh token with its expiry, or removes an old one when none was granted.
     async fn keep_refresh(&self, pending: &Pending, tokens: Refreshed) -> Result<(), Status> {
         let (uid, conn, store) = (
             &pending.user_id,
@@ -182,8 +164,6 @@ impl Flow {
             .map_err(vault_status)
     }
 
-    /// Removes both records, then marks the connection revoked. A registry failure after the
-    /// deletion is returned; a retried Revoke deletes nothing new and sets the status again.
     async fn revoke_connection(&self, req: OAuthFlowRevokeRequest) -> Result<(), Status> {
         ids(&req.user_id, &req.connection_id)?;
         let (user_id, connection_id, b) = (&req.user_id, &req.connection_id, &self.backends);

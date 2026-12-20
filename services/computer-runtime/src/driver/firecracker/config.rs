@@ -1,7 +1,3 @@
-//! `FIRECRACKER_*` configuration of the Firecracker driver: the launcher's own settings. The
-//! launcher-independent part (relay targets, issuer CA, certificate filters, the shared
-//! environment readers) lives in [`crate::driver::config`] and is re-exported here.
-
 use std::path::PathBuf;
 
 use super::size::{self, SizeCaps};
@@ -13,78 +9,44 @@ pub use crate::driver::config::{
     ca_certificate_pem, ca_certificates_pem, certificates_pem, is_host_port, IssuerCa, RelayTargets,
 };
 
-/// Guest vCPUs when `FIRECRACKER_VCPUS` is unset.
 pub const DEFAULT_VCPUS: u8 = 2;
-/// Guest memory in MiB when `FIRECRACKER_MEM_MIB` is unset.
 pub const DEFAULT_MEM_MIB: u32 = 2048;
-/// Workspace volume size in GiB when `FIRECRACKER_WORKSPACE_GIB` is unset.
 pub const DEFAULT_WORKSPACE_GIB: u32 = 100;
-/// Kernel command line when `FIRECRACKER_BOOT_ARGS` is unset. No `root=`: Firecracker appends
-/// `root=/dev/vda rw` itself for the drive marked `is_root_device` (writable).
 pub const DEFAULT_BOOT_ARGS: &str = "console=ttyS0 reboot=k panic=1 pci=off init=/sbin/init";
-/// Most guest vCPUs Firecracker accepts.
 pub(super) const MAX_VCPUS: u8 = 32;
-/// Least guest memory in MiB.
 const MIN_MEM_MIB: u32 = 128;
 
-/// The jailer that confines each Firecracker process (chroot, uid/gid, network namespace).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Jailer {
-    /// `jailer` binary.
     pub bin: PathBuf,
-    /// Uid Firecracker drops to.
     pub uid: u32,
-    /// Gid Firecracker drops to.
     pub gid: u32,
 }
 
-/// How the Firecracker driver runs VMs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FirecrackerConfig {
-    /// `firecracker` binary.
     pub firecracker_bin: PathBuf,
-    /// The jailer, when Firecracker runs jailed.
     pub jailer: Option<Jailer>,
-    /// Per-VM files live under `<state_dir>/<firecracker binary name>/<vm_id>/root`.
     pub state_dir: PathBuf,
-    /// Images live under `<image_dir>/<image_version>/`.
     pub image_dir: PathBuf,
-    /// Cold storage: archived VMs live under `<archive_dir>/<vm_id>/`.
     pub archive_dir: PathBuf,
-    /// Guest vCPUs.
     pub vcpus: u8,
-    /// Guest memory in MiB.
     pub mem_mib: u32,
-    /// Workspace volume size in GiB.
     pub workspace_gib: u32,
-    /// Shared disk size in GiB (`FIRECRACKER_SHARED_GIB`, [`super::shared_disk`]).
     pub shared_gib: u32,
-    /// The most an agent's VM may be given.
     pub caps: SizeCaps,
-    /// Run each jailed VMM in its own empty network namespace (requires the jailer). The guest
-    /// never has a network interface either way.
     pub network: bool,
-    /// Kernel command line.
     pub boot_args: String,
-    /// Targets of the guest-to-host vsock relays. Boxed to keep this config, and the
-    /// `DriverConfig` variant carrying it, small.
     pub relays: Box<RelayTargets>,
-    /// The issuer CA for the per-VM leaf certificates. Boxed for the same reason as `relays`.
     pub issuer: Box<IssuerCa>,
-    /// Seconds a workspace grow may take: [`super::grow::GROW_TIMEOUT_SECS`] unless the
-    /// service's lease is shorter ([`super::grow::grow_budget`], set by `crate::config::Config`).
-    /// Whole seconds keep this config, and the `DriverConfig` variant carrying it, small.
     pub grow_timeout_secs: u32,
 }
 
 impl FirecrackerConfig {
-    /// Reads the configuration from the process environment.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
     }
 
-    /// Reads the configuration through `get` (an environment lookup). Empty values count as
-    /// unset.
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let get = |k: &str| get(k).filter(|v| !v.is_empty());
         let state_dir = path(&get, "FIRECRACKER_STATE_DIR")?;
@@ -133,13 +95,11 @@ impl FirecrackerConfig {
         })
     }
 
-    /// How long a workspace grow may take.
     #[must_use]
     pub fn grow_timeout(&self) -> std::time::Duration {
         std::time::Duration::from_secs(self.grow_timeout_secs.into())
     }
 
-    /// File name of the Firecracker binary; the jailer names the chroot directory after it.
     #[must_use]
     pub fn exec_name(&self) -> &str {
         self.firecracker_bin

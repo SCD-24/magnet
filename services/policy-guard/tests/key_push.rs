@@ -1,4 +1,3 @@
-//! Key push to an in-process egress-proxy `KeyPublisher` over mTLS, then token verification.
 mod common;
 
 use std::sync::Arc;
@@ -18,7 +17,6 @@ fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
 }
 
-/// Starts an in-process `KeyPublisher` and returns its key state and a guard client to it.
 async fn receiver(ca: &TestCa) -> (Arc<KeyState>, GrpcClients) {
     let state = Arc::new(KeyState::new());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

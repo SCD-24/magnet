@@ -1,8 +1,3 @@
-//! Tests of when a program ends: the namespace's init, a runtime stop racing a start, and what the
-//! runtime is told about running programs. Orphans need a real PID namespace, so the reaping itself
-//! is proved on the image, in `tests/image_input/programs_lifecycle.rs`. Also the program's own
-//! display: its unit, and its wrapper run against a stand-in Xvfb (the real one is not on the host).
-
 use std::path::Path;
 use std::process::Command;
 use std::sync::{Arc, Mutex};
@@ -19,8 +14,6 @@ use super::session_tests::{healthy_host, strings, AGENT, USER};
 use crate::error::DesktopError;
 use crate::host::{Cmd, FakeHost, Host, HostError, Limited, Limits, Output};
 
-/// A host with systemd's view of units: `systemd-run` loads one once a permit is free, `stop`
-/// unloads it, and `list-units` says what is loaded.
 struct UnitHost {
     loaded: Mutex<Vec<String>>,
     lines: Mutex<Vec<String>>,
@@ -165,7 +158,6 @@ async fn a_failed_listing_or_a_bad_agent_is_an_error_not_a_no() {
     assert!(matches!(bad, Err(DesktopError::InvalidArgument(_))));
 }
 
-/// The exit code of the real init running `argv`.
 fn init_status(argv: &[&str]) -> Option<i32> {
     let init = Command::new("/usr/bin/perl")
         .args(["-e", NAMESPACE_INIT, "--"])
@@ -190,7 +182,6 @@ fn a_display_program_keeps_the_sandbox_and_gets_only_its_own_tcp_display() {
         .program_unit_on(ID, "u", "web", "serve", false, Screen::Own)
         .args;
     let props = |args: &[String]| args[..args.iter().position(|a| a == "--").unwrap()].to_vec();
-    // No AF_UNIX, no run directory (the desktop's cookie), no desktop DISPLAY or XAUTHORITY.
     assert_eq!(props(&shown), props(&plain), "the sandbox is the same");
     let init = shown.iter().position(|a| a == "/usr/bin/perl").unwrap();
     let escaped = |s: &str| s.replace('$', "$$");
@@ -277,8 +268,6 @@ async fn a_desktop_start_without_a_desktop_is_refused_before_systemd_run() {
     assert!(!host.lines().iter().any(|l| l.starts_with("systemd-run")));
 }
 
-/// Runs the real display wrapper over the real log wrapper, with a stand-in `Xvfb` that records
-/// its arguments and pid, then announces its display or, with `fail`, exits at once.
 fn run_display_wrapper(command: &str, fail: bool) -> (Option<i32>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let fake = dir.path().join("Xvfb");

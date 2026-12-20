@@ -3,15 +3,11 @@ import { trapTab } from '../a11y/focusTrap';
 import { LiveView } from './LiveView';
 import { focusHandBack } from './useComputerSession';
 
-/** Props of ComputerViewer. */
 export interface ComputerViewerProps {
   host: HTMLElement;
   onClose: () => void;
-  /** The agent's handle with its leading @; without it the title and names use the plain wording. */
   handle?: string;
-  /** True while this window drives: Escape then belongs to the remote desktop. */
   driving?: boolean;
-  /** The control banner, shown directly under the header. */
   banner?: ReactNode;
 }
 
@@ -23,18 +19,15 @@ interface Keys {
   keepsEscape: () => boolean;
 }
 
-/** True while this window drives and the remote keyboard has focus. */
 function keeps(driving: boolean, host: HTMLElement): boolean {
   return driving && host.contains(document.activeElement);
 }
 
-/** Escape closes unless the remote keyboard has it; Tab stays inside the dialog. */
 function keyHandler(keys: RefObject<Keys>) {
   return (event: KeyboardEvent): void => {
     const current = keys.current;
     if (!current) return;
     if (event.key === 'Escape') {
-      // While the remote keyboard has focus, Escape is the remote desktop's key.
       if (current.keepsEscape()) return;
       event.stopPropagation();
       current.onClose();
@@ -44,10 +37,6 @@ function keyHandler(keys: RefObject<Keys>) {
   };
 }
 
-/**
- * Moves focus to Close on open and back to the opener on close; Escape closes, Tab stays inside.
- * An opener that left with the open (Take over) hands focus to Hand back while the user drives.
- */
 function useViewerKeys(keys: Keys): void {
   const latest = useRef(keys);
   latest.current = keys;
@@ -65,12 +54,6 @@ function useViewerKeys(keys: Keys): void {
   }, [close]);
 }
 
-/**
- * Whose computer it is and who drives it, e.g. "@glenn-research's computer · view only".
- * @param driving - true while this window drives.
- * @param handle - the agent's handle with its leading @, when known.
- * @returns the caption text.
- */
 export function computerCaption(driving: boolean, handle: string | undefined): string {
   const state = driving ? "You're in control" : 'view only';
   return handle ? `${handle}'s computer · ${state}` : `Computer · ${state}`;
@@ -111,13 +94,6 @@ function ExpandedFrame({ host, handle, driving }: FrameProps) {
   );
 }
 
-/**
- * Expanded dialog over the live desktop. Escape or Close returns to the panel; Tab stays inside;
- * focus moves in on open and back to the opener on close. While the user drives, Escape goes to the
- * remote desktop until Shift+F12 moves focus out of it.
- * @param props - the shared host element, the close callback, the handle, the driving flag and the banner.
- * @returns the dialog.
- */
 export function ComputerViewer(props: ComputerViewerProps) {
   const { host, onClose, handle, driving = false, banner } = props;
   const dialog = useRef<HTMLDivElement>(null);

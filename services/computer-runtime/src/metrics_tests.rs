@@ -14,9 +14,9 @@ fn ms(n: u64) -> Duration {
 fn an_observation_lands_in_the_first_bucket_that_holds_it() {
     let m = Metrics::new();
     let s = Series::new(Phase::Driver).how(How::Restore);
-    m.observe(s, ms(10)); // on the bound: le="0.01"
-    m.observe(s, ms(11)); // le="0.05"
-    m.observe(s, Duration::from_secs(121)); // above every bound
+    m.observe(s, ms(10));
+    m.observe(s, ms(11));
+    m.observe(s, Duration::from_secs(121));
     let h = m.get(&s).unwrap();
     assert_eq!(h.buckets[0], 1);
     assert_eq!(h.buckets[1], 1);
@@ -37,7 +37,6 @@ fn render_is_prometheus_text_with_cumulative_buckets_in_a_fixed_order() {
         .how(How::Start)
         .outcome(Outcome::Ok)
         .cold_boot(true);
-    // Observed out of order: rendering follows the series order, not arrival.
     m.observe(Series::new(Phase::SetClock).how(How::Start), ms(300));
     m.observe(wake, Duration::from_secs(3));
     m.observe(wake, ms(200));
@@ -112,7 +111,6 @@ fn an_empty_registry_renders_nothing_and_no_series_names_a_vm() {
     }
 }
 
-/// The whole of `body`, read frame by frame (no body-util crate in this package).
 async fn body_text(body: AxumBody) -> String {
     use tonic::codegen::Body as _;
     let mut body = std::pin::pin!(body);

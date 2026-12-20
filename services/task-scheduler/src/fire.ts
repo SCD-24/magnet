@@ -26,20 +26,12 @@ import {
 } from './triggers.js';
 import type { EventLike } from './triggers.js';
 
-/** Max unstarted tasks re-started per user per sweep. */
 export const SWEEP_BATCH_SIZE = 100;
 
-/** Sweep only considers tasks/events younger than this (24h). */
 export const SWEEP_MAX_AGE_MS = 86_400_000;
-/** `requested_by` stamped on tasks the scheduler creates. */
 export const REQUESTED_BY = 'scheduler';
-/**
- * Taint label a task inherits from an untrusted event. Same spelling as VM_OUTPUT_TAINT in
- * services/agent-worker/src/activities/untrusted-output.ts (the label the Policy Guard knows).
- */
 const UNTRUSTED_EVENT_TAINT = 'web';
 
-/** Temporal client surface used to start workflows. */
 export interface WorkflowStarter {
   workflow: {
     start(
@@ -54,24 +46,18 @@ export interface WorkflowStarter {
   };
 }
 
-/** Dependencies of firing. */
 export interface FireDeps {
   pool: pg.Pool;
   temporal: WorkflowStarter;
   logger: Logger;
   now?: () => Date;
   newId?: () => string;
-  /** Age after which a queued scheduler task counts as unstarted (sweep). */
   startSweepGraceMs?: number;
-  /** Tasks fetched per user per sweep page; defaults to SWEEP_BATCH_SIZE. */
   sweepBatchSize?: number;
-  /** Max runs per routine per rolling 24h; defaults to 48. */
   routineMaxRunsPerDay?: number;
-  /** Max routine runs per user per rolling 24h; defaults to 200. */
   userRoutineMaxRunsPerDay?: number;
 }
 
-/** A scheduling."trigger" row. */
 export interface TriggerRow {
   id: string;
   user_id: string;
@@ -81,22 +67,14 @@ export interface TriggerRow {
   spec: unknown;
   goal: string | null;
   next_fire_at: Date | null;
-  /** Set on a routine's trigger row; absent/null for definition triggers. */
   routine_id?: string | null;
-  /**
-   * Who wrote `goal`, set on a routine's trigger row (`user` or `agent:<id>`); null for definition
-   * triggers and for routine rows not yet re-synced since 0226. Copied to the task: the Guard
-   * trusts a routine task's goal only when it is `user`.
-   */
   goal_author?: string | null;
 }
 
-/** An event that matched an event trigger. */
 export interface MatchedEvent extends EventLike {
   id: string;
 }
 
-/** Whether a fire created a task or was skipped (lost claim / replay). */
 export type FireOutcome = 'fired' | 'skipped';
 
 const CLAIM = `UPDATE scheduling."trigger" SET next_fire_at = $3
@@ -135,7 +113,6 @@ async function alreadyFired(c: pg.PoolClient, t: TriggerRow, matchedId: string):
   const res = await c.query(FIND_FIRED, [t.user_id, t.id, matchedId]);
   if ((res.rowCount ?? 0) > 0 || (await skippedWhileSuspended(c, t.id, matchedId))) return true;
   if (t.routine_id == null) return false;
-  // An overlap-skipped event has no trigger.fired: dedupe on its routine.run.skipped.
   const skipped = await c.query(FIND_SKIPPED, [t.user_id, t.routine_id, matchedId]);
   return (skipped.rowCount ?? 0) > 0;
 }
@@ -148,7 +125,6 @@ async function admit(
 ): Promise<boolean> {
   if (t.kind === 'schedule') return claim(c, t, now);
   if (matched === undefined) return false;
-  // The trigger may have been deleted/replaced since the event was matched.
   const current = await c.query(TRIGGER_STILL_CURRENT, [t.id, t.definition_version]);
   if ((current.rowCount ?? 0) === 0) return false;
   return !(await alreadyFired(c, t, matched.id));
@@ -211,7 +187,6 @@ async function insertRows(
     t.user_id,
     p.firedId,
     t.routine_id ?? null,
-    // Pin the definition the trigger fired from, so the run uses that version's tools and rules.
     t.definition_version,
     p.taint,
     t.goal_author ?? null,
@@ -268,7 +243,6 @@ interface CreateArgs {
   newId: () => string;
 }
 
-/** Admit the fire, drop it for a suspended account, apply routine gating, then insert the rows. */
 async function createTask(c: pg.PoolClient, a: CreateArgs): Promise<boolean> {
   const { trigger, matched, newId } = a;
   const skip = { userId: trigger.user_id, triggerId: trigger.id, matchedEventId: matched?.id };
@@ -285,21 +259,6 @@ async function createTask(c: pg.PoolClient, a: CreateArgs): Promise<boolean> {
   return insertRows(c, trigger, a.prepared, matched?.id, newId);
 }
 
-/**
- * Fire one trigger: in a single tenant transaction claim it (schedule: optimistic next_fire_at
- * advance; event: per-(trigger, matched event) idempotency), append trigger.fired, create the
- * runtime.task (with the trigger's routine_id) and task.created. A suspended account's fire is
- * claimed (so no backlog builds up for its restore) and creates no task or event; an event fire
- * records a suspended-skip row so that event never runs after the restore. A routine
- * trigger whose previous task is still queued or running creates no task and appends
- * routine.run.skipped instead (overlap policy 'skip'), as does a routine that reached its
- * per-routine or per-user run cap over the trailing 24h (reason cap_routine | cap_user). After
- * commit the Temporal workflow is started; if that fails {@link sweepUnstarted} recovers it.
- * @param deps - pool, workflow starter, logger.
- * @param trigger - the trigger row.
- * @param opts - the matched event, for event triggers.
- * @returns 'fired', or 'skipped' when another worker claimed it / the event was handled.
- */
 export async function fireTrigger(
   deps: FireDeps,
   trigger: TriggerRow,
@@ -331,8 +290,6 @@ interface UnstartedRow {
 }
 
 async function restart(deps: FireDeps, row: UnstartedRow): Promise<void> {
-  // The thread id is the trigger id; it is recoverable from the trigger.fired event that
-  // is the task's source event, so the sweep needs no trigger row (it may be gone).
   await startWorkflow(deps, {
     taskId: row.id,
     userId: row.user_id,
@@ -347,14 +304,11 @@ async function restart(deps: FireDeps, row: UnstartedRow): Promise<void> {
 }
 
 interface SweepBounds {
-  /** Exclusive upper id bound (tasks older than the grace). */
   upper: string;
-  /** Inclusive lower id bound (max sweep age). */
   lower: string;
   batch: number;
 }
 
-/** Keyset-paginate one user's eligible tasks so each gets a start attempt; none if suspended. */
 async function sweepUser(deps: FireDeps, userId: string, b: SweepBounds): Promise<number> {
   if (await withUserContext(deps.pool, userId, (c) => accountSuspended(c, userId))) return 0;
   let last = '';
@@ -375,13 +329,6 @@ async function sweepUser(deps: FireDeps, userId: string, b: SweepBounds): Promis
   return attempts;
 }
 
-/**
- * Re-attempt the workflow start of scheduler tasks left queued (start failed after commit).
- * Users come from recent trigger.fired events (not current trigger rows, which may be gone);
- * only tasks within SWEEP_MAX_AGE_MS are considered. A duplicate start is swallowed.
- * @param deps - pool, workflow starter, logger, startSweepGraceMs, sweepBatchSize.
- * @returns the number of start attempts made.
- */
 export async function sweepUnstarted(deps: FireDeps): Promise<number> {
   const grace = deps.startSweepGraceMs ?? 0;
   const nowMs = (deps.now ?? (() => new Date()))().getTime();

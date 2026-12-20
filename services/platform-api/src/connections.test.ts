@@ -7,7 +7,6 @@ const HTTP_OK = 200;
 const h = useConnectorsServer();
 const { listConnections, call } = h;
 
-/** The one item `GET /v1/connections` answers for a registry row shaped by `over`. */
 async function listedItem(over: Record<string, unknown>) {
   listConnections.mockResolvedValue({ connections: [conn({ mcpServerId: SRV_ID, ...over })] });
   const res = await call('GET', '/v1/connections');

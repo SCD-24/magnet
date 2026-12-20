@@ -46,7 +46,6 @@ describe.skipIf(!DATABASE_URL)('work-item budget and notice advisory locks (post
     await admin.end();
   });
 
-  /** Open a transaction as `user` that stays open, so the locks it takes stay held. */
   async function begin(user = userId, lockTimeout?: string): Promise<pg.PoolClient> {
     const c = await runtime.connect();
     await c.query('BEGIN');
@@ -60,7 +59,6 @@ describe.skipIf(!DATABASE_URL)('work-item budget and notice advisory locks (post
     c.release();
   }
 
-  /** Run `body` in an open transaction that is always rolled back. */
   async function within<T>(
     user: string,
     lockTimeout: string | undefined,
@@ -90,7 +88,6 @@ describe.skipIf(!DATABASE_URL)('work-item budget and notice advisory locks (post
         await expect(
           within(userId, LOCK_TIMEOUT, (b) => checkWorkItemWakeBudget(b, wake(item, bob), LIMITS)),
         ).rejects.toThrow(/lock timeout/);
-        // Another item and another recipient is not blocked by the first.
         await within(userId, LOCK_TIMEOUT, (b) =>
           checkWorkItemWakeBudget(b, wake(ulid(), bob), LIMITS),
         );
@@ -103,20 +100,17 @@ describe.skipIf(!DATABASE_URL)('work-item budget and notice advisory locks (post
       const a = await begin();
       try {
         await checkWorkItemWakeBudget(a, wake(ulid(), alice), LIMITS);
-        // Another item, the same recipient: queues behind the first check.
         await expect(
           within(userId, LOCK_TIMEOUT, (b) =>
             checkWorkItemWakeBudget(b, wake(ulid(), alice), LIMITS),
           ),
         ).rejects.toThrow(/lock timeout/);
-        // Another item, another recipient: not blocked.
         await within(userId, LOCK_TIMEOUT, (b) =>
           checkWorkItemWakeBudget(b, wake(ulid(), bob), LIMITS),
         );
       } finally {
         await end(a);
       }
-      // The same recipient is free again once the first transaction ended.
       await within(userId, LOCK_TIMEOUT, (b) =>
         checkWorkItemWakeBudget(b, wake(ulid(), alice), LIMITS),
       );
@@ -127,8 +121,6 @@ describe.skipIf(!DATABASE_URL)('work-item budget and notice advisory locks (post
       const recipients = [alice, bob, ulid()];
       const run = (item: string, recipient: string) =>
         within(userId, undefined, (c) => checkWorkItemWakeBudget(c, wake(item, recipient), LIMITS));
-      // Every pair shares an item or a recipient with others, and each runs twice, so a second
-      // lock order would meet the first here and Postgres would abort one with a deadlock.
       const pairs = items.flatMap((item) => recipients.map((r) => [item, r] as const));
       const results = await Promise.all([...pairs, ...pairs].map(([item, r]) => run(item, r)));
       expect(results).toHaveLength(pairs.length * 2);
@@ -158,14 +150,11 @@ describe.skipIf(!DATABASE_URL)('work-item budget and notice advisory locks (post
         expect(await writeWorkItemNotice(holder, held, deps)).toBeDefined();
         const write = (user: string, req: WorkItemNoticeRequest) =>
           within(user, LOCK_TIMEOUT, (c) => writeWorkItemNotice(c, req, deps));
-        // Same user, same key: queues behind the held lock.
         await expect(write(userId, held)).rejects.toThrow(/lock timeout/);
-        // Same user, other keys (another item, another scope, another recipient): not blocked.
         const recipientStop = { ...held, scope: 'recipient' as const };
         for (const req of [notice(), recipientStop, { ...recipientStop, recipientAgentId: bob }]) {
           expect(await write(userId, req)).toBeDefined();
         }
-        // Another user with the very same key: not blocked.
         const theirs = { ...held, userId: otherUser, ownerAgentId: otherOwner };
         expect(await write(otherUser, theirs)).toBeDefined();
       } finally {

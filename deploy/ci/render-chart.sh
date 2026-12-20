@@ -1,17 +1,4 @@
 #!/usr/bin/env bash
-# Renders deploy/helm/magnet with every shipped overlay, validates each render with
-# kubeconform and asserts no secret value is rendered (scripts/check-rendered-secrets.mjs).
-# Also renders a long release name and asserts the cleanup hook object names stay within 63 chars, a
-# 53-char release name (default + selfhost values) and asserts every release-prefixed name stays within
-# 63 chars with resolvable Secret references, and release "magnet" and asserts the historical names.
-# No overlay render may set MAGNET_INSECURE_DEV_AUTH on any Deployment, and a render that sets it in a
-# service env must fail.
-# Web origins: with an ingress host every env value on the localhost web origin (alone or with a path) is
-# rendered on the ingress origin (values-saas), stays on localhost without ingress (default values), and
-# operator-set values are rendered unchanged (one extra render with ingress on).
-# Usage: deploy/ci/render-chart.sh [output-dir]
-# Needs: helm (dependencies built via deploy/ci/helm-deps.sh), kubeconform, node + `pnpm install` (yaml package).
-# Env: HELM, KUBECONFORM (binary names), SKIP_KUBECONFORM=1 to render + grep only.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -23,8 +10,6 @@ helm_bin=${HELM:-helm}
 kubeconform_bin=${KUBECONFORM:-kubeconform}
 mkdir -p "$out"
 
-# values-saas.yaml sets global.requireDigest, so every service in the generated values.yaml
-# (and the migrator) needs a digest. Dummy digests are enough for rendering.
 dummy="sha256:$(printf '0%.0s' $(seq 1 64))"
 digest_args=()
 while IFS= read -r name; do
@@ -37,8 +22,6 @@ for (const name of Object.keys(values.services)) console.log(name);
 ")
 digest_args+=(--set "migrations.image.digest=${dummy}")
 
-# <label>|<extra helm args>
-# The overlays carry the placeholder Temporal server tag 0.0.0-dev, which the render refuses (#1025): CI sets one.
 overlays=(
   'values|'
   'values-saas|-f ${chart}/values-saas.yaml --set temporal.server.image.tag=ci'
@@ -65,7 +48,6 @@ for entry in "${overlays[@]}"; do
       "$file"
   fi
   node scripts/check-rendered-secrets.mjs "$file"
-  # No Deployment may carry MAGNET_INSECURE_DEV_AUTH: caller auth in Helm is always mTLS.
   node --input-type=module -e "
 import { readFileSync } from 'node:fs';
 import { parseAllDocuments } from 'yaml';
@@ -87,7 +69,6 @@ if (flagged.length > 0) {
   echo "::endgroup::"
 done
 
-# Setting MAGNET_INSECURE_DEV_AUTH in any service env must fail the render (default values, no overlay).
 echo "::group::render insecure-dev-auth-rejected"
 err="$out/insecure-dev-auth.err"
 if "$helm_bin" template magnet "$chart" --namespace magnet \
@@ -101,8 +82,6 @@ if ! grep -q 'MAGNET_INSECURE_DEV_AUTH is not allowed in Helm (service platform-
 fi
 echo "::endgroup::"
 
-# Long release names: the cleanup hook object names must stay within 63 chars and stay consistent.
-# 50 chars is within Helm's 53-char release name limit.
 long_name=magnet-release-name-that-is-fifty-characters-long1
 if [ "${#long_name}" -lt 47 ] || [ "${#long_name}" -gt 53 ]; then
   echo "::error::long release name must be 47-53 chars, got ${#long_name}"
@@ -144,8 +123,6 @@ if (errors.length > 0) {
 " "$out/long-release-name.yaml"
 echo "::endgroup::"
 
-# Maximum-length (53 char) release name: every release-prefixed name must stay within 63 chars, never
-# end in '-', and every Secret reference must resolve to a rendered ExternalSecret target.
 max_name=magnet-release-name-that-is-exactly-fifty-three-chars
 if [ "${#max_name}" -ne 53 ]; then
   echo "::error::max release name must be 53 chars, got ${#max_name}"
@@ -212,8 +189,6 @@ if (errors.length > 0) {
   echo "::endgroup::"
 done
 
-# Default release name: the generated names must be exactly the historical ones. dbBootstrap is off in
-# the default values, so enable it here to render the db-bootstrap Job and its hook ExternalSecret.
 echo "::group::render default-release-names"
 "$helm_bin" template magnet "$chart" --namespace magnet --set dbBootstrap.enabled=true \
   >"$out/default-release-names.yaml"
@@ -239,8 +214,6 @@ if (missing.length > 0) {
 " "$out/default-release-names.yaml"
 echo "::endgroup::"
 
-# check_env <render> <forbidden substring, or ''> <KEY=value>...: every container env entry named KEY in
-# any rendered object (at least one) must equal value, and no env value may contain the substring.
 check_env() {
   node --input-type=module -e "
 import { readFileSync } from 'node:fs';
@@ -273,7 +246,6 @@ if (errors.length > 0) {
 " "$@"
 }
 
-# The manifest default web origin (deploy/services.yaml) and the values-saas ingress origin.
 local_origin=http://localhost:5173
 callback_path=/oauth/callback
 saas_origin=$(node --input-type=module -e "
@@ -290,7 +262,6 @@ check_env "$out/values.yaml" '' "WEB_ORIGIN=${local_origin}" "WEB_APP_URL=${loca
   "OAUTH_REDIRECT_URI=${local_origin}${callback_path}"
 echo "::endgroup::"
 
-# Ingress on (no TLS) with operator-set values: an unrelated URL and a different localhost port stay as set.
 override_host=override.magnet.example
 operator_redirect=https://other.example/cb
 other_port_url=http://localhost:51730/x
@@ -305,9 +276,6 @@ check_env "$out/web-origin-overrides.yaml" '' "WEB_ORIGIN=http://${override_host
   "OAUTH_REDIRECT_URI=${operator_redirect}" "WEB_APP_URL=${other_port_url}"
 echo "::endgroup::"
 
-# Computer driver guard (#860, templates/validate-computer-driver.yaml). Every shipped overlay writes VM_DRIVER on
-# computer-runtime. A production render (values-saas) must fail, with the guard's message, for each of G1-G5;
-# the opt-out renders (allowNonVmTransport) must pass for G1 and G2 and must not cover G3-G5.
 for label in values values-saas values-selfhost kind-values; do
   node --input-type=module -e "
 import { readFileSync } from 'node:fs';
@@ -323,7 +291,7 @@ if (drivers.length !== 1 || drivers[0].value !== 'fake') {
 " "$out/${label}.yaml"
 done
 saas_args=(-f "${chart}/values-saas.yaml" --set temporal.server.image.tag=ci "${digest_args[@]}")
-expect_computer_failure() { # <name> <message fragment> <helm args...>
+expect_computer_failure() {
   local name=$1 fragment=$2
   shift 2
   echo "::group::render computer-guard-${name}-rejected"
@@ -338,7 +306,7 @@ expect_computer_failure() { # <name> <message fragment> <helm args...>
   fi
   echo "::endgroup::"
 }
-expect_computer_pass() { # <name> <helm args...>
+expect_computer_pass() {
   local name=$1
   shift
   echo "::group::render computer-guard-${name}"
@@ -361,10 +329,8 @@ expect_computer_failure g3-tools 'COMPUTER_VMS_AVAILABLE in secretEnv' \
   --set services.agent-runtime.secretEnv.COMPUTER_VMS_AVAILABLE.key=k
 expect_computer_failure g4 'set the driver only through computer.vmDriver' \
   --set-string services.computer-runtime.env.VM_DRIVER=firecracker --set computer.vmDriver=fake
-# The schema rejects it first; --skip-schema-validation shows the template guard holds on its own.
 expect_computer_failure g5-schema "must be one of 'fake', 'firecracker'" --set-string computer.vmDriver=cloud-hypervisor
 expect_computer_failure g5 'it must be fake or firecracker' --skip-schema-validation --set-string computer.vmDriver=cloud-hypervisor
-# G5 holds outside production too (values has no NODE_ENV=production).
 echo "::group::render computer-guard-g5-default-values-rejected"
 if "$helm_bin" template magnet "$chart" --namespace magnet --skip-schema-validation \
   --set-string computer.vmDriver=cloud-hypervisor >/dev/null 2>"$out/computer-guard-g5-default.err"; then
@@ -376,7 +342,6 @@ grep -qF 'it must be fake or firecracker' "$out/computer-guard-g5-default.err" |
   exit 1
 }
 echo "::endgroup::"
-# The opt-out overrides G1 and G2 only.
 optout=(--set computer.allowNonVmTransport=true)
 expect_computer_pass g1-optout "${tools_on[@]}" "${optout[@]}"
 expect_computer_pass g2-optout "${daemon_url[@]}" "${optout[@]}"
@@ -388,11 +353,9 @@ expect_computer_failure g3-optout 'VM_DRIVER in secretEnv' "${optout[@]}" \
 expect_computer_failure g4-optout 'set the driver only through computer.vmDriver' "${optout[@]}" \
   --set-string services.computer-runtime.env.VM_DRIVER=firecracker
 expect_computer_failure g5-optout 'it must be fake or firecracker' --skip-schema-validation "${optout[@]}" --set-string computer.vmDriver=cloud-hypervisor
-# NODE_ENV from secretEnv cannot be read, so it counts as production: the default values (no NODE_ENV=production)
-# with NODE_ENV in secretEnv fail on G1 and G2 like a production render.
 echo "::group::render computer-guard-node-env-secret-rejected"
 node_env_secret=(--set services.agent-runtime.secretEnv.NODE_ENV.path=magnet/agent-runtime/env --set services.agent-runtime.secretEnv.NODE_ENV.key=k)
-expect_node_env_secret_failure() { # <message fragment> <helm args...>
+expect_node_env_secret_failure() {
   local fragment=$1
   shift
   local errf="$out/computer-guard-node-env-secret.err"
@@ -408,8 +371,6 @@ expect_node_env_secret_failure() { # <message fragment> <helm args...>
 expect_node_env_secret_failure 'computer.vmDriver is fake' "${tools_on[@]}"
 expect_node_env_secret_failure 'VM_DAEMON_URL_TEMPLATE is set' "${daemon_url[@]}"
 echo "::endgroup::"
-# The manifest carries the normalised driver (the guard validates the normalised value): with schema validation
-# skipped, " Firecracker " renders VM_DRIVER=firecracker.
 echo "::group::render computer-guard-driver-normalised"
 "$helm_bin" template magnet "$chart" --namespace magnet --skip-schema-validation \
   --set-string computer.vmDriver=' Firecracker ' >"$out/computer-guard-driver-normalised.yaml"
@@ -419,7 +380,6 @@ grep -qE '^ +value: "firecracker"$' "$out/computer-guard-driver-normalised.yaml"
   exit 1
 }
 echo "::endgroup::"
-# Outside production G1 and G2 stay quiet: the default values render with tools on and a daemon URL.
 echo "::group::render computer-guard-non-production"
 "$helm_bin" template magnet "$chart" --namespace magnet "${tools_on[@]}" "${daemon_url[@]}" >"$out/computer-guard-non-production.yaml"
 echo "::endgroup::"

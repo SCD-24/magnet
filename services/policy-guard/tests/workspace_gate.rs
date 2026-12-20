@@ -1,8 +1,3 @@
-//! The working-folder rule end to end (DB-gated on `DATABASE_URL`), with a real `runtime.sub_agent`
-//! row whose isolation is `workspace`: of the `files` and `computer` tools it calls only the fixed
-//! list, inside its folder, and spawns only sub-agents that get a folder of their own, on the
-//! single and the batch path. An ordinary sub-agent with the same ceiling and a lead are judged as
-//! before. A spawn's `repo` follows the one repo rule.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -18,25 +13,15 @@ use policy_guard::api::{propose_action, propose_actions};
 use policy_guard::store::Store;
 use serde_json::{json, Value};
 
-/// Stage of every refusal here.
 const HARD_RULES: &str = "hard_rules";
-/// Leading characters of every reason of the working-folder rule.
 const RULE_PREFIX: &str = "workspace_";
-/// Refusal: a home write outside the folder.
 const OUTSIDE: &str = "workspace_outside";
-/// Refusal: an exec whose cwd is not inside the folder.
 const CWD_REQUIRED: &str = "workspace_cwd_required";
-/// Refusal: a `files` or `computer` action outside the fixed list.
 const REFUSED: &str = "workspace_refused";
-/// Refusal: a spawn of a sub-agent that would share the files.
 const SPAWN_SHARED: &str = "workspace_spawn_shared";
-/// Refusal: a spawn whose `repo` breaks the one repo rule.
 const SPAWN_ARGUMENTS: &str = "spawn_arguments_invalid";
-/// A repository in the home, outside every working folder.
 const REPO: &str = "~/proj";
 
-/// A harness whose agents hold allow grants for `files` and `computer`, with the computer's
-/// internal destination, and a user's (top-level) task.
 async fn setup() -> Option<(Harness, Seed)> {
     let pool = connect().await?;
     let h = Harness::new(Store::from_pool(pool.clone()));
@@ -46,7 +31,6 @@ async fn setup() -> Option<(Harness, Seed)> {
     Some((h, Seed::new(pool).await))
 }
 
-/// The ceiling `computer [exec, start_program]`, `files [read, write]`.
 fn ceiling() -> String {
     tool_list(&[
         tool_entry("computer", &["exec", "start_program"]),
@@ -54,12 +38,10 @@ fn ceiling() -> String {
     ])
 }
 
-/// The working folder of `sub`, as the runtime records it.
 fn folder(sub: &SubAgent) -> String {
     format!("~/.sub-agents/{}", sub.id)
 }
 
-/// A running sub-agent of `top`'s task with [`ceiling`] and a recorded working folder.
 async fn confined(top: &Seed) -> SubAgent {
     let sub = SubAgent::child_task(top, None).await;
     sub.insert_workspace(&ceiling(), Some(&folder(&sub)), "ready")
@@ -67,19 +49,16 @@ async fn confined(top: &Seed) -> SubAgent {
     sub
 }
 
-/// A running sub-agent of `top`'s task with [`ceiling`] whose working folder is not recorded yet.
 async fn pending(top: &Seed) -> SubAgent {
     let sub = SubAgent::child_task(top, None).await;
     sub.insert_workspace(&ceiling(), None, "pending").await;
     sub
 }
 
-/// A running sub-agent of `top`'s task with [`ceiling`] and no folder of its own.
 async fn ordinary(top: &Seed) -> SubAgent {
     SubAgent::spawned(top, None, &ceiling()).await
 }
 
-/// A `TOOL_CALL` of `seed`'s task for `tool_ref` on `destination` with `args`.
 fn tool_request(seed: &Seed, tool_ref: &str, destination: &str, args: &Value) -> ActionRequest {
     let mut req = seed.request();
     req.tool_ref = tool_ref.into();
@@ -89,13 +68,11 @@ fn tool_request(seed: &Seed, tool_ref: &str, destination: &str, args: &Value) ->
     req
 }
 
-/// A `files@1:write` of `seed`'s task to `path`.
 fn files_write(seed: &Seed, path: &str) -> ActionRequest {
     let args = json!({"content": "x", "path": path});
     tool_request(seed, "files@1:write", "internal:files", &args)
 }
 
-/// A `computer@1:exec` of `seed`'s task, in `cwd` when given.
 fn exec(seed: &Seed, cwd: Option<&str>) -> ActionRequest {
     let args = cwd.map_or_else(
         || json!({"command": "ls"}),
@@ -104,35 +81,29 @@ fn exec(seed: &Seed, cwd: Option<&str>) -> ActionRequest {
     tool_request(seed, "computer@1:exec", "internal:computer", &args)
 }
 
-/// A `computer@1:start_program` of `seed`'s task.
 fn start_program(seed: &Seed) -> ActionRequest {
     let args = json!({"command": "sleep 1", "name": "p"});
     tool_request(seed, "computer@1:start_program", "internal:computer", &args)
 }
 
-/// The tools a spawn here asks for: `files` `read`, inside the ceiling.
 fn spawn_tools() -> String {
     tool_list(&[tool_entry("files", &["read"])])
 }
 
-/// Proposes `req` on the single path as its own agent.
 async fn propose(h: &Harness, req: ActionRequest) -> ActionOutcome {
     let caller = req.agent_id.clone();
     propose_action(&h.deps, &caller, req).await.unwrap()
 }
 
-/// The outcome, stage and reason of `req`, proposed on the single path.
 async fn verdict(h: &Harness, req: ActionRequest) -> (Outcome, String, String) {
     let out = propose(h, req).await;
     (out.outcome(), out.stage, out.reason)
 }
 
-/// The verdict of a BLOCK at stage `hard_rules` with `reason`.
 fn blocked(reason: &str) -> (Outcome, String, String) {
     (Outcome::Block, HARD_RULES.into(), reason.into())
 }
 
-/// Asserts `got` is no refusal of the working-folder rule.
 fn assert_not_this_rule(got: &(Outcome, String, String)) {
     assert!(!got.2.starts_with(RULE_PREFIX), "{got:?}");
 }

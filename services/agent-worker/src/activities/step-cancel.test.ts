@@ -16,14 +16,12 @@ type Harness = ReturnType<typeof harness>;
 const replies = (h: Harness) =>
   h.queries.filter((q) => q.sql.includes('INSERT INTO history.interaction_turn'));
 
-/** The tool.started and tool.outcome rows the step inserted, in insert order. */
 const toolEvents = (h: Harness) =>
   h.queries
     .filter((q) => q.sql.includes('INSERT INTO event_log.event'))
     .map((q) => ({ type: q.params[3], payload: JSON.parse(q.params[4] as string) }))
     .filter((e) => e.type === EVENT_TYPES.toolStarted || e.type === EVENT_TYPES.toolOutcome);
 
-/** A Guard that trips `cancel` while it allows the first proposal, as a cancel landing mid-tool. */
 function cancellingGuard(cancel: () => void) {
   const proposeAction = vi.fn<(input: ProposeInput) => Promise<ActionOutcome>>(() => {
     cancel();
@@ -88,7 +86,6 @@ describe('runAgentStep cancellation at safe points', () => {
     let completed = false;
     let started = () => undefined as void;
     const callStarted = new Promise<void>((resolve) => (started = resolve));
-    // Settles only through its signal (as a gateway stream does), never by itself.
     const generate = (_req: GenerateRequest, options?: { signal?: AbortSignal }) =>
       new Promise<never>((_resolve, reject) => {
         started();
@@ -132,7 +129,6 @@ describe('runAgentStep cancellation at safe points', () => {
   it('cancelled after the final model call, before its reply is saved: no reply, spend kept', async () => {
     const c = cancelSwitch();
     let answered = false;
-    // The reply's write opens with BEGIN; the cancel lands there, after the model has answered.
     const { pool, calls } = fakePool({
       handler: (sql) => {
         if (answered && sql === 'BEGIN') c.cancel();
@@ -155,7 +151,6 @@ describe('runAgentStep cancellation at safe points', () => {
   });
 
   it('cancel recorded in the database before the reply is saved: no reply, spend kept', async () => {
-    // The activity's own signal never fires (the cancel has not reached it by heartbeat yet).
     const { pool, calls } = fakePool({
       handler: (sql) => (sql.includes('FROM runtime.task') ? [{ status: 'cancelled' }] : []),
     });
@@ -177,7 +172,6 @@ describe('runAgentStep cancellation at safe points', () => {
   });
 });
 
-/** A cancel source Temporal trips when it gives up on the attempt (timed out / not found). */
 function abandonSwitch() {
   const abort = new AbortController();
   const source: CancelSource = {
@@ -198,8 +192,6 @@ describe('runAgentStep on an attempt Temporal abandoned', () => {
     const h = harness([useRes('echo'), textRes('done')], [], undefined, extra);
     await expect(h.acts.runAgentStep(base)).rejects.toBeInstanceOf(StepAbandoned);
     expect(h.requests).toHaveLength(1);
-    // Only the running tool's own row: the round was checkpointed, so its spend rides on the
-    // checkpoint (the retry records it) and is not written twice. No reply, no cancelled call.
     expect(toolEvents(h).map((e) => e.type)).toEqual([EVENT_TYPES.toolStarted]);
     const inserts = h.queries.filter((q) => q.sql.includes('INSERT INTO event_log.event'));
     expect(inserts.map((q) => q.params[3])).not.toContain(EVENT_TYPES.stepModelCall);

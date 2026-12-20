@@ -1,19 +1,3 @@
--- Owning component: operational-store (schemas tools, registry; in-place update of one seeded row
--- and one backfill, all idempotent).
--- `computer` gains `wake_when` and `cancel_wake` (write-reversible) and `list_wakes` (read).
--- wake_when and cancel_wake are reversible on purpose, as keep_program_awake (0136): a woken task
--- runs unattended, the Guard blocks write-irreversible actions there, and it must be able to re-arm.
--- 1. As 0136 and 0146: the `computer` row then equals the `computer` entry of
---    FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts. FORCE is lifted
---    for the update, with the system user id set, and the immutability trigger only for the
---    update; both are restored below (one transaction per migration file).
--- 2. As 0132: every agent, archived ones included, whose active definition lists `computer`
---    version 1 with `exec` but not all three wake actions gets a new definition version at
---    max(version) + 1: the active spec with the missing wake actions appended to that entry, in
---    seed order, and every other key kept. An agent whose computer entry has no `exec` stays as
---    it is. risky is true; a registry.deployment row records it and active_definition_version
---    moves to it. Tasks pin their own definition version, so a running task keeps the version it
---    started on.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 
@@ -45,7 +29,6 @@ $$;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. Backfill of spec.tools.
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text
 LANGUAGE plpgsql VOLATILE
 AS $$
@@ -65,7 +48,6 @@ BEGIN
 END
 $$;
 
--- True for the spec.tools entry this migration extends.
 CREATE OR REPLACE FUNCTION pg_temp.lacks_wakes(entry jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$
@@ -75,7 +57,6 @@ AS $$
     AND NOT (entry -> 'actions') ?& ARRAY['wake_when', 'list_wakes', 'cancel_wake']
 $$;
 
--- The wake actions `entry` does not list yet, in seed order.
 CREATE OR REPLACE FUNCTION pg_temp.missing_wakes(entry jsonb) RETURNS jsonb
 LANGUAGE sql IMMUTABLE
 AS $$

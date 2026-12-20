@@ -19,13 +19,11 @@ const CLOSE_WINDOW = 'UPDATE runtime.secret_window SET closed_at = now() WHERE e
 const MARK_END =
   'INSERT INTO runtime.secret_exec_end (user_id, task_id, exec_id) VALUES ($1, $2, $3)';
 
-/** Creates user `id` as the session user, in tenant `id`. */
 async function addUser(c: pg.Client, id: string): Promise<void> {
   await asTenant(c, id);
   await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [id, `se-${id}`]);
 }
 
-/** Inserts one secret of `user` as the secrets writer and returns its id. */
 async function addSecret(c: pg.Client, user: string): Promise<string> {
   await asRole(c, 'platform_api_secrets', user);
   const { rows } = await c.query<{ id: string }>(
@@ -36,11 +34,6 @@ async function addSecret(c: pg.Client, user: string): Promise<string> {
   return rows[0]?.id ?? '';
 }
 
-/**
- * As the Guard, opens one window of `agent` for exec `exec`, ends that exec (the window closes and
- * the marker is written, as `close_secret_windows` does), and opens a second, still open window
- * under `exec-open`, so both a closed and an open window exist.
- */
 async function seedWindows(c: pg.Client, user: string, agent: string): Promise<void> {
   const secret = await addSecret(c, user);
   await asRole(c, 'policy_owner', user);
@@ -50,7 +43,6 @@ async function seedWindows(c: pg.Client, user: string, agent: string): Promise<v
   await c.query(OPEN_WINDOW, [user, agent, secret, fixture('SE6'), TASK, 'exec-open']);
 }
 
-/** Counts `table` rows of `user` (and of `agent` when given) as the table owner under `user`. */
 async function count(
   c: pg.Client,
   user: string,
@@ -123,7 +115,6 @@ describe.skipIf(!dbUrl)('secret window erasure, migration 0330 (integration)', (
       expect(out.rows[0]?.outcome).toBe('deleted');
       expect(await count(c, A, 'secret_window', AGENT)).toBe(0);
       expect(await count(c, A, 'secret_window', OTHER_AGENT)).toBe(1);
-      // Markers name no agent: an agent purge leaves them for the user delete.
       expect(await count(c, A, 'secret_exec_end')).toBe(1);
     });
   });

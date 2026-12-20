@@ -29,7 +29,6 @@ const check = (id: string, tier: 'setup' | 'fast', timeoutS: number): ApprovedCh
 });
 const SETUP = check('install', 'setup', 300);
 const UNIT = check('unit', 'fast', 600);
-/** unit usually takes 10 s and may take 15 s. */
 const USUAL = { medianMs: 10_000, budgetMs: 15_000 };
 const SETTINGS = { rerunFailed: false, checkBudgetPercent: 50 };
 
@@ -90,7 +89,6 @@ async function go(s: ReturnType<typeof setup>, pool = true) {
   return out;
 }
 
-/** The timeouts in seconds of the setup and the unit check of the one daemon start. */
 function sent(s: ReturnType<typeof setup>) {
   const req = s.planRuns.start.mock.calls[0]![0] as {
     setup: { timeoutS: number };

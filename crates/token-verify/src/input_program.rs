@@ -8,7 +8,6 @@ use crate::input::{
 
 const START_PROGRAM_OPTIONAL_KEYS: [&str; 3] = ["display", "desktop", "keep_awake_minutes"];
 
-/// Whether `name` matches `^[a-z0-9][a-z0-9_-]{0,31}$`.
 #[must_use]
 pub fn program_name_ok(name: &str) -> bool {
     let bytes = name.as_bytes();
@@ -20,7 +19,6 @@ pub fn program_name_ok(name: &str) -> bool {
             .all(|b| alnum(b) || matches!(b, b'_' | b'-'))
 }
 
-/// The valid program `name` of `arguments`.
 fn program_name(arguments: &Value) -> Option<&str> {
     arguments
         .get("name")?
@@ -28,14 +26,6 @@ fn program_name(arguments: &Value) -> Option<&str> {
         .filter(|n| program_name_ok(n))
 }
 
-/// `start_program` is `[name, command]`: a valid name and a command of
-/// [`PROGRAM_COMMAND_MIN_CHARS`] to [`PROGRAM_COMMAND_MAX_CHARS`] characters without NUL. The
-/// optional boolean `display` asks for a hidden display of the program's own; `true` appends
-/// `"true"` as a third argument, while `false` and an absent key both leave `[name, command]`.
-/// The optional boolean `desktop` asks for the real desktop display; `true` appends `"desktop"`
-/// instead, and `desktop` together with `display: true` maps to nothing. The optional integer
-/// `keep_awake_minutes` must lie in [`KEEP_AWAKE_MINUTES_MIN`] to
-/// [`KEEP_AWAKE_MINUTES_CODEC_MAX`] and never changes the arguments.
 pub(crate) fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
     let name = program_name(arguments)?;
     let command = arguments.get("command")?.as_str().filter(|c| {
@@ -65,8 +55,6 @@ pub(crate) fn start_program_args(arguments: &Value) -> Option<Vec<String>> {
     })
 }
 
-/// The `display` and `desktop` flags of `start_program`, `false` when absent; `None` when either
-/// is not a boolean or both are `true`.
 fn start_flags(obj: &Map<String, Value>) -> Option<(bool, bool)> {
     let flag = |key: &str| match obj.get(key) {
         None => Some(false),
@@ -76,7 +64,6 @@ fn start_flags(obj: &Map<String, Value>) -> Option<(bool, bool)> {
     (!(display && desktop)).then_some((display, desktop))
 }
 
-/// `program_logs` is always `[name, tail_lines]`, with the default filled in.
 pub(crate) fn program_logs_args(arguments: &Value) -> Option<Vec<String>> {
     let name = program_name(arguments)?;
     let lines = optional_int(
@@ -94,14 +81,11 @@ pub(crate) fn program_logs_args(arguments: &Value) -> Option<Vec<String>> {
     })
 }
 
-/// `stop_program` is `[name]`.
 pub(crate) fn stop_program_args(arguments: &Value) -> Option<Vec<String>> {
     let name = program_name(arguments)?;
     (arguments.as_object()?.len() == 1).then(|| vec![name.to_owned()])
 }
 
-/// `keep_program_awake` is `[name, minutes]`: a valid name and an integer of
-/// [`KEEP_AWAKE_MINUTES_MIN`] to [`KEEP_AWAKE_MINUTES_CODEC_MAX`] minutes, both required.
 pub(crate) fn keep_program_awake_args(arguments: &Value) -> Option<Vec<String>> {
     let name = program_name(arguments)?;
     let minutes = arguments

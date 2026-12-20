@@ -5,7 +5,6 @@ import type { RosterRow } from './room-context.js';
 
 const ROSTER_PAGE_SIZE = 50;
 const ROSTER_MAX = 20;
-/** One page of the user's agents; undefined (one warning) when it cannot be read. */
 export async function readRosterPage(
   deps: Pick<RuntimeActivityDeps, 'agents' | 'logger'>,
   userId: string,
@@ -35,10 +34,6 @@ function toTeammates(page: RosterRow[], agentId: string): NonNullable<RunContext
     }));
 }
 
-/**
- * The agent's identity and its teammates. A roster that cannot be read leaves teammates unset;
- * it never fails the turn.
- */
 export function rosterOf(
   page: RosterRow[] | undefined,
   agentId: string,

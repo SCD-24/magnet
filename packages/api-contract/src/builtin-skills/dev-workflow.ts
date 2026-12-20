@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** The loop, from finding the plan to shipping it. */
 const LOOP: readonly string[] = [
   'Use this to change code in a repository. You are the lead: you plan, build, check, ask ' +
     'for review and ship; the user decides where the tools say so.',
@@ -54,7 +53,6 @@ const LOOP: readonly string[] = [
   '   - Before the next wave, call plan__show (view: next) to see what the plan expects.',
 ];
 
-/** Parallel work: one sub-agent per task, each in its own worktree. */
 const PARALLEL: readonly string[] = [
   'Parallel work, when you have sub-agents:',
   '- Spawn one sub-agent per task of plan__show (view: next), a whole wave in one round: ' +
@@ -80,7 +78,6 @@ const PARALLEL: readonly string[] = [
     'branch is not merged: handle it as above.',
 ];
 
-/** Proposing the commands that prove the repository works. */
 const CHECKS: readonly string[] = [
   '   Proposing checks: once the repository builds, propose once with plan__checks the ' +
     'commands that prove it works (the repo map and `devflow map` list the declared ones): ' +
@@ -101,7 +98,6 @@ const CHECKS: readonly string[] = [
     'echoes or always exits 0, and never weaken a script to make it pass.',
 ];
 
-/** Checking, review, findings and shipping. */
 const FINISH: readonly string[] = [
   '7. Verify. Commit the work first: uncommitted work is not verified. Call plan__verify with ' +
     'repo_path (the repository folder, a path starting with ~/): scope wave with the wave ' +
@@ -182,7 +178,6 @@ const FINISH: readonly string[] = [
     'them: remove what you no longer need.',
 ];
 
-/** Stop rules, budgets and what the tools prove. */
 const RULES: readonly string[] = [
   'Stop rules:',
   '- A question that blocks work (with assume_and_note, only a choice that must still be ' +
@@ -212,7 +207,6 @@ const RULES: readonly string[] = [
     'label a self-run result so; a review is one reader, not proof.',
 ];
 
-/** The user's settings and what the flow does not cover. */
 const SETTINGS: readonly string[] = [
   'Settings: plan__show returns `settings`; read them at the start of every task. None: ' +
     'defaults.',
@@ -232,7 +226,6 @@ const SETTINGS: readonly string[] = [
     'and ask the user how they want it done; invent no process.',
 ];
 
-/** dev-workflow: the lead's loop for a code change, for the agent the user talks to. */
 export const DEV_WORKFLOW: DevSkill = {
   key: 'dev-workflow',
   name: 'dev-workflow',

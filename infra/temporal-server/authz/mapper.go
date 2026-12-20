@@ -10,19 +10,12 @@ import (
 	"go.temporal.io/server/common/log/tag"
 )
 
-// AuthTypeMTLS marks claims that came from a verified mTLS client certificate.
 const AuthTypeMTLS = "mtls"
 
-// unmappedLogEvery is how often one unmapped identity is logged; polling workers call many times a second.
 const unmappedLogEvery = time.Minute
 
-// SpiffeMapper is the ClaimMapper. The identity is the single SPIFFE URI SAN of the client leaf that
-// chained to the frontend's client CA (authorization.PeerCert returns VerifiedChains[0][0], so an
-// unverified certificate is never seen here). The subject CN is not used: operator-issued certificates
-// make no promise about it. Only the names of the policy become claims; every other identity, a foreign
-// trust domain, two URI SANs or none get nil claims, which the authorizer denies.
 type SpiffeMapper struct {
-	ids    map[string]string // full SPIFFE id -> service name
+	ids    map[string]string
 	logger log.Logger
 	now    func() time.Time
 
@@ -32,7 +25,6 @@ type SpiffeMapper struct {
 
 var _ authorization.ClaimMapper = (*SpiffeMapper)(nil)
 
-// NewSpiffeMapper builds the mapper for the services of policy in trustDomain.
 func NewSpiffeMapper(trustDomain string, policy Policy, logger log.Logger) *SpiffeMapper {
 	ids := make(map[string]string, len(policy))
 	for name := range policy {
@@ -41,8 +33,6 @@ func NewSpiffeMapper(trustDomain string, policy Policy, logger log.Logger) *Spif
 	return &SpiffeMapper{ids: ids, logger: logger, now: time.Now, lastLogged: map[string]time.Time{}}
 }
 
-// GetClaims implements authorization.ClaimMapper. It never returns an error: a certificate that does not
-// map is not a server fault, it just has no permissions.
 func (m *SpiffeMapper) GetClaims(info *authorization.AuthInfo) (*authorization.Claims, error) {
 	if info == nil {
 		return nil, nil
@@ -63,8 +53,6 @@ func (m *SpiffeMapper) GetClaims(info *authorization.AuthInfo) (*authorization.C
 	return &authorization.Claims{Subject: id, AuthType: AuthTypeMTLS}, nil
 }
 
-// canonical returns the URI only when it has the exact shape of a SPIFFE id (no userinfo, port, query or
-// fragment), so a lookalike such as `spiffe://magnet.local:1/x` or `.../x?y` cannot match a policy entry.
 func canonical(u *url.URL) string {
 	if u == nil || u.Scheme != "spiffe" || u.User != nil || u.Port() != "" || u.RawQuery != "" ||
 		u.Fragment != "" || u.Opaque != "" || u.ForceQuery {

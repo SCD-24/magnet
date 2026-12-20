@@ -6,11 +6,9 @@ const BASE = 'postgres://u@127.0.0.1:1/magnet';
 const DROP_RETRY_MS = 500;
 const DROP_ATTEMPTS = 5;
 
-/** The error Postgres gives a non-superuser whose DROP ... WITH (FORCE) meets a superuser's backend. */
 const denied = (): Error =>
   Object.assign(new Error('permission denied to terminate process'), { code: '42501' });
 
-/** Fake admin connection: the run owns two databases; `dropOutcome` decides each DROP. */
 function fakeAdmin(dropOutcome: (sql: string, call: number) => void) {
   const drops: string[] = [];
   vi.spyOn(pg.Client.prototype, 'connect').mockResolvedValue(undefined as never);
@@ -44,7 +42,7 @@ describe('dropRunDatabases when Postgres refuses to terminate a backend', () => 
     const done = dropRunDatabases(BASE, 'r1');
     await vi.advanceTimersByTimeAsync(DROP_RETRY_MS);
     await done;
-    expect(drops).toHaveLength(3); // template twice, the copy once
+    expect(drops).toHaveLength(3);
     expect(stderr).not.toHaveBeenCalled();
   });
 

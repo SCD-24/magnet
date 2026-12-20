@@ -43,7 +43,6 @@ describe('isSurprise', () => {
     const other = { ...shape, names: ['other'] };
     const h = history(10, 0, other);
     expect(isSurprise({ ...fail, callShape: other }, h)).toBe(true);
-    // shape of `fail` has no shape-level history; subcommand level (shared via parents) is absent too.
     expect(isSurprise(fail, history(10, 0, { ...shape, program: 'npm' }))).toBe(true);
   });
 

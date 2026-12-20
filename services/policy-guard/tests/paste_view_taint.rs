@@ -1,7 +1,3 @@
-//! A `files@1:view` of the user's own pasted text writes no `web` label to the task's taint floor
-//! (DB-gated on `DATABASE_URL`, run as the Guard's login, so its column grants are exercised); any
-//! other view, and a failed lookup, still writes `["web"]`. The matching itself is unit-tested in
-//! `src/eval/paste_view_tests.rs`.
 #![allow(clippy::result_large_err)]
 mod common;
 #[path = "common/log_capture.rs"]
@@ -19,12 +15,9 @@ use guard_proto::guard::v1::{ActionRequest, Outcome};
 use log_capture::{start_log_capture, take_log};
 use policy_guard::config::GateMode;
 
-/// The warning a failed paste lookup logs.
 const LOOKUP_FAILED: &str = "paste view lookup failed";
-/// The `files` action a view is granted by.
 const VIEW: &str = "view";
 
-/// An enforcing fixture whose agent's stored `files` grant lists `view`, and whose tools read.
 async fn viewing() -> Option<Fixture> {
     let mut f = Fixture::new(GateMode::Enforce).await?;
     f.read_tools();
@@ -36,7 +29,6 @@ async fn viewing() -> Option<Fixture> {
     Some(f)
 }
 
-/// Proposes `req`, asserts it is allowed and returns the task's floor afterwards.
 async fn floor_after(f: &Fixture, req: ActionRequest) -> Vec<String> {
     let out = f.propose(req).await;
     assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
@@ -92,8 +84,6 @@ async fn a_non_paste_upload_still_taints() {
     cleanup(&f).await;
 }
 
-/// The stored-file read fails on the server (a NUL byte is not valid text, so Postgres refuses the
-/// bound path): the decision, in its own transaction, is still recorded, and with the `web` label.
 #[tokio::test]
 async fn a_failed_lookup_still_taints() {
     let Some(f) = viewing().await else {

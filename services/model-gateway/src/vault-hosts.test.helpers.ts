@@ -9,7 +9,6 @@ function reply(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status });
 }
 
-/** A real store over an in-memory KV v2 keyed by Vault path. */
 export function pathVault(
   beforeCall: (path: string, method: string) => void | Promise<void> = () => undefined,
 ) {
@@ -30,7 +29,7 @@ export function pathVault(
     }
     if (init.method === 'DELETE') {
       docs.delete(path);
-      versions.delete(path); // a metadata DELETE drops every version
+      versions.delete(path);
     }
     if (init.method !== 'GET') return NO_CONTENT();
     if (!docs.has(path)) return reply({ errors: [] }, 404);

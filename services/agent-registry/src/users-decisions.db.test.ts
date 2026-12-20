@@ -12,7 +12,6 @@ let server: GrpcServer;
 let client: Client<typeof UserDirectory>;
 const original = process.env.MAGNET_ADMIN_EMAILS;
 const rnd = (): string => Math.random().toString(36).slice(2);
-/** A cap above any approved count in the shared test database. */
 const NO_CAP = 1_000_000;
 
 beforeAll(async () => {

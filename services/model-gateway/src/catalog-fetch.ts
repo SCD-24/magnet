@@ -11,7 +11,6 @@ import { validateGeminiOrigin } from './providers/gemini-interactions-url.js';
 import type { CatalogModel, CatalogPricing, ProviderCatalogOptions } from './provider-catalog.js';
 import type { Credential } from './vault.js';
 
-/** Per-request timeout for provider model-list calls. */
 export const CATALOG_FETCH_TIMEOUT_MS = 10_000;
 const ANTHROPIC_VERSION = '2023-06-01';
 const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
@@ -25,7 +24,6 @@ const GEMINI_NATIVE_PAGE_SIZE = 200;
 const GEMINI_NATIVE_MAX_PAGES = 5;
 const NON_CHAT = /embedding|tts|whisper|dall-e|moderation|image|audio|realtime|transcribe/i;
 
-/** A non-2xx or malformed provider reply; carries only the HTTP status. */
 export class CatalogFetchError extends Error {
   constructor(readonly status: number | undefined) {
     super('catalog fetch failed');
@@ -38,22 +36,12 @@ const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
-/**
- * The secret a credential presents (api key or access token).
- * @param cred - the credential.
- * @returns its secret; never log or key on it directly.
- */
 export function secretOf(cred: Credential): string {
   return cred.kind === 'api_key' ? cred.apiKey : cred.accessToken;
 }
 
 const trimSlash = (u: string): string => u.replace(/\/+$/, '');
 
-/**
- * GET a JSON object. A redirect is refused (`redirect: 'error'`): the request carries the user's
- * provider key (`x-api-key`, `Authorization`, `x-goog-api-key`) and must not follow a redirect to
- * another host.
- */
 async function getJson(
   doFetch: typeof fetch,
   url: string,
@@ -76,13 +64,6 @@ async function getJson(
   return body;
 }
 
-/**
- * Whether an OpenAI credential reaches OpenAI itself: a subscription (ChatGPT backend) or the
- * default / api.openai.com base URL. Any other base (vLLM, other OpenAI-compatible servers) is not.
- * @param openaiBaseUrl - the configured OpenAI base URL, if any.
- * @param cred - the credential.
- * @returns true for first-party OpenAI.
- */
 export function isFirstPartyOpenai(openaiBaseUrl: string | undefined, cred: Credential): boolean {
   if (cred.kind === 'subscription' || openaiBaseUrl === undefined) return true;
   try {
@@ -92,19 +73,16 @@ export function isFirstPartyOpenai(openaiBaseUrl: string | undefined, cred: Cred
   }
 }
 
-/** A positive integer token limit, else undefined. */
 function tokenLimit(raw: unknown): number | undefined {
   return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : undefined;
 }
 
-/** USD-per-token string to USD per million tokens; undefined when not a finite number >= 0. */
 function perMillion(raw: unknown): number | undefined {
   const n = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : Number.NaN;
   if (!Number.isFinite(n) || n < 0) return undefined;
   return Number((n * TOKENS_PER_MILLION).toPrecision(PRECISION));
 }
 
-/** OpenRouter per-token prices; cache prices are kept only when listed. */
 function openrouterPricing(price: Json): CatalogPricing | undefined {
   const input = perMillion(price.prompt);
   const output = perMillion(price.completion);
@@ -165,7 +143,6 @@ function anthropicHeaders(cred: Credential): Record<string, string> {
   };
 }
 
-/** One Anthropic /v1/models entry as a CatalogModel; undefined when it has no id. */
 function anthropicModel(e: unknown): CatalogModel | undefined {
   const id = isObj(e) ? str(e.id) : undefined;
   if (id === undefined || !isObj(e)) return undefined;
@@ -212,10 +189,6 @@ async function fetchOpenai(o: ProviderCatalogOptions, cred: Credential): Promise
     .filter((m): m is CatalogModel => m !== undefined);
 }
 
-/**
- * One OpenAI(-compatible) /v1/models entry. Effort support and the mapped context window apply
- * to first-party OpenAI only; any base may list `max_model_len` (as vLLM does).
- */
 function openaiModel(e: unknown, firstParty: boolean): CatalogModel | undefined {
   const id = isObj(e) ? str(e.id) : undefined;
   if (id === undefined || !isObj(e) || NON_CHAT.test(id)) return undefined;
@@ -227,7 +200,6 @@ function openaiModel(e: unknown, firstParty: boolean): CatalogModel | undefined 
   return m;
 }
 
-/** One Gemini `GET /models` entry (ids come as `models/<id>`); undefined for a non-chat model. */
 function geminiModel(e: unknown): CatalogModel | undefined {
   const raw = isObj(e) ? str(e.id) : undefined;
   if (raw === undefined) return undefined;
@@ -240,10 +212,6 @@ function geminiModel(e: unknown): CatalogModel | undefined {
   return m;
 }
 
-/**
- * One entry of Google's native `GET /v1beta/models` list; undefined for a non-chat model or one
- * that lists generation methods without a chat one.
- */
 function geminiNativeModel(entry: unknown): CatalogModel | undefined {
   if (!isObj(entry)) return undefined;
   const raw = str(entry.baseModelId) ?? str(entry.name);
@@ -266,11 +234,6 @@ function geminiNativeModel(entry: unknown): CatalogModel | undefined {
   return m;
 }
 
-/**
- * Google's native model list (used with the Interactions API). The key goes in the
- * `x-goog-api-key` header only, to the validated origin; a redirect is refused so the header can
- * never follow one to another host.
- */
 async function fetchGeminiNative(
   o: ProviderCatalogOptions,
   origin: string,
@@ -294,7 +257,6 @@ async function fetchGeminiNative(
   return out;
 }
 
-/** Gemini's model list; the key goes in a header, never the URL. */
 async function fetchGemini(o: ProviderCatalogOptions, cred: Credential): Promise<CatalogModel[]> {
   if (o.geminiInteractionsBaseUrl !== undefined) {
     return fetchGeminiNative(o, o.geminiInteractionsBaseUrl, cred);
@@ -308,14 +270,6 @@ async function fetchGemini(o: ProviderCatalogOptions, cred: Credential): Promise
     .filter((m): m is CatalogModel => m !== undefined);
 }
 
-/**
- * Fetch one provider's model list with the user's credential.
- * @param o - catalogue options (fetch and base URLs).
- * @param provider - the provider.
- * @param cred - the user's credential.
- * @returns the chat models it lists.
- * @throws CatalogFetchError on a non-2xx or malformed reply.
- */
 export function fetchModels(
   o: ProviderCatalogOptions,
   provider: Provider,

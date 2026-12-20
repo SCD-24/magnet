@@ -19,7 +19,6 @@ function created(taskId: string, ownerAgentId: string) {
   return { id: `E-${taskId}`, type: 'task.created', payload: { taskId, ownerAgentId } };
 }
 
-/** T1 (dev) is older than the latest page, T2 (ops) is in it. */
 function room() {
   const ctx = roomContext(['T1', 'T2']);
   ctx.api.getLatestThreadEvents.mockResolvedValue({

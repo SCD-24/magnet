@@ -8,12 +8,9 @@ import {
   type ReactNode,
 } from 'react';
 
-/** Text of the attach button's tooltip. */
 export const ATTACH_TIP = 'Attach files. Agents can read them.';
-/** How long the pointer rests on the button before the tooltip shows. */
 export const ATTACH_TIP_DELAY_MS = 500;
 
-/** Whether focus came from the keyboard; a click on the button does not show the tooltip. */
 function keyboardFocus(element: HTMLElement): boolean {
   try {
     return element.matches(':focus-visible');
@@ -22,10 +19,6 @@ function keyboardFocus(element: HTMLElement): boolean {
   }
 }
 
-/**
- * Takes Escape before any other handler while the tooltip is shown (same pattern as the paste
- * viewer), so it hides the tooltip and does not also close the agent panel or clear the draft.
- */
 function useEscapeHides(shown: boolean, hide: () => void): void {
   useEffect(() => {
     if (!shown) return undefined;
@@ -40,7 +33,6 @@ function useEscapeHides(shown: boolean, hide: () => void): void {
   }, [shown, hide]);
 }
 
-/** A timer that can be cancelled, and is on unmount. */
 function useDelay() {
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const cancel = useCallback((): void => {
@@ -55,10 +47,6 @@ function useDelay() {
   return { start, cancel };
 }
 
-/**
- * Show state of the tooltip: after a pause on hover, at once on keyboard focus, never on touch.
- * A click on the button hides it (and cancels a pending show), as the click is the answer to it.
- */
 function useAttachTip(blocked: boolean) {
   const [open, setOpen] = useState(false);
   const delay = useDelay();
@@ -81,13 +69,6 @@ function useAttachTip(blocked: boolean) {
   return { shown: open && !blocked, handlers };
 }
 
-/**
- * Wraps the attach button with its tooltip. The tooltip is inside the wrapper, so hovering it keeps
- * it open. It is hidden from screen readers: the button's description (the limits line) says the
- * same.
- * @param props - the button, and whether files are refused now (no tooltip then).
- * @returns the wrapper.
- */
 export function AttachTip({ blocked, children }: { blocked: boolean; children: ReactNode }) {
   const tip = useAttachTip(blocked);
   return (

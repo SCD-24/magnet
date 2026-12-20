@@ -2,7 +2,6 @@ import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import { RUNS_SQL } from './routine-runs.js';
 
-/** Quoted dotted literals in a query: the event types it filters on. */
 const quotedEventTypes = (sql: string): string[] =>
   [...sql.matchAll(/'([a-z_]+(?:\.[a-z_]+)+)'/g)].map((m) => m[1] ?? '');
 

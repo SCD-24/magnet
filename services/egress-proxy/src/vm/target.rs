@@ -1,6 +1,3 @@
-//! Destination resolution and dialing for VM traffic. The addresses that were
-//! checked are the only ones ever dialed (no second lookup, no hostnames).
-
 use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::time::Duration;
@@ -19,14 +16,6 @@ fn with_port(ips: Vec<IpAddr>, port: u16) -> Vec<SocketAddr> {
         .collect()
 }
 
-/// Resolves `host:port` to addresses that are all public.
-///
-/// IP literals are checked directly; names get `localhost` refused and then
-/// exactly one lookup whose every address is checked.
-///
-/// # Errors
-/// `destination_private` for any blocked address or local name,
-/// `upstream_unreachable` if the lookup fails or is empty.
 pub async fn resolve_target(
     host: &str,
     port: u16,
@@ -49,19 +38,12 @@ pub async fn resolve_target(
     }
 }
 
-/// True when exactly `host:port` (host lower-cased) is in `allow`; no wildcard,
-/// suffix or IP-for-name matching.
 #[must_use]
 #[allow(clippy::implicit_hasher)]
 pub fn is_private_listed(allow: &HashSet<String>, host: &str, port: u16) -> bool {
     allow.contains(&format!("{}:{port}", host.to_ascii_lowercase()))
 }
 
-/// Resolves a `host:port` listed in the VM private allowlist, with no address
-/// filtering: exactly one lookup, and only its addresses are dialed.
-///
-/// # Errors
-/// `upstream_unreachable` if the lookup fails or is empty.
 pub async fn resolve_listed_target(
     host: &str,
     port: u16,
@@ -76,11 +58,6 @@ pub async fn resolve_listed_target(
     }
 }
 
-/// Connects to the first reachable of `addrs`, in order, under one overall
-/// deadline of `timeout`.
-///
-/// # Errors
-/// `TimedOut` when the deadline passes; otherwise the last connect error.
 pub async fn dial(addrs: &[SocketAddr], timeout: Duration) -> std::io::Result<TcpStream> {
     let deadline = Instant::now() + timeout;
     let mut last = std::io::Error::new(std::io::ErrorKind::NotFound, "no addresses");
@@ -94,7 +71,6 @@ pub async fn dial(addrs: &[SocketAddr], timeout: Duration) -> std::io::Result<Tc
     Err(last)
 }
 
-/// Maps a [`dial`] error to its refusal reason.
 #[must_use]
 pub fn dial_reason(err: &std::io::Error) -> ReasonCode {
     if err.kind() == std::io::ErrorKind::TimedOut {

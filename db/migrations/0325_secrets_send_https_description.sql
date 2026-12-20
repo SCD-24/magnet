@@ -1,14 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Refs #45 (infosec re-review F4-new). The `url` argument of the secrets tool's `send` action told the
--- model "Absolute http or https URL", but the Policy Guard sends only over HTTPS on port 443 and
--- refuses anything else (secret_send_https_only). Only that one schema description changes, to
--- "Absolute https URL (port 443) on the secret's host."; the tool description and the risk classes
--- are those of 0323, restated so that the row is the whole `secrets` entry of
--- FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts. Forward-only: 0323 stays
--- as it was, and this file updates the row it wrote (a fresh database runs both, in order).
--- No agent definition and no grant changes. FORCE is lifted for the update, with the system user id
--- set, and the immutability trigger only for the update; both are restored below (one transaction
--- per migration file). 0322 is reserved for P10 and 0324 is the secret window.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

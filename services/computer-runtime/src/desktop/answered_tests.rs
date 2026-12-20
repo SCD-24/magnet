@@ -1,6 +1,3 @@
-//! Only an answer of the daemon's own says a start can land no more. tonic's client makes the same
-//! codes from HTTP/2 errors, which say nothing about the input.
-
 use tonic::Status;
 
 use super::daemon_answered_failure;

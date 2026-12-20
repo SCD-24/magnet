@@ -1,20 +1,13 @@
 import { CONTROL_GRANT_SECONDS } from './computer-view-store.js';
 import type { LiveViewStore } from './computer-view-store.js';
 
-/** The in-memory store of tests, with its state exposed. */
 export type MemoryViewStore = LiveViewStore & {
   sessions: Map<string, string>;
   holders: Set<string>;
-  /** Take-over grants by agent: owner and epoch-ms expiry (on the possibly faked `Date.now`). */
   grants: Map<string, { userId: string; until: number }>;
   fail: boolean;
 };
 
-/**
- * In-memory stand-in for the Postgres live-view store; sharing one across hubs models several
- * replicas.
- * @returns the store, whose `fail` flag makes ticket and session calls reject (database down).
- */
 export function memoryViewStore(): MemoryViewStore {
   const redeemed = new Set<string>();
   const sessions = new Map<string, string>();

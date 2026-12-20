@@ -7,17 +7,10 @@ import { planRunStore } from './plan-run-store.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const BASE = 'b'.repeat(40);
 const HEAD = 'c'.repeat(40);
 
-/*
- * The gate settings of a stored gate come from runtime.dev_settings_for: the agent's own value,
- * else the user's, else false. Rows are seeded in committed transactions that take the migration
- * lock first, the settings are written through the functions platform_api_plans may call, the
- * store is read as runtime_service, and everything is deleted again in afterAll.
- */
 describe.skipIf(!DATABASE_URL)('stored gate settings against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -35,7 +28,6 @@ describe.skipIf(!DATABASE_URL)('stored gate settings against postgres', () => {
       return fn(c);
     });
 
-  /** A user with one agent and one plan with a stored gate; no setting of any kind. */
   const seed = async () => {
     const [user, agent, plan] = [ulid(), ulid(), ulid()];
     seeded.push({ user, agent });

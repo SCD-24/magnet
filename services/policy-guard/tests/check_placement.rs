@@ -1,6 +1,3 @@
-//! `CheckAgentPlacement` (#900): whether an agent's computer is the VM a connection came from.
-//! An isolated VM is placed for its own agent only; the user's shared VM for each agent of the user
-//! that is not isolated. DB-gated on `DATABASE_URL`, except the input and caller checks.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -23,7 +20,6 @@ fn code(e: &Status) -> (Code, &str) {
     (e.code(), e.message())
 }
 
-/// A harness on the database and a user with one agent.
 async fn setup() -> Option<(Harness, Seed)> {
     let pool = connect().await?;
     let h = Harness::new(Store::from_pool(pool.clone()));
@@ -54,7 +50,6 @@ async fn registry_rows(seed: &Seed, agents: &[&str]) {
     tx.commit().await.unwrap();
 }
 
-/// Inserts a VM row of the user: `isolated_for` makes it that agent's isolated VM, else the shared one.
 async fn vm(seed: &Seed, isolated_for: Option<&str>) -> String {
     let id = new_id();
     let kind = if isolated_for.is_some() {
@@ -100,7 +95,6 @@ async fn placed(h: &Harness, user: &str, agent: &str, vm: &str) -> Result<bool, 
         .map(|r| r.placed)
 }
 
-/// The `attached_secrets` answer for an agent placed on `vm`.
 async fn attached(h: &Harness, user: &str, agent: &str, vm: &str) -> bool {
     let r = check_agent_placement(&h.deps, request(user, agent, vm))
         .await
@@ -112,7 +106,6 @@ async fn attached(h: &Harness, user: &str, agent: &str, vm: &str) -> bool {
     r.attached_secrets
 }
 
-/// The `shared_root` answer (the warning fact) for an agent placed on `vm`.
 async fn shared_root(h: &Harness, user: &str, agent: &str, vm: &str) -> bool {
     let r = check_agent_placement(&h.deps, request(user, agent, vm))
         .await
@@ -384,9 +377,6 @@ fn only_the_egress_proxy_workload_may_ask() {
     assert_eq!(code(&err), (Code::PermissionDenied, "caller_not_allowed"));
 }
 
-/// Cases shared with the SQL function `computer.agent_secrets_attachable` (migration 0335, test
-/// `agent-secrets-attachable.db.test.ts`), which `secrets list` uses: both must answer every case
-/// like the Guard does here.
 const ATTACHED_VECTORS: &str = include_str!("../testdata/attached-secrets-vectors.json");
 
 fn flag(v: &serde_json::Value, key: &str) -> bool {

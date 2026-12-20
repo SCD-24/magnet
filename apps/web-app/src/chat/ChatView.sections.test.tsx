@@ -267,7 +267,6 @@ describe('sections that cannot be stored', () => {
   const NOTICE =
     "Your sections can't be saved in this browser. They will be gone after you reload.";
 
-  /** The visible notice, not the live region that says the same text. */
   const notice = () => document.querySelector('.section-notice');
 
   afterEach(() => jest.restoreAllMocks());

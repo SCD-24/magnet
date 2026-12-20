@@ -198,7 +198,6 @@ describe('GET /v1/secrets/where', () => {
   });
 });
 
-/** The cases the Guard and migration 0335 read too: the page must not drift from the proxy. */
 interface Vector {
   name: string;
   agent: { isolated: boolean; root: boolean };
@@ -227,7 +226,6 @@ describe('whereOfSecret against the shared attached-secrets vectors', () => {
     const secret = row(USER, { status: 'set', agent_ids: ['A0'] });
     const line = whereOfSecret(secret, placement, new Set(ids)).computers[0];
     expect(line?.state === 'attached').toBe(v.attachable);
-    // The root facts on a shared line are the warning fact of the vector; an own computer has none.
     expect(Boolean(line?.rootNow || line?.rootBefore)).toBe(!v.agent.isolated && v.shared_root);
   });
 });

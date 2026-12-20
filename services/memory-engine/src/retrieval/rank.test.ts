@@ -4,7 +4,6 @@ import { OR_TERMS_MAX, fuse, orTerms, snippet } from './rank.js';
 
 const row = (id: string, at = '2026-01-01T00:00:00.000Z') => ({ id, at });
 
-/** True when the string has no lone surrogate. */
 const wellFormed = (s: string): boolean =>
   !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
 

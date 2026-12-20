@@ -1,9 +1,3 @@
-/**
- * BrainLookup StrongKeys and BeforeCall over real Postgres RLS (as brain_writer in
- * withUserContext), and the brain.lesson_served events of both stages. Needs a migrated Postgres
- * (`DATABASE_URL`, a non-superuser login so RLS applies); the DB suite is skipped cleanly without
- * it. The caller check needs no database.
- */
 import { createHash } from 'node:crypto';
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
@@ -91,7 +85,6 @@ describe.skipIf(databaseUrl === undefined)(
       asWriter(user, async (c) => (await c.query(sql, params)).rows);
     const servedRows = (user: string) =>
       rows(user, 'SELECT lesson_id, stage, withheld FROM brain.served ORDER BY lesson_id');
-    // brain_writer cannot read event_log.event; the test login reads it under the tenant's RLS.
     const events = (user: string) =>
       withUserContext(pool, user, async (c) => {
         const sql = `SELECT agent_id, task_id, source, trust, payload FROM event_log.event

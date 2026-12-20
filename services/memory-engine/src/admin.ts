@@ -7,9 +7,7 @@ import type pg from 'pg';
 import { ulid as newUlid } from 'ulid';
 import { checkId } from './brain-lookup.js';
 
-/** platform-api is the only caller of MemoryAdmin. */
 export const ADMIN_CALLERS = [spiffeId('platform-api')] as const;
-/** Kinds allowed by the CHECK constraint in db/migrations/0009_memory.sql. */
 export const MEMORY_KINDS = [
   'profile',
   'preference',
@@ -18,13 +16,9 @@ export const MEMORY_KINDS = [
   'experience',
   'project',
 ] as const;
-/** Maximum content length in characters. */
 export const MAX_CONTENT_CHARS = 2000;
-/** Maximum private memories per agent (trusted and untrusted). */
 export const MAX_PRIVATE_ITEMS = 200;
-/** Page size when the request leaves it unset. */
 export const DEFAULT_PAGE_SIZE = 50;
-/** Upper bound on page_size. */
 export const MAX_PAGE_SIZE = 100;
 
 const TOKEN_PATTERN = /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z)\|([0-7][0-9A-HJKMNP-TV-Z]{25})$/;
@@ -58,7 +52,6 @@ function checkContent(content: string): void {
   if (content.length > MAX_CONTENT_CHARS) {
     throw invalidArgument(`content must be at most ${String(MAX_CONTENT_CHARS)} characters`);
   }
-  // Postgres text cannot store NUL.
   if (content.includes('\u0000')) throw invalidArgument('content must not contain NUL');
 }
 
@@ -151,7 +144,6 @@ async function create(pool: pg.Pool, req: CreateReq) {
   checkKind(req.kind);
   checkContent(req.content);
   const row = await withUserContext(pool, req.userId, async (c) => {
-    // Serialise creates per agent so concurrent requests cannot overshoot the limit.
     await c.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [req.agentId]);
     const count = await c.query<{ n: string }>(
       "SELECT count(*) AS n FROM memory.memory_item WHERE scope = 'private' AND agent_id = $1",
@@ -232,11 +224,6 @@ async function remove(pool: pg.Pool, req: DeleteReq) {
   return {};
 }
 
-/**
- * Build the MemoryAdmin RPC handlers (RLS-scoped per user, platform-api callers only).
- * @param pool - pg pool used for all queries.
- * @returns handler implementations for the MemoryAdmin service.
- */
 export function createAdminHandlers(pool: pg.Pool) {
   const guard =
     <Req, Res>(run: (p: pg.Pool, req: Req) => Promise<Res>) =>
@@ -252,11 +239,6 @@ export function createAdminHandlers(pool: pg.Pool) {
   };
 }
 
-/**
- * Register the MemoryAdmin service on a Connect router.
- * @param router - router to register on.
- * @param pool - pg pool backing the handlers.
- */
 export function registerAdmin(router: ConnectRouter, pool: pg.Pool): void {
   router.service(MemoryAdmin, createAdminHandlers(pool));
 }

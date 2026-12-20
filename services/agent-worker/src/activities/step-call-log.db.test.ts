@@ -1,11 +1,3 @@
-/**
- * The per-call log in step.model_call over real Postgres RLS (pool = a test role inheriting
- * agent_worker_writer, like the deployed worker role) with a fake model gateway and clock.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it. event_log.event is append-only, so fixtures (unique ids per run) are
- * never cleaned up.
- */
 import { create } from '@bufbuild/protobuf';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import { createPool, migrate, withUserContext } from '@magnet/db';
@@ -31,10 +23,6 @@ END $$`;
 const INSERT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, 'step.model_call', $4, now(), $5, 'agent-worker', 'untrusted')`;
-/**
- * Verbatim copy of USAGE_SQL in services/platform-api/src/agent-usage.ts (the usage panel); a
- * service may not import another service's src.
- */
 const USAGE_SQL = `SELECT coalesce(m.entry->>'provider', '') AS provider,
     coalesce(m.entry->>'model', 'unknown') AS model,
     coalesce(sum(coalesce((m.entry->>'calls')::int, 1)), 0)::int AS calls,
@@ -101,7 +89,6 @@ describe.skipIf(databaseUrl === undefined)('step call log (requires DATABASE_URL
     });
   };
 
-  /** A fresh user with two agents (no budget rows). */
   const fixture = async (): Promise<{ input: RunAgentStepInput; twin: string }> => {
     const userId = ulid();
     const [agentId, twin] = [ulid(), ulid()];
@@ -163,7 +150,6 @@ describe.skipIf(databaseUrl === undefined)('step call log (requires DATABASE_URL
     const { input, twin } = await fixture();
     await acts().runAgentStep(input);
     const [payload] = await modelCalls(input);
-    // The same step written without its log, for the twin agent.
     const { callLog, ...withoutLog } = payload ?? {};
     expect(callLog).toHaveLength(3);
     await withUserContext(admin, input.userId, (c) =>

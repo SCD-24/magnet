@@ -11,7 +11,6 @@ import {
 
 const USER = '01HZX3K9M2Q4R5S6T7V8W9XYZ0';
 
-// Local fake: asserts `query` called with exactly ('COMMIT') (no params array), which the shared fake can't match.
 function fakePool() {
   const query = vi.fn().mockResolvedValue({ rows: [] });
   const release = vi.fn();

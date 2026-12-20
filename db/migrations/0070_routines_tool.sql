@@ -1,16 +1,3 @@
--- Owning component: operational-store (schemas tools, policy and registry; additive, idempotent).
--- Adds  as the fifth first-party tool:
--- 1. Seeds it as a global catalogue row and approved version 1, as 0066 does for .
---    The row equals the  entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts. Existing agents are not backfilled.
--- 2. Widens every policy and the purge function that list ('web_fetch', 'web_search', 'files',
---    'computer') to also name 'routines', and admits the default always-ask rule for
---    routines@*:delete beside files@*:delete.
-
--- 1. Seed. See 0056 for why the system user id is set and why the immutability trigger is lifted.
--- 0056's section 2 policies admit no NULL-owner INSERT on tools.tool, and the migrator is subject to
--- FORCE ROW LEVEL SECURITY, so as in 0050 FORCE is lifted for the seed and restored in this same
--- transaction (one transaction per migration file).
 ALTER TABLE tools.tool NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
@@ -89,7 +76,6 @@ ALTER TABLE tools.tool FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. Policies. ALTER POLICY keeps the names and RESTRICTIVE kind set by 0056 and 0064.
 ALTER POLICY registry_first_party_insert ON policy."grant"
   WITH CHECK (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines')
     OR policy.registry_tool_visible(tool_id, user_id)));
@@ -118,7 +104,6 @@ ALTER POLICY registry_default_rule_delete ON policy.policy_rule
           NOT IN ('web_fetch', 'web_search', 'files', 'computer', 'routines')
         AND policy.registry_tool_visible(policy.registry_rule_tool_id(conditions), user_id))));
 
--- Purge. As 0066, with 'routines' in the first-party list and its delete rule purged.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER

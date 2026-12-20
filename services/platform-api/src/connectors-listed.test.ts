@@ -23,7 +23,6 @@ const HTTP_UNAVAILABLE = 503;
 const START = '/v1/connectors/listed/start';
 const COMPLETE = '/v1/connectors/listed/complete';
 const ENABLE_WRITE = '/v1/connectors/listed/enable-write';
-/** Obviously fake OAuth values; no response or log line may ever contain them. */
 const STATE_PREFIX = 'fake-state-';
 const CODE = 'fake-auth-code-0001';
 const AUTHORIZE = 'https://github.com/login/oauth/authorize';
@@ -41,7 +40,6 @@ type Row = ReturnType<typeof conn> & { userId: string; writeEnabled: boolean };
 type Ids = { userId: string; connectionId: string };
 type Pending = Ids & { listedId: string; write: boolean };
 
-/** In-memory registry rows and broker pending states behind the mocked clients. */
 const rows: Row[] = [];
 const servers: { id: string; userId: string; listedId: string }[] = [];
 const pending = new Map<string, Pending>();
@@ -93,7 +91,6 @@ function resetRegistry(): void {
 
 const broker = { startAuthorization: vi.fn(), completeAuthorization: vi.fn() };
 
-/** A broker that binds each state to its user and sets write_enabled on a write completion. */
 function resetBroker(): void {
   broker.startAuthorization.mockReset().mockImplementation((req: Pending) => {
     const state = `${STATE_PREFIX}${pending.size}`;
@@ -151,7 +148,6 @@ const call = (method: string, path: string, body?: unknown, token: string | null
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
-/** The state the broker issued last, read from its authorize URL. */
 const stateOf = (authorizeUrl: string) => new URL(authorizeUrl).searchParams.get('state') ?? '';
 
 async function startGithub(): Promise<StartListedResponse> {
@@ -163,7 +159,6 @@ async function startGithub(): Promise<StartListedResponse> {
 const completeWith = (state: string, token = 'good-a') =>
   call('POST', COMPLETE, { state, code: CODE }, token);
 
-/** Assert no OAuth state or code reached a log line. */
 const expectNoSecretsLogged = () => {
   expect(logLines.join('\n')).not.toContain(STATE_PREFIX);
   expect(logLines.join('\n')).not.toContain(CODE);
@@ -285,7 +280,6 @@ describe('listed connector write sequence', () => {
       return listServers?.(req);
     });
     const listConns = registry.listConnections.getMockImplementation();
-    // The connection list answers only once the server list was asked for: a serial read hangs.
     registry.listConnections.mockImplementationOnce((req: { userId: string }) =>
       asked.then(() => listConns?.(req)),
     );

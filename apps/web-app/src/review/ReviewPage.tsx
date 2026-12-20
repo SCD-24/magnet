@@ -4,21 +4,15 @@ import { ProposalCard, type Decision } from './ProposalCard';
 import type { ProposalItem, ReviewApi } from './reviewApi';
 import { REVIEW_CHANGED_EVENT } from './useReviewCount';
 
-/** The line under the page title. */
 export const REVIEW_INTRO =
   'Skills your agents drafted. Edit the text if you like, then accept or reject each one.';
-/** The quiet empty state. */
 export const NOTHING_TO_REVIEW = 'Nothing to review';
-/** Shown when the proposals cannot be loaded. */
 export const REVIEW_LOAD_FAILED = 'Could not load the proposals.';
 
-/** Props of ReviewPage. */
 export interface ReviewPageProps {
   api: ReviewApi;
   onUnauthorized: () => void;
-  /** Opens a drafting agent's chat; without it agent names are plain text. */
   onOpenAgent?: (agentId: string) => void;
-  /** Leaves the page; shown as a back button when given. */
   onBack?: () => void;
 }
 
@@ -29,7 +23,6 @@ function newestFirst(proposals: ProposalItem[]): ProposalItem[] {
   return [...proposals].sort((a, b) => b.created_at.localeCompare(a.created_at));
 }
 
-/** The pending proposals, newest first, with a retry and a way to drop a decided one. */
 function useProposals(api: ReviewApi, onUnauthorized: () => void) {
   const [loaded, setLoaded] = useState<Loaded>({ phase: 'loading' });
   const [attempt, setAttempt] = useState(0);
@@ -54,13 +47,11 @@ function useProposals(api: ReviewApi, onUnauthorized: () => void) {
   return { loaded, retry: () => setAttempt((count) => count + 1), drop };
 }
 
-/** The loaded list without the proposal `id`. */
 function without(loaded: Loaded, id: string): Loaded {
   if (loaded.phase !== 'ready') return loaded;
   return { ...loaded, proposals: loaded.proposals.filter((p) => p.id !== id) };
 }
 
-/** Title row; the title takes focus when the page opens. */
 function Header({ onBack }: { onBack?: () => void }) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
@@ -116,12 +107,6 @@ function List({ state, api, onUnauthorized, onOpenAgent, onDecided }: ListProps)
   );
 }
 
-/**
- * Full-page Review view: the agents' pending skill proposals, newest first, each with its own
- * Accept and Reject; a quiet line when there is nothing to review.
- * @param props - the client, the expiry callback and the navigation handlers.
- * @returns the page.
- */
 export function ReviewPage(props: ReviewPageProps) {
   const state = useProposals(props.api, props.onUnauthorized);
   const [status, setStatus] = useState('');

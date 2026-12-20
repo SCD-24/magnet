@@ -2,15 +2,11 @@ import type { MouseEvent } from 'react';
 
 const TITLE_ID = 'teammate-nudge-title';
 
-/** Props of TeammateNudge. */
 export interface TeammateNudgeProps {
-  /** Opens the New agent modal. */
   onNewAgent: () => void;
-  /** Called after "Not now"; the caller stores the choice and removes the card. */
   onDismiss: () => void;
 }
 
-/** Moves focus to the conversation's composer: the card's buttons are about to go. */
 export function focusComposer(from: HTMLElement): void {
   const scope = from.closest('.chat-main') ?? document;
   scope.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')?.focus();
@@ -33,12 +29,6 @@ function Actions({ onNewAgent, onDismiss }: TeammateNudgeProps) {
   );
 }
 
-/**
- * A thread list item that tells a user with one agent that agents can work together in a room.
- * A labelled region, not a live region: it never takes focus on its own.
- * @param props - the New agent and dismiss callbacks.
- * @returns the card as a list item.
- */
 export function TeammateNudge(props: TeammateNudgeProps) {
   return (
     <li className="teammate-nudge-item">

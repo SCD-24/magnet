@@ -49,7 +49,6 @@ describe('ToolProgressList', () => {
   it('opens and closes a line with a target from its native button', () => {
     render(<ToolProgressList tools={[READ]} />);
     const toggle = screen.getByRole('button', { name: 'File read — running' });
-    // A native button gives Enter and Space for free; jsdom does not simulate them.
     expect(toggle.tagName).toBe('BUTTON');
     expect(toggle).toHaveAttribute('type', 'button');
     toggle.focus();
@@ -92,7 +91,6 @@ describe('ToolProgressList', () => {
     const region = container.firstElementChild;
     const toggle = screen.getByRole('button');
     const detail = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
-    // The opt-out is in place before the detail has any text.
     expect(detail).toHaveAttribute('aria-live', 'off');
     fireEvent.click(toggle);
     expect(screen.getByText('notes/plan.md')).toBe(detail);

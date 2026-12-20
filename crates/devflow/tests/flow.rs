@@ -1,7 +1,3 @@
-//! One pass through every devflow command on a temp repo with HOME redirected:
-//! exit codes, the stdout budget, and that nothing is written outside the temp
-//! HOME and the temp repo. Secret-looking text is assembled at run time.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -71,8 +67,6 @@ fn second_files(repo: &Path) {
     put(repo, "big.txt", &big);
 }
 
-/// A repo with two commits: a small Python and TypeScript project with tests and a
-/// workflow, then a file holding a run-time assembled key and a large text file.
 fn fixture() -> Flow {
     let outer = TempDir::new().expect("outer");
     let base = outer.path().canonicalize().expect("canonical");
@@ -95,7 +89,6 @@ fn fixture() -> Flow {
     }
 }
 
-/// Every path under `dir` except git's own folder, with file sizes.
 fn listing(dir: &Path) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let mut todo = vec![dir.to_path_buf()];
@@ -120,7 +113,6 @@ fn listing(dir: &Path) -> BTreeSet<String> {
 }
 
 impl Flow {
-    /// Runs the real binary; returns its exit code and stdout, checking the budget.
     fn run(&self, args: &[&str]) -> (i32, String) {
         let out = Command::new(env!("CARGO_BIN_EXE_devflow"))
             .args(args)

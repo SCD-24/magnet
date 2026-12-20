@@ -13,13 +13,6 @@ import { buildAdapters } from './main.js';
 import { ANTHROPIC_THINKING_BUDGET } from './model-capabilities.js';
 import { EFFORTS } from './providers/types.js';
 
-/**
- * Wire-level effort tests (#1217). The real adapters and the real SDK clients (Anthropic and
- * OpenAI SDKs, fetch for ChatGPT) talk to a loopback fake provider, and the assertions are on the
- * JSON body that actually reached the socket. No provider key or internet is used. This pins the
- * request shape the providers are documented to accept; it cannot prove a live provider accepts it.
- */
-
 const wire = useFakeProvider();
 const sent = wire.sent;
 const adapters = () => buildAdapters(wire.config(), silent);
@@ -66,7 +59,6 @@ describe('anthropic, a model that takes an extended-thinking budget', () => {
     }
     const budget = ANTHROPIC_THINKING_BUDGET[effort];
     expect(body['thinking']).toEqual({ type: 'enabled', budget_tokens: budget });
-    // Documented acceptance rule: budget_tokens >= 1024 and < max_tokens.
     expect(budget).toBeGreaterThanOrEqual(1024);
     expect(body['max_tokens']).toBeGreaterThan(budget);
   });
@@ -113,7 +105,6 @@ describe('openai (first-party Chat Completions)', () => {
     expect(body).not.toHaveProperty('reasoning');
     if (effort === undefined) expect(body).not.toHaveProperty('reasoning_effort');
     else expect(body['reasoning_effort']).toBe(effort);
-    // Sent alongside the other fields the adapter always sends.
     expect(body['max_completion_tokens']).toBe(4096);
     expect(body['stream']).toBe(true);
     expect(body['stream_options']).toEqual({ include_usage: true });

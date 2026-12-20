@@ -1,35 +1,5 @@
--- Owning component: operational-store (drops the three settings tables of 0192, 0198 and 0203
--- with the one-release mirror of 0207; idempotent).
--- runtime.dev_setting (0207) holds every development setting: 0208 copied the rows of
--- runtime.dev_agent_setting, runtime.repo_setting and runtime.dev_user_setting into it, and set
--- E-b (0211, 0212) replaced the last SQL reader of those tables. No row is copied here: the store
--- is the truth, and a copy could overwrite a value the user changed in it.
--- A. Locks: runtime.dev_setting first, then runtime.dev_agent_setting, runtime.dev_user_setting
---    and runtime.repo_setting, each ACCESS EXCLUSIVE until the end of the transaction. A running
---    write that holds an old table and then reaches the store (the mirror trigger of an older
---    release) can cross with these locks: the lock timeout or a deadlock error then stops the
---    migration with nothing changed. FORCE ROW LEVEL SECURITY is
---    lifted on each old table only to count its rows (the migrator has no app.user_id); the table
---    is dropped in this same transaction. A NOTICE gives the counts.
--- B. runtime.repo_setting_set, runtime.dev_agent_setting_set and runtime.dev_user_setting_set
---    replaced: same signatures, refusals, store writes, owner and grants (platform_api_plans
---    only). Each answers the keys it answered before, built from the scope's own store rows after
---    the write: a key without a row (or with a value that does not fit it) reads the old column
---    default (no_checks false, require_gate false, force_with_lease false, follow_up true,
---    follow_up_days 7); updated_at is the newest updated_at of those rows, else now().
--- C. runtime.purge_user_dev_settings replaced: the body of 0216 without the three old tables.
--- D. The trigger dev_setting_mirror_out on runtime.dev_setting, the three tables (with their
---    triggers, policies and grants) and the six mirror functions are dropped, in that order.
--- runtime.dev_setting, its rows, policies and grants, runtime.dev_setting_put and the readers
--- stay as they are. SECURITY DEFINER functions are owned by runtime_owner, closed to PUBLIC and
--- granted to exactly the role named. Every function is SET search_path = pg_catalog, runtime,
--- public, pg_temp (pg_temp last) and names every table, type and function schema-qualified. The
--- user is never an argument of a SECURITY DEFINER function: it is app.user_id.
--- Deploy: the first statement sets lock_timeout to 5s. On a lock timeout or a deadlock error
--- nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- A. Locks and counts.
 LOCK TABLE runtime.dev_setting IN ACCESS EXCLUSIVE MODE;
 
 DO $$
@@ -63,7 +33,6 @@ BEGIN
     v_agent, v_repo, v_user;
 END $$;
 
--- B1. repo_setting_set -> {user_id, repo_key, no_checks, updated_at}.
 CREATE OR REPLACE FUNCTION runtime.repo_setting_set(p_repo_key text, p_no_checks boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -87,9 +56,6 @@ ALTER FUNCTION runtime.repo_setting_set(text, boolean) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.repo_setting_set(text, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.repo_setting_set(text, boolean) TO platform_api_plans;
 
--- B2. dev_agent_setting_set -> {user_id, agent_id, require_gate, force_with_lease, updated_at}.
--- NULL leaves a field as it is; a field with no agent row answers false (the user row, else the
--- default, still applies to the readers).
 CREATE OR REPLACE FUNCTION runtime.dev_agent_setting_set(
   p_agent_id public.ulid, p_require_gate boolean, p_force_with_lease boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -122,8 +88,6 @@ REVOKE ALL ON FUNCTION runtime.dev_agent_setting_set(public.ulid, boolean, boole
 GRANT EXECUTE ON FUNCTION runtime.dev_agent_setting_set(public.ulid, boolean, boolean)
   TO platform_api_plans;
 
--- B3. dev_user_setting_set -> {user_id, follow_up, follow_up_days, updated_at}. NULL leaves a
--- field as it is (on and 7 days with no row); days outside 1..30: 'plan_invalid'.
 CREATE OR REPLACE FUNCTION runtime.dev_user_setting_set(p_follow_up boolean, p_follow_up_days integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -157,7 +121,6 @@ ALTER FUNCTION runtime.dev_user_setting_set(boolean, integer) OWNER TO runtime_o
 REVOKE ALL ON FUNCTION runtime.dev_user_setting_set(boolean, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.dev_user_setting_set(boolean, integer) TO platform_api_plans;
 
--- C. User delete: the body of 0216 without the three old tables.
 CREATE OR REPLACE FUNCTION runtime.purge_user_dev_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -181,7 +144,6 @@ $$;
 ALTER FUNCTION runtime.purge_user_dev_settings() OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.purge_user_dev_settings() FROM PUBLIC;
 
--- D. The mirror trigger, the three tables, then the six mirror functions.
 DROP TRIGGER IF EXISTS dev_setting_mirror_out ON runtime.dev_setting;
 
 DROP TABLE IF EXISTS runtime.dev_agent_setting;

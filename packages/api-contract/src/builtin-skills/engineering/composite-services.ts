@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The composite services engineering skill. */
 export const COMPOSITE_SERVICES: EngineeringSkill = {
   key: 'composite-services',
   name: 'composite-services',

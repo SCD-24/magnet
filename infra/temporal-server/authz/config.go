@@ -5,17 +5,13 @@ import (
 	"strings"
 )
 
-// Mode is how the authorizer treats a call its policy denies.
 type Mode string
 
 const (
-	// ModeEnforce rejects a denied call. It is the default.
 	ModeEnforce Mode = "enforce"
-	// ModeAudit logs a denied call as "would-deny" and lets it through, for the first rollout.
-	ModeAudit Mode = "audit"
+	ModeAudit   Mode = "audit"
 )
 
-// Config is read from the environment of the frontend pods.
 type Config struct {
 	TrustDomain string
 	Namespace   string
@@ -31,8 +27,6 @@ const (
 	defaultNamespace   = "default"
 )
 
-// ConfigFromEnv reads the three settings through getenv. An unknown mode is an error: a typo must not
-// silently turn enforcement off. An unset mode means enforce.
 func ConfigFromEnv(getenv func(string) string) (Config, error) {
 	cfg := Config{
 		TrustDomain: valueOr(getenv(EnvTrustDomain), defaultTrustDomain),

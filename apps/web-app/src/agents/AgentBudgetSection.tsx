@@ -8,12 +8,10 @@ import { parseUsd, usdInput } from './budgetDollars';
 import { formatCost } from './formatCost';
 import { useLoad } from './useLoad';
 
-/** Props of AgentBudgetSection. */
 export interface AgentBudgetSectionProps {
   api: Pick<Api, 'getAgentBudget' | 'putAgentBudget' | 'deleteAgentBudget'>;
   agent: { id: string };
   onUnauthorized: () => void;
-  /** Live stream; the spent amounts are fetched again once a task of this agent finishes. */
   stream?: StreamFactory;
 }
 
@@ -47,7 +45,6 @@ function limitText(micros: number | null): string {
   return micros === null ? 'No limit' : formatCost(micros, true);
 }
 
-/** A spent amount; zero is shown as $0.00 even when some other call this month was unpriced. */
 function spentText(micros: number, complete: boolean): string {
   return formatCost(micros, complete || micros === 0);
 }
@@ -78,7 +75,6 @@ function periodDraft(micros: number | null): PeriodDraft {
   return micros === null ? { none: true, text: '' } : { none: false, text: usdInput(micros) };
 }
 
-/** The editor starts from the limits in force, whether the agent's own or a default. */
 function draftOf(budget: AgentBudget): Draft {
   const { daily_usd_micros: daily, monthly_usd_micros: monthly } = budget.effective;
   return { daily: periodDraft(daily), monthly: periodDraft(monthly) };
@@ -88,7 +84,6 @@ function parsePeriod(draft: PeriodDraft): { micros: number | null } | { error: s
   return draft.none ? { micros: null } : parseUsd(draft.text);
 }
 
-/** The limits to save, or the error of each period that is not a valid amount. */
 function parseDraft(draft: Draft): { errors: Errors; limits?: Limits } {
   const daily = parsePeriod(draft.daily);
   const monthly = parsePeriod(draft.monthly);
@@ -110,7 +105,6 @@ interface EditorDeps extends AgentBudgetSectionProps {
   onChange: (budget: AgentBudget) => void;
 }
 
-/** Runs one save or reset: shows its result, or the current budget and a notice on failure. */
 function useAttempt(deps: EditorDeps) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -136,13 +130,11 @@ function useAttempt(deps: EditorDeps) {
   return { busy, notice, setNotice, attempt };
 }
 
-/** Removes the agent's own limits, then reads the budget its default now gives it. */
 async function resetToDefault(api: AgentBudgetSectionProps['api'], agentId: string) {
   await api.deleteAgentBudget(agentId);
   return api.getAgentBudget(agentId);
 }
 
-/** The open draft (null while closed), its errors, and a change to one period. */
 function useDraft() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [errors, setErrors] = useState<Errors>({});
@@ -306,7 +298,6 @@ function Loaded(deps: EditorDeps) {
   );
 }
 
-/** A budget saved or re-read here, shown until the loaded one it replaced is fetched again. */
 interface Saved {
   from: AgentBudget;
   budget: AgentBudget;
@@ -344,14 +335,6 @@ function LoadFailed({ retry }: { retry: () => void }) {
   );
 }
 
-/**
- * The agent's daily and monthly spend limits in dollars, where they come from, and what it spent
- * today and this month. Edits save the agent's own limits (a period may have no limit); Use default
- * removes them so the user's or the server's default applies. A save that lost a race shows the
- * current limits and asks to save again.
- * @param props - backend, the agent and unauthorized handler.
- * @returns the section.
- */
 export function AgentBudgetSection(props: AgentBudgetSectionProps) {
   return (
     <section className="settings-section overview-section" aria-labelledby="budget-heading">

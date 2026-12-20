@@ -23,7 +23,6 @@ import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 const TIMEOUT_TEXT =
   'approval not granted in time; nothing ran. Do not repeat the call: tell the user what is waiting and continue with what you can do.';
 
-/** What the model is told for each reason the Guard refuses an action (nothing ran). */
 const GUARD_REFUSAL_HINTS: Record<string, string> = {
   unattended_high_risk:
     'no user is present, so this action cannot run in this task; do not retry, report it instead; if work the user asked for is stalled and you cannot fix it now, tell the user in the room, naming them, what is blocked and what to allow',
@@ -86,29 +85,18 @@ const GUARD_REFUSAL_HINTS: Record<string, string> = {
     'this user caps a job at fewer minutes than you asked for (or than the default of 30): ask for fewer minutes, or split the work',
 };
 
-/** What a tool.outcome records for a call that settled into a spawn; never given to the model. */
 const REVIEW_REQUESTED_TEXT = 'review requested; the reviewer is being started';
-/** What a tool.outcome records for a plan run settled into a spawn; never given to the model. */
 const RUN_REQUESTED_TEXT = 'run requested; magnet is running it';
 
-/** A tool use settled without a sub-agent: its result, or the pending approval it waits on. */
 export type Answered =
   { result: ToolResultBlock } | { pending: PendingToolUse; approvalId: string; reason?: string };
 
-/**
- * A settled tool use: its result, or the pending approval it waits on, or the spawn of a
- * worker-executed call the runtime finishes by running a sub-agent (its tool result arrives
- * through the delegation), or the question an ask_user call wrote (its tool result arrives when
- * the user answers or the question expires).
- */
 export type Settled = Answered | { spawn: SpawnCall } | { question: QuestionCall };
 
-/** A tool_result block that tells the model the call failed. */
 export function errorResult(id: string, content: string): ToolResultBlock {
   return { type: 'tool_result', toolUseId: id, content, isError: true };
 }
 
-/** The wrapped tool result of an ALLOWed call, cut at `max` characters. */
 function allowedResult(call: Call, result: Uint8Array, max: number): Answered {
   const text = wrapUntrusted(call.modelName, new TextDecoder().decode(result), max);
   return {
@@ -116,10 +104,6 @@ function allowedResult(call: Call, result: Uint8Array, max: number): Answered {
   };
 }
 
-/**
- * Settle an ALLOWed or refused outcome into a tool result, or a pending approval. An ALLOWed
- * result is wrapped and cut at `max` characters (MAX_TOOL_RESULT_CHARS by default).
- */
 export function settle(
   call: Call,
   requestId: string,
@@ -136,7 +120,6 @@ export function settle(
     return { pending: { ...call, requestId }, approvalId: out.approvalId, reason: out.reason };
   }
   if (out.reason === CONTROL_HELD_REASON) {
-    // The user is driving: the call parks; after the wait it is answered, never re-proposed.
     return { pending: { ...call, requestId, awaitControl: true }, approvalId: '' };
   }
   const name = Outcome[out.outcome] ?? 'UNKNOWN';
@@ -145,12 +128,6 @@ export function settle(
   return { result: errorResult(id, text) };
 }
 
-/**
- * The tool error a call parked for control is answered with once the workflow's wait ended.
- * @param id - the tool use id.
- * @param wait - how the wait ended; absent means released.
- * @returns CONTROL_STILL_HELD_TEXT when still held, else CONTROL_RETURNED_TEXT.
- */
 export function controlWaitResult(
   id: string,
   wait: ControlWaitResult | undefined,
@@ -158,10 +135,6 @@ export function controlWaitResult(
   return errorResult(id, wait === 'held' ? CONTROL_STILL_HELD_TEXT : CONTROL_RETURNED_TEXT);
 }
 
-/**
- * Run an ALLOWed worker-executed tool, then append its tool.outcome; the result is unchanged. A
- * call that settled into a spawn records a fixed text, so the call does not look as if it never ended.
- */
 export async function recordedWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
   const started = performance.now();
   const settled = await runWorkerCall(ctx, a);
@@ -172,7 +145,6 @@ export async function recordedWorkerCall(ctx: ToolContext, a: ComputerAllow): Pr
   return settled;
 }
 
-/** The result a settled worker call records as its tool.outcome; none while it waits. */
 function recordedResult(a: ComputerAllow, settled: Settled): ToolResultBlock | undefined {
   if ('result' in settled) return settled.result;
   const block = { type: 'tool_result' as const, toolUseId: a.call.toolUseId };
@@ -182,7 +154,6 @@ function recordedResult(a: ComputerAllow, settled: Settled): ToolResultBlock | u
   return { ...block, content, isError: false };
 }
 
-/** Run an ALLOWed routines, skills, secrets, plan, memory, ask_user, work_item or rooms action in the worker. */
 function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | Settled {
   if (isRoutinesTool(a.tool.toolRef)) return executeRoutinesCall(ctx, a);
   if (isSkillsTool(a.tool.toolRef)) return runSkillsCall(ctx, { ...a.call, action: a.tool.action });
@@ -197,7 +168,6 @@ function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | S
   return runRooms(ctx, a);
 }
 
-/** Append the tool.outcome of a settled call; a failure is logged and never reaches the result. */
 async function recordOutcome(
   ctx: ToolContext,
   a: ComputerAllow,
@@ -211,7 +181,6 @@ async function recordOutcome(
   }
 }
 
-/** Run an ALLOWed routines action (mutations via platform-api); only a success sets `executed`. */
 async function executeRoutinesCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> {
   const res = await executeRoutines({
     ...{ pool: ctx.pool, client: ctx.routines, userId: ctx.userId, agentId: ctx.agentId },

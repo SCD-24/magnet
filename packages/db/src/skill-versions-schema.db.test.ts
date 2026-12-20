@@ -29,7 +29,6 @@ const COUNT_SQL = 'SELECT count(*)::int AS n FROM runtime.skill_version WHERE us
 
 const asRole = (c: pg.Client, role: string): Promise<unknown> => c.query(`SET LOCAL ROLE ${role}`);
 
-/** Insert a version row as the Platform API role for tenant `user`. */
 async function insertVersion(
   c: pg.Client,
   user: string,

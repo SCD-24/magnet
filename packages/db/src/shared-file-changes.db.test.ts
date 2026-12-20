@@ -50,7 +50,6 @@ describe.skipIf(!dbUrl)('shared file change feed (0059, integration)', () => {
     await userPool?.end();
   });
 
-  /** Run `sql` statements in one committed platform_api_files transaction for `user`. */
   const write = (user: string, ...steps: [string, unknown[]][]): Promise<void> =>
     withUserContext(userPool, user, async (c) => {
       for (const [sql, params] of steps) await c.query(sql, params);
@@ -124,7 +123,6 @@ describe.skipIf(!dbUrl)('shared file change feed (0059, integration)', () => {
     await write(user, ["UPDATE computer.shared_file SET path = 'b.txt' WHERE path = 'c.txt'", []]);
     expect((await tombstones(user)).map((t) => t.path)).toEqual(['c.txt']);
 
-    // A second delete of a path replaces its tombstone rather than adding one.
     await write(user, del('a.txt'));
     await write(user, insert(user, 'a.txt'));
     await write(user, del('a.txt'));
@@ -133,7 +131,6 @@ describe.skipIf(!dbUrl)('shared file change feed (0059, integration)', () => {
     expect(stones[0]?.sha256).toBe(SHA);
   });
 
-  /** Resolve once backend `pid` waits on an advisory lock; fail if `done()` first. */
   const waitsOnAdvisoryLock = async (pid: number, done: () => boolean): Promise<void> => {
     const watcher = new pg.Client({ connectionString: dbUrl });
     await watcher.connect();
@@ -173,7 +170,6 @@ describe.skipIf(!dbUrl)('shared file change feed (0059, integration)', () => {
           started(0);
         },
       );
-      // tx1 drew its sequence value first and has not committed; the second writer must block.
       await waitsOnAdvisoryLock(await pid, () => settled);
     });
     await second;

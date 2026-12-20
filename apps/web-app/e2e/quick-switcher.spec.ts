@@ -10,7 +10,6 @@ import {
   type AgentMessageFixture,
 } from './support/agent-messages';
 
-/** Chromium reports the host OS: Cmd on macOS, Ctrl elsewhere (Linux CI). */
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
 const NARROW = { width: 390, height: 844 };
 const ONE = 1;

@@ -1,15 +1,3 @@
-/**
- * The Plan view reads (plans-store.ts) over real Postgres RLS, read as a test role that inherits
- * platform_api_plans and platform_api_reader, like the deployed service role: tenants never see
- * each other's plans, the list for a thread, the usage of a plan and its version.
- *
- * Each test runs in one transaction that is always rolled back and takes the migration lock
- * first, as planTx (packages/db/src/__fixtures__/plan.ts) does: other test files re-apply the plan
- * migrations, whose DDL locks the plan tables. The store's own transactions become savepoints.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import type { PlanPrView } from '@magnet/api-contract/plan-view';
 import { createPool, migrate } from '@magnet/db';
 import pg from 'pg';
@@ -18,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { listPlans, loadPlan } from './plans-store.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const OWNER_ROLE = 'runtime_owner';
 const TEST_ROLE = 'platform_api_plans_test';
@@ -38,7 +25,6 @@ const PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, rep
 const PLAN_TASK_SQL = `INSERT INTO runtime.plan_task (plan_id, id, user_id, wave, position, title,
     brief, complexity, done_when)
   VALUES ($1, $2, $3, 1, $4, 'A task', 'Change the parser.', 'low', 'The test passes.')`;
-/** A pending check proposal of the repository `$2`, with a valid script hash and approval hash. */
 const PROPOSAL_SQL = `INSERT INTO runtime.repo_check_proposal (user_id, repo_key, approval_hash,
     check_id, tier, command, script_sha256, timeout_s, agent_id)
   SELECT $1, $2, runtime.repo_check_hash('fast', 'pnpm test', h.sha, NULL, NULL, 600), 'unit',
@@ -49,12 +35,10 @@ const GATE_SQL = `INSERT INTO runtime.plan_gate (plan_id, user_id, commit_sha, s
 const SETTING_SQL = `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
   VALUES ($1, 'agent', $2, 'require_gate', 'true')
   ON CONFLICT (user_id, scope, scope_id, key) DO UPDATE SET value = EXCLUDED.value`;
-/** A block notice of `$3` for the repository `$4` (NULL: any), made `$5` days ago. */
 const NOTICE_SQL = `INSERT INTO policy.pr_block_notice (id, user_id, agent_id, role, reason, repo_key, at)
   VALUES ($1, $2, $3, 'open_pr', $6, $4, now() - make_interval(days => $5::int))`;
 const LINK_SQL = `INSERT INTO runtime.plan_link (plan_id, task_id, user_id, role)
   VALUES ($1, $2, $3, $4)`;
-/** A link made after the ones of the same transaction (their created_at is the transaction's). */
 const LATER_LINK_SQL = `INSERT INTO runtime.plan_link (plan_id, task_id, user_id, role, created_at)
   VALUES ($1, $2, $3, $4, now() + interval '1 minute')`;
 const SUB_AGENT_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_id, parent_task_id,
@@ -66,7 +50,6 @@ const PR_COLUMNS_SQL = `UPDATE runtime.plan SET pr_url = 'https://git.example.or
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const REGISTRY_AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status)
   VALUES ($1, $2, 'active')`;
-/** A follow-up routine of plan `$4`, switched off, ending at a fixed time. */
 const ROUTINE_SQL = `INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, prompt,
     enabled, plan_id, ends_at)
   VALUES ($1, $2, $3, 'r', 'schedule', '0 9 * * *', 'p', false, $4, '2026-05-08T10:00:00Z')`;
@@ -74,14 +57,12 @@ const EVENT_SQL = `INSERT INTO event_log.event
     (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, 'agent-worker', 'untrusted')`;
 
-/** The store's transaction statements, as savepoints of the test transaction. */
 const NESTED: Record<string, string> = {
   BEGIN: 'SAVEPOINT plans_store',
   COMMIT: 'RELEASE SAVEPOINT plans_store',
   ROLLBACK: 'ROLLBACK TO SAVEPOINT plans_store',
 };
 
-/** A pool whose one client is the test transaction, switched to the test role. */
 function txPool(c: pg.Client): pg.Pool {
   const client = {
     query: (sql: string, params?: unknown[]) => c.query(NESTED[sql] ?? sql, params),
@@ -95,7 +76,6 @@ function txPool(c: pg.Client): pg.Pool {
   return { connect } as unknown as pg.Pool;
 }
 
-/** Runs `sql` as the plan store's owner under `user`. */
 async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[]): Promise<void> {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
@@ -103,7 +83,6 @@ async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[
   await c.query(sql, params);
 }
 
-/** Runs `sql` as the owner of the policy tables under `user`. */
 async function asPolicyOwner(c: pg.Client, user: string, sql: string, params: unknown[]) {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
@@ -111,7 +90,6 @@ async function asPolicyOwner(c: pg.Client, user: string, sql: string, params: un
   await c.query(sql, params);
 }
 
-/** Seeds the rows of one tenant's agent. */
 function seeder(c: pg.Client, user: string, agent: string) {
   const task = async (): Promise<string> => {
     const id = ulid();
@@ -122,7 +100,6 @@ function seeder(c: pg.Client, user: string, agent: string) {
     await c.query('RESET ROLE');
     await c.query(EVENT_SQL, [ulid(), agent, taskId, type, payload, user]);
   };
-  /** A plan led by a new task created in `thread`; returns the plan and the lead task. */
   const plan = async (thread: string, repoKey = `git.example.org/${ulid()}`) => {
     const id = ulid();
     const lead = await task();
@@ -155,7 +132,6 @@ describe.skipIf(databaseUrl === undefined)('Plan view reads (requires DATABASE_U
   const agent = ulid();
   let admin: pg.Pool;
 
-  /** Runs `fn` in a transaction that takes the migration lock first and is always rolled back. */
   async function planTx(fn: (c: pg.Client, pool: pg.Pool) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {
@@ -174,7 +150,6 @@ describe.skipIf(databaseUrl === undefined)('Plan view reads (requires DATABASE_U
     await admin.query(CREATE_ROLE_SQL);
   });
   afterAll(async () => {
-    // The pool is unset when beforeAll failed; teardown must not throw over that setup error.
     await (admin as pg.Pool | undefined)?.end();
   });
 

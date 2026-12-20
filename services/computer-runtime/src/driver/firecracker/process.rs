@@ -1,10 +1,3 @@
-//! Spawning Firecracker (directly or through the jailer) and the [`Vmm`] that holds the process.
-//! The operation guard that kills it when an operation is abandoned is
-//! [`crate::driver::launcher::OpGuard`].
-//!
-//! The jailer runs without `--daemonize` and `--new-pid-ns`, so it execs into Firecracker and
-//! the spawned child's pid is the Firecracker pid.
-
 use std::ffi::OsString;
 use std::fs::OpenOptions;
 use std::os::unix::fs::FileTypeExt;
@@ -23,16 +16,10 @@ use super::net;
 use crate::driver::relay::Relays;
 use crate::driver::DriverError;
 
-/// How long a fresh VMM may take to open its API socket.
 pub const API_SOCKET_WAIT: Duration = Duration::from_secs(5);
-/// How often the API socket is looked for.
 const API_SOCKET_POLL: Duration = Duration::from_millis(10);
-/// API socket path inside the jail.
 const JAILED_API_SOCKET: &str = "/run/api.sock";
 
-/// The argv that starts the VM's Firecracker: the jailer (chroot under `state_dir`, the
-/// configured uid/gid, the VM's own empty network namespace when `network` is on) or
-/// Firecracker itself.
 pub fn firecracker_argv(
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
@@ -65,9 +52,6 @@ pub fn firecracker_argv(
     Ok(argv)
 }
 
-/// Clears what a previous run left behind (the jailer recreates `dev/` and its copy of the
-/// binary; sockets and the pidfile belong to a dead VMM) and creates `run/`, owned by the
-/// jailer uid/gid when jailed.
 pub fn prepare(cfg: &FirecrackerConfig, layout: &VmLayout) -> Result<(), DriverError> {
     let mut leftovers = layout.sockets();
     leftovers.push(layout.pidfile());
@@ -84,7 +68,6 @@ pub fn prepare(cfg: &FirecrackerConfig, layout: &VmLayout) -> Result<(), DriverE
     files::own(cfg, &run)
 }
 
-/// Spawns `argv` with stdout and stderr appended to `log`. The child is killed if dropped.
 pub(super) fn spawn(argv: &[OsString], log: &Path) -> Result<Child, DriverError> {
     let (program, rest) = argv
         .split_first()
@@ -102,7 +85,6 @@ pub(super) fn spawn(argv: &[OsString], log: &Path) -> Result<Child, DriverError>
         .map_err(|e| DriverError::new(format!("spawn {}: {e}", program.to_string_lossy())))
 }
 
-/// Polls for the API socket every 10 ms, up to `bound`. Fails early if `child` exits.
 pub async fn wait_for_api(
     socket: &Path,
     mut child: Option<&mut Child>,
@@ -131,8 +113,6 @@ pub async fn wait_for_api(
 }
 
 impl Vmm {
-    /// Records the VMM's pid in the pidfile of `layout` and waits for its API socket
-    /// ([`wait_for_api`]); the last step of a launch ([`crate::driver::launcher::launch`]).
     pub(super) async fn await_api(&mut self, layout: &VmLayout) -> Result<(), DriverError> {
         let pid = self
             .pid()
@@ -149,28 +129,19 @@ impl Vmm {
 
 #[derive(Debug)]
 enum Process {
-    /// Spawned by this process.
     Child(Child),
-    /// Found running at startup (pidfile); not our child. Signalled only while it still
-    /// [`Owner::holds`].
     Adopted(Owner),
 }
 
-/// A running Firecracker process, its API client and its guest-to-host relays, which stop
-/// when it is dropped (after [`Vmm::terminate`], or with the guard or registry entry holding
-/// it).
 #[derive(Debug)]
 pub struct Vmm {
     process: Process,
     api: ApiClient,
     relays: Relays,
-    /// The kernel command line of the guest this VMM boots ([`Self::with_boot_args`]).
     pub(super) boot_args: String,
 }
 
 impl Vmm {
-    /// Spawns `argv` ([`spawn`]) as a VMM owning `relays`. Taking them by value puts binding
-    /// first: a VMM never spawns before its relays listen.
     pub(super) fn spawn(
         argv: &[OsString],
         log: &Path,
@@ -181,7 +152,6 @@ impl Vmm {
         Ok(Self::from_child(child, api).with_relays(relays))
     }
 
-    /// A VMM this process spawned, without relays; the driver spawns through [`Vmm::spawn`].
     #[must_use]
     pub(super) fn from_child(child: Child, api: ApiClient) -> Self {
         Self {
@@ -192,8 +162,6 @@ impl Vmm {
         }
     }
 
-    /// A VMM found running (from its pidfile) that this process did not spawn, identified by
-    /// `owner`, without relays.
     #[must_use]
     pub fn adopted(owner: Owner, api: ApiClient) -> Self {
         Self {
@@ -204,27 +172,23 @@ impl Vmm {
         }
     }
 
-    /// The VMM owning `relays` from now on; any it held before stop. Adoption binds them late.
     #[must_use]
     pub fn with_relays(mut self, relays: Relays) -> Self {
         self.relays = relays;
         self
     }
 
-    /// The kernel command line the guest boots with ([`crate::driver::launcher::VmHandle::boot`]).
     #[must_use]
     pub fn with_boot_args(mut self, boot_args: String) -> Self {
         self.boot_args = boot_args;
         self
     }
 
-    /// The guest-to-host relays the VMM owns.
     #[must_use]
     pub fn relays(&self) -> &Relays {
         &self.relays
     }
 
-    /// The VMM's pid, while known.
     #[must_use]
     pub fn pid(&self) -> Option<u32> {
         match &self.process {
@@ -233,14 +197,11 @@ impl Vmm {
         }
     }
 
-    /// The VMM's API client.
     #[must_use]
     pub fn api(&self) -> &ApiClient {
         &self.api
     }
 
-    /// Sends SIGKILL without waiting. An adopted pid that no longer names the process adopted,
-    /// or that `/proc` cannot identify, is not signalled; the log says which.
     pub fn kill(&mut self) {
         match &mut self.process {
             Process::Child(c) => {
@@ -261,8 +222,6 @@ impl Vmm {
         }
     }
 
-    /// Kills the VMM and waits, up to `bound`, until it is gone. An adopted VMM that `/proc`
-    /// cannot identify is neither signalled nor taken for gone: the wait times out.
     pub async fn terminate(mut self, bound: Duration) -> Result<(), DriverError> {
         self.kill();
         let gone = async {
@@ -292,7 +251,6 @@ fn sigkill(pid: u32) {
     }
 }
 
-/// Whether a process with this pid exists (zombies count).
 pub(super) fn alive(pid: u32) -> bool {
     let Ok(pid) = libc::pid_t::try_from(pid) else {
         return false;

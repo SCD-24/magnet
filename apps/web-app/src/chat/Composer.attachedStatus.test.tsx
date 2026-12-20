@@ -1,7 +1,6 @@
 import { fireEvent, screen } from '@testing-library/react';
 import { pick, png, renderTray, resetAttachmentMocks, settle } from './composerAttachments-harness';
 
-/** The polite region that says how many files the tray holds. */
 const region = () => document.querySelector('[aria-live="polite"]') as HTMLElement;
 
 describe('the attached-files live region (#1271 follow-up)', () => {

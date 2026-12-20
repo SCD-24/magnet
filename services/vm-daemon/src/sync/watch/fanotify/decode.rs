@@ -1,6 +1,3 @@
-//! Turning decoded fanotify records into [`FsEvent`]s, kept apart from the descriptor so it can
-//! be tested without one.
-
 use std::collections::VecDeque;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -12,24 +9,18 @@ use super::{
 use crate::sync::watch::{join_rel, owner_of, uid_of_pid};
 use crate::sync::{FsChange, FsEvent};
 
-/// Joins a `rename(2)` seen as separate "from" and "to" events (fanotify carries no cookie) by
-/// adjacency: the kernel queues both back to back. A "from" followed by anything else is a move
-/// out of `/shared`, that is, a deletion; so is one whose "to" never comes (see the source's
-/// pair wait).
 #[derive(Debug, Default)]
 pub struct MovePairer {
     from: Option<(String, Option<u32>)>,
 }
 
 impl MovePairer {
-    /// Events to emit now for an entry that left `path`.
     pub fn moved_from(&mut self, path: String, uid: Option<u32>) -> Vec<FsEvent> {
         let out = self.flush();
         self.from = Some((path, uid));
         out
     }
 
-    /// Events to emit now for an entry that arrived at `path`.
     pub fn moved_to(&mut self, path: String, uid: Option<u32>) -> Vec<FsEvent> {
         let change = match self.from.take() {
             Some((from, _)) => FsChange::Moved { from, to: path },
@@ -38,7 +29,6 @@ impl MovePairer {
         vec![FsEvent { change, uid }]
     }
 
-    /// Emits an unpaired "from" as a deletion.
     pub fn flush(&mut self) -> Vec<FsEvent> {
         self.from
             .take()
@@ -50,22 +40,16 @@ impl MovePairer {
             .collect()
     }
 
-    /// Whether a "from" is waiting for its "to".
     #[must_use]
     pub fn is_pending(&self) -> bool {
         self.from.is_some()
     }
 }
 
-/// Whether the kernel marked a resolved directory path as removed. `resolve_dir`'s
-/// `st_nlink == 0` check runs before its `readlink`, so a directory removed between the two
-/// still resolves, to `<path> (deleted)` (the kernel's `d_path` suffix for an unlinked dentry);
-/// without this check its events would name a path that does not exist.
 fn is_deleted(dir: &Path) -> bool {
     dir.as_os_str().as_bytes().ends_with(b" (deleted)")
 }
 
-/// Turns records into events, pairing moves across reads.
 pub(super) struct Decoder {
     root: PathBuf,
     own_pid: i32,
@@ -91,7 +75,6 @@ impl Decoder {
         self.pairer.is_pending()
     }
 
-    /// Gives up waiting for the pending "from"'s "to": it becomes a deletion.
     pub(super) fn flush_move(&mut self) {
         let out = self.pairer.flush();
         self.queue.extend(out);
@@ -103,8 +86,6 @@ impl Decoder {
         self.queue.push_back(FsEvent { change, uid: None });
     }
 
-    /// Queues the events for `raw`, whose directory is now at `dir` (`None` when it could not be
-    /// resolved).
     pub(super) fn translate(&mut self, raw: &RawFanEvent, dir: Option<&Path>) {
         if raw.mask & FAN_Q_OVERFLOW != 0 {
             tracing::warn!("fanotify queue overflowed: rescanning /shared");
@@ -121,8 +102,6 @@ impl Decoder {
             return;
         }
         let Some(dir) = dir.filter(|d| !is_deleted(d)) else {
-            // The directory is gone: a removal inside it is covered by the directory's own
-            // removal, anything else can no longer be placed.
             if raw.mask & FAN_DELETE != 0 {
                 self.flush_move();
             } else {

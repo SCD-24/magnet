@@ -1,44 +1,18 @@
 import type { Client } from '@connectrpc/connect';
 import type { AgentAdmin, UserDirectory } from '@magnet/guard-proto';
 
-/** What EnsureUser answers: userId, username, defaultAgentId, created and status. */
 export type EnsuredUser = Awaited<ReturnType<Client<typeof UserDirectory>['ensureUser']>>;
 
-/** How long an EnsureUser answer is reused, in milliseconds. */
 export const USER_CACHE_TTL_MS = 30_000;
-/** Most identities held at once; the oldest entry is evicted first. */
 export const USER_CACHE_MAX_ENTRIES = 1000;
-/**
- * The only status that is cached, so pending, rejected and suspended callers reach EnsureUser on
- * every request and see an approval at once. One transition leaves `approved`: the account cap
- * suspends accounts (registry.apply_account_cap, db/migrations/0250_account_cap.sql). The process
- * that applies it calls {@link UserCache.clear}; any other replica may serve its cached
- * `approved` answer for up to {@link USER_CACHE_TTL_MS}. A change that adds another such
- * transition (ban, delete) must invalidate the user's entry or bypass this cache.
- */
 const CACHED_STATUS = 'approved';
 
-/** Short-lived per-identity cache of EnsureUser answers. */
 export interface UserCache {
-  /**
-   * The cached answer for `key`, or the result of `load`; concurrent misses share one call. A
-   * failed call is never cached.
-   * @param key - {@link identityKey} of the verified token.
-   * @param load - the EnsureUser call.
-   */
   get(key: string, load: () => Promise<EnsuredUser>): Promise<EnsuredUser>;
-  /**
-   * Drop every entry of `userId` and every call in flight, so the next request reads afresh.
-   * @param userId - the user whose default agent may have changed.
-   */
   invalidateUser(userId: string): void;
-  /**
-   * Drop every entry and every call in flight; call it after accounts were suspended.
-   */
   clear(): void;
 }
 
-/** Options of {@link createUserCache}; the defaults are the named constants and Date.now. */
 export interface UserCacheOptions {
   ttlMs?: number | undefined;
   maxEntries?: number | undefined;
@@ -50,11 +24,6 @@ interface Entry {
   expiresAt: number;
 }
 
-/**
- * Cache key of a verified identity: the OIDC issuer and subject, encoded unambiguously.
- * @param issuer - token issuer.
- * @param subject - token subject.
- */
 export function identityKey(issuer: string, subject: string): string {
   return JSON.stringify([issuer, subject]);
 }
@@ -62,7 +31,6 @@ export function identityKey(issuer: string, subject: string): string {
 class MemoryUserCache implements UserCache {
   private readonly entries = new Map<string, Entry>();
   private readonly inflight = new Map<string, Promise<EnsuredUser>>();
-  /** Bumped by every invalidation; a call started before it is not cached. */
   private generation = 0;
 
   constructor(
@@ -129,10 +97,6 @@ class MemoryUserCache implements UserCache {
   }
 }
 
-/**
- * Create an in-process EnsureUser cache.
- * @param opts - TTL, size bound and clock (tests).
- */
 export function createUserCache(opts: UserCacheOptions = {}): UserCache {
   return new MemoryUserCache(
     opts.ttlMs ?? USER_CACHE_TTL_MS,
@@ -141,13 +105,6 @@ export function createUserCache(opts: UserCacheOptions = {}): UserCache {
   );
 }
 
-/**
- * Wrap the AgentAdmin client so the calls that can change a user's default agent (SetDefaultAgent,
- * and CreateAgent, which makes a user's first agent their default) drop that user's cache entry
- * once the call returns or fails, before the route answers.
- * @param admin - the AgentAdmin client.
- * @param cache - the cache to invalidate.
- */
 export function invalidatingAgentAdmin(
   admin: Client<typeof AgentAdmin>,
   cache: Pick<UserCache, 'invalidateUser'>,

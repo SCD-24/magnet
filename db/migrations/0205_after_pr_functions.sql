@@ -1,41 +1,8 @@
--- Owning component: operational-store (the pull request follow-up routine, the pull request report
--- and the user's follow-up setting; additive, idempotent).
--- B. scheduling.plan_follow_up_ensure, scheduling.plan_follow_up_stop and
---    scheduling.plan_follow_up_state: SECURITY DEFINER, owned by scheduling_owner (the owner of
---    scheduling.routine), EXECUTE only for runtime_owner, which runs them from the plan functions
---    below. ensure files one routine per plan that follows its pull request up, or switches the
---    plan's routine back on while its end time is ahead; it never moves an end time. stop switches
---    the plan's routine off; state answers 'on', 'stopped' or 'none'. An ended routine is skipped
---    by the scheduler and stays as it is. Only the routine row is written: the scheduler keeps its
---    own trigger rows (0031).
--- C. runtime.plan_ship_result (0181) replaced: after a ship in mode pr, when the user's follow-up
---    is on (no setting row: on), the plan's pr_state becomes 'open' and its follow-up routine is
---    ensured for the user's days (7 without a row). A routine that cannot be filed (the routine
---    cap, or an agent that is not the user's) is not an error: the ship stands.
--- D. runtime.plan_pr_report, EXECUTE only for agent_worker_plan: the lead reports what the
---    connector shows of the plan's pull request. The plan is marked tainted: the report repeats
---    outside text. A merged or closed pull request stops the follow-up. No status changes.
--- E. runtime.dev_user_setting_set, EXECUTE only for platform_api_plans: the user's follow-up switch
---    and days. A change of days never moves the end time of a routine already filed.
--- The caller is never an argument: the user is app.user_id ('plan_not_found' without one) and the
--- agent of a plan function is runtime.plan_actor's; every statement carries the user. A refusal is
--- RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one code.
--- Lock order: the runtime.plan row FOR UPDATE, then the user's routine lock (the advisory lock
--- createRoutine takes, packages/db/src/routines-store.ts), then the routine row.
--- Every function is SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, so no
--- temporary object a caller creates can shadow a name inside the body, and every table, type and
--- function is named schema-qualified anyway; built-ins resolve in pg_catalog, which comes first.
--- Previous-release pods never call the new functions, and their ship keeps its result.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- scheduling.routine's WITH CHECK reads registry.agent as the invoking role (0029), which inside
--- the functions of B is scheduling_owner.
 GRANT USAGE ON SCHEMA registry TO scheduling_owner;
 GRANT SELECT (id, owner_id) ON registry.agent TO scheduling_owner;
 
--- B1. ensure -> whether the plan's routine is enabled. NULL arguments or days outside 1..30:
--- 'plan_invalid'.
 CREATE OR REPLACE FUNCTION scheduling.plan_follow_up_ensure(
   p_plan_id public.ulid, p_agent_id public.ulid, p_label text, p_days integer)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
@@ -107,7 +74,6 @@ BEGIN
   RETURN true;
 END $$;
 
--- B2. stop: the plan's routine is switched off.
 CREATE OR REPLACE FUNCTION scheduling.plan_follow_up_stop(p_plan_id public.ulid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -118,9 +84,6 @@ BEGIN
   WHERE r.plan_id = p_plan_id AND r.user_id = v_user AND r.enabled;
 END $$;
 
--- B3. state: 'on' for an enabled routine whose end time is ahead, 'stopped' for any other routine
--- of the plan, 'none' without one. The routine must be the user's and the plan's agent's, and
--- 'none' answers without app.user_id.
 CREATE OR REPLACE FUNCTION scheduling.plan_follow_up_state(p_plan_id public.ulid, p_agent_id public.ulid)
 RETURNS text LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -144,10 +107,6 @@ GRANT EXECUTE ON FUNCTION scheduling.plan_follow_up_ensure(public.ulid, public.u
 GRANT EXECUTE ON FUNCTION scheduling.plan_follow_up_stop(public.ulid) TO runtime_owner;
 GRANT EXECUTE ON FUNCTION scheduling.plan_follow_up_state(public.ulid, public.ulid) TO runtime_owner;
 
--- C. plan_ship with a result: what the lead reports for a ready_to_ship plan, stored. Every field
--- given is tested here, so no constraint of the plan row is ever the one that refuses: mode pr
--- needs an https pr_url with no credentials in it, push-only a pushed_sha, else 'plan_invalid'.
--- Then, in mode pr with the user's follow-up on, the pull request is open and followed up.
 CREATE OR REPLACE FUNCTION runtime.plan_ship_result(
   p_plan runtime.plan, p_result jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -186,10 +145,6 @@ END $$;
 ALTER FUNCTION runtime.plan_ship_result(runtime.plan, jsonb, boolean) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.plan_ship_result(runtime.plan, jsonb, boolean) FROM PUBLIC;
 
--- D. plan_pr_report -> {plan, pr: {state, checks}, follow_up: 'stopped' | 'on' | 'none'}. A plan
--- with no pr_url: 'plan_no_pr'. pr holds state and checks, optionally a head sha of 40 or 64 lower
--- hex and a summary of 1..2000 characters, and no other key; a call carries no result: else
--- 'plan_invalid'.
 CREATE OR REPLACE FUNCTION runtime.plan_pr_report(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -230,8 +185,6 @@ ALTER FUNCTION runtime.plan_pr_report(public.ulid, jsonb, boolean) OWNER TO runt
 REVOKE ALL ON FUNCTION runtime.plan_pr_report(public.ulid, jsonb, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.plan_pr_report(public.ulid, jsonb, boolean) TO agent_worker_plan;
 
--- E. dev_user_setting_set -> the setting row. NULL leaves a field as it is (on and 7 days for a
--- new row); days outside 1..30: 'plan_invalid'.
 CREATE OR REPLACE FUNCTION runtime.dev_user_setting_set(p_follow_up boolean, p_follow_up_days integer)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$

@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The caching strategy engineering skill. */
 export const CACHING_STRATEGY: EngineeringSkill = {
   key: 'caching-strategy',
   name: 'caching-strategy',

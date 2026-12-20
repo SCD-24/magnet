@@ -20,7 +20,6 @@ function decoded(width: number, height: number): Decoded & { released: boolean }
   return image;
 }
 
-/** An encoder whose output is `bytesPerPixel` times the pixels, so a smaller size is smaller. */
 function env(image: Decoded, bytesPerPixel: number, type?: string) {
   const sizes: [number, number][] = [];
   const e: ShrinkEnv = {

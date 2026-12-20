@@ -1,7 +1,3 @@
-//! The sub-agent workspace RPCs: `PrepareSubAgentWorkspace`, `FinishSubAgentWorkspace` and
-//! `MergeSubAgentWorkspaces`. They change files in a VM without an action token, so only the
-//! Agent Runtime may call them. The checks here only refuse early: the VM daemon validates again.
-
 use std::collections::HashSet;
 
 use guard_proto::computer::v1::{
@@ -20,14 +16,10 @@ use crate::desktop::{
     WorkspaceRequest,
 };
 
-/// Most characters of a `request_id`.
 const MAX_REQUEST_ID_CHARS: usize = 64;
-/// Most branches of one merge.
 const MAX_MERGE_BRANCHES: usize = 16;
-/// How a `repo_path` starts: a path in the agent's home.
 const HOME_PREFIX: &str = "~/";
 
-/// Validates a `sub_agent_id`: a ULID.
 fn sub_agent_id(id: &str) -> Result<(), Status> {
     if !is_ulid(id) {
         return Err(Status::invalid_argument("sub_agent_id must be a ULID"));
@@ -35,7 +27,6 @@ fn sub_agent_id(id: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates a `request_id`: 1 to 64 characters of `[A-Za-z0-9_-]`.
 fn request_id(id: &str) -> Result<(), Status> {
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
     if id.is_empty() || id.len() > MAX_REQUEST_ID_CHARS || !id.bytes().all(allowed) {
@@ -46,7 +37,6 @@ fn request_id(id: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates a `repo_path`: a `~/` path, or empty (no repository) unless `required`.
 fn repo_path(path: &str, required: bool) -> Result<(), Status> {
     if path.is_empty() && required {
         return Err(Status::invalid_argument("repo_path must not be empty"));
@@ -57,7 +47,6 @@ fn repo_path(path: &str, required: bool) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the commit id in `field`: empty, or 40 or 64 hex characters.
 fn sha(field: &'static str, sha: &str) -> Result<(), Status> {
     let hex = matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| b.is_ascii_hexdigit());
     if !sha.is_empty() && !hex {
@@ -68,8 +57,6 @@ fn sha(field: &'static str, sha: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the branches of a merge: 1 to 16, each a sub-agent named once with a valid
-/// `head_sha`.
 fn branches(branches: &[SubAgentMergeBranch]) -> Result<(), Status> {
     if branches.is_empty() || branches.len() > MAX_MERGE_BRANCHES {
         return Err(Status::invalid_argument("branches must hold 1 to 16"));
@@ -87,12 +74,10 @@ fn branches(branches: &[SubAgentMergeBranch]) -> Result<(), Status> {
     Ok(())
 }
 
-/// The path as the driver takes it: `None` for no repository.
 fn optional(path: String) -> Option<String> {
     (!path.is_empty()).then_some(path)
 }
 
-/// The wire form of what a merge did to the target branch.
 fn target_of(target: MergeTarget) -> SubAgentMergeTarget {
     match target {
         MergeTarget::Updated => SubAgentMergeTarget::Updated,
@@ -101,7 +86,6 @@ fn target_of(target: MergeTarget) -> SubAgentMergeTarget {
     }
 }
 
-/// The wire form of what a merge did with one branch.
 fn outcome_of(outcome: MergeOutcome) -> SubAgentMergeOutcome {
     match outcome {
         MergeOutcome::Merged => SubAgentMergeOutcome::Merged,
@@ -113,7 +97,6 @@ fn outcome_of(outcome: MergeOutcome) -> SubAgentMergeOutcome {
     }
 }
 
-/// The wire form of one branch's result.
 fn result_of(merged: MergedWorkspace) -> SubAgentMergeResult {
     SubAgentMergeResult {
         sub_agent_id: merged.sub_agent_id,
@@ -123,7 +106,6 @@ fn result_of(merged: MergedWorkspace) -> SubAgentMergeResult {
     }
 }
 
-/// The wire form of a merge.
 fn merged_of(merged: MergedWorkspaces) -> MergeSubAgentWorkspacesResponse {
     MergeSubAgentWorkspacesResponse {
         target: target_of(merged.target) as i32,
@@ -132,7 +114,6 @@ fn merged_of(merged: MergedWorkspaces) -> MergeSubAgentWorkspacesResponse {
     }
 }
 
-/// What the driver must merge for `r`.
 fn merge_request(r: MergeSubAgentWorkspacesRequest) -> MergeRequest {
     let branch = |b: SubAgentMergeBranch| MergeBranch {
         sub_agent_id: b.sub_agent_id,
@@ -148,7 +129,6 @@ fn merge_request(r: MergeSubAgentWorkspacesRequest) -> MergeRequest {
 }
 
 impl ComputerService {
-    /// `PrepareSubAgentWorkspace`.
     pub(super) async fn prepare_sub_agent_workspace_of(
         &self,
         request: Request<PrepareSubAgentWorkspaceRequest>,
@@ -176,7 +156,6 @@ impl ComputerService {
         }))
     }
 
-    /// `FinishSubAgentWorkspace`.
     pub(super) async fn finish_sub_agent_workspace_of(
         &self,
         request: Request<FinishSubAgentWorkspaceRequest>,
@@ -202,7 +181,6 @@ impl ComputerService {
         }))
     }
 
-    /// `MergeSubAgentWorkspaces`.
     pub(super) async fn merge_sub_agent_workspaces_of(
         &self,
         request: Request<MergeSubAgentWorkspacesRequest>,

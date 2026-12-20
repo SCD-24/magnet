@@ -22,7 +22,6 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
 
-/** Banner texts of a save that did not go through. */
 export const BANNERS = {
   stale:
     'This routine was changed elsewhere. Close this dialog and open it again to see the latest.',
@@ -31,33 +30,25 @@ export const BANNERS = {
   failed: "Couldn't save the routine. Try again.",
 } as const;
 
-/** Inputs of {@link useRoutineForm}. */
 export interface RoutineFormDeps {
   api: Pick<RoutinesApi, 'createRoutine' | 'updateRoutine' | 'listAgentRooms'>;
   agentId: string;
-  /** The routine being edited; omit to create one. */
   routine?: RoutineJson;
   onUnauthorized: () => void;
-  /** Called with the saved routine. */
   onSaved: (routine: RoutineJson) => void;
-  /** Called when a save was rejected because the routine changed elsewhere. */
   onStale: () => void;
 }
 
 interface FormState extends RoutineValues {
-  /** True once Save was pressed, so errors show live from then on. */
   attempted: boolean;
   submitting: boolean;
   banner: string;
   serverErrors: FieldErrors;
 }
 
-/** The form as the dialog renders it. */
 export interface RoutineForm extends RoutineValues {
-  /** True for an event routine: only name and prompt are editable. */
   eventOnly: boolean;
   editing: boolean;
-  /** Cron text of the schedule; '' while its detail is incomplete. */
   cron: string;
   errors: FieldErrors;
   banner: string;
@@ -69,12 +60,10 @@ export interface RoutineForm extends RoutineValues {
   setEnabled: (enabled: boolean) => void;
   setDelivery: (delivery: RoutineDelivery) => void;
   setDeliveryRoom: (roomId: string) => void;
-  /** Rooms the agent is in; loaded the first time Room is chosen. */
   rooms: AgentRooms;
   submit: () => void;
 }
 
-/** The rooms a routine can post to: not asked yet, loading, loaded or failed. */
 export type AgentRooms =
   { phase: 'idle' | 'loading' | 'failed' } | { phase: 'loaded'; rooms: Room[] };
 
@@ -111,7 +100,6 @@ function isInvalid(error: ApiError): boolean {
   return error.status === HTTP_BAD_REQUEST || error.status === HTTP_UNPROCESSABLE;
 }
 
-/** Applies the outcome of a failed save to the form. */
 function onFailed(patch: Patch, deps: RoutineFormDeps) {
   return (error: unknown): void => {
     const none = { submitting: false, serverErrors: {} };
@@ -155,7 +143,6 @@ function setters(patch: Patch, schedule: Schedule) {
   };
 }
 
-/** Loads the agent's rooms once room delivery is first chosen; a 401 ends the session. */
 function useAgentRooms(deps: RoutineFormDeps, wanted: boolean): AgentRooms {
   const [rooms, setRooms] = useState<AgentRooms>({ phase: 'idle' });
   const mounted = useMounted();
@@ -176,11 +163,6 @@ function useAgentRooms(deps: RoutineFormDeps, wanted: boolean): AgentRooms {
   return rooms;
 }
 
-/**
- * State and actions of the routine dialog: create a schedule routine or edit an existing one.
- * @param deps - the client, the agent, the routine being edited and the callbacks.
- * @returns the form.
- */
 export function useRoutineForm(deps: RoutineFormDeps): RoutineForm {
   const [state, patch] = usePatchState<FormState>(initialState(deps.routine));
   const rooms = useAgentRooms(deps, state.delivery === 'room');

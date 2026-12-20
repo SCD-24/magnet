@@ -10,15 +10,8 @@ const MODE_OPTIONS: ReadonlyArray<{ mode: BrainMode; label: string }> = [
   { mode: 'on', label: 'On: lessons are recorded and used' },
 ];
 
-/** Lesson states that count as lessons in use. */
 const LIVE_STATES = ['candidate', 'active', 'strong'] as const;
 
-/**
- * Compact three-number strip: lessons in use, archived lessons, and the lessons that would have
- * been served in shadow mode.
- * @param props - the stats.
- * @returns the strip.
- */
 export function StatsStrip({ stats }: { stats: BrainStats }) {
   const byState = stats.lessons_by_state;
   const live = LIVE_STATES.reduce((sum, state) => sum + byState[state], 0);
@@ -61,7 +54,6 @@ function ModeSelect({ label, value, onChange }: ModeSelectProps) {
   );
 }
 
-/** Saves a mode for one agent, or the default when `agentId` is null. */
 function useModeChange({ api, brain, page }: Context) {
   return (agentId: string | null, mode: BrainMode): void => {
     const save = (): Promise<unknown> =>
@@ -73,11 +65,9 @@ function useModeChange({ api, brain, page }: Context) {
   };
 }
 
-/** Whether the default or any agent has the brain on. */
 const isOn = (data: BrainData): boolean =>
   data.defaultMode === 'on' || Object.values(data.modes).includes('on');
 
-/** @returns the notice shown when the server has the lesson job turned off. */
 function JobOffNotice() {
   return (
     <p className="settings-help" role="status">
@@ -87,11 +77,6 @@ function JobOffNotice() {
   );
 }
 
-/**
- * The brain mode of the user's default and of each agent; an agent with none follows the default.
- * @param props - the loaded data, the agents and the page context.
- * @returns the section.
- */
 export function Modes({ data, agents, ctx }: { data: BrainData; agents: Agent[]; ctx: Context }) {
   const change = useModeChange(ctx);
   return (

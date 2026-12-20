@@ -28,7 +28,6 @@ const hit = (taint: string[] = []) =>
     ...{ taint, score: 1 },
   });
 
-/** A fake Retrieval client that answers `res` (or never answers) and records each request. */
 function fakeClient(res: MessageInitShape<typeof SearchResponseSchema> | 'never' = {}) {
   const search = vi.fn<
     (req: SearchRequest, opts?: { signal?: AbortSignal }) => Promise<SearchResponse>

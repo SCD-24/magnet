@@ -16,7 +16,6 @@ function client() {
   return { gate, last };
 }
 
-/** A client whose every call answers `status` with `body`. */
 function answering(status: number, body: unknown) {
   global.fetch = jest.fn(() =>
     Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(body) }),

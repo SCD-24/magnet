@@ -28,7 +28,6 @@ const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
    depth, name, brief, tools_ceiling, status)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'b', '["files.read"]', 'running')`;
 
-/** A task whose task.created event names the thread it runs in; returns the task id. */
 async function task(userId: string, threadId: string): Promise<string> {
   const taskId = ulid();
   await withUserContext(pool, userId, (c) =>
@@ -37,7 +36,6 @@ async function task(userId: string, threadId: string): Promise<string> {
   return taskId;
 }
 
-/** A pending approval of a task, optionally stamped with the sub-agent that asked. */
 async function approval(userId: string, taskId: string, subAgentId?: string): Promise<string> {
   const id = ulid();
   await withUserContext(pool, userId, (c) =>
@@ -46,7 +44,6 @@ async function approval(userId: string, taskId: string, subAgentId?: string): Pr
   return id;
 }
 
-/** Where a sub-agent hangs in its tree; a nested one names its parent sub-agent. */
 interface Spawn {
   parent: string;
   root: string;
@@ -54,7 +51,6 @@ interface Spawn {
   parentSubAgentId?: string;
 }
 
-/** A runtime.sub_agent row owned by `userId`; depth follows from having a parent sub-agent. */
 async function subAgent(userId: string, name: string, s: Spawn): Promise<string> {
   const id = ulid();
   const nested = s.parentSubAgentId !== undefined;
@@ -76,7 +72,6 @@ async function list(query: string, user = 'a'): Promise<Listed[]> {
 const inThread = (threadId: string, user?: string): Promise<Listed[]> =>
   list(`threadId=${threadId}`, user);
 
-/** A root task in the user's chat thread and one sub-agent child on its own private thread. */
 async function spawnChild(userId: string): Promise<{
   chat: string;
   privateThread: string;

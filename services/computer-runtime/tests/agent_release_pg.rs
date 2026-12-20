@@ -1,6 +1,3 @@
-//! Releasing a deleted agent's shared-VM desktop and control lock against Postgres (skipped
-//! without `DATABASE_URL`, which CI sets): the delete path and the cross-tenant reconcile, under
-//! `computer_service`'s grants and row-level security.
 mod common;
 
 use common::pg::{env, seed, ulid, Env};
@@ -9,7 +6,6 @@ use computer_runtime::control::Action;
 use computer_runtime::machine::DeleteReason;
 use sqlx::postgres::PgPool;
 
-/// Runs `sql` (binds `user`, `agent`) on the plain pool scoped to `user`, as the seeding does.
 async fn as_owner(pool: &PgPool, user: &str, agent: &str, sql: &'static str) {
     let mut tx = pool.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -26,7 +22,6 @@ async fn as_owner(pool: &PgPool, user: &str, agent: &str, sql: &'static str) {
     tx.commit().await.unwrap();
 }
 
-/// A second agent of `user`.
 async fn add_agent(pool: &PgPool, user: &str) -> String {
     let agent = ulid();
     let sql = "INSERT INTO registry.agent (id, owner_id, status) \
@@ -35,7 +30,6 @@ async fn add_agent(pool: &PgPool, user: &str) -> String {
     agent
 }
 
-/// The agents of `user` with a desktop row, and those with a control lock row, sorted.
 async fn rows_of(e: &Env, user: &str) -> (Vec<String>, Vec<String>) {
     let mut tx = scoped(&e.admin, "computer_service", user).await;
     let read = |table: &'static str| {
@@ -48,7 +42,6 @@ async fn rows_of(e: &Env, user: &str) -> (Vec<String>, Vec<String>) {
     (desktops, locks)
 }
 
-/// A user with two agents, each with a desktop on the RUNNING shared VM and a control lock.
 async fn two_agents(e: &Env) -> (String, String, String) {
     let (user, a) = seed(&e.admin).await;
     let b = add_agent(&e.admin, &user).await;
@@ -99,7 +92,6 @@ async fn the_reconcile_releases_a_purged_agents_rows_and_keeps_the_others() {
     )
     .await;
 
-    // Other tests' rows may be released too, so only this user's rows are checked exactly.
     assert!(e.lifecycle.reconcile_orphans().await >= 2);
     assert_eq!(rows_of(&e, &user).await, (vec![b.clone()], vec![b.clone()]));
     e.lifecycle.reconcile_orphans().await;

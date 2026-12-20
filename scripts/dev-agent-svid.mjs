@@ -1,6 +1,4 @@
 #!/usr/bin/env node
-// Mint a dev agent SVID (SAN URI spiffe://magnet.local/agent/<ulid>) signed by the dev CA.
-// Usage: node scripts/dev-agent-svid.mjs <agentUlid> --ca-cert ca.crt --ca-key ca.key --out "$GUARD_TLS_DIR"
 /* global process, console */
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,7 +7,6 @@ import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-/** Exit status for a usage error. */
 const USAGE_EXIT_CODE = 2;
 const { values, positionals } = parseArgs({
   allowPositionals: true,

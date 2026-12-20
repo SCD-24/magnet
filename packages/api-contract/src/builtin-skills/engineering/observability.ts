@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The observability engineering skill. */
 export const OBSERVABILITY: EngineeringSkill = {
   key: 'observability',
   name: 'observability',

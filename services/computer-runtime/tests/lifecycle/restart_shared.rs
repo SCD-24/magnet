@@ -1,6 +1,3 @@
-//! `RestartToApply` onto a fresh system disk, and `RestartSharedComputer`: the same restart of the
-//! user's shared VM, named by the user alone.
-
 #![allow(clippy::result_large_err)]
 
 use std::time::Duration;
@@ -17,12 +14,9 @@ use crate::common::{isolated, shared, Fixture, AGENT, T0, USER};
 
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
 const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
-/// How long each fake driver call of a slow boot takes.
 const BOOT: Duration = Duration::from_secs(60);
-/// Driver calls a slow boot waits out, with room to spare, before it settles.
 const BOOT_CALLS: u32 = 4;
 
-/// The isolated VM of `AGENT`, running.
 async fn isolated_vm(e: &Env<Fixture>) -> VmRow {
     let change = Change {
         isolated: true,
@@ -38,7 +32,6 @@ async fn isolated_vm(e: &Env<Fixture>) -> VmRow {
         .unwrap()
 }
 
-/// `RestartToApply` of `AGENT` as the RPC runs it, waiting for the boot to settle.
 async fn restart_agent(e: &Env<Fixture>, fresh: bool) -> VmRow {
     let starting = e
         .lifecycle
@@ -63,7 +56,6 @@ fn assert_refused(result: Result<VmRow, tonic::Status>, message: &str) {
     );
 }
 
-/// Records a program of `agent` on `vm`, ended as a start the daemon answered.
 async fn program(e: &Env<Fixture>, vm: &VmRow, agent: &str) {
     e.programs.record_owner(vm, agent, T0, T0).await.unwrap();
     e.programs.end_start(vm, agent).await.unwrap();

@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The resilience engineering skill. */
 export const RESILIENCE: EngineeringSkill = {
   key: 'resilience',
   name: 'resilience',

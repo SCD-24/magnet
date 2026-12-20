@@ -22,7 +22,6 @@ const ids = (...services: string[]): readonly string[] => services.map(spiffeId)
 const GATEWAY = ids('channel-gateway');
 const PLATFORM = ids('platform-api');
 
-/** Allowed caller SPIFFE IDs per ChannelLinks RPC (documented in the README). */
 export const CHANNEL_LINKS_ALLOWED_CALLERS = {
   resolveChannelSender: GATEWAY,
   createLinkCode: GATEWAY,
@@ -104,11 +103,6 @@ function codeHandlers(
 
 type IdentityImpl = Pick<Impl, 'listChannelIdentities' | 'checkDestination'>;
 
-/**
- * Handlers that mutate channel identities.
- * @param pool - pg pool.
- * @returns the unlink and set-default handlers.
- */
 function identityMutationHandlers(
   pool: pg.Pool,
 ): Pick<Impl, 'unlinkChannelIdentity' | 'setDefaultNotificationIdentity'> {
@@ -151,11 +145,6 @@ function identityHandlers(pool: pg.Pool): IdentityImpl {
   };
 }
 
-/**
- * Handlers for per-agent notification prefs.
- * @param pool - pg pool.
- * @returns the get/set prefs handlers.
- */
 function agentPrefsHandlers(
   pool: pg.Pool,
 ): Pick<Impl, 'getAgentNotificationPrefs' | 'setAgentNotificationPrefs'> {
@@ -189,11 +178,6 @@ function prefsHandlers(pool: pg.Pool): Pick<Impl, 'getNotificationRoute'> {
   };
 }
 
-/**
- * Build the ChannelLinks handlers.
- * @param pool - pg pool.
- * @returns the ChannelLinks service implementation.
- */
 export function createChannelLinksHandlers(pool: pg.Pool): Impl {
   return {
     ...codeHandlers(pool),
@@ -204,11 +188,6 @@ export function createChannelLinksHandlers(pool: pg.Pool): Impl {
   };
 }
 
-/**
- * Register the ChannelLinks service on a Connect router.
- * @param router - router to register on.
- * @param pool - pg pool backing the handlers.
- */
 export function registerChannelLinks(router: ConnectRouter, pool: pg.Pool): void {
   router.service(ChannelLinks, createChannelLinksHandlers(pool));
 }

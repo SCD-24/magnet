@@ -71,7 +71,6 @@ describe('RoomPane New agent from an empty room', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New agent' }));
     expect(onNewAgentThen).toHaveBeenCalledTimes(1);
     expect(props.onNewAgent).not.toHaveBeenCalled();
-    // The modal creates the agent: the session lists it, then the callback runs.
     await act(async () => {
       view.rerender(<RoomPane {...{ ...props, agents: [ATLAS, NEW] }} />);
       created(NEW);

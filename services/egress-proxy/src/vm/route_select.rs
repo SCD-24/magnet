@@ -1,34 +1,18 @@
-//! Picks the secret for one intercepted request from the host's routes.
-//!
-//! Mirrors `selectRoute` in `packages/api-contract/src/secret-routing.ts`; the contract is
-//! `packages/api-contract/src/secret-routing.vectors.json`. Pure: no I/O, no logging.
-
-/// Hosts whose paths are case-insensitive: prefix and path are lower-cased for them.
 pub const FOLDED_HOSTS: [&str; 3] = ["github.com", "api.github.com", "uploads.github.com"];
 
 const SEPARATOR: char = '/';
 const PERCENT: u8 = b'%';
 const HEX_RADIX: u32 = 16;
 const DOT_SEGMENTS: [&str; 2] = [".", ".."];
-/// The path ends at the first of these; the caller should already have cut the query.
 const PATH_END: [char; 2] = ['?', '#'];
 
-/// One secret routed on a host. An empty `agents` means no agent may use it (#45 W8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Route {
-    /// Secret handle.
     pub handle: String,
-    /// Canonical path prefixes: leading `/`, no trailing `/`, valid segments.
     pub prefixes: Vec<String>,
-    /// Agents this secret is attached to; empty means no agent: the route is never selected.
     pub agents: Vec<String>,
-    /// Also the default for this host although it has prefixes.
     pub unscoped_default: bool,
-    /// Keep an `Authorization` header the client already sent.
     pub respect_existing_auth: bool,
-    /// "Ask me each time" (#45, infosec G1): the secret is injected only while an open secret window
-    /// of the calling agent names it, whatever the VM allows otherwise and whether or not the route
-    /// is attached to the agent.
     pub ask_each_time: bool,
 }
 
@@ -42,17 +26,13 @@ impl Route {
     }
 }
 
-/// Which rule picked the route. No selection is `None` from [`select`] (log label `none`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
-    /// Longest whole-segment prefix match.
     Prefix,
-    /// The default of a route attached to the calling agent.
     AgentDefault,
 }
 
 impl Tier {
-    /// The log label.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -62,22 +42,12 @@ impl Tier {
     }
 }
 
-/// The chosen route and the rule that chose it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Selection<'a> {
-    /// The route whose secret is injected.
     pub route: &'a Route,
-    /// The rule that picked it.
     pub tier: Tier,
 }
 
-/// Picks the route for one request, or `None` when no route applies.
-///
-/// Only routes attached to `agent` are eligible; with `system` or no agent none is, and a route
-/// with no agents never is (#45 W8). A route that is `ask_each_time` is never eligible here: it
-/// needs an open window ([`select_open`]). Among eligible routes the longest whole-segment prefix
-/// match wins (the first listed on a tie); otherwise the first default route. `path` is the path
-/// as sent; anything from `?` or `#` is ignored.
 #[must_use]
 pub fn select<'a>(
     routes: &'a [Route],
@@ -89,11 +59,6 @@ pub fn select<'a>(
     select_with(routes, host, path, |r| usable_plain(r, agent, system))
 }
 
-/// [`select`] with open secret windows: a route is also eligible when [`window_grants`] it.
-/// `attached` says whether routes attached only to `agent` may be used without a window
-/// (`routing::attached_now`); a window grants a route attached to `agent` even when it is false.
-/// A route that is `ask_each_time` is eligible only when a window grants it: `attached` changes
-/// nothing for it (G1).
 #[must_use]
 pub fn select_open<'a>(
     routes: &'a [Route],
@@ -110,9 +75,6 @@ pub fn select_open<'a>(
     })
 }
 
-/// Whether an open window lets `agent` use `route`: never for `system` or no agent, and only when
-/// the route's handle is among the `open` handles. The route needs `agent` on its own list (the
-/// Guard's list never widens it); a route with no agents is granted to nobody.
 #[must_use]
 pub(crate) fn window_grants(
     route: &Route,
@@ -126,8 +88,6 @@ pub(crate) fn window_grants(
     route.lists(agent) && open.contains(&route.handle)
 }
 
-/// Whether the Guard must be asked about windows for `agent`: a route lists the agent and is
-/// `ask_each_time`, or attached secrets are withheld (`attached` false).
 #[must_use]
 pub(crate) fn needs_windows(routes: &[Route], agent: &str, attached: bool) -> bool {
     routes
@@ -135,7 +95,6 @@ pub(crate) fn needs_windows(routes: &[Route], agent: &str, attached: bool) -> bo
         .any(|r| r.lists(agent) && (r.ask_each_time || !attached))
 }
 
-/// The selection among the routes `pred` keeps; see [`select`].
 fn select_with<'a>(
     routes: &'a [Route],
     host: &str,
@@ -149,25 +108,17 @@ fn select_with<'a>(
         .or_else(|| select_default(&eligible))
 }
 
-/// [`eligible`] for a route that needs no window: an `ask_each_time` route never is (G1).
 #[must_use]
 pub(crate) fn usable_plain(route: &Route, agent: Option<&str>, system: bool) -> bool {
     !route.ask_each_time && eligible(route, agent, system)
 }
 
-/// The agent gate of [`select`]: a route attached to `agent` when the caller is not `system`. A
-/// route with no agents is eligible for nobody.
 #[must_use]
 pub(crate) fn eligible(route: &Route, agent: Option<&str>, system: bool) -> bool {
     let caller = if system { None } else { agent };
     caller.is_some_and(|a| route.lists(a))
 }
 
-/// Whether `path` lies under one of the route's prefixes on whole segments, with the same case
-/// folding, percent-decoding and dot-segment refusal as [`select`]; a route without prefixes covers
-/// the whole host. A path with a `.`/`..` segment or a bad escape is under no prefix. The route's
-/// `unscoped_default` flag is not consulted: it only decides which route the VM path picks for a
-/// path outside every prefix, and a token never asks for that.
 #[must_use]
 pub(crate) fn path_within_prefixes(route: &Route, host: &str, path: &str) -> bool {
     if route.prefixes.is_empty() {
@@ -182,7 +133,6 @@ fn is_folded_host(host: &str) -> bool {
     FOLDED_HOSTS.iter().any(|h| h.eq_ignore_ascii_case(host))
 }
 
-/// Lower-cases ASCII letters only, matching the TS reference; non-ASCII is left as is.
 fn fold_case(s: &str, fold: bool) -> String {
     if fold {
         s.to_ascii_lowercase()
@@ -191,7 +141,6 @@ fn fold_case(s: &str, fold: bool) -> String {
     }
 }
 
-/// Decoded, folded path segments; `None` when a segment is `.`/`..` or encoding is malformed.
 fn path_segments(path: &str, fold: bool) -> Option<Vec<String>> {
     let path = path.split(PATH_END).next().unwrap_or_default();
     let mut out = Vec::new();
@@ -205,7 +154,6 @@ fn path_segments(path: &str, fold: bool) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// Decodes `%XX` escapes once; `None` on a bad escape or invalid UTF-8.
 fn percent_decode(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
@@ -228,7 +176,6 @@ fn hex_byte(pair: &[u8]) -> Option<u8> {
     u8::try_from(hi * HEX_RADIX + lo).ok()
 }
 
-/// Segment count of the longest prefix of `route` matching `segments` on whole segments.
 fn longest_match(route: &Route, segments: &[String], fold: bool) -> Option<usize> {
     route
         .prefixes

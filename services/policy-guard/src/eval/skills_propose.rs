@@ -1,17 +1,9 @@
-//! The attended-task check on `skills@1:propose`: only a task the user started and still attends
-//! may propose a skill.
-
 use super::{Decision, STAGE_HARD};
 use crate::store::TaskPrincipal;
 
-/// Tool ref of the skill-proposal action.
 const SKILLS_PROPOSE_TOOL_REF: &str = "skills@1:propose";
-/// Reason of a skill proposal blocked because no user started and attends the task.
 const REASON_NEEDS_ATTENDED_TASK: &str = "skill_proposal_needs_attended_task";
 
-/// BLOCK for `skills@1:propose` unless the task was typed by the user (`requested_by = user`), no
-/// routine created it, it took no agent-message hop and no delegation. `unattended` only tightens.
-/// Every other tool ref, `skills@1:read` included, returns `None`.
 #[must_use]
 pub fn skills_propose_check(
     tp: &TaskPrincipal,

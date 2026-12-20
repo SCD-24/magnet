@@ -1,5 +1,3 @@
-//! Compiles the `guard.v1` protos plus the client-only `platform.v1` registry and Temporal subset.
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let protoc_path = protoc_bin_vendored::protoc_bin_path()?;
     std::env::set_var("PROTOC", protoc_path);
@@ -16,8 +14,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "../../proto/oauth/v1/broker.proto",
     ];
     tonic_prost_build::configure().compile_protos(&proto_files, &["../../proto"])?;
-    // Client-only: the guard calls UserDirectory.ResolveUser and Temporal SignalWorkflowExecution.
-    // Client-only: platform-api and oauth-broker call ToolAdmin (registry.v1).
     let client_files = [
         "../../proto/platform/v1/registry.proto",
         "../../proto/registry/v1/tool_admin.proto",

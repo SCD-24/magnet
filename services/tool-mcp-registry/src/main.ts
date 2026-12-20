@@ -28,14 +28,12 @@ import { registerToolRisk } from './tool-risk.js';
 
 const SERVICE_NAME = 'tool-mcp-registry';
 
-/** Running service handle: health port plus a close that stops every listener. */
 export interface Running {
   port: number;
   grpcPort?: number;
   close(): Promise<void>;
 }
 
-/** Config accepted by start: only PORT and LOG_LEVEL are required. */
 export type StartConfig = Pick<Config, 'PORT' | 'LOG_LEVEL'> & Partial<Config>;
 
 function registerRoutes(
@@ -58,7 +56,6 @@ function registerRoutes(
   });
 }
 
-/** Load the listed connectors; a refused data file is logged and left out. */
 async function loadConnectors(
   config: StartConfig,
   logger: ReturnType<typeof createLogger>,
@@ -70,7 +67,6 @@ async function loadConnectors(
   return connectors;
 }
 
-/** Stop the listeners in order, then end the pool. */
 async function closeAll(listeners: { close(): Promise<void> }[], pool: pg.Pool): Promise<void> {
   for (const l of listeners) await l.close();
   await pool.end();
@@ -115,13 +111,6 @@ async function startRpc(
   };
 }
 
-/**
- * Start tool-mcp-registry. The gRPC ToolRisk and ToolAdmin services run only when
- * DATABASE_URL and GRPC_PORT are configured.
- * @param config - parsed service configuration.
- * @returns the running service handle.
- * @throws Error when DATABASE_URL is unset and NODE_ENV is production.
- */
 export async function start(config: StartConfig): Promise<Running> {
   if (config.DATABASE_URL === undefined && process.env.NODE_ENV === 'production') {
     throw new Error('DATABASE_URL is required when NODE_ENV is production');

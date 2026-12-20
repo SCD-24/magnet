@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * One-command local start: `pnpm dev:all`.
- * Validates .env against .env.example, checks the infra containers, creates dev mTLS material,
- * runs db:migrate, then starts every service in deploy/services.yaml with prefixed, colored logs.
- * Ctrl+C stops everything.
- */
 import { spawnSync } from 'node:child_process';
 import console from 'node:console';
 import { existsSync, readFileSync } from 'node:fs';
@@ -29,29 +23,15 @@ const EXIT_FAIL = 1;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const composeDir = resolve(root, 'deploy/compose');
 
-/**
- * Print an error to stderr and exit 1.
- * @param {string} message - what to tell the user.
- * @returns {never}
- */
 function die(message) {
   console.error(message);
   process.exit(EXIT_FAIL);
 }
 
-/**
- * Read a file relative to the repo root.
- * @param {string} path - repo-relative path.
- * @returns {string} file contents.
- */
 function read(path) {
   return readFileSync(resolve(root, path), 'utf8');
 }
 
-/**
- * Read and validate `.env` against `.env.example`.
- * @returns {Record<string, string>} parsed dotenv values.
- */
 function loadEnv() {
   if (!existsSync(resolve(root, '.env'))) {
     throw new Error(
@@ -64,11 +44,6 @@ function loadEnv() {
   return parseEnv(envText);
 }
 
-/**
- * Run a `docker compose` query and return its stdout.
- * @param {string[]} args - arguments after `docker compose`.
- * @returns {string} raw stdout.
- */
 function dockerCompose(args) {
   const result = spawnSync('docker', ['compose', ...args], { cwd: root, encoding: 'utf8' });
   if (result.error || result.status !== 0) {
@@ -78,12 +53,6 @@ function dockerCompose(args) {
   return result.stdout;
 }
 
-/**
- * Fail unless every infra container is running or, for one-shot jobs, has exited 0.
- * App services and `migrate` are not checked.
- * @param {{ services?: { name: string }[] }} manifest - parsed deploy manifest.
- * @returns {void}
- */
 function checkInfra(manifest) {
   const configured = parseServiceLines(dockerCompose(['config', '--services']));
   const expected = infraServices(configured, manifest);
@@ -97,11 +66,6 @@ function checkInfra(manifest) {
   );
 }
 
-/**
- * Ensure dev TLS material exists and say what happened (never key contents).
- * @param {{ services?: unknown[] }} manifest - parsed deploy manifest.
- * @returns {void}
- */
 function prepareTls(manifest) {
   const tlsDir = resolveTlsDir(composeDir);
   const result = ensureDevTls({ manifest, tlsDir });
@@ -115,11 +79,6 @@ function prepareTls(manifest) {
   }
 }
 
-/**
- * Apply database migrations; exit with their status on failure.
- * @param {Record<string, string>} dotenv - parsed .env.
- * @returns {void}
- */
 function migrate(dotenv) {
   const env = { ...process.env, DATABASE_URL: dotenv.DATABASE_URL };
   const result = spawnSync('pnpm', ['db:migrate'], { cwd: root, stdio: 'inherit', env });
@@ -128,12 +87,6 @@ function migrate(dotenv) {
   process.exit(result.status ?? EXIT_FAIL);
 }
 
-/**
- * Start every service from the manifest.
- * @param {{ services: unknown[] }} manifest - parsed deploy manifest.
- * @param {Record<string, string>} dotenv - parsed .env.
- * @returns {void}
- */
 function startServices(manifest, dotenv) {
   const tlsDir = resolveTlsDir(composeDir);
   const specs = buildServiceList(manifest, dotenv, { composeDir, tlsDir });
@@ -142,10 +95,6 @@ function startServices(manifest, dotenv) {
   runServices(specs, root);
 }
 
-/**
- * Entry point.
- * @returns {void}
- */
 function main() {
   preferRustup();
   const dotenv = loadEnv();

@@ -5,7 +5,6 @@ import {
   type CargoMetadata,
 } from '../scripts/test-integration.mjs';
 
-/** Minimal `cargo metadata --no-deps` shape: two selected packages, one gated target, one bystander. */
 const metadata: CargoMetadata = {
   packages: [
     {
@@ -55,7 +54,6 @@ describe('selectCargoTests', () => {
       tests: ['control', 'driver_firecracker', 'execute'],
       features: ['firecracker-it'],
     });
-    // Only the package that needs the feature passes it to cargo.
     expect(runs[0]?.features).toEqual([]);
   });
 
@@ -97,7 +95,6 @@ describe('selectCargoTests', () => {
     expect(cargoSelectionProblems(selection)).toEqual([
       'INTEGRATION_CARGO_FEATURES names features no integration target requires: firecracker-ti',
     ]);
-    // A feature required by a non-selected package is unknown for this selection too.
     expect(
       selectCargoTests(metadata, ['policy-guard'], ['firecracker-it']).unknownFeatures,
     ).toEqual(['firecracker-it']);

@@ -1,5 +1,3 @@
-//! The body scrubber: whole, split and derived secrets, and the stream wrapper.
-
 use std::fmt::Write;
 use std::sync::{Arc, Mutex};
 
@@ -21,7 +19,6 @@ fn marker() -> String {
     String::from_utf8(MARKER.to_vec()).unwrap()
 }
 
-/// Scrubs `chunks` through one scrubber, as the relay does.
 fn run(secrets: &[&str], chunks: &[&[u8]]) -> String {
     let mut s = BodyScrubber::new(secrets).expect("something to scrub");
     let mut out = Vec::new();
@@ -67,7 +64,6 @@ fn a_secret_split_at_every_byte_is_still_replaced() {
 
 #[test]
 fn a_secret_cut_off_at_the_end_of_the_body_is_kept_as_text() {
-    // A prefix of the secret is not the secret.
     assert_eq!(
         run(&[SECRET], &[b"ends Bearer fake-sec"]),
         "ends Bearer fake-sec"
@@ -85,7 +81,6 @@ fn a_plain_secret_without_a_scheme_is_replaced_whole() {
 
 #[test]
 fn a_basic_credential_is_scrubbed_encoded_decoded_and_as_password() {
-    // base64("user:pa55word")
     let secret = "Basic dXNlcjpwYTU1d29yZA==";
     let body = "e dXNlcjpwYTU1d29yZA== d user:pa55word p pa55word";
     let want = format!("e {m} d {m} p {m}", m = marker());
@@ -94,7 +89,6 @@ fn a_basic_credential_is_scrubbed_encoded_decoded_and_as_password() {
 
 #[test]
 fn a_short_derived_form_is_not_scrubbed() {
-    // The credential after the scheme is under six bytes: only the whole value counts.
     assert_eq!(
         run(&["Bearer ab"], &[b"ab Bearer ab"]),
         format!("ab {}", marker())
@@ -154,11 +148,9 @@ async fn a_body_error_drops_the_held_tail() {
         .filter_map(|r| r.as_ref().ok())
         .map(|b| String::from_utf8_lossy(b).into_owned())
         .collect();
-    // The held bytes (a possible secret prefix) are never flushed after an error.
     assert!(!sent.contains("fake-sec"), "{sent}");
 }
 
-/// A base64-looking value with every character that an encoder may rewrite.
 const TRICKY: &str = "abc+def/ghi=jkl";
 
 #[test]
@@ -258,7 +250,6 @@ fn a_character_outside_the_basic_plane_is_replaced_as_a_surrogate_pair() {
 
 #[test]
 fn the_credential_and_password_of_a_bearer_or_basic_value_are_scrubbed_encoded_too() {
-    // base64("user:pa55word/+x") is "dXNlcjpwYTU1d29yZC8reA=="
     let secret = "Basic dXNlcjpwYTU1d29yZC8reA==";
     let body = r"c dXNlcjpwYTU1d29yZC8reA\u003d\u003d p pa55word\/+x p pa55word%2F%2Bx";
     assert_eq!(
@@ -282,7 +273,6 @@ fn a_secret_of_many_special_characters_keeps_the_pattern_count_bounded() {
     let secret = "a+b/c=d!e*f'g(h)i,j;k:l@m&n$o#p?q%r s[t]u{v}w|x";
     let count = patterns(&[secret]).len();
     assert!(count <= MAX_PATTERNS, "{count} patterns");
-    // The spellings that matter still match.
     let all_escaped = secret.chars().fold(String::new(), |mut acc, c| {
         if c.is_ascii_alphanumeric() {
             acc.push(c);
@@ -313,9 +303,6 @@ fn an_encoded_value_in_a_response_header_counts_as_a_leak() {
     assert!(!leaks(&HeaderValue::from_static("https://x/cb?k=abc"), &m));
 }
 
-/// `Basic base64(user:password)` for a `password` of `chars` CJK characters: about 8,174
-/// characters for 2,040, near the 8,192 an API client may store. Every character is escaped in
-/// both encodings, which is the costliest shape of secret.
 fn worst_basic(chars: usize) -> String {
     let password: String = (0..chars)
         .map(|i| char::from_u32(0x4e00 + u32::try_from(i).unwrap()).unwrap())
@@ -339,8 +326,6 @@ fn a_long_non_ascii_basic_secret_stays_within_the_pattern_budget() {
     let list = patterns(&[&secret]);
     let built = started.elapsed();
     assert!(list.len() <= MAX_PATTERNS, "{} patterns", list.len());
-    // The plain forms (value, credential, `user:password`, password) are kept past the budget;
-    // they are as long as the secret, so allow for them on top of it.
     assert!(
         total(&list) <= MAX_PATTERN_BYTES + 4 * secret.len(),
         "{} bytes",
@@ -355,7 +340,6 @@ fn the_worst_case_secret_is_built_and_scanned_in_bounded_time() {
     let started = Instant::now();
     let matcher = Arc::new(Matcher::build(&[&secret]).unwrap().expect("a matcher"));
     let built = started.elapsed();
-    // 1 MiB that never matches, in 16 KiB chunks: one pass, not one pass per pattern.
     let chunk = vec![b'a'; 16 * 1024];
     let mut scrubber = BodyScrubber::with(matcher);
     let started = Instant::now();
@@ -380,7 +364,6 @@ fn the_raw_and_base64_forms_are_scrubbed_whatever_the_budget() {
     let body = format!("a {secret} b {credential} c user:{password} d {password} e");
     let want = format!("a {m} b {m} c {m} d {m} e", m = marker());
     assert_eq!(run(&[&secret], &[body.as_bytes()]), want);
-    // Even a budget of nothing keeps what is required.
     let mut tiny = Patterns::new(0, 0);
     tiny.require(secret.clone().into_bytes());
     add_encoded(&[secret.clone().into_bytes()], &mut tiny);
@@ -389,8 +372,6 @@ fn the_raw_and_base64_forms_are_scrubbed_whatever_the_budget() {
 
 #[test]
 fn the_budget_drops_the_least_likely_spellings_first() {
-    // Room for the plain form and one more: the all-escaped spelling of a few characters
-    // is a uniform one, kept before any combination.
     let mut tight = Patterns::new(3, 1_000);
     tight.require(TRICKY.as_bytes().to_vec());
     add_encoded(&[TRICKY.as_bytes().to_vec()], &mut tight);
@@ -432,7 +413,6 @@ fn a_matcher_that_cannot_be_built_is_an_error_not_nothing_to_scrub() {
     let patterns = vec![b"some-secret-value".to_vec()];
     let failed = Matcher::from_patterns_with(&patterns, |_| None);
     assert!(matches!(failed, Err(MatcherUnavailable)));
-    // No patterns is still "nothing to scrub", and the builder is not even asked.
     let none = Matcher::from_patterns_with(&[], |_| panic!("no patterns, no build"));
     assert!(matches!(none, Ok(None)));
     let built = Matcher::from_patterns_with(&patterns, Matcher::build_automaton);
@@ -449,7 +429,6 @@ fn the_relay_refuses_a_response_it_cannot_scrub() {
         refusal.extensions().get::<ReasonCode>().map(|r| r.0),
         Some("response_scrub_unsupported")
     );
-    // A matcher or nothing to scrub passes through.
     assert!(matches!(super::matcher_or_refusal(Ok(None)), Ok(None)));
 }
 
@@ -485,7 +464,6 @@ fn an_expired_entry_is_dropped_when_another_set_hits_the_cache() {
     })
     .unwrap();
     assert_eq!(cache.lock().unwrap().len(), 2);
-    // 70 s after `old` was built and 20 s after `live`: a hit on `live` sweeps `old` out.
     let hit = cached(&cache, start + Duration::from_secs(70), live, || {
         panic!("a live entry is reused, not rebuilt")
     });

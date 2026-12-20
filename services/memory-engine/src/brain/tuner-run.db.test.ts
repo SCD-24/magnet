@@ -12,8 +12,6 @@ import { pausedGroups } from './lifecycle.js';
 import { tuneUser } from './tuner-run.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
-// The other brain suites' clock: their concurrent job runs cover this suite's users too, so a run
-// at another time would learn over (and archive) their lessons.
 const NOW = new Date('2026-06-01T00:00:00Z');
 const DAY_MS = 86_400_000;
 const logger = createLogger('memory-engine-test', 'silent');
@@ -32,7 +30,6 @@ const after = (from: Date, days: number): Date => new Date(from.getTime() + days
 const EVENT_SQL = `INSERT INTO event_log.event
     (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, 'tool.outcome', $4, $5, $6, 'test', 'system')`;
-// The row writeLesson inserts for a fix seen in three tasks.
 const LESSON_SQL = `INSERT INTO brain.lesson (id, user_id, tool, program, subcommand, shape_key,
     error_class, kind, fix, state, tasks_seen, worked, failed, first_seen, last_seen, clean_evidence)
   VALUES ($1, $2, 'shell', 'git', 'clone', $3, 'exit:128', 'fix', '{"added":["c"]}', 'strong',
@@ -54,7 +51,6 @@ describe.skipIf(!hasDb)('brain tuner (requires DATABASE_URL)', () => {
   const rows = (user: string, table: string) =>
     asWriter(user, async (c) => (await c.query(`SELECT * FROM brain.${table}`)).rows);
 
-  /** Three observed tasks, then 20 followed uses (12 worked, 8 failed, never two failures in a row). */
   async function seedLesson(user: string) {
     const lessonId = unique();
     const outcomes = [
@@ -75,7 +71,6 @@ describe.skipIf(!hasDb)('brain tuner (requires DATABASE_URL)', () => {
     });
   }
 
-  /** Two later clones that fail in new tasks, so the replay has something to serve. */
   async function seedFailures(user: string) {
     await withUserContext(pool, user, async (c) => {
       for (const day of [2, 1]) {
@@ -102,7 +97,6 @@ describe.skipIf(!hasDb)('brain tuner (requires DATABASE_URL)', () => {
 
   const cursor = ulid(ago(300).getTime());
 
-  // Rows first, modes last: a concurrent job lists a user only once it has a mode.
   beforeAll(async () => {
     await seedLesson(tuned);
     await seedFailures(tuned);
@@ -128,7 +122,6 @@ describe.skipIf(!hasDb)('brain tuner (requires DATABASE_URL)', () => {
 
   it('tunes one step from the job, logs the change and keeps the cursor', async () => {
     await job(NOW);
-    // Another suite's run over every user may have reviewed this one first, half an hour earlier.
     const [state] = await rows(tuned, 'job_state');
     const reviewed = state?.['last_tuned_at'] as Date;
     expect(reviewed.getTime()).toBeLessThanOrEqual(NOW.getTime());
@@ -163,7 +156,6 @@ describe.skipIf(!hasDb)('brain tuner (requires DATABASE_URL)', () => {
       last_tuned_at: after(reviewed, 7),
       last_event_id: state?.['last_event_id'],
     });
-    // Nothing to replay: the proposed step serves nothing, so it is vetoed and nothing is written.
     expect(await rows(tuned, 'threshold_change')).toHaveLength(1);
   });
 

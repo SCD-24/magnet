@@ -1,41 +1,19 @@
-//! Environment-driven configuration.
-
 use std::fmt;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use crate::clients::PayloadKey;
 
-/// Env prefix for `GUARD_TLS_*` mTLS material.
 pub const TLS_ENV_PREFIX: &str = "GUARD";
-/// Workload path of the only service allowed to call the approval RPCs.
 pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
-/// Workload path of the agent runtime, allowed to propose agent messages and delegations.
 pub const AGENT_RUNTIME_WORKLOAD: &str = "/agent-runtime";
-/// Tool ref that agent-message rules and approvals are evaluated under.
 pub const AGENT_MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
-/// Tool ref that delegation rules and approvals are evaluated under.
 pub const DELEGATE_TOOL_REF: &str = "magnet.delegate";
-/// Deepest a delegated task may sit below the user's own task.
 pub const MAX_DELEGATION_DEPTH: i32 = 2;
-/// Tool ref that sub-agent spawn rules and approvals are evaluated under.
 pub const SPAWN_SUBAGENT_TOOL_REF: &str = "magnet.spawn_subagent";
-/// Default most sub-agents running at once under one root task (`SUB_AGENT_MAX_CONCURRENT`).
 pub const DEFAULT_SUB_AGENT_MAX_CONCURRENT: i32 = 20;
-/// Default deepest a sub-agent may sit below the user's task (`SUB_AGENT_MAX_DEPTH`).
 pub const DEFAULT_SUB_AGENT_MAX_DEPTH: i32 = 2;
-/// Default most sub-agents one root task may ever create (`SUB_AGENT_MAX_TOTAL`).
 pub const DEFAULT_SUB_AGENT_MAX_TOTAL: i32 = 50;
-/// What a sub-agent can never be granted nor use, whatever its parent holds. An entry is
-/// `tool_id:action`, `tool_id:*` (every action) or a bare tool ref. Every non-tool action kind
-/// (message, `request_review`, handoff, broadcast, `agent_request`, delegate) is refused from a
-/// sub-agent task separately. Approval-requiring actions are grantable and still ask the user.
-/// The `plan:*` entries are the lead's plan actions: a sub-agent reads its plan, reports on its
-/// own task and writes notes, and never changes the plan itself. `work_item:*` is the lead's
-/// work-item tool: only the lead of a task works items (`work_item_lead_only`, migration 0261), and
-/// deleting a sub-agent purges the items it owns, so the Guard refuses the grant too. `ask_user:*`
-/// is never held by a sub-agent: its turn has no reply surface the user watches, so a question it
-/// filed would sit in a child thread nobody sees until it expired (#958 L1 of the #1314 review).
 pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     "secrets:*",
     "routines:*",
@@ -56,89 +34,48 @@ pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     DELEGATE_TOOL_REF,
     AGENT_MESSAGE_TOOL_REF,
 ];
-/// Deepest a delegation started in a room may go: the lead's delegate cannot delegate again.
 pub const MAX_ROOM_DELEGATION_DEPTH: i32 = 1;
-/// Tool ref of the approval raised for a host the egress proxy refused.
 pub const EGRESS_TOOL_REF: &str = "magnet.egress";
-/// Action kind of that approval.
 pub const EGRESS_ACTION_KIND: &str = "EGRESS";
-/// Destination prefix of that approval. Not a URL, so the approval never converts to a rule.
 pub const EGRESS_DESTINATION_PREFIX: &str = "egress:";
-/// Workload path of the channel gateway, allowed to relay channel approvals.
 pub const CHANNEL_GATEWAY_WORKLOAD: &str = "/channel-gateway";
-/// Workload path of the MCP tool registry, the only caller allowed to introspect an MCP server.
 pub const TOOL_REGISTRY_WORKLOAD: &str = "/tool-mcp-registry";
-/// Default lifetime of a pending approval in seconds.
 pub const APPROVAL_TTL_SECS: i64 = 86_400;
-/// Lifetime of a pending approval for an unattended (routine) run: always 24 h, so an
-/// unanswered approval expires and fails the task instead of waiting on a human.
 pub const UNATTENDED_APPROVAL_TTL_SECS: i64 = 86_400;
-/// Seconds a run grant stays valid at most; it also ends when its run has no unfinished task.
 pub const RUN_GRANT_TTL_SECS: i64 = 86_400;
-/// Default `acr` value that counts as a step-up authentication.
 pub const DEFAULT_STEP_UP_ACR: &str = "stepup";
-/// Default maximum age of `auth_time` for a step-up, in seconds. Platform API's
-/// `STEP_UP_MAX_AGE_SECS` and the Keycloak realm's `loa-max-age` must equal it; the check is
-/// `infra/step-up-max-age.test.ts`, so change them together.
 pub const DEFAULT_STEP_UP_MAX_AGE_SECS: i64 = 300;
-/// Default per-request deadline for the intent judge, in milliseconds.
 pub const DEFAULT_INTENT_JUDGE_TIMEOUT_MS: u64 = 5_000;
-/// Default seconds a computer ALLOW stays executable. Only the guard reads
-/// `COMPUTER_DECISION_TTL_SECS`; the Computer Runtime enforces the signed token's own expiry.
 pub const DEFAULT_COMPUTER_DECISION_TTL_SECS: i64 = 60;
-/// Lifetime of a control token in seconds; Platform API renews it every 20 s while the user's
-/// take-over lasts.
 pub const CONTROL_TOKEN_TTL_SECS: u64 = 60;
-/// Interval between periodic key pushes.
 pub const KEY_PUSH_INTERVAL: Duration = Duration::from_secs(60);
-/// First retry delay after a failed key push.
 pub const KEY_PUSH_BACKOFF_MIN: Duration = Duration::from_secs(1);
-/// Largest retry delay after failed key pushes.
 pub const KEY_PUSH_BACKOFF_MAX: Duration = Duration::from_secs(30);
-/// Interval between sweeps for decided approvals whose workflow signal is unconfirmed.
 pub const RESIGNAL_INTERVAL: Duration = Duration::from_secs(15);
-/// Most unconfirmed approvals re-signalled per sweep.
 pub const RESIGNAL_BATCH: i32 = 100;
-/// Longest one sweep may take before it counts as a failure.
 pub const RESIGNAL_TIMEOUT: Duration = Duration::from_secs(60);
-/// First retry delay after a failed sweep.
 pub const RESIGNAL_BACKOFF_MIN: Duration = Duration::from_secs(5);
-/// Largest retry delay after failed sweeps.
 pub const RESIGNAL_BACKOFF_MAX: Duration = Duration::from_secs(120);
-/// Interval between retention sweeps (the first runs at startup).
 pub const SWEEP_INTERVAL: Duration = Duration::from_hours(1);
-/// How long an expired execution token or room-chain scope is kept before the sweep deletes it.
 pub const TOKEN_RETENTION: Duration = Duration::from_hours(24);
-/// Most rows of each kind one retention sweep deletes or expires.
 pub const SWEEP_BATCH: u64 = 1_000;
-/// Most users one retention sweep visits.
 pub const SWEEP_USER_BATCH: i32 = 500;
 
-/// Environment variable holding the Temporal payload key (`<keyId>:<base64>`, rotation list).
 const PAYLOAD_KEY_VAR: &str = "TEMPORAL_PAYLOAD_KEY";
-/// Environment variable selecting the destination gate mode.
 const GATE_MODE_VAR: &str = "GATE_MODE";
-/// The egress proxy's VM gate. The computer taint exemption applies only in `enforce`.
 const VM_GATE_MODE_VAR: &str = "EGRESS_VM_GATE_MODE";
-/// The per-routine grant stage of #860: off (default) reads nothing, shadow logs, enforce refuses.
 const ROUTINE_GRANT_MODE_VAR: &str = "ROUTINE_GRANT_MODE";
-/// With `1`, production accepts `GATE_MODE=off` (the documented rollback).
 const GATE_ALLOW_OFF_VAR: &str = "GATE_MODE_ALLOW_OFF";
 
-/// What the destination gate does with a tool call to a host that is not allowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum GateMode {
-    /// The gate does not run: no query, no log, no effect on any decision.
     #[default]
     Off,
-    /// The gate only logs what it would decide.
     Shadow,
-    /// The gate decides.
     Enforce,
 }
 
 impl GateMode {
-    /// The name `GATE_MODE` spells this mode with.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -148,7 +85,6 @@ impl GateMode {
         }
     }
 
-    /// Reads `var`; unset or empty is off and any other unknown value is an error.
     fn from_var(var: &str, get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         match get(var).as_deref() {
             None | Some("" | "off") => Ok(Self::Off),
@@ -159,8 +95,6 @@ impl GateMode {
     }
 }
 
-/// Production must choose `GATE_MODE` on purpose: unset or empty is refused, and so is `off`
-/// unless `GATE_MODE_ALLOW_OFF=1`. Outside production nothing is checked. The error names `GATE_MODE`.
 pub fn check_gate_mode_in_production(
     production: bool,
     get: impl Fn(&str) -> Option<String>,
@@ -176,9 +110,6 @@ pub fn check_gate_mode_in_production(
     }
 }
 
-/// Production encrypts the Temporal signal payload: `TEMPORAL_PAYLOAD_KEY` must be set and
-/// non-empty, like in the TypeScript services (#906, #946). Outside production nothing is
-/// checked here. The error names the variable.
 pub fn check_payload_key_in_production(
     production: bool,
     get: impl Fn(&str) -> Option<String>,
@@ -189,12 +120,8 @@ pub fn check_payload_key_in_production(
     Ok(())
 }
 
-/// With `1`, production accepts a plaintext `http://` OIDC issuer or JWKS URL.
 const OIDC_ALLOW_INSECURE_VAR: &str = "OIDC_ALLOW_INSECURE_HTTP";
 
-/// Production fetches OIDC discovery and keys only over TLS: `OIDC_ISSUER` and, when set and
-/// non-empty, `OIDC_JWKS_URL` must start with `https://` (ASCII case-insensitive) unless
-/// `OIDC_ALLOW_INSECURE_HTTP=1`. Outside production nothing is checked. The error names the variable.
 pub fn check_oidc_https_in_production(
     production: bool,
     get: impl Fn(&str) -> Option<String>,
@@ -220,7 +147,6 @@ pub fn check_oidc_https_in_production(
     Ok(())
 }
 
-/// A required environment variable is missing or malformed.
 #[derive(Debug)]
 pub struct ConfigError(pub String);
 
@@ -232,27 +158,18 @@ impl fmt::Display for ConfigError {
 
 impl std::error::Error for ConfigError {}
 
-/// Client certificate of the Temporal frontend connection (PEM file paths).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemporalTls {
-    /// Client certificate chain (`TEMPORAL_TLS_CERT`).
     pub cert: PathBuf,
-    /// Client private key (`TEMPORAL_TLS_KEY`).
     pub key: PathBuf,
-    /// CA bundle the frontend's certificate must chain to (`TEMPORAL_TLS_CA`).
     pub ca: PathBuf,
-    /// Name the frontend's certificate is verified for (`TEMPORAL_TLS_SERVER_NAME`); `None`
-    /// verifies the host of `TEMPORAL_ADDRESS`.
     pub server_name: Option<String>,
 }
 
-/// Variables naming the Temporal client certificate files; all set or all unset.
 const TEMPORAL_TLS_FILE_VARS: [&str; 3] =
     ["TEMPORAL_TLS_CERT", "TEMPORAL_TLS_KEY", "TEMPORAL_TLS_CA"];
 
 impl TemporalTls {
-    /// Reads the Temporal TLS variables; empty counts as unset. `None` when none of the files
-    /// is set; an error naming the variables when only some are.
     fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Option<Self>, ConfigError> {
         let set = |k: &str| get(k).filter(|v| !v.is_empty());
         let [cert, key, ca] = TEMPORAL_TLS_FILE_VARS.map(set);
@@ -282,76 +199,42 @@ impl TemporalTls {
     }
 }
 
-/// Service configuration.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Postgres connection string.
     pub database_url: String,
-    /// Agent Registry gRPC URL.
     pub principals_url: String,
-    /// `UserDirectory` gRPC URL.
     pub user_directory_url: String,
-    /// Tool registry gRPC URL.
     pub tool_risk_url: String,
-    /// Connector runner gRPC URL.
     pub executor_url: String,
-    /// Model gateway gRPC URL.
     pub intent_judge_url: String,
-    /// Deadline for one `IntentJudge.Judge` call; on expiry the stage is unavailable (ASK).
     pub intent_judge_timeout: Duration,
-    /// Egress proxy `KeyDistribution` gRPC URL.
     pub egress_keys_url: String,
-    /// Computer Runtime `KeyDistribution` gRPC URL (`COMPUTER_KEYS_URL`); unset or empty means
-    /// the guard pushes no keys to the runtime, which then refuses computer and file actions.
     pub computer_keys_url: Option<String>,
-    /// Directory holding signing key PEMs and sidecar json files.
     pub signing_key_dir: PathBuf,
-    /// Directory holding the key-set root key `root.pem` (`GUARD_KEYSET_ROOT_KEY_DIR`); unset or
-    /// empty means key sets are pushed unsigned, which VM daemons refuse.
     pub keyset_root_key_dir: Option<PathBuf>,
-    /// Expected OIDC `iss`.
     pub oidc_issuer: String,
-    /// Expected OIDC `aud`.
     pub oidc_audience: String,
-    /// Optional JWKS endpoint override (otherwise discovered from the issuer).
     pub oidc_jwks_url: Option<String>,
-    /// `acr` value that counts as step-up.
     pub step_up_acr: String,
-    /// Maximum `auth_time` age for step-up, seconds.
     pub step_up_max_age_secs: i64,
-    /// Temporal frontend address (`host:port`, scheme optional).
     pub temporal_address: String,
-    /// Temporal namespace.
     pub temporal_namespace: String,
-    /// Client certificate for the Temporal frontend (`TEMPORAL_TLS_*`); `None` connects in
-    /// plaintext (dev).
     pub temporal_tls: Option<TemporalTls>,
-    /// Key that encrypts the `approvalResolved` signal payload (`TEMPORAL_PAYLOAD_KEY`); `None`
-    /// (unset or empty) sends it as plain JSON (dev and Compose).
     pub temporal_payload_key: Option<PayloadKey>,
-    /// Seconds a computer ALLOW stays executable (`COMPUTER_DECISION_TTL_SECS`): an older, never-executed ALLOW is superseded by a fresh proposal.
     pub computer_decision_ttl_secs: i64,
-    /// Most sub-agents running at once under one root task (`SUB_AGENT_MAX_CONCURRENT`).
     pub sub_agent_max_concurrent: i32,
-    /// Deepest a sub-agent may sit below the user's task (`SUB_AGENT_MAX_DEPTH`).
     pub sub_agent_max_depth: i32,
-    /// Most sub-agents one root task may ever create (`SUB_AGENT_MAX_TOTAL`).
     pub sub_agent_max_total: i32,
-    /// Destination gate mode (`GATE_MODE`).
     pub gate_mode: GateMode,
-    /// VM egress gate (`EGRESS_VM_GATE_MODE`). Off and shadow ask on a tainted computer write.
     pub vm_gate_mode: GateMode,
-    /// Per-routine grant stage (`ROUTINE_GRANT_MODE`); off by default.
     pub routine_grant_mode: GateMode,
 }
 
 impl Config {
-    /// Reads the configuration from the environment.
     pub fn from_env() -> Result<Self, ConfigError> {
         Self::from_lookup(|k| std::env::var(k).ok())
     }
 
-    /// Reads the configuration through `get` (an environment lookup).
     pub fn from_lookup(get: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
         let gate_mode = GateMode::from_var(GATE_MODE_VAR, &get)?;
         let vm_gate_mode = GateMode::from_var(VM_GATE_MODE_VAR, &get)?;
@@ -422,7 +305,6 @@ impl Config {
             temporal_address: req("TEMPORAL_ADDRESS")?,
             temporal_namespace: req("TEMPORAL_NAMESPACE")?,
             temporal_tls: TemporalTls::from_lookup(&get)?,
-            // A malformed value is an error that names the variable, never the value.
             temporal_payload_key: get(PAYLOAD_KEY_VAR)
                 .filter(|v| !v.is_empty())
                 .map(|v| PayloadKey::parse(&v))

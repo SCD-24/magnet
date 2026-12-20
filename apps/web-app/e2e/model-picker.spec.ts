@@ -20,26 +20,22 @@ const SAVE_BUTTON = 'Save model';
 
 type Outcome = 'ok' | 'conflict';
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
 }
 
-/** Opens the agent panel from the header model badge; returns the Model select. */
 async function openPanel(page: Page): Promise<Locator> {
   await page.locator('.chat-header-model').click();
   await expect(page.getByRole('complementary', { name: PANEL_NAME })).toBeVisible();
   return page.getByRole('combobox', { name: 'Model' });
 }
 
-/** The Model section (the Notifications section has its own status line and options). */
 function modelRegion(page: Page): Locator {
   return page.getByRole('region', { name: `Model for @${AGENT_HANDLE}` });
 }
 
-/** The Model section's status line. */
 function modelStatus(page: Page): Locator {
   return modelRegion(page).locator('.settings-status');
 }
@@ -49,7 +45,6 @@ async function setOutcome(request: APIRequestContext, outcome: Outcome): Promise
   expect(response.ok()).toBe(true);
 }
 
-/** Asserts the header badge and the rail badge both show the model id. */
 async function expectBadges(page: Page, model: string): Promise<void> {
   await expect(page.getByRole('button', { name: `Model: ${model}` })).toBeVisible();
   await expect(page.locator(RAIL_BADGE)).toHaveText(model);
@@ -63,14 +58,12 @@ async function seed(
   expect(response.ok()).toBe(true);
 }
 
-/** Opens the combobox and clicks the option whose name starts with the label. */
 async function chooseOption(page: Page, select: Locator, label: string): Promise<void> {
   await select.click();
   const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   await page.getByRole('option', { name: new RegExp(`^${escaped}`) }).click();
 }
 
-/** Clicks Save; a pin and an unpin both save directly. */
 async function saveModel(page: Page): Promise<void> {
   await page.getByRole('button', { name: SAVE_BUTTON }).click();
 }
@@ -170,7 +163,6 @@ function failureTests(): void {
     await expect(page.getByText(/changed elsewhere/)).toBeVisible();
     await expect(select).toHaveValue(ANTHROPIC_LABEL);
     await expectBadges(page, 'claude-sonnet-4');
-    // Save is shown only while the selection is dirty, and the winning agent leaves it clean.
     await expect(page.getByRole('button', { name: 'Save model' })).toBeHidden();
     expect(errors).toEqual([]);
   });

@@ -11,22 +11,15 @@ import {
 } from './emptyRoomModel';
 import { formatHandle } from './handle';
 
-/** Props of EmptyRoom. */
 export interface EmptyRoomProps {
   roomTitle: string;
   archived: boolean;
   leadAgentId: string | null;
-  /** The room's member agents. */
   members: Agent[];
-  /** Every agent; the ones not in the room are offered as "Add" buttons. */
   agents: Agent[];
-  /** Hands a chip's text to the composer. Nothing is sent. */
   onPick: (text: string) => void;
-  /** Adds an agent to the room; resolves with the ids that joined. */
   onAdd: (agentIds: string[]) => Promise<string[]>;
-  /** Opens the New agent modal. */
   onNewAgent?: () => void;
-  /** An agent whose add failed outside this component (New agent made for this room). */
   failedAddId?: string | null;
 }
 
@@ -58,24 +51,12 @@ function Chips({ chips, onPick }: { chips: string[]; onPick: (text: string) => v
   );
 }
 
-/**
- * True while focus is where the click left it, or nowhere: on the composer with nothing typed, on
- * the page body, or on nothing. A late failure must not pull focus from a user who has since
- * started a message or moved elsewhere.
- */
 function focusIsIdle(area: HTMLTextAreaElement | null | undefined): boolean {
   const active = document.activeElement;
   if (active === null || active === document.body) return true;
   return active === area && area?.value === '';
 }
 
-/**
- * The add call of one button. The membership add is optimistic, so this button unmounts at the
- * click, not when the save returns: a button that had focus hands it to the composer at once.
- * After a failure the undo mounts a new button, and `track.onFail` asks for focus on it only when
- * the add came from the keyboard (`event.detail` 0: a real browser also focuses a button on a
- * mouse click, so focus alone does not tell) and focus has not moved on since (`focusIsIdle`).
- */
 function useAdd(agentId: string, onAdd: EmptyRoomProps['onAdd'], track: AddTracking) {
   const [adding, setAdding] = useState(false);
   const ref = useRef<HTMLButtonElement>(null);
@@ -91,7 +72,6 @@ function useAdd(agentId: string, onAdd: EmptyRoomProps['onAdd'], track: AddTrack
       track.onFail(agentId, keyboard && focusIsIdle(area));
     };
     onAdd([agentId]).then((ids) => {
-      // After a failure the button stays, so the flag is cleared; after success it unmounts.
       if (ids.length === 0) failed();
       else setAdding(false);
     }, failed);
@@ -122,20 +102,12 @@ interface AddProps {
   track: AddTracking;
 }
 
-/**
- * Tells EmptyRoom when an add starts and which agent's add failed. The failed line lives in
- * EmptyRoom, not in AddShortcuts: the optimistic add unmounts AddShortcuts and a failure mounts
- * a new one, which would lose its own state.
- */
 interface AddTracking {
   onStart: () => void;
-  /** `refocus`: a keyboard add failed and focus is still idle: the first Add button takes it. */
   onFail: (agentId: string, refocus: boolean) => void;
-  /** The buttons took the focus back: ask for it only once per failure. */
   onRefocused: () => void;
 }
 
-/** The add that failed: its agent, and whether keyboard focus should return to the buttons. */
 interface FailedAdd {
   agentId: string;
   refocus: boolean;
@@ -152,7 +124,6 @@ function NewAgentPrompt({ onNewAgent }: { onNewAgent: () => void }) {
   );
 }
 
-/** What is left unsaid by the three buttons, and the failed add, as plain lines. */
 function AddNotes(props: { hidden: number; failed: Agent | undefined }) {
   const { hidden, failed } = props;
   return (
@@ -201,10 +172,6 @@ function AddShortcuts(props: ShortcutProps) {
   );
 }
 
-/**
- * The failed add, and the tracking handed to the buttons. A failure is forgotten once the room
- * has a team: the buttons are gone, and a later remount must not show it or take focus.
- */
 function useFailure(small: boolean, outsideId: string | null | undefined) {
   const [failure, setFailure] = useState<FailedAdd | null>(null);
   const [cleared, setCleared] = useState<string | null>(null);
@@ -225,13 +192,6 @@ function useFailure(small: boolean, outsideId: string | null | undefined) {
   return { failure, track, failedId: failure ? failure.agentId : outside };
 }
 
-/**
- * Empty state of a room: who is in it, who answers a message that names no one, and first
- * messages to start from. A room with fewer than two members also offers to add an agent.
- * Picking a chip only hands its text to the caller; nothing is sent.
- * @param props - the room, its members and the agents, and the pick, add and new agent callbacks.
- * @returns the empty state.
- */
 export function EmptyRoom(props: EmptyRoomProps) {
   const { roomTitle, archived, leadAgentId, members, onPick } = props;
   const view = emptyRoomView({ title: roomTitle, members, leadAgentId, archived });

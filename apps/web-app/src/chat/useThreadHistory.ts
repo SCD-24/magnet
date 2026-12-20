@@ -15,19 +15,14 @@ import type { StreamMode } from './useThreadChoice';
 
 export type { HistoryStatus } from './historySession';
 
-/** The older history of a thread: whether some is left, its load status, and the load. */
 export interface PreviousPages extends PreviousView {
-  /** Loads the next older page (also its Retry); ignored while one loads or none is left. */
   load: () => void;
 }
 
-/** The older pages as useChat holds them: also the load up to a user message. */
 export interface HistoryPages extends PreviousPages {
-  /** Loads older pages until one holds a user message; false when a load failed. */
   loadToMessage: () => Promise<boolean>;
 }
 
-/** What useThreadHistory needs. */
 export interface ThreadHistoryArgs {
   stream: StreamFactory;
   api: Api;
@@ -35,10 +30,8 @@ export interface ThreadHistoryArgs {
   dispatch: Dispatch<ThreadAction>;
   onUnauthorized: () => void;
   refreshApprovals: () => void;
-  /** Whether to wait for the thread lookup, start a new thread or load an existing one. */
   mode: StreamMode;
   setHistory: Dispatch<HistoryStatus>;
-  /** Message a deep link opens at: older pages load until it is shown. */
   target?: string;
 }
 
@@ -74,7 +67,6 @@ const IDLE: HistorySession = {
   loadToMessage: () => Promise.resolve(false),
 };
 
-/** Starts the stream and a history session per thread; the session is dropped on teardown. */
 function useStreamEvents(
   args: ThreadHistoryArgs,
   session: { current: HistorySession },
@@ -101,13 +93,6 @@ function useStreamEvents(
   }, [stream, api, threadId, dispatch, onUnauthorized, refreshApprovals, mode, setHistory, target]);
 }
 
-/**
- * Streams a thread and loads its history: the latest window on open, the missed items on every
- * reconnect, and older pages on demand (or until a deep link's message is shown).
- * @param args - stream, backend, thread, dispatch, status setter and deep-link target.
- * @returns the window's Retry (a no-op for a new thread) and the older pages, with the load of
- *   older pages up to a user message (a failure card's Retry).
- */
 export function useThreadHistory(args: ThreadHistoryArgs): {
   retryHistory: () => void;
   previous: HistoryPages;

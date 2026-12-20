@@ -138,8 +138,6 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
     expect(await grants(id)).toEqual(['files', 'web_fetch']);
   });
 
-  // #804: the sync inserts a grant (actions NULL, a legacy all-actions grant) and fills the list in
-  // a second statement. That is safe only while both run in the caller's one transaction.
   it('never shows another connection a grant without its action list, and a failed sync leaves none', async () => {
     const nullActions = async (agentId: string): Promise<number> =>
       Number(
@@ -157,8 +155,6 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
       run(user, (c) => c.query('DELETE FROM policy."grant" WHERE agent_id = $1', [id]));
     await clear();
 
-    // While the sync's transaction is open and after its statements ran, another connection
-    // sees no grant at all, so a decision never meets the NULL list.
     let seenMidSync: string[] | undefined;
     await run(user, async (c) => {
       await syncFirstPartyGrants(c, id, user, 1, null);
@@ -168,7 +164,6 @@ describe.skipIf(!hasDb)('first-party grant sync (requires DATABASE_URL)', () => 
     expect(await grants(id)).toEqual(['files', 'web_fetch']);
     expect(await nullActions(id)).toBe(0);
 
-    // A sync that fails after its statements rolls the grants back with them.
     await clear();
     await expect(
       run(user, async (c) => {

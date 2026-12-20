@@ -23,7 +23,6 @@ const STEP_UP_BUTTON = "Confirm it's you";
 const USE_DEFAULT = 'Use my default';
 const LOOSENING_FALLBACK = 'This lowers a safeguard.';
 
-/** One fixed sentence per key whose change can lower a safeguard, said before the step-up. */
 const LOOSENING: Partial<Record<DevSettingKey, string>> = {
   require_gate: 'This lets pull requests open without waiting for the gate.',
   plan_approval: 'This lets plans start without your approval.',
@@ -33,20 +32,16 @@ const LOOSENING: Partial<Record<DevSettingKey, string>> = {
   registry_hosts: 'This lets runs you attend reach more package hosts.',
 };
 
-/** Where an effective value came from, in words. */
 const SOURCE_WORDS: Record<string, string> = {
   agent: 'this agent',
   user: 'your default',
   default: 'built-in default',
 };
 
-/** Props of AgentDevelopmentSection. */
 export interface AgentDevelopmentSectionProps {
   agentId: string;
-  /** Starts the step-up sign-in. */
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
-  /** The settings that exist; only keys that are on and allow the agent scope are shown. */
   catalogue?: Readonly<Record<string, DevSettingSpec>>;
 }
 
@@ -55,12 +50,10 @@ interface Problem {
   stepUp: boolean;
 }
 
-/** The first key a write names. */
 function firstKey(body: PutDevSettingsBody): DevSettingKey {
   return (Object.keys(body.set ?? {})[0] ?? body.clear?.[0]) as DevSettingKey;
 }
 
-/** Reads one agent's effective settings; an expired session goes to the callback. */
 function useAgentLoad(
   client: DevelopmentApi,
   agentId: string,
@@ -85,7 +78,6 @@ function useAgentLoad(
   return { values, setValues, loadFailed };
 }
 
-/** Loads one agent's effective settings and writes its own values one change at a time. */
 function useAgentSettings(client: DevelopmentApi, agentId: string, onUnauthorized: () => void) {
   const [problem, setProblem] = useState<Problem | undefined>(undefined);
   const expired = useRef(onUnauthorized);
@@ -164,7 +156,6 @@ function Row(props: RowProps) {
   const clear = (): void => void settings.write({ clear: [key] });
   return (
     <div className="dev-setting-row">
-      {/* The control's own Reset is hidden: only an agent value can be cleared, by Use my default. */}
       <SettingControl
         spec={spec}
         value={(entry?.value ?? spec.default) as DevSettingValue}
@@ -245,14 +236,6 @@ interface DisclosureProps {
   onUnauthorized: () => void;
 }
 
-/**
- * The agent's Development section: a collapsed disclosure that, once opened, reads the agent's
- * effective settings and shows the keys that are on and allow the agent scope; a second disclosure
- * holds the agent's standards override. It renders nothing
- * and makes no request while the feature is off or the app has no client.
- * @param props - the agent, the step-up call, the expiry callback and the catalogue.
- * @returns the section, or nothing.
- */
 export function AgentDevelopmentSection(props: AgentDevelopmentSectionProps) {
   const { on, client } = useDevelopment();
   const [open, setOpen] = useState(false);

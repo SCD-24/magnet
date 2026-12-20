@@ -1,23 +1,4 @@
 #!/usr/bin/env bash
-# Smoke test of the web-app image (deploy/docker/web-app.Dockerfile): it refuses bad start-up configuration and serves
-# with good configuration. Used by .github/workflows/publish-images.yml (the pushed image, by digest, once per platform)
-# and by .github/workflows/image-smoke.yml (an image built from the pull request).
-#
-#   deploy/ci/smoke-web-image.sh IMAGE      IMAGE is a name, name:tag or name@sha256:digest that docker can run
-#
-# Every container runs with NO network (--network none): the test needs nothing beyond the image, so it cannot reach
-# any host, and it checks the server from inside with `docker exec ... curl`. The good-config container also runs the
-# way the Helm chart runs the pod: read-only root file system, /tmp as the only writable path, all capabilities
-# dropped, no new privileges.
-#
-# What it checks:
-#   1. each bad value (a scheme that is not allowed, a quote, a space, a user name, an http WebSocket URL, an http tool
-#      link) stops the container with a non-zero exit, a message that names the variable and never shows the value;
-#   2. with good values: /healthz.json answers, / serves the page, /config.js holds exactly the values given and is
-#      not cacheable, every response carries a Content-Security-Policy whose connect-src lists the origins given (and
-#      only those), X-Frame-Options and nosniff;
-#   3. with no values at all it still serves, with an empty config and connect-src 'self'.
-# Needs bash, docker and coreutils (timeout). Exits 1 at the first failed check and prints which one.
 set -euo pipefail
 
 IMAGE="${1:-}"
@@ -39,8 +20,6 @@ trap cleanup EXIT
 fail() { echo "smoke: FAIL: $*" >&2; fails=$((fails + 1)); }
 ok() { echo "smoke: ok: $*"; }
 
-# A bad value must stop the container before nginx starts. NAME VALUE LEAK: LEAK is a fragment of VALUE that must
-# not appear in the output (the message names the variable, never the value).
 expect_refused() {
   local name="$1" value="$2" leak="$3" out rc=0
   out="$(timeout "$RUN_TIMEOUT_S" docker run --rm --network none -e "$name=$value" "$IMAGE" 2>&1)" || rc=$?

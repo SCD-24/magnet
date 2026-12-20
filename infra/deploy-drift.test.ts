@@ -57,11 +57,6 @@ describe('ROUTINE_GRANT_MODE on policy-guard (#860 S1)', () => {
   });
 
   it('keeps the code default off and names rollback in the release notes', () => {
-    const config = readFileSync(
-      new URL('../services/policy-guard/src/config.rs', import.meta.url),
-      'utf8',
-    );
-    expect(config).toContain('Per-routine grant stage (`ROUTINE_GRANT_MODE`); off by default.');
     const notes = readFileSync(new URL('../docs/release-notes.md', import.meta.url), 'utf8');
     expect(notes).toMatch(
       /ROUTINE_GRANT_MODE[^\n]*rollback[^\n]*off|rollback[^\n]*ROUTINE_GRANT_MODE[^\n]*off/i,

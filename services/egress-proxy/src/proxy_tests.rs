@@ -1,5 +1,3 @@
-//! End-to-end proxy tests with a local upstream and in-memory credentials.
-
 use std::collections::{HashMap, HashSet};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -112,8 +110,6 @@ async fn no_key_set_fails_closed() {
     assert!(text.contains("token_invalid"));
     assert!(h.log.lock().unwrap().is_empty());
 }
-
-// ---- public-only destinations (#329) ----
 
 fn no_private(c: &mut ProxyConfig) {
     c.private_allowlist.clear();
@@ -237,8 +233,6 @@ async fn allowlist_does_not_cover_other_ports() {
     assert!(h.log.lock().unwrap().is_empty());
 }
 
-// ---- upstream timeout and response cap (#329) ----
-
 #[tokio::test]
 async fn silent_upstream_times_out_with_504() {
     let upstream = silent_server().await;
@@ -263,7 +257,6 @@ async fn proxy_answers_with_its_reason_before_a_longer_caller_deadline() {
     let elapsed = started.elapsed();
     assert_eq!(status, 504, "{text}");
     assert!(text.contains(r#"{"reason":"upstream_timeout"}"#));
-    // A caller deadline (proxy budget + margin) would be larger; the proxy answered well before.
     assert!(elapsed < Duration::from_secs(2), "{elapsed:?}");
 }
 
@@ -283,7 +276,6 @@ async fn response_exactly_at_cap_is_relayed() {
     let h = start_with(reply, true, |c| c.max_response_bytes = 5).await;
     let (status, text) = raw(h.proxy, &h.get(Some(&h.token("cap2", "u1", 1)))).await;
     assert_eq!(status, 200, "{text}");
-    // The credential's body is scrubbed on the way, so it is relayed chunked.
     assert!(text.ends_with("5\r\n01234\r\n0\r\n\r\n"), "{text}");
 }
 
@@ -306,8 +298,6 @@ async fn streamed_body_crossing_cap_is_aborted_not_truncated_cleanly() {
         "clean end of a capped body: {text}"
     );
 }
-
-// ---- credential host pinning (#329) ----
 
 fn pin(handle: &str, host: &str) -> impl FnOnce(&mut ProxyConfig) {
     let (handle, host) = (handle.to_string(), host.to_string());
@@ -409,13 +399,9 @@ fn config_defaults_overrides_and_errors() {
 const TLS_HOST: &str = "up.test";
 const PRIVATE_TLS_HOST: &str = "internal.test";
 const VM_V1: &str = "MAGNET-VM 1 VM01\r\n";
-/// Names the agent the fake store's default route lists: a route with no agent is never used.
 const VM_V2: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
 const FAKE_BEARER: &str = "Bearer fake-secret-value";
 
-/// Runs `from_vars` with `EGRESS_EXTRA_CA_CERTS` set to a file holding
-/// `contents` (`None`: a path with no file); the file lives in a private
-/// temporary directory that is gone before returning.
 fn config_with_extra_ca(contents: Option<&str>) -> Result<ProxyConfig, String> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("extra-ca.pem");
@@ -426,14 +412,11 @@ fn config_with_extra_ca(contents: Option<&str>) -> Result<ProxyConfig, String> {
     ProxyConfig::from_vars(&|k| (k == EXTRA_CA_ENV).then(|| value.clone()))
 }
 
-/// Tweak making every upstream client trust `root_pem` through the real setting.
 fn trusting(root_pem: &str) -> impl FnOnce(&mut ProxyConfig) {
     let roots = config_with_extra_ca(Some(root_pem)).unwrap().extra_ca_roots;
     move |c| c.extra_ca_roots = roots
 }
 
-/// Proxy (token and VM plain listeners) in front of the TLS `upstream`, named
-/// both `TLS_HOST` (VM route) and `PRIVATE_TLS_HOST` (allowlisted private).
 async fn tls_harness(upstream: SocketAddr, log: Log, root: Option<&str>) -> Harness {
     launch(upstream, log, true, |c| {
         c.lookup = MapLookup::of(&[(TLS_HOST, "93.184.216.34"), (PRIVATE_TLS_HOST, "127.0.0.1")]);
@@ -464,7 +447,6 @@ async fn vm_plain_status(h: &Harness) -> u16 {
     raw(h.vm, &req).await.0
 }
 
-/// Status line of a GET through an intercepted CONNECT to the TLS upstream.
 async fn intercept_status(extra_ca: bool) -> String {
     let (upstream, _log, root) = tls_upstream(TLS_HOST, http_response("200 OK", "", "ok")).await;
     let (ca, proxy_root) = test_vm_ca();

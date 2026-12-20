@@ -16,11 +16,9 @@ const CODE: &str = "code-do-not-leak";
 const TOKEN: &str = "gho_token-do-not-leak";
 const CLIENT_SECRET: &str = "client-secret-do-not-leak";
 
-/// Records the code and verifier of every exchange; answers `TOKEN` plus `grant`.
 #[derive(Default)]
 struct FakeExchange {
     seen: Mutex<Vec<(String, String)>>,
-    /// Refresh token and lifetime answered with the access token.
     grant: Mutex<(Option<&'static str>, Option<Duration>)>,
 }
 
@@ -44,7 +42,6 @@ impl TokenExchange for FakeExchange {
     }
 }
 
-/// Records (user, connection, enabled, vault writes so far) of each call; enables write unless `fail`.
 struct FakeFlag {
     vault: Arc<FakeVault>,
     calls: Mutex<Vec<(String, String, bool, usize)>>,
@@ -87,7 +84,6 @@ struct Harness {
     now: Arc<Mutex<Instant>>,
 }
 
-/// Wall-clock time of every harness.
 const WALL: Duration = Duration::from_secs(1_700_000_000);
 
 fn config() -> FlowConfig {
@@ -163,7 +159,6 @@ fn complete_req(user_id: &str, state: &str, code: &str) -> OAuthFlowCompleteAuth
 }
 
 impl Harness {
-    /// Starts an authorization of connection `c1`; returns the authorize URL's query.
     fn start(&self, write: bool) -> HashMap<String, String> {
         let url = self.flow.start(start_req("github", "c1", write)).unwrap();
         let url = Url::parse(&url).unwrap();

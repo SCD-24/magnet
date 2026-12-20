@@ -5,19 +5,11 @@ import {
   FIRST_PARTY_TOOL_SEEDS,
 } from './first-party-tools.js';
 
-/** Seeded actions that the default allowlist leaves out on purpose (setup-only), by tool id. */
 const NOT_IN_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
   computer: ['run_job'],
 };
-/** First-party tools that no default agent holds (setup-only or opt-in). */
 const SETUP_ONLY = ['plan', 'ask_user'];
 
-/**
- * The Guard matches a grant's actions against the action of the tool_ref the runtime sends, which
- * is a key of the seed schema's `actions` (tool-mcp-registry describeAction). Those names, the
- * risk classes and the default allowlist (what syncFirstPartyGrants writes to
- * policy."grant".actions) must agree, or the Guard answers action_not_granted (#830).
- */
 const seedActions = (id: string): string[] =>
   Object.keys(
     (FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === id)?.schema['actions'] ?? {}) as Record<

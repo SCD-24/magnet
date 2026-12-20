@@ -1,8 +1,3 @@
-//! `secrets@1:send` on the proposal path (#45 path 1), against the real `runtime.user_secret` rows
-//! (DB-gated on `DATABASE_URL`; the risk registry, the executor and the judge are fakes): a ticked
-//! agent is allowed and dispatched under the derived handle, an unticked one is blocked, a wrong
-//! host or path prefix is refused before anything is dispatched, and every cause has one reason that
-//! the recorded decision repeats.
 mod common;
 
 use common::{connect, Harness, Seed};
@@ -21,7 +16,6 @@ const HOST: &str = "api.example.com";
 const NAME: &str = "example-key";
 const URL: &str = "https://api.example.com/v1/items";
 
-/// The seeded secret's columns that vary between tests.
 struct Row<'a> {
     name: &'a str,
     host: &'a str,
@@ -51,7 +45,6 @@ impl<'a> Row<'a> {
     }
 }
 
-/// Inserts a secret of `seed`'s user, as the migrator (the Guard's own login cannot write it).
 async fn add_secret(seed: &Seed, row: &Row<'_>) {
     let mut tx = seed.tx().await;
     sqlx::query(
@@ -82,7 +75,6 @@ async fn add_secret(seed: &Seed, row: &Row<'_>) {
     tx.commit().await.unwrap();
 }
 
-/// Removes the user's secrets (tenant-scoped, as the migrator).
 async fn drop_secrets(seed: &Seed) {
     let mut tx = seed.tx().await;
     sqlx::query("DELETE FROM runtime.user_secret")
@@ -102,7 +94,6 @@ fn harness(pool: sqlx::PgPool) -> Harness {
     h
 }
 
-/// A send of `secret` to `url`, with the destination and handle the worker proposes.
 fn send(seed: &Seed, secret: &str, url: &str) -> ActionRequest {
     let mut req = seed.request();
     req.tool_ref = SECRETS_SEND_REF.into();
@@ -114,7 +105,6 @@ fn send(seed: &Seed, secret: &str, url: &str) -> ActionRequest {
     req
 }
 
-/// The recorded `(outcome, reason)` of `decision_id`.
 async fn recorded(seed: &Seed, decision_id: &str) -> (String, String) {
     let mut tx = seed.tx().await;
     let row =
@@ -127,7 +117,6 @@ async fn recorded(seed: &Seed, decision_id: &str) -> (String, String) {
     row
 }
 
-/// Proposes `req` as `seed`'s agent and asserts the outcome and reason, and the recorded decision.
 async fn expect(h: &Harness, seed: &Seed, req: ActionRequest, outcome: Outcome, reason: &str) {
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
     assert_eq!(out.outcome(), outcome, "{reason}: {}", out.reason);
@@ -270,8 +259,6 @@ async fn t5_a_destination_or_handle_that_is_not_the_arguments_is_refused() {
     req.credential_handle = "user.someone-elses".into();
     expect(&h, &seed, req, Outcome::Block, REASON_CREDENTIAL_MISMATCH).await;
 
-    // Plain HTTP and another port have their own reason; an unreadable URL and a non-object body
-    // are not a send at all.
     for url in [
         "http://api.example.com/v1/items",
         "https://api.example.com:8443/v1/items",
@@ -333,8 +320,6 @@ async fn t10_each_cause_has_one_reason_and_the_recorded_decision_says_the_same()
     )
     .await;
     add_secret(&seed, &Row::set(&["01ARZ3NDEKTSV4RRFFQ69G5FAV"])).await;
-    // One code for "this agent is not ticked" in every layer: the Guard's reason is the wire string
-    // the egress proxy refuses with, the proxy's VM log label and `secrets__list` give.
     assert_eq!(REASON_NOT_ATTACHED, "secret_not_attached_to_you");
     expect(
         &h,
@@ -349,7 +334,6 @@ async fn t10_each_cause_has_one_reason_and_the_recorded_decision_says_the_same()
     seed.cleanup().await;
 }
 
-/// A send of an "ask me each time" secret asks the user: one card per call, nothing dispatched.
 async fn expect_ask(h: &Harness, seed: &Seed, req: ActionRequest) -> ActionOutcome {
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
     assert_eq!(out.outcome(), Outcome::Ask, "{}", out.reason);
@@ -360,7 +344,6 @@ async fn expect_ask(h: &Harness, seed: &Seed, req: ActionRequest) -> ActionOutco
 
 const VM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 
-/// Opens a window of the seed's task for `secret`, as the exec path will.
 async fn open_window(h: &Harness, seed: &Seed, secret: &str, exec: &str) -> Opened {
     let w = NewWindow {
         user_id: &seed.user,
@@ -375,7 +358,6 @@ async fn open_window(h: &Harness, seed: &Seed, secret: &str, exec: &str) -> Open
     h.deps.store.open_secret_window(&w).await.unwrap()
 }
 
-/// Runs one tenant-scoped statement as the migrator.
 async fn migrator(seed: &Seed, sql: &'static str) {
     let mut tx = seed.tx().await;
     sqlx::query(sql).execute(&mut *tx).await.unwrap();
@@ -396,7 +378,6 @@ async fn ask_each_time_asks_for_every_send_and_dispatches_only_after_the_approva
         0,
         "nothing was dispatched before the approval"
     );
-    // The same request again is the same pending card, still nothing sent.
     let again = expect_ask(&h, &seed, req.clone()).await;
     assert_eq!(again.approval_id, asked.approval_id);
     assert_eq!(h.dispatches(), 0);
@@ -408,7 +389,6 @@ async fn ask_each_time_asks_for_every_send_and_dispatches_only_after_the_approva
     let sent = h.exec.last.lock().unwrap().clone().unwrap();
     assert_eq!(sent.credential_handle, format!("user.{NAME}"));
 
-    // The approval is for that call only: the next send is a new request and asks again.
     expect_ask(&h, &seed, send(&seed, NAME, URL)).await;
     assert_eq!(h.dispatches(), 1);
     drop_windows_and_secrets(&seed).await;
@@ -445,7 +425,6 @@ async fn an_approval_of_one_send_does_not_cover_another_url_or_a_tampered_card()
     let req = send(&seed, NAME, URL);
     expect_ask(&h, &seed, req.clone()).await;
     seed.set_approval_status(&req.request_id, "approved").await;
-    // The same request id with another URL is a conflict, not a use of the approval.
     let other = send(&seed, NAME, "https://api.example.com/v1/other");
     let other = ActionRequest {
         request_id: req.request_id.clone(),
@@ -455,7 +434,6 @@ async fn an_approval_of_one_send_does_not_cover_another_url_or_a_tampered_card()
         .await
         .unwrap_err();
     assert_eq!(err.code(), tonic::Code::InvalidArgument);
-    // A new request for another URL asks afresh.
     expect_ask(
         &h,
         &seed,
@@ -463,7 +441,6 @@ async fn an_approval_of_one_send_does_not_cover_another_url_or_a_tampered_card()
     )
     .await;
     assert_eq!(h.dispatches(), 0);
-    // A card whose stored hash is not this call's is refused, approved or not.
     seed.exec(
         "UPDATE policy.approval SET action_hash = '\\x00'::bytea WHERE request_id = $1::text",
         &req.request_id,
@@ -486,7 +463,6 @@ async fn an_unattended_send_of_an_ask_each_time_secret_is_refused_even_when_appr
     let mut req = send(&seed, NAME, URL);
     req.unattended = true;
     expect(&h, &seed, req, Outcome::Block, REASON_UNATTENDED_SECRET_ASK).await;
-    // An approval raised while attended is no way in for the same call made unattended.
     let attended = send(&seed, NAME, URL);
     expect_ask(&h, &seed, attended.clone()).await;
     seed.set_approval_status(&attended.request_id, "approved")
@@ -530,7 +506,6 @@ async fn a_secret_without_ask_each_time_needs_no_window_and_the_other_checks_com
     let h = harness(pool);
     expect(&h, &seed, send(&seed, NAME, URL), Outcome::Allow, "").await;
     assert_eq!(h.dispatches(), 1);
-    // An "ask me each time" secret that is not attached to the caller is still "not attached".
     migrator(&seed, "UPDATE runtime.user_secret SET ask_each_time = true, agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']").await;
     expect(
         &h,
@@ -540,7 +515,6 @@ async fn a_secret_without_ask_each_time_needs_no_window_and_the_other_checks_com
         REASON_NOT_ATTACHED,
     )
     .await;
-    // A secret that lists no agent is nobody's, ask each time or not.
     migrator(&seed, "UPDATE runtime.user_secret SET agent_ids = '{}'").await;
     expect(
         &h,
@@ -574,7 +548,6 @@ async fn a_detached_secrets_window_stays_closed_and_a_reattached_send_asks() {
     add_secret(&seed, &Row::asking(&[&seed.agent])).await;
     let h = harness(pool);
     assert_eq!(open_window(&h, &seed, NAME, "e1").await, Opened::Yes);
-    // Detach: the send is blocked at once, and that ends the window for good (L1).
     migrator(
         &seed,
         "UPDATE runtime.user_secret SET agent_ids = ARRAY['01ARZ3NDEKTSV4RRFFQ69G5FAV']",
@@ -588,7 +561,6 @@ async fn a_detached_secrets_window_stays_closed_and_a_reattached_send_asks() {
         REASON_NOT_ATTACHED,
     )
     .await;
-    // Attach again: the closed window is not back, and the send asks the user.
     let again = format!(
         "UPDATE runtime.user_secret SET agent_ids = ARRAY['{}']",
         seed.agent

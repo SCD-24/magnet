@@ -92,7 +92,6 @@ describe.skipIf(!DATABASE_URL)('no new scheduler run for a suspended account (po
       expect(await fireTrigger(depsWith(start, suspendedAt), trigger)).toBe('skipped');
       expect(await taskIds(trigger.user_id)).toEqual([]);
       expect(await eventTypes(trigger.user_id)).toEqual([]);
-      // The due slot is consumed (no backlog), not left due to starve other triggers.
       const after = await reread(trigger);
       expect(after.next_fire_at?.toISOString()).toBe('2025-06-01T11:00:00.000Z');
 
@@ -130,7 +129,6 @@ describe.skipIf(!DATABASE_URL)('no new scheduler run for a suspended account (po
       expect(await eventTypes(trigger.user_id)).toEqual([]);
 
       await setAccountStatus(seed, trigger.user_id, 'approved');
-      // The drain re-reads the cursor lookback after restore: the stale event is handled again.
       expect(await fireTrigger(depsWith(start), trigger, { matchedEvent: stale })).toBe('skipped');
       expect(await taskIds(trigger.user_id)).toEqual([]);
       expect(await fireTrigger(depsWith(start), trigger, { matchedEvent: ping() })).toBe('fired');
@@ -138,7 +136,6 @@ describe.skipIf(!DATABASE_URL)('no new scheduler run for a suspended account (po
       expect(start).toHaveBeenCalledTimes(1);
       expect((await reread(trigger)).definition_version).toBe(1);
 
-      // The marker never blocks deleting its trigger; it goes with it.
       expect(await skipMarkers(trigger)).toBe(1);
       await execAs(pool, trigger.user_id, 'DELETE FROM scheduling."trigger" WHERE id = $1', [
         trigger.id,
@@ -276,7 +273,6 @@ describe.skipIf(!DATABASE_URL)('no new scheduler run for a suspended account (po
     async () => {
       const due = new Date('2025-05-01T00:00:00Z');
       const trigger = await seedTrigger('schedule', due);
-      // The pooled client itself is never mutated: it goes back to the pool unchanged.
       const failingPool = {
         connect: async () => {
           const client = await pool.connect();

@@ -1,8 +1,3 @@
-/**
- * Real model-gateway dependencies for the model-selection e2e tests: Vault credential store on
- * the stub Vault, real SDK adapters and provider catalogue pointed at the stub provider, and an
- * injected no-op sleep that records the requested backoff delays.
- */
 import { createRequire } from 'node:module';
 import type { Logger } from '@magnet/service-kit';
 import { parseModelRef } from '../../../../services/model-gateway/src/config.js';
@@ -39,15 +34,10 @@ const OAUTH_KEYS = [
   'OPENAI_OAUTH_REDIRECT_URI',
 ];
 
-/** Options of the gateway wiring (also the model options of `startE2E`). */
 export interface GatewayOptions {
-  /** Frontier (COORDINATOR) default list, `provider:model` entries; defaults to the gateway's. */
   frontier?: string[];
-  /** Cheap (TRIAGE) default list; defaults to the gateway's. */
   cheap?: string[];
-  /** Extra allowlisted `provider:model` keys. */
   allowlist?: string[];
-  /** Catalogue cache TTL in ms (default 1h; the clock is real). */
   catalogTtlMs?: number;
 }
 
@@ -55,7 +45,6 @@ interface SdkCtor<T> {
   new (opts: Record<string, unknown>): T;
 }
 
-/** Load an SDK from model-gateway's own node_modules (platform-api does not depend on them). */
 function loadSdk<T>(name: string): SdkCtor<T> {
   const req = createRequire(
     new URL('../../../../services/model-gateway/package.json', import.meta.url),
@@ -67,12 +56,6 @@ function loadSdk<T>(name: string): SdkCtor<T> {
 const refs = (list: string | string[]): ModelRef[] =>
   (Array.isArray(list) ? list : list.split(',')).map((s) => parseModelRef(s.trim()));
 
-/**
- * The real SDK adapters (no retries, global fetch) pointed at the stub provider's routes.
- * @param provider - stub provider.
- * @param logger - gateway logger.
- * @returns the adapters of `GenerateDeps`.
- */
 export function stubAdapters(provider: StubProvider, logger: Logger): GenerateDeps['adapters'] {
   const Anthropic = loadSdk<AnthropicClient>('@anthropic-ai/sdk');
   const OpenAI = loadSdk<OaiClient>('openai');
@@ -93,7 +76,6 @@ export function stubAdapters(provider: StubProvider, logger: Logger): GenerateDe
       }),
   });
   const openai = compat('openai', `${provider.url}/openai/v1`);
-  // ChatGPT subscription credentials are out of scope; the chatgpt slot is never used.
   return {
     anthropic,
     openai,
@@ -103,16 +85,6 @@ export function stubAdapters(provider: StubProvider, logger: Logger): GenerateDe
   };
 }
 
-/**
- * Build the gateway dependencies against the stubs.
- * @param vault - stub Vault.
- * @param provider - stub provider.
- * @param opts - default lists, allowlist and catalogue TTL.
- * @param sleeps - receives every backoff delay the gateway asks for (no real waiting).
- * @param logger - gateway logger.
- * @param storeNow - clock of the credential store's cache only (the catalogue keeps Date.now).
- * @returns dependencies for `registerModelGateway`.
- */
 export function gatewayDeps(
   vault: StubVault,
   provider: StubProvider,

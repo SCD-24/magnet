@@ -1,6 +1,3 @@
-//! `Lifecycle::execute_action` against a VM that is not RUNNING: the runtime wakes it and waits
-//! for RUNNING before it claims the decision, so a VM that is not ready consumes nothing (fake
-//! VM + desktop drivers, in-memory stores, paused tokio time).
 mod common;
 
 use std::time::Duration;
@@ -13,7 +10,6 @@ use computer_runtime::execute::{input_of, Outcome, EVENT_EXECUTED};
 use computer_runtime::machine::VmState;
 use tonic::Code;
 
-/// A timed env whose shared VM ran and was put to sleep `sleeps` times.
 async fn asleep(claim_timeout: i64, sleeps: usize) -> Env<TimedFixture> {
     let e = timed_env(claim_timeout);
     e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
@@ -27,7 +23,6 @@ async fn state(e: &Env<TimedFixture>) -> VmState {
     e.lifecycle.status(&shared(USER)).await.unwrap().state
 }
 
-/// Yields until a driver call holds the shared VM's claim.
 async fn claimed(e: &Env<TimedFixture>) {
     while e
         .lifecycle
@@ -75,7 +70,6 @@ async fn an_action_waits_for_a_wake_already_in_flight() {
 #[tokio::test(start_paused = true)]
 async fn a_wake_slower_than_the_claim_timeout_answers_vm_not_ready_and_keeps_the_decision() {
     let e = asleep(12, 1).await;
-    // Longer than the 12 s budget, shorter than the driver deadline (3 claim timeouts).
     e.f.driver.set_delay(Duration::from_secs(20));
     let err = run(&e, &request()).await.unwrap_err();
     assert_eq!(err.code(), Code::Unavailable);
@@ -94,7 +88,6 @@ async fn a_wake_slower_than_the_claim_timeout_answers_vm_not_ready_and_keeps_the
 
 #[tokio::test(start_paused = true)]
 async fn a_wake_longer_than_the_decision_ttl_does_not_expire_the_decision() {
-    // The decision lives 60 s; the wake takes 90 s, within the 300 s claim timeout.
     let e = asleep(DEFAULT_VM_CLAIM_TIMEOUT_SECS, 1).await;
     e.f.driver.set_delay(Duration::from_secs(90));
     run(&e, &request()).await.unwrap();
@@ -202,7 +195,6 @@ async fn a_take_over_during_a_slow_wake_refuses_the_action() {
     let err = action.await.unwrap().unwrap_err();
     assert_eq!(err.message(), "control_held_by_user");
     assert_eq!(refusal(&e), ["control_held_by_user"]);
-    // The refusal is dated when it was made, after the 10 s wake, not when the call arrived.
     assert!(e.actions.events()[0].at >= T0 + 10);
     assert_eq!(e.actions.status_of(DECISION), None);
     assert_eq!(e.desktops.inputs().len(), 0);

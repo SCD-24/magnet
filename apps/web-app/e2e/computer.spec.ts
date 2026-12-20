@@ -13,7 +13,6 @@ interface Counters {
   tickets: number;
 }
 
-/** What the page's stubbed stream socket saw. */
 interface StreamLog {
   urls: string[];
   closed: number;
@@ -27,7 +26,6 @@ async function counters(request: APIRequestContext): Promise<Counters> {
   return (await (await request.get(`${MOCK_URL}/__mock/computer`)).json()) as Counters;
 }
 
-/** Accepts stream sockets, recording them; `closeWith` makes the next one end with that code. */
 async function stubStream(page: Page, closeWith?: number): Promise<StreamLog> {
   const log: StreamLog = { urls: [], closed: 0 };
   await page.routeWebSocket(STREAM, (route) => {
@@ -48,11 +46,6 @@ async function openComputer(page: Page) {
   return panel.getByRole('region', { name: 'Computer', exact: true });
 }
 
-/**
- * Waits until every finite animation in the region has finished, so axe reads the final colours
- * and not the blend of a banner that is still fading in. Endless animations (the warning pulse)
- * are left running.
- */
 async function settleAnimations(page: Page, selector: string): Promise<void> {
   await page
     .locator(selector)
@@ -65,7 +58,6 @@ async function settleAnimations(page: Page, selector: string): Promise<void> {
     });
 }
 
-/** Scans the region for serious violations once its entrance animations have finished. */
 async function expectSettledNoSeriousViolations(page: Page, selector: string): Promise<void> {
   await settleAnimations(page, selector);
   await expectNoSeriousViolations(page, selector);

@@ -10,14 +10,12 @@ import { RECIPIENT_VERSION, droppedReasons, guardOf, route } from './room-reply-
 const TEXT = 'over to @a';
 const REPLY_PAYLOAD = { taskId: TASK, threadId: ROOM, agentId: SENDER, text: TEXT };
 
-/** Phase 1: the room-reply router asks the Guard about an UNTAINTED mention and is told ASK. */
 async function holdUntainted() {
   const g = guardOf(Outcome.ASK);
   const r = await route(TEXT, { guard: g.guard });
   return { r, g, held: r.events.find((e) => e.type === 'agent.message.dropped')?.payload };
 }
 
-/** Phase 2 fakes: the approval decision, the held row, its source reply, the room and tasks. */
 function decideDeps(held: unknown, approved: boolean, guard: ReturnType<typeof guardOf>) {
   const tasks: unknown[][] = [];
   const decision = { approval_id: APPROVAL, approved, decided_by: USER, request_id: 'RQ' };

@@ -95,7 +95,6 @@ const wake = (taint: readonly string[]): AgentWake => ({
 });
 
 describe('wakeAgent run id', () => {
-  /** Wakes with a spy on the task insert; `parentRun` is what the sender task's run lookup returns. */
   async function wakeWith(parentRun: unknown[]): Promise<unknown[]> {
     const calls: unknown[][] = [];
     const t = fakeDeps();
@@ -128,7 +127,6 @@ describe('wakeAgent run id', () => {
 });
 
 describe('wakeAgent unattended', () => {
-  /** The task insert (sql and params) a wake makes. */
   async function insertOf(w: AgentWake): Promise<{ sql: string; params: unknown[] }> {
     const t = fakeDeps();
     const seen: { sql: string; params: unknown[] }[] = [];
@@ -159,12 +157,10 @@ describe('wakeAgent unattended', () => {
 
   it('stores the task as unattended when the sender task row is missing (#986)', async () => {
     const { sql } = await insertOf({ ...wake([]), senderTaskId: 'GONE' });
-    // Fail closed: no sender row to inherit from must not make an attended task.
     expect(sql).toContain('p.id = $13::public.ulid), true)');
     expect(sql).not.toContain('), false)');
   });
 
-  /** The workflow inputs a wake starts when the task insert reports `unattended` (or a repeat finds it stored). */
   async function startedWith(stored: boolean, repeat: boolean): Promise<ChannelTaskInput[]> {
     const t = fakeDeps();
     const base = (t.deps.pool as unknown as { query: (s: string, p?: unknown[]) => unknown }).query;

@@ -1,41 +1,24 @@
-//! Action Hash: SHA-256 over the RFC 8785 (JCS) form of an action. Shared by policy-guard, which
-//! records it with every decision, and computer-runtime, which recomputes it before executing
-//! the action so both sides hash identically.
-
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-/// Action kind name of a tool call, as in `guard.v1.ActionKind::ToolCall.as_str_name()`.
 pub const KIND_TOOL_CALL: &str = "TOOL_CALL";
 
-/// Fields of the action other than the arguments.
 #[derive(Debug, Clone, Copy)]
 pub struct HashInput<'a> {
-    /// Owner user (from the guard's own task lookup).
     pub user_id: &'a str,
-    /// Proposing agent.
     pub agent_id: &'a str,
-    /// Task.
     pub task_id: &'a str,
-    /// Action kind name.
     pub kind: &'a str,
-    /// Tool reference.
     pub tool_ref: &'a str,
-    /// Destination.
     pub destination: &'a str,
-    /// Credential handle.
     pub credential_handle: &'a str,
 }
 
-/// The arguments are not valid canonical JSON.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidArguments;
 
-/// Largest integer magnitude a JS number holds exactly (I-JSON, RFC 7493). The TypeScript side
-/// cannot represent anything larger, so such arguments could never hash identically there.
 const MAX_EXACT_INTEGER: u64 = 1 << 53;
 
-/// True when every integer in `value` is within the I-JSON exact range.
 fn integers_in_range(value: &Value) -> bool {
     match value {
         Value::Number(n) => n.as_u64().map_or_else(
@@ -51,10 +34,6 @@ fn integers_in_range(value: &Value) -> bool {
     }
 }
 
-/// RFC 8785 canonical form of `value`. `serde_jcs` orders object keys by UTF-8 bytes, which
-/// differs from the RFC's UTF-16 code-unit order (and from the TypeScript side) when a key holds
-/// a code point above U+FFFF next to one in U+E000..U+FFFF, so objects are ordered here; scalars
-/// still go through `serde_jcs` for its number formatting.
 #[must_use]
 pub fn canonicalize(value: &Value) -> Vec<u8> {
     let mut out = Vec::new();
@@ -92,8 +71,6 @@ fn write_canonical(value: &Value, out: &mut Vec<u8>) {
     }
 }
 
-/// Parses `bytes` as JSON and requires them to already be RFC 8785 canonical, with every
-/// integer within +/-2^53 (the TypeScript side cannot hold more).
 pub fn canonical_arguments(bytes: &[u8]) -> Result<Value, InvalidArguments> {
     let value: Value = serde_json::from_slice(bytes).map_err(|_| InvalidArguments)?;
     if !integers_in_range(&value) {
@@ -106,7 +83,6 @@ pub fn canonical_arguments(bytes: &[u8]) -> Result<Value, InvalidArguments> {
     }
 }
 
-/// Action Hash of `input` with already-parsed `arguments`.
 #[must_use]
 pub fn action_hash_value(input: &HashInput<'_>, arguments: &Value) -> [u8; 32] {
     let object = json!({
@@ -122,7 +98,6 @@ pub fn action_hash_value(input: &HashInput<'_>, arguments: &Value) -> [u8; 32] {
     Sha256::digest(canonicalize(&object)).into()
 }
 
-/// Action Hash of `input` with `arguments` given as canonical JSON bytes.
 pub fn action_hash(input: &HashInput<'_>, arguments: &[u8]) -> Result<[u8; 32], InvalidArguments> {
     Ok(action_hash_value(input, &canonical_arguments(arguments)?))
 }
@@ -143,8 +118,6 @@ mod tests {
         }
     }
 
-    /// Known answers computed with `serde_jcs` 0.1: (input JSON, canonical bytes as hex,
-    /// Action Hash under `input()` as hex). Persisted hashes depend on these exact bytes.
     const KNOWN_ANSWERS: [(&str, &str, &str); 4] = [
         (
             "{\"z\":{\"b\":[],\"a\":{}},\"a\":\"x\",\"\u{e9}\":1,\"\u{20ac}\":2,\"\u{1F600}\":3,\"\u{FB33}\":4,\"B\":[{}, []]}",
@@ -231,7 +204,6 @@ mod tests {
         }
     }
 
-    /// Bytes recorded with `serde_jcs` 0.1; integers up to +/-2^53 must keep these bytes.
     #[test]
     fn integers_within_2_pow_53_keep_their_bytes() {
         let json =

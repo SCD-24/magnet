@@ -1,12 +1,9 @@
-//! Unit tests for the `exec` options `cwd`, `safe`, `net` and `with_secret`.
-
 use serde_json::{json, Value};
 
 use crate::input::{input_of, Input, EXEC_NET_REGISTRIES};
 
 const EXEC: &str = "computer@1:exec";
 
-// Takes the arguments by value so each case reads as one literal.
 #[allow(clippy::needless_pass_by_value)]
 fn exec(arguments: Value) -> Option<Vec<String>> {
     input_of(EXEC, &arguments).map(|i| {
@@ -127,7 +124,6 @@ fn exec_root_takes_no_option() {
     );
 }
 
-// By value, like `exec`, so each case reads as one literal.
 #[allow(clippy::needless_pass_by_value)]
 fn with_secret(name: Value, extra: Value) -> Option<Vec<String>> {
     let mut a = json!({"command": "git clone x", "timeout_s": 60, "with_secret": name});

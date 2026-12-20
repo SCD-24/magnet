@@ -1,10 +1,3 @@
-//! Background programs started on a VM, kept so they can be started again after the VM cold
-//! boots (migration 0158). One row per VM, agent and program name holds the exact `start_program`
-//! arguments, ready to replay, and the restarts in the current window: a program is restarted at
-//! most [`RESTART_CAP`] times per [`RESTART_WINDOW_S`]. Policy Guard reads the rows, under the
-//! user's `app.user_id`, to let a restart continuation start the same program again. Once a cold
-//! boot started them again, each agent gets one [`PROGRAMS_RESTORED_EVENT`].
-
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
@@ -13,54 +6,30 @@ use serde_json::Value;
 
 use crate::store::{StoreError, VmRow};
 
-/// The event that tells which of an agent's programs a cold boot started again and which not.
 pub const PROGRAMS_RESTORED_EVENT: &str = "computer.programs_restored";
 
-/// The audit event of a restore that came up by a cold boot instead of loading the snapshot
-/// (migration 0340): payload `{vm_id, reason, kind, agent_id}`, the reason a
-/// [`crate::driver::ColdBootReason`] name, `kind` `shared` or `isolated`, `agent_id` null if and
-/// only if shared. Also appended for the routine `identity_renewal` (no migration needed: the
-/// type is the same). The name is imperfect, as a renewal is not a fallback; it is kept, not
-/// renamed, so the stored type and its policies stay as they are.
 pub const RESTORE_FELL_BACK_EVENT: &str = "computer.restore_fell_back";
 
-/// Most restarts of one program within one [`RESTART_WINDOW_S`].
 pub const RESTART_CAP: i32 = 3;
-/// Length of the rolling restart window, in seconds (24 h).
 pub const RESTART_WINDOW_S: i64 = 24 * 60 * 60;
 
-/// One program an agent started on a VM.
 #[derive(Debug, Clone, PartialEq)]
 pub struct VmProgram {
-    /// The VM.
     pub vm_id: String,
-    /// The agent that started the program.
     pub agent_id: String,
-    /// Owning user.
     pub user_id: String,
-    /// The program's name, as given to `start_program` (agent-chosen, untrusted text).
     pub name: String,
-    /// The command line, as given to `start_program`.
     pub command: String,
-    /// Whether the program runs on the desktop session.
     pub desktop: bool,
-    /// The `keep_awake_minutes` of the call, if any.
     pub keep_awake_minutes: Option<i32>,
-    /// The exact `start_program` input arguments, ready to replay.
     pub args: serde_json::Value,
-    /// The task whose call started the program.
     pub started_by_task_id: String,
-    /// The policy decision that allowed the start, if known.
     pub decision_id: Option<String>,
-    /// Restarts in the current window.
     pub restart_count: i32,
-    /// When the current window began, in epoch seconds; `None` before the first restart.
     pub restarts_window_start: Option<i64>,
 }
 
 impl VmProgram {
-    /// Counts one restart at `now` when the cap allows it, starting a new window once the last
-    /// one is [`RESTART_WINDOW_S`] old; answers whether it was allowed, changing nothing if not.
     pub fn bump(&mut self, now: i64) -> bool {
         let expired = self
             .restarts_window_start
@@ -78,23 +47,16 @@ impl VmProgram {
     }
 }
 
-/// Persistence of [`VmProgram`] rows. Every call is scoped to the VM's user.
 #[async_trait]
 pub trait VmProgramStore: Send + Sync {
-    /// Inserts `row` with no restarts counted, or replaces the spec, task and decision of the row
-    /// of its VM, agent and name, keeping that row's restart counters.
     async fn record_program(&self, row: &VmProgram) -> Result<(), StoreError>;
-    /// Removes the row of program `name` of `agent_id` on `vm`, if any.
     async fn forget_program(
         &self,
         vm: &VmRow,
         agent_id: &str,
         name: &str,
     ) -> Result<(), StoreError>;
-    /// The rows on `vm`, ordered by agent then name.
     async fn list_programs(&self, vm: &VmRow) -> Result<Vec<VmProgram>, StoreError>;
-    /// Counts one restart of program `name` of `agent_id` on `vm` at `now` (epoch seconds), as
-    /// [`VmProgram::bump`], atomically; answers whether it was allowed. `false` when no row exists.
     async fn bump_restart(
         &self,
         vm: &VmRow,
@@ -102,10 +64,8 @@ pub trait VmProgramStore: Send + Sync {
         name: &str,
         now: i64,
     ) -> Result<bool, StoreError>;
-    /// Appends one [`PROGRAMS_RESTORED_EVENT`] with `payload` for the user of `vm`.
     async fn append_programs_restored(&self, vm: &VmRow, payload: &Value)
         -> Result<(), StoreError>;
-    /// Appends one [`RESTORE_FELL_BACK_EVENT`] with `payload` for the user of `vm`.
     async fn append_restore_fell_back(&self, vm: &VmRow, payload: &Value)
         -> Result<(), StoreError>;
 }
@@ -116,7 +76,6 @@ fn key_of(vm_id: &str, agent_id: &str, name: &str) -> Key {
     (vm_id.to_owned(), agent_id.to_owned(), name.to_owned())
 }
 
-/// The in-memory [`VmProgramStore`]: the lifecycle's default and the tests'.
 #[derive(Debug, Default)]
 pub struct MemVmPrograms {
     rows: Mutex<BTreeMap<Key, VmProgram>>,
@@ -124,16 +83,11 @@ pub struct MemVmPrograms {
 }
 
 impl MemVmPrograms {
-    /// Empty.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Every event appended so far, as (type, payload), in order.
-    ///
-    /// # Panics
-    /// When the lock is poisoned.
     #[must_use]
     pub fn events(&self) -> Vec<(String, Value)> {
         self.events.lock().unwrap().clone()

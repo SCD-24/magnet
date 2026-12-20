@@ -1,4 +1,3 @@
-/** Bounded set of keys that expire after a TTL; the oldest key is evicted when full. */
 export class TtlSet {
   private readonly entries = new Map<string, number>();
 
@@ -8,11 +7,6 @@ export class TtlSet {
     private readonly now: () => number,
   ) {}
 
-  /**
-   * Record a key, pruning expired ones first.
-   * @param key - the key.
-   * @returns true when the key was new (or had expired), false when still live.
-   */
   add(key: string): boolean {
     const t = this.now();
     this.prune(t);
@@ -23,18 +17,12 @@ export class TtlSet {
     return true;
   }
 
-  /**
-   * Inspect a key without recording it, pruning expired ones first.
-   * @param key - the key.
-   * @returns 'seen' when live, 'full' when new but the set holds max unexpired keys, else 'new'.
-   */
   status(key: string): 'new' | 'seen' | 'full' {
     this.prune(this.now());
     if (this.entries.has(key)) return 'seen';
     return this.entries.size >= this.max ? 'full' : 'new';
   }
 
-  /** Number of live-or-unpruned keys. */
   get size(): number {
     return this.entries.size;
   }

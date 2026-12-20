@@ -3,12 +3,10 @@ import { useDropScope, useForwardPicker, type AttachPicker } from './ChatDropSco
 import type { AttachedCounts, ComposerCommands, ComposerIO } from './commands/composerCommands';
 import type { ComposerTray, Tray } from './useAttachments';
 
-/** The composer's elements and its tray, read when a command asks. */
 interface ComposerRefs {
   input: RefObject<HTMLTextAreaElement | null>;
   form: RefObject<HTMLFormElement | null>;
   tray: RefObject<Tray>;
-  /** The refusal of files while a command opens another chat. */
   block: RefObject<ComposerTray['block']>;
 }
 
@@ -21,11 +19,6 @@ function fileInputOf(form: RefObject<HTMLFormElement | null>): HTMLInputElement 
   return form.current?.querySelector<HTMLInputElement>('input[type="file"]') ?? null;
 }
 
-/**
- * Opens the file picker; once the user has chosen files, moves focus to the message box, where
- * the next step is to send. A cancelled dialog moves nothing, and a pick through another control
- * (the paperclip) never inherits a focus move that was left waiting.
- */
 function pickAndFocus(refs: ComposerRefs): void {
   if (refs.block.current?.command !== undefined) return refs.block.current.refuse();
   const picker = fileInputOf(refs.form);
@@ -39,11 +32,9 @@ function pickAndFocus(refs: ComposerRefs): void {
   picker.addEventListener('change', focusBox, { once: true });
   picker.addEventListener('cancel', forget, { once: true });
   picker.click();
-  // The next click on the input, from any control, ends the wait of this one.
   picker.addEventListener('click', forget, { once: true });
 }
 
-/** What a command may do to this composer: read or set its text, attach files, take focus. */
 function composerIO(setValue: (text: string) => void, refs: ComposerRefs): ComposerIO {
   const { input, form, tray, block } = refs;
   return {
@@ -66,7 +57,6 @@ function composerIO(setValue: (text: string) => void, refs: ComposerRefs): Compo
   };
 }
 
-/** The picker an agent reply's button uses; undefined while the composer takes no files. */
 function usePickerOf(
   { input, form }: Omit<ComposerRefs, 'tray' | 'block'>,
   files: ComposerTray,
@@ -87,14 +77,6 @@ function usePickerOf(
   );
 }
 
-/**
- * The composer's IO for commands, connected to them as the composer on screen.
- * @param setValue - sets the box's text.
- * @param refs - the textarea and the form.
- * @param files - the composer's tray and file refusal this render.
- * @param commands - the composer's commands, if any.
- * @returns the IO.
- */
 export function useComposerIO(
   setValue: (text: string) => void,
   refs: Omit<ComposerRefs, 'tray' | 'block'>,

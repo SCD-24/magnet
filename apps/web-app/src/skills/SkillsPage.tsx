@@ -17,34 +17,21 @@ import type {
 } from './skillsApi';
 import { LOAD_FAILED, useNoSkillsTool, useSkills, type SkillsState } from './useSkills';
 
-/** The longer help under the page description, shown under Learn more. */
 export const SKILLS_INTRO =
   'A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
 export { RESET_DEFAULTS_TEXT } from './SkillsPageDialogs';
 
-/** Props of SkillsPage. */
 export interface SkillsPageProps {
-  /**
-   * The skills client; with the history calls too, each skill gets a History button, and with
-   * the widen call each scoped skill gets a reach button, and with the default calls each skill
-   * gets an 'On by default' switch.
-   */
   api: SkillsApi & Partial<SkillHistoryApi & SkillReachApi & SkillDefaultsApi>;
-  /** Reads each agent's tools, to tell whether any agent can load skills at all. */
   agentTools: Pick<Api, 'getAgentTools'>;
-  /** The user's active agents. */
   agents: Agent[];
   onUnauthorized: () => void;
-  /** Opens the Tools page; without it the note has no link. */
   onOpenTools?: () => void;
 }
 
-/** The open editor: a skill to edit, or `{}` to add one. */
 type Editing = { skill?: SkillItem } | null;
-/** The open confirmation: reset or delete of one skill, or Reset defaults. */
 type Confirming = { skill: SkillItem } | { all: true } | null;
 
-/** Dialog state, the status line, and a focus request for the title after a dialog's action. */
 function usePageState() {
   const [editing, setEditing] = useState<Editing>(null);
   const [confirming, setConfirming] = useState<Confirming>(null);
@@ -54,7 +41,6 @@ function usePageState() {
   const [filter, setFilter] = useState<SkillFilter>('all');
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    // Runs after a closed dialog has restored focus, so the title wins.
     if (focusRequest > 0) title.current?.focus();
   }, [focusRequest]);
   const done = (text: string): void => {
@@ -71,10 +57,8 @@ function usePageState() {
   };
 }
 
-/** State of the Skills page: its dialogs, status line, open history and filter. */
 export type PageState = ReturnType<typeof usePageState>;
 
-/** Note that no agent can load skills yet, linking to the Tools page when it can be opened. */
 function ToolNote({ onOpenTools }: { onOpenTools?: () => void }) {
   const open = (event: MouseEvent): void => {
     event.preventDefault();
@@ -103,11 +87,9 @@ function LoadError({ retry }: { retry: () => void }) {
   );
 }
 
-/** What a skill's inline history needs from the page. */
 interface HistoryContext {
   api: SkillHistoryApi;
   onUnauthorized: () => void;
-  /** Reloads the skills after a version was restored. */
   onRestored: () => void;
 }
 
@@ -121,7 +103,6 @@ interface GroupProps {
   defaults?: SkillDefaultContext;
 }
 
-/** The History button handler and the open history of one card, when the client supports it. */
 function historyProps(skill: SkillItem, state: PageState, history?: HistoryContext) {
   if (!history) return {};
   const open = state.historyKey === skill.key;
@@ -142,7 +123,6 @@ function historyProps(skill: SkillItem, state: PageState, history?: HistoryConte
   };
 }
 
-/** One titled list of skill cards. */
 function Group({ heading, items, empty, state, history, reach, defaults }: GroupProps) {
   const id = `skills-${heading.toLowerCase().replace(/\W+/g, '-')}`;
   return (
@@ -193,12 +173,10 @@ function Lists({ skills, state, history, reach, defaults }: ListsProps) {
   );
 }
 
-/** The note under an empty Your skills group. */
 function ownEmpty(filter: SkillFilter): string {
   return filter === 'all' ? 'You have no skills of your own yet.' : 'No skills match this filter.';
 }
 
-/** Reset defaults as an overflow action; Add skill is the page's primary button. */
 function PageActions({ state }: { state: PageState }) {
   return (
     <>
@@ -214,7 +192,6 @@ function PageActions({ state }: { state: PageState }) {
   );
 }
 
-/** The history wiring, or undefined when the client has no history calls. */
 function historyContext(props: SkillsPageProps, skills: SkillsState): HistoryContext | undefined {
   const { versions, rollback } = props.api;
   if (!versions || !rollback) return undefined;
@@ -225,7 +202,6 @@ function historyContext(props: SkillsPageProps, skills: SkillsState): HistoryCon
   };
 }
 
-/** The widen wiring, or undefined when the client has no widen call. */
 function reachContext(
   props: SkillsPageProps,
   skills: SkillsState,
@@ -243,14 +219,12 @@ function reachContext(
   };
 }
 
-/** The default wiring, or undefined when the client has no default calls. */
 function defaultsContext(skills: SkillsState, state: PageState): SkillDefaultContext | undefined {
   const { setDefault, clearDefault } = skills;
   if (!setDefault || !clearDefault) return undefined;
   return { setDefault, clearDefault, onStatus: state.setStatus };
 }
 
-/** The history, reach and default wiring of the lists. */
 function contexts(props: SkillsPageProps, skills: SkillsState, state: PageState) {
   return {
     history: historyContext(props, skills),
@@ -259,12 +233,6 @@ function contexts(props: SkillsPageProps, skills: SkillsState, state: PageState)
   };
 }
 
-/**
- * Full-page Skills view: the built-in skills (edit, reset) and the user's own (edit, delete), with
- * Add skill and Reset defaults, and a note when no agent has the Skills tool.
- * @param props - the clients, the agents, the expiry callback and the navigation handlers.
- * @returns the page.
- */
 export function SkillsPage(props: SkillsPageProps) {
   const skills = useSkills(props.api, props.onUnauthorized);
   const noTool = useNoSkillsTool(props.agentTools, props.agents);

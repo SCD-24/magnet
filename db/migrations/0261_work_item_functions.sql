@@ -1,29 +1,5 @@
--- Owning component: operational-store (work-item helpers and the worker functions create, show,
--- list and fact; additive, idempotent). ADR 0003 WP2a. WP2b (0262) adds the state, handoff and
--- update functions, the transition event and the runtime-only snapshot.
--- The worker has no table access to the work-item store (0260): it reads and writes an item only
--- through the SECURITY DEFINER functions here and in 0262, after SET LOCAL ROLE
--- agent_worker_work_item. Copied from the plan functions (0179).
--- 1. Type runtime.work_caller: who calls, as runtime.work_actor derives it. The caller is never
---    trusted for who it is: the user is app.user_id, the agent owns the task, and `tainted` is
---    p_tainted OR the task carries inherited taint. `labels` are the taint labels of that taint
---    (the Guard has one label, 'web', and a boolean cannot name another; inherited labels are
---    kept), for the transition event. Every worker function calls work_actor first and never reads
---    p_tainted itself. A sub-agent task is refused: only the lead agent works items.
--- 2. Lookups that cross a schema, each a SECURITY DEFINER function of the schema's owner that
---    returns one value and no rows: registry.agent_live (an agent of the caller's user that is not
---    archived) and event_log.event_thread_id (the threadId of an event of the caller's user).
--- 3. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 4. runtime.work_item_create, _show, _list and _fact, EXECUTE only for agent_worker_work_item.
--- A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one error code:
---   work_item_task_unknown, work_item_lead_only, work_item_invalid, work_item_not_found (also for
---   an item the caller may not see), work_item_agent_unknown, work_item_limit.
--- FORCE ROW LEVEL SECURITY binds runtime_owner too; every statement also filters on user_id.
--- Lock order: the agent's advisory lock (create), then the item row FOR UPDATE, then child rows.
--- Deploy: no table is altered. The GRANT USAGE ON SCHEMA registry takes no table lock.
 SET LOCAL lock_timeout = '5s';
 
--- 1. The caller.
 DO $$
 BEGIN
   IF to_regtype('runtime.work_caller') IS NULL THEN
@@ -33,7 +9,6 @@ BEGIN
   END IF;
 END $$;
 
--- 2. Cross-schema lookups. USAGE on a schema only resolves the function name; it exposes no table.
 CREATE OR REPLACE FUNCTION registry.agent_live(p_agent_id public.ulid)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -63,8 +38,6 @@ REVOKE ALL ON FUNCTION event_log.event_thread_id(public.ulid) FROM PUBLIC;
 GRANT USAGE ON SCHEMA event_log TO runtime_owner;
 GRANT EXECUTE ON FUNCTION event_log.event_thread_id(public.ulid) TO runtime_owner;
 
--- 3. Helpers. Who calls: 'work_item_task_unknown' unless p_task_id is a task of the caller's user
--- with an agent; 'work_item_lead_only' for the task of a sub-agent.
 CREATE OR REPLACE FUNCTION runtime.work_actor(p_task_id public.ulid, p_tainted boolean)
 RETURNS runtime.work_caller LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -92,45 +65,35 @@ BEGIN
   RETURN a;
 END $$;
 
--- An object whose keys are all in p_allowed. Never NULL.
 CREATE OR REPLACE FUNCTION runtime.work_args_ok(p jsonb, p_allowed text[]) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT coalesce(jsonb_typeof(p) = 'object'
     AND NOT EXISTS (SELECT 1 FROM jsonb_object_keys(p) k WHERE k <> ALL (p_allowed)), false)
 $$;
--- A JSON string that is a ULID. Never NULL.
 CREATE OR REPLACE FUNCTION runtime.work_ulid_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT coalesce(jsonb_typeof(p) = 'string' AND (p #>> '{}') ~ '^[0-7][0-9A-HJKMNP-TV-Z]{25}$', false)
 $$;
--- A one-line JSON string of 1..p_max characters with a visible character (the line rule of the
--- title and claim CHECKs of 0260). Never NULL.
 CREATE OR REPLACE FUNCTION runtime.work_text_ok(p jsonb, p_max integer) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT coalesce(jsonb_typeof(p) = 'string' AND char_length(p #>> '{}') BETWEEN 1 AND p_max
     AND (p #>> '{}') !~ '[\r\n\v\f\u0085\u2028\u2029]' AND (p #>> '{}') ~ '\S', false)
 $$;
--- A ref object {kind, value} that work_ref_ok accepts, and no other key. Never NULL.
 CREATE OR REPLACE FUNCTION runtime.work_ref_arg_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   SELECT coalesce(runtime.work_args_ok(p, ARRAY['kind', 'value'])
     AND jsonb_typeof(p->'kind') = 'string' AND jsonb_typeof(p->'value') = 'string'
     AND runtime.work_ref_ok(p->>'kind', p->>'value'), false)
 $$;
--- An expect_rev: a JSON integer from 1 to 9 digits. Never NULL.
 CREATE OR REPLACE FUNCTION runtime.work_rev_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT coalesce(jsonb_typeof(p) = 'number' AND (p #>> '{}') ~ '^[1-9][0-9]{0,8}$', false)
 $$;
--- An agent of the caller's user that is not archived.
 CREATE OR REPLACE FUNCTION runtime.work_agent_live(p_agent_id public.ulid) RETURNS boolean
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT registry.agent_live(p_agent_id)
 $$;
 
--- The item of the caller's user, locked when p_lock, else 'work_item_not_found': the same error
--- for an item that does not exist and one the caller may not see (it is neither owner, assigner
--- nor in work_item_access).
 CREATE OR REPLACE FUNCTION runtime.work_load(
   p_item_id public.ulid, a runtime.work_caller, p_lock boolean)
 RETURNS runtime.work_item LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -153,9 +116,6 @@ BEGIN
   RETURN v;
 END $$;
 
--- The item as the tool shows it, with its newest p_fact_limit facts (oldest first). Each fact says
--- at read time whether it is stale: the item has a ref and the fact's ref differs from it (a fact
--- with no ref on a pinned item differs). Nothing is stored for stale.
 CREATE OR REPLACE FUNCTION runtime.work_item_json(p_item runtime.work_item, p_fact_limit integer)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object(
@@ -185,10 +145,6 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public 
       ORDER BY f.at DESC, f.id DESC LIMIT greatest(p_fact_limit, 0)) s), '[]'::jsonb))
 $$;
 
--- 4a. work_item_create -> {item}. The caller owns a new open item at rev 1 with no assigner. The
--- optional ref is the caller's own (ref_source 'self'). The item's origin is the thread (and, when
--- that thread is a room, the room) of the creating task's source event. The calling task is bound
--- to the item once. At most 50 items of the caller that are not done: 'work_item_limit'.
 CREATE OR REPLACE FUNCTION runtime.work_item_create(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -226,8 +182,6 @@ BEGIN
   RETURN jsonb_build_object('item', runtime.work_item_json(v_item, 0));
 END $$;
 
--- 4b. work_item_show {item} -> {item}. The owner, the assigner and an agent with an access row see
--- it; anyone else, in any tenant, gets 'work_item_not_found', as for an item that does not exist.
 CREATE OR REPLACE FUNCTION runtime.work_item_show(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -242,8 +196,6 @@ BEGIN
     runtime.work_load((p_args->>'item')::public.ulid, a, false), 200));
 END $$;
 
--- 4c. work_item_list {} -> {items: [{id, state, rev}], truncated}. The items the caller owns,
--- assigns or waits on: those not done first, then the newest changed; at most 25.
 CREATE OR REPLACE FUNCTION runtime.work_item_list(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
@@ -267,13 +219,6 @@ BEGIN
       OR i.assigner_agent_id = a.agent_id OR i.waiting_on_agent_id = a.agent_id)) > 25);
 END $$;
 
--- 4d. work_item_fact {item, claim, ref?, source?, relayed_from?} -> {fact: {id, created}, item}.
--- A party (owner, assigner, access row) records what it says it saw. source is 'self' (default) or
--- 'relayed'; 'relayed' needs relayed_from (an agent id of the user) and 'self' refuses it; 'runtime'
--- is never the worker's. observer is the caller and task_id the calling task. A tainted caller
--- makes the item tainted for good. The same observer saying the same claim about the same ref
--- again is no new fact (created false). At most 200 facts per item: 'work_item_limit'. No event,
--- no revision change: a fact moves nothing. A fact with no ref on a pinned item reads as stale.
 CREATE OR REPLACE FUNCTION runtime.work_item_fact(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -332,8 +277,6 @@ BEGIN
     'item', jsonb_build_object('id', v_item.id, 'rev', v_item.rev, 'tainted', v_item.tainted));
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC; the
--- worker role executes the four worker functions and nothing else.
 DO $$
 DECLARE f regprocedure;
 BEGIN

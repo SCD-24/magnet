@@ -1,12 +1,3 @@
--- Owning component: operational-store (schema tools; additive, idempotent).
--- tools.list_listed_servers_stale(p_listed_ids, p_revisions, p_limit) enumerates active listed
--- servers (listed_id IS NOT NULL, 0117) whose pinned listed_revision differs from the catalogue's
--- current revision, across tenants, for the registry's re-pin sweep. The catalogue lives in the
--- registry process, not in the database, so the caller passes it as two parallel arrays
--- (connector id, current revision); a server whose listed_id is not in the arrays is not returned.
--- mcp_server is FORCE RLS: the function relies on the mcp_server_due_lookup policy from 0120
--- (SELECT for tools_owner, only while current_user = 'tools_owner', i.e. inside SECURITY DEFINER
--- functions owned by tools_owner). EXECUTE only for tool_registry_service.
 CREATE OR REPLACE FUNCTION tools.list_listed_servers_stale(
   p_listed_ids text[],
   p_revisions text[],

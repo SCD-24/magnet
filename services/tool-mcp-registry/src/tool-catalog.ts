@@ -17,18 +17,10 @@ import { devRoleFields } from './dev-role.js';
 import type { DevRoleContext } from './dev-role.js';
 import type { ToolRiskLogger } from './tool-risk.js';
 
-/** Only agent-runtime may expand tool refs into model-facing descriptions. */
 const CATALOG_CALLERS = [spiffeId('agent-runtime')];
 
-/** Maximum refs per DescribeTools request. */
 export const MAX_REFS = 32;
-/**
- * Maximum actions per ref. Equal to the most actions one agent grant can list
- * (`AGENT_TOOLS_MAX_ACTIONS` in `@magnet/api-contract`): a lower value here makes the catalog
- * skip that ref for an agent whose grant is valid, so the agent loses that tool.
- */
 export const MAX_ACTIONS_PER_REF = AGENT_TOOLS_MAX_ACTIONS;
-/** Maximum model-facing tool name length. */
 export const MAX_MODEL_NAME = 64;
 
 const MAX_INT4 = 2147483647;
@@ -67,14 +59,6 @@ function hashOf(text: string): string {
   return createHash('sha256').update(text).digest('hex').slice(0, HASH_CHARS);
 }
 
-/**
- * Build a model-facing name matching ^[a-zA-Z0-9_-]{1,64}$ from `${slug}__${action}`.
- * Over-long names are truncated and suffixed with a hash of the unsanitised text;
- * names already in `used` get a hash of `salt` appended. The result is added to `used`.
- * @param raw - unsanitised `${slug}__${action}`.
- * @param salt - disambiguator (the tool_ref) used on collision.
- * @param used - names already issued in this response.
- */
 export function modelName(raw: string, salt: string, used: Set<string>): string {
   let name = raw.replace(UNSAFE_NAME_CHARS, '_');
   if (name.length > MAX_MODEL_NAME) {
@@ -86,7 +70,6 @@ export function modelName(raw: string, salt: string, used: Set<string>): string 
   return name;
 }
 
-/** Suffix a colliding name with a hash of `salt`, then a counter, until unused. */
 function uniqueName(name: string, salt: string, used: Set<string>): string {
   const head = name.slice(0, MAX_MODEL_NAME - HASH_CHARS - 1);
   const hashed = `${head}_${hashOf(salt)}`;
@@ -98,21 +81,15 @@ function uniqueName(name: string, salt: string, used: Set<string>): string {
   return candidate;
 }
 
-/**
- * Logger surface of the catalog. `warn` is optional; without it the oversized-ref event is
- * logged through `info` so it is never dropped.
- */
 export interface CatalogLogger extends ToolRiskLogger {
   warn?(obj: object, msg?: string): void;
 }
 
-/** Log at warn when the logger has it, else at info with the same object and message. */
 function warnOrInfo(logger: CatalogLogger, obj: object, msg: string): void {
   if (logger.warn) logger.warn(obj, msg);
   else logger.info(obj, msg);
 }
 
-/** Warn that a ref lists more actions than MAX_ACTIONS_PER_REF and is skipped (ids and counts only). */
 function logOversized(logger: CatalogLogger, ref: ToolRef): void {
   warnOrInfo(
     logger,
@@ -127,16 +104,11 @@ function logOversized(logger: CatalogLogger, ref: ToolRef): void {
   );
 }
 
-/** True when the ref's tool id or version cannot name a tool version. */
 function isMalformed(ref: ToolRef): boolean {
   const bad = BAD_TOOL_ID.test(ref.toolId) || ref.toolId === '';
   return bad || ref.version < 1 || ref.version > MAX_INT4;
 }
 
-/**
- * Validate sizes and ids; returns refs that are well-formed enough to query. A malformed or
- * oversized ref is skipped (counted, the others still described); too many refs rejects the request.
- */
 function validate(
   req: Req<DescribeToolsRequest>,
   logger: CatalogLogger,
@@ -163,11 +135,6 @@ function validate(
   return { wants: [...byKey.values()], skipped };
 }
 
-/**
- * ONE query for all refs; only lint-passed rows visible under the user's RLS context. An mcp ref
- * floats to the tool's latest approved version (paused versions are never approved, so a paused
- * tool yields no row); other kinds keep the requested version. `req_version` is the requested one.
- */
 async function fetchRows(pool: pg.Pool, userId: string, wants: Want[]): Promise<CatalogRow[]> {
   if (wants.length === 0) return [];
   return withUserContext(pool, userId, async (c) => {
@@ -193,14 +160,12 @@ function str(v: unknown): string {
   return typeof v === 'string' ? v : '';
 }
 
-/** The role of an mcp row's tool in shipping code: its server URL and pinned remote tool name. */
 function devRoleOf(row: CatalogRow, dev: DevRoleContext | undefined): string {
   if (row.kind !== 'mcp' || row.mcp_url === null) return '';
   const mcpTool = isObj(row.schema) ? str(row.schema.mcp_tool) : '';
   return devRoleFields(dev, row.mcp_url, mcpTool).devRole;
 }
 
-/** The action's input schema as JSON; a bare object schema when it declares none. */
 function inputJson(def: Obj): string {
   return JSON.stringify(isObj(def.input_schema) ? def.input_schema : { type: 'object' });
 }
@@ -248,14 +213,12 @@ function describeRow(
   return out;
 }
 
-/** Map-form definition, or a synthesized one for legacy list-form `actions`. */
 function actionDef(row: CatalogRow, schema: Obj, action: string): Obj | undefined {
   const { actions } = schema;
   if (Array.isArray(actions)) {
     if (!actions.includes(action)) return undefined;
     const description = row.description ?? row.name ?? row.tool_id;
     const input = schema.input_schema;
-    // Only an object-typed schema is a valid model tool schema; anything else falls back.
     const valid = isObj(input) && input.type === 'object';
     return { description, ...(valid ? { input_schema: input } : {}) };
   }
@@ -264,14 +227,6 @@ function actionDef(row: CatalogRow, schema: Obj, action: string): Obj | undefine
   return isObj(def) ? def : undefined;
 }
 
-/**
- * Build the ToolCatalog.DescribeTools handler.
- * @param pool - pg pool; the query runs under RLS for the request's user_id.
- * @param logger - structured logger (counts only, never tool content).
- * @param dev - the catalogue; a tool of a catalogue endpoint also answers its pull-request role
- *   (`devRole`); every other tool answers ''.
- * @returns handler returning one description per requested (tool, version, action) found.
- */
 export function createDescribeTools(pool: pg.Pool, logger: CatalogLogger, dev?: DevRoleContext) {
   return async (
     req: Req<DescribeToolsRequest>,

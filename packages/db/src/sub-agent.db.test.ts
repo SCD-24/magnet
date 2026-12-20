@@ -12,7 +12,6 @@ const COUNT_SQL = 'SELECT policy.running_sub_agent_count($1) AS n';
 const TOTAL_SQL = 'SELECT policy.total_sub_agent_count($1) AS n';
 const CLAIM_SQL = 'SELECT policy.claim_desktop($1, $2) AS ok';
 
-/** Inserts a sub-agent as runtime_service for the current tenant; returns its child task id. */
 async function spawn(
   c: pg.Client,
   root: string,

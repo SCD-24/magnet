@@ -6,7 +6,6 @@ import { roomResumeCommand } from './roomResumeCommand';
 import type { CommandArgs, RoomCommandContext, SlashCommand } from './types';
 
 async function rename(ctx: RoomCommandContext, args: CommandArgs): Promise<void> {
-  // `raw`, not `text`: a name may start with '@'. A name is one line, as in the rename dialog.
   const title = args.raw.replace(/\s*[\r\n]+\s*/g, ' ');
   const problem = titleProblem(title);
   if (problem) return ctx.notify({ title: problem, tone: 'error' });
@@ -33,7 +32,6 @@ function archive(ctx: RoomCommandContext): void {
   });
 }
 
-/** The room-only commands. */
 export const roomCommands: readonly SlashCommand[] = [
   ...roomMemberCommands,
   roomCommand(

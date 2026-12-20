@@ -19,7 +19,6 @@ const days = (n: number) => DONE(new Date(Date.now() - n * DAY).toISOString());
 const OWN = 'SELECT id FROM runtime.work_item WHERE id = ANY($1) ORDER BY id';
 const NOT_FOUND = 'work_item_not_found';
 
-/** Turns the sweep flag on by hand, as any role can (it is a guard, not the boundary). */
 async function forgeSweep(c: pg.Client): Promise<void> {
   await c.query("SELECT set_config('runtime.work_item_sweep', 'on', true)");
 }
@@ -32,25 +31,19 @@ describe.skipIf(!dbUrl)(
         await registerAll(c);
         const mine = await createItem(c);
         const task = await taskOf(c, OWNER);
-        // Another tenant's items name the same agent id as owner, so only the tenant keeps them out.
         await asRole(c, 'runtime_owner', OTHER_USER);
         const open = await addItem(c, OTHER_USER);
         const young = await addItem(c, OTHER_USER, days(29));
         const old = await addItem(c, OTHER_USER, days(60));
 
         await forgeSweep(c);
-        // Control: the forged flag is effective. As runtime_owner (what a definer function runs as)
-        // under this tenant, only the other tenant's done item older than 30 days shows up.
         await asRole(c, 'runtime_owner', USER);
         expect((await c.query(OWN, [[open, young, old]])).rows).toEqual([{ id: old }]);
 
-        // work_item_list as the owner's worker: only this tenant's own item, whatever the flag.
         const listed = await callWork(c, 'list', task, {});
         expect(listed.items.map((i: { id: string }) => i.id)).toEqual([mine.id]);
         expect(listed.truncated).toBe(false);
 
-        // work_load, directly as runtime_owner and through work_item_show: the young done and the
-        // open item of the other tenant are not found, though the agent is their owner.
         for (const id of [open, young]) {
           await asRole(c, 'runtime_owner', USER);
           await c.query('SAVEPOINT load');

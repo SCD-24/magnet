@@ -7,13 +7,10 @@ const REPEATS_LABEL_ID = 'routine-repeats-label';
 const SCHEDULE_ERROR_ID = 'routine-schedule-error';
 const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 const DAYS_IN_WEEK = 7;
-/** Weekday numbers (0 = Sunday) starting on Monday. */
 const WEEK_ORDER = Array.from({ length: DAYS_IN_WEEK }, (_, i) => (i + 1) % DAYS_IN_WEEK);
 
-/** Props shared by the schedule controls. */
 export interface ScheduleFieldsProps {
   schedule: Schedule;
-  /** Cron text of the current schedule; Custom starts from it. */
   cron: string;
   disabled: boolean;
   error: string | undefined;
@@ -212,11 +209,6 @@ function Detail(props: ScheduleFieldsProps) {
   }
 }
 
-/**
- * Plain-words summary of when the routine runs.
- * @param props - the cron text and timezone.
- * @returns the preview line, or nothing while the schedule is incomplete.
- */
 export function SchedulePreview({ cron, timezone }: { cron: string; timezone: string }) {
   if (cron === '') return null;
   return (
@@ -227,11 +219,6 @@ export function SchedulePreview({ cron, timezone }: { cron: string; timezone: st
   );
 }
 
-/**
- * The "Repeats" control and the detail fields of the chosen preset.
- * @param props - the schedule, its error and the change handler.
- * @returns the fields.
- */
 export function ScheduleFields(props: ScheduleFieldsProps) {
   const { schedule, cron, disabled, error, onChange } = props;
   const pick = (preset: PresetId): void => {

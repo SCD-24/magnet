@@ -1,47 +1,19 @@
-//! Bounds of `wake_when`: its timeout and how many wakes an agent and a user may have.
-//!
-//! Why a wake fires (the `reason` of `computer.wake_fired`): `condition` when a timer reaches its
-//! deadline or a waited-on program exits; `timeout` only when a program wake's deadline passes
-//! before its program exits; `vm_restarted` when the VM of a pending program wake cold-boots, which
-//! ends the program. A pending wake counts toward the pending caps until it fires or is cancelled,
-//! except that a program wake whose program has exited is left out of the counts when a
-//! registration the caps would refuse is retried (`Lifecycle::exited_program_wakes`); the raw
-//! count, those wakes included, stays under twice each cap ([`WakeLimits::agent_pending_ceiling`],
-//! [`WakeLimits::user_pending_ceiling`]). A cancelled
-//! wake (by the agent, the user, a Stop of its task, or its agent leaving the VM) appends no
-//! event.
-
-/// Minutes a wake waits when `wake_when` names no `timeout_minutes` (an hour).
 pub const DEFAULT_WAKE_TIMEOUT_MINUTES: i64 = 60;
-/// Most minutes a `wake_when` may wait (four hours); the codec alone would allow a day.
 pub const MAX_WAKE_TIMEOUT_MINUTES: i64 = 240;
-/// Most pending wakes one agent may have when `WAKE_MAX_PENDING_PER_AGENT` is unset.
 pub const MAX_PENDING_WAKES_PER_AGENT: i64 = 5;
-/// Most pending wakes one user may have across all their agents when `WAKE_MAX_PENDING_PER_USER`
-/// is unset.
 pub const MAX_PENDING_WAKES_PER_USER: i64 = 30;
 
-/// Seconds a due wake may be held by a task of its agent before the listing flags it stale and the
-/// sweep logs it at warn (six hours). Only a flag: a held wake is never fired, dropped or cancelled
-/// for its age, because firing it would start a second task for an agent whose task is still
-/// working, and dropping it would lose the user's intent. Not configurable.
 pub const MAX_WAKE_HOLD_SECS: i64 = 21_600;
 
 const AGENT_PENDING_KEY: &str = "WAKE_MAX_PENDING_PER_AGENT";
 const USER_PENDING_KEY: &str = "WAKE_MAX_PENDING_PER_USER";
 
-/// The deployment's `wake_when` bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct WakeLimits {
-    /// Minutes of a wake without `timeout_minutes`.
     pub default_timeout_minutes: i64,
-    /// Most minutes of a wake.
     pub max_timeout_minutes: i64,
-    /// Most pending wakes per agent.
     pub agent_pending: i64,
-    /// Most pending wakes per user.
     pub user_pending: i64,
-    /// Seconds a due wake may be held before it is flagged stale ([`MAX_WAKE_HOLD_SECS`]).
     pub max_hold_secs: i64,
 }
 
@@ -57,8 +29,6 @@ impl Default for WakeLimits {
     }
 }
 
-/// `key` as a positive whole number, else `default`. A set value that is empty, not a number or
-/// not above zero is ignored with a warning: a typo in a cap must not stop the runtime.
 fn positive_or(get: &impl Fn(&str) -> Option<String>, key: &str, default: i64) -> i64 {
     let Some(raw) = get(key) else { return default };
     match raw.trim().parse::<i64>() {
@@ -70,30 +40,20 @@ fn positive_or(get: &impl Fn(&str) -> Option<String>, key: &str, default: i64) -
     }
 }
 
-/// How many times a pending cap the raw pending count (released wakes included) may reach.
 pub const RAW_PENDING_CEILING_FACTOR: i64 = 2;
 
 impl WakeLimits {
-    /// Most pending wakes one agent may hold, those of exited programs included: a registration
-    /// the agent cap refuses leaves such wakes out of the count (they wait for the sweep, which
-    /// defers while the agent has a queued or running task), and without this bound one task could
-    /// start and exit program after program and pile up wakes without limit.
     #[must_use]
     pub const fn agent_pending_ceiling(&self) -> i64 {
         self.agent_pending
             .saturating_mul(RAW_PENDING_CEILING_FACTOR)
     }
 
-    /// [`Self::agent_pending_ceiling`] for all the agents of one user.
     #[must_use]
     pub const fn user_pending_ceiling(&self) -> i64 {
         self.user_pending.saturating_mul(RAW_PENDING_CEILING_FACTOR)
     }
 
-    /// The defaults with the caps `WAKE_MAX_PENDING_PER_USER` and `WAKE_MAX_PENDING_PER_AGENT`
-    /// read through `get` (an environment lookup). A value that is
-    /// unset keeps its default; one that is empty, zero, negative or not a whole number does too,
-    /// and logs a warning. The timeouts and the hold ages are not configurable.
     pub fn from_lookup(get: &impl Fn(&str) -> Option<String>) -> Self {
         let defaults = Self::default();
         Self {

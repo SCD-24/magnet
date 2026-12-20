@@ -1,4 +1,3 @@
-//! The gate switch tests' fixture: the RPCs under the fixture user's token, and audit reads.
 #![allow(clippy::result_large_err)]
 
 use guard_proto::guard::v1::{
@@ -51,12 +50,10 @@ impl Fixture {
         Ok(out.enabled)
     }
 
-    /// Skip-all on, by the fixture user with a step-up.
     pub async fn skip_all_on(&self) {
         assert!(self.set_skip_all(STEP_UP_TOKEN, true).await.unwrap());
     }
 
-    /// The override of the fixture's agent on, by the fixture user with a step-up.
     pub async fn override_on(&self) {
         let agent = self.seed.agent.clone();
         assert!(self
@@ -65,7 +62,6 @@ impl Fixture {
             .unwrap());
     }
 
-    /// The skip-all of the fixture's agent on, by the fixture user with a step-up.
     pub async fn agent_skip_all_on(&self) {
         let agent = self.seed.agent.clone();
         let on = self.set_agent_skip_all(STEP_UP_TOKEN, &agent, true).await;
@@ -79,7 +75,6 @@ impl Fixture {
         get_gate_switches(&self.h.deps, req).await
     }
 
-    /// `(outcome, stage, reason)` of the decision recorded for `decision_id`.
     pub async fn decision_row(&self, decision_id: &str) -> (String, String, String) {
         let mut tx = self.seed.tx().await;
         let row = sqlx::query_as(
@@ -93,7 +88,6 @@ impl Fixture {
         row
     }
 
-    /// The `policy.decision` event's reason for `decision_id`.
     pub async fn decision_event_reason(&self, decision_id: &str) -> String {
         let mut tx = self.seed.tx().await;
         let (reason,): (String,) = sqlx::query_as(
@@ -108,7 +102,6 @@ impl Fixture {
         reason
     }
 
-    /// The payloads of the user's `event_type` events, oldest first, with their agent id column.
     pub async fn switch_events(&self, event_type: &str) -> Vec<(Option<String>, Value)> {
         let mut tx = self.seed.tx().await;
         let rows = sqlx::query_as(

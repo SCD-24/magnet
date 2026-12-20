@@ -1,18 +1,3 @@
--- Owning component: operational-store (schemas tools, registry; in-place update of two seeded
--- rows and one backfill, all idempotent).
--- Guidance round 2: the `computer` action descriptions (exec, exec_root, ui_tree,
--- install_packages, start_program) are rewritten and the keep-awake minute minimums rise to the
--- platform floor of 10; the `skills` propose description and the tool description change, and
--- `propose` joins the default skills grant (DEFAULT_AGENT_TOOLS).
--- 1. As 0136, 0146 and 0153: the `computer` and `skills` rows then equal their entries of
---    FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts. FORCE is lifted
---    for the update, with the system user id set, and the immutability trigger only for the
---    update; both are restored below (one transaction per migration file).
--- 2. As 0153: every agent, archived ones included, whose active definition lists `skills`
---    version 1 without `propose` gets a new definition version at max(version) + 1: the active
---    spec with `propose` appended to that entry, and every other key kept. risky is true; a
---    registry.deployment row records it and active_definition_version moves to it. Tasks pin
---    their own definition version, so a running task keeps the version it started on.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 
@@ -69,7 +54,6 @@ $$;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. Backfill of spec.tools.
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text
 LANGUAGE plpgsql VOLATILE
 AS $$
@@ -89,7 +73,6 @@ BEGIN
 END
 $$;
 
--- True for the spec.tools entry this migration extends.
 CREATE OR REPLACE FUNCTION pg_temp.lacks_propose(entry jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$

@@ -11,7 +11,6 @@ function apply(event: ThreadItem) {
   return chatReducer(initialChatState, { type: 'event', event, threadId: THREAD });
 }
 
-/** The pause note a dropped event of `reason` carrying `limit` shows in the room. */
 function noteWith(reason: string, limit: unknown): string | undefined {
   const event = droppedEvent(reason, `N-${reason}-${String(limit)}`);
   event.payload = { ...event.payload, limit, threadId: THREAD };
@@ -163,7 +162,6 @@ describe('one pause per correlation and reason', () => {
       { id: 'B', handle: 'bee' },
       { id: 'C', handle: 'sea' },
     ] as Agent[];
-    // Names follow arrival order; the wording is the approved one either way.
     const cases: [ThreadItem[], string][] = [
       [[d1, d2], '@bee and @sea'],
       [[d2, d1], '@sea and @bee'],

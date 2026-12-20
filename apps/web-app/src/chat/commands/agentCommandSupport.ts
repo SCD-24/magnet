@@ -2,10 +2,8 @@ import { ApiError, describeApiError, isUnauthorized, type Agent } from '../../ap
 import { formatHandle } from '../handle';
 import type { CommandArgs, CommandContext, NoticeItem, SlashCommand } from './types';
 
-/** Most lines one notice card lists before offering the rest. */
 export const NOTICE_PAGE_SIZE = 20;
 
-/** The agent a command acts on and the arguments left after its handle. */
 export interface AgentTarget {
   agent: Agent;
   text: string;
@@ -16,12 +14,6 @@ const REASONS: Readonly<Record<string, string>> = {
   memory_limit_reached: 'This agent holds the most memories it can. Forget one first.',
 };
 
-/**
- * Shows an error notice.
- * @param ctx - the command context.
- * @param title - what went wrong.
- * @param body - what to do about it.
- */
 export function fail(ctx: CommandContext, title: string, body?: string): void {
   ctx.notify({ title, body, tone: 'error' });
 }
@@ -32,12 +24,6 @@ function reasonOf(error: unknown): string {
   return known ?? 'Try again.';
 }
 
-/**
- * Runs a call and turns its failure into an error notice.
- * @param ctx - the command context.
- * @param failure - the notice title when it fails.
- * @param action - the call.
- */
 export async function attempt(
   ctx: CommandContext,
   failure: string,
@@ -82,18 +68,10 @@ function roomTarget(
   return undefined;
 }
 
-/**
- * The agent a command acts on: the chat's agent in a 1:1, the '@handle' member in a room (or its
- * only member). Notifies why when there is none.
- * @param ctx - the command context.
- * @param args - the typed arguments.
- * @returns the target, or undefined after an error notice.
- */
 export function resolveAgent(ctx: CommandContext, args: CommandArgs): AgentTarget | undefined {
   return ctx.surface === 'chat' ? chatTarget(ctx, args) : roomTarget(ctx, args);
 }
 
-/** A command offered on both surfaces that acts on one agent. */
 export function agentCommand(
   spec: Pick<SlashCommand, 'name' | 'aliases' | 'argsHint' | 'freeText' | 'description'>,
   run: (ctx: CommandContext, target: AgentTarget) => void | Promise<void>,
@@ -109,13 +87,6 @@ export function agentCommand(
   };
 }
 
-/**
- * Notifies a long list one page at a time, with a button for the next page.
- * @param ctx - the command context.
- * @param head - title and body of every page.
- * @param items - all lines.
- * @param start - index of the first line of this page.
- */
 export function notifyPaged(
   ctx: CommandContext,
   head: { title: string; body?: string },

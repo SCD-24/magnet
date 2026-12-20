@@ -1,16 +1,3 @@
--- Owning component: operational-store (adds the task.cancel_requested and task.cancelled event
--- types to four event_log.event policies; additive, idempotent). Each policy is re-created from its
--- newest definition with every predicate kept and only the new types added (rule 2 excludes one).
--- 1. platform_api_room_events_insert_types (0141): Platform API also appends task.cancel_requested
---    (user trust, source platform-api), the user's request to stop some of their tasks.
--- 2. runtime_insert_types (0124): its task.% branch already admits task.cancelled (system trust),
---    which the task workflow appends when it ends a cancelled task. That branch would also admit
---    task.cancel_requested, so it now excludes it: only Platform API records the user's request.
--- 3. runtime_subscriber_read (0138): agent-runtime's cancel subscriber reads task.cancel_requested
---    across tenants. Reads inside a tenant context still pass through tenant_isolation, unchanged.
--- 4. scheduler_subscriber_read (0144): both types are platform-internal, so they join the NOT IN
---    list (keep it in step with EVENT_TYPES in packages/runtime-contracts/src/index.ts).
-
 DROP POLICY IF EXISTS platform_api_room_events_insert_types ON event_log.event;
 CREATE POLICY platform_api_room_events_insert_types ON event_log.event
   AS RESTRICTIVE FOR INSERT TO platform_api_room_events

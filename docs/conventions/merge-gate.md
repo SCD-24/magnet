@@ -12,7 +12,7 @@ The steps run in this order and stop at the first failure (`gate: FAILED at <ste
 
 1. `preflight`: every missing variable or tool is named in one message.
 2. `install`: `pnpm install --frozen-lockfile`.
-3. `lint:prettier`, `lint:eslint` (one cached root ESLint run over packages, services and infra), `lint:web-app`, `lint:buf`, `lint:rustfmt`, `lint:clippy`.
+3. `lint:prettier`, `lint:no-comments` (`node scripts/strip-comments.mjs --check`: no code comment outside the allowlist in `scripts/no-comments`), `lint:eslint` (one cached root ESLint run over packages, services and infra), `lint:web-app`, `lint:buf`, `lint:rustfmt`, `lint:clippy`.
 4. `typecheck`: `pnpm typecheck`.
 5. `db:migrate`: `pnpm db:migrate` against `DATABASE_URL`, so a fresh database works for the integration step. Already-applied migrations are skipped, so rerunning it is safe.
 6. `test`: `pnpm test`, the unit run: parallel, with the service variables (`DATABASE_URL`, `TEMPORAL_TEST_SERVER`, `SHARED_FILES_S3_*`, `MINIO_*`, `REQUIRE_INTEGRATION_SERVICES`) removed from its environment and `VITEST_SUITE=unit`, so no `*.db.test.ts` / `*.temporal.test.ts` suite runs (Vitest JSON reports go to `test-results/gate/reports/unit`). Unless the scope is full, it runs `pnpm test --affected` instead (see [Scope](#scope)).

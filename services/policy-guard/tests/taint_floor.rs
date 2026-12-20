@@ -1,7 +1,3 @@
-//! The task taint floor through the public handlers (DB-gated on `DATABASE_URL`, run as the Guard's
-//! login): in enforce an ALLOW of an outside-content call grows `runtime.task.inherited_taint`, so a
-//! later send whose request omits taint still asks; off and shadow write nothing. The labels per
-//! call are in `eval/taint.rs`, `policy.taint_task` itself in `packages/db/src/guard-taint.db.test.ts`.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -12,7 +8,6 @@ use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome};
 use policy_guard::config::GateMode;
 use policy_guard::eval::switches::REASON_AGENT_SKIP_ALL_LIFTED;
 
-/// The task's stored taint floor, read as the seeding role.
 async fn floor(f: &Fixture) -> Vec<String> {
     let mut tx = f.seed.tx().await;
     let (labels,): (Vec<String>,) =
@@ -25,7 +20,6 @@ async fn floor(f: &Fixture) -> Vec<String> {
     labels
 }
 
-/// `mode` with read tools and the fetch host allowlisted, so a `web_fetch` is allowed.
 async fn fetching(mode: GateMode) -> Option<Fixture> {
     let f = Fixture::new(mode).await?;
     f.read_tools();
@@ -33,13 +27,11 @@ async fn fetching(mode: GateMode) -> Option<Fixture> {
     Some(f)
 }
 
-/// Proposes the fixture's `web_fetch` and asserts it is allowed.
 async fn fetch_allowed(f: &Fixture) {
     let out = f.propose(f.fetch()).await;
     assert_eq!(out.outcome(), Outcome::Allow, "fetch: {out:?}");
 }
 
-/// The default connector send with an empty request taint, as a worker that drops it sends it.
 async fn send(f: &Fixture) -> ActionOutcome {
     f.h.risk.read.store(false, Ordering::SeqCst);
     let req: ActionRequest = f.seed.request();
@@ -91,7 +83,6 @@ async fn off_and_shadow_write_no_floor() {
     }
 }
 
-/// A `files@1:read` of `path`.
 fn read_of(f: &Fixture, path: &str) -> ActionRequest {
     let mut req = files_read(&f.seed);
     req.arguments = format!(r#"{{"path":"{path}"}}"#).into_bytes();

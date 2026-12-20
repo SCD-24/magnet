@@ -8,7 +8,6 @@ use crate::files::parse::Search;
 use crate::files::search::{glob_regex, GREP_FETCH_CONCURRENCY, MAX_GREP_FILES, MAX_SCANNED};
 use crate::settings::{Change, SettingsStore};
 
-/// Stores `bytes` at `path` of the agent's folder with a matching size.
 fn put(e: &Env, path: &str, bytes: &[u8]) {
     let key = format!("k/{path}");
     e.objects.insert(&key, bytes, "text/plain");
@@ -137,9 +136,6 @@ async fn results_are_capped_with_a_cut_note() {
     assert_eq!(lines[7], "[53 more not shown]");
 }
 
-/// Asserts `v`'s text fits [`MAX_READ_CHARS`] with less than one more line of room, ends with
-/// the note `[N more <what>not shown]` counting all `total` results not shown, and shows only
-/// whole result lines (`whole`).
 fn assert_cut_whole(v: &Value, total: usize, what: &str, whole: impl Fn(&str) -> bool) {
     let all = v["text"].as_str().unwrap().chars().count();
     assert!(all <= MAX_READ_CHARS && all > MAX_READ_CHARS - 250, "{all}");
@@ -195,9 +191,6 @@ async fn grep_fetches_and_glob_scans_a_bounded_number_of_files() {
     assert_eq!(glob["scanned"], MAX_SCANNED);
 }
 
-/// An [`ObjectStore`] over the env's objects whose `get_object` yields `yields(key)` times
-/// before answering (so fetches overlap and finish out of scan order without a clock), fails
-/// for the keys in `failing`, and records the most calls in flight at once.
 struct Gated {
     inner: Arc<MemObjects>,
     yields: fn(&str) -> usize,
@@ -247,15 +240,12 @@ impl ObjectStore for Gated {
     }
 }
 
-/// Files in the grep scan of the concurrency tests: more than one window of fetches.
 const SCAN_FILES: usize = 12;
 
-/// The scan index `i` of key `k/fNN.txt`.
 fn index_of(key: &str) -> usize {
     key[3..5].parse().unwrap()
 }
 
-/// `grep` for `pattern` in the agent folder, reading objects through `objects`.
 async fn grep_via(e: &Env, objects: &dyn ObjectStore, pattern: &str) -> Result<Value, Fail> {
     let caller = Caller {
         user_id: USER.into(),
@@ -282,7 +272,6 @@ async fn grep_fetches_concurrently_but_keeps_scan_order() {
         };
         put(&e, &format!("f{i:02}.txt"), body.as_bytes());
     }
-    // Earlier files answer later, so completion order is the reverse of scan order.
     let gated = Gated::new(&e, |k| 1 + SCAN_FILES - index_of(k), &[]);
     let got = grep_via(&e, &gated, "hit").await.ok().unwrap();
     let want = [
@@ -303,7 +292,6 @@ async fn grep_returns_the_error_of_the_earliest_failing_object() {
     for i in 0..SCAN_FILES {
         put(&e, &format!("f{i:02}.txt"), b"hit");
     }
-    // The later failing object answers first; the earlier one's error must still win.
     let gated = Gated::new(
         &e,
         |k| SCAN_FILES - index_of(k),

@@ -1,7 +1,3 @@
--- Owning component: operational-store (shared folder metadata + audit roles; additive, idempotent).
--- Bytes live in the magnet-shared object bucket; this table holds the tenant's path -> object
--- mapping and a version for optimistic concurrency. Every mutation is audited by an event_log row
--- written in the same transaction (see packages/db/src/shared-files.ts).
 DO $$
 DECLARE
   r text;
@@ -48,13 +44,10 @@ CREATE POLICY tenant_isolation ON computer.shared_file
   USING (user_id = current_setting('app.user_id', true))
   WITH CHECK (user_id = current_setting('app.user_id', true));
 
--- Platform API acts for the signed-in user; the agent computer acts for an agent.
 GRANT USAGE ON SCHEMA computer TO platform_api_files, computer_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON computer.shared_file
   TO platform_api_files, computer_service;
 
--- Audit trail: each role may append only shared_file.* events with its own trust and source.
--- No SELECT on event_log.event, so inserts must not use RETURNING.
 GRANT USAGE ON SCHEMA event_log TO platform_api_files, computer_service;
 GRANT INSERT ON event_log.event TO platform_api_files, computer_service;
 

@@ -62,7 +62,6 @@ function setup(over: Partial<Room> = {}) {
   };
   const titles = () => notify.mock.calls.map(([card]) => card.title);
   const last = () => notify.mock.calls[notify.mock.calls.length - 1]?.[0];
-  /** Presses the confirmation button of the first card and lets its calls settle. */
   const confirm = async (): Promise<void> => {
     notify.mock.calls[0]?.[0].actions?.[0]?.run();
     for (let tick = 0; tick < 5; tick += 1) await Promise.resolve();

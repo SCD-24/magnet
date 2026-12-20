@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The module boundaries engineering skill. */
 export const MODULE_BOUNDARIES: EngineeringSkill = {
   key: 'module-boundaries',
   name: 'module-boundaries',

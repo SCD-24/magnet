@@ -6,7 +6,6 @@ import {
   type RoutineGrantCall,
 } from './routine-grant.js';
 
-/** `safe` and `timeout_s` of an `exec` against the routine grant (#860 F3, infosec M1). */
 const ULID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const NOW = 1_800_000_000;
 

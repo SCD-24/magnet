@@ -21,23 +21,19 @@ const FAILED_EXIT = 1;
 const RUN_MS = 4200;
 const SECOND_ATTEMPT = 2;
 
-/** The plan a route names, as far as the checks routes read and change it. */
 export interface CheckPlan {
   repo_key: string;
   check_setup?: PlanChecksView | undefined;
 }
 
-/** Finds a plan by id. */
 export type FindPlan = (planId: string) => CheckPlan | undefined;
 
-/** A refusal code the routes answer with, or 'invalid_body' for a body the contract rejects. */
 type Refusal = 'plan_not_found' | 'check_unknown' | 'invalid_body';
 
 function sha256(text: string): string {
   return createHash('sha256').update(text).digest('hex');
 }
 
-/** The approval hash of a check the way the store builds it from its jsonb array. */
 function approvalHash(check: Pick<CheckProposalView, 'tier' | 'command' | 'script_text'>): string {
   const fields = [check.tier, check.command, sha256(check.script_text), '', '', FAST_TIMEOUT_S];
   return sha256(`[${fields.map((f) => JSON.stringify(f)).join(', ')}]`);
@@ -62,7 +58,6 @@ function unitCheck(): RepoCheckView {
   };
 }
 
-/** A pending proposal: the changed script of `unit`, which replaces it, or an unbound `tsc`. */
 function proposal(check: typeof UNIT, id: string, changed: boolean): CheckProposalView {
   const previous = changed ? { ...UNIT, script_bound: true } : null;
   return {
@@ -79,7 +74,6 @@ function proposal(check: typeof UNIT, id: string, changed: boolean): CheckPropos
   };
 }
 
-/** One attempt of the `unit` check in the finished run; the second passes after a failure. */
 function attempt(n: number): PlanChecksView['runs'][number]['results'][number] {
   const failed = n === 1;
   return {
@@ -96,12 +90,6 @@ function attempt(n: number): PlanChecksView['runs'][number]['results'][number] {
   };
 }
 
-/**
- * A fresh checks view of the seeded open plan: one approved fast check, a pending proposal that
- * replaces it with a changed script, a pending unbound proposal with no script, and one finished
- * run whose first attempt failed and whose second passed (flaky).
- * @returns the view.
- */
 export function checkFixture(): PlanChecksView {
   return {
     repo_key: 'git.example.org/team/web',
@@ -126,7 +114,6 @@ export function checkFixture(): PlanChecksView {
   };
 }
 
-/** The proposal as the approved check it becomes. */
 function approved(p: CheckProposalView): RepoCheckView {
   const { tier, command, script_text, paths, affected_command, report_path } = p;
   return {
@@ -194,7 +181,6 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-/** Applies `change` to the plan's checks and answers the fresh view, or the refusal. */
 async function apply(
   call: { req: IncomingMessage; res: ServerResponse; change: Change },
   plan: CheckPlan | undefined,
@@ -216,15 +202,6 @@ async function apply(
   sendJson(res, STATUS_OK, view);
 }
 
-/**
- * Serves the four check routes like platform-api: POST /v1/plans/:id/checks/decision
- * {approve, reject}, PATCH and DELETE /v1/plans/:id/checks/:checkId and PUT
- * /v1/plans/:id/checks/setting {no_checks}. Each answers 200 with the plan's PlanChecksView after
- * changing it; 404 plan_not_found, or check_unknown for a hash that is not pending or a check
- * that is not approved; 422 invalid_body.
- * @param find - finds a plan by id.
- * @returns a handler that is true when the route belongs to the checks.
- */
 export function handlePlanChecks(find: FindPlan): Handler {
   return (req, res, url) => {
     for (const [method, path, change] of ROUTES) {

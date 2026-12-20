@@ -6,7 +6,6 @@ import { withUserContext } from '@magnet/db';
 import { monotonicFactory, ulid } from 'ulid';
 import type { Verifier } from './routes.js';
 
-/** Test verifier: token `good-<name>` yields subject `<name>`; anything else is rejected. */
 export const stubVerifier: Verifier = {
   verify(input) {
     const token = (input ?? '').replace(/^Bearer\s+/i, '');
@@ -21,7 +20,6 @@ export const stubVerifier: Verifier = {
   },
 };
 
-/** Test user directory mapping subject -> fixed user id (default agent id given). */
 export function stubDirectory(
   ids: Record<string, string>,
   defaultAgentId = '',
@@ -34,20 +32,14 @@ export function stubDirectory(
   return { ensureUser } as unknown as Client<typeof UserDirectory>;
 }
 
-/** Test agents client around a listAgents function. */
 export function stubAgents(listAgents: (req: unknown) => unknown): Client<typeof Agents> {
   return { listAgents: (r: unknown) => Promise.resolve(listAgents(r)) } as unknown as Client<
     typeof Agents
   >;
 }
 
-/**
- * Event-id source for the inserters below. Plain `ulid()` is random within one millisecond, so two
- * events inserted back to back could sort out of insertion order; a monotonic factory never does.
- */
 const eventUlid = monotonicFactory();
 
-/** Insert a message.received event for a user (append-only log; never cleaned up). */
 export async function insertMessage(
   pool: ReturnType<typeof createPool>,
   userId: string,
@@ -64,25 +56,20 @@ export async function insertMessage(
   return id;
 }
 
-/** Ids of one inserted agent message and its agent.message event. */
 export interface InsertedAgentMessage {
-  /** Id of the agent.message event, i.e. the `id` clients see. */
   eventId: string;
   messageId: string;
 }
 
-/** Fields of {@link insertAgentMessage}. */
 export interface AgentMessageSeed {
   userId: string;
   threadId: string;
   senderAgentId: string;
   recipientAgentId: string;
   text: string;
-  /** Skip the runtime.agent_message row, leaving a bare agent.message event. */
   eventOnly?: boolean;
 }
 
-/** Create a user with two active agents (append-only fixtures; never cleaned up). */
 export async function insertAgentPair(
   pool: ReturnType<typeof createPool>,
   userId: string,
@@ -107,7 +94,6 @@ const INSERT_AGENT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, NULL, NULL, 'agent.message', $2, now(), $3, $4, 'untrusted')`;
 
-/** The agent.message event payload: the envelope without the text, as the runtime writes it. */
 function agentEventPayload(seed: AgentMessageSeed, messageId: string): string {
   const { userId, threadId, senderAgentId, recipientAgentId } = seed;
   return JSON.stringify({
@@ -117,10 +103,6 @@ function agentEventPayload(seed: AgentMessageSeed, messageId: string): string {
   });
 }
 
-/**
- * Insert an agent.message event and (unless `eventOnly`) its runtime.agent_message row, the way
- * the runtime writes them: the text is only in the message row, never in the event payload.
- */
 export async function insertAgentMessage(
   pool: ReturnType<typeof createPool>,
   seed: AgentMessageSeed,

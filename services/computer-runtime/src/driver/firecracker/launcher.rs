@@ -1,10 +1,3 @@
-//! The Firecracker [`VmLauncher`]: the jailer, the VMM process, its API, the empty network
-//! namespace and the `/proc` identification of a VMM a previous runtime left.
-//!
-//! Everything here existed before the launcher seam, in the driver's own files; it was moved
-//! behind [`VmLauncher`] and [`VmHandle`] without changing what it does. The [`Vmm`] is the
-//! [`VmHandle`].
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -22,30 +15,23 @@ use crate::driver::launcher::{self, Machine, Probe, VmHandle, VmLauncher};
 use crate::driver::relay::{self, RelayRoute, Relays};
 use crate::driver::{DriverError, VmmState};
 
-/// Guest vsock context id.
 const GUEST_CID: u32 = 3;
 
-/// How long a request to a VMM's API may take.
 pub const API_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// How long an adoption probe waits for a VMM's API.
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// How long adoption waits for a VMM it kills to be gone.
 const TERMINATE_WAIT: Duration = Duration::from_secs(10);
 
-/// Launches Firecracker VMs as `cfg` says.
 #[derive(Debug)]
 pub struct FirecrackerLauncher {
     cfg: FirecrackerConfig,
-    /// The `/proc` the VMMs of earlier runtimes are identified in (a stand-in in tests).
     proc: PathBuf,
     transport: FirecrackerTransport,
     api_timeout: Duration,
 }
 
 impl FirecrackerLauncher {
-    /// A launcher for `cfg`, identifying adoptable VMMs in `proc`.
     #[must_use]
     pub fn new(cfg: FirecrackerConfig, proc: PathBuf) -> Self {
         Self {
@@ -56,7 +42,6 @@ impl FirecrackerLauncher {
         }
     }
 
-    /// The same launcher, whose VMM requests time out after `timeout`.
     #[cfg(test)]
     #[must_use]
     pub(crate) fn with_api_timeout(mut self, timeout: Duration) -> Self {
@@ -98,9 +83,6 @@ impl VmHandle for Vmm {
         Box::new(self.api().clone())
     }
 
-    /// Machine, kernel, drives (rootfs `vda`, workspace `vdb`, read-only config `vdc`, shared
-    /// `vdd`), vsock, then `InstanceStart`. No network interface: the vsock ports are the
-    /// guest's only way out.
     async fn boot(&self, layout: &VmLayout, machine: Machine) -> Result<(), DriverError> {
         let api = self.api();
         api.machine_config(machine.vcpus, machine.mem_mib).await?;
@@ -162,7 +144,6 @@ impl VmLauncher for FirecrackerLauncher {
         files::own(&self.cfg, path)
     }
 
-    /// The VM's empty network namespace when `network` is on, then [`process::prepare`].
     async fn prepare(&self, layout: &VmLayout) -> Result<(), DriverError> {
         if self.cfg.network {
             net::up(layout.vm_id()).await?;
@@ -194,7 +175,6 @@ impl VmLauncher for FirecrackerLauncher {
         Ok(Box::new(vmm.with_boot_args(self.cfg.boot_args.clone())))
     }
 
-    /// Deletes the VM's network namespace, sockets (relay sockets included) and pidfile.
     async fn release(&self, layout: &VmLayout) -> Result<(), DriverError> {
         if self.cfg.network {
             net::down(layout.vm_id()).await?;
@@ -217,12 +197,10 @@ impl VmLauncher for FirecrackerLauncher {
         }
     }
 
-    /// A live process named by the pidfile, with its API socket present.
     fn in_flight(&self, layout: &VmLayout) -> bool {
         read_pid(layout).is_some_and(process::alive) && layout.api_socket().exists()
     }
 
-    /// The directories under `<state_dir>/<firecracker binary name>/`.
     fn known_vms(&self) -> Result<Vec<String>, DriverError> {
         let base = self.cfg.state_dir.join(self.cfg.exec_name());
         let entries = match std::fs::read_dir(&base) {
@@ -236,17 +214,6 @@ impl VmLauncher for FirecrackerLauncher {
             .collect())
     }
 
-    /// Makes the host agree with the pidfile. With no pidfile pid, nothing changes. A pidfile
-    /// naming this VM's own VMM ([`Owner::of`]) that answers `GET /` as running, or as paused
-    /// without a restorable snapshot, is adopted; any other VMM of its own is killed (a paused
-    /// one beside a restorable snapshot never ran from it, so the VM stays hibernated). An
-    /// adopted VMM gets its guest-to-host relays bound afresh (those of the run or operation
-    /// that launched it stopped with it); when binding fails, that is logged and its host ports
-    /// stay closed: it fails closed rather than killing the guest. A pidfile naming any other
-    /// process is not trusted: that process is never signalled and the VMM counts as gone.
-    /// Unless adopted, the VM's sockets, pidfile and network are then removed. `Err`, touching
-    /// nothing, when the kill fails or `/proc` cannot identify the pidfile's process: it may be
-    /// this VM's VMM, so no VMM may be launched over it and its resources may not be released.
     async fn reconcile(
         &self,
         layout: &VmLayout,
@@ -278,7 +245,6 @@ impl VmLauncher for FirecrackerLauncher {
 }
 
 impl FirecrackerLauncher {
-    /// Adopts `owner`'s VMM (`Some`), or kills it (`None`); see [`VmLauncher::reconcile`].
     async fn adopt_or_kill(
         &self,
         layout: &VmLayout,
@@ -313,12 +279,10 @@ impl FirecrackerLauncher {
     }
 }
 
-/// Why a VMM `/proc` cannot identify is left alone.
 const UNIDENTIFIED: &str = "the pidfile's process cannot be identified (the runtime needs \
      CAP_SYS_PTRACE to read /proc/<pid>/root); it may be this vm's vmm, so it is not adopted, \
      signalled or cleaned up, and the vm cannot start until it is gone";
 
-/// The pid in the VM's pidfile, if there is a valid one.
 fn read_pid(layout: &VmLayout) -> Option<u32> {
     std::fs::read_to_string(layout.pidfile())
         .ok()?
@@ -327,8 +291,6 @@ fn read_pid(layout: &VmLayout) -> Option<u32> {
         .ok()
 }
 
-/// The guest state `GET /` reports; `None` when the API does not answer or the guest never
-/// started.
 async fn vmm_state(api: &ApiClient) -> Option<VmmState> {
     match api.get("/").await.ok()?.get("state")?.as_str()? {
         "Running" => Some(VmmState::Running),
@@ -337,7 +299,6 @@ async fn vmm_state(api: &ApiClient) -> Option<VmmState> {
     }
 }
 
-/// An operation guard on `layout` cleaning up through a launcher of the default test config.
 #[cfg(test)]
 pub(crate) fn test_guard(layout: &VmLayout) -> crate::driver::launcher::OpGuard {
     use super::config::tests::{base_env, parse};

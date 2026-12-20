@@ -1,10 +1,3 @@
-/**
- * lease-store.ts over a real Postgres (migrations 0246, 0249, 0250, 0251): the lease row written and read
- * as platform_api_license, the key guard, the renewal claim and apply_account_cap's grant.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so grants apply); skipped
- * cleanly without it.
- */
 import { createPool, migrate } from '@magnet/db';
 import { computeKeyId } from '@magnet/service-kit';
 import type { LeaseClaims } from '@magnet/service-kit';
@@ -21,7 +14,6 @@ const KEY_ID = computeKeyId(KEY);
 const NOW_MS = Date.parse('2026-12-01T00:00:00Z');
 const NOW_S = NOW_MS / 1000;
 const WEEK_S = 7 * 86_400;
-// Like the service login: member of the license role and the read role, neither inherited.
 const CREATE_ROLE_SQL = `DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${ROLE}') THEN
     CREATE ROLE ${ROLE} NOLOGIN IN ROLE platform_api_license, platform_api_reader;
@@ -61,7 +53,6 @@ describe.skipIf(databaseUrl === undefined)('lease store (requires DATABASE_URL)'
     await admin.end();
   });
 
-  /** Write through a checked-out client, as the loop does. */
   async function write(change: Parameters<typeof writeLease>[2], guard = env) {
     const c = await api.connect();
     try {
@@ -155,7 +146,6 @@ describe.skipIf(databaseUrl === undefined)('lease store (requires DATABASE_URL)'
   });
 
   it('may call registry.apply_account_cap as platform_api_license', async () => {
-    // A cap far above any account count changes no approved account.
     await expect(
       applyAccountCap(api, 2_147_483_647, ['admin@example.com']),
     ).resolves.toBeUndefined();

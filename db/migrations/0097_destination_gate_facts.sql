@@ -1,15 +1,3 @@
--- Owning component: policy-engine (destination gate facts; additive, idempotent).
--- Two read-only answers the Policy Guard needs and cannot read itself, as with
--- policy.task_principal (0094) and policy.run_is_live (0095): SECURITY DEFINER, EXECUTE only for
--- policy_owner, nothing else widened. Nothing calls them while the gate is off.
--- 1. policy.agent_open_run: the agent's most recent unfinished task that has a run. Owned by
---    runtime_owner, whose task_principal_lookup policy (0010) sees every tenant's tasks, so it
---    filters on app.user_id itself. A task without a run is not a candidate.
--- 2. policy.has_private_data_tool: whether any of the given tool ids can reach private data. A
---    tool is public only when its catalogue row says so: kind builtin, and every version has
---    only read actions and names only outside domains (no internal: destination). A connector
---    (any other kind), an unknown id, or a tool without a version counts as private. Owned by
---    tools_owner under its forced row-level security, so it sees global tools and the caller's.
 DROP FUNCTION IF EXISTS policy.agent_open_run(text);
 
 CREATE FUNCTION policy.agent_open_run(p_agent_id text)

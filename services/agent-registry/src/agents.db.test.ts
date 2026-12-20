@@ -78,9 +78,6 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     );
   });
 
-  // No cleanup: 0011_registry_lifecycle makes agent_definition rows undeletable, so the
-  // agents cannot be deleted either. Ids are unique per run, as in the other DB tests.
-
   it('gets, resolves and defaults with definition fields', async () => {
     const got = await client.getAgent({ userId: userA, agentId: agents[1] ?? '' });
     expect(got.instructions).toBe('be nice');
@@ -102,7 +99,6 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
   });
 
   it('serves a pinned definition version and defaults 0 to the active one', async () => {
-    // A dedicated owner keeps this agent out of userA's list assertions.
     const owner = unique();
     const id = unique();
     const pinnedMate = unique();
@@ -165,7 +161,6 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     expect(p2.nextPageToken).toBe('');
   });
 
-  // Archive (#266): the runtime view must not route to an archived agent.
   it('hides an archived agent from get, resolve, default and list unless include_archived', async () => {
     const user = unique();
     const keep = unique();
@@ -203,8 +198,6 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     expect((await client.resolveHandle({ userId: user, handle: keepHandle })).id).toBe(keep);
   });
 
-  // The agent-runtime teammate roster (#263) reads this RPC: a user's roster must never carry
-  // another tenant's agents, and must carry the title (spec.name) and description.
   it("never lists another user's agents and returns name and description", async () => {
     const userC = unique();
     const richAgent = unique();
@@ -229,7 +222,6 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     expect(forC.agents[0]?.description).toBe('Finds sources');
   });
 
-  // Issue #377: broadcast handles are reserved for create and rename, but legacy rows still resolve.
   it('refuses reserved handles on create and rename, allows look-alikes, still resolves legacy', async () => {
     const user = unique();
     const legacy = unique();
@@ -268,7 +260,6 @@ describe.skipIf(!hasDb)('Agents (requires DATABASE_URL)', () => {
     expect(
       (await run((c) => createAgentTx(c, { userId: user, handle: lookAlike, specJson }))).handle,
     ).toBe(lookAlike);
-    // Handles are global and test rows persist, so an earlier run may already own the legacy @all.
     const taken = await pool.query<{ owner_id: string }>(
       "SELECT owner_id FROM registry.handle WHERE handle = '@all'",
     );

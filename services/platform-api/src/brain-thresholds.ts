@@ -5,7 +5,6 @@ import type { BrainThreshold, BrainThresholdChange } from '@magnet/api-contract'
 import type { BrainAdmin, Threshold, ThresholdChange } from '@magnet/guard-proto';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 
-/** The slice of the brain route context the threshold handlers use. */
 export interface ThresholdCtx {
   admin: Client<typeof BrainAdmin>;
   userId: string;
@@ -24,17 +23,11 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 const INTEGER = /^-?\d{1,15}$/;
 
-/** `changes` has no `:name` segment, and the `:name` routes need a `/lock` or `/unlock` suffix, so none shadows another. */
 const THRESHOLDS = /^\/v1\/me\/brain\/thresholds$/;
 const THRESHOLD_CHANGES = /^\/v1\/me\/brain\/thresholds\/changes$/;
 const THRESHOLD_LOCK = /^\/v1\/me\/brain\/thresholds\/([^/]+)\/lock$/;
 const THRESHOLD_UNLOCK = /^\/v1\/me\/brain\/thresholds\/([^/]+)\/unlock$/;
 
-/**
- * Map a BrainAdmin threshold to its public JSON.
- * @param t - the threshold message.
- * @returns the snake_case body; an empty update time becomes null.
- */
 export const toThresholdJson = (t: Threshold): BrainThreshold => ({
   name: t.name,
   value: t.value,
@@ -46,11 +39,6 @@ export const toThresholdJson = (t: Threshold): BrainThreshold => ({
   updated_at: t.updatedAt === '' ? null : t.updatedAt,
 });
 
-/**
- * Map a BrainAdmin threshold change to its public JSON.
- * @param c - the change message.
- * @returns the snake_case body.
- */
 export const toThresholdChangeJson = (c: ThresholdChange): BrainThresholdChange => ({
   id: c.id,
   name: c.name,
@@ -65,7 +53,6 @@ const invalid = (res: ServerResponse, message: string): void => {
   sendError(res, HTTP_BAD_REQUEST, 'invalid_body', message);
 };
 
-/** The decoded, validated `:name` capture; answers 400 and returns undefined when bad. */
 function nameOf(c: ThresholdCtx): string | undefined {
   let name: string;
   try {
@@ -81,7 +68,6 @@ function nameOf(c: ThresholdCtx): string | undefined {
 const hasBody = (req: IncomingMessage): boolean =>
   req.headers['transfer-encoding'] !== undefined || (req.headers['content-length'] ?? '0') !== '0';
 
-/** The lock body; an absent body is `{}`. Answers 400 / 413 and returns undefined when bad. */
 async function lockBody(c: ThresholdCtx): Promise<BrainThresholdLockRequest | undefined> {
   if (!hasBody(c.req)) return {};
   let raw: unknown;
@@ -100,13 +86,11 @@ async function lockBody(c: ThresholdCtx): Promise<BrainThresholdLockRequest | un
   return undefined;
 }
 
-/** `GET /v1/me/brain/thresholds`. */
 export async function listThresholds(c: ThresholdCtx): Promise<void> {
   const out = await c.admin.listThresholds({ userId: c.userId });
   sendJson(c.res, HTTP_OK, { thresholds: out.thresholds.map(toThresholdJson) });
 }
 
-/** `POST /v1/me/brain/thresholds/:name/lock`, body `{value?}`. */
 export async function lockThreshold(c: ThresholdCtx): Promise<void> {
   const name = nameOf(c);
   if (name === undefined) return;
@@ -120,7 +104,6 @@ export async function lockThreshold(c: ThresholdCtx): Promise<void> {
   sendJson(c.res, HTTP_OK, toThresholdJson(out));
 }
 
-/** `POST /v1/me/brain/thresholds/:name/unlock`. */
 export async function unlockThreshold(c: ThresholdCtx): Promise<void> {
   const name = nameOf(c);
   if (name === undefined) return;
@@ -131,7 +114,6 @@ export async function unlockThreshold(c: ThresholdCtx): Promise<void> {
   );
 }
 
-/** `GET /v1/me/brain/thresholds/changes?limit=`; the limit defaults to 50 and is clamped to 1..200. */
 export async function listThresholdChanges(c: ThresholdCtx): Promise<void> {
   const raw = c.q.get('limit');
   if (raw !== null && !INTEGER.test(raw)) return invalid(c.res, 'invalid query parameters: limit');
@@ -140,7 +122,6 @@ export async function listThresholdChanges(c: ThresholdCtx): Promise<void> {
   sendJson(c.res, HTTP_OK, { changes: out.changes.map(toThresholdChangeJson) });
 }
 
-/** The threshold routes, spliced into the brain ROUTES table. */
 export const THRESHOLD_ROUTES: readonly {
   method: string;
   pattern: RegExp;

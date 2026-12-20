@@ -1,7 +1,3 @@
-//! Per-user approved packages and the reinstall offers made when a VM comes up missing some.
-//! Only [`PackageStore::approve`] adds approved rows; an offer installs nothing until the user
-//! answers it.
-
 mod budget;
 mod mem;
 #[cfg(test)]

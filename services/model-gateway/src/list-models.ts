@@ -10,7 +10,6 @@ import type { GenerateDeps } from './deps.js';
 import type { CatalogModel, CatalogPricing, CatalogResult } from './provider-catalog.js';
 import type { Credential } from './vault.js';
 
-/** One selectable model, shaped like platform.v1.ModelOption. */
 export interface ModelOptionOut {
   provider: string;
   model: string;
@@ -21,18 +20,11 @@ export interface ModelOptionOut {
   supportsEffort: boolean;
 }
 
-/** Effort support and context window of one model. */
 interface Capabilities {
   supportsEffort: boolean;
   contextLength?: number;
 }
 
-/**
- * Candidate models in stable order: the frontier list, the cheap list, then the allowlist in
- * configured order, without duplicates and untagged.
- * @param deps - defaults and allowlist.
- * @returns the candidate refs, before the per-user connection filter.
- */
 export function candidateModels(deps: Pick<GenerateDeps, 'defaults' | 'allowlist'>): ModelRef[] {
   const byKey = new Map<string, ModelRef>();
   const refs = [
@@ -65,7 +57,6 @@ function tagDefaults(
   });
 }
 
-/** The live catalogue entry's capabilities, else the catalogue's model-id map for the credential. */
 function capabilitiesOf(
   deps: GenerateDeps,
   connected: Connected,
@@ -84,7 +75,6 @@ function capabilitiesOf(
   };
 }
 
-/** Live catalogue price for the model, else the catalogue's static fallback for the credential. */
 function priceFor(
   deps: GenerateDeps,
   connected: Connected,
@@ -121,10 +111,6 @@ function describeModel(
   return out;
 }
 
-/**
- * One provider's catalogue read with a fresh credential, refreshed and retried once on a 401
- * (never throws: a failed refresh, which marks a rejected subscription needs_reauth, degrades it).
- */
 async function catalogueOf(
   deps: GenerateDeps,
   userId: string,
@@ -143,10 +129,6 @@ async function catalogueOf(
   }
 }
 
-/**
- * Fetch each usable provider's catalogue with the user's credential (never throws); also lists
- * the chat deciders.
- */
 export async function loadCatalogues(deps: GenerateDeps, userId: string, connected: Connected) {
   const providers = PROVIDERS.filter((p) => isUsable(connected, p));
   const results = await Promise.all(
@@ -158,11 +140,6 @@ export async function loadCatalogues(deps: GenerateDeps, userId: string, connect
   };
 }
 
-/**
- * Build the ListModels RPC implementation: only models whose provider the user connected.
- * @param deps - store, defaults, allowlist and logger.
- * @returns an async handler returning the user's selectable models.
- */
 export function createListModels(deps: GenerateDeps) {
   return async (req: ListModelsRequest) => {
     if (!isUserId(req.userId)) {

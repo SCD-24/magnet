@@ -30,7 +30,6 @@ const b1 = fixture('P3');
 const SHARED_A = fixture('PS1');
 const SHARED_B = fixture('PS2');
 
-/** Users A (agents a1, a2, a shared VM) and B (agent b1, a shared VM), seeded as the owners do. */
 async function seed(c: pg.Client): Promise<void> {
   for (const [user, agents] of [
     [A, [a1, a2]],
@@ -48,7 +47,6 @@ async function seed(c: pg.Client): Promise<void> {
   await c.query('RESET ROLE');
 }
 
-/** Sets a setting row of `user` as the computer service does. */
 async function setting(
   c: pg.Client,
   user: string,
@@ -61,7 +59,6 @@ async function setting(
   await c.query('RESET ROLE');
 }
 
-/** What the secrets web tier's role is told for `user`. */
 async function placementOf(c: pg.Client, user: string): ReturnType<typeof secretsPlacement> {
   await asTenant(c, user);
   await c.query('SET LOCAL ROLE platform_api_secrets');

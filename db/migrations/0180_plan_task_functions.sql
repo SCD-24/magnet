@@ -1,18 +1,3 @@
--- Owning component: operational-store (the plan functions task_set, state and note; additive,
--- idempotent).
--- Built on the helpers of 0179. Two of these functions are the plan writes a sub-agent can reach:
--- plan_task_set (only its own task) and plan_note (only its own plan). A reviewer, a sub-agent
--- whose row carries a review, reaches neither; plan_state is for the lead alone.
--- 1. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 2. runtime.plan_task_set, runtime.plan_state and runtime.plan_note, EXECUTE only for
---    agent_worker_plan.
--- Every function calls plan_actor first and uses its `tainted`, never p_tainted itself. A row
--- into which a call writes model text is marked tainted when that value is true; no function sets
--- a tainted flag back to false.
--- A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one plan error code.
--- Lock order: the advisory lock, then the runtime.plan row FOR UPDATE, then child rows.
-
--- 1. Helpers. The plan id of p_args, else 'plan_invalid'.
 CREATE OR REPLACE FUNCTION runtime.plan_arg_id(p_args jsonb) RETURNS public.ulid
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, runtime, public AS $$
 BEGIN
@@ -22,8 +7,6 @@ BEGIN
   RETURN (p_args->>'plan')::public.ulid;
 END $$;
 
--- plan_task_set, op start: open or blocked tasks become started. The branch is the only model
--- text a start writes, so only a start with a branch marks the task rows.
 CREATE OR REPLACE FUNCTION runtime.plan_task_start(
   p_plan runtime.plan, p_args jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -49,8 +32,6 @@ BEGIN
   WHERE t.plan_id = p_plan.id AND t.user_id = p_plan.user_id AND t.id = ANY (v_ids);
 END $$;
 
--- plan_task_set, op block: open or started tasks become blocked with the reason, and each gets an
--- attempt row with cause 'blocked' whose detail is the reason. Both rows hold the caller's text.
 CREATE OR REPLACE FUNCTION runtime.plan_task_block(
   p_plan runtime.plan, p_args jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -68,7 +49,6 @@ BEGIN
   FROM unnest(v_ids) i;
 END $$;
 
--- The statuses a plan may leave for the target `p_to` of plan_state; NULL for an unknown target.
 CREATE OR REPLACE FUNCTION runtime.plan_state_from(p_to text) RETURNS text[]
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT CASE p_to
@@ -79,8 +59,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
     WHEN 'reopen' THEN '{shipped,abandoned,ready_to_ship}' END::text[]
 $$;
 
--- 2. plan_task_set -> {plan}. The lead starts or blocks tasks of an open plan; a sub-agent only
--- the one task it was spawned for; a reviewer none.
 CREATE OR REPLACE FUNCTION runtime.plan_task_set(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
@@ -108,11 +86,6 @@ BEGIN
   RETURN jsonb_build_object('plan', runtime.plan_summary(v_plan.id));
 END $$;
 
--- plan_state -> {plan}. The lead moves the plan to `to`: pause, resume, needs_user, abandon or
--- reopen. The reason and the question are the caller's text in the plan row. Only a plan in
--- needs_user holds a question: every other target clears it. A reopen of a shipped or abandoned
--- plan adds an open plan, so it counts against the agent's cap: 'plan_limit' (0179). A reopen takes
--- the agent's limit lock (the key of runtime.plan_limit) before the plan row, as plan_create does.
 CREATE OR REPLACE FUNCTION runtime.plan_state(p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -150,9 +123,6 @@ BEGIN
   RETURN jsonb_build_object('plan', runtime.plan_summary(v_plan.id));
 END $$;
 
--- plan_note -> {id}. A note, or a decision with its kind, on a plan that is not abandoned. The
--- lead writes to its plans and a sub-agent to the plan it was spawned for; a reviewer to none.
--- The plan row is locked before the notes are counted, so concurrent notes cannot pass the cap.
 CREATE OR REPLACE FUNCTION runtime.plan_note(p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -180,7 +150,6 @@ BEGIN
   RETURN jsonb_build_object('id', v_id);
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN

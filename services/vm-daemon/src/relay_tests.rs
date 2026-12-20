@@ -1,5 +1,3 @@
-//! Unit tests of the relays, with a TCP stand-in for the vsock dial.
-
 use std::net::SocketAddr;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -19,16 +17,9 @@ use crate::relay::{
 use crate::sync::{HttpObjectStore, ObjectStore};
 use crate::vsock::{BoxIo, Dial, TcpDial};
 
-/// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
-/// Connects tried before giving up on a freed relay slot. A rejected connect ends with the
-/// relay closing it (an event, not a spin), and the relay frees the slot one task step after
-/// the target closed the connection, so one or two connects do it.
 const REUSE_ATTEMPTS: usize = 20;
 
-/// A TCP target that echoes every connection until dropped; `ended` gets one message per
-/// connection the target has finished with (closed it, or for a lingering target seen its
-/// end of stream).
 struct Echo {
     addr: SocketAddr,
     ended: mpsc::UnboundedReceiver<()>,
@@ -40,8 +31,6 @@ impl Echo {
         Self::spawn(false).await
     }
 
-    /// Like [`Echo::start`], but after the client's end of stream the target keeps the
-    /// connection open (a keep-alive target) until the target itself is dropped.
     async fn start_lingering() -> Self {
         Self::spawn(true).await
     }
@@ -76,7 +65,6 @@ impl Drop for Echo {
     }
 }
 
-/// A running relay: `finish` stops it and waits; a drop (an assertion failed first) aborts it.
 struct Running {
     stop: Option<oneshot::Sender<()>>,
     task: JoinHandle<()>,
@@ -106,14 +94,12 @@ impl Drop for Running {
     }
 }
 
-/// A TCP relay listener on loopback and its address.
 async fn relay_listener() -> (TcpListener, SocketAddr) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     (listener, addr)
 }
 
-/// Writes `msg` and reads the same number of bytes back.
 async fn round_trip(sock: &mut TcpStream, msg: &[u8]) -> Vec<u8> {
     sock.write_all(msg).await.unwrap();
     let mut back = vec![0u8; msg.len()];
@@ -124,7 +110,6 @@ async fn round_trip(sock: &mut TcpStream, msg: &[u8]) -> Vec<u8> {
     back
 }
 
-/// Whether the peer closed `sock` without sending anything; a peer that keeps it open fails.
 async fn closed(sock: &mut TcpStream) -> bool {
     let mut buf = [0u8; 1];
     let read = tokio::time::timeout(WAIT, sock.read(&mut buf)).await;
@@ -134,7 +119,6 @@ async fn closed(sock: &mut TcpStream) -> bool {
     )
 }
 
-/// Reads `sock` to its end: the peer must close it cleanly (EOF), not send anything.
 async fn read_eof(sock: &mut TcpStream) {
     let mut buf = [0u8; 1];
     let n = tokio::time::timeout(WAIT, sock.read(&mut buf))
@@ -144,8 +128,6 @@ async fn read_eof(sock: &mut TcpStream) {
     assert_eq!(n, 0, "the peer sent data instead of closing");
 }
 
-/// Connects to the relay at `addr` until a byte is echoed back, at most [`REUSE_ATTEMPTS`]
-/// times; each try ends on the relay's answer (the byte or a close).
 async fn reused(addr: SocketAddr) -> bool {
     for _ in 0..REUSE_ATTEMPTS {
         let mut next = TcpStream::connect(addr).await.unwrap();
@@ -203,7 +185,6 @@ async fn a_connection_over_the_cap_is_closed_and_a_freed_slot_is_reused() {
     );
     assert_eq!(round_trip(&mut first, b"b").await, b"b");
 
-    // Closing the first frees its slot once the target has closed too and the relay saw it.
     drop(first);
     echo.ended.recv().await.unwrap();
     assert!(
@@ -323,7 +304,6 @@ async fn object_store_requests_cross_the_relay_with_their_original_host_and_path
 
 type Seen = mpsc::UnboundedReceiver<Option<TcpEnds>>;
 
-/// Sends `HI`, then needs `OK` back, or fails without sending; reports the ends it was given.
 struct Greet {
     fail: bool,
     seen: mpsc::UnboundedSender<Option<TcpEnds>>,
@@ -343,7 +323,6 @@ impl Handshake for Greet {
     }
 }
 
-/// A transparent relay to `target` with a [`Greet`] handshake, its address and the ends seen.
 async fn greeting_relay(target: SocketAddr, fail: bool) -> (JoinHandle<()>, SocketAddr, Seen) {
     let (listener, addr) = relay_listener().await;
     let (seen, ends) = mpsc::unbounded_channel();
@@ -396,8 +375,6 @@ async fn a_failed_handshake_closes_both_sides() {
     relay.abort();
 }
 
-/// The entry of a connection that ends at once is removed with it: with the task unable to
-/// start before its entry is in, none is left behind however fast the connection ends.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn connections_that_end_at_once_leave_no_entry_behind() {
     let reset = RelayReset::default();

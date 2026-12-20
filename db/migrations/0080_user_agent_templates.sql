@@ -1,8 +1,3 @@
--- Owning component: operational-store (per-user agent definitions; additive, idempotent).
--- The built-in agent definitions (keys and default texts) ship in @magnet/api-contract
--- (agent-templates). A builtin=true row replaces one built-in definition's texts for one user;
--- resetting it deletes the row. A builtin=false row is one of the user's custom definitions
--- (key 'custom-<ulid>'). Platform API writes and reads the rows; existing agents are never touched.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_agent_templates') THEN
@@ -42,7 +37,6 @@ CREATE POLICY tenant_isolation ON runtime.user_agent_templates
 GRANT USAGE ON SCHEMA runtime TO platform_api_agent_templates;
 GRANT SELECT, INSERT, UPDATE, DELETE ON runtime.user_agent_templates TO platform_api_agent_templates;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

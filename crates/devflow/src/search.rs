@@ -1,5 +1,3 @@
-//! `devflow find`, `devflow tests-for` and `devflow impact`: text search over the repo.
-
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
@@ -12,7 +10,6 @@ use crate::cli::Ctx;
 use crate::git;
 use crate::out::{Fail, Report};
 
-/// First line of `find` and `impact`.
 const TEXT_MATCH_LINE: &str = "text match: a miss is not proof of no use";
 const NO_CTAGS: &str = "ctags is not on PATH: definitions were not searched";
 const NO_RG: &str = "rg is not on PATH: references came from a plain walk of git ls-files";
@@ -20,15 +17,10 @@ const FIND_USAGE: &str = "usage: devflow find <name>... [--scope <dir>] (1 to 12
 const TESTS_FOR_USAGE: &str = "usage: devflow tests-for <file>... | devflow tests-for --orphans";
 const IMPACT_USAGE: &str = "usage: devflow impact <file>...";
 
-/// Most names `find` takes.
 const MAX_NAMES: usize = 12;
-/// Most match lines shown for one name.
 const MAX_LINES_PER_NAME: usize = 40;
-/// Longest source line text kept in a match line.
 const MAX_TEXT_CHARS: usize = 120;
-/// Files larger than this are not read.
 const MAX_SCAN_BYTES: u64 = 2_000_000;
-/// Position of the kind letter in a ctags line.
 const KIND_FIELD: usize = 3;
 
 const CTAGS_FLAGS: &[&str] = &[
@@ -46,7 +38,6 @@ const SCOPE: &str = "--scope";
 const ORPHANS: &str = "--orphans";
 const TEST_DIRS: &[&str] = &["tests", "test", "__tests__", "spec"];
 
-/// Arguments after the common flags.
 #[derive(Default)]
 struct Args {
     names: Vec<String>,
@@ -76,7 +67,6 @@ fn parse(args: &[String], allowed: &[&str]) -> Result<Args, Fail> {
     Ok(parsed)
 }
 
-/// Tracked files, optionally only under `scope`.
 fn tracked(ctx: &Ctx, scope: Option<&str>) -> Result<Vec<String>, Fail> {
     let mut args = vec!["ls-files", "-z", "--"];
     if let Some(scope) = scope {
@@ -93,7 +83,6 @@ fn tracked(ctx: &Ctx, scope: Option<&str>) -> Result<Vec<String>, Fail> {
     Ok(files.map(str::to_owned).collect())
 }
 
-/// Runs a tool in the repo; `None` when it cannot be started (not on PATH).
 fn run_tool(root: &Path, program: &str, args: &[&str], input: Option<String>) -> Option<Output> {
     let mut child = Command::new(program)
         .args(args)
@@ -123,7 +112,6 @@ fn read_text(root: &Path, path: &str) -> Option<String> {
     small.then(|| fs::read_to_string(full).ok()).flatten()
 }
 
-/// Calls `visit(path, text)` for each readable text file.
 fn scan(root: &Path, files: &[String], mut visit: impl FnMut(&str, &str)) {
     for path in files {
         if let Some(text) = read_text(root, path) {
@@ -144,7 +132,6 @@ fn compile(pattern: &str) -> Result<Regex, Fail> {
     Regex::new(pattern).map_err(|err| Fail::usage(format!("name too complex to search: {err}")))
 }
 
-/// `devflow find`.
 pub fn find(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let mut parsed = parse(args, &[SCOPE])?;
     let mut seen = HashSet::new();
@@ -189,7 +176,6 @@ fn name_block(name: &str, defs: &[String], refs: &[String], items: &mut Vec<Stri
     }
 }
 
-/// Definition lines per name from ctags; `None` when ctags is not on PATH.
 fn definitions(root: &Path, files: &[String], names: &[String]) -> Option<Vec<Vec<String>>> {
     let out = run_tool(root, "ctags", CTAGS_FLAGS, Some(files.join("\n")))?;
     let mut found: Vec<Vec<String>> = names.iter().map(|_| Vec::new()).collect();
@@ -217,7 +203,6 @@ fn parse_tag(line: &str) -> Option<(String, String)> {
     Some(((*fields.first()?).to_owned(), hit))
 }
 
-/// Whole-word reference lines per name, and whether rg did the search.
 fn references(
     root: &Path,
     files: &[String],
@@ -280,7 +265,6 @@ fn file_stem(path: &str) -> String {
     stem.map_or_else(String::new, |stem| stem.to_string_lossy().into())
 }
 
-/// File stem without the test markers (`.test`, `.spec`, `_test`, `test_`).
 fn subject_stem(path: &str) -> String {
     let stem = file_stem(path);
     let stem = stem.strip_prefix("test_").unwrap_or(&stem);
@@ -290,7 +274,6 @@ fn subject_stem(path: &str) -> String {
     end.unwrap_or(stem).to_owned()
 }
 
-/// Matches the file's stem as a word or its import path (path without extension).
 fn mention_regex(target: &str) -> Result<Regex, Fail> {
     let stem = regex::escape(&subject_stem(target));
     let import = Path::new(target).with_extension("");
@@ -303,7 +286,6 @@ fn first_line(text: &str, pattern: &Regex) -> Option<usize> {
     at.map(|at| at + 1)
 }
 
-/// `devflow tests-for`.
 pub fn tests_for(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let parsed = parse(args, &[ORPHANS])?;
     if parsed.orphans != parsed.names.is_empty() {
@@ -342,7 +324,6 @@ fn tests_of(root: &Path, target: &str, tests: &[&String]) -> Result<Vec<String>,
     Ok(found)
 }
 
-/// Test files whose subject stem matches no other tracked file.
 fn orphans(files: &[String], tests: &[&String]) -> Report {
     let subjects: Vec<String> = files
         .iter()
@@ -363,7 +344,6 @@ fn orphans(files: &[String], tests: &[&String]) -> Report {
     }
 }
 
-/// `devflow impact`.
 pub fn impact(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let parsed = parse(args, &[])?;
     if parsed.names.is_empty() {

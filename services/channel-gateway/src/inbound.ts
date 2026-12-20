@@ -12,7 +12,6 @@ const NOTICE_TTL_MS = NOTICE_TTL_MINUTES * MS_PER_MINUTE;
 const MAX_NOTICES = 10_000;
 const LINK_COMMAND = 'link';
 
-/** Dependencies of the inbound pipeline. */
 export interface InboundDeps {
   clients: Clients;
   logger: Logger;
@@ -119,10 +118,6 @@ async function replyApprovalError(
 
 type Sender = Awaited<ReturnType<NonNullable<Clients['links']>['resolveChannelSender']>>;
 
-/**
- * Resolve the sender; on failure log ids only and, for approvals, send a generic reply.
- * @returns the resolution, or undefined when it failed.
- */
 async function resolveSender(
   deps: InboundDeps,
   adapter: ChannelAdapter,
@@ -170,11 +165,6 @@ async function handleMessage(
   });
 }
 
-/**
- * Create the inbound pipeline: resolve the sender, then forward the message, answer a link request or apply an approval.
- * @param deps - downstream clients, logger and web app URL.
- * @returns the handler invoked after the provider has been acked.
- */
 export function createInboundHandler(deps: InboundDeps): InboundHandler {
   const now = deps.now ?? Date.now;
   const noticed = new TtlSet(NOTICE_TTL_MS, MAX_NOTICES, now);

@@ -31,7 +31,6 @@ async fn a_blocked_conflict_name_does_not_lose_the_remote_version() {
 #[tokio::test]
 async fn a_too_long_conflict_name_does_not_stall_the_pull() {
     let mut env = env();
-    // 250 bytes fit a name; the conflict copy's 268 do not.
     let name = format!("{}.txt", "n".repeat(246));
     env.write(&name, "mine");
     env.fake.server_write(&name, "theirs", AGENT_B);
@@ -176,7 +175,6 @@ async fn a_move_onto_a_diverged_path_whose_copy_is_refused_keeps_the_old_name() 
     std::fs::remove_dir(env.path("b.txt")).unwrap();
     env.write("a.txt", "A");
     env.settle(written("a.txt"), Some(UID_A)).await;
-    // Room for what is stored (7 bytes), none for a conflict copy of a.txt.
     env.fake.st.lock().unwrap().quota = Some(7);
     std::fs::rename(env.path("a.txt"), env.path("b.txt")).unwrap();
     env.settle(moved("a.txt", "b.txt"), Some(UID_A)).await;
@@ -202,9 +200,7 @@ async fn a_losing_local_edit_is_kept_as_a_conflict_copy_and_both_versions_are_st
     let mut env = env();
     env.write("doc.txt", "v1");
     env.settle(written("doc.txt"), Some(UID_A)).await;
-    // Meanwhile the user (or another VM) wrote version 2.
     env.fake.server_write("doc.txt", "server v2", AGENT_B);
-    // This VM edits its copy of version 1.
     env.write("doc.txt", "local edit");
     env.fake.clear_calls();
     env.settle(written("doc.txt"), Some(UID_A)).await;
@@ -232,7 +228,6 @@ async fn a_pull_over_unsynced_local_edits_keeps_them_as_a_conflict_copy() {
     assert_eq!(env.fake.content(&copy).as_deref(), Some("mine"));
 }
 
-/// The content of every regular file directly in the local `/shared`.
 fn local_contents(env: &Env) -> Vec<String> {
     let mut out: Vec<_> = std::fs::read_dir(env.path(""))
         .unwrap()
@@ -244,7 +239,6 @@ fn local_contents(env: &Env) -> Vec<String> {
     out
 }
 
-/// The hook writes `content` to `rel` the first time an object is downloaded.
 fn edit_during_download(env: &Env, rel: &str, content: &'static str) {
     let path = env.path(rel);
     let mut done = false;
@@ -324,7 +318,6 @@ async fn a_conflict_copy_never_replaces_another_writers_edit_of_that_name() {
     env.write("f.txt", "L1");
     env.fake.server_write("f.txt", "v2", AGENT_B);
     env.syncer.pull().await.unwrap();
-    // The user (another VM) edits the conflict copy; this VM pulls it.
     env.fake.server_write(&copy, "B merged notes", AGENT_B);
     env.syncer.pull().await.unwrap();
     env.write("f.txt", "L2");
@@ -348,7 +341,6 @@ async fn a_conflict_copy_deleted_in_the_same_page_never_takes_the_only_copy_with
     env.fake.server_write("r.txt", "Z", AGENT_B);
     env.syncer.pull().await.unwrap();
     assert_eq!(env.read(&copy), "Y");
-    // The agent writes Y again; the user edits r.txt and then deletes the copy holding Y.
     env.write("r.txt", "Y");
     env.fake.server_write("r.txt", "W", AGENT_B);
     env.fake.server_delete(&copy);

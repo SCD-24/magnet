@@ -1,29 +1,8 @@
--- Owning component: operational-store (agent and user delete also remove thread state; additive,
--- idempotent apart from the CREATE OR REPLACE of two functions, each copied from its newest
--- definition with every statement kept).
--- 1. registry.purge_agent, re-created from its newest definition (0264): it also deletes the
---    agent's runtime.thread_state rows (its 1:1 threads and forks: title, goal and compaction
---    summary, 0273). It takes the exclusive per-agent state lock first, key
---    'thread-state-agent:' || user || ':' || agent. Every writer of a 1:1 thread's state row
---    (platform-api thread-store.ts for PATCH and fork, agent-runtime thread-compact-record.ts)
---    takes the shared one with the same key and then checks that the agent still exists, so a
---    write running while the agent is purged either commits before the delete or writes nothing.
---    This is the per-agent twin of the per-thread lock runtime.purge_room takes (0281). A room
---    thread's row names no agent and is not touched here. registry_owner gets USAGE on schema
---    runtime, SELECT on the two columns the WHERE clause reads, and DELETE on the table.
--- 2. runtime.purge_user_dev_settings (user delete trigger), re-created from its newest definition
---    (0260): it also deletes the user's thread_state, feedback_report (0274) and
---    room_wake_replayed (0281) rows, which hold a user_id and do not cascade from the user.
--- Kept on agent delete: feedback_report rows naming the agent (the user's own report, the agent
--- only as an id) and room_wake_replayed rows naming it (ids only; they go with their room's purge
--- or the user's delete).
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 GRANT USAGE ON SCHEMA runtime TO registry_owner;
 GRANT SELECT (user_id, agent_id), DELETE ON runtime.thread_state TO registry_owner;
 
--- 1. registry.purge_agent(agent, event) -> 'deleted' | 'not_found' | 'not_archived'.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER
@@ -75,8 +54,6 @@ ALTER FUNCTION registry.purge_agent(public.ulid, public.ulid) OWNER TO registry_
 REVOKE ALL ON FUNCTION registry.purge_agent(public.ulid, public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION registry.purge_agent(public.ulid, public.ulid) TO registry_service;
 
--- 2. User delete: the body of 0260 plus the user's thread state, feedback reports and replayed-wake
--- rows.
 CREATE OR REPLACE FUNCTION runtime.purge_user_dev_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER

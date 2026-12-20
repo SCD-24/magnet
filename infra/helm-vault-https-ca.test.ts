@@ -7,14 +7,6 @@ import Ajv from 'ajv';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-/**
- * #819 follow-ups: (L1) the chart refuses an http:// Vault address when a service runs with
- * NODE_ENV=production; (L2) an optional CA ConfigMap (`secrets.vaultCaConfigMap`) is mounted in the three
- * Vault clients and wired to VAULT_CACERT (Rust) or NODE_EXTRA_CA_CERTS (model-gateway, Node).
- * Static checks need no helm. The render checks run when helm is installed (required in CI); they render a
- * copy of the chart without its subchart dependencies (all disabled below), so `helm dependency build`
- * is not needed.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(chart, rel), 'utf8');
@@ -87,7 +79,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of Vault https and
     if (dir) rmSync(dir, { recursive: true, force: true });
   });
 
-  // The SaaS overlay (NODE_ENV=production) with the in-cluster extras off and https OIDC.
   const render = (...extra: string[]) =>
     spawnSync(
       'helm',
@@ -114,7 +105,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of Vault https and
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
     );
 
-  /** The rendered Deployment document of one service. */
   const deployment = (out: string, name: string): string =>
     out
       .split(/^---$/m)
@@ -194,7 +184,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of Vault https and
       );
     }
     expect(deployment(out.stdout, 'platform-api')).not.toContain('vault-ca');
-    // The Rust clients must not get Node's variable and the reverse.
     expect(deployment(out.stdout, 'egress-proxy')).not.toContain('NODE_EXTRA_CA_CERTS');
     expect(deployment(out.stdout, 'model-gateway')).not.toContain('VAULT_CACERT');
   });

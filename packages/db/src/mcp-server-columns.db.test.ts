@@ -11,12 +11,10 @@ import {
   randomUlid,
 } from './__fixtures__/db.js';
 
-/** check_violation: a CHECK constraint rejected the row. */
 const PG_CHECK_VIOLATION = '23514';
 const INSERT_SERVER = `INSERT INTO tools.mcp_server (id, owner_id, url, prefix, status)
   VALUES ($1, $2, 'https://mcp.example.test', $3, $4)`;
 
-/** Inserts one server for `owner` as that tenant (RLS checks owner_id against app.user_id). */
 async function insertServer(
   c: pg.Client,
   owner: string,

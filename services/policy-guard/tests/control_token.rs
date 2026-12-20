@@ -1,5 +1,3 @@
-//! `IssueControlToken`: Platform API only, the user from the relayed OIDC token, ownership from
-//! the Agent Registry, and a 60 s control token signed with a key valid until its expiry.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -148,7 +146,6 @@ fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
 }
 
-/// Serves the guard over mTLS and returns its port.
 async fn serve(ca: &TestCa, h: Harness) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();

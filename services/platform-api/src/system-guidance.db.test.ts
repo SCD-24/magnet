@@ -1,12 +1,3 @@
-/**
- * /v1/me/system-guidance over real Postgres RLS (pool = a test role inheriting
- * platform_api_guidance, like the deployed service role): a user's override is stored and read
- * back, never visible to another user, and `effectiveGuidance` merges it with the defaults.
- * The agent runtime's role can read the table but not write it.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import { SYSTEM_GUIDANCE_SECTIONS, SystemGuidanceList } from '@magnet/api-contract/system-guidance';
 import { createPool, effectiveGuidance, migrate, withUserContext } from '@magnet/db';
 import { createLogger, startHttpServer } from '@magnet/service-kit';

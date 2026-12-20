@@ -5,7 +5,6 @@ import { DEFAULT_THRESHOLDS, TUNABLE } from './thresholds.js';
 
 const USER = '01JD0000000000000000000001';
 
-/** A client whose one query returns these brain.threshold rows, recording what it was asked. */
 function clientOf(rows: { name: string; value: number }[]) {
   const calls: unknown[][] = [];
   const client = {

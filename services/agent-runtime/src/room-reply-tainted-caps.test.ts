@@ -8,7 +8,6 @@ describe('room reply mentions: tainted chain when the Guard lifts the hold (ALLO
     ...{ taint: ['web'], guard: guardOf(Outcome.ALLOW).guard },
     ...extra,
   });
-  // A 4-agent room: the room hop limit is 4 (see "room hop limit" above).
   const roomHops = 4;
   const { maxWakesPerCorrelation: cap } = DEFAULT_AGENT_MESSAGE_LIMITS;
 

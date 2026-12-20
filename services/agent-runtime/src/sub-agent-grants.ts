@@ -28,7 +28,6 @@ const SELECT_PARENT = `SELECT t.hop, t.correlation_id, t.delegation_depth,
 const SELECT_PARENT_SUB_AGENT = `SELECT id, root_task_id, depth, tools_ceiling, skills, plan_id, plan_task_id
   FROM runtime.sub_agent WHERE child_task_id = $1`;
 
-/** The spawning parent and the skill keys of its agent. */
 export type ParentSkills = { parent: Parent; skills: Set<string> };
 
 async function loadTask(
@@ -84,22 +83,13 @@ async function loadParent(
   return { task, sub: await loadSubAgent(c, input) };
 }
 
-/** Longest echo of one model-written key in a refusal. */
 const MAX_ECHO_CHARS = 80;
 
-/**
- * A model-written key as a refusal may echo it. The refusal is shown to the parent model outside
- * any untrusted envelope, so the key is cut to one bounded line and its markup is escaped: it
- * cannot add lines, tags or a platform note to the result.
- * @param key - the key as the model wrote it.
- * @returns the key as one bounded line with its markup escaped.
- */
 export function echoed(key: string): string {
   const line = key.replace(/[\s\p{C}]+/gu, ' ').trim();
   return escapeMarkup([...line].slice(0, MAX_ECHO_CHARS).join(''));
 }
 
-/** Why the requested tools or skills exceed the parent's current grants; undefined when within. */
 function subsetViolation(
   call: SpawnToolInput,
   grants: Map<string, Set<string>>,
@@ -124,12 +114,6 @@ function intersect(a: Set<string>, b: string[]): Set<string> {
   return new Set([...a].filter((k) => keep.has(k)));
 }
 
-/**
- * The spawning parent, read in its own user transaction; no skills are read here.
- * @param deps - the prepare dependencies (the pool).
- * @param input - the prepare input.
- * @returns the parent, or undefined when the task is not the parent agent's.
- */
 export function readParent(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -137,14 +121,6 @@ export function readParent(
   return withUserContext(deps.pool, input.userId, (c) => loadParent(c, input));
 }
 
-/**
- * The skill keys of the parent's agent, read in their own user transaction and bounded by the
- * parent's effective grants: a skill needing a tool action outside them is left out.
- * @param deps - the prepare dependencies (the pool).
- * @param input - the prepare input.
- * @param grants - the parent's effective grants, tool id to actions.
- * @returns the usable skill keys.
- */
 export async function parentSkillKeys(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -161,11 +137,6 @@ export async function parentSkillKeys(
   return new Set(skills.map((s) => s.key));
 }
 
-/**
- * The call with the skills read grant its skills need: a sub-agent reads a skill through the
- * skills tool, so skills granted without that action could never be read. An entry the model
- * already wrote for the tool keeps its other actions and gets the read once.
- */
 function withSkillsRead(call: SpawnToolInput): SpawnToolInput {
   const own = call.tools.find((t) => t.tool_id === SKILLS_TOOL_ID);
   if (own?.actions.includes(SKILLS_READ_ACTION) === true) return call;
@@ -173,15 +144,6 @@ function withSkillsRead(call: SpawnToolInput): SpawnToolInput {
   return { ...call, tools: [...call.tools.filter((t) => t !== own), entry] };
 }
 
-/**
- * The call as it is granted, or why it exceeds the parent's current grants. Granted skills imply
- * the skills read action, added here so the subset check, the Guard and the stored ceiling all
- * see the same grant; a parent that cannot read skills itself cannot grant any.
- * @param call - the spawn call.
- * @param loaded - the parent and the skill keys of its agent.
- * @param grants - the parent's effective grants, computed once by the checks.
- * @returns the granted call, or the refusal.
- */
 export function grantedCall(
   call: SpawnToolInput,
   loaded: ParentSkills,

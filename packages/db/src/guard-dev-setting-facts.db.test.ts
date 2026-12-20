@@ -24,25 +24,21 @@ const PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, rep
     goal, status, branch, base_ref)
   VALUES ($1, $2, $3, $4, 'app', 'r', 'g', 'open', $5, 'main')`;
 
-/** Seeds one store row of `user` as the store owner; `value` is JSON text. */
 async function put(c: pg.Client, user: string, scopeId: string, key: string, value: string) {
   await asRole(c, PLAN_OWNER_ROLE, user);
   await c.query(STORE_SQL, [user, scopeId === '' ? 'user' : 'agent', scopeId, key, value]);
 }
 
-/** Seeds an open plan of `agent` for `user` on KEY and BRANCH. */
 async function plan(c: pg.Client, user: string, agent: string): Promise<void> {
   await asRole(c, PLAN_OWNER_ROLE, user);
   await c.query(PLAN_SQL, [randomUlid(), user, agent, KEY, BRANCH]);
 }
 
-/** policy.dev_agent_gate as the Guard for `user`. */
 async function agentGate(c: pg.Client, user: string, agent: string) {
   await asRole(c, GUARD_ROLE, user);
   return (await c.query(AGENT_SQL, [agent])).rows;
 }
 
-/** policy.dev_branch_gate's `required` as the Guard for `user`, called by `agent`. */
 async function required(c: pg.Client, user: string, agent: string): Promise<unknown[]> {
   await asRole(c, GUARD_ROLE, user);
   return (await c.query<{ required: unknown }>(BRANCH_SQL, [agent, KEY, BRANCH])).rows.map(
@@ -50,7 +46,6 @@ async function required(c: pg.Client, user: string, agent: string): Promise<unkn
   );
 }
 
-/** policy.dev_any_gate as the Guard for `user`. */
 async function anyGate(c: pg.Client, user: string): Promise<unknown> {
   await asRole(c, GUARD_ROLE, user);
   return (await c.query<{ any: unknown }>(ANY_SQL)).rows[0]!.any;

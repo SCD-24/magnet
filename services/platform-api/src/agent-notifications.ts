@@ -9,12 +9,9 @@ import { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 import { safeParseZod3Refined } from './validation.js';
 
-/** Path of the agent notifications endpoint; capture 1 is the agent id. */
 export const AGENT_NOTIFICATIONS_PATH = /^\/v1\/agents\/([^/]+)\/notifications$/;
 
-/** Dependencies of the agent notifications endpoint. */
 export interface AgentNotificationsDeps {
-  /** Registry ChannelLinks client; absent without REGISTRY_MTLS_URL (route answers 503). */
   channels?: Client<typeof ChannelLinks> | undefined;
 }
 
@@ -39,12 +36,10 @@ const DEFAULT_BATCH_SECS = 900;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const HALF_QUIET = 'quiet_start_min and quiet_end_min must be set together';
 
-/** Contract request fields plus this service's int32 cap on the expected version. */
 const notificationsBody = SetAgentNotificationsFields.extend({
   expected_version: SetAgentNotificationsFields.shape.expected_version.max(MAX_INT32),
 }).strict();
 
-/** Quiet bounds are both set or both null; run with zod 3's refinement rule. */
 const halfQuiet = z
   .object({ quiet_start_min: z.unknown().optional(), quiet_end_min: z.unknown().optional() })
   .superRefine((v, ctx) => {
@@ -53,11 +48,6 @@ const halfQuiet = z
     }
   });
 
-/**
- * Serialize registry prefs to the public snake_case JSON shape.
- * @param agentId - the agent the prefs belong to.
- * @param p - registry prefs; absent means defaults (version 0).
- */
 export function toNotificationsJson(agentId: string, p?: PrefsLike): AgentNotifications {
   return {
     agent_id: agentId,
@@ -148,14 +138,6 @@ async function putNotifications(c: Ctx, req: IncomingMessage): Promise<void> {
   sendJson(c.res, HTTP_OK, toNotificationsJson(c.agentId, r.prefs));
 }
 
-/**
- * Handle GET and PUT /v1/agents/:id/notifications.
- * @param deps - registry client.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param req - request.
- * @param res - response.
- */
 export async function handleAgentNotifications(
   deps: AgentNotificationsDeps,
   userId: string,

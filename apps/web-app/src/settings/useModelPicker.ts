@@ -9,34 +9,23 @@ const SAVE_FAILED = 'Could not save the model. Try again.';
 const UNREAD = "Saved, but couldn't reload the agent. Refresh to see the latest.";
 const UNAVAILABLE = 'That model is no longer available for your account. Choose another model.';
 
-/** Model options as returned by the catalogue. */
 export type ModelOptions = ListModelsResponse['models'];
 
-/** Pin fields of an agent. */
 export type Pinned = Pick<Agent, 'model_provider' | 'model_id' | 'version'>;
 
-/**
- * Encodes a pin as a select value; empty means not pinned.
- * @param provider - provider id or empty.
- * @param model - model id or empty.
- * @returns the select value.
- */
 export function pinValue(provider?: string | null, model?: string | null): string {
   return provider && model ? JSON.stringify([provider, model]) : '';
 }
 
-/** What useModels returns. */
 export interface ModelCatalog {
   models: ModelOptions | null;
   failed: boolean;
-  /** True when the catalogue is a partial fallback because a provider could not be loaded. */
   degraded: boolean;
   retry: () => void;
 }
 
 type CatalogData = Pick<ModelCatalog, 'models' | 'failed' | 'degraded'>;
 
-/** Loads the catalogue and patches the result unless the effect is no longer live. */
 function fetchCatalog(
   api: Api,
   patch: (change: Partial<CatalogData>) => void,
@@ -54,12 +43,6 @@ function fetchCatalog(
     });
 }
 
-/**
- * Loads the model catalogue once on mount; retry reloads it.
- * @param api - backend client.
- * @param onUnauthorized - called when the session ended.
- * @returns the catalogue state.
- */
 export function useModels(api: Api, onUnauthorized: () => void): ModelCatalog {
   const [state, patch] = usePatchState<CatalogData>({
     models: null,
@@ -86,7 +69,6 @@ interface EditorState {
   saving: boolean;
   status: string;
   error: string;
-  /** True only while the error says the chosen model is unavailable (400). */
   invalid: boolean;
 }
 
@@ -97,10 +79,8 @@ function seed(agent: Pinned): Pick<EditorState, 'saved' | 'draft' | 'version'> {
   return { saved: value, draft: value, version: agent.version ?? null };
 }
 
-/** What useModelEditor returns. */
 export interface ModelEditor extends EditorState {
   choose: (value: string) => void;
-  /** Saves the draft (a pin, or an unpin). */
   save: () => void;
 }
 
@@ -117,14 +97,12 @@ interface SaveDeps {
   onApplied: (next: Pinned) => void;
 }
 
-/** Seeds the editor from a saved agent and reports it upward. */
 function applySaved(next: Pinned, patch: Patch, onApplied: (next: Pinned) => void): void {
   const text = next.model_id === null ? 'Model unpinned.' : 'Model saved.';
   patch({ ...seed(next), status: text });
   onApplied(next);
 }
 
-/** Sends the draft with the saved version and applies the outcome. */
 function saveDraft(deps: SaveDeps, state: EditorState): void {
   const { api, agentId, patch, onApplied } = deps;
   if (state.version === null || state.saving) return;
@@ -136,10 +114,6 @@ function saveDraft(deps: SaveDeps, state: EditorState): void {
     .finally(() => patch({ saving: false }));
 }
 
-/**
- * Reseeds a clean editor (no unsaved edit, not saving) when the agent arrives at a newer version,
- * e.g. after a refresh. An editor with unsaved edits keeps them; its later save recovers via 409.
- */
 function useReseed(agent: Pinned, state: EditorState, patch: Patch): void {
   const { model_provider: provider, model_id: model, version } = agent;
   const clean = state.draft === state.saved && !state.saving;
@@ -151,14 +125,6 @@ function useReseed(agent: Pinned, state: EditorState, patch: Patch): void {
   }, [clean, provider, model, version, state.version, patch]);
 }
 
-/**
- * Holds the pin draft and saves it with optimistic versioning.
- * @param api - backend client.
- * @param agent - agent being edited (seeds the state).
- * @param onUnauthorized - called when the session ended.
- * @param onApplied - called with the agent's pin after a save or a stale conflict.
- * @returns editor state and actions.
- */
 export function useModelEditor(
   api: Api,
   agent: Agent & { id: string },
@@ -177,7 +143,6 @@ export function useModelEditor(
   return { ...state, ...editorActions(deps, state) };
 }
 
-/** The editor's actions over the current state. */
 function editorActions(deps: SaveDeps, state: EditorState) {
   const { patch } = deps;
   const save = (): void => saveDraft(deps, state);
@@ -185,29 +150,22 @@ function editorActions(deps: SaveDeps, state: EditorState) {
   return { choose, save };
 }
 
-/** The draft as a pin, at the version the editor last knew (a later save recovers via 409). */
 function committedPin(state: EditorState): Pinned {
   const pair = state.draft === '' ? [null, null] : (JSON.parse(state.draft) as string[]);
   const [provider, model] = pair;
   return { model_provider: provider ?? null, model_id: model ?? null, version: state.version };
 }
 
-/**
- * Refetches the agent after a committed save whose read-back failed (502).
- * On failure the committed draft stays the saved pin and the version is left as it was.
- */
 function reloadAgent(deps: SaveDeps, state: EditorState): Promise<void> {
   const { api, agentId, patch, onApplied, onUnauthorized } = deps;
   const failed = (error: unknown): void => {
     if (isUnauthorized(error)) return onUnauthorized();
-    // The pin did commit: keep it above the editor so it survives an agent switch.
     onApplied(committedPin(state));
     patch({ saved: state.draft, status: UNREAD, error: '', invalid: false });
   };
   return api.getAgent(agentId).then((next) => applySaved(next, patch, onApplied), failed);
 }
 
-/** Presents a failed save by kind; only a 502 read-back failure triggers a refetch. */
 function failSave(deps: SaveDeps, error: unknown, state: EditorState): void | Promise<void> {
   const { patch, onApplied, onUnauthorized } = deps;
   const result = classifySaveError(error);

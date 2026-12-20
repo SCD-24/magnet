@@ -15,7 +15,6 @@ interface Frame {
   event?: { id: string };
 }
 
-/** `p` is the probe user: its socket stays open to observe how far the hub has read NOTIFYs. */
 const USERS = {
   a: ulid(),
   b: ulid(),
@@ -35,20 +34,16 @@ const pool = createPool(url0);
 const readerPool = createPool(url0);
 readerPool.on('connect', (c) => void c.query('SET ROLE platform_api_reader'));
 
-/** Runs around the replay query of the hub under test (set per test). */
 const replayHooks: { before: () => Promise<void>; after: () => Promise<void> } = {
   before: () => Promise.resolve(),
   after: () => Promise.resolve(),
 };
 
 const wrapped = new WeakSet<object>();
-/** Hub checkouts of the reader pool not yet released: replays and live fetches still running. */
 let checkedOut = 0;
 
-/** The reader pool, with hooks around the replay range query only, counting checkouts. */
 const hookedPool = {
   connect: async (): Promise<pg.PoolClient> => {
-    // Counted on call: the hub calls connect synchronously when it dispatches a NOTIFY.
     checkedOut += 1;
     let client: pg.PoolClient;
     try {
@@ -57,13 +52,11 @@ const hookedPool = {
       checkedOut -= 1;
       throw err;
     }
-    // pg-pool assigns a fresh `release` on every checkout, so it is wrapped every time.
     const release = client.release.bind(client);
     client.release = (...args: Parameters<pg.PoolClient['release']>) => {
       checkedOut -= 1;
       release(...args);
     };
-    // Pooled clients are reused: wrap each query only once.
     if (wrapped.has(client)) return client;
     wrapped.add(client);
     const query = client.query.bind(client) as (...a: unknown[]) => Promise<unknown>;
@@ -119,7 +112,6 @@ afterAll(async () => {
   await readerPool.end();
 });
 
-/** Seeds as the event-ingestion service role (the writer of `message.received`) for one tenant. */
 const asIngestion = <T>(userId: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
   withUserContext(pool, userId, async (c) => {
     await c.query('SET LOCAL ROLE event_ingestion_writer');
@@ -149,7 +141,6 @@ async function insertMany(userId: string, count: number): Promise<string[]> {
   return ids;
 }
 
-/** Connects as `user`, resuming after `after`, and collects every frame received; resolves on `ready`. */
 async function resume(user: keyof typeof USERS, after?: string) {
   const frames: Frame[] = [];
   const ws = new WebSocket(url);
@@ -165,27 +156,14 @@ const eventIds = (frames: Frame[]): (string | undefined)[] =>
 
 let probe: { ws: WebSocket; frames: Frame[] };
 
-/**
- * Inserts a probe event and resolves once the hub delivered it. The hub reads NOTIFYs in commit
- * order on one LISTEN connection and dispatches each synchronously (dropping it when the user has
- * no socket, else starting its fetch), so the probe's delivery proves every earlier insert's
- * NOTIFY was dispatched.
- */
 async function probeDelivered(timeout = WAIT.timeout): Promise<void> {
   const id = await insertEvent(USERS.p, next());
   await vi.waitFor(() => expect(eventIds(probe.frames)).toContain(id), { ...WAIT, timeout });
 }
 
-/** Resolves once the fetches started by dispatched NOTIFYs are done (the frames they send are out). */
 const fetchesDone = (otherCheckouts = 0): Promise<void> =>
   vi.waitFor(() => expect(checkedOut).toBe(otherCheckouts), WAIT);
 
-/**
- * Resolves with `frames` minus two sentinels, once no frame the hub sent before can still arrive:
- * the first sentinel's delivery proves every earlier NOTIFY was dispatched, an idle pool proves
- * their fetches sent what they would, and the second sentinel, sent after all of those on the same
- * ordered socket, arrives after them.
- */
 async function settled(user: keyof typeof USERS, frames: Frame[]): Promise<Frame[]> {
   const first = await insertEvent(USERS[user], next());
   await vi.waitFor(() => expect(eventIds(frames)).toContain(first), WAIT);
@@ -201,7 +179,6 @@ describe.skipIf(databaseUrl === undefined)(
   () => {
     beforeAll(async () => {
       probe = await resume('p');
-      // The hub LISTENs asynchronously: a NOTIFY committed before that is never delivered.
       for (let attempt = 1; ; attempt += 1) {
         try {
           await probeDelivered(500);
@@ -253,15 +230,12 @@ describe.skipIf(databaseUrl === undefined)(
       await probeDelivered();
       let early = '';
       let late = '';
-      // Inside each hook the replay's own checkout is still held, hence one other checkout.
       replayHooks.before = async () => {
-        // Notified (hence buffered) before the replay query runs, so the query sees it too.
         early = await insertEvent(USERS.f, next());
         await probeDelivered();
         await fetchesDone(1);
       };
       replayHooks.after = async () => {
-        // Committed after the query: only the live buffer can deliver it.
         late = await insertEvent(USERS.f, next());
         await probeDelivered();
         await fetchesDone(1);

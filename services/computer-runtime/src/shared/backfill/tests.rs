@@ -1,6 +1,3 @@
-//! The backfill against in-memory fakes of the bucket and of the store. The real store's SQL is
-//! covered by `tests/shared/backfill.rs` against Postgres.
-
 use std::sync::{Arc, Mutex};
 
 use super::*;
@@ -28,12 +25,10 @@ fn old(key: &str) -> ListedObject {
     }
 }
 
-/// A bucket that answers listing pages from a sorted list.
 #[derive(Default)]
 struct Bucket {
     objects: Vec<ListedObject>,
     versioning: Option<BucketVersioning>,
-    /// Fails the listing call with this index (0 based), once.
     fail_call: Option<usize>,
     calls: Mutex<usize>,
 }
@@ -90,13 +85,10 @@ impl ObjectStore for Bucket {
     }
 }
 
-/// `(user, keys, dry_run, min_age)` of one store call.
 type Call = (String, Vec<String>, bool, i64);
 
-/// Records what the backfill asks the store; judges nothing (the SQL does that).
 #[derive(Default)]
 struct Store {
-    /// `(user, keys, dry_run, min_age)` per call.
     calls: Mutex<Vec<Call>>,
     fail_on_call: Option<usize>,
 }
@@ -183,7 +175,6 @@ fn only_the_three_writer_shapes_with_ulid_users_are_candidates() {
         format!("shared/{USER}/{ULID_A}/.."),
         format!("shared/nobody/{ULID_A}"),
         format!("nobody/{ULID_A}"),
-        // Lower-case ULIDs, and the letters Crockford leaves out (I, L, O, U), are not ULIDs.
         format!("{}/{ULID_A}", USER.to_lowercase()),
         format!("{}/{ULID_A}", USER.replace('V', "U")),
         format!("other/{USER}/{ULID_A}"),
@@ -296,7 +287,6 @@ async fn a_listing_error_on_page_two_records_nothing_from_it_and_resumes_there()
     let cursor = first.cursor.clone().unwrap();
     assert_eq!(cursor.as_key(), bucket.objects[2].key);
 
-    // The next run, from the cursor, lists the rest: the bucket no longer fails.
     let second = backfill_orphans(&store, &bucket, &clock(), limits, Some(cursor))
         .await
         .unwrap();
@@ -358,7 +348,6 @@ async fn the_key_limit_and_the_deadline_end_a_run_with_a_cursor() {
     assert_eq!((report.stop, report.listed), (BackfillStop::Deadline, 0));
 }
 
-/// An object store that cannot report versioning (the trait default).
 struct Blind;
 
 #[async_trait]
@@ -387,14 +376,12 @@ async fn a_versioned_or_unknown_bucket_refuses_the_run_before_listing() {
         assert_eq!(*bucket.calls.lock().unwrap(), 0, "no listing");
         assert!(store.calls.lock().unwrap().is_empty());
     }
-    // A store that cannot report versioning at all (the trait default) refuses too.
     let store = Store::default();
     assert!(backfill_orphans(&store, &Blind, &clock(), live(), None)
         .await
         .is_err());
 }
 
-/// Counts how often the versioning guard is asked.
 struct Counting(Bucket, Arc<Mutex<u32>>);
 
 #[async_trait]
@@ -436,7 +423,6 @@ fn the_cursor_never_prints_its_key() {
     assert!(!format!("{cursor:?}").contains(USER));
 }
 
-/// R9: every log line of a run, whatever the keys look like, is free of keys, users and cursors.
 #[tokio::test]
 async fn no_log_line_of_a_run_carries_a_key_a_user_or_the_cursor() {
     use std::io;
@@ -501,7 +487,6 @@ async fn no_log_line_of_a_run_carries_a_key_a_user_or_the_cursor() {
     ] {
         assert!(!text.contains(secret), "{secret}: {text}");
     }
-    // The user id is the one thing a failing batch names, as the sweep's own warnings do.
     assert!(text
         .lines()
         .filter(|l| l.contains(USER))

@@ -37,9 +37,7 @@ import { visibleSkillKeys, visibleSkills } from './skill-defaults.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
-/** Path of an agent's setup (GET, PUT, DELETE); capture 1 is the agent id. */
 export const AGENT_SETUP_PATH = /^\/v1\/agents\/([^/]+)\/setup$/;
-/** Path of the preview of applying a setup (GET, `?key=`); capture 1 is the agent id. */
 export const AGENT_SETUP_PREVIEW_PATH = /^\/v1\/agents\/([^/]+)\/setup\/preview$/;
 
 const HTTP_OK = 200;
@@ -47,17 +45,12 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
-/** Largest request body: a JSON object with a key and a version. */
 const MAX_BODY_BYTES = 1024;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-/** A positive decimal integer of at most ten digits. */
 const VERSION = /^[1-9]\d{0,9}$/;
-/** Base for parsing a request target; only its query is read. */
 const URL_BASE = 'http://x';
-/** Title of an agent with no setup recorded, when the built-ins list no General. */
 const GENERAL_TITLE = 'General';
 
-/** One request to an agent setup route. */
 interface Ctx {
   deps: SetupDeps;
   agentAdmin: Client<typeof AgentAdmin>;
@@ -67,11 +60,6 @@ interface Ctx {
   res: ServerResponse;
 }
 
-/**
- * Whether a request is one of the agent setup routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isAgentSetupRoute(method: string | undefined, path: string): boolean {
   if (AGENT_SETUP_PREVIEW_PATH.test(path)) return method === 'GET';
   return (
@@ -79,40 +67,22 @@ export function isAgentSetupRoute(method: string | undefined, path: string): boo
   );
 }
 
-/**
- * Every built-in setup the routes know, whatever the deployment flag.
- * @param deps - route dependencies.
- */
 export function allSetups(deps: SetupDeps): readonly BuiltinSetup[] {
   return deps.builtinSetups ?? BUILTIN_SETUPS;
 }
 
-/**
- * The built-in setups a caller may choose: one listed 'flag' only while NATIVE_DEVELOPMENT is on.
- * @param deps - route dependencies.
- */
 export function listedSetups(deps: SetupDeps): BuiltinSetup[] {
   return allSetups(deps).filter((s) => s.listed === 'always' || deps.nativeDevelopment === true);
 }
 
-/**
- * Answer 503 with `code` (a client the route needs is not configured).
- * @param res - response.
- * @param code - machine-readable error code.
- */
 export function unavailable(res: ServerResponse, code: string): void {
   sendError(res, HTTP_UNAVAILABLE, code, code.replace(/_/g, ' '));
 }
 
-/**
- * Answer 404 `unknown_setup`.
- * @param res - response.
- */
 export function unknownSetup(res: ServerResponse): void {
   sendError(res, HTTP_NOT_FOUND, 'unknown_setup', 'unknown setup');
 }
 
-/** Answer a failed registry read: 404 for an unknown or another user's agent, else upstream. */
 function failRead(res: ServerResponse, err: unknown): undefined {
   if (err instanceof ConnectError && err.code === Code.NotFound) {
     sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
@@ -122,15 +92,6 @@ function failRead(res: ServerResponse, err: unknown): undefined {
   return undefined;
 }
 
-/**
- * The caller's agent as the registry returns it; answers 404 `not_found` (or the upstream
- * failure) when the caller does not own it.
- * @param deps - registry Agents client.
- * @param userId - authenticated caller.
- * @param agentId - the agent's ULID.
- * @param res - response.
- * @returns the agent, or undefined after answering.
- */
 export async function ownedAgent(
   deps: Pick<SetupDeps, 'agents'>,
   userId: string,
@@ -144,7 +105,6 @@ export async function ownedAgent(
   }
 }
 
-/** The active definition's tools and setup of the caller's agent, or undefined after answering. */
 async function ownedActive(c: Ctx): Promise<ActiveSetup | undefined> {
   if ((await ownedAgent(c.deps, c.userId, c.agentId, c.res)) === undefined) return undefined;
   try {
@@ -154,10 +114,6 @@ async function ownedActive(c: Ctx): Promise<ActiveSetup | undefined> {
   }
 }
 
-/**
- * The agent's setup: its recorded key and additions, the setup's title, its pending skills and
- * the stale skill rows an earlier setup left. Hidden skill keys are in neither list.
- */
 async function stateOf(c: Ctx, active: ActiveSetup): Promise<AgentSetupState> {
   const { setup, version: definitionVersion } = active;
   const builtins = allSetups(c.deps);
@@ -185,20 +141,14 @@ async function getSetup(c: Ctx): Promise<void> {
   if (active !== undefined) sendJson(c.res, HTTP_OK, await stateOf(c, active));
 }
 
-/** One query parameter of the request (the routed path carries no query). */
 function queryParam(req: IncomingMessage, name: string): string | null {
   return new URL(req.url ?? '/', URL_BASE).searchParams.get(name);
 }
 
-/** The grants a setup adds: none for one that stands for the caller's new-agent defaults. */
 function targetOf(setup: ResolvedSetup): { tools: readonly AgentToolGrant[] } | undefined {
   return setup.tools === 'user-defaults' ? undefined : { tools: setup.tools };
 }
 
-/**
- * The setup skills a switch turns on (the target's, less those the user set on the agent) and
- * off (the agent's setup rows the target does not list).
- */
 function skillChanges(
   rows: Awaited<ReturnType<typeof skillSettingRows>>,
   skills: readonly string[],
@@ -236,17 +186,12 @@ async function previewSetup(c: Ctx): Promise<void> {
   sendJson(c.res, HTTP_OK, body);
 }
 
-/** One change of an agent's setup. */
 interface Change {
-  /** The active definition version the caller last saw. */
   expectedVersion: number;
-  /** The setup to switch to; undefined for General (no setup recorded). */
   target: ResolvedSetup | undefined;
-  /** Set to validate the new grants against the tool registry first. */
   validateWith: Client<typeof ToolAdmin> | undefined;
 }
 
-/** The registry's setup message for a target and what it added; undefined clears the setup. */
 function setupInit(target: ResolvedSetup | undefined, added: readonly SetupAddition[]) {
   if (target === undefined) return undefined;
   return {
@@ -256,7 +201,6 @@ function setupInit(target: ResolvedSetup | undefined, added: readonly SetupAddit
   };
 }
 
-/** Write the setup's skill rows; answers 502 `setup_skills_failed` and returns false on failure. */
 async function skillRowsWritten(c: Ctx): Promise<boolean> {
   const { deps, agentAdmin, userId, agentId } = c;
   try {
@@ -270,7 +214,6 @@ async function skillRowsWritten(c: Ctx): Promise<boolean> {
   }
 }
 
-/** Save the new tools and setup in one registry write; answers and returns false on failure. */
 async function registrySaved(c: Ctx, change: Change, next: SetupSwitch): Promise<boolean> {
   const { userId, agentId, res } = c;
   const tools = next.tools.map((t) => {
@@ -287,16 +230,11 @@ async function registrySaved(c: Ctx, change: Change, next: SetupSwitch): Promise
   }
 }
 
-/** The new allowlist's grants of the tools the switch adds; none when it adds nothing. */
 function addedGrants(next: SetupSwitch): AgentToolGrant[] {
   const ids = new Set(next.added.map((a) => a.tool_id));
   return next.tools.filter((t) => ids.has(t.tool_id));
 }
 
-/**
- * Switch the agent's setup: one registry write of the new tools and setup, then the skill rows,
- * then the new state.
- */
 async function applyChange(c: Ctx, change: Change): Promise<void> {
   const { userId, agentId, res } = c;
   const { target, validateWith } = change;
@@ -344,29 +282,6 @@ async function deleteSetup(c: Ctx): Promise<void> {
   await applyChange(c, { expectedVersion, target: undefined, validateWith: undefined });
 }
 
-/**
- * Handle the agent setup routes. `GET /v1/agents/:id/setup` answers the setup recorded in the
- * active definition (`key` null for General) with the setup's skills that have no agent row
- * (`pendingSkills`) and the agent's setup skill rows that setup does not list (`staleSkills`,
- * which DELETE clears). `GET /v1/agents/:id/setup/preview?key=` answers what applying a setup would
- * change. `PUT /v1/agents/:id/setup` applies a setup: the current setup's recorded additions are
- * subtracted, the target's grants added, the grants of the tools it adds validated like
- * `PUT /v1/agents/:id/tools` (422, `tool_not_available` for a setup-only tool it adds while
- * NATIVE_DEVELOPMENT is off),
- * the tools and setup saved in one registry write (409 `version_conflict`), then the setup's
- * skill rows written (502 `setup_skills_failed` when that fails after the registry write).
- * `DELETE /v1/agents/:id/setup?expected_version=N` removes the setup the same way. 400 for a bad
- * id, body or query value, or (`too_many_actions`) a resulting allowlist over the agent's action
- * limit and larger than the current one (PUT and DELETE), 404 `unknown_setup` for a key that is not listed or saved, 404 for an
- * unknown or another user's agent, 503 when the registry admin or (PUT) the tool registry is not
- * configured.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path, without the query.
- * @param res - response.
- * @returns the handler promise, or null when no agent setup route matches.
- */
 export function dispatchAgentSetup(
   deps: SetupDeps,
   userId: string,

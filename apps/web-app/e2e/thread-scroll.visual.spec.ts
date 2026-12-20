@@ -2,14 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { openLongThread, pushReply, scrollTo, threadRegion } from './support/long-thread';
 import { expectScreen, MOCK_URL, useFixedClock } from './support/visual';
 
-// The visual projects pin the time zone, locale and reduced motion; the clock is frozen here.
 useFixedClock();
 
 test.afterEach(async ({ request }) => {
   await request.post(`${MOCK_URL}/__mock/reset`);
 });
 
-/** Waits until every agent reply shows rendered markdown, not the plain-text fallback. */
 async function repliesRendered(page: Page): Promise<void> {
   const replies = threadRegion(page).locator('.turn-agent');
   await expect(replies.first()).toBeAttached();

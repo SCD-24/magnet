@@ -3,20 +3,14 @@ import type { Room } from '@magnet/api-contract';
 import { isUnauthorized, type Api } from '../api';
 import type { RoomDetail } from '../roomsApi';
 
-/** The signed-in user's rooms, archived ones included, and the ways to change the list. */
 export interface RoomList {
   rooms: Room[];
-  /** True once the first load succeeded; before that, and after a failed load, `rooms` is not known. */
   loaded: boolean;
-  /** Adds a freshly created room to the front of the list. */
   add: (room: Room) => void;
-  /** Replaces a room (after an archive or lead change). */
   replace: (room: Room) => void;
-  /** Drops a room that was deleted. */
   remove: (roomId: string) => void;
 }
 
-/** Every room of the user, archived ones included, page by page. */
 export async function loadAll(api: Pick<Api, 'listRooms'>): Promise<Room[]> {
   const rooms: Room[] = [];
   let pageToken: string | undefined;
@@ -28,19 +22,11 @@ export async function loadAll(api: Pick<Api, 'listRooms'>): Promise<Room[]> {
   return rooms;
 }
 
-/**
- * Loads the user's rooms once. A failed load leaves the list empty: the rest of the chat works
- * without rooms, and a new room can still be created.
- * @param api - backend client.
- * @param onUnauthorized - called when the session is no longer valid.
- * @returns the rooms and list updaters.
- */
 export function useRooms(api: Api, onUnauthorized: () => void): RoomList {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => {
     let active = true;
-    // Promise.resolve().then also turns a missing method (a partial client) into a rejection.
     Promise.resolve()
       .then(() => loadAll(api))
       .then((fetched) => {
@@ -71,20 +57,16 @@ function useUpdaters(setRooms: Dispatch<SetStateAction<Room[]>>) {
   return { add, replace, remove };
 }
 
-/** Rooms in `extra` that are not in `base` first, then `base`. */
 function merge(base: Room[], extra: Room[]): Room[] {
   const ids = new Set(base.map((room) => room.id));
   return [...extra.filter((room) => !ids.has(room.id)), ...base];
 }
 
-/** Load state of one room's members. */
 export interface RoomMembers {
   status: 'loading' | 'ready' | 'error';
   detail: RoomDetail | null;
   retry: () => void;
-  /** Replaces the loaded room (an optimistic membership change); a no-op until it has loaded. */
   setDetail: (next: RoomDetail | ((current: RoomDetail) => RoomDetail)) => void;
-  /** Refetches the room in place, keeping the current detail on screen and ignoring a failure. */
   refresh: () => void;
 }
 
@@ -115,14 +97,6 @@ function useLoadRoom(
   }, [api, roomId, onUnauthorized, attempt, setState]);
 }
 
-/**
- * Loads one room with its members.
- * @param api - backend client.
- * @param roomId - room to load.
- * @param onUnauthorized - called when the session is no longer valid.
- * @param listed - the room as the list holds it; a newer version (a rename) updates the detail.
- * @returns status, the room detail and a retry.
- */
 export function useRoomMembers(
   api: Api,
   roomId: string,
@@ -140,10 +114,6 @@ export function useRoomMembers(
   return { ...state, retry, ...useDetailUpdates(api, roomId, setState) };
 }
 
-/**
- * Carries a newer listed room (a rename, or a lead or archive change a 409 revealed) into the
- * loaded detail, members kept, so later PATCHes are made against current data.
- */
 function useListedRoom(
   listed: Room | undefined,
   setState: Dispatch<SetStateAction<MembersState>>,

@@ -1,5 +1,3 @@
-//! `CheckRegistryHost`: a registry host the user added is reached only in an attended run
-//! (DB-gated on `DATABASE_URL`, except the input, fail-closed and caller checks).
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -18,10 +16,8 @@ use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Endpoint, Server};
 use tonic::{Code, Status};
 
-/// The host the user adds.
 const HOST: &str = "pkgs.example.org";
 const NOWHERE: &str = "postgres://unused@127.0.0.1:1/none";
-/// A host refused before any read, so a lazy store is never dialled; the principal still wins.
 const NUL_HOST: &str = "a\0.org";
 
 fn request(user: &str, agent: &str, host: &str) -> CheckRegistryHostRequest {
@@ -37,13 +33,11 @@ fn code(e: &Status) -> (Code, &str) {
     (e.code(), e.message())
 }
 
-/// Whether `seed`'s agent may reach `host`.
 async fn ask(h: &Harness, seed: &Seed, host: &str) -> Result<bool, Status> {
     let req = request(&seed.user, &seed.agent, host);
     check_registry_host(&h.deps, req).await.map(|r| r.allowed)
 }
 
-/// A harness on the database and a user whose agent has one open task without a run.
 async fn setup() -> Option<(Harness, Seed)> {
     let pool = connect().await?;
     let h = Harness::new(Store::from_pool(pool.clone()));
@@ -117,8 +111,6 @@ async fn a_failing_attended_read_is_unavailable_never_allowed() {
     seed.set_registry_hosts(&json!([HOST])).await;
     seed.open_task(Some(&new_id()), false).await;
     assert!(ask(&h, &seed, HOST).await.unwrap());
-    // Only the attended read touches runtime.sub_agent: while it is locked, that read times out
-    // on a pool with a short lock timeout and the hosts read still answers.
     let opts = (*seed.pool.connect_options()).clone();
     let opts = opts.options([("lock_timeout", "100")]);
     let pool = PgPoolOptions::new().connect_with(opts).await.unwrap();
@@ -156,7 +148,6 @@ async fn bad_input_a_foreign_agent_and_an_unreadable_store_are_refused() {
     }
     let err = check_registry_host(&h.deps, request(&user, &foreign, NUL_HOST)).await;
     assert_eq!(code(&err.unwrap_err()), (Code::NotFound, "agent_not_found"));
-    // A closed pool refuses every read at once.
     let pool = PgPoolOptions::new().connect_lazy(NOWHERE).unwrap();
     pool.close().await;
     let closed = Harness::new(Store::from_pool(pool));
@@ -169,7 +160,6 @@ fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
 }
 
-/// The question asked by the workload `uri` about `agent`, as a status.
 async fn asked_by(ca: &TestCa, port: u16, uri: &str, agent: &str) -> (Code, String) {
     let endpoint = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
         .unwrap()

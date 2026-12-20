@@ -1,28 +1,9 @@
-//! Repair of an agent home whose files belong to an old uid or gid. An agent once changed uid
-//! across VM resets, leaving files owned by a uid that no longer exists, and Chromium then failed
-//! on its own profile. The uid map keeps uids stable now; this fixes homes damaged before that.
-//!
-//! The commands are chosen for safety, as the agent controls what is inside its home. `find`
-//! without `-L` never follows a symlink, `chown -h` changes the link and never its target,
-//! `-xdev` stays on the home's filesystem, and `-execdir` runs `chown` from inside the directory
-//! that holds the file, so swapping a parent directory for a symlink mid-repair cannot send
-//! root's `chown` elsewhere. Only owner and group change; no data is rewritten.
-//!
-//! Files with more than one hard link are deliberately not skipped. An agent sees the workspace
-//! disk only through the bind mount of its own home (`ProtectHome=tmpfs` + `BindPaths`, see
-//! `sandbox_props` in exec.rs), and `link()` across mounts fails with EXDEV, so it cannot link
-//! in another agent's file. Skipping them would leave files the agent linked itself, such as
-//! package caches, with the old owner, which is the bug this repair fixes.
-
 use super::session::DesktopManager;
 use crate::error::DesktopError;
 use crate::host::Cmd;
 use crate::shared::run_ok;
 
 impl DesktopManager {
-    /// Gives every file of the user's home owned by another user or group back to the user. A
-    /// clean home runs no `chown`. Once a home is known clean it is not scanned again while this
-    /// daemon lives: a reset restarts the daemon, and an agent cannot give a file to another uid.
     pub(super) async fn repair_home(&self, user: &str) -> Result<(), DesktopError> {
         if self.clean_homes.lock().unwrap().contains(user) {
             return Ok(());
@@ -59,8 +40,6 @@ fn owner(user: &str) -> String {
     format!("{user}:{user}")
 }
 
-/// `find <home> -ignore_readdir_race -xdev ( ! -user <user> -o ! -group <user> ) <action>`.
-/// `-ignore_readdir_race` keeps a file that vanishes mid-walk from failing a live desktop.
 fn find<'a>(home: &'a str, user: &'a str, action: impl IntoIterator<Item = &'a str>) -> Cmd {
     let head = [
         home,

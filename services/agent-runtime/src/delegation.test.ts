@@ -36,7 +36,6 @@ interface Parent {
 
 const PARENT: Parent = { hop: 0, correlation_id: null, delegation_depth: 0, thread_id: THREAD };
 
-/** A fake pool answering only the reads the checks make; it records every statement. */
 function fakePool(rowsFor: (sql: string, params: unknown[]) => unknown[]) {
   const sql: string[] = [];
   const query = vi.fn((text: string, params: unknown[] = []) => {
@@ -50,17 +49,11 @@ function fakePool(rowsFor: (sql: string, params: unknown[]) => unknown[]) {
 
 const handles: Record<string, string> = { worker: WORKER, lead: LEAD, other: OTHER };
 
-/** The coordinator task's room as the database holds it: its current lead and members. */
 interface Room {
   lead: string | null;
   members: string[];
 }
 
-/**
- * Rows of the room reads: the task's room (task.created thread), its parent, the room itself. A
- * read filtered on the task's chain misses a task without one, as the database's would; the room
- * parent is such a task (a keep-awake check task has no chain).
- */
 function roomRows(
   text: string,
   params: unknown[],
@@ -186,7 +179,6 @@ describe('prepareDelegation refusals', () => {
 
 describe('prepareDelegation in a room', () => {
   const ask = { outcome: Outcome.ASK, approvalId: 'appr-1', reason: '' } as ActionOutcome;
-  // canDelegateTo is [WORKER]; OTHER is only a room member.
   const room = { lead: LEAD, members: [LEAD, OTHER] };
 
   it('lets the lead delegate to a member outside its delegation targets', async () => {
@@ -277,10 +269,8 @@ describe('prepareDelegation Guard', () => {
 });
 
 describe('collectDelegationResult', () => {
-  // All a failed child costs: the read of its failure code; no write and no progress read.
   const set = expect.stringContaining('set_config') as unknown;
   const read = expect.stringContaining("type = 'task.failed'") as unknown;
-  // A failed child's task.cancelled is read first (#1428 P5), then its failure code.
   const cancelRead = expect.stringContaining("type = 'task.cancelled'") as unknown;
   const REASON_READ_ONLY = ['BEGIN', set, cancelRead, 'COMMIT', 'BEGIN', set, read, 'COMMIT'];
 

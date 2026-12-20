@@ -13,9 +13,7 @@ import { PlanStandards } from './PlanStandards';
 import { PlanTasks } from './PlanTasks';
 import { usePlan } from './usePlans';
 
-/** Shown under the shipping of a plan the agent reported as shipped. */
 export const SHIPPED_TEXT = 'Shipped as reported by the agent.';
-/** Shown on a plan parts of which were written from content outside the conversation. */
 export const TAINTED_TEXT = 'Parts of this plan were written from outside content.';
 
 const RISK_WORDS: Record<PlanRiskFlag, string> = {
@@ -38,20 +36,16 @@ const TEXT_FIELDS = [
   ['impact', 'Impact'],
 ] as const;
 
-/** Props of {@link PlanView}. */
 export interface PlanViewProps {
   api: PlansApi;
   planId: string;
-  /** Live stream; the plan is read again on a plan event of its agent. */
   stream?: StreamFactory;
   onUnauthorized: () => void;
-  /** Starts the step-up redirect, for switching the gate off. */
   stepUp?: (state: StepUpState) => Promise<void>;
 }
 
 type PlanState = ReturnType<typeof usePlan>;
 
-/** One labelled value; nothing when the value is null or empty. */
 function Field({ label, value }: { label: string; value: string | null }) {
   if (!value) return null;
   return (
@@ -62,7 +56,6 @@ function Field({ label, value }: { label: string; value: string | null }) {
   );
 }
 
-/** The request, goal, out of scope, assumptions and impact as labelled plain text. */
 function PlanText({ plan }: { plan: PlanDetail }) {
   return (
     <dl className="plan-fields">
@@ -73,7 +66,6 @@ function PlanText({ plan }: { plan: PlanDetail }) {
   );
 }
 
-/** One risk flag in words with its 'Does not apply' button. */
 function RiskFlag({ flag, view }: { flag: PlanRiskFlag; view: PlanState }) {
   return (
     <li className="plan-flag">
@@ -91,7 +83,6 @@ function RiskFlag({ flag, view }: { flag: PlanRiskFlag; view: PlanState }) {
   );
 }
 
-/** The approval box: the risk flags in words and the 'Approve plan' button. */
 function ApprovalBox({ plan, view }: { plan: PlanDetail; view: PlanState }) {
   const flags = PLAN_RISK_FLAGS.filter((flag) => plan.risk[flag]);
   return (
@@ -116,7 +107,6 @@ function ApprovalBox({ plan, view }: { plan: PlanDetail; view: PlanState }) {
   );
 }
 
-/** The answer box: the stored question and where to answer it. */
 function AnswerBox({ question }: { question: string | null }) {
   return (
     <section className="plan-needs" aria-label="Your answer">
@@ -127,14 +117,12 @@ function AnswerBox({ question }: { question: string | null }) {
   );
 }
 
-/** What the plan waits for from the user; acknowledgements are asked in the findings. */
 function NeedsBox({ plan, view }: { plan: PlanDetail; view: PlanState }) {
   if (plan.needs === 'approval') return <ApprovalBox plan={plan} view={view} />;
   if (plan.needs === 'answer') return <AnswerBox question={plan.question} />;
   return null;
 }
 
-/** The pull request link; the caller passes only a URL httpsUrl accepted. */
 function PullRequestLink({ url, number }: { url: string; number: number | null }) {
   return (
     <p>
@@ -146,7 +134,6 @@ function PullRequestLink({ url, number }: { url: string; number: number | null }
   );
 }
 
-/** Ship mode, branch, pushed commit and the pull request link when its URL is https. */
 function Shipping({ plan }: { plan: PlanDetail }) {
   const link = httpsUrl(plan.pr_url);
   const shipped = plan.status === 'shipped';
@@ -165,7 +152,6 @@ function Shipping({ plan }: { plan: PlanDetail }) {
   );
 }
 
-/** The checks card, when the plan has check setup, and the gate, when it has a gate or settings. */
 function ShipCards({
   config,
   plan,
@@ -191,7 +177,6 @@ function ShipCards({
   );
 }
 
-/** The shown plan: its text, the needs box, shipping, the checks card, the gate, tasks, findings and record. */
 function PlanBody(props: { plan: PlanDetail; view: PlanState; viewProps: PlanViewProps }) {
   const { plan, view, viewProps } = props;
   return (
@@ -215,12 +200,6 @@ function PlanBody(props: { plan: PlanDetail; view: PlanState; viewProps: PlanVie
   );
 }
 
-/**
- * One plan, read through usePlan, with the user's actions on it. Every plan text is rendered as
- * plain text; the only link is the pull request, and only when httpsUrl accepts its URL.
- * @param props - the plans client, the plan id, the stream and the callback.
- * @returns the plan view.
- */
 export function PlanView(props: PlanViewProps) {
   const view = usePlan(props);
   const { plan } = view;

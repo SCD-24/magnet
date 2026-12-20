@@ -31,7 +31,6 @@ const AuthModeSchema = z.enum(['api_key', 'subscription']);
 
 type Impl = ServiceImpl<typeof ProviderConnections>;
 
-/** Wire shape of platform.v1.ProviderConnection. */
 interface ConnectionOut {
   provider: string;
   authKind: string;
@@ -53,7 +52,6 @@ function checkProvider(provider: string): Provider {
   return provider as Provider;
 }
 
-/** Which names a handler accepts: model providers only, or also credential handles. */
 type Names = 'none' | 'provider' | 'connection';
 
 function checkName(name: string, names: Names): void {
@@ -61,7 +59,6 @@ function checkName(name: string, names: Names): void {
   checkProvider(name);
 }
 
-/** Map a stored credential to its non-secret wire form. */
 function toConnection(provider: string, cred: Credential): ConnectionOut {
   const base = {
     provider,
@@ -72,7 +69,6 @@ function toConnection(provider: string, cred: Credential): ConnectionOut {
   return { ...base, keyHint: cred.label, status: cred.status };
 }
 
-/** Guard a handler: platform-api only, then validate ids. */
 function guarded<R extends { userId: string }, T>(names: Names, run: (r: R) => Promise<T>) {
   return async (req: R, ctx: HandlerContext): Promise<T> => {
     requireCaller(ctx, PLATFORM);
@@ -82,7 +78,6 @@ function guarded<R extends { userId: string }, T>(names: Names, run: (r: R) => P
   };
 }
 
-/** 4xx (except 429) means the key was rejected; anything else means we could not tell. */
 function verifyFailure(err: unknown): ConnectError {
   const status = (err as { status?: unknown } | null)?.status;
   const rejected =
@@ -100,7 +95,6 @@ async function putHandleKey(
 ) {
   const apiKey = req.apiKey.trim();
   if (apiKey === '') throw invalidArgument('invalid_api_key');
-  // No provider verification: the key is only ever used by the egress proxy.
   await deps.store.putHandle(req.userId, req.provider, apiKey);
   deps.logger.info({ userId: req.userId, provider: req.provider }, 'api key connected');
   const connection = {
@@ -113,13 +107,11 @@ async function putHandleKey(
   return { connection };
 }
 
-/** Where and how a TypeSafe key is verified; defaults to the production URL and global fetch. */
 export interface TypesafeOptions {
   baseUrl?: string;
   fetch?: typeof fetch;
 }
 
-/** Verify a TypeSafe key with GET /v1/models; a non-2xx reply throws `{status}` for verifyFailure. */
 async function verifyTypesafe(opts: TypesafeOptions, apiKey: string): Promise<void> {
   const base = (opts.baseUrl ?? DEFAULT_TYPESAFE_BASE_URL).replace(/\/+$/, '');
   const res = await (opts.fetch ?? fetch)(`${base}/v1/models`, {
@@ -130,7 +122,6 @@ async function verifyTypesafe(opts: TypesafeOptions, apiKey: string): Promise<vo
   if (!res.ok) throw Object.assign(new Error('typesafe verify failed'), { status: res.status });
 }
 
-/** Verify a key with the provider's adapter, or with TypeSafe for a decision provider. */
 function verifyKey(deps: GenerateDeps, typesafe: TypesafeOptions, name: string, apiKey: string) {
   if (isDecisionProvider(name)) return verifyTypesafe(typesafe, apiKey);
   return deps.adapters[checkProvider(name)].verify({ kind: 'api_key', apiKey });
@@ -161,7 +152,6 @@ async function putApiKey(
   return { connection: toConnection(provider, cred) };
 }
 
-/** Add the stored-credential flags and active mode to a row. */
 function withModes(row: ConnectionOut, doc: ConnectionDocument): ConnectionOut {
   return {
     ...row,
@@ -171,7 +161,6 @@ function withModes(row: ConnectionOut, doc: ConnectionDocument): ConnectionOut {
   };
 }
 
-/** Rows for the credential handles the user has stored; a failed lookup omits that row. */
 async function handleRows(deps: GenerateDeps, userId: string): Promise<ConnectionOut[]> {
   const rows: ConnectionOut[] = [];
   for (const handle of CREDENTIAL_HANDLES) {
@@ -179,7 +168,6 @@ async function handleRows(deps: GenerateDeps, userId: string): Promise<Connectio
     try {
       info = await deps.store.getHandleInfo(userId, handle);
     } catch (err) {
-      // A creds-path failure must not fail the whole listing; omit the row (no secret material).
       const reason = err instanceof Error ? err.name : 'error';
       deps.logger.warn({ userId, handle, reason }, 'credential handle lookup failed');
       continue;
@@ -196,15 +184,6 @@ async function handleRows(deps: GenerateDeps, userId: string): Promise<Connectio
   return rows;
 }
 
-/**
- * The stored document as the listing shows it. While a provider's subscription is unavailable
- * (anthropic with the flag off) its subscription part is hidden: the key alone, in mode api_key,
- * or nothing when no key is stored. Stored data is untouched.
- * @param provider - the provider.
- * @param doc - the stored document.
- * @param subscriptionProviders - providers whose subscription is available.
- * @returns the document to list, or undefined for no row.
- */
 function listedDocument(
   provider: Provider,
   doc: ConnectionDocument,
@@ -215,7 +194,6 @@ function listedDocument(
   return doc.apiKey === undefined ? undefined : { apiKey: doc.apiKey, authMode: 'api_key' };
 }
 
-/** A row per stored provider connection: the stored part for the mode, never a fallback. */
 async function providerRows(deps: GenerateDeps, userId: string): Promise<ConnectionOut[]> {
   const docs = await loadDocuments(deps, userId, PROVIDERS, CACHED_MISS);
   const rows: ConnectionOut[] = [];
@@ -227,7 +205,6 @@ async function providerRows(deps: GenerateDeps, userId: string): Promise<Connect
   return rows;
 }
 
-/** A row per stored decision-provider key (api_key only). */
 async function decisionRows(deps: GenerateDeps, userId: string): Promise<ConnectionOut[]> {
   const rows: ConnectionOut[] = [];
   for (const name of DECISION_PROVIDERS) {
@@ -266,13 +243,6 @@ async function deleteConnection(deps: GenerateDeps, userId: string, provider: st
   return {};
 }
 
-/**
- * Switch the credential a provider uses. Refuses a mode whose credential is not stored, and
- * anthropic subscription while the subscription flag is off.
- * @param deps - gateway dependencies.
- * @param req - user id, provider and requested auth mode.
- * @returns an empty response.
- */
 async function setAuthMode(
   deps: GenerateDeps,
   req: { userId: string; provider: string; authMode: string },
@@ -294,7 +264,6 @@ async function setAuthMode(
   return {};
 }
 
-/** Which of the requested handles the user has stored; metadata-only, never any secret. */
 async function hasCredentials(deps: GenerateDeps, req: { userId: string; handles: string[] }) {
   for (const h of req.handles) if (!isCredentialHandle(h)) throw invalidArgument('unknown handle');
   const handles = [...new Set(req.handles)];
@@ -302,14 +271,6 @@ async function hasCredentials(deps: GenerateDeps, req: { userId: string; handles
   return { present: handles.filter((_, i) => flags[i] === true) };
 }
 
-/**
- * Build the ProviderConnections handlers. Every RPC except HasCredentials is limited to the
- * platform-api caller; HasCredentials is limited to agent-runtime. No response ever carries
- * secret material.
- * @param deps - gateway dependencies.
- * @param typesafe - TypeSafe key verification target (defaults to production).
- * @returns the service implementation.
- */
 export function createProviderConnections(
   deps: GenerateDeps,
   typesafe: TypesafeOptions = {},

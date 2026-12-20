@@ -45,7 +45,6 @@ afterAll(async () => {
   await pool.end();
 });
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('setAgentSetupTx (requires DATABASE_URL)', () => {
   const user = unique();
   const run = <T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>

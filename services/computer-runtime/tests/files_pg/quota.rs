@@ -5,7 +5,6 @@ async fn agent_and_user_writers_never_exceed_the_quota() {
     let Some(e) = env().await else { return };
     let (user, agents) = seed(&e.admin, 1).await;
     let agent = agents[0].clone();
-    // Room for exactly two 40-byte files, whoever writes them.
     let svc = e.actions(1_000_000, 100);
     let body = "x".repeat(40);
 
@@ -30,8 +29,6 @@ async fn agent_and_user_writers_never_exceed_the_quota() {
             result(done).get("path").is_some()
         }));
     }
-    // The platform API's `putSharedFile`: the same advisory lock key, then a quota check and an
-    // insert in one transaction.
     for n in 0..4 {
         let (pool, user) = (e.admin.clone(), user.clone());
         calls.push(tokio::spawn(async move {

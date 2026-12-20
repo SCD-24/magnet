@@ -15,10 +15,6 @@ import {
 } from './__fixtures__/plan.js';
 import { REPO_KEY } from './__fixtures__/repo-checks.js';
 
-/**
- * 0243: plan_follow_up_ensure never switches on a plan routine the user paused (#987), and
- * clears paused_by when it does switch one on.
- */
 const MIGRATION_FILE = '0243_follow_up_ensure_paused_by.sql';
 const U = fixture('FPA');
 const AGENT = fixture('FPB');
@@ -28,7 +24,6 @@ const ENSURE_SQL = 'SELECT scheduling.plan_follow_up_ensure($1, $2, $3, 7, 15) A
 const SET_SQL = 'UPDATE scheduling.routine SET enabled = $2, paused_by = $3 WHERE plan_id = $1';
 const READ_SQL = 'SELECT enabled, paused_by FROM scheduling.routine WHERE plan_id = $1';
 
-/** Registers the user and the agent: the routine's WITH CHECK reads registry.agent. */
 async function register(c: pg.Client): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, U);
@@ -37,7 +32,6 @@ async function register(c: pg.Client): Promise<void> {
   await c.query(sql, [AGENT, U]);
 }
 
-/** A plan of AGENT shipped in mode pr, which files its follow-up routine. Returns the plan id. */
 async function shipped(c: pg.Client): Promise<string> {
   const lead = await seedTask(c, U, AGENT);
   const args = createArgs({ repo_key: REPO_KEY, tasks: [taskItem('t1')], branch: 'feature/x' });
@@ -48,7 +42,6 @@ async function shipped(c: pg.Client): Promise<string> {
   return plan.id;
 }
 
-/** Puts the plan's routine in a state as its owner: `paused_by` is the pauser of an off routine. */
 async function setRoutine(
   c: pg.Client,
   planId: string,
@@ -59,7 +52,6 @@ async function setRoutine(
   await c.query(SET_SQL, [planId, enabled, pausedBy]);
 }
 
-/** Calls ensure as the plan functions do and reads back the answer and the routine. */
 async function ensure(
   c: pg.Client,
   planId: string,

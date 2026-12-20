@@ -1,6 +1,3 @@
-//! `clock.rs`: when the guest clock is set from the host's, the sync wake after a forward step,
-//! the values refused, and `SetClock` behind the real mTLS listener.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,7 +19,6 @@ use crate::keys_tests::cfg;
 use crate::sync::WAKE_GAP;
 use crate::token::Ledger;
 
-/// The guest clock as a snapshot left it.
 const GUEST: i64 = CLOCK_FLOOR_UNIX_NANOS + 3_600 * NANOS_PER_SEC;
 const RUNTIME: &str = "spiffe://magnet.local/computer-runtime";
 
@@ -36,7 +32,6 @@ fn guest() -> FakeHost {
     host
 }
 
-/// Whether a wake pull is waiting on `wakes`.
 async fn woken(wakes: &WakeHandle) -> bool {
     tokio::time::timeout(Duration::ZERO, wakes.woken())
         .await

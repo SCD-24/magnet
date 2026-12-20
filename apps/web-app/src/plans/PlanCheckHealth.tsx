@@ -1,7 +1,6 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { PlanCheckHealth as Health } from '@magnet/api-contract/plan-view';
 
-/** Shown instead of the tables when the health of the checks could not be read. */
 export const HEALTH_UNAVAILABLE_TEXT = 'Test health could not load.';
 const NAME_CHARS = 80;
 const MS_PER_SECOND = 1000;
@@ -9,11 +8,6 @@ const SECONDS_PER_MINUTE = 60;
 
 type Ok = Extract<Health, { state: 'ok' }>;
 
-/**
- * A duration in words: seconds with one decimal under a minute, else minutes and seconds.
- * @param ms - the duration in milliseconds.
- * @returns the text, such as `2.5 s` or `3 min 5 s`.
- */
 export function formatDuration(ms: number): string {
   const seconds = ms / MS_PER_SECOND;
   if (seconds < SECONDS_PER_MINUTE) return `${seconds.toFixed(1)} s`;
@@ -21,7 +15,6 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(whole / SECONDS_PER_MINUTE)} min ${whole % SECONDS_PER_MINUTE} s`;
 }
 
-/** A test name from the repository as text, cut with an ellipsis; the full name is the title. */
 function TestName({ name }: { name: string }) {
   const cut = name.length > NAME_CHARS ? `${name.slice(0, NAME_CHARS)}…` : name;
   return (
@@ -31,7 +24,6 @@ function TestName({ name }: { name: string }) {
   );
 }
 
-/** The scroll container of a table: named and keyboard focusable so it scrolls without a mouse. */
 function TableScroll(props: { label: string; children: ReactNode }) {
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be keyboard focusable
@@ -41,7 +33,6 @@ function TableScroll(props: { label: string; children: ReactNode }) {
   );
 }
 
-/** One table of the health: a heading, the column names and a row per entry. */
 function HealthTable(props: { title: string; columns: string[]; note?: string; rows: ReactRows }) {
   if (props.rows.length === 0) return null;
   return (
@@ -68,7 +59,6 @@ function HealthTable(props: { title: string; columns: string[]; note?: string; r
 
 type ReactRows = ReactElement[];
 
-/** The slowest tests, with their check, usual time and run count. */
 function SlowestTests({ tests }: { tests: Ok['slowest_tests'] }) {
   return (
     <HealthTable
@@ -86,7 +76,6 @@ function SlowestTests({ tests }: { tests: Ok['slowest_tests'] }) {
   );
 }
 
-/** The tests that passed only on a retry, with how often. */
 function FlakyTests({ tests }: { tests: Ok['flaky_tests'] }) {
   return (
     <HealthTable
@@ -103,7 +92,6 @@ function FlakyTests({ tests }: { tests: Ok['flaky_tests'] }) {
   );
 }
 
-/** The checks that passed only on the second run, with how often. */
 function FlakyChecks({ checks }: { checks: Ok['flaky_checks'] }) {
   return (
     <HealthTable
@@ -119,7 +107,6 @@ function FlakyChecks({ checks }: { checks: Ok['flaky_checks'] }) {
   );
 }
 
-/** The checks whose last run went over their time budget. */
 function OverBudget({ checks }: { checks: Ok['over_budget'] }) {
   return (
     <HealthTable
@@ -138,7 +125,6 @@ function OverBudget({ checks }: { checks: Ok['over_budget'] }) {
   );
 }
 
-/** The four tables of an `ok` health, each only when it has rows. */
 function Tables({ health }: { health: Ok }) {
   return (
     <>
@@ -150,12 +136,6 @@ function Tables({ health }: { health: Ok }) {
   );
 }
 
-/**
- * How the repository's checks have been running: slowest and flaky tests, flaky checks and
- * checks over their time budget. Test names are repository text and are shown as plain text.
- * @param props - the health from the checks view, when there is one.
- * @returns a closed disclosure with the tables, a line when the health could not load, or nothing.
- */
 export function PlanCheckHealth({ health }: { health?: Health }) {
   if (!health) return null;
   if (health.state === 'unavailable') return <p className="plan-text">{HEALTH_UNAVAILABLE_TEXT}</p>;

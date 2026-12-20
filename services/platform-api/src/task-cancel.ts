@@ -10,13 +10,10 @@ import { HTTP_NOT_FOUND, fail, readBody, send } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 import { parseBody } from './validation.js';
 
-/** Path of the task cancel request. */
 export const TASK_CANCEL_PATH = '/v1/tasks:cancel';
 
-/** Dependencies of the task cancel endpoint. */
 export interface TaskCancelDeps {
   pool: pg.Pool;
-  /** Receives one info line per accepted request; absent logs nothing. */
   logger?: Logger | undefined;
 }
 
@@ -29,19 +26,10 @@ const INSERT_SQL = `INSERT INTO event_log.event
   VALUES ($1, NULL, NULL, 'task.cancel_requested', $2, now(), $3, 'platform-api', 'user')
   ON CONFLICT DO NOTHING`;
 
-/**
- * Whether a request is the task cancel route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isTaskCancelRoute(method: string | undefined, path: string): boolean {
   return method === 'POST' && path === TASK_CANCEL_PATH;
 }
 
-/**
- * Append the request as the event-insert role (the grant lives on `platform_api_room_events`, which
- * nothing inherits). `SET LOCAL` ends with the transaction, so this must be the last statement.
- */
 async function recordCancel(
   c: pg.PoolClient,
   userId: string,
@@ -51,7 +39,6 @@ async function recordCancel(
   await c.query(INSERT_SQL, [ulid(), JSON.stringify(payload), userId]);
 }
 
-/** Check every task is the caller's, then record one request; a 404 when any is not. */
 async function requestCancel(
   c: pg.PoolClient,
   userId: string,
@@ -66,16 +53,6 @@ async function requestCancel(
   return { status: HTTP_ACCEPTED, body };
 }
 
-/**
- * Handle POST /v1/tasks:cancel: record, as one task.cancel_requested event, that the caller asked
- * to stop some of their tasks. Repeated ids count once. An unknown task or another user's task
- * makes the whole request a 404 with nothing written. A task that already finished is accepted;
- * agent-runtime ignores it.
- * @param deps - database pool and logger.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param res - response.
- */
 export async function handleTaskCancel(
   deps: TaskCancelDeps,
   userId: string,
@@ -95,14 +72,6 @@ export async function handleTaskCancel(
   send(res, out);
 }
 
-/**
- * The task cancel handler for a request, or null when the request is not the route.
- * @param deps - database pool and logger.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 export function dispatchTaskCancel(
   deps: TaskCancelDeps,
   userId: string,

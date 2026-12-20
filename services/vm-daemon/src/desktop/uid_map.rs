@@ -1,7 +1,3 @@
-//! The map of agent Linux users to uids, on the workspace disk so that it outlives the fresh
-//! rootfs of a VM reset: the homes stay on that disk, so an agent must get the uid that owns them.
-//! Entries are never removed, so no uid is reused. Callers hold the manager lock.
-
 use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -14,30 +10,21 @@ use crate::error::DesktopError;
 use crate::host::{Cmd, Host, HostError, Output};
 use crate::shared::run_ok;
 
-/// Name of the map in `home_root`. One `<user> <uid>` line per agent.
 const MAP_FILE: &str = ".magnet-agent-uids";
-/// Name of the file a new map is written to before it is renamed over [`MAP_FILE`].
 const TEMP_FILE: &str = ".magnet-agent-uids.tmp";
-/// Mode of the map: root only.
 const MAP_MODE: u32 = 0o600;
-/// Index of the numeric id in a `passwd` or `group` line.
 const ID_FIELD: usize = 2;
-/// `getent`'s exit status for a key it does not know.
 const GETENT_NOT_FOUND: i32 = 2;
-/// Login shell of an agent user.
 const NOLOGIN: &str = "/usr/sbin/nologin";
 
 type Outcome<T> = Result<T, DesktopError>;
 
-/// The map as read from the workspace disk.
 pub(super) struct UidMap {
     dir: PathBuf,
     uids: BTreeMap<String, u32>,
 }
 
 impl UidMap {
-    /// Reads the map in `home_root`; a missing file is an empty map. A corrupt or unreadable map
-    /// is an error, never a fallback to first-come uids.
     pub(super) fn load(home_root: &str) -> Outcome<Self> {
         let dir = PathBuf::from(home_root);
         let text = match fs::read_to_string(dir.join(MAP_FILE)) {
@@ -52,8 +39,6 @@ impl UidMap {
         Ok(Self { dir, uids })
     }
 
-    /// Checks a user that already exists with `uid` against the map; without an entry (the daemon
-    /// was upgraded on a running VM) records `uid`, unless another agent's entry holds it.
     pub(super) fn adopt(&mut self, user: &str, uid: u32) -> Outcome<()> {
         if self.uids.get(user) == Some(&uid) {
             return Ok(());
@@ -66,8 +51,6 @@ impl UidMap {
         self.record(user, uid)
     }
 
-    /// The uid to create `user` with: its entry, else the next one free in the map, `passwd` and
-    /// as an owner under `home_root`; it is recorded before the user exists.
     pub(super) async fn uid_for_new_user(&mut self, host: &dyn Host, user: &str) -> Outcome<u32> {
         if let Some(&uid) = self.uids.get(user) {
             return Ok(uid);
@@ -91,8 +74,6 @@ impl UidMap {
     }
 }
 
-/// Creates `user` and its group, both with id `uid`. A group left by an earlier attempt that
-/// failed at `useradd` is reused; one with another gid is refused.
 pub(super) async fn create_user(host: &dyn Host, user: &str, home: &str, uid: u32) -> Outcome<()> {
     let id = uid.to_string();
     if !group_exists(host, user, uid).await? {
@@ -103,7 +84,6 @@ pub(super) async fn create_user(host: &dyn Host, user: &str, home: &str, uid: u3
     run_ok(host, &Cmd::new("useradd", account.into_iter().chain(ids))).await
 }
 
-/// Runs `getent` with `args`; any exit but success or an unknown key is an error.
 async fn getent(host: &dyn Host, args: &[&str]) -> Outcome<Output> {
     let cmd = Cmd::new("getent", args.iter().copied());
     let out = host.run(&cmd).await?;
@@ -128,7 +108,6 @@ async fn group_exists(host: &dyn Host, group: &str, gid: u32) -> Outcome<bool> {
     )))
 }
 
-/// Every uid in `passwd`. A line that cannot be read could hide a uid, so it is an error.
 async fn passwd_uids(host: &dyn Host) -> Outcome<HashSet<u32>> {
     let out = getent(host, &["passwd"]).await?;
     if !out.ok() {
@@ -161,10 +140,8 @@ fn parse_line(line: &str) -> Option<(&str, u32)> {
     (valid && !user.contains(char::is_whitespace)).then_some((user, uid))
 }
 
-/// Replaces the map with `text`: a crash leaves the old map or the new one, never a partial one.
 fn write_atomically(dir: &Path, text: &str) -> io::Result<()> {
     let temp = dir.join(TEMP_FILE);
-    // A crash may have left one; `create_new` then also refuses anything that replaced it.
     let _ = fs::remove_file(&temp);
     write_temp(&temp, text)
         .and_then(|()| fs::rename(&temp, dir.join(MAP_FILE)))
@@ -199,7 +176,6 @@ mod tests {
     const A: &str = USER;
     const B: &str = "agent-01arz3ndektsv4rrffq69g5fax";
 
-    /// A scripted host on which `useradd --uid` makes the user's `id -u` answer that uid.
     #[derive(Default)]
     struct VmHost(FakeHost);
 
@@ -230,7 +206,6 @@ mod tests {
     }
 
     impl Vm {
-        /// A VM with no agent accounts whose map holds `map`; `None` means no map file.
         fn new(map: Option<&str>) -> Self {
             let home = tempfile::tempdir().unwrap();
             if let Some(text) = map {
@@ -261,7 +236,6 @@ mod tests {
             lines
         }
 
-        /// The newest `useradd` of `user` gave it `id` as both uid and gid.
         fn assert_created(&self, user: &str, id: u32) {
             let lines = self.ran("useradd");
             let line = lines.iter().rfind(|l| l.ends_with(user)).expect("useradd");
@@ -275,7 +249,6 @@ mod tests {
             fs::read_to_string(self.home.path().join(MAP_FILE)).ok()
         }
 
-        /// `ensure_user` of `A` is a policy violation that creates nothing and leaves the map.
         async fn refuses(&self) {
             let before = self.map_text();
             let err = self.ensure(A).await.unwrap_err();
@@ -293,7 +266,6 @@ mod tests {
         vm.assert_created(A, 20000);
         vm.assert_created(B, 20001);
 
-        // A fresh rootfs: the users are gone, the map on the workspace disk is not.
         for user in [A, B] {
             vm.reply(&format!("id -u {user}"), 1, "");
         }
@@ -384,7 +356,6 @@ mod tests {
     #[tokio::test]
     async fn an_existing_user_is_recorded_0600_with_its_uid_and_no_temp_file_stays() {
         let vm = Vm::new(None);
-        // A crash between creating and renaming the temp file must not block the next write.
         fs::write(vm.home.path().join(TEMP_FILE), "stale").unwrap();
         vm.reply(&format!("id -u {A}"), 0, "20005\n");
         vm.ensure(A).await.unwrap();

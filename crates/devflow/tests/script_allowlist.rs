@@ -1,6 +1,3 @@
-//! `devflow script -- <command>`: which first words are bound, unbound or refused,
-//! on temp folders that are not git repositories. Tool words appear here as data.
-
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -13,7 +10,6 @@ const OPTION: &str = "option_or_assignment: put the command in a script file the
 const UNKNOWN: &str = "unknown_command: put the command in a script file the check names, \
 or use a known runner";
 
-/// Runs `devflow --repo <root> <flags> script -- <command>`; returns code and stdout.
 fn run(root: &Path, home: &Path, flags: &[&str], command: &str) -> (i32, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_devflow"))
         .arg("--repo")
@@ -28,14 +24,12 @@ fn run(root: &Path, home: &Path, flags: &[&str], command: &str) -> (i32, String)
     (out.status.code().expect("exit code"), text)
 }
 
-/// The exit code and parsed output of a `--json` run.
 fn json_run(root: &Path, home: &Path, command: &str) -> (i32, Value) {
     let (code, text) = run(root, home, &["--json"], command);
     let all = serde_json::from_str(&text).unwrap_or_else(|_| panic!("json: {text}"));
     (code, all)
 }
 
-/// A repo with a package.json, a Makefile, a justfile and script files.
 fn fixture() -> (TempDir, TempDir) {
     let (root, home) = (TempDir::new().expect("root"), TempDir::new().expect("home"));
     let files = [
@@ -60,7 +54,6 @@ fn fixture() -> (TempDir, TempDir) {
     (root, home)
 }
 
-/// Asserts every command exits 1 with this head and no data.
 fn all_refused(commands: &[&str], head: &Value) {
     let (root, home) = fixture();
     for command in commands {
@@ -71,7 +64,6 @@ fn all_refused(commands: &[&str], head: &Value) {
     }
 }
 
-/// Asserts the command is bound to this kind and text.
 fn bound(root: &Path, home: &Path, command: &str, kind: &str, text: &str) {
     let (code, all) = json_run(root, home, command);
     assert_eq!(code, 0, "{command}: {all}");

@@ -5,12 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 
-/**
- * deploy/ci/check-temporal-tls.sh runs the authorizer checks with each service's client certificate,
- * copied from the <release>-<svc>-tls Secret into the admin-tools pod. A service or key the kind
- * overlay does not render (or seed-vault.sh does not seed) would leave the check without a
- * certificate on a live cluster only; this catches it at unit-test time.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -38,7 +32,6 @@ function renderKind(): ExternalSecret[] {
 
 describe.skipIf(!helmAvailable)('check-temporal-tls.sh client certificates (kind)', () => {
   it('copies only Secret keys the kind overlay renders and seed-vault.sh fills', () => {
-    // Every (service, key) put_secret copies, from its loop and its single calls.
     const script = read('deploy/ci/check-temporal-tls.sh');
     const copied = new Set<string>();
     for (const m of script.matchAll(
@@ -51,14 +44,12 @@ describe.skipIf(!helmAvailable)('check-temporal-tls.sh client certificates (kind
     for (const m of script.matchAll(/^put_secret ([a-z-]+) (\S+) /gm))
       copied.add(`${m[1]} ${m[2]}`);
     expect(copied.size).toBeGreaterThan(0);
-    // Every service the authorizer checks run as has its certificate and key copied.
     const callers = new Set([...script.matchAll(/\$\(tctl ([a-z-]+) /g)].map((m) => m[1]));
     expect(callers.size).toBeGreaterThan(0);
     for (const svc of callers) {
       expect(copied, `tctl ${svc}`).toContain(`${svc} tls.crt`);
       expect(copied, `tctl ${svc}`).toContain(`${svc} tls.key`);
     }
-    // Each copied key is a key of that service's rendered <release>-<svc>-tls Secret...
     const external = renderKind();
     const plan = /node --input-type=module - <<'JS'\n([\s\S]*?)\nJS\n/.exec(
       read('deploy/ci/seed-vault.sh'),
@@ -81,11 +72,9 @@ describe.skipIf(!helmAvailable)('check-temporal-tls.sh client certificates (kind
         es?.spec?.data?.map((d) => d.secretKey),
         entry,
       ).toContain(key);
-      // ...and seed-vault.sh writes it to the Vault path that Secret reads.
       expect(seeded, entry).toContain(`magnet/${svc}/tls\t-\ttls:${svc}`);
       expect(tlsBranch, entry).toContain(`put "$path" ${key} `);
     }
-    // A key missing from the Secret or a dropped copy fails the script instead of leaving an empty file.
     const put = /^put_secret\(\) \{[\s\S]*?\n\}/m.exec(script)?.[0] ?? '';
     expect(put).toContain('has no PEM data under key');
     expect(put).toContain('sha256sum "$3"');

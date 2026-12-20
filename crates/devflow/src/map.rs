@@ -1,5 +1,3 @@
-//! `devflow map` and `devflow map --check <paths-file>`: repo facts from `git ls-files`.
-
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
@@ -13,22 +11,16 @@ use crate::cli::Ctx;
 use crate::git;
 use crate::out::{Fail, Report};
 
-/// Most lines `devflow map` prints.
 const MAX_LINES: usize = 60;
 
-/// Most entries listed per section of the printed map.
 const SECTION_ENTRIES: usize = 12;
 
-/// File name of the stored map inside the repo's state folder.
 const MAP_FILE: &str = "map.json";
 
-/// Commit text when the repo has no commit yet.
 const NO_COMMIT: &str = "none";
 
-/// Path components whose files are vendored and skipped.
 const VENDORED: &[&str] = &["node_modules", "vendor", "third_party"];
 
-/// File names that count as manifests.
 pub(crate) const MANIFESTS: &[&str] = &[
     "package.json",
     "Cargo.toml",
@@ -42,7 +34,6 @@ pub(crate) const MANIFESTS: &[&str] = &[
     "Gemfile",
 ];
 
-/// Extension to language name.
 const LANGUAGES: &[(&str, &str)] = &[
     ("rs", "Rust"),
     ("ts", "TypeScript"),
@@ -64,23 +55,19 @@ const LANGUAGES: &[(&str, &str)] = &[
     ("swift", "Swift"),
 ];
 
-/// Words that mark a root `*.md` file as rules for contributors.
 const RULE_WORDS: &[&str] = &["AGENT", "RULES", "GUIDE"];
 
-/// Facts about a repo at one moment, as stored in map.json.
 #[derive(Debug, Default, Serialize, Deserialize)]
 struct Map {
     commit: String,
     languages: BTreeMap<String, usize>,
     folders: BTreeMap<String, usize>,
-    /// Manifest path to the sha256 of its content.
     manifests: BTreeMap<String, String>,
     commands: Vec<String>,
     rules: Vec<String>,
     ci: Vec<String>,
 }
 
-/// `devflow map` and `devflow map --check <paths-file>`.
 pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let root = &ctx.repo.root;
     let map_path = ctx.repo.state_dir()?.join(MAP_FILE);
@@ -142,7 +129,6 @@ fn missing_paths(root: &Path, listed: &str) -> Vec<String> {
         .collect()
 }
 
-/// What changed in the manifests, the top-level folders or the declared commands.
 fn differences(old: &Map, new: &Map) -> Vec<String> {
     let mut reasons = Vec::new();
     for (path, hash) in &new.manifests {
@@ -208,7 +194,6 @@ fn is_vendored(path: &str) -> bool {
     path.split('/').any(|part| VENDORED.contains(&part))
 }
 
-/// Adds one tracked file to every section it belongs to.
 fn classify(root: &Path, file: &str, map: &mut Map) {
     let name = file.rsplit('/').next().unwrap_or(file);
     if let Some((folder, _)) = file.split_once('/') {
@@ -244,7 +229,6 @@ fn add_manifest(root: &Path, file: &str, name: &str, map: &mut Map) {
     );
 }
 
-/// Commands a manifest declares; nothing is inferred.
 fn declared(name: &str, text: &str) -> Vec<String> {
     match name {
         "package.json" => npm_scripts(text),
@@ -315,7 +299,6 @@ pub(crate) fn is_ci_file(file: &str) -> bool {
     workflow || file == ".gitlab-ci.yml" || file == ".circleci/config.yml"
 }
 
-/// The printed map: at most `MAX_LINES` lines, longest sections cut per section.
 fn render(map: &Map) -> Vec<String> {
     let mut lines = vec![format!("HEAD {}", map.commit)];
     lines.push(section("languages", &ranked(&map.languages)));
@@ -342,7 +325,6 @@ fn render(map: &Map) -> Vec<String> {
     lines
 }
 
-/// `title: name count, ...` with the biggest counts first.
 fn section(title: &str, ranked: &[(String, usize)]) -> String {
     let parts: Vec<String> = ranked
         .iter()

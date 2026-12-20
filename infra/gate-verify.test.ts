@@ -184,7 +184,6 @@ describe('gate:verify', () => {
       );
       expect(template).toMatch(/^Agent: <handle or "human">$/m);
       expect(verifyAgentLine(template).message).toBe('AGENT LINE INVALID');
-      // The optional Task: line (#885) sits next to it and never changes the verdict.
       expect(template).toMatch(/^Task: /m);
     });
 

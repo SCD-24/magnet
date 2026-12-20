@@ -44,18 +44,14 @@ function listImages(...flags: string[]): unknown {
   return JSON.parse(result.stdout);
 }
 
-/** The `# <name>:begin` ... `# <name>:end` block of desktop-session.sh, as shell text. */
-function markedBlock(script: string, name: string): string {
-  const match = new RegExp(`^# ${name}:begin\\n[\\s\\S]*?^# ${name}:end$`, 'm').exec(script);
-  expect(match, `desktop-session.sh has no ${name} block`).not.toBeNull();
+function desktopBlock(script: string): string {
+  const match = /^stop_window_manager\(\) \{\n[\s\S]*?^start_desktop\(\) \{\n[\s\S]*?^\}$/m.exec(
+    script,
+  );
+  expect(match, 'desktop-session.sh has no desktop start functions').not.toBeNull();
   return match?.[0] ?? '';
 }
 
-/**
- * Runs the xfce-desktop block's start_desktop under /bin/sh with only stand-ins on PATH. Stand-in
- * openbox logs its pid and stays up; each name in `failing` exits 1 at once (it logs NO_AT_BRIDGE
- * first); every other XFCE binary is absent. Returns the driver's exit status.
- */
 class DesktopStart {
   readonly dir = mkdtempSync(join(tmpdir(), 'desktop-start-'));
   readonly status: number | null;
@@ -71,7 +67,7 @@ class DesktopStart {
     for (const name of failing) {
       standIn(name, `echo "${name} NO_AT_BRIDGE=\${NO_AT_BRIDGE:-}" >> "$T/started.log"; exit 1`);
     }
-    const driver = `set -eu; exec 2>"$T/stderr"; pids=""\n${markedBlock(script, 'xfce-desktop')}\nstart_desktop\necho "$pids" > "$T/pids"`;
+    const driver = `set -eu; exec 2>"$T/stderr"; pids=""\n${desktopBlock(script)}\nstart_desktop\necho "$pids" > "$T/pids"`;
     this.status = spawnSync('/bin/sh', ['-c', driver], {
       env: { PATH: bin, T: this.dir },
       stdio: 'ignore',
@@ -83,7 +79,6 @@ class DesktopStart {
     return existsSync(path) ? readFileSync(path, 'utf8').split('\n').filter(Boolean) : [];
   }
 
-  /** The pids start_desktop added to the session's cleanup list. */
   get tracked(): number[] {
     return (this.lines('pids')[0] ?? '').trim().split(/\s+/).filter(Boolean).map(Number);
   }
@@ -92,9 +87,7 @@ class DesktopStart {
     for (const pid of [...this.tracked, ...this.lines('openbox.pids').map(Number)]) {
       try {
         process.kill(pid, 'SIGKILL');
-      } catch {
-        // already gone
-      }
+      } catch {}
     }
     rmSync(this.dir, { recursive: true, force: true });
   }
@@ -117,7 +110,6 @@ async function waitFor(condition: () => boolean, what: string): Promise<void> {
   }
 }
 
-/** Dockerfile instruction lines (comments dropped), with `\` continuations joined. */
 function instructions(dockerfile: string): string[] {
   const lines: string[] = [];
   let pending = '';
@@ -259,7 +251,7 @@ describe('agent-vm.Dockerfile isolation properties', () => {
   });
 
   it('starts the XFCE parts directly, the panel and desktop off the AT-SPI bus', () => {
-    const block = markedBlock(session, 'xfce-desktop');
+    const block = desktopBlock(session);
     expect(block).toMatch(/^\s*xfwm4 --compositor=off &$/m);
     expect(block).toMatch(/^\s*openbox &$/m);
     expect(block).toMatch(/^\s*NO_AT_BRIDGE=1 xfce4-panel &$/m);
@@ -347,8 +339,6 @@ describe('agent-vm.Dockerfile isolation properties', () => {
   });
 
   it('serves VNC on a unix socket only, with no TCP listener', () => {
-    // x11vnc 0.9.16 (Debian) has `-unixsock <path>`; `-unixsockonly` is rejected ("unrecognized
-    // option"), which made every desktop crash-loop (#191).
     expect(session).toContain('-unixsock "$socket"');
     expect(session).not.toContain('-unixsockonly');
     expect(session).toContain('-rfbport 0');
@@ -405,18 +395,15 @@ describe('agent-vm.Dockerfile isolation properties', () => {
     });
 
     it('sends Chromium through the egress relay on loopback and never disables the sandbox', () => {
-      // The guest has no NIC: 127.0.0.1:3128 is the vm-daemon relay to the egress proxy.
       expect(helper).toContain('--proxy-server=http://127.0.0.1:3128');
       expect(helper).not.toContain('--no-sandbox');
     });
 
     it('hides the Chromium restore-pages bubble after a cold boot', () => {
-      // A cold boot ends the previous session uncleanly; the bubble would sit over the agent's page.
       expect(helper).toContain('--hide-crash-restore-bubble');
     });
 
     it('turns off Chromium background traffic to cut request noise', () => {
-      // Noise reduction only, not a security control: 292 of 430 observed requests were this traffic.
       expect(helper).toContain('--disable-background-networking');
       expect(helper).toContain('--disable-component-update');
     });
@@ -508,7 +495,6 @@ describe('bake definition for the Kind smoke install', () => {
         (s) => (kind.services?.[s.name]?.enabled ?? chart.services?.[s.name]?.enabled) !== false,
       )
       .map((s) => s.name);
-    // The in-cluster Temporal runs the Magnet server image (#946; infra/temporal-server), not a manifest service.
     const kindTemporal = (kind as { temporal?: { enabled?: boolean } }).temporal?.enabled;
     const temporal = kindTemporal === true ? ['temporal-server'] : [];
     expect([...inGroup].sort()).toEqual([...deployed, 'migrator', ...temporal].sort());
@@ -651,8 +637,6 @@ describe('agent-vm-image workflow job (#191)', () => {
 
   it('removes its containers with flags docker and podman both accept', () => {
     const script = read('scripts/agent-vm-test.sh');
-    // `rm -f -t` is podman-only: docker rejects the flag, the cleanup trap swallows the error and
-    // the three privileged systemd containers outlive every run.
     expect(script).not.toMatch(/\brm -f -t\b/);
     expect(script).toContain('stop -t 1 "$c"');
     expect(script).toContain('rm -f "$c"');
@@ -799,10 +783,6 @@ describe('agent-vm-image publish workflow', () => {
   });
 });
 
-/**
- * A build dir in the shape scripts/agent-vm-image.sh writes: rootfs.ext4, vmlinux and a
- * manifest.json with the same fields, per-file sha256 and digest formula.
- */
 function fakeBuild(dir: string, version: string, rootfs: string): string {
   const out = join(dir, 'build', version);
   mkdirSync(out, { recursive: true });
@@ -943,7 +923,6 @@ describe('agent-vm-image-pull.sh', () => {
     expect(zst.status).toBe(0);
     const stub = join(dir, 'stub');
     mkdirSync(stub);
-    // Stand-in oras: records its arguments and copies the artifact files into the -o dir.
     writeFileSync(
       join(stub, 'oras'),
       `#!/usr/bin/env bash\necho "$@" >"${dir}/oras.args"\n[ "$1" = pull ] && [ "$3" = -o ] && cp "${src}"/* "$4"/\n`,

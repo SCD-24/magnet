@@ -30,14 +30,12 @@ const ASK_EVENT = '01ARZ3NDEKTSV4RRFFQ69G5FB8';
 const A_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB9';
 const logger = createLogger('test', 'silent');
 
-/** The taint_held row the room-reply router recorded for @a on REPLY. */
 const HELD = {
   ...{ reason: 'taint_held', stage: 'delivery', userId: USER, messageId: REPLY },
   ...{ senderAgentId: SENDER, recipientAgentId: A, senderTaskId: TASK, correlationId: CORR },
   ...{ threadId: ROOM, hop: 1, limit: 0, approvalId: APPROVAL },
 };
 
-/** The taint_held row recorded for @b on the same reply. */
 const HELD_B = { ...HELD, recipientAgentId: B, approvalId: APPROVAL_B };
 
 const HELD_BY_APPROVAL: Record<string, typeof HELD> = { [APPROVAL]: HELD, [APPROVAL_B]: HELD_B };
@@ -47,7 +45,6 @@ const REPLY_PAYLOAD = {
   taint: ['web'],
 };
 
-/** The task source row for REPLY's task when A messaged SENDER directly (directAsk). */
 const ASK_SOURCE = {
   ...{ definition_version: SENDER_VERSION, event_id: ASK_EVENT, type: 'agent.message' },
   parent_task_id: null,
@@ -64,7 +61,6 @@ const decided = (approvalId: string, approved: boolean, id = '01ARZ3NDEKTSV4RRFF
   payload: { approval_id: approvalId, approved, decided_by: USER, request_id: 'RQ' },
 });
 
-/** A fake Guard answering each proposal with the next of `results` (the last repeats). */
 function guardOf(...results: (Outcome | Error)[]) {
   const proposals: MessageProposal[] = [];
   const guard: GuardClient = {
@@ -80,25 +76,17 @@ function guardOf(...results: (Outcome | Error)[]) {
 }
 
 interface RouteOpts {
-  /** Room members now (default SENDER, A and B). */
   members?: readonly string[];
-  /** The room was deleted since the hold. */
   roomGone?: boolean;
-  /** The recipient agent was deleted since the hold (the registry answers NotFound). */
   agentGone?: boolean;
   guard?: ReturnType<typeof guardOf>;
-  /** REPLY's task was woken by a direct message from A, so the held wake is a return to A. */
   directAsk?: boolean;
-  /** Per-event retry cap; the config defaults apply when unset. */
   wakeRetry?: { maxAttempts: number; maxAgeMs: number };
-  /** An agent the registry reports with no active version. */
   noVersionOf?: string;
 }
 
-/** One dropped-wake note the subscriber recorded. */
 type Note = Record<string, unknown>;
 
-/** A fake event log, room and task table; tasks insert ON CONFLICT DO NOTHING. */
 function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {}) {
   const tasks = new Set<string>();
   const notes: Note[] = [];
@@ -158,7 +146,6 @@ function fakeDeps(decisions: ReturnType<typeof decided>[], opts: RouteOpts = {})
   };
   const client = { query: run, release: vi.fn() };
   const pool = { query: run, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
-  // Temporal with REJECT_DUPLICATE: a second start of one workflow id is refused.
   const started = new Set<string>();
   const start = vi.fn((_name: string, o: { workflowId: string }) => {
     if (started.has(o.workflowId)) {
@@ -200,7 +187,6 @@ function resultOf(f: ReturnType<typeof fakeDeps>) {
   return { ...f, inputs, workflowIds: f.started };
 }
 
-/** Run the router over `decisions`, `drains` times, against a fake event log and task table. */
 async function route(decisions: ReturnType<typeof decided>[], drains = 1, opts: RouteOpts = {}) {
   const f = fakeDeps(decisions, opts);
   const sub = createHeldWakeApprovalSubscriber(f.deps);
@@ -208,7 +194,6 @@ async function route(decisions: ReturnType<typeof decided>[], drains = 1, opts: 
   return resultOf(f);
 }
 
-/** Route with fake timers, so the backoff retry a failed drain pass schedules never fires. */
 async function routeWithRetryHeld(decisions: ReturnType<typeof decided>[], opts: RouteOpts) {
   vi.useFakeTimers();
   try {
@@ -234,7 +219,6 @@ describe('approving a held room wake', () => {
   });
 
   it('a card pending when the gate mode flips to enforce still wakes its agent when approved', async () => {
-    // HELD was recorded under off/shadow (ASK); the Guard now answers ALLOW for the same request.
     const flipped = guardOf(Outcome.ALLOW);
     const r = await route([decided(APPROVAL, true)], 1, { guard: flipped });
     expect(flipped.proposals).toHaveLength(1);
@@ -247,7 +231,6 @@ describe('approving a held room wake', () => {
   it('a repeated decision or a replayed drain does not wake twice', async () => {
     const twice = [decided(APPROVAL, true), decided(APPROVAL, true, '01ARZ3NDEKTSV4RRFFQ69G5FC1')];
     const r = await route(twice, 2);
-    // Only the first pass proposes; later passes find the task and only re-ensure its workflow.
     expect(r.proposals).toHaveLength(1);
     expect(r.tasks.size).toBe(1);
     expect(r.workflowIds.size).toBe(1);
@@ -290,7 +273,6 @@ describe('approving a held room wake', () => {
     await Promise.all(rows.map((row) => handleApprovalDecided(f.deps, row)));
     expect([...f.tasks]).toEqual([`${REPLY}:${A}`]);
     expect(f.started.size).toBe(1);
-    // Both may have asked the Guard (same request id, answered from the one approval).
     expect(new Set(f.proposals.map((p) => p.requestId))).toEqual(
       new Set([deriveRequestId(REPLY, A)]),
     );
@@ -301,7 +283,6 @@ describe('approving a held return to a direct message', () => {
   it('returns the answer to the sender in its thread and wakes no room member', async () => {
     const r = await route([decided(APPROVAL, true)], 1, { directAsk: true });
     expect(r.messages).toHaveLength(1);
-    // INSERT params: id, user, sender, recipient, thread, correlation, in_reply_to, key.
     expect(r.messages[0]?.slice(2, 8)).toEqual([
       ...[SENDER, A, A_THREAD, CORR, ASK],
       deriveRequestId(ASK_EVENT, A),

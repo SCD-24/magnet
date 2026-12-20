@@ -29,7 +29,6 @@ describe('agent-message subscriber', () => {
     expect(db.createdEvents()).toBe(1);
     expect(t.started.size).toBe(1);
     const task = [...db.tasks.values()][0];
-    // [id, owner, goal, workflowId, user, sourceEvent, requestedBy, hop, correlationId, version, inheritedTaint, runId, senderTaskId]
     expect(task?.params.slice(1)).toEqual([
       RECIPIENT,
       `Respond to a message from agent ${SENDER}`,
@@ -41,8 +40,8 @@ describe('agent-message subscriber', () => {
       CORRELATION,
       4,
       [],
-      null, // the fake has no run for the sender task
-      SENDER_TASK, // $13: the sender task, whose unattended state the wake inherits
+      null,
+      SENDER_TASK,
     ]);
     expect(t.calls[0]?.input).toMatchObject({
       taskId: task?.id,
@@ -149,7 +148,6 @@ describe('agent-message subscriber', () => {
     const t = fakeTemporal();
     const { sub } = subscriber(db, t);
     await sub.drain();
-    // Lookback re-reads the already handled event; force it explicitly as well.
     await sub.drain();
     db.cursors.delete(AGENT_MESSAGE_CURSOR_NAME);
     await sub.drain();
@@ -191,10 +189,8 @@ describe('agent-message subscriber', () => {
       const db = fakeDb([m1, m2]);
       const t = fakeTemporal();
       const first = subscriber(db, t);
-      // The first event starts; the second fails to start, as if the service died there.
       t.state.failCall = 2;
       await first.sub.drain();
-      // No stop(): a killed service does not get a final drain; its backoff timer is faked away.
       expect(db.cursors.get(AGENT_MESSAGE_CURSOR_NAME)).toBe(m1.eventId);
       const second = subscriber(db, t);
       await second.sub.drain();

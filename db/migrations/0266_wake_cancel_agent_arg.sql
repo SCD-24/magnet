@@ -1,13 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- The computer tool's list_wakes and cancel_wake take an optional agent_id (a 26-character agent
--- id): list_wakes then lists, and cancel_wake cancels, a pending wake of an agent the caller may
--- delegate tasks to (the other members of a room it leads, or its delegation targets). Their
--- descriptions say so, and that a wake note is untrusted data. Risk classes are unchanged.
--- As 0174: the row then equals the `computer` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. No agent definition is changed (no backfill):
--- the actions already exist and agent_id is optional. FORCE is lifted for the update, with the
--- system user id set, and the immutability trigger only for the update; both are restored below
--- (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

@@ -4,38 +4,25 @@ import type { Room } from '@magnet/api-contract';
 import { MenuItem, MenuShell, type MenuCloseReason } from './AgentContextMenu';
 import { useRowContextMenu, type RowMenuProps } from './useRowContextMenu';
 
-/** Section label above the room rows. */
 export const ROOMS_LABEL = 'ROOMS';
 
-/** Props of RoomRailGroup. */
 export interface RoomRailGroupProps {
   rooms: Room[];
-  /** Id of the open room; its row is marked current. */
   selectedRoomId?: string;
   onSelect: (id: string) => void;
-  /** Shows the '+ New room' button. */
   onNewRoom?: () => void;
-  /** Archives or unarchives a room; adds a context menu to the rows. */
   onToggleArchive?: (room: Room) => void;
-  /** Asks to rename a room; adds a Rename room… item to the row menu. */
   onRename?: (room: Room) => void;
-  /** Asks to permanently delete an archived room; adds a Delete item to the row menu. */
   onDelete?: (room: Room) => void;
-  /** Failure of the last archive or unarchive; shown and announced as an alert. */
   notice?: string;
-  /** Label of the first-room hint's button; the hint shows only with this and `onNewRoom`. */
   firstRoomLabel?: string;
-  /** Whose dismissal of the first-room hint is remembered (the username). */
   nudgeScope?: string;
 }
 
-/** Accessible name of the hint's dismiss button. */
 export const DISMISS_ROOM_HINT_LABEL = 'Dismiss room suggestion';
 
-/** Scope of the dismissal when the caller names none, as `ChatView` defaults its storage scope. */
 const DEFAULT_NUDGE_SCOPE = 'default';
 
-/** Closes the menu; after Escape the row it came from gets focus back. */
 function closeMenu(close: () => void, group: RefObject<HTMLDivElement | null>, roomId: string) {
   return (reason: MenuCloseReason): void => {
     close();
@@ -63,12 +50,6 @@ interface MenuProps {
   onClose: (reason: MenuCloseReason) => void;
 }
 
-/**
- * Context menu of a room row: rename, archive or unarchive, and a danger Delete that is enabled only
- * while the room is archived.
- * @param props - the room, position and callbacks.
- * @returns the menu popover.
- */
 export function RoomContextMenu(props: MenuProps) {
   const { room, x, y, onToggleArchive, onRename, onDelete, onClose } = props;
   const archived = room.archived_at !== null;
@@ -118,7 +99,6 @@ interface HintProps {
   onDismiss: () => void;
 }
 
-/** Offers the prefilled New room; opening the dialog creates nothing. Gone once a room exists, or once dismissed. */
 function FirstRoomHint({ label, onClick, onDismiss }: HintProps) {
   return (
     <div className="rail-rooms-hint">
@@ -144,16 +124,10 @@ interface ControlsProps {
   scope: string;
 }
 
-/** The hint's label and whose dismissal is remembered. */
 function nudgeProps({ firstRoomLabel, nudgeScope = DEFAULT_NUDGE_SCOPE }: RoomRailGroupProps) {
   return { hint: firstRoomLabel, scope: nudgeScope };
 }
 
-/**
- * The New room button and, for a user with several agents and no room, the hint under it. The hint
- * can be dismissed for good; the button keeps opening the prefilled dialog, and takes the focus the
- * dismiss button held.
- */
 function NewRoomControls({ onNewRoom, hint, scope }: ControlsProps) {
   const { dismissed, dismiss } = useNudgeDismissal('room', scope);
   const button = useRef<HTMLButtonElement>(null);
@@ -175,11 +149,9 @@ interface RowProps {
   room: Room;
   selected: boolean;
   onSelect: (id: string) => void;
-  /** Context-menu handlers; absent without an archive action. */
   menuProps?: RowMenuProps;
 }
 
-/** The failure of the last archive or unarchive; an alert, so a screen reader announces it. */
 function RoomNotice({ text }: { text?: string }) {
   if (!text) return null;
   return (
@@ -214,7 +186,6 @@ function RoomRow({ room, selected, onSelect, menuProps }: RowProps) {
 
 function RoomList(props: RoomRailGroupProps & { rowProps?: (id: string) => RowMenuProps }) {
   const { rooms, selectedRoomId, onSelect, rowProps } = props;
-  // An empty list would be announced as a list of nothing.
   if (rooms.length === 0) return null;
   return (
     <ul className="room-list" aria-label="Rooms">
@@ -231,13 +202,6 @@ function RoomList(props: RoomRailGroupProps & { rowProps?: (id: string) => RowMe
   );
 }
 
-/**
- * The Rooms group of the rail: a label, the New room button and one row per room. Rows open the
- * room; archived rooms say so. With `onToggleArchive`, rows have a context menu (right-click,
- * Shift+F10, ContextMenu key, long-press).
- * @param props - rooms, selection and callbacks.
- * @returns the group.
- */
 export function RoomRailGroup(props: RoomRailGroupProps) {
   const { rooms, onNewRoom, onToggleArchive, onRename, onDelete, notice } = props;
   const group = useRef<HTMLDivElement>(null);

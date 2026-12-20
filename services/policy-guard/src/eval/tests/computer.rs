@@ -34,11 +34,9 @@ fn computer_actions_blocked_while_user_drives() {
         computer_eval("computer@1:click", false).outcome,
         Outcome::Allow
     );
-    // Non-computer tools are unaffected by the lock.
     assert_eq!(computer_eval("mail@1:send", true).outcome, Outcome::Allow);
 }
 
-/// A computer action on its catalogue destination `internal:computer`.
 fn computer_internal_eval(
     tool_ref: &str,
     risk: RiskClass,
@@ -104,7 +102,6 @@ fn computer_exec_ui_tree_screenshot_follow_grant_lock_and_mode() {
     }
 }
 
-/// A READ `computer@1:screenshot` on `internal:computer` with the given rules and judge result.
 fn computer_read_eval(rules: &[Rule], held: bool, judge: JudgeResult) -> Decision {
     let c = Case::new();
     let domains = vec![INTERNAL_COMPUTER_DESTINATION.to_string()];
@@ -182,7 +179,6 @@ fn control_held_by_user_still_blocks_a_computer_read() {
     assert_eq!(d.reason, "control_held_by_user");
 }
 
-/// A tainted computer action on `dest` with the judge ALLOW, the given risk, rules and control lock.
 fn tainted_computer_eval(
     tool_ref: &str,
     dest: &str,
@@ -243,7 +239,6 @@ fn tainted_computer_exec_asks_without_the_judge_until_the_vm_gate_enforces() {
     assert_eq!(d.reason, "tainted_input");
 }
 
-/// A `computer@1:*` action on `internal:computer` with the given risk, rules, taint and judge.
 fn computer_judged_eval(
     tool_ref: &str,
     risk: RiskClass,
@@ -288,7 +283,6 @@ fn computer_reversible_writes_skip_the_judge() {
         let clean = computer_judged_eval(tool, risk, &[], false, JudgeResult::Ask);
         assert_eq!(stage_of(&clean), (Outcome::Allow, "grant"), "{tool}");
         assert_eq!(clean.reason, "computer_write", "{tool}");
-        // The judge's Ask is not the decision: taint asks while the VM gate is off.
         let tainted = computer_judged_eval(tool, risk, &[], true, JudgeResult::Ask);
         assert_eq!(stage_of(&tainted), (Outcome::Ask, "taint"), "{tool}");
         assert_eq!(tainted.reason, "tainted_input", "{tool}");

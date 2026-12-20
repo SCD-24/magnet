@@ -21,36 +21,22 @@ const noop = (): void => undefined;
 const ACCOUNT_TITLE = 'Account';
 const ACCOUNT_DESCRIPTION = 'Model providers, secrets and linked channels.';
 
-/** Props of AccountSettings. */
 export interface AccountSettingsProps {
   api: Api;
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
-  /** Link code to re-enter after a step-up redirect. */
   linkCode?: string;
-  /** Back from a step-up that the skip-all switch asked for. */
   resumeSkipAll?: boolean;
-  /** Back from a step-up an allowlist add or a bundle asked for: which site or bundle. */
   resumeDestinations?: DestinationsResume;
-  /** Called after a model provider is connected or disconnected. */
   onProvidersChanged?: (ready?: boolean) => void;
-  /** Opens an agent's Computer tab (leaving Settings); the Secrets table's buttons use it. */
   onOpenAgentComputer?: (agentId: string) => void;
-  /** Id of a row to scroll to and highlight on open. */
   row?: string;
 }
 
-/** Props of ChannelsSettings. */
 export interface ChannelsSettingsProps extends Omit<AccountSettingsProps, 'row'> {
-  /** Deep-link target: the tab to open and optionally a row to reveal. */
   target?: SettingsTarget;
 }
 
-/**
- * Counts provider changes, so the decisions list reloads, and passes each change on.
- * @param notify - called after each change, if given.
- * @returns the count and the change handler.
- */
 function useProvidersRev(notify?: (ready?: boolean) => void) {
   const [rev, setRev] = useState(0);
   const onChanged = (ready?: boolean): void => {
@@ -120,11 +106,6 @@ function DefaultsGroup({ api, stepUp, onUnauthorized, linkCode, identities }: Gr
   );
 }
 
-/**
- * The Account page, in three groups: models and search, secrets and access, defaults and channels.
- * @param props - backend, step-up trigger, unauthorized handler, resume state and optional row.
- * @returns the page.
- */
 export function AccountSettings(props: AccountSettingsProps) {
   const identities = useIdentities(props.api, props.onUnauthorized);
   const [providersRev, onChanged] = useProvidersRev(props.onProvidersChanged);
@@ -139,10 +120,6 @@ export function AccountSettings(props: AccountSettingsProps) {
   );
 }
 
-/**
- * The Account page while the agents are being refreshed.
- * @returns the page with its status line.
- */
 export function AccountRefreshing() {
   return (
     <SettingsPage title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
@@ -151,11 +128,6 @@ export function AccountRefreshing() {
   );
 }
 
-/**
- * The Appearance page.
- * @param props - optional row to scroll to and highlight on open.
- * @returns the page.
- */
 export function AppearanceSettings(props: { row?: string }) {
   useRowHighlight(props.row);
   return (
@@ -165,11 +137,6 @@ export function AppearanceSettings(props: { row?: string }) {
   );
 }
 
-/**
- * The About page.
- * @param props - optional row to scroll to and highlight on open.
- * @returns the page.
- */
 export function AboutSettings(props: { row?: string }) {
   useRowHighlight(props.row);
   return (
@@ -179,11 +146,6 @@ export function AboutSettings(props: { row?: string }) {
   );
 }
 
-/**
- * Compatibility wrapper: opens the page the target names (Account by default).
- * @param props - page props plus the optional deep-link target.
- * @returns the page.
- */
 export function ChannelsSettings({ target, ...rest }: ChannelsSettingsProps) {
   if (target?.tab === 'appearance') return <AppearanceSettings row={target.row} />;
   if (target?.tab === 'about') return <AboutSettings row={target.row} />;

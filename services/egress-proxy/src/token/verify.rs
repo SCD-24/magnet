@@ -1,5 +1,3 @@
-//! Per-request execution-token verification.
-
 use exec_token::{body_hash, Claims, Destination, KeySet};
 use http::{HeaderMap, Method, Uri};
 use serde::Serialize;
@@ -7,41 +5,27 @@ use service_kit::host::normalize_host;
 
 use super::ReplayCache;
 
-/// Header carrying the execution token.
 pub const TOKEN_HEADER: &str = "x-execution-token";
-/// Largest redirect budget (`rd`) a token may carry.
 pub const MAX_REDIRECTS: u8 = 3;
 
-/// Why a request was refused; serializes to the contract code.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Reason {
-    /// No token presented.
     TokenMissing,
-    /// Token malformed or unverifiable.
     TokenInvalid,
-    /// Token expired.
     TokenExpired,
-    /// Token use count exhausted.
     TokenReplayed,
-    /// Request does not match `dst`.
     DestinationMismatch,
-    /// Body hash differs from `bh`.
     BodyMismatch,
-    /// Credential does not belong to the token's user.
     CredentialNotOwned,
-    /// The user's secret exists on this host but is not attached to the calling agent.
     #[serde(rename = "secret_not_attached_to_you")]
     CredentialNotAttached,
-    /// The request path is outside the secret's path prefixes.
     #[serde(rename = "secret_prefix_mismatch")]
     CredentialPrefixMismatch,
-    /// Credential is pinned to a different host than the destination.
     CredentialHostMismatch,
 }
 
 impl Reason {
-    /// The contract reason code.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -112,8 +96,6 @@ fn body_matches(claims: &Claims, method: &Method, body: &[u8]) -> bool {
     claims.bh.as_deref() == Some(body_hash(body).as_str())
 }
 
-/// A redirect budget is only valid within the cap and never with a credential
-/// (a followed redirect must not carry injected secrets).
 fn redirect_budget_valid(claims: &Claims) -> bool {
     match claims.rd {
         None | Some(0) => true,
@@ -134,9 +116,6 @@ fn check(claims: &Claims, method: &Method, uri: &Uri, body: &[u8]) -> Result<(),
     Ok(())
 }
 
-/// Verifies the request's execution token and consumes one use.
-///
-/// The use counter is touched only after every other check passed.
 pub fn verify_request(
     headers: &HeaderMap,
     method: &Method,

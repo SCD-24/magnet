@@ -29,7 +29,6 @@ interface GrantRow {
   tool_id: string | null;
   mode: string;
   limits: unknown;
-  /** NULL: legacy grant, every action (#804 rollout). */
   actions: string[] | null;
 }
 
@@ -79,17 +78,11 @@ type PrincipalRequest = { userId: string; agentId: string };
 type PrincipalInit = MessageInitShape<typeof AgentPrincipalSchema>;
 type GrantsInit = MessageInitShape<typeof ListGrantsResponseSchema>;
 
-/** Principals RPC handler implementations. */
 export interface PrincipalsHandlers {
   getAgentPrincipal: (req: PrincipalRequest) => Promise<PrincipalInit>;
   listGrants: (req: PrincipalRequest) => Promise<GrantsInit>;
 }
 
-/**
- * Build the Principals RPC handlers backed by Postgres (RLS-scoped per user).
- * @param pool - pg pool used for all queries.
- * @returns handler implementations for the Principals service.
- */
 export function createPrincipalsHandlers(pool: pg.Pool): PrincipalsHandlers {
   return {
     async getAgentPrincipal(req) {
@@ -126,11 +119,6 @@ async function selectGrants(
   return res.rows;
 }
 
-/**
- * Register the Principals service on a Connect router.
- * @param router - router to register on.
- * @param pool - pg pool backing the handlers.
- */
 export function registerPrincipals(router: ConnectRouter, pool: pg.Pool): void {
   router.service(Principals, createPrincipalsHandlers(pool));
 }

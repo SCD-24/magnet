@@ -25,14 +25,10 @@ const FORCED_SQL = `SELECT relname, relforcerowsecurity AS forced FROM pg_class 
 interface Seed {
   owner?: string;
   status?: string;
-  /** Specs of versions 1..n. */
   specs: unknown[];
   active: number;
-  /** Grants as [tool_id, mode]; the actions column stays NULL. */
   grants?: [string, string][];
-  /** Grants as [tool_id, mode, actions]. */
   actionGrants?: [string, string, string[]][];
-  /** Writes the owner's runtime.user_tool_defaults row for work_item. */
   includeInNewAgents?: boolean;
 }
 
@@ -44,7 +40,6 @@ interface State {
   grants: { tool_id: string; mode: string; user_id: string; actions: string[] | null }[];
 }
 
-/** Seeds one agent of `s.owner` (A by default) with its definitions and grants. */
 async function seed(c: pg.Client, s: Seed): Promise<string> {
   const owner = s.owner ?? A;
   const agent = randomUlid();
@@ -87,7 +82,6 @@ async function seed(c: pg.Client, s: Seed): Promise<string> {
   return agent;
 }
 
-/** Re-applies 0284 under the migration lock; returns its NOTICE. */
 async function apply(c: pg.Client): Promise<string> {
   const notes: string[] = [];
   const on = (n: { message?: string }): void => {
@@ -102,7 +96,6 @@ async function apply(c: pg.Client): Promise<string> {
   return notes.find((m) => NOTICE.test(m)) ?? '';
 }
 
-/** Definitions, active version, deployments and grants of `agent`, read as `owner`. */
 async function state(c: pg.Client, agent: string, owner: string = A): Promise<State> {
   await asTenant(c, owner);
   const q = (sql: string) => c.query(sql, [agent]).then((r) => r.rows);
@@ -125,7 +118,6 @@ async function state(c: pg.Client, agent: string, owner: string = A): Promise<St
   };
 }
 
-/** The one deployment 0284 records for a move from `from` to `to` of an agent of `owner`. */
 const deployment = (from: number, to: number, owner: string = A) => ({
   version: to,
   owner_id: owner,
@@ -135,7 +127,6 @@ const deployment = (from: number, to: number, owner: string = A) => ({
   deployed_by: MARKER,
 });
 
-/** The allow grant of work_item for `owner`, carrying its actions. */
 const workItemAllow = (owner: string = A, actions: string[] = ACTIONS) => ({
   tool_id: 'work_item',
   mode: 'allow',
@@ -380,9 +371,5 @@ describe.skipIf(!dbUrl)('work_item tool backfill migration 0284 (integration)', 
       expect(code[0]).toBe("SET LOCAL lock_timeout = '5s';");
       expect(code.findIndex((l) => l.startsWith('ALTER TABLE'))).toBeGreaterThan(0);
       expect(code.some((l) => l.includes('LOCK TABLE'))).toBe(false);
-      const header = MIGRATION.replace(/\n-- /g, ' ');
-      expect(header).toContain(
-        'On a lock timeout or a deadlock error nothing has changed; run the migration again.',
-      );
     }));
 });

@@ -18,7 +18,6 @@ const NEXT = `SELECT nextval('${SEQUENCE}')::bigint AS n`;
 const DAY_MICROS = 86_400_000_000n;
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
-/** The last value the sequence handed out or was set to. */
 async function lastValue(c: pg.Client): Promise<bigint> {
   const res = await c.query<{ v: string }>(`SELECT last_value::text AS v FROM ${SEQUENCE}`);
   return BigInt(res.rows[0]?.v ?? '0');
@@ -55,7 +54,6 @@ describe.skipIf(!dbUrl)('user secret generation sequence, migration 0333 (integr
       expect(await lastValue(c)).toBeGreaterThanOrEqual(ahead + DAY_MICROS);
       const next = await c.query<{ n: string }>(NEXT);
       expect(BigInt(next.rows[0]?.n ?? '0')).toBeGreaterThan(ahead);
-      // A sequence is not rolled back with the transaction; put it back for the other test files.
       await c.query(`SELECT setval('${SEQUENCE}', $1)`, [before.toString()]);
     });
   });
@@ -71,8 +69,6 @@ describe.skipIf(!dbUrl)('user secret generation sequence, migration 0333 (integr
   });
 
   it('is capped at the largest number the gateway takes, and does not wrap', async () => {
-    // Not exhausted here: a sequence is not rolled back, so draining it would break every other
-    // test file that uses it. The definition is what stops it, and nextval raises at the cap.
     await planTx(async (c) => {
       const res = await c.query<{ max: string; cycle: boolean }>(
         `SELECT seqmax::text AS max, seqcycle AS cycle FROM pg_sequence

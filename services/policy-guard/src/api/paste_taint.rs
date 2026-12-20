@@ -1,13 +1,7 @@
-//! The taint labels of an ALLOW that is not dispatched, less the `web` label of a `files@1:view`
-//! of the user's own pasted text (`eval/paste_view.rs`). The facts are read from the database
-//! before the decision's transaction begins, so a failed read only keeps the label.
-
 use super::propose::Call;
 use crate::eval::{labels_after_paste_view, paste_lookup_path, ViewCall};
 
 impl Call<'_> {
-    /// `labels` this ALLOW writes, less the `web` label of a view of the user's own paste; any
-    /// lookup error keeps them all (logged without paths, contents or the error's values).
     pub(super) async fn paste_view_labels(&self, labels: Vec<String>) -> Vec<String> {
         let call = ViewCall {
             tool_ref: &self.req.tool_ref,

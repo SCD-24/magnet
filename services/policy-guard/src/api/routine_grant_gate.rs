@@ -1,12 +1,3 @@
-//! The Guard stage of the per-routine grant (#860 F3, section 1): an unattended routine run may
-//! start a program (`start_program`, `exec`, `run_job`) only when the grant the user gave that
-//! routine covers the exact call. Refuse-only: a covered call is decided by the stages after it,
-//! and nothing here lifts the unattended high-risk block, a user rule or an approval.
-//!
-//! Off by default (`ROUTINE_GRANT_MODE`): `off` reads nothing, `shadow` reads and logs what
-//! `enforce` would refuse, `enforce` refuses. Fail closed: with `enforce`, a grant that cannot be
-//! read or parsed refuses and a failed read fails the proposal; it never means "no grant needed".
-
 use guard_proto::guard::v1::ActionKind;
 use tonic::Status;
 
@@ -20,14 +11,6 @@ use crate::eval::{Decision, RESTART_REQUESTER, STAGE_HARD};
 use crate::store::RoutineOrigin;
 
 impl Call<'_> {
-    /// The refusal of the routine's grant for this call, or `None` when the stage does not apply
-    /// (mode off, not a tool call, not a command-running computer action, not an unattended task
-    /// of a routine) or the grant covers the call. A task belongs to a routine when its own
-    /// `routine_id` is set, or when it descends from one: a delegated child, a sub-agent's task or
-    /// a wake of a routine run carries the routine it came from (migration 0304). An unattended
-    /// task with no routine anywhere in its lineage (a wake, a keep-awake check, a restart
-    /// continuation, which keeps its own rule) has no grant to read and is decided as before. A task whose lineage cannot be
-    /// read is refused in `enforce` (`grant_origin_unresolved`), never read as "no routine".
     pub(super) async fn routine_grant_gate(&self) -> Result<Option<Decision>, Status> {
         let mode = self.d.routine_grant_mode;
         let is_call = self.req.kind == ActionKind::ToolCall as i32;
@@ -38,9 +21,6 @@ impl Call<'_> {
         if mode == GateMode::Off || !is_call || !unattended {
             return Ok(None);
         }
-        // The runtime's restart continuation restores a program by its exact recorded command and
-        // keeps its own rule (`restart_continuation`) for that one `start_program`; its `exec` and
-        // `run_job` are read against the routine's grant like any other task of the routine.
         let restores = matches!(action, CommandAction::Grantable(Action::StartProgram))
             && self.tp.routine_id.is_none()
             && self.tp.requested_by.as_deref() == Some(RESTART_REQUESTER);
@@ -87,7 +67,6 @@ impl Call<'_> {
         Ok(Some(Decision::block(STAGE_HARD, reason)))
     }
 
-    /// The routine this unattended task belongs to: its own, else the one it descends from.
     pub(super) async fn routine_of_task(&self) -> Result<Origin, sqlx::Error> {
         if let Some(routine_id) = self.tp.routine_id.as_ref() {
             return Ok(Origin::Routine(routine_id.clone()));
@@ -104,8 +83,6 @@ impl Call<'_> {
         })
     }
 
-    /// The refusal for a task whose lineage could not be read: a block in `enforce`, a log line in
-    /// `shadow`.
     fn origin_refusal(&self, mode: GateMode) -> Option<Decision> {
         if mode == GateMode::Shadow {
             tracing::warn!(
@@ -120,7 +97,6 @@ impl Call<'_> {
     }
 }
 
-/// Where an unattended task's routine came from.
 pub(super) enum Origin {
     Routine(String),
     NoRoutine,

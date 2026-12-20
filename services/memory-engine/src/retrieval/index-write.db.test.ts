@@ -1,8 +1,3 @@
-/**
- * indexOne over real Postgres: queue row, document, chunks. Every test runs in one transaction
- * that takes the migration lock first and is rolled back (inTx of retrieval-harness.ts).
- * Skipped without DATABASE_URL.
- */
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { backfillStep } from './backfill.js';
@@ -37,7 +32,6 @@ describe.skipIf(!hasDb)('indexOne (requires DATABASE_URL)', () => {
     await pool.end();
   });
 
-  /** A rolled-back transaction of a fresh, indexed user. */
   const indexed = (fn: (c: pg.PoolClient, user: string) => Promise<void>): Promise<void> => {
     const user = unique();
     return inTx(pool, user, async (c) => {
@@ -59,7 +53,6 @@ describe.skipIf(!hasDb)('indexOne (requires DATABASE_URL)', () => {
       const turn = await seedTurn(c, user, { thread, agent, content: 'hello', taint: ['web'] });
       await seedSkill(c, user, 'my-skill');
       await seedSkill(c, user, 'agent-skill', agent);
-      // The triggers of 0187 queued all four.
       const queued = await queueOf(c, user);
       expect(queued.map((q) => q.source).sort()).toEqual(['memory', 'skill', 'skill', 'turn']);
       for (const q of queued) {
@@ -159,11 +152,9 @@ describe.skipIf(!hasDb)('indexOne (requires DATABASE_URL)', () => {
     await indexed(async (c, user) => {
       const deleted = await seedMemory(c, user);
       await c.query('DELETE FROM memory.memory_item WHERE id = $1', [deleted]);
-      // The delete left its tombstone in the queue.
       expect(await queueOf(c, user)).toMatchObject([{ source_id: deleted }]);
       expect(await indexOne(c, user, memory(deleted))).toBe('indexed');
 
-      // A chunk written for a source that is gone by the time its queue row is drained.
       const kept = await seedMemory(c, user);
       await indexOne(c, user, memory(kept));
       const ghost = unique();
@@ -247,7 +238,6 @@ describe.skipIf(!hasDb)('indexOne (requires DATABASE_URL)', () => {
       expect(seen).toHaveLength(1);
       expect(seen[0]).toMatch(/index_queue[\s\S]*FOR UPDATE SKIP LOCKED/);
 
-      // A write that fails after the old chunks were deleted: the SAVEPOINT brings them back.
       await c.query(QUEUE_SQL, [user, 'memory', item]);
       const broken = { scope: 'nowhere', trust: 'trusted', taint: [], title: 't', text: 'new' };
       const load: SourceLoader = () =>
@@ -272,7 +262,6 @@ describe.skipIf(!hasDb)('indexOne (requires DATABASE_URL)', () => {
       await ensureUser(c, user);
       const turn = await seedTurn(c, user, { content: 'a turn' });
       await seedSkill(c, user, 'my-skill');
-      // A locking read of a source row would fail here with a permission error (42501).
       await c.query(`SET LOCAL ROLE ${ENGINE_ROLE}`);
       expect(await indexOne(c, user, { source: 'turn', sourceId: turn })).toBe('indexed');
       expect(await indexOne(c, user, { source: 'skill', sourceId: 'my-skill' })).toBe('indexed');

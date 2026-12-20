@@ -23,7 +23,6 @@ describe.skipIf(!DATABASE_URL)('task reconciler against postgres (#1476, 0317)',
     await admin.end();
   });
 
-  /** An unfinished task created `ageMs` ago, with its task.created; `parent` makes it a child. */
   const seed = (
     owner: string,
     ageMs: number,
@@ -103,7 +102,6 @@ describe.skipIf(!DATABASE_URL)('task reconciler against postgres (#1476, 0317)',
     expect(dry.closed).toBe(0);
     expect(await statusOf(a, cancelled)).toBe('awaiting_delegations');
 
-    // Resume from this test's own rows: other tests' rows in the shared database are not ours.
     const first = await reconcileTasks({ ...deps, settings: settings('close') });
     expect(first.closed).toBeGreaterThanOrEqual(2);
     expect(await statusOf(a, cancelled)).toBe('cancelled');

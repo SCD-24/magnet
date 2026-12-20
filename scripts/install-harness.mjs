@@ -4,14 +4,8 @@ import { dirname, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-// Shared by scripts/install-pull.test.mjs and scripts/install-create-user.test.mjs. It runs the REAL
-// deploy/install.sh against a scratch copy of the repository with a fake `docker`, `ss` and `uname` first on
-// PATH. The fake docker answers the preflight, records every call in $FAKE_DOCKER_LOG and, for
-// `compose exec ... keycloak sh -c SCRIPT`, runs SCRIPT here with a fake kcadm ($KCADM) so the in-container
-// script of --create-user really executes. Nothing here proves Docker, Compose, Keycloak or ghcr behaviour.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const DOMAIN = 'magnet.example.com';
-/** Admin credentials the fake Keycloak container "has"; tests assert they never reach output or argv. */
 export const ADMIN_USER = 'fake-admin';
 export const ADMIN_PASSWORD = 'AdminSecretShouldNeverAppear0123';
 
@@ -92,7 +86,6 @@ echo "fake kcadm: unexpected call: $*" >&2
 exit 98
 `;
 
-/** A scratch copy of the files install.sh reads, plus the fakes. Returns { dir, run, calls, ... }. */
 export function makeHarness(tmpDirs) {
   const dir = mkdtempSync(join(tmpdir(), 'magnet-install-h-'));
   tmpDirs.push(dir);
@@ -142,7 +135,6 @@ export function makeHarness(tmpDirs) {
         encoding: 'utf8',
         env: { ...baseEnv, ...extraEnv },
       }),
-    /** The recorded docker calls, one string per call (arguments in [brackets]). */
     dockerCalls: () =>
       readFileSync(dockerLog, 'utf8')
         .split(/\nCALL/)
@@ -156,10 +148,8 @@ export function makeHarness(tmpDirs) {
     dockerLogText: () => readFileSync(dockerLog, 'utf8'),
     env: () => readFileSync(join(dir, '.env'), 'utf8'),
     envFile: join(dir, '.env'),
-    /** The fake Docker's volumes: set with a list of names, read back as an array. */
     setVolumes: (names) => writeFileSync(volumeFile, names.map((n) => `${n}\n`).join('')),
     volumes: () => readFileSync(volumeFile, 'utf8').split('\n').filter(Boolean),
-    /** The env a command needs to reach the fakes, e.g. one copied out of an error message. */
     shell: (cmd) => spawnSync('sh', ['-c', cmd], { encoding: 'utf8', cwd: dir, env: baseEnv }),
   };
 }

@@ -17,12 +17,10 @@ const HTTP_BAD_GATEWAY = 502;
 const HTTP_TOO_MANY_REQUESTS = 429;
 const COMMAND = /^(approve|reject)\s+(\S+)/i;
 
-/** Minimal mail transport (nodemailer-compatible). */
 export interface MailTransport {
   sendMail(message: Record<string, unknown>): Promise<unknown>;
 }
 
-/** Options of the email adapter. */
 export interface EmailOptions {
   signingKey: string;
   smtpUrl: string;
@@ -30,7 +28,6 @@ export interface EmailOptions {
   transport?: MailTransport;
   logger?: Logger;
   now?: () => number;
-  /** Capacity of the replay-token cache (default 5000); when full of live tokens verify rejects with 429. */
   maxSeenTokens?: number;
 }
 
@@ -43,10 +40,6 @@ const refSchema = z.object({
   subject: z.string().optional(),
 });
 
-/**
- * Remove quoted history (> lines, "On … wrote:" onwards) and signature ("-- ").
- * @param text - plain-text body.
- */
 export function stripQuotedText(text: string): string {
   const cut = text.search(/^On [\s\S]*?wrote:\s*$/m);
   const head = cut >= 0 ? text.slice(0, cut) : text;
@@ -58,11 +51,6 @@ export function stripQuotedText(text: string): string {
   return kept.join('\n').trim();
 }
 
-/**
- * Reduce an HTML body to plain text: drop comments, style/script and tags, then
- * decode entities once (`&amp;` last so `&amp;lt;` stays `&lt;`).
- * @param html - HTML body.
- */
 function htmlToText(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, '')
@@ -88,9 +76,7 @@ function dkimSignatures(f: Record<string, string>): string[] {
   try {
     const parsed = headersSchema.safeParse(JSON.parse(f['message-headers'] ?? '[]'));
     if (parsed.success) pairs = parsed.data;
-  } catch {
-    // malformed header list: no DKIM domains
-  }
+  } catch {}
   const sigs = pairs.filter(([name]) => name.toLowerCase() === 'dkim-signature').map(([, v]) => v);
   return f['dkim-signature'] === undefined ? sigs : [...sigs, f['dkim-signature']];
 }
@@ -105,14 +91,10 @@ function domainOf(address: string): string {
   return address.includes('@') ? address.slice(address.lastIndexOf('@') + 1) : '';
 }
 
-/** Accept only DKIM-signed by (a parent of) the From domain, or SPF-passed for an aligned envelope sender. */
 function isAuthenticated(f: Record<string, string>, address: string): boolean {
   const from = domainOf(address);
   if (from === '') return false;
   const pass = (v: string | undefined): boolean => v?.toLowerCase() === 'pass';
-  // Mailgun's X-Mailgun-Dkim-Check-Result reports only whether any signature passed, not which
-  // one; require every present DKIM-Signature domain to align with From so a valid attacker
-  // signature cannot be paired with a forged victim DKIM-Signature header.
   const domains = dkimDomains(f);
   const dkimOk =
     pass(f['x-mailgun-dkim-check-result']) &&
@@ -123,7 +105,6 @@ function isAuthenticated(f: Record<string, string>, address: string): boolean {
   return dkimOk || (pass(f['x-mailgun-spf']) && sender !== '' && aligned);
 }
 
-/** Conversation fields of an inbound mail, or null when it has no Message-ID to thread on. */
 function conversationOf(
   f: Record<string, string>,
   address: string,
@@ -145,7 +126,6 @@ function conversationOf(
   };
 }
 
-/** Parse an `APPROVE <code>` / `REJECT <code>` command on the first line. */
 function commandOf(text: string): { approve: boolean; code: string } | null {
   const [, verb, code] = COMMAND.exec(text.split('\n')[0] ?? '') ?? [];
   if (verb === undefined || code === undefined) return null;
@@ -157,7 +137,6 @@ function bodyOf(f: Record<string, string>): string {
   return stripQuotedText(plain);
 }
 
-/** Mailgun-inbound + SMTP email adapter. */
 export class EmailAdapter implements ChannelAdapter {
   readonly kind = 'email';
   private readonly seen = new Map<string, number>();
@@ -183,7 +162,6 @@ export class EmailAdapter implements ChannelAdapter {
     return true;
   }
 
-  /** Verify the Mailgun signature and reject replayed tokens. */
   verify(req: WebhookRequest, raw: Buffer): boolean {
     const f = lowerKeys(parseForm(header(req, 'content-type'), raw));
     const { timestamp, token, signature } = f;
@@ -251,10 +229,6 @@ function renderItem(item: RenderItem): string {
   return `${item.text}\n\nCode: ${a.code ?? ''}\nReply with "APPROVE ${a.code ?? ''}" or "REJECT ${a.code ?? ''}" on the first line.`;
 }
 
-/**
- * Create the email adapter.
- * @param opts - Mailgun key, SMTP settings and injectable transport / clock.
- */
 export function createEmailAdapter(opts: EmailOptions): ChannelAdapter {
   return new EmailAdapter(opts);
 }

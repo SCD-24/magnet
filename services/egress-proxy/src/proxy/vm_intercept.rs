@@ -1,8 +1,3 @@
-//! TLS interception for a VM user's hosts that have a secret: answers the
-//! CONNECT, terminates TLS with a minted leaf and forwards each HTTP/1.1
-//! request to the CONNECT host with the user's credential. Only that host is
-//! ever reached: the request's own target authority and `Host` are ignored.
-
 use std::convert::Infallible;
 use std::future::Future;
 use std::sync::Arc;
@@ -51,7 +46,6 @@ pub(super) use dev_rules::{connect_mode, dev_mode};
 pub(super) use registry::begin as begin_registry;
 pub(super) use routing::{routes_for, Found};
 
-/// Interception state; exists only with a configured CA.
 pub(super) struct Interceptor {
     ca: Arc<VmCa>,
     index: HostIndexCache,
@@ -68,28 +62,20 @@ impl Interceptor {
     }
 }
 
-/// One intercepted connection: who it is for and what it holds.
 struct Session {
     state: Arc<ProxyState>,
     vm_id: String,
     uid: String,
     agent: Option<String>,
-    /// Whether routes attached only to `agent` may be used ([`Who::attached_secrets`]), as the
-    /// Guard said when the connection opened. Once false it stays false; when true each request
-    /// asks again ([`routing::attached_now`], #900 part B).
     attached_secrets: bool,
-    /// Whether root can act as a sibling on the shared VM ([`Who::shared_root`]); logged only.
     shared_root: bool,
     system: bool,
     host: String,
     slot: Arc<VmSlot>,
     creds: Arc<CredCache>,
-    /// The development rule each request is screened by.
     mode: DevMode,
 }
 
-/// Mints the leaf, answers the CONNECT and serves the connection in the
-/// background. A leaf that cannot be minted refuses: never a blind tunnel.
 pub(super) fn begin(
     state: &Arc<ProxyState>,
     req: Request<Incoming>,
@@ -97,7 +83,6 @@ pub(super) fn begin(
     (vm_id, who): (&str, Who<'_>),
     mode: DevMode,
 ) -> Response<ProxyBody> {
-    // A system caller without a user (a version 1 VM) has no routes, so its user is never read.
     let uid = who.user.or(who.system.then_some(""));
     let (Some(interceptor), Some(uid)) = (&state.vm.intercept, uid) else {
         return cred_failure(CredError::Unavailable);
@@ -124,7 +109,6 @@ pub(super) fn begin(
     connect_ok()
 }
 
-/// Terminates TLS and serves requests; the permit and slot last as long.
 async fn run(
     session: Session,
     upgrade: OnUpgrade,
@@ -140,8 +124,6 @@ async fn run(
     terminate((host, idle), upgrade, tls, permit, handler).await;
 }
 
-/// Terminates TLS for `host` and answers each request with `handler`; the
-/// permit, and whatever `handler` owns, last as long as the connection.
 async fn terminate<H, F>(
     (host, idle): (String, Duration),
     upgrade: OnUpgrade,
@@ -181,8 +163,6 @@ where
     }
 }
 
-/// Serves one request with the route its path selects and logs its
-/// `egress.decision` line (handle only, never the path).
 async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody> {
     let method = req.method().to_string();
     let attached = routing::attached_now(session).await;
@@ -210,10 +190,6 @@ async fn logged(session: &Session, req: Request<Incoming>) -> Response<ProxyBody
     resp
 }
 
-/// The response for one request, its selected handle, and its `cred_match`. Routes and windows
-/// are checked only after the request's budget, size and development-rule checks, so a request
-/// refused by one of them costs no refresh or Guard call (infosec F2); a windows or index
-/// question that fails refuses the request, as no answer is neither "open" nor "closed" (F4).
 async fn respond(
     session: &Session,
     req: Request<Incoming>,
@@ -230,7 +206,6 @@ async fn respond(
         Ok(url) => url,
         Err(refusal) => return (*refusal, None, CredMatch::NoRoute),
     };
-    // Windows never change the development rules: the screen uses the plain `attached`.
     let req = match dev_rules::screen(session, attached, req).await {
         Ok(req) => req,
         Err(reason) => return (dev_rules::refusal(reason), None, CredMatch::NoRoute),
@@ -263,7 +238,6 @@ async fn respond(
     (resp, cred, matched)
 }
 
-/// `https://<CONNECT host><path>`; the request's own authority is ignored.
 fn target_url(
     host: &str,
     method: &Method,
@@ -290,9 +264,6 @@ fn declared_length(headers: &HeaderMap) -> Option<u64> {
     headers.get(CONTENT_LENGTH)?.to_str().ok()?.parse().ok()
 }
 
-/// Outbound headers: the VM's own, minus what never goes upstream, plus every
-/// header of the credential record. `Content-Length` survives so a sized body
-/// is not sent chunked.
 fn outbound_headers(mut headers: HeaderMap, auth: &Auth<'_>) -> Result<HeaderMap, ()> {
     let length = headers.get(CONTENT_LENGTH).cloned();
     let kept = auth.kept(&headers);
@@ -365,8 +336,6 @@ async fn finish(
     }
 }
 
-/// Relays unchanged but for the size cap and the scrubbed secrets (`None`:
-/// nothing to scrub); never follows a redirect.
 fn relay_response(
     state: &ProxyState,
     slot: &Arc<VmSlot>,

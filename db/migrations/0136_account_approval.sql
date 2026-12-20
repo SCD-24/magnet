@@ -1,23 +1,3 @@
--- Owning component: operational-store (schema registry; account approval gate, idempotent).
--- 1. registry.account_status: one row per user with its approval state. FORCE RLS with no tenant
---    policy, so only registry_owner (current_user check, as identity_link in 0014) reads or writes
---    it, through the SECURITY DEFINER functions below. Every existing user is backfilled approved;
---    a user with no row counts as pending (fail closed). No admin flag and no token display name
---    is stored. email is kept for display only, with email_verified; only a verified email is
---    ever matched (admin auto-approve, rejected re-sign-up).
--- 2. registry.ensure_user gains email, verified flag, name (accepted, ignored) and admin-email
---    arguments (defaults keep the old 4-argument call working) and returns status. The admin-email
---    flag only auto-approves a new user or promotes an existing pending one.
---    list_pending_accounts / list_rejected_accounts return username, email, email_verified,
---    signed_up_at.
--- 3. registry.list_pending_accounts / get_account_status / decide_account: EXECUTE for
---    registry_service only. decide_account allows pending->approved, pending->rejected and
---    rejected->approved, and never an actor deciding on itself.
--- 4. decide_account appends account.approved / account.rejected to event_log.event as
---    registry_owner, narrowed by a policy (system trust, source agent-registry). Both types are
---    platform-internal, so they join scheduler_subscriber_read's NOT IN list (keep it in step with
---    EVENT_TYPES in packages/runtime-contracts/src/index.ts).
-
 CREATE TABLE IF NOT EXISTS registry.account_status (
   user_id public.ulid PRIMARY KEY REFERENCES registry."user" (id) ON DELETE CASCADE,
   email text CHECK (email IS NULL OR email = lower(email)),
@@ -39,7 +19,6 @@ CREATE POLICY account_owner ON registry.account_status FOR ALL TO registry_owner
   USING (current_user = 'registry_owner')
   WITH CHECK (current_user = 'registry_owner');
 
--- One-shot backfill, run as registry_owner (registry."user" is FORCE RLS), then dropped.
 CREATE OR REPLACE FUNCTION registry.backfill_account_status_once() RETURNS void
 LANGUAGE sql SECURITY DEFINER
 SET search_path = pg_catalog, registry
@@ -52,7 +31,6 @@ ALTER FUNCTION registry.backfill_account_status_once() OWNER TO registry_owner;
 SELECT registry.backfill_account_status_once();
 DROP FUNCTION registry.backfill_account_status_once();
 
--- ensure_user: replaced (the return type changes), old 4-argument calls still resolve via defaults.
 DROP FUNCTION IF EXISTS registry.ensure_user(public.ulid, text, text, text);
 CREATE OR REPLACE FUNCTION registry.ensure_user(
   p_id public.ulid, p_issuer text, p_subject text, p_username text,
@@ -172,7 +150,6 @@ AS $$
     'pending')
 $$;
 
--- The event_log append the function performs as registry_owner.
 GRANT USAGE ON SCHEMA event_log TO registry_owner;
 GRANT INSERT ON event_log.event TO registry_owner;
 DROP POLICY IF EXISTS registry_owner_insert_types ON event_log.event;

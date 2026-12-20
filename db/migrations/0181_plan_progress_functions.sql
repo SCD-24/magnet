@@ -1,20 +1,3 @@
--- Owning component: operational-store (the plan functions record_checks, ship, map and show;
--- additive, idempotent).
--- Built on the helpers of 0179 and 0180. plan_show and plan_map decide what a sub-agent and a
--- reviewer may read of a plan: a sub-agent reaches only the plan it was spawned for and must name
--- it, never a repo key and never the list; a reviewer reads no map.
--- 1. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 2. runtime.plan_record_checks, runtime.plan_ship, runtime.plan_map and runtime.plan_show,
---    EXECUTE only for agent_worker_plan.
--- Every function calls plan_actor first and uses its `tainted`, never p_tainted itself. A row into
--- which a call writes model text is marked tainted when that value is true. Every result of
--- plan_show and of a map read carries `tainted`: for a view of a plan it is the plan row's flag
--- OR the flag of any row the view returns.
--- A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one plan error code.
--- Lock order: the key's advisory lock, the agent's limit lock, the plan row FOR UPDATE, child rows.
-
--- 1. Helpers. One check of a verify: a command, an integer exit code and, when given, a summary;
--- no other key.
 CREATE OR REPLACE FUNCTION runtime.plan_check_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' AND p ?& ARRAY['command', 'exit_code'] THEN
@@ -26,8 +9,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   ELSE false END
 $$;
 
--- The arguments of a verify: scope, wave, commit and 1..50 checks, else 'plan_invalid' or, above
--- 50 checks, 'plan_cap'.
 CREATE OR REPLACE FUNCTION runtime.plan_checks_args(p_args jsonb) RETURNS void
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, runtime, public AS $$
 DECLARE v_checks jsonb := p_args->'checks';
@@ -45,9 +26,6 @@ BEGIN
   END IF;
 END $$;
 
--- The outcome of a verify on the started tasks p_ids: all done, or one more 'verify_failed'
--- attempt each (it holds no model text). Returns the result of plan_record_checks; escalate
--- counts only tasks left not done, so a pass never escalates on old failures.
 CREATE OR REPLACE FUNCTION runtime.plan_checks_apply(
   p_plan runtime.plan, p_ids text[], p_passed boolean)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -73,7 +51,6 @@ BEGIN
     'plan', runtime.plan_summary(p_plan.id));
 END $$;
 
--- plan_ship without a result: the gates an open plan passes before it is ready to ship.
 CREATE OR REPLACE FUNCTION runtime.plan_ship_gates(p_plan runtime.plan) RETURNS void
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public AS $$
 BEGIN
@@ -93,9 +70,6 @@ BEGIN
   END IF;
 END $$;
 
--- plan_ship with a result: what the lead reports for a ready_to_ship plan, stored. Every field
--- given is tested here, so no constraint of the plan row is ever the one that refuses: mode pr
--- needs an https pr_url with no credentials in it, push-only a pushed_sha, else 'plan_invalid'.
 CREATE OR REPLACE FUNCTION runtime.plan_ship_result(
   p_plan runtime.plan, p_result jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -121,9 +95,6 @@ BEGIN
   WHERE id = p_plan.id AND user_id = p_plan.user_id;
 END $$;
 
--- The plan p_args names, loaded without a lock; NULL for a lead that names none. 'plan_invalid'
--- when both plan and repo_key are given. A sub-agent never uses repo_key and gets no shortcut to
--- its own plan: it names the plan, and plan_load decides.
 CREATE OR REPLACE FUNCTION runtime.plan_named(a runtime.plan_caller, p_args jsonb)
 RETURNS runtime.plan LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 BEGIN
@@ -136,7 +107,6 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- plan_map, op read: the map of the caller's agent for the repo key, with its own taint.
 CREATE OR REPLACE FUNCTION runtime.plan_map_read(a runtime.plan_caller, p_key text) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT coalesce((SELECT jsonb_build_object('map', m.map, 'updated_at', m.updated_at,
@@ -145,8 +115,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
     jsonb_build_object('map', NULL, 'tainted', false))
 $$;
 
--- plan_map, op write: the whole map is replaced, so the stored flag is the taint of this write.
--- A map under a new key counts against the agent's cap of repo maps: 'plan_limit' (0179).
 CREATE OR REPLACE FUNCTION runtime.plan_map_write(a runtime.plan_caller, p_key text, p_map jsonb)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE v_at timestamptz;
@@ -164,7 +132,6 @@ BEGIN
   RETURN jsonb_build_object('updated_at', v_at);
 END $$;
 
--- The open tasks of the lowest wave that is not all done; every lower wave is done.
 CREATE OR REPLACE FUNCTION runtime.plan_next_ids(p runtime.plan) RETURNS text[]
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT coalesce(array_agg(t.id ORDER BY t.position, t.id), '{}')
@@ -174,9 +141,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
                   WHERE w.plan_id = p.id AND w.user_id = p.user_id AND w.status <> 'done')
 $$;
 
--- The views of plan_show. Each returns its part of the result and, as `tainted`, whether any row
--- it returns is tainted; plan_show ORs the plan row's flag in. The list: the agent's plans that
--- are not shipped or abandoned, newest first, at most 20.
 CREATE OR REPLACE FUNCTION runtime.plan_show_list(a runtime.plan_caller) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object('view', 'list', 'plans', coalesce(jsonb_agg(jsonb_build_object(
@@ -189,8 +153,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
         ORDER BY p.updated_at DESC, p.id DESC LIMIT 20) l
 $$;
 
--- View summary: the plan summary with the plan's text and ship fields, and the last 20 notes and
--- decisions. The summary returns every task's title, so a tainted task taints it.
 CREATE OR REPLACE FUNCTION runtime.plan_show_summary(p runtime.plan) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object('plan', runtime.plan_summary(p.id) || jsonb_build_object(
@@ -206,7 +168,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
         ORDER BY x.at DESC, x.id DESC LIMIT 20) n
 $$;
 
--- View next: what to work on, what runs, what is blocked and what the plan waits for.
 CREATE OR REPLACE FUNCTION runtime.plan_show_next(p runtime.plan) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object('plan', runtime.plan_summary(p.id),
@@ -221,8 +182,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   FROM runtime.plan_task t WHERE t.plan_id = p.id AND t.user_id = p.user_id
 $$;
 
--- View brief: every stored field of the tasks in p_ids (at most 10, else 'plan_cap'), or of the
--- `next` tasks. A sub-agent reads only the task it was spawned for; a reviewer has none.
 CREATE OR REPLACE FUNCTION runtime.plan_show_brief(
   p runtime.plan, a runtime.plan_caller, p_ids jsonb)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -247,7 +206,6 @@ BEGIN
     WHERE t.plan_id = p.id AND t.user_id = p.user_id AND t.id = ANY (v_ids));
 END $$;
 
--- View findings: the review findings of the plan, oldest first.
 CREATE OR REPLACE FUNCTION runtime.plan_show_findings(p runtime.plan) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object('findings', coalesce(jsonb_agg(to_jsonb(f) - 'user_id'
@@ -256,7 +214,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   FROM runtime.plan_finding f WHERE f.plan_id = p.id AND f.user_id = p.user_id
 $$;
 
--- View checks: the last 50 checks of the plan, oldest first.
 CREATE OR REPLACE FUNCTION runtime.plan_show_checks(p runtime.plan) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object('checks', coalesce(jsonb_agg(to_jsonb(c) - 'user_id'
@@ -266,8 +223,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
         ORDER BY x.at DESC, x.id DESC LIMIT 50) c
 $$;
 
--- 2. plan_record_checks -> {passed, done, attempts, escalate, plan}: the `verify` action. The
--- lead stores the checks it ran itself on the started tasks of one wave or of the whole plan.
 CREATE OR REPLACE FUNCTION runtime.plan_record_checks(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
@@ -295,8 +250,6 @@ BEGIN
     NOT jsonb_path_exists(p_args->'checks', '$[*].exit_code ? (@ != 0)'));
 END $$;
 
--- plan_ship -> {plan, mode}. Without a result the lead asks whether the plan may ship and gets
--- the mode; with one it reports what it shipped. No gate here: `shipped` is what the lead said.
 CREATE OR REPLACE FUNCTION runtime.plan_ship(p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -320,9 +273,6 @@ BEGIN
   RETURN jsonb_build_object('plan', runtime.plan_summary(v_plan.id), 'mode', v_mode);
 END $$;
 
--- plan_map -> {map, updated_at, tainted} for read, {updated_at} for write: the map of the agent
--- for a repository. A lead names a plan or, through the worker, a repo key; a sub-agent only
--- reads, and only for its own plan; a reviewer reaches no map.
 CREATE OR REPLACE FUNCTION runtime.plan_map(p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -344,9 +294,6 @@ BEGIN
   RETURN runtime.plan_map_write(a, coalesce(v_plan.repo_key, p_args->>'repo_key'), p_args->'map');
 END $$;
 
--- plan_show -> {view, ..., tainted}. VOLATILE: plan_load records the link of the reading task.
--- A lead that names nothing gets the list, and with a repo key the plan of that key that is not
--- shipped or abandoned. A sub-agent reads the summary and the brief of its own task, no more.
 CREATE OR REPLACE FUNCTION runtime.plan_show(p_task_id public.ulid, p_args jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public AS $$
@@ -379,7 +326,6 @@ BEGIN
     v_plan.tainted OR coalesce((r->>'tainted')::boolean, false));
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN

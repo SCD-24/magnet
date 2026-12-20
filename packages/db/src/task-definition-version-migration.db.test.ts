@@ -47,10 +47,8 @@ describe.skipIf(!dbUrl)('runtime.task definition_version backfill (0054, integra
       for (const [status, id] of Object.entries(tasks)) {
         await c.query(insertTask, [id, agent, user, status, null]);
       }
-      // An unfinished task whose agent has no active version, and one already pinned.
       await c.query(insertTask, [orphan, unversioned, user, 'queued', null]);
       await c.query(insertTask, [pinned, agent, user, 'running', 1]);
-      // The migrator runs without a tenant, so the backfill must not depend on app.user_id.
       await asTenant(c, '');
       const sql = readFileSync(resolve(migrationsDir, BACKFILL_FILE), 'utf8');
       await reapplyMigrationSql(c, sql);

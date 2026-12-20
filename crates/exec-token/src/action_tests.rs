@@ -1,5 +1,3 @@
-//! Unit tests for action-token mint/verify.
-
 use pasetors::version4::PublicToken;
 
 use crate::*;

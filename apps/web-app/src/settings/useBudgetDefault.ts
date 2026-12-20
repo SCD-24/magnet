@@ -9,19 +9,16 @@ const SAVE_ERROR = 'Could not save the default budget. Try again.';
 const CONFLICT_TEXT =
   'This default was changed somewhere else. The current value is shown below. Check it and save again.';
 
-/** What one period's controls hold: "No limit" or a dollar amount typed as text. */
 export interface Period {
   unlimited: boolean;
   text: string;
 }
 
-/** The editable daily and monthly limits. */
 export interface Form {
   daily: Period;
   monthly: Period;
 }
 
-/** A parsed limit: micro-dollars (null = no limit), or an error message. */
 export type Limit = { micros: number | null } | { error: string };
 
 function periodOf(micros: number | null): Period {
@@ -30,17 +27,11 @@ function periodOf(micros: number | null): Period {
     : { unlimited: false, text: usdInput(micros) };
 }
 
-/** Starts from the user's own default, else from the server default that applies. */
 function formOf(data: AgentBudgetDefault): Form {
   const source = data.saved ? data : data.deployment;
   return { daily: periodOf(source.daily_usd_micros), monthly: periodOf(source.monthly_usd_micros) };
 }
 
-/**
- * Reads one period's controls as a limit.
- * @param period - the controls' state.
- * @returns micro-dollars (null for No limit) or the validation message.
- */
 export function limitOf(period: Period): Limit {
   if (period.unlimited) return { micros: null };
   const parsed = parseUsd(period.text);
@@ -111,12 +102,6 @@ function useRunner(loaded: ReturnType<typeof useLoaded>) {
   return { run, status, tried, setTried, busy };
 }
 
-/**
- * Loads the caller's default budget and saves or resets it; a 409 swaps in the current value.
- * @param api - backend.
- * @param onUnauthorized - called when the session expired.
- * @returns the loaded value, the editable form, messages and the save/reset actions.
- */
 export function useBudgetDefault(api: Api, onUnauthorized: () => void) {
   const loaded = useLoaded(api, onUnauthorized);
   const { data, form } = loaded;

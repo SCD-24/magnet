@@ -2,7 +2,6 @@ import { LISTBOX_ID, NEW_OPTION_ID } from './quickSwitcherChoose';
 import type { SwitcherResult, SwitcherSection } from './quickSwitcherMatch';
 import { QuickSwitcherRow } from './QuickSwitcherRow';
 
-/** Props of QuickSwitcherList. */
 export interface QuickSwitcherListProps {
   result: SwitcherResult;
   active: number;
@@ -59,11 +58,6 @@ function NewAgentRow({ index, ...props }: QuickSwitcherListProps & { index: numb
   );
 }
 
-/**
- * The listbox: labelled section groups of rows, then the New agent row.
- * @param props - the result, the active index and the callbacks.
- * @returns the listbox.
- */
 export function QuickSwitcherList(props: QuickSwitcherListProps) {
   let offset = 0;
   const groups = props.result.sections.map((section) => {

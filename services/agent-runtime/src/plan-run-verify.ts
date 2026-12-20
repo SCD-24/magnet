@@ -37,7 +37,6 @@ const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const RERUN_ATTEMPT = 2;
 
-/** What runVerify needs. */
 export interface VerifyDeps {
   store: PlanRunStore;
   planRuns: PlanRunClient;
@@ -45,9 +44,7 @@ export interface VerifyDeps {
   maxMinutes: number;
   signal?: AbortSignal;
   heartbeat?: () => void;
-  /** Reads the user's dev settings and check history; unset, the settings' defaults apply and no budget does. */
   pool?: pg.Pool;
-  /** Receives a failed settings read; never a command, script, output or report. */
   logger?: { warn(obj: object, msg: string): void };
 }
 
@@ -56,9 +53,7 @@ interface Session extends VerifyDeps {
   commit: string;
   deadline: number;
   seed: string;
-  /** Timeouts in seconds that replace a check's approved one (check_budget `fail`). */
   limits?: ReadonlyMap<string, number>;
-  /** The commands sent instead of the approved ones, by check id (a wave's affected commands). */
   commands?: ReadonlyMap<string, string>;
 }
 
@@ -93,7 +88,6 @@ async function daemonRun(s: Session, runId: string, scope: Scope): Promise<PlanR
   return pollRun({ ...s, agentId: s.run.agentId }, runId);
 }
 
-/** The second daemon run of the failed checks, with the same setup; undefined when it fails. */
 async function rerun(s: Session, scope: Scope): Promise<PlanRunStatus | undefined> {
   const { rerunId } = s.run;
   if (rerunId === null || Date.now() + POLL_MS > s.deadline) return undefined;
@@ -106,7 +100,6 @@ async function rerun(s: Session, scope: Scope): Promise<PlanRunStatus | undefine
   }
 }
 
-/** What the user's settings and check history decide for one run. */
 interface Policy {
   rerun: boolean;
   affected: boolean;
@@ -131,7 +124,6 @@ function noBudget(s: Session): void {
   s.logger?.warn({ event: 'plan_run.budget_unreadable' }, 'time budgets unreadable; none applies');
 }
 
-/** The budgets of the run's checks; none, with one warning, when the read fails. */
 async function readBudgets(
   c: pg.PoolClient,
   s: Session,
@@ -147,10 +139,6 @@ async function readBudgets(
   }
 }
 
-/**
- * The user's dev settings for the run's agent and the time budgets they ask for, read once; the
- * settings' defaults and no budget without a pool or when the settings read fails.
- */
 async function readPolicy(s: Session, scope: Scope): Promise<Policy> {
   const { agentId } = s.run;
   if (s.pool === undefined) {
@@ -171,7 +159,6 @@ async function readPolicy(s: Session, scope: Scope): Promise<Policy> {
   }
 }
 
-/** The affected_tests setting before the first daemon call; on when unread (readPolicy warns). */
 async function affectedOn(deps: VerifyDeps, run: PlanRunRow): Promise<boolean> {
   if (deps.pool === undefined) return DEV_SETTING_FALLBACK.affectedTests;
   try {
@@ -186,13 +173,11 @@ async function affectedOn(deps: VerifyDeps, run: PlanRunRow): Promise<boolean> {
 
 const NOT_RUN: Ran = { results: [], fellBack: new Set() };
 
-/** What runChecks recorded, and the checks that ran their full command after their affected one. */
 interface Ran {
   results: VerifyResultIn[];
   fellBack: ReadonlySet<string>;
 }
 
-/** The results of the second run: the retried checks as attempt 2, the fall-back ones as 1. */
 function secondResults(
   second: PlanRunStatus | undefined,
   retried: Scope,
@@ -206,7 +191,6 @@ function secondResults(
   ];
 }
 
-/** What the second daemon run of a verify is built from. */
 interface Again {
   s: Session;
   wave?: WavePlan;
@@ -215,7 +199,6 @@ interface Again {
   results: VerifyResultIn[];
 }
 
-/** The second run: the failed checks again, and the fall-back checks with their full command. */
 async function secondRun(a: Again, failed: ApprovedCheck[], back: ApprovedCheck[]) {
   const ids = new Set([...failed, ...back].map((c) => c.id));
   const retried = new Set(failed.map((c) => c.id));
@@ -226,7 +209,6 @@ async function secondRun(a: Again, failed: ApprovedCheck[], back: ApprovedCheck[
   return secondResults(second, retry, back);
 }
 
-/** The run that stopped at a changed setup script: only the setup is recorded. */
 function setupChanged(scope: Scope, first: PlanRunStatus): Ran {
   if (scope.setup === undefined) throw new PlanRunStopped('verify_failed');
   const changed = { ...(first.setup ?? emptyResult(scope.setup.id)), ran: false };
@@ -260,7 +242,6 @@ async function runChecks(
   return { results: [...results, ...(await secondRun(again, failed, back))], fellBack };
 }
 
-/** The user's attempt limit from the store's answer; undefined unless a positive integer. */
 function attemptLimitOf(answer: VerifyAnswer): number | undefined {
   const n = answer.attempt_limit;
   return Number.isInteger(n) && n! > 0 ? n : undefined;
@@ -283,7 +264,6 @@ async function finish(
   });
 }
 
-/** A finished run's result, rebuilt from the stored rows; nothing is written. */
 async function rebuild(deps: VerifyDeps, run: PlanRunRow): Promise<RunPlanRunResult> {
   const fromResults =
     run.state !== 'lost' && (run.error === null || run.error === 'no_checks_changed');
@@ -303,7 +283,6 @@ async function rebuild(deps: VerifyDeps, run: PlanRunRow): Promise<RunPlanRunRes
   });
 }
 
-/** Bind the run, start it at the proven head (or its stored commit), run the checks, finish it. */
 async function verifyBound(deps: VerifyDeps, run: PlanRunRow, scope: Scope, zero: boolean) {
   const minutes = deps.maxMinutes * SECONDS_PER_MINUTE * MS_PER_SECOND;
   const bound = await bindRun(deps, run, (run.startedAt?.getTime() ?? Date.now()) + minutes);
@@ -317,11 +296,9 @@ async function verifyBound(deps: VerifyDeps, run: PlanRunRow, scope: Scope, zero
       setupHash: scope.setup?.approvalHash ?? '',
     }),
   };
-  // A head read again on a retry proves nothing about the stored commit: no task is marked done.
   const unmerged = same ? bound.unmerged : run.taskIds;
   const policy = zero ? undefined : await readPolicy(s, scope);
   const live = policy === undefined ? s : { ...s, limits: policy.limits };
-  // The changes read belongs to the head just proven; a stored commit it differs from selects nothing.
   const pick = policy?.affected === true && same;
   const wave = pick ? planWave(run, scope, bound.changesJson) : undefined;
   const ran = policy === undefined ? NOT_RUN : await runChecks(live, scope, policy.rerun, wave);
@@ -329,15 +306,6 @@ async function verifyBound(deps: VerifyDeps, run: PlanRunRow, scope: Scope, zero
   return finish(s, ran.results, { unmerged, notes: policy?.notes ?? new Map(), wave: lines });
 }
 
-/**
- * Run a verify run: prove the binding, run the approved checks of its scope with their approved
- * script hashes on the plan branch's head in the VM, rerun failures once and record the outcome
- * through the store's functions. A finished run returns its result rebuilt from the stored rows.
- * Safe to call again after a crash at any point.
- * @param deps - the store, the VM client, the user, the run budget, cancellation and heartbeat.
- * @param run - the run and its plan.
- * @returns the tool result: framed as untrusted when checks are reported, a plain refusal else.
- */
 export async function runVerify(deps: VerifyDeps, run: PlanRunRow): Promise<RunPlanRunResult> {
   if (FINISHED.has(run.state)) return rebuild(deps, run);
   if (!LIVE.has(run.state)) return { content: PLAN_RUN_FAILED_TEXT, taint: [], isError: true };
@@ -346,8 +314,6 @@ export async function runVerify(deps: VerifyDeps, run: PlanRunRow): Promise<RunP
     ? { checks: [] }
     : scoped(await deps.store.approvedChecks(run.plan.repoKey), run.scope);
   if (!zero && scope.checks.length === 0) return refuseRun(deps.store, run, 'no_checks_in_scope');
-  // The base is checked from the stored rows before the daemon is asked anything. Slightly stricter
-  // than planWave: a check its paths would skip still counts when it has an affected command.
   if (!zero && baseUnusable(run, scope) && (await affectedOn(deps, run))) {
     return refuseRun(deps.store, run, 'plan_base_invalid');
   }

@@ -21,7 +21,6 @@ const KEY_ERROR_ID = 'connector-key-error';
 const REVIEW_TITLE_ID = 'connector-review-title';
 const KEY_HELP = 'Sent only to this server, in the Authorization header. It is never shown again.';
 
-/** Props of CustomConnectorDialog. */
 export interface CustomConnectorDialogProps extends ConnectorFormProps {
   onClose: () => void;
 }
@@ -82,7 +81,6 @@ function KeyHelp({ template }: { template: ConnectorTemplate | undefined }) {
   );
 }
 
-/** Moves focus to the key when it was refused, so the person lands where the problem is. */
 function useFocusRefusedKey(refusals: number) {
   useEffect(() => {
     if (refusals > 0) document.getElementById(KEY_ID)?.focus();
@@ -145,7 +143,6 @@ interface DetailsFormProps {
   onClose: () => void;
 }
 
-/** Gives the address focus when the details show again after Back. */
 function useRefocus(refocus: { current: boolean }) {
   useEffect(() => {
     if (!refocus.current) return;
@@ -275,12 +272,6 @@ function ReviewForm({ form, register, back }: ReviewFormProps) {
   );
 }
 
-/**
- * Modal to add a custom MCP connector: address, name and an optional pasted key, then a preview of
- * the server's tools to review, then register against the reviewed schema hash.
- * @param props - the client and the close, registered and expiry callbacks.
- * @returns the modal.
- */
 export function CustomConnectorDialog(props: CustomConnectorDialogProps) {
   const form = useConnectorForm(props);
   const register = useRegister(form, props);

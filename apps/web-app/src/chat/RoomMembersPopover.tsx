@@ -10,10 +10,8 @@ import {
 } from './roomMembersModel';
 import type { RoomMembership } from './useRoomMembership';
 
-/** Props of RoomMembersPopover. */
 export interface RoomMembersPopoverProps {
   views: MemberView[];
-  /** Agents that could still be added (not members, not archived). */
   candidates: MemberAgent[];
   membership: RoomMembership;
   archived: boolean;
@@ -53,7 +51,6 @@ function SheetHeader({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** Keeps Tab inside the panel while it is a modal sheet. */
 function useSheetTrap(panel: RefObject<HTMLDivElement | null>, mobile: boolean): void {
   useEffect(() => {
     const el = panel.current;
@@ -124,12 +121,6 @@ function Body(props: BodyProps) {
   );
 }
 
-/**
- * The members dialog: the list with its row menus, or the Add agents view, in a popover on
- * desktop and a bottom sheet on phones.
- * @param props - the rows, the candidates, the membership changes and the layout.
- * @returns the dialog.
- */
 export function RoomMembersPopover(props: RoomMembersPopoverProps) {
   const [view, setView] = useState<View>('list');
   const [fromAdd, setFromAdd] = useState(false);

@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The optimistic concurrency engineering skill. */
 export const OPTIMISTIC_CONCURRENCY: EngineeringSkill = {
   key: 'optimistic-concurrency',
   name: 'optimistic-concurrency',

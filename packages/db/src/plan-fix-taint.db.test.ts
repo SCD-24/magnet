@@ -23,10 +23,6 @@ const PASS = { command: 'pnpm test', exit_code: 0, summary: 'All green.' };
 
 type Call = [fn: PlanFn, args: PlanArgs];
 
-/**
- * Runs every plan write as the runtime task `task`, in an order that ends with a shipped plan.
- * @returns `step -> plan.tainted` of each result
- */
 async function writeFlags(
   c: pg.Client,
   task: string,
@@ -50,7 +46,6 @@ async function writeFlags(
   return out;
 }
 
-/** The same steps, each with the flag `tainted`. */
 const flags = (tainted: boolean): Record<string, boolean> => ({
   '0 create': tainted,
   '1 state': tainted,
@@ -61,7 +56,6 @@ const flags = (tainted: boolean): Record<string, boolean> => ({
   '6 ship': tainted,
 });
 
-/** Creates a one-task plan from a fresh task of AGENT and asks the user a question. */
 async function ask(c: pg.Client, inheritedTaint: string[]): Promise<PlanSummary> {
   const task = await seedTask(c, U, AGENT, inheritedTaint);
   const { plan } = await callPlan(c, U, 'create', task, createArgs({ tasks: [taskItem('t1')] }));

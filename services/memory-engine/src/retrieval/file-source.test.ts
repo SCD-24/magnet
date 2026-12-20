@@ -15,7 +15,6 @@ const KEY = `shared/${USER}/${FILE}`;
 const SHA = 'ab'.repeat(32);
 const AT = new Date('2026-01-01T00:00:00Z');
 
-/** A pool whose one client answers the file-row read with `rows` and every other statement empty. */
 function fakePool(rows: object[]): pg.Pool {
   const client = {
     query: async (text: string) => ({ rows: text.includes('object_key') ? rows : [] }),

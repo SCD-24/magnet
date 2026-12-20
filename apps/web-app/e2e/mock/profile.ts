@@ -10,7 +10,6 @@ import {
   sendJson,
 } from './http.js';
 
-/** The agent fields the profile PATCH reads and changes. */
 interface ProfileAgent {
   id: string;
   version?: number | null;
@@ -53,7 +52,6 @@ function resolveProfile<T extends ProfileAgent>(
   return [STATUS_OK, next];
 }
 
-/** The agent as another writer left it: a newer version with another description. */
 function otherWriter<T extends ProfileAgent>(current: T, save: (agent: T) => void): Outcome {
   const winner = {
     ...current,
@@ -64,16 +62,6 @@ function otherWriter<T extends ProfileAgent>(current: T, save: (agent: T) => voi
   return staleBody(winner);
 }
 
-/**
- * Handles PATCH /v1/agents/:id: changes title, description and/or instructions when
- * expected_version is current (answers the saved agent with its bumped version) and answers 409
- * version_conflict with the stored agent otherwise. The 'agent-profile' fault target fails it
- * (500), delays it, or with mode 'conflict' answers one 409 after another writer's change.
- * @param req - the request.
- * @param res - the response.
- * @param current - the stored agent, undefined when it is not listed.
- * @param save - stores the changed agent.
- */
 export async function handleProfilePatch<T extends ProfileAgent>(
   req: IncomingMessage,
   res: ServerResponse,

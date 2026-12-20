@@ -1,29 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, and one
--- plan function replaced; idempotent).
--- 1. The plan tool's verify takes optional repo_path, commit and checks (only plan and scope are
--- required): when the repository has approved checks magnet runs them itself and the call names
--- repo_path; otherwise the caller reports its own results with commit and checks. checks takes
--- repo_path and 1..16 proposals, each with an id, a tier, a command and optionally paths,
--- affected_command, report_path and timeout_s. ship takes an optional repo_path. Descriptions and
--- risk classes of the other actions, the tool id, the version and every on flag are unchanged.
--- The seeded text is flag-neutral: it is true with NATIVE_DEVELOPMENT off, where the worker still
--- records the caller's own results exactly as before and says so when commit and checks are missing.
--- As 0174: the row then equals the `plan` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. An old pod that gets a verify without commit and
--- checks answers plan_invalid from the store. FORCE is lifted for the update, with the system user
--- id set, and the immutability trigger only for the update; both are restored below (one
--- transaction per migration file).
--- 2. runtime.plan_record_checks (0191) gains one refusal, 'plan_checks_approved': the repository
---    of the plan has an approved check of any tier, on or off, and the user did not set it to have
---    no checks (the rule by which plan_verify_request, 0193, files a run). Then magnet runs the
---    checks and the lead's own results are refused; nothing is written. Signature, result, owner,
---    grants and SECURITY DEFINER are unchanged.
---    Lock order: the repository's advisory lock 'repo_checks:<user>:<repo_key>' (the lock every
---    check action of 0196 takes first), then the runtime.plan row FOR UPDATE (plan_load), then
---    child rows; lock_timeout is 5 s from there on. The key is read before any lock; a plan
---    re-keyed before its row was locked is a serialization failure (40001), to be retried. So an
---    approve and a self-run of one repository run in turn: the approve first refuses the
---    self-run, the self-run first records its results before the approve can start.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 
@@ -55,10 +29,6 @@ $$;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. plan_record_checks -> {passed, done, attempts, escalate, plan}: the `verify` action. The
--- lead stores the checks it ran itself on the started tasks of one wave or of the whole plan.
--- 'plan_branch_unmerged' when one of those tasks has a sub-agent worktree still to be merged.
--- 'plan_checks_approved' when the repository has an approved check and is not set to no checks.
 CREATE OR REPLACE FUNCTION runtime.plan_record_checks(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
@@ -106,7 +76,6 @@ BEGIN
     NOT jsonb_path_exists(p_args->'checks', '$[*].exit_code ? (@ != 0)'));
 END $$;
 
--- Ownership and grants, as 0191: owned by runtime_owner, closed to PUBLIC, run by the worker.
 ALTER FUNCTION runtime.plan_record_checks(public.ulid, jsonb, boolean) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.plan_record_checks(public.ulid, jsonb, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.plan_record_checks(public.ulid, jsonb, boolean) TO agent_worker_plan;

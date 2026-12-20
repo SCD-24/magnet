@@ -1,6 +1,3 @@
-//! Tests of the covered-click guard: what a `ui_tree` records, which clicks are guarded, the
-//! refusal, and every case that must let the click through.
-
 use serde_json::{json, Value};
 
 use super::capture_tests::{mode_line, reply_mode};
@@ -10,7 +7,6 @@ use super::set_value_tests::run_helper_defs;
 use crate::error::DesktopError;
 use crate::host::{FakeHost, LimitedReply};
 
-/// A `ui_tree` helper JSON whose window stack is `stack`.
 fn tree_with(stack: &Value) -> Vec<u8> {
     let t =
         json!({"windows": [], "focused_window": null, "records": [], "dropped": 0, "stack": stack});
@@ -26,7 +22,6 @@ async fn read_tree(host: &FakeHost, m: &super::session::DesktopManager, stack: &
     m.agent_input(AGENT, 3, "ui_tree", &[]).await.unwrap();
 }
 
-/// The plain `xdotool` invocations run so far (not the helper, whose script names xdotool).
 fn xdotool_runs(host: &FakeHost) -> Vec<String> {
     let prefix = format!("runuser -u {USER} -- env DISPLAY=:3 XAUTHORITY=");
     let all = host.lines();

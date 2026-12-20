@@ -36,7 +36,6 @@ function setup(cancelTasks: jest.Mock = jest.fn().mockResolvedValue({ task_ids: 
   return { view, emit, postMessage, cancelTasks, onUnauthorized };
 }
 
-/** Two messages sent: T1 runs, T2 is queued behind it. */
 async function twoPending(ctx: ReturnType<typeof setup>) {
   await act(async () => undefined);
   act(() => ctx.view.result.current.send('first'));

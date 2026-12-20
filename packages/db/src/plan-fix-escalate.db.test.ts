@@ -30,7 +30,6 @@ interface Plan {
   id: string;
 }
 
-/** A plan with the one task t1, started. */
 async function startedPlan(c: pg.Client): Promise<Plan> {
   const task = await seedTask(c, U, AGENT);
   const res = await callPlan(c, U, 'create', task, createArgs({ tasks: [taskItem('t1')] }));
@@ -39,25 +38,21 @@ async function startedPlan(c: pg.Client): Promise<Plan> {
   return plan;
 }
 
-/** Calls task_set on `plan` as its lead. */
 function taskSet(c: pg.Client, plan: Plan, args: PlanArgs): Promise<unknown> {
   return callPlan(c, U, 'task_set', plan.task, { plan: plan.id, ...args });
 }
 
-/** Records one passing or failing plan-scope verify. */
 function verify(c: pg.Client, plan: Plan, passed: boolean): Promise<Verified> {
   const args = { plan: plan.id, scope: 'plan', commit: SHA, checks: [passed ? PASS : FAIL] };
   return callPlan<Verified>(c, U, 'record_checks', plan.task, args);
 }
 
-/** Records `n` failing verifies and returns the last result. */
 async function failTimes(c: pg.Client, plan: Plan, n: number): Promise<Verified | undefined> {
   let last: Verified | undefined;
   for (let i = 0; i < n; i += 1) last = await verify(c, plan, false);
   return last;
 }
 
-/** The status of t1. */
 async function t1Status(c: pg.Client, plan: Plan): Promise<unknown> {
   return (await readPlanTasks(c, U, plan.id))[0]!['status'];
 }

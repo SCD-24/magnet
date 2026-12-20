@@ -35,7 +35,6 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 type SetModelResult = { definition?: { version: number }; changed: boolean };
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('setAgentModel unpin and concurrency (requires DATABASE_URL)', () => {
   const user = unique();
   const run = <T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>

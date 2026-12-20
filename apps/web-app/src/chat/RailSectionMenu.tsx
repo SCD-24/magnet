@@ -2,38 +2,29 @@ import { useCallback, useMemo, type ComponentProps, type MouseEvent, type RefObj
 import { MenuItem, MenuShell, type MenuCloseReason } from './AgentContextMenu';
 import { useRowContextMenu, type RowMenuProps, type RowMenuTarget } from './useRowContextMenu';
 
-/** Section actions of the rail; the section menus exist only when `onNewSection` is given. */
 export interface SectionMenuHandlers {
-  /** Asks for a name and creates a section; `opener` is the element that had focus. */
   onNewSection?: (opener: HTMLElement) => void;
-  /** Asks for a new name; `opener` is the section header. */
   onRenameSection?: (id: string, opener: HTMLElement) => void;
-  /** Deletes the section; its agents return to TEAMMATES. */
   onDeleteSection?: (id: string) => void;
-  /** Moves the section one place up or down; the menu disables the move at either end. */
   onMoveSection?: (id: string, direction: 'up' | 'down') => void;
 }
 
-/** What the rail needs to draw the section menus: handlers for the headers and the label. */
 export interface SectionMenuBinding {
   sectionProps: (id: string) => RowMenuProps;
   teammatesProps: ComponentProps<'button'>;
   node: React.ReactNode;
 }
 
-/** Target id of the TEAMMATES label; section ids are never this. */
 const TEAMMATES_KEY = '';
 
 const LABEL_SELECTOR = '[data-teammates-label]';
 
-/** The element a menu was opened from: a section header, or the TEAMMATES label. */
 function invokerOf(nav: RefObject<HTMLElement | null>, key: string): HTMLElement | null {
   const selector =
     key === TEAMMATES_KEY ? LABEL_SELECTOR : `[data-section-id="${CSS.escape(key)}"]`;
   return nav.current?.querySelector<HTMLElement>(selector) ?? null;
 }
 
-/** After a delete focus goes to the TEAMMATES label, else the next header, else the open row. */
 function focusAfterDelete(nav: RefObject<HTMLElement | null>): void {
   window.setTimeout(() => {
     const root = nav.current;
@@ -48,7 +39,6 @@ function focusAfterDelete(nav: RefObject<HTMLElement | null>): void {
 interface MenuProps {
   target: RowMenuTarget;
   handlers: SectionMenuHandlers;
-  /** Ids of the sections in rail order, to tell where a section sits. */
   order: readonly string[];
   nav: RefObject<HTMLElement | null>;
   close: () => void;
@@ -58,7 +48,6 @@ interface ItemsProps extends MenuProps {
   choose: (action: () => void) => () => void;
 }
 
-/** From the invoking element: Rename and New take it as the opener of their dialog. */
 function openerAction(
   nav: RefObject<HTMLElement | null>,
   key: string,
@@ -81,13 +70,11 @@ function deleteAction(
   };
 }
 
-/** Move section up and down; a move off either end is aria-disabled. */
 function MoveItems({ id, order, nav, choose, onMove }: MoveProps) {
   const index = order.indexOf(id);
   const go = (direction: 'up' | 'down') =>
     choose(() => {
       onMove(id, direction);
-      // The header keeps its element when the list reorders; focus goes back to it.
       window.setTimeout(() => invokerOf(nav, id)?.focus(), 0);
     });
   return (
@@ -136,7 +123,6 @@ function SectionItems({ target, handlers, nav, choose, order }: ItemsProps) {
   );
 }
 
-/** The menu of a section header (Rename, New, Delete) or of the TEAMMATES label (New). */
 function SectionMenu(props: MenuProps) {
   const { target, nav, close } = props;
   const choose = (action: () => void) => (): void => {
@@ -154,15 +140,6 @@ function SectionMenu(props: MenuProps) {
   );
 }
 
-/**
- * Context menus of the section headers and the TEAMMATES label: right-click, Shift+F10, the
- * ContextMenu key and a touch long-press, as the agent rows have. A click on the TEAMMATES label
- * opens its menu too, since the label is a button.
- * @param handlers - the section actions.
- * @param nav - the rail's nav element, to find the invoking element again.
- * @param sections - the sections in rail order.
- * @returns the props for the headers and the label, and the open menu (or null).
- */
 export function useSectionMenu(
   handlers: SectionMenuHandlers,
   nav: RefObject<HTMLElement | null>,

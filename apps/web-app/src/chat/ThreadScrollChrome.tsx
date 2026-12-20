@@ -10,11 +10,6 @@ import { newMessagesLabel, useThreadScroll, type ThreadScroll } from './useThrea
 const PILL_ARROW_PX = 16;
 const LATEST_ARROW_PX = 18;
 
-/**
- * Stable key of a top-level list entry.
- * @param entry - a single turn or an agent-to-agent chain.
- * @returns the id of the turn, or of the chain's first message.
- */
 export function entryKey(entry: ThreadEntry): string {
   return entry.type === 'turn' ? entry.turn.id : entry.chain.root.id;
 }
@@ -51,12 +46,6 @@ function JumpToLatest({ jump }: { jump: () => void }) {
   );
 }
 
-/**
- * The new-messages pill, or the Jump to latest button, over the thread's bottom edge.
- * @param props - the scroll state of the thread.
- * @param props.scroll - unread count, distance flag and the jump action.
- * @returns the floating control, or an empty anchor when none applies.
- */
 export function ScrollChrome({ scroll }: { scroll: ThreadScroll }) {
   const { unread, far, jump } = scroll;
   return (
@@ -69,12 +58,10 @@ export function ScrollChrome({ scroll }: { scroll: ThreadScroll }) {
   );
 }
 
-/** The parts of Thread's props that drive its scroll behaviour. */
 export interface ThreadScrollingInput {
   turns: Turn[];
   approvals?: Approvals;
   questions?: Questions;
-  /** Set while an agent's reply streams; the typing row follows the last turn. */
   streaming?: object;
   pending?: PendingView;
   focusId?: string;
@@ -83,11 +70,6 @@ export interface ThreadScrollingInput {
   previous?: PreviousView;
 }
 
-/**
- * Scroll behaviour of a thread, fed from its turns and approvals.
- * @param input - the thread's turns, approvals, pending state and deep-link targets.
- * @returns the scroll state to render.
- */
 export function useThreadScrolling(input: ThreadScrollingInput): ThreadScroll {
   const { turns, approvals, streaming, pending, focusId, focusMessageId } = input;
   const list = approvals?.state.approvals;

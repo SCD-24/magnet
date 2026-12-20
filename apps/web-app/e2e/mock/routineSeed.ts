@@ -6,7 +6,6 @@ const RUN_HOUR_UTC = 9;
 const LONG_HISTORY = 25;
 const SKIPPED_INDEX = 1;
 const CREATED_AT = '2026-02-01T08:00:00.000Z';
-/** Routines one user may own. */
 export const ROUTINE_LIMIT = 20;
 const FILLER_ID_BASE = 100;
 
@@ -22,7 +21,6 @@ export interface Run {
 
 export interface Stored {
   routine: Record<string, unknown> & { id: string; enabled: boolean; version: number };
-  /** Next fire reported while the routine is enabled. */
   nextFire: string | null;
   runs: Run[];
 }
@@ -140,10 +138,8 @@ function paused(): Stored {
   });
 }
 
-/** The routines every test starts with. */
 export const seeded = (): Stored[] => [daily(), weekdays(), onEvent(), paused()];
 
-/** The seeded routines padded with paused copies up to the per-user limit. */
 export function full(): Stored[] {
   const extra = Array.from({ length: ROUTINE_LIMIT - seeded().length }, (_, i) =>
     build({

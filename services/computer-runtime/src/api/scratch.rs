@@ -1,7 +1,3 @@
-//! The `ClearTaskScratch` RPC: removes a task's scratch folder once the task ended. It changes files
-//! in a VM without an action token, so only the Agent Runtime may call it. The checks here only
-//! refuse early: the VM daemon validates again.
-
 use guard_proto::computer::v1::{
     ClearTaskScratchRequest, ClearTaskScratchResponse, ScratchClearOutcome,
 };
@@ -12,7 +8,6 @@ use super::auth::{check_agent_runtime, ids, is_ulid};
 use super::ComputerService;
 use crate::lifecycle::ScratchOutcome;
 
-/// The wire form of what a clear did.
 fn outcome_of(outcome: ScratchOutcome) -> ScratchClearOutcome {
     match outcome {
         ScratchOutcome::Cleared => ScratchClearOutcome::Cleared,
@@ -22,7 +17,6 @@ fn outcome_of(outcome: ScratchOutcome) -> ScratchClearOutcome {
 }
 
 impl ComputerService {
-    /// `ClearTaskScratch`.
     pub(super) async fn clear_task_scratch_of(
         &self,
         request: Request<ClearTaskScratchRequest>,

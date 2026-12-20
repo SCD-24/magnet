@@ -22,7 +22,6 @@ interface Answers {
   fail?: string;
 }
 
-/** A pool whose health queries answer by the marker of their SQL; `fail` makes one reject. */
 function pool(a: Answers) {
   return fakePool({
     handler: (sql) => {
@@ -43,7 +42,6 @@ function pool(a: Answers) {
   });
 }
 
-/** The newest-first durations of a check as the durations query answers them. */
 const durations = (id: string, ms: number[]) =>
   ms.map((duration_ms, i) => ({ check_id: id, n: i + 1, duration_ms, agent_id: AGENT }));
 

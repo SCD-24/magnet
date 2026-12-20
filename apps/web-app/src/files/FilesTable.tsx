@@ -20,7 +20,6 @@ import type { Selection } from './useSelection';
 
 const UNKNOWN_AGENT = { id: 'unknown', handle: 'agent' };
 
-/** Who last changed a file: You, or the agent's avatar and handle. */
 export function ChangedBy({ file, agents }: { file: SharedFile; agents: readonly Agent[] }) {
   const actor = file.last_actor;
   if (actor.kind === 'user') return <span className="files-user">You</span>;
@@ -89,7 +88,6 @@ const FOLDER_ITEMS: RowMenuItem[] = [{ key: 'delete-folder', label: 'Delete' }];
 
 type ActionProps = Omit<RowProps, 'agents' | 'onOpenFolder'>;
 
-/** Runs the menu item `key` chosen on the row of `entry`. */
 function runAction(key: string, props: ActionProps): void {
   const { entry, onDownload, onAction } = props;
   if (entry.kind === 'folder') onAction({ type: 'delete-folder', entry });
@@ -98,7 +96,6 @@ function runAction(key: string, props: ActionProps): void {
   else onAction({ type: key as 'move-file' | 'delete-file', entry });
 }
 
-/** Every row action in one More actions menu; app-owned folders have no menu. */
 function Actions(props: ActionProps) {
   const { entry } = props;
   if (entry.kind === 'folder' && isProtectedRoot(entry.path)) return null;
@@ -120,7 +117,6 @@ function ActionsCell(props: ActionProps) {
   );
 }
 
-/** The row's checkbox cell; empty for the app-owned folders, which cannot be selected. */
 function SelectCell({ entry, selection }: { entry: Entry; selection: Selection }) {
   const key = entryKey(entry);
   return (
@@ -168,12 +164,10 @@ const COLUMNS: readonly [string, string][] = [
   ['files-by', 'Changed by'],
 ];
 
-/** The selection of the table's folder. */
 interface SelectProps {
   selection: Selection;
 }
 
-/** Header row; its checkbox selects every selectable row of the folder. */
 function HeaderRow({ selection, folderName }: SelectProps & { folderName: string }) {
   return (
     <tr>
@@ -198,29 +192,18 @@ function HeaderRow({ selection, folderName }: SelectProps & { folderName: string
   );
 }
 
-/** Props of FilesTable. */
 export interface FilesTableProps {
   entries: readonly Entry[];
   agents: readonly Agent[];
-  /** Name of the folder shown, for the table's accessible name. */
   folderName: string;
   onOpenFolder: (path: string) => void;
-  /** Opens a file in the viewer. */
   onOpenFile: (path: string) => void;
   onDownload: (path: string, name: string) => void;
   onAction: (action: RowAction) => void;
-  /** Focus fallback when the row that had focus is gone. */
   tableRef?: Ref<HTMLTableElement>;
-  /** The rows picked for a bulk action. */
   selection: Selection;
 }
 
-/**
- * The files of one folder as a table: a select checkbox, name, size, last changed and who changed
- * it. Under 720px the size and date move below the name and the agent stays in its own column.
- * @param props - rows, agents, selection and callbacks.
- * @returns the table.
- */
 export function FilesTable({
   entries,
   agents,

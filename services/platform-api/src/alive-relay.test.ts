@@ -35,7 +35,6 @@ describe('AliveRelay', () => {
     const { send, forward } = setup();
     await forward(USER_A, CHILD, ['ws1', 'ws2']);
     const frame = (taskId: string) => ({ type: 'alive', taskId });
-    // Only the repeated frames say the task has sub-agents: the child's own frame does not.
     const waiting = (taskId: string) => ({ ...frame(taskId), subAgents: true });
     expect(send.mock.calls).toEqual([
       ['ws1', frame(CHILD)],

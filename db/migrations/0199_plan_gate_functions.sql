@@ -1,41 +1,15 @@
--- Owning component: operational-store (the ship gate: asked for by the agent worker, computed and
--- stored by agent-runtime; additive, idempotent).
--- THE GATE is computed by `plan ship` on the head commit of the plan's branch, from facts the VM
--- reads, and stored in runtime.plan_gate (0198). For an agent whose dev setting requires the gate,
--- a plan becomes ready_to_ship only when the gate passed; otherwise the gate is still computed and
--- stored, and the ship checks of plan_ship_gates (0181, 0200) decide.
--- 1. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 2. runtime.plan_gate_request, SECURITY DEFINER, EXECUTE only for agent_worker_plan: it files a
---    runtime.verify_run of kind 'gate' in state 'requested'.
--- 3. runtime.plan_gate_finish, SECURITY DEFINER, EXECUTE only for runtime_service: agent-runtime
---    started the run (plan_run_start, 0194) on the head it read and sends the facts. Its failure
---    is plan_run_fail (0194).
--- Every function is SET search_path = pg_catalog, runtime, public, pg_temp (pg_temp last, so no
--- temporary object shadows a name and TEMP needs no REVOKE) and names every table, type and
--- function of schemas runtime and public schema-qualified; built-in functions and operators
--- resolve in pg_catalog, which comes first.
--- The caller is never an argument: plan_actor (0179) and plan_run_lock (0194) take the user from
--- app.user_id. A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one code.
--- A clause detail is built here from counts and ids only, never from the facts' text; the only
--- fact text stored is the list of check file paths.
--- Lock order: the runtime.plan row FOR UPDATE, then the verify_run row, then the plan_gate row.
-
--- 1. Helpers. Whether the agent's dev setting requires the gate; false without a row.
 CREATE OR REPLACE FUNCTION runtime.agent_requires_gate(p_user text, p_agent public.ulid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT coalesce((SELECT s.require_gate FROM runtime.dev_agent_setting s
     WHERE s.user_id = p_user AND s.agent_id = p_agent), false)
 $$;
 
--- Whether p is an array of strings.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_texts_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT coalesce(jsonb_typeof(p) = 'array' AND NOT EXISTS (SELECT 1
     FROM jsonb_array_elements(p) e WHERE jsonb_typeof(e) <> 'string'), false)
 $$;
 
--- The facts of a gate run: every key below, each of its type; a sha is 40 hex digits or, for
--- one the VM could not read, the empty string. No other key.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_facts_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' AND p ?& ARRAY['base_is_ancestor',
@@ -58,23 +32,17 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   ELSE false END
 $$;
 
--- The first 50 entries of a list of strings, each cut to 300 characters.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_cut(p jsonb) RETURNS jsonb
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT coalesce(jsonb_agg(to_jsonb(left(x.e, 300)) ORDER BY x.o), '[]'::jsonb)
   FROM jsonb_array_elements_text(p) WITH ORDINALITY x(e, o) WHERE x.o <= 50
 $$;
 
--- One clause.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_clause(p_id text, p_ok boolean, p_detail text)
 RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT jsonb_build_object('id', p_id, 'ok', coalesce(p_ok, false), 'detail', p_detail)
 $$;
 
--- The clauses tasks, checks, review and findings: what the plan store says of p_plan at p_head.
--- checks: a passed plan-scope verify run on p_head with at least one result that is not setup,
--- or the user set the repository to have no checks. review: the newest recorded review of the plan
--- on p_head (by recorded_at, then id) has the verdict pass. findings: as plan_ship_gates tests them.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_store_clauses(p_plan runtime.plan, p_head text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 DECLARE
@@ -109,9 +77,6 @@ BEGIN
       ELSE format('%s findings open or waiting for acknowledgement', v_findings) END));
 END $$;
 
--- The clauses secrets, base, approval and check_files: what the VM read, and the approval.
--- check_files passes with no check file, no skip marker and a complete change list, or when
--- p_acked: the user acknowledged exactly this commit.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_fact_clauses(
   p_plan runtime.plan, p_facts jsonb, p_acked boolean)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -146,8 +111,6 @@ BEGIN
         || CASE WHEN v_cut THEN ', the change list was cut' ELSE '' END END));
 END $$;
 
--- The state of the clauses: passed when every one is ok, needs_ack when check_files is the only
--- one that is not, else failed.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_state(p_clauses jsonb) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT CASE WHEN count(*) FILTER (WHERE c->'ok' <> 'true'::jsonb) = 0 THEN 'passed'
@@ -156,7 +119,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   FROM jsonb_array_elements(p_clauses) c
 $$;
 
--- Whether the ship checks of plan_ship_gates pass for p_plan. Only its refusals are caught.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_old_ok(p_plan runtime.plan) RETURNS boolean
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 BEGIN
@@ -166,8 +128,6 @@ EXCEPTION WHEN raise_exception THEN
   RETURN false;
 END $$;
 
--- The plan becomes ready_to_ship with the mode plan_ship (0181) computes; the run's taint is
--- added. Returns the mode.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_ship(p_plan runtime.plan, p_run runtime.verify_run)
 RETURNS text LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 DECLARE
@@ -180,8 +140,6 @@ BEGIN
   RETURN v_mode;
 END $$;
 
--- The gate row of the plan, written: the acknowledgement is kept only when both the commit and
--- the remote base are unchanged. p_acked says whether it was. Returns the row.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_put(
   p_plan runtime.plan, p_head text, p_remote text, p_state text, p_clauses jsonb, p_files jsonb,
   p_acked boolean)
@@ -201,9 +159,6 @@ BEGIN
   RETURN v_row;
 END $$;
 
--- 2. plan_gate_request -> {mode: 'runtime', run_id}: the lead asks for the gate of its open plan.
--- A branch is needed when the agent requires the gate or the repository is not local; a local,
--- ungated plan without one gets its gate on HEAD. The run's args hold only has_pr_tool.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_request(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -227,13 +182,6 @@ BEGIN
       coalesce(p_args->'has_pr_tool' = 'true'::jsonb, false)), '[]'::jsonb));
 END $$;
 
--- 3. plan_gate_finish -> {gate: {state, commit, clauses, check_files}, required, ready, mode,
--- force_with_lease, plan}, or {refused: 'plan_not_open'}: a running gate run gets the facts of its
--- commit. A plan no longer open is not a raise, so the run's failure is kept: the run fails and no
--- gate row is written. The plan is made ready_to_ship when the gate passed, or, for an agent that
--- does not require the gate, when the ship checks of plan_ship_gates pass; mode is then the ship
--- mode, else NULL. A required gate never asks plan_ship_gates: its clauses cover those checks.
--- The run passes when the plan was made ready, else fails.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_finish(p_run_id public.ulid, p_facts jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -283,8 +231,6 @@ BEGIN
     'plan', runtime.plan_summary(v_plan.id));
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC; the
--- helpers are granted to nobody.
 DO $$
 DECLARE f regprocedure;
 BEGIN

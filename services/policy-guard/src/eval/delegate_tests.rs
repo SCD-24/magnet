@@ -1,5 +1,3 @@
-//! Delegation evaluation tests.
-
 use serde_json::{json, Value};
 
 use super::super::{
@@ -11,7 +9,6 @@ use crate::config::{GateMode, DELEGATE_TOOL_REF};
 const SENDER: &str = "SENDER";
 const TARGET: &str = "TARGET";
 
-/// The inputs a test varies; everything else is a fixed untainted normal-mode delegation.
 struct Case {
     args: Value,
     taint: Vec<String>,
@@ -138,7 +135,6 @@ fn tool_rule(mode: RuleMode, always_ask: bool) -> Rule {
     }
 }
 
-/// A tainted delegation with the changes `f` makes, in `gate`: the evaluation, then the lift.
 fn tainted_in(gate: GateMode, f: impl FnOnce(&mut Case)) -> Decision {
     let mut c = Case::new();
     c.taint = vec!["web".to_string()];

@@ -27,14 +27,12 @@ const SETTINGS_SQL = `INSERT INTO computer.agent_settings (user_id, agent_id, is
   ON CONFLICT (user_id, agent_id) DO UPDATE SET isolated = EXCLUDED.isolated, root_enabled = EXCLUDED.root_enabled`;
 const CALL = 'SELECT computer.agent_secrets_attachable($1::text::public.ulid) AS ok';
 
-/** The cases the Guard's own test (`check_placement.rs`) reads too, so the two rules cannot drift. */
 interface Vector {
   name: string;
   agent: { isolated: boolean; root: boolean };
   others: { isolated: boolean; root: boolean }[];
   shared_tainted: boolean;
   attachable: boolean;
-  /** The warning fact, which `computer.secrets_placement` reports; never changes `attachable`. */
   shared_root: boolean;
 }
 const VECTORS = JSON.parse(
@@ -53,7 +51,6 @@ const b1 = fixture('B1');
 const SHARED_A = fixture('S1');
 const SHARED_B = fixture('S2');
 
-/** Users A (agents a1, a2, shared VM) and B (agent b1, shared VM), seeded as the owners do. */
 async function seed(c: pg.Client): Promise<void> {
   for (const [user, agents] of [
     [A, [a1, a2]],
@@ -71,7 +68,6 @@ async function seed(c: pg.Client): Promise<void> {
   await c.query('RESET ROLE');
 }
 
-/** Sets a setting row of `user` as the computer service does. */
 async function setting(
   c: pg.Client,
   user: string,
@@ -84,7 +80,6 @@ async function setting(
   await c.query('RESET ROLE');
 }
 
-/** What the secrets tool's role is told for `agent` of `user`. */
 async function asked(c: pg.Client, user: string, agent: string): Promise<boolean> {
   await asTenant(c, user);
   await c.query('SET LOCAL ROLE agent_worker_secrets');
@@ -148,7 +143,6 @@ describe.skipIf(!dbUrl)('computer.agent_secrets_attachable, migration 0335 (inte
       await setting(c, B, b1, { root: true, isolated: true });
       expect(await asked(c, B, b1)).toBe(true);
       expect(await asked(c, A, a1)).toBe(false);
-      // A's agent id asked from B's session is judged on B's computers, never A's.
       await setting(c, A, a1, { isolated: true });
       expect(await asked(c, A, a1)).toBe(true);
       await c.query('SET LOCAL ROLE computer_service');
@@ -203,7 +197,6 @@ describe.skipIf(!dbUrl)('computer.agent_secrets_attachable, migration 0335 (inte
       await inTx(async (c) => {
         await seed(c);
         await setting(c, A, a1, { isolated: v.agent.isolated, root: v.agent.root });
-        // a2 stands for the first other agent; the seed has no more, which no vector needs.
         expect(v.others.length).toBeLessThanOrEqual(1);
         const [other] = v.others;
         if (other) await setting(c, A, a2, { isolated: other.isolated, root: other.root });

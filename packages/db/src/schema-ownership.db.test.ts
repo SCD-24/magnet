@@ -17,7 +17,6 @@ import {
 interface Ctx {
   spec: SchemaOwnershipSpec;
   cat: Cat;
-  /** `current_user`: the value of the yaml's `$migrator`. */
   migrator: string;
   roles: ReadonlySet<string>;
 }
@@ -45,7 +44,6 @@ const setDiff = (a: string[], b: string[]): string[] => a.filter((x) => !b.inclu
 const catalogTables = (cat: Cat): Set<string> =>
   new Set([...cat.rlsFlags, ...cat.tableWriteAcls].map((t) => `${t.schema}.${t.table}`));
 
-/** Every role the yaml names: logins, memberships, schema owners, writers, function owners and grantees. */
 function yamlRoles(ctx: Ctx): string[] {
   const named = Object.entries(ctx.spec.logins).flatMap(([login, l]) => [login, ...l.memberOf]);
   for (const s of Object.values(ctx.spec.schemas)) {
@@ -55,7 +53,6 @@ function yamlRoles(ctx: Ctx): string[] {
   return sorted(named.map((r) => resolve(ctx, r))).filter((r) => r !== PUBLIC);
 }
 
-/** Every write grant the yaml declares, with `*` expanded to the tables of the schema. */
 function specGrants(ctx: Ctx): Grant[] {
   const out: Grant[] = [];
   for (const [schema, s] of Object.entries(ctx.spec.schemas)) {
@@ -76,7 +73,6 @@ function specGrants(ctx: Ctx): Grant[] {
   return out;
 }
 
-/** Every write grant in the catalog's ACLs (direct grants only), with the table owner. */
 function catalogGrants(cat: Cat): (Grant & { owner: string })[] {
   return [...cat.tableWriteAcls, ...cat.columnWriteAcls].map((a) => ({
     ...{ schema: a.schema, table: a.table, role: a.grantee, priv: a.privilege, owner: a.owner },
@@ -84,7 +80,6 @@ function catalogGrants(cat: Cat): (Grant & { owner: string })[] {
   }));
 }
 
-/** Class 1: a write grant to anyone but the owner and migrator that the yaml does not list. */
 function checkUnlistedWriters(ctx: Ctx): string[] {
   const listed = new Set(specGrants(ctx).map(grantKey));
   return catalogGrants(ctx.cat)
@@ -92,7 +87,6 @@ function checkUnlistedWriters(ctx: Ctx): string[] {
     .map((g) => `${where(g)}: ${g.priv} is granted to ${g.role}, not listed in the yaml`);
 }
 
-/** Class 2: a user_id table without ENABLE and FORCE RLS that is not exempt. */
 function checkRls(ctx: Ctx): string[] {
   const exempt = Object.entries(ctx.spec.schemas).flatMap(([s, v]) =>
     Object.keys(v.rlsExempt ?? {}).map((t) => `${s}.${t}`),
@@ -105,7 +99,6 @@ function checkRls(ctx: Ctx): string[] {
     );
 }
 
-/** Class 3: SECURITY DEFINER functions that are unlisted or differ in owner or EXECUTE grantees. */
 function checkSecurityDefiners(ctx: Ctx): string[] {
   const declared = new Map(
     Object.values(ctx.spec.schemas).flatMap((s) => Object.entries(s.securityDefiner ?? {})),
@@ -129,7 +122,6 @@ function checkSecurityDefiners(ctx: Ctx): string[] {
   return out;
 }
 
-/** Class 4: yaml schemas, owners, tables, functions and exemptions the catalog lacks. */
 function checkMissingObjects(ctx: Ctx): string[] {
   const out: string[] = [];
   const owners = new Map(ctx.cat.schemaOwners.map((s) => [s.schema, s.owner]));
@@ -169,7 +161,6 @@ function checkMissingObjects(ctx: Ctx): string[] {
   return out;
 }
 
-/** Class 4: yaml roles missing from pg_roles, and writer privileges the catalog does not grant. */
 function checkYamlNamesExist(ctx: Ctx): string[] {
   const held = new Set(catalogGrants(ctx.cat).map(grantKey));
   const tables = catalogTables(ctx.cat);
@@ -184,7 +175,6 @@ function checkYamlNamesExist(ctx: Ctx): string[] {
   ];
 }
 
-/** Class 5: the magnet_* login set and each login's memberships. */
 function checkLogins(ctx: Ctx): string[] {
   const actual = ctx.cat.magnetLogins.map((l) => l.role);
   const wanted = Object.keys(ctx.spec.logins);
@@ -202,7 +192,6 @@ function checkLogins(ctx: Ctx): string[] {
   return out.map((line) => `${line} (${BOOTSTRAP_HINT})`);
 }
 
-/** True when `role` is, directly or through other roles, a member of `target`. */
 function isMemberOf(cat: Cat, role: string, target: string, seen = new Set<string>()): boolean {
   if (role === target) return true;
   if (seen.has(role)) return false;
@@ -210,7 +199,6 @@ function isMemberOf(cat: Cat, role: string, target: string, seen = new Set<strin
   return cat.memberships.some((m) => m.member === role && isMemberOf(cat, m.role, target, seen));
 }
 
-/** Class 6: a yaml role or login that is a superuser or a member of pg_write_all_data. */
 function checkPrivilegedRoles(ctx: Ctx): string[] {
   const out: string[] = [];
   for (const role of yamlRoles(ctx).filter((r) => r !== ctx.migrator)) {
@@ -262,7 +250,6 @@ const edge = (role: string, member: string): Cat['memberships'][number] => ({
   setOption: true,
 });
 
-/** A catalog that matches SELF_SPEC exactly. */
 function selfCatalog(): Cat {
   return {
     tableWriteAcls: [
@@ -281,11 +268,9 @@ function selfCatalog(): Cat {
   };
 }
 
-/** A mutation of the clean copy: a text edit of SELF_SPEC or a change to the catalog. */
 type Edit = [from: string, to: string] | ((c: Cat) => unknown);
 type Case = [Edit, ...names: string[]];
 
-/** The clean copy reports nothing; each mutated copy reports lines naming every case name. */
 function expectCases(check: (ctx: Ctx) => string[], cases: Case[]): void {
   const roles = new Set(['s_owner', 'a_writer', 'magnet_a', 'postgres', 'rls_probe']);
   const ctxOf = (edit?: Edit): Ctx => {
@@ -353,7 +338,6 @@ describe('schema ownership checks (mutated spec and catalog, no database)', () =
   });
 });
 
-/** Reads the whole catalog, the migrator and the role list in one transaction under the migration lock. */
 async function readCtx(c: pg.Client): Promise<Ctx> {
   await c.query('BEGIN');
   try {

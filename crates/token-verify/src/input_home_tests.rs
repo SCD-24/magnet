@@ -1,5 +1,3 @@
-//! Unit tests for the mapping of `files@1` calls on `~/` paths to home inputs.
-
 use serde_json::{json, Value};
 
 use crate::input::{
@@ -13,13 +11,11 @@ use crate::input_home::{
 
 const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-// Takes the arguments by value so each case reads as one literal.
 #[allow(clippy::needless_pass_by_value)]
 fn files(action: &str, args: Value) -> Option<Input> {
     input_of(&format!("files@1:{action}"), &args)
 }
 
-// Returns an `Option` so each case compares against the mapping's result directly.
 #[allow(clippy::unnecessary_wraps)]
 fn home(kind: &'static str, args: &[&str]) -> Option<Input> {
     Some(Input {

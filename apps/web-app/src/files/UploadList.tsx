@@ -3,7 +3,6 @@ import { formatSize } from './folders';
 
 interface RowProps {
   item: UploadItem;
-  /** Version of the file that is there now, when known; enables Replace. */
   existingVersion?: number;
   uploads: Uploads;
 }
@@ -57,18 +56,11 @@ function UploadRow(props: RowProps) {
   );
 }
 
-/** Props of UploadList. */
 export interface UploadListProps {
   uploads: Uploads;
-  /** Current version of each stored file by path. */
   versions: ReadonlyMap<string, number>;
 }
 
-/**
- * Uploads of this session, each with a progress bar.
- * @param props - the upload queue and the stored versions.
- * @returns the list, or nothing while there are no uploads.
- */
 export function UploadList({ uploads, versions }: UploadListProps) {
   if (uploads.items.length === 0) return null;
   return (

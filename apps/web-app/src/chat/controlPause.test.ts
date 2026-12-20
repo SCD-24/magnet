@@ -39,7 +39,6 @@ const heldOutcome = (requestId: string, taskId = TASK, at?: string): ThreadItem 
   ...(at === undefined ? {} : { occurred_at: at }),
 });
 
-/** As the platform writes it: no task or thread id, the time on the event row. */
 function control(
   to: string,
   at = TAKEN_AT,

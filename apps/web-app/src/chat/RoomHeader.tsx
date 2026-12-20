@@ -5,34 +5,21 @@ import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
 import { RAIL_DRAWER_ID } from './useRailDrawer';
 
-/** Fewest agent members a room needs before the header names its lead. */
 const MIN_AGENTS_FOR_LEAD = 2;
 
-/** The room lead as the header shows it: the lead agent and how many other agent members. */
 export interface HeaderLead {
   agent: Agent;
   others: number;
 }
 
-/** Props of RoomHeader. */
 export interface RoomHeaderProps {
   room: Room;
-  /** The Members button with its popover, or a skeleton while the room loads. */
   control?: ReactNode;
-  /** Opens the agent drawer; given only in the mobile layout. */
   onMenu?: (opener: HTMLElement) => void;
   menuOpen?: boolean;
-  /** The lead to name; absent while members load or when the room shows no lead. */
   lead?: HeaderLead;
 }
 
-/**
- * The lead the header names: only in a room of two or more agent members whose lead is one of
- * them and is not archived.
- * @param room - the room, or its loaded detail (which tracks lead changes).
- * @param members - the room's agent members.
- * @returns the lead and the count of other members, or undefined when the header names none.
- */
 export function headerLead(room: Room, members: readonly Agent[]): HeaderLead | undefined {
   if (members.length < MIN_AGENTS_FOR_LEAD) return undefined;
   const agent = members.find((member) => member.id === room.lead_agent_id);
@@ -69,7 +56,6 @@ function plural(count: number, word: string): string {
   return `${String(count)} ${word}${count === 1 ? '' : 's'}`;
 }
 
-/** The lead's avatar and handle with a display-only Lead chip, then the other agents' count. */
 function LeadLine({ lead }: { lead: HeaderLead }) {
   const name = formatHandle(lead.agent.handle);
   return (
@@ -90,13 +76,6 @@ function LeadLine({ lead }: { lead: HeaderLead }) {
   );
 }
 
-/**
- * The room header: title, the Archived badge and the members control. In the mobile layout a
- * menu button that opens the drawer leads it. Given a lead, the lead's name, a Lead chip and the
- * other agents' count follow them.
- * @param props - the room, the members control, the optional lead and drawer controls.
- * @returns the header.
- */
 export function RoomHeader({ room, control, onMenu, menuOpen = false, lead }: RoomHeaderProps) {
   return (
     <header className="chat-header room-header">

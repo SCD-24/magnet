@@ -7,7 +7,6 @@ const STATUSES = ['ok', 'provider_not_connected', 'provider_needs_reauth', 'mode
 
 const ROW_FIELDS = { cache_read_tokens: 0, cache_write_tokens: 0, cost_complete: true };
 
-/** Rows as the server returns them: ordered by provider then model, so not by cost. */
 const BY_MODEL = [
   {
     provider: 'anthropic',
@@ -39,17 +38,13 @@ const TOTALS = {
   cost_complete: true,
 };
 
-/** Spend the budget mock reports: this month matches the usage totals, today is the cheaper call. */
 export const SPENT_MONTH_USD_MICROS = TOTALS.cost_usd_micros;
 export const SPENT_TODAY_USD_MICROS = 20000;
 
-/** Status the effective model reports; switched by POST /__mock/overview. */
 let status = 'ok';
 
-/** True once a spec asked for an agent's pinned model to be its effective one. */
 let followPin = false;
 
-/** Restores the effective model status to ok and the default effective model. */
 export function resetOverview(): void {
   status = 'ok';
   followPin = false;
@@ -62,12 +57,6 @@ function effectiveModel(agent: Pinned): unknown {
   return { ...effectiveModelOf(shown), status };
 }
 
-/**
- * Serves GET /v1/agents/:id (with the model the agent would run on now) and
- * GET /v1/agents/:id/usage (fixed 30-day totals) for the agents the mock lists.
- * @param pathname - request path.
- * @returns the body, or undefined when the path is not one of these routes or the agent is unknown.
- */
 export function agentOverview(pathname: string): unknown {
   const match = AGENT_PATH.exec(pathname);
   if (!match) return undefined;
@@ -101,16 +90,6 @@ async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1
   }
 }
 
-/**
- * Test-only route: POST /__mock/overview with { status } sets the status the agents' effective
- * model reports ('ok', 'provider_not_connected', 'provider_needs_reauth' or 'model_not_allowed');
- * with followPin an agent's pinned model is its effective one, as on the Platform (off by default:
- * the overview specs expect the default model). POST /__mock/reset restores 'ok' and off.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the control.
- */
 export const handleOverviewControl: Handler = (req, res, url) => {
   if (req.method !== 'POST' || url.pathname !== OVERVIEW_CONTROL) return false;
   void configure(req, res);

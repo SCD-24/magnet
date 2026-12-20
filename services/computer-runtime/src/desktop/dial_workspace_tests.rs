@@ -1,6 +1,3 @@
-//! Tests of the workspace and verify calls of `GrpcDesktopDriver` against the stub daemon of
-//! `dial_tests.rs`, reached over an in-memory pipe so tokio time can be paused.
-
 use guard_proto::vmdaemon::v1::VerifyState as Wire;
 use hyper_util::rt::TokioIo;
 use tokio::io::DuplexStream;
@@ -15,16 +12,11 @@ use crate::desktop::{
 };
 use crate::driver::DriverError;
 
-/// Bytes buffered each way of the in-memory connection.
 const PIPE_BYTES: usize = 64 * 1024;
-/// The agent the calls are for.
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
-/// The sub-agent the workspace calls are for.
 const SUB_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
-/// The verify run.
 const RUN: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
 
-/// Dials the stub daemon over an in-memory pipe, one per call.
 pub(super) struct PipeDialer(StubDesktop);
 
 #[async_trait::async_trait]
@@ -48,7 +40,6 @@ impl DaemonDialer for PipeDialer {
     }
 }
 
-/// A driver reaching `stub`, and `stub` to set answers on and read requests from.
 pub(super) fn piped(stub: StubDesktop) -> (GrpcDesktopDriver, StubDesktop) {
     let dialer = Arc::new(PipeDialer(stub.clone()));
     (
@@ -57,7 +48,6 @@ pub(super) fn piped(stub: StubDesktop) -> (GrpcDesktopDriver, StubDesktop) {
     )
 }
 
-/// Every request the stub daemon got so far, in order.
 fn requests(stub: &StubDesktop) -> Vec<WorkRequest> {
     stub.work.lock().unwrap().requests.clone()
 }
@@ -295,7 +285,6 @@ fn a_verify_result_does_not_print_its_output() {
     assert!(!printed.contains("test output"), "{printed}");
 }
 
-/// The error each of the five calls ends with against `stub`.
 async fn every_call_error(driver: &GrpcDesktopDriver) -> Vec<String> {
     let req = workspace_request(Some("~/repo"));
     vec![
@@ -358,7 +347,6 @@ async fn a_stalled_call_ends_at_its_deadline() {
     );
 }
 
-/// The error each of the three verify calls ends with.
 async fn every_verify_error(driver: &GrpcDesktopDriver) -> Vec<String> {
     vec![
         driver

@@ -1,6 +1,3 @@
-//! The size of an isolated VM: stored within the deployment's caps, used at cold boots only, never
-//! for a shared VM, and a size that cannot boot is not retried in a loop.
-
 #![allow(clippy::result_large_err)]
 
 use computer_runtime::driver::Observe;
@@ -246,8 +243,6 @@ async fn an_archived_vm_restored_from_its_snapshot_keeps_its_old_size() {
     assert_eq!(row.booted, Some(DEFAULT));
 }
 
-/// The naive retry boots at 8192 MiB on every `ensure_running` of the FAILED VM. This asks that the
-/// second boot falls back, comes up, and that the workspace is still asked for.
 #[tokio::test]
 async fn a_boot_that_fails_at_a_size_is_not_retried_at_that_size() {
     let f = Fixture::new();
@@ -288,7 +283,6 @@ async fn a_boot_that_fails_at_a_size_is_not_retried_at_that_size() {
     let volume = f.driver.observe(&row.spec()).await.unwrap().volume_id;
     assert!(volume.is_some());
 
-    // Still not at the failed size, however often it boots, until the user acts.
     f.lifecycle.reset(&key).await.unwrap();
     assert_eq!(f.driver.boots()[2].unwrap().mem_mib, Some(DEFAULT.mem_mib));
 }
@@ -323,7 +317,6 @@ async fn saving_a_new_size_clears_the_failure_and_tries_it() {
     f.lifecycle.ensure_running(&key).await.unwrap_err();
     f.lifecycle.ensure_running(&key).await.unwrap();
 
-    // A save of the same size is no new size: the failure stands.
     big_vm(&f).await;
     let same = f.lifecycle.settings(USER, AGENT).await.unwrap();
     assert_eq!(same.size_failure, Some(SizeFailure::HostMemoryInsufficient));
@@ -362,8 +355,6 @@ async fn a_failure_with_nothing_stored_or_unrelated_to_the_size_records_nothing(
     );
 }
 
-/// A value above a cap lowered since it was saved is not booted and not clamped: the boot falls
-/// back, and the reason says why.
 #[tokio::test]
 async fn a_stored_value_above_a_lowered_cap_boots_the_fallback_and_says_why() {
     let f = Fixture::new();

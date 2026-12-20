@@ -10,7 +10,6 @@ const STATUS_LABELS: Record<ConnectionItem['status'], string> = {
   revoked: 'Revoked',
 };
 
-/** Whether write access can be asked for: an active OAuth connection, not yet writable, with its server bound. */
 function canEnableWrite(item: ConnectionItem): boolean {
   return (
     item.auth_kind === 'oauth' &&
@@ -20,12 +19,10 @@ function canEnableWrite(item: ConnectionItem): boolean {
   );
 }
 
-/** What a connection row does besides showing itself. */
 export interface RowActions {
   listed: ListedConnectorItem[];
   busyId: string | null;
   onRemove: (item: ConnectionItem) => void;
-  /** Starts the sign-in to a listed connector: connect, or reconnect. */
   onStart: (listedId: string) => void;
   onEnableWrite: (item: ConnectionItem) => void;
   onReview: (item: ConnectionItem) => void;
@@ -88,15 +85,12 @@ function ConnectorRow({ item }: { item: ConnectorListItem }) {
   );
 }
 
-/** Props of the Connected tab. */
 export type ConnectedProps = Omit<RowActions, 'listed'> & {
   connections: ConnectionItem[];
   listed: ListedConnectorItem[];
-  /** Opens the add flow from the empty state; omitted when the page header already offers it. */
   onAdd?: () => void;
 };
 
-/** One sentence and the button that fixes it, shown when a tab has nothing to list. */
 function EmptyState({ text, action }: { text: string; action?: ReactNode }) {
   return (
     <div className="empty-state">
@@ -114,11 +108,6 @@ function AddButton({ label, onAdd }: { label: string; onAdd: () => void }) {
   );
 }
 
-/**
- * The Connected tab: the caller's connections, then the apps they can connect.
- * @param props - the connections, the listed apps, the row actions and the add handler.
- * @returns the panel.
- */
 export function ConnectedPanel({ connections, onAdd, ...actions }: ConnectedProps) {
   return (
     <>
@@ -140,11 +129,6 @@ export function ConnectedPanel({ connections, onAdd, ...actions }: ConnectedProp
   );
 }
 
-/**
- * The Custom connectors tab: connectors added by address, with their tool counts.
- * @param props - the connectors and the add handler.
- * @returns the panel.
- */
 export function CustomPanel({
   connectors,
   onAdd,

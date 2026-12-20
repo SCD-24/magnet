@@ -23,7 +23,6 @@ fn cfg(ca: &TestCa, uris: &[&str]) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
 }
 
-/// Accepts one connection; yields the peer workload, or the handshake error.
 async fn serve_once(
     config: Arc<ServerConfig>,
 ) -> (SocketAddr, JoinHandle<io::Result<Option<String>>>) {
@@ -40,7 +39,6 @@ async fn serve_once(
     (addr, task)
 }
 
-/// Connects and reads one byte, so a TLS 1.3 late rejection surfaces here.
 async fn connect(addr: SocketAddr, config: Arc<ClientConfig>) -> io::Result<()> {
     let tcp = TcpStream::connect(addr).await?;
     let name = ServerName::try_from(TEST_DNS_NAME).unwrap();

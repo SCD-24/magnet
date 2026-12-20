@@ -12,7 +12,6 @@ const TOKEN = 'hvs.super-secret-token';
 const lease = (seconds: number, renewable = true): Response =>
   new Response(JSON.stringify({ auth: { lease_duration: seconds, renewable } }), { status: 200 });
 
-/** A mocked Vault client and a manual clock: `fire()` runs the one scheduled callback. */
 function setup(replies: (() => Response | Promise<Response>)[]) {
   const queue = [...replies];
   const fetchMock = vi.fn(async (...args: [string, RequestInit]) => {
@@ -119,7 +118,6 @@ describe('startTokenRenewal', () => {
 
   it.each([400, 403])('stops with an error on a %i: retrying cannot help', async (status) => {
     const denied = (): Response => new Response('{"errors":["permission denied"]}', { status });
-    // The first call is followed by one lookup-self (#1141); a later refusal is not.
     const t = setup([denied, denied]);
     await t.settle();
     expect(t.schedule).not.toHaveBeenCalled();

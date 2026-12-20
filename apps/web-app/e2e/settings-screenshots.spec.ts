@@ -15,7 +15,6 @@ test.skip(
 );
 test.use({ colorScheme: 'light' });
 
-/** Opens one settings page and waits for the settings sidebar. */
 async function open(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await expect(settingsNav(page)).toBeVisible();
@@ -34,7 +33,6 @@ test('settings pages, full-page screenshots', async ({ page }) => {
   }
 });
 
-/** A running shared computer with two agents (`SharedComputerStatus`), as `GET /v1/computer` sends it. */
 const RUNNING_COMPUTER = {
   exists: true,
   vm_id: 'vm-shared',
@@ -49,7 +47,6 @@ const RUNNING_COMPUTER = {
 };
 const NO_PACKAGES = { approved: [], offer: null, shared: true, autoReinstall: true };
 
-/** Answers GET `glob` with a JSON body; other methods go on to the mock server. */
 async function stubGet(page: Page, glob: string, body: unknown): Promise<void> {
   await page.route(glob, (route) =>
     route.request().method() === 'GET'
@@ -124,7 +121,6 @@ test('settings dark theme and keyboard focus screenshots', async ({ page }) => {
   await open(page, '/settings/tools');
   const heading = page.getByRole('heading', { level: 1, name: 'Tools' });
   await expect(heading).toBeVisible();
-  // A key press first, so the browser treats the next focus as keyboard focus (:focus-visible).
   await page.keyboard.press('Shift');
   await heading.focus();
   await page.screenshot({ path: `${OUT_DIR}/tools-focus-heading-1280.png` });

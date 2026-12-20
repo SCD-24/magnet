@@ -1,6 +1,3 @@
-//! Per-VM limits: unit tests on [`VmQuota`] with an injected clock, config
-//! parsing, and listener-level tests through the VM proxy.
-
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -18,16 +15,11 @@ use crate::test_util::{
     default_reply, fake_server, http_response, launch, raw, Harness, MapLookup,
 };
 
-/// Test destination name.
 const UP: &str = "up.test";
-/// Public address the fake DNS returns for [`UP`].
 const PUBLIC_IP: &str = "93.184.216.34";
-/// One hour of injected clock time.
 const HOUR: u64 = 3_600;
-/// Upper bound before a cut test fails instead of hanging.
 const CUT_GUARD: Duration = Duration::from_secs(10);
 
-/// A clock the test moves by hand, in whole seconds.
 fn manual_clock() -> (Clock, Arc<AtomicU64>) {
     let secs = Arc::new(AtomicU64::new(0));
     let read = secs.clone();
@@ -106,7 +98,6 @@ fn per_vm_limits_parse_with_defaults_and_reject_malformed() {
     }
 }
 
-/// Proxy whose VM path dials `route` for [`UP`].
 async fn harness(route: SocketAddr, tweak: impl FnOnce(&mut ProxyConfig)) -> Harness {
     let (upstream, log) = fake_server(default_reply).await;
     launch(upstream, log, true, move |c| {
@@ -131,7 +122,6 @@ async fn echo_server() -> SocketAddr {
     addr
 }
 
-/// An address that refuses connections.
 async fn dead_addr() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     listener.local_addr().unwrap()
@@ -146,7 +136,6 @@ fn connect_from(vm: &str) -> String {
     format!("MAGNET-VM 1 {vm}\r\nCONNECT {t} HTTP/1.1\r\nHost: {t}\r\nConnection: close\r\n\r\n")
 }
 
-/// Sends a CONNECT from `vm` and returns the open stream and the response head.
 async fn open_tunnel(proxy: SocketAddr, vm: &str) -> (TcpStream, String) {
     let mut s = TcpStream::connect(proxy).await.unwrap();
     let req = format!("MAGNET-VM 1 {vm}\r\nCONNECT {UP}:443 HTTP/1.1\r\nHost: {UP}:443\r\n\r\n");
@@ -227,8 +216,6 @@ async fn plain_body_crossing_budget_is_cut_then_vm_gets_429() {
     let h = harness(upstream, |c| c.vm.daily_bytes_per_vm = 15).await;
     let (status, text) = raw(h.vm, &get_from("VMA")).await;
     assert!(status == 200 && text.ends_with(body), "{text}");
-    // 10 more bytes cross the 15-byte budget: the body ends in a body error
-    // (hyper may abort before the head is flushed), never a clean relay.
     let (_, text) = raw(h.vm, &get_from("VMA")).await;
     assert!(!text.contains(body) && !text.contains("reason"), "{text}");
     let (status, text) = raw(h.vm, &get_from("VMA")).await;

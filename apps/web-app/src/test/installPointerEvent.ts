@@ -1,4 +1,3 @@
-/** jsdom (v20) has no PointerEvent; installs a MouseEvent-based stand-in carrying pointerType. */
 export function installPointerEvent(): void {
   if ('PointerEvent' in window) return;
   class PointerEventStandIn extends MouseEvent {

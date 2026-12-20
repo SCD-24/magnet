@@ -1,6 +1,5 @@
 import type { ModelBlock } from '@magnet/runtime-contracts';
 
-/** Response block shape (structural subset of the proto ContentBlock). */
 export interface ResponseBlock {
   block:
     | { case: 'text'; value: string }
@@ -16,12 +15,6 @@ function parseJson(raw: string): unknown {
   }
 }
 
-/**
- * Convert response blocks into model blocks (text and tool_use only).
- * @param blocks - structured blocks from the gateway.
- * @param text - fallback plain text when there are no blocks.
- * @returns the model blocks.
- */
 export function toModelBlocks(blocks: ResponseBlock[] | undefined, text: string): ModelBlock[] {
   const out: ModelBlock[] = [];
   for (const { block } of blocks ?? []) {

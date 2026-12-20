@@ -1,4 +1,3 @@
-//! Channel approval integration tests (DB-gated on `DATABASE_URL`, fake clients).
 mod common;
 
 use std::sync::atomic::Ordering;
@@ -22,7 +21,6 @@ async fn setup() -> Option<(Seed, Harness)> {
 
 const SUBJECT: &str = "sub-channel";
 
-/// Proposes an action; returns the approval id and its channel code.
 async fn ask(h: &Harness, seed: &Seed, risk: &str) -> (String, String) {
     let out = propose_action(&h.deps, &seed.agent, seed.request())
         .await
@@ -177,8 +175,6 @@ async fn risk_denials_keep_the_attempt_counted_and_success_refunds() {
     seed.cleanup().await;
 }
 
-/// A suspended account, or one whose status cannot be read, is refused before anything is
-/// recorded or signalled; the approval stays pending and can be decided once the account is back.
 #[tokio::test]
 async fn account_not_approved_is_refused_and_leaves_the_approval_pending() {
     let Some((seed, h)) = setup().await else {

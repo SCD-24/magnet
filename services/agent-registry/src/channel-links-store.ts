@@ -5,18 +5,13 @@ import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { effectivePageSize, newId, notFound, paginate } from './common.js';
 
-/** Crockford base32 alphabet used for link codes. */
 export const CODE_ALPHABET = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-/** Link code length in characters. */
 export const CODE_LENGTH = 8;
-/** Link code time-to-live in seconds (10 minutes). */
 export const CODE_TTL_SECS = 600;
-/** Maximum open codes per external sender. */
 export const MAX_OPEN_CODES = 5;
 
 const IDENTITY_COLS = 'id, kind, external_user_id, display, address, is_default_notify, created_at';
 
-/** A channel_identity row. */
 export interface IdentityRow {
   id: string;
   kind: string;
@@ -27,7 +22,6 @@ export interface IdentityRow {
   created_at: Date;
 }
 
-/** Map an identity row to the proto ChannelIdentity shape. */
 export function toIdentity(row: IdentityRow) {
   return {
     id: row.id,
@@ -40,10 +34,6 @@ export function toIdentity(row: IdentityRow) {
   };
 }
 
-/**
- * Generate a random link code.
- * @returns CODE_LENGTH Crockford base32 characters.
- */
 export function generateLinkCode(): string {
   return Array.from(
     { length: CODE_LENGTH },
@@ -51,16 +41,10 @@ export function generateLinkCode(): string {
   ).join('');
 }
 
-/**
- * SHA-256 hex of the uppercased code (what is stored).
- * @param code - user-visible code.
- * @returns hex digest.
- */
 export function hashLinkCode(code: string): string {
   return createHash('sha256').update(code.toUpperCase()).digest('hex');
 }
 
-/** Fields describing a sender to link. */
 export interface CodeInput {
   kind: string;
   externalUserId: string;
@@ -68,13 +52,6 @@ export interface CodeInput {
   address: string;
 }
 
-/**
- * Create a link code for an external sender.
- * @param pool - pg pool.
- * @param input - sender fields.
- * @returns the plaintext code and its expiry.
- * @throws ConnectError ResourceExhausted when too many codes are open.
- */
 export async function createCode(pool: pg.Pool, input: CodeInput) {
   const c = await pool.connect();
   try {
@@ -93,12 +70,6 @@ export async function createCode(pool: pg.Pool, input: CodeInput) {
   }
 }
 
-/**
- * Reject when the sender already has too many open codes.
- * @param pool - pg client.
- * @param input - sender fields.
- * @throws ConnectError ResourceExhausted when the quota is reached.
- */
 async function assertCodeQuota(pool: pg.PoolClient, input: CodeInput): Promise<void> {
   const open = await pool.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM registry.channel_link_code
@@ -131,13 +102,6 @@ async function insertCode(pool: pg.PoolClient, input: CodeInput) {
   return { code, expiresAt: timestampFromDate(expires) };
 }
 
-/**
- * Preview an open link code.
- * @param pool - pg pool.
- * @param code - user-visible code.
- * @returns the sender description.
- * @throws ConnectError NotFound or FailedPrecondition code_expired.
- */
 export async function previewCode(pool: pg.Pool, code: string) {
   const res = await pool.query<CodeInput & { dead: boolean }>(
     `SELECT kind, external_user_id AS "externalUserId", display, address,
@@ -177,12 +141,6 @@ async function consumeCode(c: pg.PoolClient, code: string): Promise<ConsumedRow>
 
 const UNIQUE_VIOLATION = '23505';
 
-/**
- * Lock the user's default-notify slot and report whether they have no identities yet.
- * @param c - pg client.
- * @param userId - owner.
- * @returns true when the user has no identity.
- */
 async function isFirstIdentity(c: pg.PoolClient, userId: string): Promise<boolean> {
   await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`channel_default:${userId}`]);
   const existing = await c.query(
@@ -192,7 +150,6 @@ async function isFirstIdentity(c: pg.PoolClient, userId: string): Promise<boolea
   return existing.rowCount === 0;
 }
 
-/** Insert the identity; returns undefined when (kind, external_user_id) is already taken. */
 async function insertIdentity(c: pg.PoolClient, userId: string, link: ConsumedRow) {
   const first = await isFirstIdentity(c, userId);
   await c.query('SAVEPOINT ins');
@@ -227,23 +184,13 @@ async function ownIdentity(c: pg.PoolClient, identityId: string) {
   return toIdentity(res.rows[0] as IdentityRow);
 }
 
-/**
- * Confirm a link code for a user, creating the identity.
- * @param pool - pg pool.
- * @param userId - confirming user.
- * @param code - user-visible code.
- * @returns the (new or existing own) identity.
- * @throws ConnectError AlreadyExists already_linked when another user owns it.
- */
 export async function confirmCode(pool: pg.Pool, userId: string, code: string) {
-  // The code stays consumed even when linking fails: decide in the tx, commit, throw after.
   const outcome = await withUserContext(pool, userId, async (c) => {
     const link = await consumeCode(c, code);
     const found = await existingIdentity(c, link);
     if (found === undefined) {
       const row = await insertIdentity(c, userId, link);
       if (row !== undefined) return toIdentity(row);
-      // Lost an insert race: the winner may be this same user (concurrent confirm).
       const raced = await existingIdentity(c, link);
       return raced?.user_id === userId ? ownIdentity(c, raced.identity_id) : undefined;
     }
@@ -254,15 +201,6 @@ export async function confirmCode(pool: pg.Pool, userId: string, code: string) {
   return outcome;
 }
 
-/**
- * Resolve an external sender to a user, identity and thread.
- * @param pool - pg pool.
- * @param req - sender and conversation.
- * @param req.kind - channel kind.
- * @param req.externalUserId - sender id.
- * @param req.conversationKey - conversation key.
- * @returns linked=false when unknown.
- */
 export async function resolveSender(
   pool: pg.Pool,
   req: { kind: string; externalUserId: string; conversationKey: string },
@@ -289,14 +227,6 @@ export async function resolveSender(
   return { linked: true, userId: row.user_id, identityId: row.identity_id, threadId };
 }
 
-/**
- * List a user's identities, paginated by id.
- * @param c - user-scoped client.
- * @param userId - owner.
- * @param pageSize - requested size (0 = default).
- * @param pageToken - last id of the previous page.
- * @returns the page and next token.
- */
 export async function listIdentities(
   c: pg.PoolClient,
   userId: string,
@@ -313,13 +243,6 @@ export async function listIdentities(
   return { identities: page.map(toIdentity), nextPageToken: next };
 }
 
-/**
- * Delete a user's identity, promoting the oldest remaining one if it was the default.
- * @param c - user-scoped client.
- * @param userId - owner.
- * @param identityId - identity to remove.
- * @throws ConnectError NotFound when not the user's.
- */
 export async function unlinkIdentity(c: pg.PoolClient, userId: string, identityId: string) {
   const del = await c.query<{ is_default_notify: boolean }>(
     'DELETE FROM registry.channel_identity WHERE id = $1 AND user_id = $2 RETURNING is_default_notify',
@@ -334,13 +257,6 @@ export async function unlinkIdentity(c: pg.PoolClient, userId: string, identityI
   );
 }
 
-/**
- * Make an identity the user's default notification destination.
- * @param c - user-scoped client.
- * @param userId - owner.
- * @param identityId - identity to promote.
- * @throws ConnectError NotFound when not the user's.
- */
 export async function setDefaultIdentity(c: pg.PoolClient, userId: string, identityId: string) {
   await c.query(
     'UPDATE registry.channel_identity SET is_default_notify = false WHERE user_id = $1 AND is_default_notify',
@@ -353,14 +269,6 @@ export async function setDefaultIdentity(c: pg.PoolClient, userId: string, ident
   if (res.rowCount === 0) throw notFound('identity');
 }
 
-/**
- * Whether the user has an identity for the destination.
- * @param c - user-scoped client.
- * @param userId - owner.
- * @param kind - channel kind.
- * @param externalUserId - external id.
- * @returns true when linked.
- */
 export async function destinationAllowed(
   c: pg.PoolClient,
   userId: string,
@@ -374,12 +282,6 @@ export async function destinationAllowed(
   return (res.rowCount ?? 0) > 0;
 }
 
-/**
- * The user's default notification identity, if any.
- * @param c - user-scoped client.
- * @param userId - owner.
- * @returns the identity or undefined.
- */
 export async function defaultIdentity(c: pg.PoolClient, userId: string) {
   const res = await c.query<IdentityRow>(
     `SELECT ${IDENTITY_COLS} FROM registry.channel_identity

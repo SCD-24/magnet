@@ -1,12 +1,9 @@
-//! The in-memory wake store against the behaviour every `WakeStore` shares.
-
 use computer_runtime::memory::MemWakes;
 
 use crate::common::actions::TASK;
 use crate::common::wake::behaves_as_a_wake_store;
 use crate::common::{shared, Fixture, AGENT, USER};
 
-/// A second agent of `USER`.
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
 #[tokio::test]

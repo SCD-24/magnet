@@ -1,6 +1,3 @@
-//! A row that says RUNNING or PAUSED while the driver holds no VMM (the runtime restarted and
-//! the guest did not survive) against Postgres: startup reconcile, use, and the idle sweep.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::config::IdleTimers;
 use computer_runtime::driver::VmDriver;
@@ -18,21 +15,18 @@ const TIMERS: IdleTimers = IdleTimers {
     archive_after: 2_592_000,
 };
 
-/// Starts a shared VM for a fresh user; returns `(user, row)`.
 async fn running_vm(e: &Env) -> (String, VmRow) {
     let (user, _) = seed(&e.admin).await;
     let row = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
     (user, row)
 }
 
-/// Starts a shared VM for a fresh user and pauses it; returns `(user, row)`.
 async fn paused_vm(e: &Env) -> (String, VmRow) {
     let (user, row) = running_vm(e).await;
     e.lifecycle.sleep(&shared(&user)).await.unwrap();
     (user, row)
 }
 
-/// How many `op` driver calls were made for `row` (sweeps drive other rows too).
 fn calls_of(e: &Env, row: &VmRow, op: &str) -> usize {
     let calls = e.driver.calls();
     calls
@@ -45,13 +39,11 @@ async fn state(e: &Env, user: &str) -> VmState {
     e.lifecycle.status(&shared(user)).await.unwrap().state
 }
 
-/// Drops the VMM behind `row` while its row stays as it is, as a runtime restart does.
 async fn lose_vmm(e: &Env, row: &VmRow) {
     e.driver.stop(&row.spec()).await.unwrap();
     assert!(!e.driver.has_vmm(&row.spec()).await.unwrap());
 }
 
-/// `(from, to)` of the `vmm_lost` events of the VM.
 async fn lost_events(e: &Env, user: &str, vm_id: &str) -> Vec<(Option<String>, String)> {
     events(&e.admin, user, vm_id)
         .await
@@ -73,7 +65,6 @@ async fn startup_reconcile_fails_a_running_row_without_a_vmm_and_leaves_paused_r
     lose_vmm(&e, &run).await;
     lose_vmm(&e, &pause).await;
 
-    // The sweep covers every VM in the database, so other runs' rows may add to the count.
     assert!(e.lifecycle.reconcile_vmms().await >= 1);
 
     assert_eq!(state(&e, &run_user).await, VmState::Failed);
@@ -185,7 +176,6 @@ async fn idle_tick_never_fails_a_hibernated_row_as_vmm_lost() {
     e.clock.advance(TIMERS.archive_after);
     e.lifecycle.idle_tick(&TIMERS).await;
 
-    // The normal archive stage may retire it; vmm_lost never applies.
     assert_ne!(state(&e, &user).await, VmState::Failed);
     assert_eq!(lost_events(&e, &user, &row.id).await.len(), 0);
 }
@@ -223,7 +213,6 @@ async fn idle_tick_keeps_a_paused_row_whose_failed_hibernate_left_a_snapshot() {
     e.clock.advance(TIMERS.hibernate_after);
     e.lifecycle.idle_tick(&TIMERS).await;
 
-    // The snapshot exists, so a reset would delete it: the row is not failed.
     assert_eq!(state(&e, &user).await, VmState::Paused);
     assert_eq!(calls_of(&e, &row, "hibernate"), 1);
     assert_eq!(lost_events(&e, &user, &row.id).await.len(), 0);
@@ -245,7 +234,6 @@ async fn ensure_running_refuses_a_failed_row_that_has_a_snapshot_without_resetti
         return;
     };
     let (user, row) = paused_vm(&e).await;
-    // The guest is gone but a snapshot exists; the wake that tries to use it fails the row.
     e.driver.hibernate(&row.spec()).await.unwrap();
     e.driver.fail_on("resume");
     e.driver.fail_on("restore");
@@ -274,7 +262,6 @@ async fn reconcile_leaves_a_running_row_without_a_vmm_that_has_a_snapshot() {
         return;
     };
     let (user, row) = running_vm(&e).await;
-    // A hibernate that took effect while the row never left RUNNING.
     e.driver.hibernate(&row.spec()).await.unwrap();
     assert!(!e.driver.has_vmm(&row.spec()).await.unwrap());
     assert!(e.driver.has_snapshot(&row.spec()).await.unwrap());

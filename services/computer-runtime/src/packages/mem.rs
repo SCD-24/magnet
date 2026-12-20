@@ -1,10 +1,3 @@
-//! In-memory [`PackageStore`] for unit tests. Mirrors the Postgres rules: approvals keyed by
-//! `(user, package)`, one open offer per VM, offers that only move forward.
-//!
-//! `MemStore::delete_vm` does not call [`PackagesMem::drop_vm_offers`]: the two stores are
-//! separate, so a test that deletes a VM drops its offers itself (Postgres cascades).
-
-// Test double: its mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
 
 use std::collections::HashMap;
@@ -21,21 +14,17 @@ use super::store::{
 use crate::clock::{Clock, SystemClock};
 use crate::store::StoreError;
 
-/// A recorded event: `(user_id, vm_id, type, payload)`.
 pub type RecordedEvent = (String, String, String, Value);
 
 #[derive(Default)]
 struct Inner {
-    /// `(user_id, row)` in approval order.
     approved: Vec<(String, ApprovedPackage)>,
     offers: Vec<Offer>,
     events: Vec<RecordedEvent>,
-    /// `auto_reinstall` per user; absent means on.
     auto_reinstall: HashMap<String, bool>,
 }
 
 impl Inner {
-    /// Finishes the user's installing offers of `vm_id` that were abandoned by `now`.
     fn settle_abandoned(&mut self, user_id: &str, vm_id: &str, now: i64) {
         let own = self
             .offers
@@ -50,7 +39,6 @@ impl Inner {
     }
 }
 
-/// A process-local package store; its timestamps come from its clock.
 pub struct PackagesMem {
     inner: Mutex<Inner>,
     clock: Arc<dyn Clock>,
@@ -63,13 +51,11 @@ impl Default for PackagesMem {
 }
 
 impl PackagesMem {
-    /// An empty store on the wall clock.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// An empty store whose timestamps come from `clock`.
     #[must_use]
     pub fn with_clock(clock: Arc<dyn Clock>) -> Self {
         Self {
@@ -82,7 +68,6 @@ impl PackagesMem {
         self.clock.now_secs()
     }
 
-    /// Drops every offer of `vm_id`, as the foreign-key cascade does when the VM row is deleted.
     pub fn drop_vm_offers(&self, vm_id: &str) {
         self.inner
             .lock()
@@ -91,7 +76,6 @@ impl PackagesMem {
             .retain(|o| o.vm_id != vm_id);
     }
 
-    /// Every event appended so far, in order.
     #[must_use]
     pub fn events(&self) -> Vec<RecordedEvent> {
         self.inner.lock().unwrap().events.clone()
@@ -144,7 +128,6 @@ impl PackageStore for PackagesMem {
             }),
         };
         let mut g = self.inner.lock().unwrap();
-        // Restamped, so it moves to the end of the oldest-first order, as in Postgres.
         g.approved
             .retain(|(u, p)| !(u == user_id && p.package == entry.package));
         g.approved.push((user_id.to_owned(), row));

@@ -1,10 +1,3 @@
-//! Guest-VM listener tests, plus the 4212 idle timeout and the decision log.
-//!
-//! Loopback test upstreams are neither public nor on port 80/443, so tests
-//! map `up.test` to a public address in the fake DNS (policy sees a public
-//! name) and set `vm_test_route`, a `cfg(test)`-only seam that dials the
-//! loopback upstream after every check has passed.
-
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::io;
@@ -31,23 +24,14 @@ use crate::vm::policy::HostList;
 use crate::vm::target::is_private_listed;
 use crate::vm::GateMode;
 
-/// Test destination name.
 const UP: &str = "up.test";
-/// Public address the fake DNS returns for [`UP`].
 const PUBLIC_IP: &str = "93.184.216.34";
-/// Name listed in the VM private allowlist by the tests below.
 const LISTED: &str = "magnet.home.arpa";
-/// Private address the fake DNS returns for [`LISTED`] and for [`OTHER`].
 const PRIVATE_IP: &str = "192.168.1.10";
-/// Private name that is never listed.
 const OTHER: &str = "other.home.arpa";
-/// Preamble sent by the test guest.
 const PREAMBLE: &str = "MAGNET-VM 1 VM01\r\n";
-/// Idle timeout used by the keep-alive test.
 const IDLE: Duration = Duration::from_secs(1);
-/// Upper bound before the keep-alive test fails instead of hanging.
 const IDLE_GUARD: Duration = Duration::from_secs(10);
-/// Body larger than the service cap (5 MiB).
 const BIG: usize = 6 * 1024 * 1024;
 
 pub(super) async fn vm_harness(tweak: impl FnOnce(&mut ProxyConfig)) -> Harness {
@@ -83,7 +67,6 @@ fn vm_get(method: &str, url: &str, extra: &str) -> String {
     format!("{PREAMBLE}{method} {url} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{extra}\r\n")
 }
 
-/// Sends a CONNECT and returns the open stream and the response head.
 async fn open_tunnel(vm: SocketAddr) -> (TcpStream, String) {
     let mut s = TcpStream::connect(vm).await.unwrap();
     let req = format!("{PREAMBLE}CONNECT {UP}:443 HTTP/1.1\r\nHost: {UP}:443\r\n\r\n");
@@ -227,8 +210,6 @@ async fn idle_keep_alive_on_service_listener_is_closed() {
     assert!(started.elapsed() >= IDLE);
 }
 
-/// Upstream that sends a chunked 200, then one 1-byte chunk every `gap`,
-/// `chunks` times, then ends the body cleanly.
 async fn trickle_server(chunks: usize, gap: Duration) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -332,8 +313,6 @@ thread_local! {
     static THREAD_LOG: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Writes log output into the current thread's buffer. The test runtime is
-/// single-threaded, so the proxy tasks it spawns log into the test's buffer.
 struct ThreadLog;
 
 impl io::Write for ThreadLog {
@@ -347,9 +326,6 @@ impl io::Write for ThreadLog {
     }
 }
 
-/// Installs a global subscriber once. A scoped `set_default` is not enough:
-/// with a single registered dispatcher, tracing caches callsite interest from
-/// whichever test thread hits the callsite first.
 pub(super) fn capture_logs() {
     static INIT: Once = Once::new();
     INIT.call_once(|| {
@@ -389,7 +365,6 @@ async fn one_decision_line_per_request_without_path_or_query() {
     }
 }
 
-/// New settings only; the pre-existing ones are covered in `proxy_tests`.
 #[test]
 fn idle_timeout_and_vm_config_are_read_from_vars() {
     let c = ProxyConfig::from_vars(&|_| None).unwrap();
@@ -430,7 +405,6 @@ fn idle_timeout_and_vm_config_are_read_from_vars() {
     assert!(ProxyConfig::from_vars(&zero).is_err());
 }
 
-/// Fake DNS: [`UP`] is public, [`LISTED`] and [`OTHER`] share one private address.
 fn private_dns(c: &mut ProxyConfig, listed: &str) {
     c.lookup = MapLookup::of(&[(UP, PUBLIC_IP), (LISTED, PRIVATE_IP), (OTHER, PRIVATE_IP)]);
     c.vm_private_allowlist.insert(listed.into());
@@ -474,13 +448,6 @@ async fn listed_private_host_is_tunnelled_and_only_that_host_port() {
     }
 }
 
-/// Shows a listed name is forwarded end to end and other names and the IP
-/// literal are refused. `vm_test_route` pins both clients to the upstream, so
-/// this does not show the allowlist's effect: that is pinned by
-/// `vm_egress_uses_only_the_vm_private_allowlist` and by `proxy_tests`
-/// (`allowlisted_private_host_port_is_reachable`,
-/// `name_resolving_to_private_address_is_refused`,
-/// `allowlist_does_not_cover_other_ports`).
 #[tokio::test]
 async fn listed_private_host_is_forwarded_for_plain_get_and_only_that_host_port() {
     let h = vm_harness(|c| {

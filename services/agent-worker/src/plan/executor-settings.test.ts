@@ -38,9 +38,7 @@ const step = (): PlanStep => ({
 const use = (action: string, input: Record<string, unknown>) => ({
   ...{ toolUseId: 'tu1', modelName: `plan__${action}`, action, input },
 });
-/** The statements the query mock saw, as text. */
 const sqls = () => mocks.query.mock.calls.map((call) => String(call[0]));
-/** The query mock answers the role statement, the show, then the settings read. */
 function answerShow(view: string, context: 'ok' | 'fails') {
   mocks.query
     .mockResolvedValueOnce({ rows: [] })
@@ -54,7 +52,6 @@ function answerShow(view: string, context: 'ok' | 'fails') {
     mocks.query.mockRejectedValueOnce(new Error('do-not-log-this-text'));
   }
 }
-/** The unwrapped result of a show use. */
 async function shown(view: string): Promise<Record<string, unknown>> {
   const out = await runPlanCall(step(), use('show', { plan: PLAN, view }));
   if (!('result' in out)) throw new Error('expected a tool result');

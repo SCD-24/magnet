@@ -7,7 +7,6 @@ import { agentMarkSvg, brandFiles, iconFiles, productMarkSvg } from './brandSvg'
 const PUBLIC_DIR = join(__dirname, '..', '..', '..', 'public');
 const BRAND_DIR = join(PUBLIC_DIR, 'brand');
 const UPDATE = process.env.UPDATE_BRAND_SVG === '1';
-/** What no generated file may hold: script, animation, state marks or colour functions. */
 const MOVING = /<script|<animate|<set |@keyframes|transition|animation|data-state|data-ring/;
 const COLOR_FUNCTIONS = /color-mix|light-dark/;
 const PRODUCT_FILES = ['logo-mark.svg', 'logo-wordmark.svg'];

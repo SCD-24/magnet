@@ -26,7 +26,6 @@ const a1 = fixture('A1');
 const a2 = fixture('A2');
 const b1 = fixture('B1');
 
-/** Seed users A and B, agents a1/a2 owned by A and b1 owned by B (as the migrator). */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `cvm-${A}`]);
@@ -72,7 +71,6 @@ describe.skipIf(!dbUrl)('computer.vm (0028, integration)', () => {
       await c.query(VM_SQL, [fixture('3'), A, 'isolated', a1]);
       await c.query(VM_SQL, [fixture('4'), A, 'isolated', a2]);
       await expectDenied(c, VM_SQL, [fixture('5'), A, 'isolated', a1], PG_UNIQUE_VIOLATION);
-      // Another user's own shared VM is unaffected by A's.
       await asTenant(c, B);
       await c.query(VM_SQL, [fixture('6'), B, 'shared', null]);
     });
@@ -82,8 +80,6 @@ describe.skipIf(!dbUrl)('computer.vm (0028, integration)', () => {
     await inTx(async (c) => {
       await seed(c);
       await c.query('SET LOCAL ROLE computer_service');
-      // RLS WITH CHECK runs before CHECK constraints: an isolated VM without an owned agent
-      // is refused there, a shared VM carrying an agent by the vm_kind_agent constraint.
       await expectDenied(c, VM_SQL, [fixture('1'), A, 'isolated', null], PG_INSUFFICIENT_PRIVILEGE);
       await expectDenied(c, VM_SQL, [fixture('2'), A, 'shared', a1], PG_CHECK_VIOLATION);
     });

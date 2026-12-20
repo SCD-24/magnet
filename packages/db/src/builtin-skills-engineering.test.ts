@@ -7,7 +7,6 @@ import {
 } from '@magnet/api-contract/skills';
 import { describe, expect, it } from 'vitest';
 
-/** The text of one migration file. */
 function migrationSql(file: string): string {
   return readFileSync(new URL(`../../../db/migrations/${file}`, import.meta.url), 'utf8');
 }
@@ -18,7 +17,6 @@ const COMPUTER_USE_SQL = migrationSql('0338_computer_use_safety_key.sql');
 const TESTING_KEYS = ENGINEERING_SKILL_KEYS.slice(19);
 const COMPUTER_USE_KEY = 'computer-use-safety';
 
-/** The quoted keys inside the one list of `sql` that `pattern` captures. */
 function quotedKeys(sql: string, pattern: RegExp): string[] {
   const list = pattern.exec(sql)?.[1] ?? '';
   return [...list.matchAll(/'([^']*)'/g)].map((match) => match[1] ?? '');

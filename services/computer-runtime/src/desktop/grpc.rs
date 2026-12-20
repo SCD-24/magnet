@@ -1,6 +1,3 @@
-//! The gRPC driver: `GrpcDesktopDriver` calls the VM daemon's mTLS `Desktop` service, one
-//! cached channel per VM for desktop starts, control locks, key pushes and inputs.
-
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -29,25 +26,16 @@ use super::{
 use crate::driver::{DriverError, VmSpec};
 use crate::packages::DebEntry;
 
-/// Talks to the VM daemon of each VM over mTLS. Desktop starts, control locks, key pushes and
-/// inputs share one cached channel per VM (`channel_cache`); every other call dials its own.
 pub struct GrpcDesktopDriver {
     pub(super) dialer: Arc<dyn DaemonDialer>,
     keys: Arc<KeyState>,
     pub(super) ready_wait: dial::ReadyWait,
     pub(super) channels: ChannelCache,
-    /// VMs whose daemon answered `SetClock` with UNIMPLEMENTED, so that is logged once per VM
-    /// until `forget` drops it (the lifecycle forgets a VM on every bring-up).
     pub(super) clock_unsupported: Mutex<HashSet<String>>,
-    /// VMs whose daemon answered `PostRestore` with UNIMPLEMENTED, logged once per VM likewise.
     pub(super) post_restore_unsupported: Mutex<HashSet<String>>,
 }
 
 impl GrpcDesktopDriver {
-    /// Dials the daemon by URL: `url_template` is its gRPC URL with `{vm_id}` standing for the
-    /// VM id and `tls_domain` the server name its certificate must carry (a [`UrlDialer`]).
-    /// Each input is preceded by a push of `keys` (the key set the Policy Guard published to
-    /// this runtime), and so are each desktop stream and each control token on it.
     #[must_use]
     pub fn new(
         tls: MtlsConfig,
@@ -59,8 +47,6 @@ impl GrpcDesktopDriver {
         Self::with_dialer(Arc::new(dialer), keys)
     }
 
-    /// Reaches each VM's daemon through `dialer`; `keys` as in [`Self::new`]. `ready` waits
-    /// up to [`crate::config::DEFAULT_VM_READY_TIMEOUT_SECS`].
     #[must_use]
     pub fn with_dialer(dialer: Arc<dyn DaemonDialer>, keys: Arc<KeyState>) -> Self {
         Self {
@@ -73,7 +59,6 @@ impl GrpcDesktopDriver {
         }
     }
 
-    /// Makes `ready` give up after `cap`.
     #[must_use]
     pub fn with_ready_timeout(mut self, cap: Duration) -> Self {
         self.ready_wait.cap = cap;
@@ -84,7 +69,6 @@ impl GrpcDesktopDriver {
         Ok(desktop_client(self.dialer.connect(vm).await?))
     }
 
-    /// Notes that the daemon of `vm_id` has no `SetClock`; logged the first time per VM only.
     fn clock_unsupported(&self, vm_id: &str) -> ClockOutcome {
         let mut seen = self
             .clock_unsupported
@@ -100,7 +84,6 @@ impl GrpcDesktopDriver {
     }
 }
 
-/// `now` in nanoseconds since the Unix epoch, as `SetClock` takes it.
 pub(super) fn unix_nanos(now: SystemTime) -> Result<i64, DriverError> {
     let since = now
         .duration_since(UNIX_EPOCH)
@@ -108,9 +91,6 @@ pub(super) fn unix_nanos(now: SystemTime) -> Result<i64, DriverError> {
     i64::try_from(since.as_nanos()).map_err(|_| DriverError::new("host clock past the year 2262"))
 }
 
-/// Whether `s` is the daemon's own failure answer. The code alone cannot tell: tonic's client makes
-/// `INTERNAL` and `PERMISSION_DENIED` itself out of an HTTP/2 error such as a dropped connection,
-/// after which the input may still land.
 pub(super) fn daemon_answered_failure(s: &tonic::Status) -> bool {
     matches!(
         (s.code(), s.message()),
@@ -119,18 +99,14 @@ pub(super) fn daemon_answered_failure(s: &tonic::Status) -> bool {
     )
 }
 
-/// A `Desktop` client on `channel` that decodes responses up to [`MAX_DAEMON_RESPONSE_BYTES`].
 pub(super) fn desktop_client(channel: Channel) -> DesktopClient<Channel> {
     DesktopClient::new(channel).max_decoding_message_size(MAX_DAEMON_RESPONSE_BYTES)
 }
 
-/// The driver error of a call the daemon answered with `s`, or that failed with it.
 pub(super) fn daemon_error(s: &tonic::Status) -> DriverError {
     DriverError::new(format!("vm-daemon: {}", s.code()))
 }
 
-/// What a failed `AgentInput` call means: the daemon's refusals and failure answers, else no
-/// answer of the daemon's own (the input may still have run).
 fn input_error(s: &tonic::Status) -> InputError {
     let (code, message) = (s.code(), s.message());
     match code {
@@ -149,8 +125,6 @@ fn input_error(s: &tonic::Status) -> InputError {
     }
 }
 
-/// Forwards the viewer's side of a desktop stream to the daemon until `to_rx` closes or the
-/// stream does, re-pushing the key set before each control token so the token's key is known.
 async fn pump_to_daemon(
     keys: Arc<KeyState>,
     channel: Channel,
@@ -223,8 +197,6 @@ impl DesktopDriver for GrpcDesktopDriver {
         }
     }
 
-    /// Dials the daemon afresh (no cached channel, as the guest is about to stop running) and
-    /// calls `SyncFilesystems`, all within [`SYNC_FILESYSTEMS_DEADLINE`].
     async fn sync_filesystems(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let call = async {
             let mut client = self.client(vm).await?;
@@ -253,7 +225,6 @@ impl DesktopDriver for GrpcDesktopDriver {
             destination: input.destination.clone(),
             credential_handle: input.credential_handle.clone(),
         };
-        // The key push counts too: a deadline bounds when the input can still land.
         let call = async {
             let keyed = self.channels.keyed(self.dialer.as_ref(), vm, &self.keys);
             let channel = keyed.await.map_err(InputError::Driver)?;

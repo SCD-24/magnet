@@ -1,6 +1,3 @@
-//! `devflow changes <base>..<head>`: changed files, check files, added skip markers
-//! and the dependency hash, on temp repos. Config and lockfile names are data here.
-
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -10,12 +7,10 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
-/// sha256 of the empty string.
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
 const REFUSED: &str = "refused: grafts or a shallow repository";
 
-/// Runs git in `dir`; returns its trimmed stdout.
 fn git(dir: &Path, args: &[&str]) -> String {
     let out = Command::new("git")
         .args(args)
@@ -28,7 +23,6 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_owned()
 }
 
-/// A temp repo, a temp HOME and the commits made so far.
 struct Fixture {
     repo: TempDir,
     home: TempDir,
@@ -49,8 +43,6 @@ impl Fixture {
         fixture
     }
 
-    /// A fixture with a first commit holding `first` and a second holding `second`
-    /// with `removed` deleted.
     fn two(first: &[(&str, &str)], second: &[(&str, &str)], removed: &[&str]) -> Self {
         let mut fixture = Self::new();
         fixture.commit(first, &[]);
@@ -78,7 +70,6 @@ impl Fixture {
         id
     }
 
-    /// `<first commit>..<last commit>`.
     fn range(&self) -> String {
         format!(
             "{}..{}",
@@ -88,7 +79,6 @@ impl Fixture {
     }
 }
 
-/// Runs devflow on `repo` with `args`; returns exit code, stdout and stderr.
 fn devflow(repo: &Path, home: &Path, args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_devflow"))
         .arg("--repo")
@@ -103,7 +93,6 @@ fn devflow(repo: &Path, home: &Path, args: &[&str]) -> (i32, String, String) {
     (code, text(&out.stdout), text(&out.stderr))
 }
 
-/// The `data` of `changes --machine <range>` on `repo`; asserts exit 0.
 fn data_at(repo: &Path, home: &Path, range: &str) -> Value {
     let (code, out, err) = devflow(repo, home, &["changes", "--machine", range]);
     assert_eq!(code, 0, "{out}{err}");
@@ -151,7 +140,6 @@ fn a_manifest_a_ci_file_gitattributes_and_a_deleted_test_are_check_files() {
     ];
     let second = [
         ("package.json", "{\"name\": \"x\"}\n"),
-        // A data path the check-file classifier must recognise, not a product reference.
         (".github/workflows/ci.yml", "on: push\n"),
         (".gitattributes", "* text=auto\n"),
         ("src/x.py", "x = 2\n"),

@@ -6,19 +6,14 @@ import { useSectionActions, type SectionActions } from './sectionActions';
 import type { RailDrawer } from './useRailDrawer';
 import { useRailSections, type RailSections } from './useRailSections';
 
-/** What ChatView hands to the rail for the agent lists and user-made sections. */
 export interface RailSectionsProps {
-  /** Agents that are in no section: the TEAMMATES list. */
   agents: Agent[];
-  /** Every agent the rail shows (not hidden), in or out of a section. */
   visible: Agent[];
-  /** Hidden agents, listed in the Hidden group whatever their section. */
   hiddenAgents: Agent[];
   sections: RailSectionView[];
   onToggleSection: (id: string, open: boolean) => void;
 }
 
-/** The lists to draw plus the actions on the sections. */
 export interface RailSectionViews extends RailSectionsProps {
   control: RailSections;
 }
@@ -47,15 +42,6 @@ function splitAgents(
   };
 }
 
-/**
- * Splits the agents into the rail's lists. Visible agents keep their order. Hidden agents stay in
- * the Hidden group and archived agents under ARCHIVED; both keep their section membership. If every
- * agent is hidden, all of them are shown, as the rail did before sections.
- * @param scope - who the sections belong to (the username).
- * @param lists - the active and archived agents.
- * @param hiddenIds - ids of the hidden agents.
- * @returns the lists to draw, the open/close handler and the section actions (`control`).
- */
 export function useRailSectionViews(
   scope: string,
   lists: { agents: Agent[]; archivedAgents?: Agent[] },
@@ -76,14 +62,6 @@ export function useRailSectionViews(
   return useMemo(() => ({ ...views, control }), [views, control]);
 }
 
-/**
- * The rail's lists, section handlers and the section name dialog, for ChatView.
- * @param scope - who the sections belong to (the username).
- * @param lists - the active and archived agents.
- * @param hiddenIds - ids of the hidden agents.
- * @param drawer - the phone drawer, which closes before the dialog opens.
- * @returns the lists, the handlers (create, rename, delete, reorder, move an agent), the dialog to render (with the live region for results).
- */
 export function useRailSectionWiring(
   scope: string,
   lists: { agents: Agent[]; archivedAgents?: Agent[] },

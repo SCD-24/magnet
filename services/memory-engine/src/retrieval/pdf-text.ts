@@ -1,30 +1,16 @@
-/**
- * Text of a PDF for the index. A PDF is hostile input and this process holds a database sign-in and
- * an object-store key, so the parser runs in a child process given an empty environment and only
- * three stdio pipes, never in this process or a worker thread.
- */
 import { spawn } from 'node:child_process';
 import type { ChildProcess, SpawnOptions } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 
-/** Most pages whose text is read. */
 export const MAX_PDF_PAGES = 300;
-/** Most characters of extracted text kept (1 MiB). */
 export const MAX_PDF_TEXT_CHARS = 1_048_576;
-/** Wall-clock limit of one extraction; the child is killed when it passes. */
 export const PDF_TIMEOUT_MS = 30_000;
-/** Most bytes of the child's answer read (2 MiB); more is a failure. */
 export const MAX_PDF_ANSWER_BYTES = 2_097_152;
-/** Most extraction children at once. */
 export const MAX_PDF_CHILDREN = 2;
 const CHILD_HEAP_MB = 256;
 const NEWLINE = 0x0a;
 
-/**
- * pdf.js options: no scripting, font, URL, range, stream or XFA work; nothing is fetched and no
- * code is built from PDF content.
- */
 export const PDF_OPTIONS = {
   verbosity: 0,
   isEvalSupported: false,
@@ -44,33 +30,24 @@ export const PDF_OPTIONS = {
   iccUrl: undefined,
 };
 
-/** Why an extraction failed. */
 export type PdfFailure = 'encrypted' | 'malformed' | 'timeout' | 'failed';
-/** The text of a PDF with `[page N]` marks and its page count, or why there is none. */
 export type PdfText = { text: string; pages: number } | PdfFailure;
-/** Caps of one extraction. */
 export interface PdfLimits {
   maxPages: number;
   maxChars: number;
   timeoutMs: number;
 }
-/** The caps the index uses. */
 export const DEFAULT_PDF_LIMITS: PdfLimits = {
   maxPages: MAX_PDF_PAGES,
   maxChars: MAX_PDF_TEXT_CHARS,
   timeoutMs: PDF_TIMEOUT_MS,
 };
-/** What an extraction runs with; tests replace the source and the spawn function. */
 export interface PdfDeps {
   limits: PdfLimits;
   source: string;
   spawn: (command: string, args: string[], options: SpawnOptions) => ChildProcess;
 }
 
-/**
- * Body of the extraction child (a CommonJS script run with `-e`). It reads one JSON header line
- * and the PDF bytes from stdin and writes one JSON line to stdout.
- */
 export const PDF_CHILD_SOURCE = `
 const chunks = [];
 process.stdin.on('data', (c) => chunks.push(c));
@@ -105,7 +82,6 @@ async function extract(w, data) {
 let running = 0;
 const waiting: Array<() => void> = [];
 
-/** Wait for one of the child slots. */
 async function acquire(): Promise<void> {
   if (running < MAX_PDF_CHILDREN) {
     running++;
@@ -114,14 +90,12 @@ async function acquire(): Promise<void> {
   await new Promise<void>((resolve) => waiting.push(resolve));
 }
 
-/** Hand the slot to the next waiter, or free it. */
 function release(): void {
   const next = waiting.shift();
   if (next === undefined) running--;
   else next();
 }
 
-/** The extraction an answer line names; anything else is `failed`. */
 function parseAnswer(line: string, maxChars: number): PdfText {
   let r: { ok?: unknown; text?: unknown; pages?: unknown; kind?: unknown };
   try {
@@ -135,7 +109,6 @@ function parseAnswer(line: string, maxChars: number): PdfText {
   return r.ok === false && (r.kind === 'encrypted' || r.kind === 'malformed') ? r.kind : 'failed';
 }
 
-/** Start the child and write the header line and the bytes to its stdin. */
 function startChild(deps: PdfDeps, bytes: Uint8Array): ChildProcess {
   const unpdfUrl = pathToFileURL(createRequire(import.meta.url).resolve('unpdf')).href;
   const { maxPages, maxChars } = deps.limits;
@@ -151,7 +124,6 @@ function startChild(deps: PdfDeps, bytes: Uint8Array): ChildProcess {
   return child;
 }
 
-/** Collect the child's stdout up to the answer cap; `over` is set and the child killed past it. */
 function collect(child: ChildProcess, state: { chunks: Buffer[]; size: number; over: boolean }) {
   child.stdout?.on('data', (chunk: Buffer) => {
     state.size += chunk.length;
@@ -162,7 +134,6 @@ function collect(child: ChildProcess, state: { chunks: Buffer[]; size: number; o
   });
 }
 
-/** Run one child to its answer, its exit or the time limit, whichever comes first. */
 function runChild(deps: PdfDeps, bytes: Uint8Array): Promise<PdfText> {
   return new Promise((resolve) => {
     const state = { chunks: [] as Buffer[], size: 0, over: false, timedOut: false };
@@ -188,13 +159,6 @@ function runChild(deps: PdfDeps, bytes: Uint8Array): Promise<PdfText> {
   });
 }
 
-/**
- * Extract the text of a PDF in a child process with an empty environment and three stdio pipes,
- * killed at the time limit; at most two run at once. Never rejects.
- * @param bytes - the PDF.
- * @param deps - caps, child source and spawn function; only tests replace the last two.
- * @returns the text with `[page N]` marks and the page count, or the failure kind.
- */
 export async function pdfText(bytes: Uint8Array, deps: Partial<PdfDeps> = {}): Promise<PdfText> {
   const full: PdfDeps = {
     limits: deps.limits ?? DEFAULT_PDF_LIMITS,

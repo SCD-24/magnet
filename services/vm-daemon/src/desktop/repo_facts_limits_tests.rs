@@ -1,7 +1,3 @@
-//! Tests of the limits of `RepoFacts`: the cap on its stage and the one call a daemon runs at a
-//! time. The scripted host of the other tests answers, behind a host that can hold the fetch and
-//! fill the stage; nothing runs.
-
 use std::fs;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -19,8 +15,6 @@ use crate::host::{Cmd, Host, HostError, Limited, Limits, Output};
 const TOO_LARGE: WorkspaceError = WorkspaceError::Limit("repo_too_large");
 const BUSY: WorkspaceError = WorkspaceError::Limit("repo_facts_busy");
 
-/// The scripted host, which also removes a run folder when told to. Its first fetch unit can be
-/// held until released, and each fetch can leave a file of `grow` bytes (sparse) on the stage.
 struct Gate {
     inner: Arc<ScriptHost>,
     hold: bool,
@@ -44,13 +38,11 @@ impl Gate {
     }
 }
 
-/// Whether `cmd` is a fetch unit of a facts stage.
 fn is_fetch(cmd: &Cmd) -> bool {
     let unit = cmd.args.first().map_or("", String::as_str);
     cmd.program == "systemd-run" && unit.contains("-fetch")
 }
 
-/// The bare repository a fetch unit writes: what follows its `-C`.
 fn stage_of(cmd: &Cmd) -> String {
     let argv = argv(cmd);
     let at = argv.iter().position(|a| a == "-C").unwrap();
@@ -87,7 +79,6 @@ impl Host for Gate {
     }
 }
 
-/// The gate, except that a fetch unit makes its stage, kept here, and then panics.
 struct Panics(Arc<Gate>, Mutex<String>);
 
 #[async_trait]
@@ -110,8 +101,6 @@ impl Host for Panics {
     }
 }
 
-/// A second manager over the home root of `f`, so it shares the daemon's one slot with `f.m`,
-/// running its commands through `gate`.
 fn gated<H: Host + 'static>(f: &Fixture, gate: &Arc<H>) -> Arc<DesktopManager> {
     let cfg = DesktopConfig {
         run_root: format!("{}/.run", f.home_root),
@@ -194,7 +183,6 @@ async fn a_caller_that_goes_away_leaves_the_slot_held_until_the_stage_is_removed
     assert!(f.calls().iter().all(|c| c.program != "rm"));
     gate.release.notify_one();
     gate.cleaned.notified().await;
-    // The call's task ends right after its removal; one turn lets it give the slot back.
     tokio::task::yield_now().await;
     assert!(f.facts(&request()).await.is_ok());
 }
@@ -207,7 +195,6 @@ async fn a_panic_while_staging_still_removes_the_stage() {
     let m = gated(&f, &host);
     let call = tokio::spawn(async move { m.repo_facts(&request()).await });
     assert!(call.await.unwrap_err().is_panic());
-    // The paused clock moves only once nothing else can run, so this waits for no real time.
     let cleaned = tokio::time::timeout(Duration::from_secs(60), gate.cleaned.notified()).await;
     assert!(cleaned.is_ok(), "the stage is never removed");
     let (stage, run) = (host.1.lock().unwrap().clone(), run_dir(&f));

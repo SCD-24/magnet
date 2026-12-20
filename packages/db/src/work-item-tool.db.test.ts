@@ -15,7 +15,6 @@ import {
 const BY_HANDLE = 'SELECT registry.work_item_agent_by_handle($1) AS id';
 const HANDLES = 'SELECT agent_id, handle FROM registry.work_item_agent_handles($1::text[])';
 
-/** A handle row of `agent` under `user`, written as the migrator under that tenant. */
 async function addHandle(
   c: pg.Client,
   agent: string,
@@ -32,7 +31,6 @@ async function addHandle(
   );
 }
 
-/** Rows of a statement run as the worker role under `user` (`null` leaves app.user_id unset). */
 async function asWorker<T extends pg.QueryResultRow>(
   c: pg.Client,
   user: string | null,
@@ -55,12 +53,10 @@ describe.skipIf(!dbUrl)('work_item tool migration 0264 (integration)', () => {
         (await asWorker<{ id: string | null }>(c, user, BY_HANDLE, [h]))[0]?.id ?? null;
       expect(await id('@dev-one')).toBe(OWNER);
       expect(await id('@Dev-One')).toBe(OWNER);
-      // No @, a reserved (renamed-away) handle, an unknown handle and a malformed one find nothing.
       expect(await id('dev-one')).toBeNull();
       expect(await id('@old-name')).toBeNull();
       expect(await id('@nobody')).toBeNull();
       expect(await id("@dev-one' OR 1=1")).toBeNull();
-      // Another tenant, and an unset tenant, find nothing.
       expect(await id('@dev-one', OTHER_USER)).toBeNull();
       expect(await id('@dev-one', null)).toBeNull();
     });

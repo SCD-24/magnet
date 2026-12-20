@@ -1,5 +1,3 @@
-//! The task that starts the `/shared` sync once the shared root exists.
-
 use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
@@ -14,12 +12,8 @@ use super::{
 };
 use crate::shared_disk::{read_mountinfo, root_ready};
 
-/// Wait between checks that the shared root exists.
 const ROOT_POLL: Duration = Duration::from_secs(5);
 
-/// Waits for `/shared` to exist (the desktop provisioning creates it), then watches and syncs it
-/// until `shutdown` resolves, moving bytes through `store` and talking to the Computer Runtime
-/// over `runtime`.
 pub fn serve(
     cfg: SyncConfig,
     runtime: Channel,
@@ -34,12 +28,9 @@ pub fn serve(
         shutdown,
         health.clone(),
     ));
-    // The sync task must outlive the daemon: if it dies (a panic) health says so.
     tokio::spawn(async move { report_end(task.await, &health) });
 }
 
-/// What `/healthz` says when the sync task ended with `result`: an error is a panic or a cancel.
-/// The panic message stays in the log; the unauthenticated endpoint gets a fixed code.
 fn report_end(result: Result<(), tokio::task::JoinError>, health: &SyncHealth) {
     if let Err(e) = result {
         tracing::error!(error = %e, "the /shared sync task died");
@@ -47,7 +38,6 @@ fn report_end(result: Result<(), tokio::task::JoinError>, health: &SyncHealth) {
     }
 }
 
-/// The task [`serve`] starts.
 async fn watch_and_sync(
     mut cfg: SyncConfig,
     runtime: Channel,
@@ -56,7 +46,6 @@ async fn watch_and_sync(
     health: SyncHealth,
 ) {
     tokio::pin!(shutdown);
-    // A root on the shared disk counts only while the disk is mounted (fail closed).
     while !(cfg.root.is_dir() && root_ready(&cfg.root, read_mountinfo)) {
         tokio::select! {
             () = &mut shutdown => return,
@@ -78,8 +67,6 @@ async fn watch_and_sync(
         .await;
 }
 
-/// The watch of `root`; `None` when it cannot be set up: that is logged and `health` reports it,
-/// since no upload and no pull happens for the life of the daemon.
 fn open_watch(root: &Path, health: &SyncHealth) -> Option<Box<dyn super::EventSource>> {
     watch::open(root, health.clone())
         .inspect_err(|e| {
@@ -99,7 +86,6 @@ mod tests {
         let missing = Path::new("/nonexistent-shared-root-for-m10");
         assert!(open_watch(missing, &health).is_none());
         let problem = health.problem().expect("health must report the dead sync");
-        // A fixed code: the io error (it names paths and errno) is logged, not served.
         assert_eq!(problem, "cannot watch /shared: sync disabled");
     }
 

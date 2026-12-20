@@ -31,7 +31,6 @@ async fn state_files_are_replaced_without_leftover_temp_files() {
     );
 }
 
-/// Pulls `a.txt` (server version 1), then restarts the syncer after `damage` has hit the state.
 async fn restarted_after(damage: impl FnOnce(&Path)) -> Env {
     let mut env = env();
     env.fake.server_write("a.txt", "v1", AGENT_B);
@@ -73,7 +72,6 @@ async fn a_missing_diverged_list_resets_the_kept_cursor() {
 
 #[tokio::test]
 async fn a_state_without_its_format_marker_is_listed_again() {
-    // The marker goes last: a crash before it, or state of an older daemon, has none.
     let mut env = restarted_after(|d| std::fs::remove_file(d.join("shared.format")).unwrap()).await;
     assert_relisted(&mut env).await;
 }
@@ -89,8 +87,6 @@ async fn state_from_an_older_daemon_is_listed_again_once() {
     let mut env = env();
     env.fake.server_write("a.txt", "v1", AGENT_B);
     env.syncer.pull().await.unwrap();
-    // An older daemon (rolled back to) read the delete as a change, kept the deleted version as
-    // known (the local file matched it) and moved its cursor past it; it leaves the marker.
     env.fake.server_delete("a.txt");
     let state = env.dir.path().join("state");
     std::fs::write(state.join("shared.cursor"), "2").unwrap();
@@ -113,7 +109,6 @@ async fn an_edit_after_a_cursor_reset_is_pushed_against_the_server_version() {
     env.syncer.pull().await.unwrap();
     env.write("a.txt", "v2 local");
     env.settle(written("a.txt"), Some(UID_A)).await;
-    // An expected_version of 0 would be refused by the fake (a.txt exists at version 1).
     assert_eq!(env.fake.content("a.txt").as_deref(), Some("v2 local"));
     assert_eq!(env.syncer.known("a.txt").map(|k| k.version), Some(2));
     let puts: Vec<_> = env

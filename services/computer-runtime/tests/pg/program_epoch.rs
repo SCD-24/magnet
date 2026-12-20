@@ -1,6 +1,3 @@
-//! Owner epochs against Postgres: a value never comes back, so a stop that read an old row cannot
-//! forget a row inserted after that one went.
-
 use computer_runtime::programs::{ProgramStore, PROGRAM_START_TRACK_S};
 use sqlx::postgres::PgPool;
 
@@ -9,10 +6,8 @@ use crate::common::shared;
 
 const SERVICE: &str = "computer_service";
 const EPOCH_SEQ: &str = "computer.vm_program_owner_epoch_seq";
-/// When the test's clock reads for its recorded starts.
 const NOW: i64 = 1_000;
 
-/// Whether `role` holds `privilege` on the epoch sequence.
 async fn on_sequence(pool: &PgPool, role: &str, privilege: &str) -> bool {
     sqlx::query_scalar("SELECT has_sequence_privilege($1, $2, $3)")
         .bind(role)
@@ -23,8 +18,6 @@ async fn on_sequence(pool: &PgPool, role: &str, privilege: &str) -> bool {
         .unwrap()
 }
 
-/// The sweep reads the row, an action stops and forgets it, a new start inserts it again, and only
-/// then does the sweep's stop return and forget what it read.
 #[tokio::test]
 async fn a_stop_of_a_forgotten_row_spares_the_row_inserted_after_it() {
     let _guard = vms_undisturbed().await;

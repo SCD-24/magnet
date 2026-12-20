@@ -33,7 +33,6 @@ let calls: { rpc: string; req: Record<string, unknown> }[] = [];
 let stopServer: () => Promise<void>;
 let base: string;
 
-/** A fake Computer Runtime holding one row, compare-and-set on the version. */
 const computer = {
   getComputerSettings: (req: Record<string, unknown>) => {
     calls.push({ rpc: 'get', req });

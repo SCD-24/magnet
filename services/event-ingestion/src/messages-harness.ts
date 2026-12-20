@@ -18,7 +18,6 @@ export const BLANK_TOKEN = 'Bearer blank';
 export const userId = ulid();
 export const threadId = ulid();
 
-/** Number of verifier calls so far; tests reset `n`. */
 export const verifyCalls = { n: 0 };
 export const verifier = {
   verify: async (h: string | undefined) => {

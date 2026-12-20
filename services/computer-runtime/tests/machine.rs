@@ -1,4 +1,3 @@
-//! The VM lifecycle state machine: every edge of `machine::next` and the storage mappings.
 use computer_runtime::machine::{next, RestorePath, Transition, VmKind, VmState};
 use tonic::Status;
 use VmState::{Archived, Failed, Hibernated, Paused, Running, Starting};

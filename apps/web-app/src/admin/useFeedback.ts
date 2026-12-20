@@ -4,13 +4,10 @@ import type { AdminFeedbackPage } from '../feedbackApi';
 import type { AdminApi } from './adminApi';
 import { useFail } from './usePeople';
 
-/** The loaded reports and where paging stands. */
 export interface FeedbackData {
   reports: FeedbackReport[];
-  /** Cursor of the next, older page; null at the end. */
   next: string | null;
   phase: 'loading' | 'error' | 'ready';
-  /** How many reports the latest older page added; null before any older page. */
   added: number | null;
 }
 
@@ -25,13 +22,6 @@ const merge =
     added: older ? page.reports.length : null,
   });
 
-/**
- * Loads the first page of feedback, then older pages on demand; a failure keeps loaded reports.
- * @param api - the admin client.
- * @param onUnauthorized - called on a 401.
- * @param onForbidden - called on a 403.
- * @returns the data, `loadMore` and `retry`.
- */
 export function useFeedback(api: AdminApi, onUnauthorized: () => void, onForbidden: () => void) {
   const fail = useFail(onUnauthorized, onForbidden);
   const [data, setData] = useState(INITIAL);

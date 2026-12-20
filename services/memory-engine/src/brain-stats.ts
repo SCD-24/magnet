@@ -1,9 +1,3 @@
-/**
- * BrainAdmin Stats: lesson counts, what the brain served and how those tasks fared. Brain tables
- * are read as brain_writer; the user's events (for the health comparison) as memory_engine_reader,
- * the job's read path, so no grant is added. Every query runs under the user's row-level security.
- * Knowledge only: these numbers describe, they grant nothing.
- */
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { NOT_RUN_CLASS_PREFIX } from './brain/candidates.js';
@@ -27,8 +21,6 @@ const SERVED_COUNTS_SQL = `SELECT count(*) FILTER (WHERE mode = 'shadow')::int A
     count(*) FILTER (WHERE matched_own_recovery IS NOT NULL)::int AS scored,
     count(*) FILTER (WHERE matched_own_recovery)::int AS matched
   FROM brain.served`;
-// A failure is avoided when a served lesson (mode on, reached the agent) was followed and worked;
-// its time saved is the lesson key's typical duration in the user's base rates (none counts 0).
 const AVOIDED_SQL = `SELECT count(*)::int AS avoided, coalesce(sum(b.duration_ms_p50), 0)::float8 AS ms
   FROM brain.served s JOIN brain.lesson l ON l.id = s.lesson_id
   LEFT JOIN brain.base_rate b ON b.user_id = s.user_id AND b.key_level = 'shape'
@@ -41,7 +33,6 @@ const ACTIONS_SQL = `SELECT id, task_id, agent_id, occurred_at FROM event_log.ev
     AND NOT starts_with(coalesce(payload->>'errorClass', ''), $5)
   ORDER BY occurred_at DESC, id DESC LIMIT $4`;
 
-/** Signal kinds that make a task bad; a thumbs up clears it (as in signals.ts). */
 const BAD_KINDS: ReadonlySet<string> = new Set([
   ...['task_failed', 'denied', 'takeover'],
   'feedback_down',
@@ -57,13 +48,11 @@ interface ActionRow {
   occurred_at: Date;
 }
 
-/** Tasks of the user in the window, and those among them that went bad. */
 interface TaskHealth {
   readonly tasks: ReadonlySet<string>;
   readonly bad: ReadonlySet<string>;
 }
 
-/** toSignal reads only the agent, task and time of an action, so the call itself stays empty. */
 const NO_CALL: CallShape = { tool: '', names: [] };
 
 const toAction = (r: ActionRow & { task_id: string }): Action => ({
@@ -140,14 +129,6 @@ function toResponse(brain: BrainRead, health: TaskHealth) {
   };
 }
 
-/**
- * The user's brain statistics. failures_avoided, time_saved_ms and lesson_tasks are absent when no
- * lesson was served in mode on; health is absent when the user has no task with an event in the
- * base-rate window.
- * @param pool - pg pool whose login can SET ROLE brain_writer and memory_engine_reader.
- * @param userId - the user whose statistics to read.
- * @returns the StatsResponse fields.
- */
 export async function readStats(pool: pg.Pool, userId: string) {
   const { brain, health } = await withUserContext(pool, userId, async (c) => {
     await c.query(`SET LOCAL ROLE ${WRITER}`);

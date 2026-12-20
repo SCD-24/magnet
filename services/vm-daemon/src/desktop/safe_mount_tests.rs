@@ -1,5 +1,3 @@
-//! Tests of safe runs (scratch, overlay, upper walk, sweep) on a `FakeHost`: nothing is mounted.
-
 use std::fs;
 use std::os::fd::{AsFd, AsRawFd};
 use std::path::Path;
@@ -18,7 +16,6 @@ use crate::sync::safe_fs;
 const ID: &str = "01arz3ndektsv4rrffq69g5faw";
 const UNIT: &str = "magnet-exec-01arz3ndektsv4rrffq69g5faw-1";
 
-/// A manager whose home and run roots are temp dirs, with the agent's folder `proj`.
 struct Fixture {
     host: Arc<FakeHost>,
     manager: DesktopManager,
@@ -49,12 +46,10 @@ impl Fixture {
         self.root.path().join(rel).to_str().unwrap().to_string()
     }
 
-    /// The agent's scratch folder, which also holds the layers.
     fn agent_dir(&self) -> String {
         self.path(&format!("home/.magnet-scratch/{ID}"))
     }
 
-    /// The overlay of `proj`, mounted past the owner check (the temp dir is not an agent's).
     async fn mounted(&self) -> SafeRun {
         let home = self.manager.home(USER);
         let lower = safe_fs::open_read(Path::new(&home), "proj")
@@ -73,7 +68,6 @@ fn remove(path: &str) -> String {
     format!("rm -rf --one-file-system -- {path}")
 }
 
-/// Treats entries named `*.gone` as whiteouts: a real one needs `mknod` as root.
 fn fake_whiteout(path: &Path, _meta: &fs::Metadata) -> bool {
     path.extension().is_some_and(|ext| ext == "gone")
 }
@@ -82,7 +76,6 @@ fn fake_whiteout(path: &Path, _meta: &fs::Metadata) -> bool {
 async fn the_layers_are_made_for_the_agent_before_the_mount_with_the_exact_options() {
     let f = Fixture::new(1000);
     let run = f.mounted().await;
-    // In the root-owned agent folder, not in the leaf the agent can write.
     let layers = f.agent_dir();
     let hex = run.upper.strip_prefix(&format!("{layers}/upper-")).unwrap();
     assert!(is_key(hex), "{hex}");
@@ -161,7 +154,6 @@ async fn a_folder_that_is_missing_a_file_a_symlink_or_another_uid_s_is_refused()
     let home = f.manager.home(USER);
     fs::write(format!("{home}/file"), "x").unwrap();
     std::os::unix::fs::symlink(format!("{home}/proj"), format!("{home}/link")).unwrap();
-    // The home's owner as the host reports it: an agent uid, which the temp dir's owner is not.
     f.host.reply("stat -c %u", 0, "20001\n");
     for (cwd, why) in [
         ("none", "does not exist"),
@@ -233,7 +225,6 @@ fn the_walk_lists_files_links_empty_folders_and_whiteouts_without_following_link
     ];
     assert_eq!(paths, expected);
     assert!(!truncated);
-    // The real check: a whiteout is a character device with device number 0.
     for path in [Path::new("/dev/null"), &upper.join("z.txt")] {
         assert!(
             !is_whiteout(path, &fs::symlink_metadata(path).unwrap()),
@@ -285,10 +276,8 @@ async fn the_sweep_unmounts_every_mount_point_and_removes_every_stale_layer() {
     for unit in ["u1", "u2"] {
         fs::create_dir_all(format!("{safe}/{unit}")).unwrap();
     }
-    // u2 holds no mount any more: both unmounts fail and its directory is still removed.
     f.host.reply(&format!("umount {safe}/u2"), 32, "");
     f.host.reply(&format!("umount -l {safe}/u2"), 32, "");
-    // A VM that never ran a safe run has nothing to sweep.
     Fixture::new(1000).manager.sweep_safe_runs().await;
     f.manager.sweep_safe_runs().await;
     let expected = strings(&[
@@ -310,7 +299,6 @@ async fn a_safe_unit_runs_on_the_overlay_with_the_scratch_and_no_network() {
     for sub in "home tmp cache cargo-home target npm pip gocache gomod".split(' ') {
         fs::create_dir_all(format!("{leaf}/{sub}")).unwrap();
     }
-    // What `exec` does for a safe run, past the owner check a temp dir cannot pass.
     let scratch = f.manager.prepare(ID, "proj").await.unwrap();
     let run = f.mounted().await;
     let props = run.props().into_iter().chain(scratch.props()).collect();

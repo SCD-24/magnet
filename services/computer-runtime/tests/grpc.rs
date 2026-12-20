@@ -1,4 +1,3 @@
-//! The `Computer` service over a real mTLS gRPC channel (in-memory store and driver).
 mod common;
 
 use common::grpc::{ensure, serve, status, update, AGENT2, OTHER_AGENT, OTHER_USER};
@@ -10,7 +9,6 @@ use guard_proto::computer::v1::{
 };
 use tonic::Code;
 
-/// An agent nobody owns.
 const STRANGER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
 fn sleep(agent: &str) -> SleepRequest {
@@ -167,8 +165,6 @@ async fn errors_map_to_grpc_codes() {
     assert_eq!(illegal.code(), Code::FailedPrecondition);
 }
 
-/// `authorize` lets the Platform API and the Agent Runtime through; only the Platform API may save
-/// settings or restart a VM.
 #[tokio::test]
 async fn only_the_platform_api_may_save_settings_or_restart_a_vm() {
     let env = serve().await;
@@ -187,8 +183,6 @@ async fn only_the_platform_api_may_save_settings_or_restart_a_vm() {
             .update_computer_settings(update(USER, AGENT, (true, false), 0))
             .await
             .unwrap_err();
-        // The root switch is the one the Platform API guards with a step-up: a caller that
-        // reaches this RPC directly must not skip that check (#948).
         let rooted = c
             .update_computer_settings(UpdateComputerSettingsRequest {
                 root_enabled: true,
@@ -370,7 +364,6 @@ async fn an_isolated_vm_has_shared_only_while_the_settings_say_so() {
         .into_inner();
     assert!(st.shared_enabled);
 
-    // Turning it off is honoured at once, without a wake.
     api.update_computer_settings(update(USER, AGENT, (true, false), 1))
         .await
         .unwrap();
@@ -435,7 +428,6 @@ async fn saving_settings_is_versioned_and_audited() {
 async fn callers_cannot_override_or_borrow_placement() {
     let env = serve().await;
     let mut api = env.api();
-    // A user cannot save settings for an agent they do not own...
     for (user, agent) in [(USER, STRANGER), (USER, OTHER_AGENT), (OTHER_USER, AGENT)] {
         let err = api
             .update_computer_settings(update(user, agent, (true, true), 0))
@@ -445,7 +437,6 @@ async fn callers_cannot_override_or_borrow_placement() {
     }
     assert_eq!(env.fixture.store.settings_events(), vec![]);
 
-    // ...so another user's isolated agent cannot pull this user's desktop out of the shared VM.
     api.update_computer_settings(update(OTHER_USER, OTHER_AGENT, (true, true), 0))
         .await
         .unwrap();

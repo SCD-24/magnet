@@ -32,16 +32,10 @@ import { awaitRuns } from './delegation-runs.js';
 import type { ChildRun } from './delegation-runs.js';
 import { mergeRound, readyChild } from './delegation-workspace.js';
 
-/** Tool result text of a call whose approval was not granted before the wait ran out. */
 export const APPROVAL_NOT_GRANTED_TEXT =
   'approval not granted in time; nothing ran. Do not repeat the call: tell the user what is waiting and continue with what you can do.';
-/** Tool result text of a sub-agent whose result could not be collected. */
 export const SUB_AGENT_COLLECT_FAILED_TEXT = 'the sub-agent result could not be collected';
 
-/**
- * The delegation and sub-agent activities, required once a step actually delegates or spawns;
- * agent-runtime always serves them (rejecting stand-ins when not configured).
- */
 export type DelegationActivities = Required<
   Pick<
     RuntimeActivities,
@@ -58,21 +52,15 @@ type DelegationsStep = Extract<StepResult, { kind: 'delegations' }>;
 type Delegated = Extract<PrepareDelegationResult, { status: 'delegated' }>;
 type Started = Extract<PrepareSubAgentResult, { status: 'started' }>;
 
-/** What runDelegations needs from the task workflow. */
 export interface DelegationDeps {
   acts: DelegationActivities;
   setTaskStatus(status: string): Promise<void>;
-  /** Run a round's agent messages and approvals exactly as an agent_messages step. */
   runMessages(step: MessagesStep): Promise<StepState>;
-  /** Count, deliver and wait out approvals (as for an awaiting_approval step). */
   waitApprovals(ids: string[]): Promise<void>;
-  /** Called once when the step spawns sub-agents, so the workflow ends them on the way out. */
   onSpawn?(): void;
-  /** Whether the task was told why it is being cancelled (TASK_CANCEL_SIGNAL). */
   toldCancel(): boolean;
 }
 
-/** One call of the step, delegation or spawn. */
 type AnyCall = { kind: 'delegate'; call: DelegateCall } | { kind: 'spawn'; call: SpawnCall };
 
 export type Prepared =
@@ -81,10 +69,8 @@ export type Prepared =
 
 type PrepareResult = PrepareDelegationResult | PrepareSubAgentResult;
 
-/** A spawn's collected tool result, or the error that stopped its collection (a cancellation). */
 type Collected = { block: ToolResultModelBlock } | { error: unknown };
 
-/** The prepare fields a delegation and a spawn share. */
 function sharedFields(
   input: TaskWorkflowInput,
   base: RunAgentStepInput,
@@ -115,12 +101,10 @@ function prepareOne(
   return acts.prepareSubAgent({
     ...{ ...common, parentAgentId: input.ownerAgentId },
     ...(input.unattended === true ? { unattended: true } : {}),
-    // Only a plan review carries it: the runtime then builds the reviewer's call itself.
     ...(entry.call.review === undefined ? {} : { review: entry.call.review }),
   });
 }
 
-/** Prepare one call; a started spawn whose folder is pending has it made first (readyChild). */
 async function prepareReady(
   input: TaskWorkflowInput,
   base: RunAgentStepInput,
@@ -137,7 +121,6 @@ function refusal(call: { toolUseId: string }, res: PrepareResult): ToolResultMod
   return { type: 'tool_result', toolUseId: call.toolUseId, content, isError: true };
 }
 
-/** Every call of the step: delegations first, then spawns. */
 function callsOf(step: DelegationsStep): AnyCall[] {
   return [
     ...step.calls.map((call): AnyCall => ({ kind: 'delegate', call })),
@@ -145,7 +128,6 @@ function callsOf(step: DelegationsStep): AnyCall[] {
   ];
 }
 
-/** File a prepared call as a child to start, or its refusal as an error result. */
 function settleCall(
   out: { started: Prepared[]; completed: ToolResultModelBlock[] },
   entry: AnyCall,
@@ -158,11 +140,6 @@ function settleCall(
   } else out.completed.push(refusal(entry.call, res));
 }
 
-/**
- * Prepare every delegation and spawn. A call the Guard ASKs about waits for its approval, then is
- * retried once under the same request id; refused calls get their error tool result in `completed`.
- * @returns the children to start as child workflows.
- */
 async function prepareAll(
   input: TaskWorkflowInput,
   base: RunAgentStepInput,
@@ -186,10 +163,6 @@ async function prepareAll(
   return started;
 }
 
-/**
- * Start the child task workflow and wait for it; a Temporal failure means it did not finish. Any
- * other error ends only a sub-agent as failed (its call becomes an error result), never the parent.
- */
 async function childOutcome(
   { kind, res }: Prepared,
   onStart: (child: ChildRun['started']) => void,
@@ -213,8 +186,6 @@ async function childOutcome(
   }
 }
 
-/** Run one child in its own cancellable scope (childScope). A sub-agent's is a child of the current
- * one, so it is cancelled with the parent; a delegate's is cancelled by cancelDelegates. */
 function startRun(prepared: Prepared): ChildRun {
   const { scope, shielded } = childScope(prepared.kind);
   const run: ChildRun = { prepared, scope, shielded, done: Promise.resolve() };
@@ -289,12 +260,6 @@ async function collect(
   return framed(call.toolUseId, out);
 }
 
-/**
- * Collect a spawned child as soon as its own run ends, so its row stops counting as running and
- * its desktop hold is released while its siblings still work. A delegation is not collected here
- * (undefined): it keeps its place after the whole wait. Never rejects: a cancellation is kept as
- * `error` for the fan-in to rethrow, so a cancelled parent leaves no unhandled rejection.
- */
 function collectWhenDone(
   input: TaskWorkflowInput,
   run: ChildRun,
@@ -313,19 +278,12 @@ function collectWhenDone(
     );
 }
 
-/** The tool result of a spawn collected on its own; a cancellation of its collection is rethrown. */
 async function earlyResult(collected: Promise<Collected>): Promise<ToolResultModelBlock> {
   const out = await collected;
   if ('error' in out) throw out.error;
   return out.block;
 }
 
-/**
- * Fan out: start every child, wait for all of them (bounded), one result per child in call
- * order. Each spawn is collected when its own run ends; delegations after the whole wait. The
- * round's sub-agent branches are then merged (mergeRound). A coordinator cancelled meanwhile
- * cancels its delegates before this throws.
- */
 async function fanIn(
   input: TaskWorkflowInput,
   prepared: Prepared[],
@@ -340,7 +298,6 @@ async function fanIn(
   }
 }
 
-/** Wait for the started children and collect their results. */
 async function waitAndCollect(
   input: TaskWorkflowInput,
   runs: ChildRun[],
@@ -364,16 +321,6 @@ async function waitAndCollect(
   );
 }
 
-/**
- * Run a delegations step: its agent messages and approvals first (as agent_messages), then every
- * delegate_task and spawn_subagent call as a child task workflow, while plan-run calls run the
- * plan-run activity beside them (runPlanRuns); all results come back in one resume.
- * @param input - the coordinator's task input.
- * @param base - the coordinator's step input.
- * @param step - the suspended delegations step.
- * @param deps - activities and waits of the task workflow.
- * @returns the step state to resume with, carrying one tool_result per message, delegate and spawn call.
- */
 export async function runDelegations(
   input: TaskWorkflowInput,
   base: RunAgentStepInput,

@@ -1,22 +1,13 @@
-//! Per-VM network hook: an empty network namespace `mgn-<vm_id>` the jailed VMM runs in.
-//!
-//! The namespace holds no device (not even a tap): the VMM process itself can reach nothing
-//! over IP, and the guest has no network interface at all. Its only ways out are the vsock
-//! ports of [`super::vsock`], relayed by the runtime in the host namespace.
-
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use super::layout::validate_vm_id;
 use crate::driver::DriverError;
 
-/// Where `ip netns` keeps named namespaces.
 const NETNS_DIR: &str = "/var/run/netns";
 
-/// A list of argv vectors, run in order.
 pub type Plan = Vec<Vec<String>>;
 
-/// Name of the VM's network namespace: `mgn-<vm_id lowercased>`.
 pub fn netns_name(vm_id: &str) -> Result<String, DriverError> {
     Ok(format!(
         "mgn-{}",
@@ -24,12 +15,10 @@ pub fn netns_name(vm_id: &str) -> Result<String, DriverError> {
     ))
 }
 
-/// Path of the VM's network namespace, as the jailer's `--netns` takes it.
 pub fn netns_path(vm_id: &str) -> Result<PathBuf, DriverError> {
     Ok(PathBuf::from(NETNS_DIR).join(netns_name(vm_id)?))
 }
 
-/// Commands that create the empty namespace.
 pub fn plan_up(vm_id: &str) -> Result<Plan, DriverError> {
     Ok(vec![vec![
         "ip".into(),
@@ -39,7 +28,6 @@ pub fn plan_up(vm_id: &str) -> Result<Plan, DriverError> {
     ]])
 }
 
-/// Commands that delete the namespace.
 pub fn plan_down(vm_id: &str) -> Result<Plan, DriverError> {
     Ok(vec![vec![
         "ip".into(),
@@ -49,13 +37,11 @@ pub fn plan_down(vm_id: &str) -> Result<Plan, DriverError> {
     ]])
 }
 
-/// Creates the VM's namespace, replacing one left behind by an earlier run.
 pub async fn up(vm_id: &str) -> Result<(), DriverError> {
     down(vm_id).await?;
     run(&plan_up(vm_id)?).await
 }
 
-/// Deletes the VM's namespace. `Ok` when there is none.
 pub async fn down(vm_id: &str) -> Result<(), DriverError> {
     if !netns_path(vm_id)?.exists() {
         return Ok(());
@@ -63,7 +49,6 @@ pub async fn down(vm_id: &str) -> Result<(), DriverError> {
     run(&plan_down(vm_id)?).await
 }
 
-/// Blocking [`down`] for `Drop` paths; failures are logged, never returned.
 pub fn down_blocking(vm_id: &str) {
     let plan = match netns_path(vm_id) {
         Ok(p) if p.exists() => plan_down(vm_id),
@@ -84,7 +69,6 @@ pub fn down_blocking(vm_id: &str) {
     }
 }
 
-/// Runs each argv of `plan` in order, stopping at the first failure.
 pub async fn run(plan: &Plan) -> Result<(), DriverError> {
     for argv in plan {
         let (program, args) = argv
@@ -122,7 +106,6 @@ mod tests {
 
     const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
 
-    /// The namespace is created empty: one command, no device, address, route or rule.
     #[test]
     fn up_creates_an_empty_namespace_and_nothing_else() {
         let ns = "mgn-01j9zk3q4r5s6t7v8w9xyzabcd";

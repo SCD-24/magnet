@@ -25,7 +25,6 @@ interface HarnessProps {
 }
 
 function Harness({ api, agents: first, onNewAgent, onNewAgentThen }: HarnessProps) {
-  // Like the session: an agent made by New agent joins the list.
   const [agents, setAgents] = useState(first);
   const then = onNewAgentThen && {
     onNewAgentThen: (onCreated: (agent: Agent) => void) =>
@@ -52,13 +51,11 @@ async function openDialog(
   rooms: Room[],
   onNewAgent?: () => void,
   listRooms: Api['listRooms'] = async () => ({ rooms, nextPageToken: '' }),
-  /** False when the list never reports loaded (still loading, or the load failed). */
   loads = true,
 ) {
   const list = jest.fn(listRooms);
   const api = { listRooms: list } as unknown as Api;
   render(<Harness api={api} agents={agents} onNewAgent={onNewAgent} />);
-  // The Harness shows the list's own `loaded` flag; wait for that signal, not for a timer.
   if (loads) await screen.findByText('rooms loaded');
   else await waitFor(() => expect(list).toHaveBeenCalled());
   fireEvent.click(screen.getByRole('button', { name: 'Open' }));
@@ -109,7 +106,6 @@ describe('New room preset and one-agent hint', () => {
 describe('New agent from the New room dialog', () => {
   const CREATED: Agent = { id: 'A9', handle: 'reviewer', status: 'active', version: 1 };
 
-  /** Renders with one agent and no room; the agent the New agent flow makes is handed over on demand. */
   async function openOneAgent() {
     let handOver: ((agent: Agent) => void) | undefined;
     const onNewAgentThen = jest.fn((onCreated: (agent: Agent) => void) => {

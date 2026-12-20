@@ -1,7 +1,3 @@
-//! `RaiseEgressApproval` with a gate switch on: a skip-all, the user's or the agent's, lifts the gate
-//! for every port; the agent's override lifts it for the web ports only, so an override raise for
-//! any other port still raises a card. An allowlist row for a port answers Allowed with none. Off and
-//! shadow raise nothing. Owner of the switch-free raise answers: `gate_switch_egress.rs`.
 #![allow(clippy::result_large_err)]
 mod common;
 

@@ -1,6 +1,3 @@
-//! Deleting an agent releases its own shared folder through the 7-day path (#1430 D1, E1)
-//! against a real database: the rows go, their object keys get release rows, no object is
-//! touched before the window, and nothing outside `agents/<agent>/` is affected.
 use std::cell::RefCell;
 use std::io;
 use std::sync::Once;
@@ -15,7 +12,6 @@ use super::*;
 
 const FOLDER_EVENT: &str = "shared_file.agent_folder_released";
 
-/// Inserts a shared file row of `user` at `path` whose bytes are `key`, as the service role.
 async fn put(e: &Env, user: &str, path: &str, key: &str) -> String {
     let id = ulid();
     let mut tx = scoped(&e.admin, "computer_service", user).await;
@@ -35,7 +31,6 @@ async fn put(e: &Env, user: &str, path: &str, key: &str) -> String {
     id
 }
 
-/// The paths of `user`'s shared files, sorted.
 async fn paths(e: &Env, user: &str) -> Vec<String> {
     let mut tx = scoped(&e.admin, "computer_service", user).await;
     let rows = sqlx::query_scalar("SELECT path FROM computer.shared_file ORDER BY path")
@@ -46,8 +41,6 @@ async fn paths(e: &Env, user: &str) -> Vec<String> {
     rows
 }
 
-/// Purges `agent` as platform-api does: archived, then `registry.purge_agent`, which deletes the
-/// row and appends the system `agent.deleted` event the folder reconcile requires.
 async fn purge(e: &Env, user: &str, agent: &str) {
     let mut tx = e.admin.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -78,7 +71,6 @@ async fn delete_agent(e: &Env, user: &str, agent: &str) -> Result<Option<String>
     e.lifecycle.delete_own_computer(user, agent, reason).await
 }
 
-/// `(trust, source, payload)` of the user's folder release events.
 async fn folder_events(e: &Env, user: &str) -> Vec<(String, String, serde_json::Value)> {
     let mut tx = scoped(&e.admin, "platform_api_reader", user).await;
     let rows = sqlx::query_as(
@@ -115,7 +107,6 @@ async fn the_three_key_shapes_are_released_and_no_object_is_deleted() {
     assert_eq!(delete_agent(&e, &user, &a).await.unwrap(), None);
 
     assert_eq!(paths(&e, &user).await, Vec::<String>::new());
-    // The bare `agents/<agent>` row (a sync with the write scope off can write it) went too.
     let mut want: Vec<String> = keys.to_vec();
     want.push(bare);
     want.sort();
@@ -126,7 +117,6 @@ async fn the_three_key_shapes_are_released_and_no_object_is_deleted() {
         keys.iter().all(|k| bucket.has(k)),
         "no object is deleted at release"
     );
-    // Not due: a sweep right now deletes nothing.
     let now = sweep(&e, &bucket, &user).await;
     assert_eq!((now.deleted, now.kept), (0, 0));
 
@@ -181,7 +171,6 @@ async fn only_the_agents_own_folder_goes() {
     stay.sort();
     assert_eq!(paths(&e, &user).await, stay);
     assert_eq!(released(&e, &user).await, vec![key(1), key(2)]);
-    // Another user's row at the same path, and that user's keys, are untouched.
     assert_eq!(
         paths(&e, &other_user).await,
         vec![format!("agents/{a}/same-id.txt")]
@@ -248,7 +237,6 @@ async fn a_second_call_finds_nothing_and_a_retry_finishes_what_a_batch_left() {
         let key = format!("shared/{user}/{a}/{}", sha(i + 1));
         put(&e, &user, &format!("agents/{a}/f{i}.txt"), &key).await;
     }
-    // A first call that stopped after one small batch (a crash between batches).
     let first = e.store.release_folder_batch(&user, &a, 2).await.unwrap();
     assert_eq!((first.files, first.keys), (2, 2));
     assert_eq!(paths(&e, &user).await.len(), 3);
@@ -264,12 +252,9 @@ async fn a_second_call_finds_nothing_and_a_retry_finishes_what_a_batch_left() {
         before,
         "nothing to release, no event"
     );
-    // A release already recorded is moved forward, not duplicated.
     assert_eq!(before, 2);
 }
 
-/// The statement of the TypeScript half (`releaseAgentFolder`, #1457), read from its source so the
-/// test runs what platform-api runs; the template literal's `\\` is one backslash at run time.
 fn ts_release_sql() -> String {
     let ts = include_str!("../../../../packages/db/src/shared-files-agent.ts");
     let head = "const RELEASE_AGENT_FOLDER_SQL = `";
@@ -284,8 +269,6 @@ fn ts_release_sql() -> String {
     ts[start..end].replace("\\\\", "\\")
 }
 
-/// Runs the TS half's release as platform-api does (`platform_api_files`, the per-user lock, one
-/// statement); returns `(files, released, skipped)`.
 async fn ts_release(e: &Env, user: &str, agent: &str) -> (i32, i32, i32) {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     sqlx::query(
@@ -306,7 +289,6 @@ async fn ts_release(e: &Env, user: &str, agent: &str) -> (i32, i32, i32) {
     row
 }
 
-/// `(object_key, released_at, delete_after)` of the user's release rows, sorted by key.
 async fn release_times(e: &Env, user: &str) -> Vec<(String, String, String)> {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     let rows = sqlx::query_as(
@@ -321,11 +303,6 @@ async fn release_times(e: &Env, user: &str) -> Vec<(String, String, String)> {
     rows
 }
 
-/// Both halves of E1 are on main (the TS statement in platform-api's cleanup, this one in
-/// `DeleteOwnComputer`), so they must be safe together: whichever runs second finds no rows and
-/// writes nothing. Here the TS path ran first (a retry after its transaction committed, or a
-/// deploy where only it was live): the Rust release, a second delete call and the reconcile of
-/// the purged agent all find nothing, raise no error, add no event and move no `delete_after`.
 #[tokio::test]
 async fn the_ts_path_ran_first_and_the_rust_path_finds_nothing() {
     let Some(e) = env().await else { return };
@@ -358,8 +335,6 @@ async fn the_ts_path_ran_first_and_the_rust_path_finds_nothing() {
     );
 }
 
-/// The other order, which is the live one (platform-api deletes the VM, so the Rust release
-/// runs, before its own cleanup transaction): the TS statement then finds no rows.
 #[tokio::test]
 async fn the_rust_path_ran_first_and_the_ts_path_finds_nothing() {
     let Some(e) = env().await else { return };
@@ -433,16 +408,13 @@ async fn a_write_after_the_delete_is_released_once_the_agent_is_purged() {
     let Some(e) = env().await else { return };
     let (user, a) = seed(&e.admin).await;
     delete_agent(&e, &user, &a).await.unwrap();
-    // A files@1 call that was already running lands after the release.
     let key = format!("shared/{user}/{}", ulid());
     put(&e, &user, &format!("agents/{a}/late.txt"), &key).await;
 
-    // The agent still exists (archived, say): its folder is left alone.
     e.lifecycle.reconcile_orphans().await;
     assert_eq!(paths(&e, &user).await.len(), 1);
 
     purge(&e, &user, &a).await;
-    // Other tests share the database and its cross-tenant reconcile: look at the state only.
     e.lifecycle.reconcile_orphans().await;
     assert_eq!(paths(&e, &user).await, Vec::<String>::new());
     assert_eq!(released(&e, &user).await, vec![key]);
@@ -450,9 +422,6 @@ async fn a_write_after_the_delete_is_released_once_the_agent_is_purged() {
     assert_eq!(folder_events(&e, &user).await.len(), 1);
 }
 
-/// F1 of the review: `agents/<ulid>/` for a ulid that never was an agent is the user's own files
-/// (the web path and a VM sync can create it), and so is the folder of an agent that still
-/// exists. The reconcile leaves both alone, however often it runs.
 #[tokio::test]
 async fn the_reconcile_leaves_a_folder_without_a_deleted_agent_alone() {
     let Some(e) = env().await else { return };
@@ -462,7 +431,6 @@ async fn the_reconcile_leaves_a_folder_without_a_deleted_agent_alone() {
     put(&e, &user, &format!("agents/{never}/notes.txt"), &key("n")).await;
     put(&e, &user, &format!("agents/{never}"), &key("bare")).await;
     put(&e, &user, &format!("agents/{a}/live.txt"), &key("l")).await;
-    // An agent of ANOTHER user was purged: that evidence is not this user's.
     let (other, b) = seed(&e.admin).await;
     purge(&e, &other, &b).await;
     put(&e, &user, &format!("agents/{b}/x.txt"), &key("x")).await;
@@ -473,9 +441,6 @@ async fn the_reconcile_leaves_a_folder_without_a_deleted_agent_alone() {
     assert_eq!(folder_events(&e, &user).await.len(), 0, "no release event");
 }
 
-/// Pinned on purpose: a folder of an agent purged before the folder release existed is released
-/// by the first reconcile after deploy (an `agent.deleted` event is the evidence), through the
-/// 7-day window; nothing else of the user's goes.
 #[tokio::test]
 async fn the_reconcile_releases_the_folder_of_an_agent_purged_earlier() {
     let Some(e) = env().await else { return };
@@ -544,11 +509,9 @@ async fn the_index_and_the_change_feed_forget_the_released_files() {
 }
 
 thread_local! {
-    /// The lines the test subscriber wrote on this thread while a capture is open.
     static CAPTURED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
 }
 
-/// Writes into this thread's open capture, and drops everything when none is open.
 struct ThreadLines;
 
 impl io::Write for ThreadLines {
@@ -565,10 +528,6 @@ impl io::Write for ThreadLines {
     }
 }
 
-/// Installs the one process-wide test subscriber, once. A per-test `set_default` is not
-/// parallel-safe: tests on other threads race on the callsite interest cache and a log line of
-/// this test can be dropped. The global subscriber is the same for every thread, and each
-/// thread keeps its own lines in [`CAPTURED`] (a `#[tokio::test]` runs on its own thread).
 fn install_subscriber() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {

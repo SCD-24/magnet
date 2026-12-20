@@ -16,7 +16,6 @@ mod decode;
 
 use decode::Decoder;
 
-/// How long an unpaired "from" waits for its "to" in a later read before it counts as a delete.
 const PAIR_WAIT: Duration = Duration::from_millis(200);
 
 const DIR_FLAGS: libc::c_int =
@@ -26,8 +25,6 @@ fn cstr(s: &[u8]) -> io::Result<CString> {
     CString::new(s).map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, e))
 }
 
-/// Opens the directory `rel` (`""` for the root) one component at a time without following a
-/// symlink.
 fn open_dir(root: &Path, rel: &str) -> io::Result<OwnedFd> {
     let mut cur = safe_fs::open_root(root)?;
     for name in rel.split('/').filter(|n| !n.is_empty()) {
@@ -41,10 +38,6 @@ fn open_dir(root: &Path, rel: &str) -> io::Result<OwnedFd> {
     Ok(cur)
 }
 
-/// Adds a watch on the directory `rel` under `root` to the inotify instance `fd`. No component
-/// is followed if it is a symlink: the parent is opened through the no-follow walk and the
-/// watch is added through that fd with `IN_DONT_FOLLOW | IN_ONLYDIR`, so a symlink in the last
-/// component fails with `ENOTDIR`.
 fn add_watch(fd: RawFd, root: &Path, rel: &str) -> io::Result<i32> {
     let mask = libc::IN_CLOSE_WRITE
         | libc::IN_MOVED_FROM
@@ -71,16 +64,13 @@ fn add_watch(fd: RawFd, root: &Path, rel: &str) -> io::Result<i32> {
     }
 }
 
-/// inotify-based [`EventSource`] (fallback, attributes by file owner).
 pub struct InotifySource {
     fd: AsyncFd<OwnedFd>,
     decoder: Decoder,
-    /// When a pending "from" stops waiting for its "to".
     pair_deadline: Option<Instant>,
 }
 
 impl InotifySource {
-    /// Watches `root` and every directory below it.
     pub fn new(root: &Path) -> io::Result<Self> {
         // SAFETY: plain syscall wrapper with integer arguments.
         let fd = owned(unsafe { libc::inotify_init1(libc::IN_NONBLOCK | libc::IN_CLOEXEC) })?;

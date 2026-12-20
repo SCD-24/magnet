@@ -14,13 +14,8 @@ import { allow, ask, base, harness, ID, textRes, useRes } from './step-harness.j
 import type { HarnessExtra, OutcomeInit, Response } from './step-harness.js';
 
 const START_MS = 1_760_000_000_000;
-/** A round cap that, with its wrap-up call, fills the call log. */
 const CAP = MAX_CALL_LOG_ENTRIES - 1;
 
-/**
- * A fake gateway on a fake clock: the clock moves only inside a call, by that call's duration
- * (`durations[i]`, else 1 ms), so `at` and `durationMs` can only come from the gateway call.
- */
 function timedGateway(responses: Response[], durations: number[] = []) {
   let t = START_MS;
   let i = 0;
@@ -34,12 +29,10 @@ function timedGateway(responses: Response[], durations: number[] = []) {
 }
 type Gateway = ReturnType<typeof timedGateway>;
 
-/** A harness whose model and clock are `gw`, with optional extra deps. */
 function timed(gw: Gateway, outcomes: (OutcomeInit | Error)[], extra: HarnessExtra = {}) {
   return harness([], outcomes, undefined, { now: gw.now, model: gw.model, ...extra });
 }
 
-/** Every step.model_call payload a harness wrote, in order (failed usage at $5, a reply at $8). */
 function recorded(h: { queries: { sql: string; params: unknown[] }[] }) {
   return h.queries
     .filter((q) => q.sql.includes('INSERT INTO event_log.event') && q.params[3] !== 'tool.started')
@@ -97,7 +90,6 @@ describe('runAgentStep call log', () => {
       at: START_MS + at,
       durationMs,
     });
-    // The layer hashes have their own test below; here only the usage fields are compared.
     const withoutLayers = logOf(payload).map((e) => {
       const rest = { ...e };
       delete rest.layers;
@@ -111,7 +103,6 @@ describe('runAgentStep call log', () => {
       entry(4, 150, 110, 'end_turn'),
     ]);
     expect(payload).not.toHaveProperty('callLogDropped');
-    // Totals and byModel are what they were before the log existed.
     expect(payload).toMatchObject({
       ...{ calls: 4, inputTokens: 1000, outputTokens: 200, cacheReadTokens: 100 },
       ...{ cacheWriteTokens: 10, costUsdMicros: 10_000, pricingKnown: false },
@@ -169,7 +160,6 @@ describe('runAgentStep call log', () => {
     const state = suspended(await h1.acts.runAgentStep(base));
     expect(recorded(h1)).toHaveLength(0);
     expect(state.usage?.callLog).toHaveLength(2);
-    // The suspended state, log included, still passes its strict schema.
     expect(stepStateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state);
     const h2 = timed(gw, [allow('ok')]);
     expect((await h2.acts.runAgentStep({ ...base, resume: state })).kind).toBe('replied');
@@ -177,7 +167,6 @@ describe('runAgentStep call log', () => {
     expect(events).toHaveLength(1);
     const log = logOf(events[0]);
     expect(log.map((e) => e.inputTokens)).toEqual([100, 200, 300, 400]);
-    // Rounds are counted per step activity; each call starts after the one before it.
     expect(log.map((e) => e.round)).toEqual([0, 1, 0, 1]);
     expect(log.map((e) => e.at)).toEqual([0, 1, 2, 3].map((d) => START_MS + d));
   });
@@ -187,7 +176,6 @@ describe('runAgentStep call log across retries', () => {
   const unavailable = () => new ConnectError('gateway down', Code.Unavailable);
   const died = new Error('worker lost');
 
-  /** One heartbeat checkpoint and result store behind every attempt, like a retried activity. */
   function retried(gw: Gateway, outcomes: (OutcomeInit | Error)[], store: ResultStore) {
     const details = { value: undefined as unknown };
     return timed(gw, outcomes, {
@@ -239,7 +227,6 @@ describe('runAgentStep call log across retries', () => {
       { ...useRes('echo'), ...call(2) },
       { ...textRes('done'), ...call(3) },
     ]);
-    // Without a shared-files store nothing is frozen: the failed attempt records its call.
     const h = retried(gw, [died, allow('ok')], unavailableResultStore());
     await expect(h.acts.runAgentStep(base)).rejects.toThrow('worker lost');
     await h.acts.runAgentStep(base);
@@ -261,7 +248,6 @@ describe('runAgentStep call log limits and failures', () => {
     const gw = timedGateway([realistic], Array<number>(MAX_CALL_LOG_ENTRIES).fill(12_345));
     const askLast = (n: number) => [...Array<OutcomeInit>(n).fill(allow('ok')), ask('ap')];
     const maxCap = { maxToolRounds: CAP };
-    // Each run after a suspension has its own round budget, so the step's calls pass the log size.
     const first = timed(gw, askLast(CAP - 1), maxCap);
     const state = suspended(await first.acts.runAgentStep(base));
     const h = timed(gw, [allow('ok')], maxCap);
@@ -335,15 +321,12 @@ describe('runAgentStep call log limits and failures', () => {
     const [payload] = recorded(h);
     const log = logOf(payload);
     expect(log).toHaveLength(3);
-    // Each entry carries the hashes of the request it was made with.
     log.forEach((e, i) => {
       const req = sent[i];
       if (req === undefined) throw new Error('expected a model call');
       expect(e.layers).toEqual(prefixLayers(req));
     });
-    // The first call of the attempt has no earlier call to compare with.
     expect(log[0]).not.toHaveProperty('firstChangedLayer');
-    // Each later round only added the previous round's messages to the history.
     expect(log.slice(1).map((e) => e.firstChangedLayer)).toEqual(['messages', 'messages']);
     expect(JSON.stringify(payload)).not.toContain('secret-marker-7731');
   });

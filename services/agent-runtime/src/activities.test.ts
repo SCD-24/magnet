@@ -61,8 +61,6 @@ describe('buildContext tools', () => {
   });
 
   it('gives the model an empty tool list when the tool catalog is off (local dev)', async () => {
-    // Architect condition on #237: with the catalog disabled the agent must not believe it has
-    // tools, so the tool list handed to the model step is empty on every call, never stale.
     const { pool } = fakePool();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -205,7 +203,6 @@ describe('buildContext teammate roster', () => {
       memory,
       agents: a,
       tools,
-      // Computer and files configured, so the only warning these tests can see is the roster's own.
       computerConfigured: true,
       filesConfigured: true,
       ...(logger === undefined ? {} : { logger }),

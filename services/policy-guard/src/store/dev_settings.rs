@@ -1,12 +1,6 @@
-//! Development setting facts read through the `SECURITY DEFINER` functions of migration 0213: the
-//! registry hosts the user added, whether an agent runs attended and the cap on a job's minutes.
-//! Each read runs in its own user transaction, so the functions see `app.user_id`; nothing is
-//! cached.
-
 use super::Store;
 
 impl Store {
-    /// The registry hosts the user added (`policy.dev_registry_hosts`), valid ones only.
     pub async fn dev_registry_hosts(&self, user_id: &str) -> Result<Vec<String>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
         let hosts: Vec<(String,)> = sqlx::query_as("SELECT h FROM policy.dev_registry_hosts() h")
@@ -16,7 +10,6 @@ impl Store {
         Ok(hosts.into_iter().map(|(h,)| h).collect())
     }
 
-    /// Whether `agent_id` runs attended (`policy.dev_agent_attended`); a NULL answer is false.
     pub async fn dev_agent_attended(
         &self,
         user_id: &str,
@@ -32,8 +25,6 @@ impl Store {
         Ok(attended.unwrap_or(false))
     }
 
-    /// The cap on a job's minutes for `agent_id` (`policy.dev_job_minutes_max`): the agent's
-    /// setting, else the user's, else 120. A NULL answer is an error, never "no cap".
     pub async fn dev_job_minutes_max(
         &self,
         user_id: &str,

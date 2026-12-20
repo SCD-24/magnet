@@ -4,17 +4,12 @@ import type { OwnAgent } from './ownAgents';
 
 const RESTORE_FAILED = 'Could not restore the agent. Try again.';
 
-/** Props of OwnedHandleActions. */
 export interface OwnedHandleActionsProps {
   api: Api;
-  /** The own agent whose handle was typed. */
   entry: OwnAgent;
   onUnauthorized: () => void;
-  /** Files a restored agent in the session. */
   onPlaced: (agent: Agent) => void;
-  /** Opens an existing agent and closes the modal. */
   onOpenAgent: (id: string) => void;
-  /** Asks for the permanent delete of an archived agent. */
   onAskDelete: (agent: Agent) => void;
 }
 
@@ -43,12 +38,6 @@ function useRestore(props: OwnedHandleActionsProps) {
   return { busy, error, restore };
 }
 
-/**
- * What to do about a handle that is one of the caller's own agents: open or show it, or restore
- * or delete it when it is archived.
- * @param props - the own agent and the session callbacks.
- * @returns the action buttons.
- */
 export function OwnedHandleActions(props: OwnedHandleActionsProps) {
   if (props.entry.state === 'archived') return <ArchivedActions {...props} />;
   const { entry, onOpenAgent } = props;

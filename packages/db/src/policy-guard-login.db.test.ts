@@ -26,21 +26,18 @@ const NO_TABLE_PRIVILEGE = /permission denied for table event/;
 const INSERT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
   VALUES ($1, $2, $3, now(), $4, $5)`;
 
-/** The event types 0108 lets the login insert, read from the migration's `type IN (...)` list. */
 function guardTypes(): string[] {
   const list = /type IN \(([^)]*)\)/.exec(MIGRATION_SQL)?.[1] ?? '';
   return [...list.matchAll(/'([^']+)'/g)].map((m) => m[1] ?? '');
 }
 const GUARD_TYPES = guardTypes();
 
-/** Creates the login, or rotates the password of one this suite created, and returns it. */
 async function provisionLogin(admin: pg.Client, exists: boolean): Promise<string> {
   const password = randomBytes(PASSWORD_BYTES).toString('hex');
   const literal = admin.escapeLiteral(password);
   await admin.query('BEGIN');
   try {
     await lockMigrationDdl(admin);
-    // No self-grant: the migrator must not inherit the login, or the RESTRICTIVE policy binds it.
     await admin.query("SET LOCAL createrole_self_grant = ''");
     const verb = exists ? 'ALTER' : 'CREATE';
     await admin.query(`${verb} ROLE ${LOGIN} LOGIN PASSWORD ${literal}`);
@@ -53,10 +50,6 @@ async function provisionLogin(admin: pg.Client, exists: boolean): Promise<string
   return password;
 }
 
-/**
- * The login's password: POLICY_GUARD_DB_PASSWORD for a bootstrapped login; otherwise a runtime
- * password on a login this suite creates (and re-applies 0108 for) or created on an earlier run.
- */
 async function loginPassword(admin: pg.Client): Promise<string> {
   const res = await admin.query<{ exists: boolean; admin: boolean }>(
     `SELECT true AS exists, pg_has_role(current_user, oid, 'MEMBER WITH ADMIN OPTION') AS admin
@@ -70,7 +63,6 @@ async function loginPassword(admin: pg.Client): Promise<string> {
   throw new Error(`${LOGIN} exists; set POLICY_GUARD_DB_PASSWORD to its password`);
 }
 
-/** Connection URL of the login, on the same database as DATABASE_URL. */
 function loginUrl(password: string): string {
   const url = new URL(dbUrl);
   url.username = LOGIN;
@@ -78,7 +70,6 @@ function loginUrl(password: string): string {
   return url.toString();
 }
 
-/** Asserts `sql` fails with insufficient_privilege and `message`, keeping the transaction usable. */
 async function expectRefused(
   c: pg.Client,
   sql: string,
@@ -110,7 +101,6 @@ describe.skipIf(!dbUrl)('magnet_policy_guard login privilege boundary (0108, int
     await admin?.end();
   });
 
-  /** Runs `fn` on the login's connection in a transaction that is always rolled back. */
   async function asGuard(fn: (c: pg.Client) => Promise<void>): Promise<void> {
     await guard.query('BEGIN');
     try {

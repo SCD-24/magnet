@@ -78,8 +78,6 @@ main() {
   trap 'rm -rf "$work"' EXIT
   if [ -n "$file" ]; then
     [ -f "$file" ] || die "--file '$file' is not a file"
-    # Copy once into the private work dir, then hash, list and unpack only the copy: the caller's path is
-    # never read again, so a swap of it after this point cannot get past the hash check.
     tarball="$work/release.tar.gz"
     cp -- "$file" "$tarball" || die "cannot copy --file '$file'"
   else
@@ -97,18 +95,11 @@ main() {
   [ "$got" = "$want" ] || die "sha256 mismatch: the tarball is $got, expected $want. Nothing was unpacked and nothing was run."
   say "sha256 ok: $got"
 
-  # Look at the member list before unpacking: no absolute path, no `..`, and the installer is there.
   local list
   list="$work/list"
   LC_ALL=C tar -tzf "$tarball" >"$list" || die "$tarball is not a readable gzip tarball"
   [ -s "$list" ] || die "the tarball is empty"
   if grep -qE '(^|/)\.\.(/|$)|^/' "$list"; then die "the tarball has an absolute or '..' path; refusing to unpack it"; fi
-  # Links are checked in the listing too, before anything is written: a symlink or a hardlink whose target is
-  # absolute or has a `..` part is refused. In `tar -tv` a symlink line reads `NAME -> TARGET` and a hardlink
-  # line `NAME link to TARGET`; everything after the first separator is tested, so an odd name only makes the
-  # check stricter. -P: GNU tar would otherwise hide the leading / of an absolute hardlink target. The check
-  # after unpacking stays as a second line. LC_ALL=C: the listing is parsed, and a translated tar prints
-  # `Verknüpfung zu` instead of `link to`, which would let a hardlink through; tar is run in the C locale.
   local l
   while IFS= read -r l; do
     case "$l" in
@@ -127,17 +118,12 @@ main() {
   local top
   top="$(head -n 1 "$list" | cut -d/ -f1)"
   [ -n "$top" ] || die "the tarball has no top-level directory"
-  # One top-level directory, as `git archive --prefix` and GitHub's archives make it.
   if [ "$(cut -d/ -f1 "$list" | sort -u | wc -l)" -ne 1 ]; then die "the tarball has more than one top-level entry; expected one directory"; fi
   grep -qxF "$top/deploy/install.sh" "$list" || die "the tarball has no $top/deploy/install.sh; this is not a Magnet release"
 
-  # The containers read files of the tree (for example infra/keycloak) as other users, so the tree must not be
-  # private: umask 022 for the unpack, then group and others get read (and search on directories) whatever the
-  # archive said. install.sh sets its own umask and writes .env with mode 600.
   (umask 022 && mkdir -p "$dir" && tar -xzf "$tarball" -C "$dir" --strip-components=1 --no-same-owner \
     && chmod -R go+rX,go-w "$dir") \
     || die "unpacking failed; $dir may hold a partial copy: remove it before you run this again"
-  # A link that points outside the tree would let a later step write elsewhere.
   while IFS= read -r l; do
     target="$(readlink -- "$l")"
     case "$target" in /* | ../* | */../* | .. | */..) die "the tarball has a link ($l) that points outside the directory; remove $dir" ;; esac
@@ -153,7 +139,6 @@ main() {
   fi
   say "running deploy/install.sh from the unpacked release"
   cd "$dir"
-  # The temporary directory holds the copied or downloaded tarball: remove it now, exec skips the EXIT trap.
   rm -rf "$work"
   trap - EXIT
   exec bash deploy/install.sh "${install_args[@]}"

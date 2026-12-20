@@ -24,13 +24,11 @@ const A3 = fixture('NA3');
 const B1 = fixture('NB1');
 const NO_FORCE = ['runtime.user_secret', 'registry.agent', 'runtime.user_secret_host_resync'];
 
-/** Creates user `id` as the session user, in tenant `id`. */
 async function addUser(c: pg.Client, id: string): Promise<void> {
   await asTenant(c, id);
   await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [id, `na-${id}`]);
 }
 
-/** Adds one agent of `user`. */
 async function addAgent(c: pg.Client, user: string, id: string, status = 'active') {
   await asTenant(c, user);
   await c.query('INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, $3)', [
@@ -48,7 +46,6 @@ interface Seed {
   prefixes?: string[];
 }
 
-/** Inserts one secret of `user` as the secrets writer. */
 async function addSecret(c: pg.Client, user: string, s: Seed): Promise<void> {
   await asRole(c, 'platform_api_secrets', user);
   await c.query(
@@ -58,7 +55,6 @@ async function addSecret(c: pg.Client, user: string, s: Seed): Promise<void> {
   );
 }
 
-/** The agent list of every secret of `user`, by name. */
 async function agentsOf(c: pg.Client, user: string): Promise<Record<string, string[]>> {
   await asRole(c, 'platform_api_secrets', user);
   const { rows } = await c.query<{ name: string; agent_ids: string[] }>(
@@ -68,7 +64,6 @@ async function agentsOf(c: pg.Client, user: string): Promise<Record<string, stri
   return Object.fromEntries(rows.map((r) => [r.name, r.agent_ids]));
 }
 
-/** The hosts queued for `user`. */
 async function queued(c: pg.Client, user: string): Promise<string[]> {
   await asRole(c, 'platform_api_secrets', user);
   const { rows } = await c.query<{ host: string }>(
@@ -78,7 +73,6 @@ async function queued(c: pg.Client, user: string): Promise<string[]> {
   return rows.map((r) => r.host);
 }
 
-/** Runs the migration again as the session user, as the migrator does. */
 async function migrateAgain(c: pg.Client): Promise<void> {
   await c.query('RESET ROLE');
   await reapplyMigrationSql(c, SQL);
@@ -106,7 +100,6 @@ describe.skipIf(!dbUrl)('no ticks = no agents migration 0337 (integration, Refs 
         mine: [A2],
       });
       expect(await agentsOf(c, B)).toEqual({ theirs: [B1] });
-      // Only a set secret has a Vault index to rewrite.
       expect(await queued(c, A)).toEqual(['open.example.com']);
       expect(await queued(c, B)).toEqual(['theirs.example.com']);
     });
@@ -130,7 +123,6 @@ describe.skipIf(!dbUrl)('no ticks = no agents migration 0337 (integration, Refs 
       const host = 'shared.example.com';
       await addSecret(c, A, { name: 'for-a1', host, agents: [A1] });
       await addSecret(c, A, { name: 'default', host });
-      // A prefix secret of another route does not exclude anyone.
       await addSecret(c, A, { name: 'repo', host, prefixes: ['/repos/o/r'] });
       await migrateAgain(c);
       expect(await agentsOf(c, A)).toEqual({

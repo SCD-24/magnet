@@ -57,7 +57,6 @@ const setEffortSchema = z.object({
   effort: z.enum(['', 'low', 'medium', 'high'], { error: 'unknown_effort' }),
   expectedVersion: z.number().int().min(1),
 });
-// Length limits (name 1-80, instructions <= 32768) are enforced by the spec JSON Schema.
 const updateProfileSchema = z
   .object({
     ...base,
@@ -72,12 +71,6 @@ const updateProfileSchema = z
     }
   });
 
-/**
- * Create the next immutable definition version (agent row locked to serialize versions).
- * @param client - scoped client.
- * @param req - request.
- * @returns the new Definition.
- */
 export async function createDefinitionVersionTx(
   client: pg.PoolClient,
   req: unknown,
@@ -99,15 +92,6 @@ function withModel(spec: AgentSpec, provider: string, id: string): AgentSpec {
   return parseSpec(new TextEncoder().encode(JSON.stringify(next)));
 }
 
-/**
- * Swap the model of the active definition: create the next version and deploy it atomically.
- * A model change is marked risky and deploys with eval status not_required.
- * Empty provider and model together unpin (remove spec.model); exactly one empty is invalid.
- * The same model (or unpinning an unpinned agent) is a no-op.
- * @param client - scoped client.
- * @param req - request.
- * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).
- */
 export async function setAgentModelTx(client: pg.PoolClient, req: unknown): Promise<SetModelInit> {
   const { userId, agentId, provider, model, expectedVersion } = parseInput(setModelSchema, req);
   const agent = await loadAgent(client, agentId, true);
@@ -137,14 +121,6 @@ function withEffort(spec: AgentSpec, effort: '' | NonNullable<AgentSpec['effort'
   return parseSpec(new TextEncoder().encode(JSON.stringify(next)));
 }
 
-/**
- * Set the reasoning effort of the active definition: create the next version and deploy it
- * atomically, with eval status not_required. An empty effort removes spec.effort. The current
- * value (or clearing an unset one) is a no-op.
- * @param client - scoped client.
- * @param req - request.
- * @returns the Agent.
- */
 export async function setAgentEffortTx(client: pg.PoolClient, req: unknown): Promise<AgentInit> {
   const { userId, agentId, effort, expectedVersion } = parseInput(setEffortSchema, req);
   const agent = await loadAgent(client, agentId, true);
@@ -180,15 +156,6 @@ function withProfile(spec: AgentSpec, f: ProfileFields): AgentSpec {
   return parseSpec(new TextEncoder().encode(JSON.stringify(next)));
 }
 
-/**
- * Replace the name (title), description and/or instructions of the active definition: create the
- * next version and activate it atomically. Model and tools are carried over exactly, so the
- * change is never risky and needs no eval. Fields left unset are unchanged; an empty description
- * removes it. Values equal to the current ones are a no-op (changed=false, nothing written).
- * @param client - scoped client.
- * @param req - request.
- * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).
- */
 export async function updateAgentProfileTx(
   client: pg.PoolClient,
   req: unknown,
@@ -212,12 +179,6 @@ export async function updateAgentProfileTx(
   };
 }
 
-/**
- * Read a definition version (0 = the active version).
- * @param client - scoped client.
- * @param req - request.
- * @returns the Definition.
- */
 export async function getDefinitionTx(
   client: pg.PoolClient,
   req: unknown,
@@ -240,13 +201,6 @@ async function latestDeployment(client: pg.PoolClient, agentId: string): Promise
   return row;
 }
 
-/**
- * Deploy a definition version, recorded with eval status not_required. Deploying the active
- * version is a no-op.
- * @param client - scoped client.
- * @param req - request.
- * @returns the Deployment.
- */
 export async function deployDefinitionTx(
   client: pg.PoolClient,
   req: unknown,
@@ -261,12 +215,6 @@ export async function deployDefinitionTx(
   return activate(client, dep, 'deploy', agent.active_definition_version, 'not_required');
 }
 
-/**
- * Roll back to the version that preceded the latest deployment.
- * @param client - scoped client.
- * @param req - request.
- * @returns the rollback Deployment.
- */
 export async function rollbackDeploymentTx(
   client: pg.PoolClient,
   req: unknown,

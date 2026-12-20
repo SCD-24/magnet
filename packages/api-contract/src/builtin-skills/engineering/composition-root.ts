@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The composition root engineering skill. */
 export const COMPOSITION_ROOT: EngineeringSkill = {
   key: 'composition-root',
   name: 'composition-root',

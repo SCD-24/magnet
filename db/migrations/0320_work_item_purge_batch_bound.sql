@@ -1,16 +1,3 @@
--- Owning component: operational-store (done work-item purge; forward-only, idempotent).
--- 0291 bounded runtime.purge_done_work_items(interval) to 500 done items per call with
--- DELETE ... WHERE id IN (SELECT ... ORDER BY done_at, id LIMIT 500 FOR UPDATE SKIP LOCKED).
--- That bound held only for some plans. When the planner put the subquery on the inner side of a
--- nested-loop semi join, it ran the subquery again for every candidate row, and each run skipped
--- the rows this DELETE had already removed, so the 500-row window slid forward and one call could
--- delete the tenant's whole backlog (1200 of 1200 in the 0291 test with the rows stored oldest
--- first; 514 in a CI run). The statement then has the size 0291 was written to prevent.
--- This body picks and locks the batch in one statement that runs once, keeps its ids in an array,
--- and deletes exactly those ids, so a call deletes at most 500 items whatever the plan. Nothing
--- else changes: the signature, the owner, the grants, the tenant filter (app.user_id), the
--- "NULL or negative interval removes nothing" rule, the oldest-first order, SKIP LOCKED and the
--- return type (how many items were deleted) are as in 0291.
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION runtime.purge_done_work_items(p_older_than interval)
@@ -40,7 +27,6 @@ BEGIN
   RETURN v_items;
 END
 $$;
--- Re-stated so the file stands on its own; CREATE OR REPLACE keeps both, and these are no-ops.
 ALTER FUNCTION runtime.purge_done_work_items(interval) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.purge_done_work_items(interval) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.purge_done_work_items(interval) TO runtime_service;

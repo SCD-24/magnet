@@ -1,22 +1,3 @@
-/**
- * Stand-in `vault` CLI for infra/helm-issue-tokens.test.ts (#819): a shell script that keeps its state in files,
- * so the real helm-issue-tokens.sh runs end to end without a Vault server.
- *
- * State (all under $FAKE_VAULT_DIR):
- *   tokens                 one valid token per line (the operator token included)
- *   ever                   every token that ever existed, so a test can scan the output for all of them
- *   acc.<token>            the accessor of a token; tok.<accessor> holds the token back
- *   meta.<accessor>        orphan=<true|false>, policies=<a,b>, display=<display_name as Vault reports it>
- *   children.<token>       tokens created from it: a revoke by accessor takes them too (a tree revoke)
- *   kv/<path>/<n>/<key>    one file per key of KV version n; kv/<path>/current is the current version
- *   calls.log              arguments only, never stdin; revoked.log: the accessor of every revoke-accessor
- *   seq                    token counter
- * Flags (empty files): kv-put-fails (writes to magnet/*), ledger-put-fails, ledger-read-fails, revoke-fails,
- *   no-accessor (token create answers without one), kill-operator-on-lookup. lookup-fails and
- *   lookup-accessor-fails hold the error text.
- * Only the calls the script is meant to make are understood; anything else exits 3. A token is never accepted
- * as an argument.
- */
 export const fakeVault = (operator: string): string => `#!/bin/sh
 d="$FAKE_VAULT_DIR"
 echo "$*" >> "$d/calls.log"

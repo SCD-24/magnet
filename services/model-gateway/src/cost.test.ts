@@ -26,22 +26,18 @@ describe('costMicros', () => {
 
   it('bills cached-read tokens at the cache price when present', () => {
     const p = { ...pricing, cacheReadPerMillion: 0.3 };
-    // 600k @ 3 + 400k @ 0.3 = 1,800,000 + 120,000
     expect(costMicros(usage(1_000_000, 0, 400_000), p)).toBe(1_920_000);
   });
 
   it('bills cache-write tokens at the write price when present', () => {
     const p = { ...pricing, cacheReadPerMillion: 0.3, cacheWritePerMillion: 3.75 };
-    // 500k @ 3 + 300k @ 0.3 + 200k @ 3.75 = 1,500,000 + 90,000 + 750,000
     expect(costMicros(usage(1_000_000, 0, 300_000, 200_000), p)).toBe(2_340_000);
   });
 
   it('bills 1h cache writes at the 1h price and the rest at the write price', () => {
     const p = { ...pricing, cacheWritePerMillion: 3.75, cacheWrite1hPerMillion: 6 };
-    // 100k @ 3 + 50k (5m) @ 3.75 + 20k (1h) @ 6 = 300,000 + 187,500 + 120,000
     const split = { ...usage(170_000, 0, 0, 70_000), cacheWrite1hTokens: 20_000 };
     expect(costMicros(split, p)).toBe(607_500);
-    // without the split every write is billed at the write price: 100k @ 3 + 70k @ 3.75
     expect(costMicros(usage(170_000, 0, 0, 70_000), p)).toBe(562_500);
   });
 
@@ -53,7 +49,6 @@ describe('costMicros', () => {
     const p = { ...pricing, cacheWritePerMillion: 3.75 };
     const cost = costMicros(usage(100, 0, 80, 80), p);
     expect(cost).toBeGreaterThanOrEqual(0);
-    // uncached clamps to 0; reads capped by input, writes by the remainder
     expect(cost).toBe(Math.floor(80 * 3 + 20 * 3.75 + 0.5));
   });
 

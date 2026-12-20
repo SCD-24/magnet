@@ -1,34 +1,25 @@
-/** Most sections a user can have. */
 export const MAX_SECTIONS = 10;
 
-/** Longest section name, in characters, after trimming. */
 export const MAX_SECTION_NAME = 40;
 
-/** Storage key: `magnet.rail.sections.<scope>` (same prefix as the id lists in railPrefs.ts). */
 export function sectionsKey(scope: string): string {
   return `magnet.rail.sections.${scope}`;
 }
 
-/** One user-made group of agents in the rail. */
 export interface RailSection {
   id: string;
   name: string;
-  /** Whether the group is expanded in the rail. */
   open: boolean;
-  /** Agent ids in the group; an agent is in at most one section. */
   agentIds: string[];
 }
 
-/** Everything stored for the sections of one user. */
 export interface RailSectionsState {
   v: 1;
   sections: RailSection[];
 }
 
-/** The state of a user with no sections. */
 export const EMPTY_SECTIONS: RailSectionsState = { v: 1, sections: [] };
 
-/** Result of checking a section name: the trimmed name, or the message to show under the field. */
 export type NameCheck = { ok: true; name: string } | { ok: false; error: string };
 
 function isSection(value: unknown): value is RailSection {
@@ -44,7 +35,6 @@ function isSection(value: unknown): value is RailSection {
   );
 }
 
-/** Keeps the first section per id and the first section per agent, and caps the count. */
 function normalise(sections: RailSection[]): RailSectionsState {
   const seenSections = new Set<string>();
   const seenAgents = new Set<string>();
@@ -58,11 +48,6 @@ function normalise(sections: RailSection[]): RailSectionsState {
   return { v: 1, sections: kept };
 }
 
-/**
- * Reads the stored sections; missing, corrupt, wrong-shaped or unavailable storage reads as no sections.
- * @param scope - who the sections belong to (the username).
- * @returns the stored state, or an empty one.
- */
 export function loadSections(scope: string): RailSectionsState {
   try {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(sectionsKey(scope)) ?? 'null');
@@ -75,12 +60,6 @@ export function loadSections(scope: string): RailSectionsState {
   }
 }
 
-/**
- * Stores the sections; a storage failure (quota, private mode) does not throw.
- * @param scope - who the sections belong to.
- * @param state - the state to persist.
- * @returns false when the write failed; the sections then stay in memory for this session.
- */
 export function saveSections(scope: string, state: RailSectionsState): boolean {
   try {
     window.localStorage.setItem(sectionsKey(scope), JSON.stringify(state));
@@ -90,13 +69,6 @@ export function saveSections(scope: string, state: RailSectionsState): boolean {
   }
 }
 
-/**
- * Checks a section name: 1 to 40 characters after trimming, unique ignoring case, at most 10 sections.
- * @param name - what the user typed.
- * @param state - the current sections.
- * @param ignoreId - the section being renamed, which may keep its own name.
- * @returns the trimmed name, or the error to show.
- */
 export function validateName(name: string, state: RailSectionsState, ignoreId?: string): NameCheck {
   const trimmed = name.trim();
   if (trimmed === '') return { ok: false, error: 'Enter a name.' };
@@ -120,13 +92,6 @@ function newId(): string {
   return `s${Date.now()}-${counter}`;
 }
 
-/**
- * Adds an empty, open section at the end.
- * @param state - the current sections.
- * @param name - a name that passed validateName.
- * @param id - optional id (tests); random otherwise.
- * @returns the new state, or the same state when the name or the count is not allowed.
- */
 export function createSection(
   state: RailSectionsState,
   name: string,
@@ -138,13 +103,6 @@ export function createSection(
   return { v: 1, sections: [...state.sections, section] };
 }
 
-/**
- * Renames a section.
- * @param state - the current sections.
- * @param id - the section to rename.
- * @param name - the new name.
- * @returns the new state, or the same state when the name is not allowed or the id is unknown.
- */
 export function renameSection(
   state: RailSectionsState,
   id: string,
@@ -158,23 +116,10 @@ export function renameSection(
   };
 }
 
-/**
- * Deletes a section; its agents are in no section afterwards (they show under Teammates).
- * @param state - the current sections.
- * @param id - the section to delete.
- * @returns the new state.
- */
 export function deleteSection(state: RailSectionsState, id: string): RailSectionsState {
   return { v: 1, sections: state.sections.filter((s) => s.id !== id) };
 }
 
-/**
- * Moves a section one place up or down; at an end, nothing changes.
- * @param state - the current sections.
- * @param id - the section to move.
- * @param direction - up is towards the top of the rail.
- * @returns the new state, or the same state at an end or for an unknown id.
- */
 export function moveSection(
   state: RailSectionsState,
   id: string,
@@ -188,13 +133,6 @@ export function moveSection(
   return { v: 1, sections };
 }
 
-/**
- * Opens or closes a section.
- * @param state - the current sections.
- * @param id - the section.
- * @param open - whether it is expanded.
- * @returns the new state.
- */
 export function setSectionOpen(
   state: RailSectionsState,
   id: string,
@@ -203,13 +141,6 @@ export function setSectionOpen(
   return { v: 1, sections: state.sections.map((s) => (s.id === id ? { ...s, open } : s)) };
 }
 
-/**
- * Puts an agent in a section (removing it from any other) or in none.
- * @param state - the current sections.
- * @param agentId - the agent.
- * @param sectionId - the target section, or null for no section.
- * @returns the new state; an unknown target section leaves the agent in no section.
- */
 export function moveAgent(
   state: RailSectionsState,
   agentId: string,
@@ -224,14 +155,6 @@ export function moveAgent(
   };
 }
 
-/**
- * Drops agent ids that are in neither the agents list nor the archived list (deleted agents).
- * Hidden and archived agents keep their section.
- * @param state - the current sections.
- * @param agentIds - ids of the active agents.
- * @param archivedIds - ids of the archived agents.
- * @returns the new state, or the same object when nothing was dropped.
- */
 export function pruneUnknown(
   state: RailSectionsState,
   agentIds: ReadonlySet<string>,

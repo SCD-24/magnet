@@ -20,7 +20,6 @@ test.afterEach(async ({ request }) => {
   await request.post(`${MOCK_URL}/__mock/reset`);
 });
 
-/** Opens the agent panel's Plans tab and returns the open plan's card. */
 async function openPlan(page: Page): Promise<Locator> {
   await page.locator('.chat-header-toggle').click();
   const panel = page.getByRole('complementary', { name: PANEL_NAME });

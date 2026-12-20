@@ -40,7 +40,6 @@ describe('prefixLayers', () => {
     for (const other of [
       request({ userId: 'u2' }),
       request({ agentId: 'a2' }),
-      // The ids are length-prefixed: moving a character between them is another scope.
       request({ userId: 'ua', agentId: '' }),
     ]) {
       const salted = prefixLayers(other);

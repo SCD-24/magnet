@@ -265,7 +265,6 @@ describe('IntentJudge.Judge', () => {
     const h = captureHandlers(deps);
     const held = h.judge(judgeReq(), ctxFor('policy-guard'));
     await vi.waitFor(() => expect(release).toHaveLength(1));
-    // The judge pool is full, yet Generate is not limited by it (it reaches the provider).
     expect(await codeOf(h.judge(judgeReq(), ctxFor('policy-guard')))).toBe(Code.ResourceExhausted);
     const gen = h.generate(
       {

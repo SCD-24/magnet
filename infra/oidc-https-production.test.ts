@@ -5,11 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #905 L2: in production the guard, platform-api and event-ingestion fetch OIDC discovery and keys
- * over TLS only. Helm refuses to render a plaintext issuer for a production service; Compose passes
- * the explicit opt-in through.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -17,7 +12,6 @@ const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 
 const SERVICES = ['platform-api', 'event-ingestion', 'policy-guard'];
@@ -37,7 +31,6 @@ function helm(...args: string[]): { status: number | null; stdout: string; stder
   return { status: res.status, stdout: res.stdout, stderr: res.stderr };
 }
 
-/** The env of each service's container in a rendered release. */
 function renderedEnv(...args: string[]): Record<string, Record<string, string>> {
   const res = helm(...args);
   if (res.status !== 0) throw new Error(res.stderr);
@@ -139,7 +132,6 @@ describe.skipIf(!helmAvailable && !helmRequired)(
         '--set-string',
         'services.platform-api.env.OIDC_ALLOW_INSECURE_HTTP=1',
       );
-      // platform-api passes; the next production service still refuses.
       expect(res.status).not.toBe(0);
       expect(res.stderr).not.toMatch(/of service platform-api/);
       const all = SERVICES.flatMap((n) => [
@@ -164,7 +156,6 @@ describe.skipIf(!helmAvailable && !helmRequired)(
         expect(res.status).not.toBe(0);
         expect(res.stderr).toContain(`${key} of service platform-api comes from secretEnv`);
         expect(res.stderr).toMatch(/OIDC_ALLOW_INSECURE_HTTP/);
-        // The explicit opt-in accepts it for that service.
         const ok = helm(
           ...SELFHOST,
           ...HTTPS_ISSUER,
@@ -174,7 +165,6 @@ describe.skipIf(!helmAvailable && !helmRequired)(
           'services.platform-api.env.OIDC_ALLOW_INSECURE_HTTP=1',
         );
         expect(ok.status, ok.stderr).toBe(0);
-        // Without NODE_ENV=production (dev defaults) it is not checked.
         expect(helm('--set-json', `services.platform-api.secretEnv.${key}=${secret}`).status).toBe(
           0,
         );

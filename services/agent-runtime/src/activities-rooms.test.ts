@@ -23,7 +23,6 @@ const roomThread = (sql: string) => {
   return undefined;
 };
 
-/** One buildContext for TASK with the rooms tool granted and the given pool and logger. */
 function build(pool: pg.Pool, logger?: { warn: (obj: object, msg: string) => void }) {
   const tools = { describeTools: vi.fn().mockResolvedValue({ tools: [ROOMS_TOOL] }) };
   const agentsWithTool = {

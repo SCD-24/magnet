@@ -4,18 +4,12 @@ import type pg from 'pg';
 import { loadAgent } from './agents.js';
 import { notFound } from './common.js';
 
-/** Largest valid quiet-hour minute (minutes since midnight). */
 export const MAX_QUIET_MIN = 1439;
-/** Smallest batch window in seconds. */
 export const MIN_BATCH_SECS = 60;
-/** Largest batch window in seconds. */
 export const MAX_BATCH_SECS = 86400;
-/** Default timezone. */
 export const DEFAULT_TIMEZONE = 'UTC';
-/** Default batch window in seconds. */
 export const DEFAULT_BATCH_SECS = 900;
 
-/** Notification preferences as supplied by a caller; any version on input is ignored. */
 export interface PrefsInput {
   quietStartMin?: number | undefined;
   quietEndMin?: number | undefined;
@@ -23,7 +17,6 @@ export interface PrefsInput {
   batchWindowSecs: number;
 }
 
-/** Notification preferences for an agent; `version` is 0 while no row is stored. */
 export interface Prefs extends PrefsInput {
   version: number;
 }
@@ -47,12 +40,6 @@ function validMinute(v: number | undefined): boolean {
   return v === undefined || (Number.isInteger(v) && v >= 0 && v <= MAX_QUIET_MIN);
 }
 
-/**
- * Validate preferences, defaulting an empty timezone to UTC.
- * @param prefs - requested preferences.
- * @returns the normalized preferences.
- * @throws ConnectError InvalidArgument when out of range.
- */
 export function validatePrefs(prefs: PrefsInput | undefined): PrefsInput {
   if (prefs === undefined) throw invalid('prefs is required');
   const { quietStartMin: start, quietEndMin: end, batchWindowSecs: batch } = prefs;
@@ -82,14 +69,6 @@ async function requireOwnedAgent(c: pg.PoolClient, userId: string, agentId: stri
   if (res.rowCount === 0) throw notFound('agent');
 }
 
-/**
- * Read an owned agent's prefs (defaults when unset).
- * @param c - user-scoped client.
- * @param userId - owner.
- * @param agentId - agent.
- * @returns the prefs.
- * @throws ConnectError NotFound when the agent is not the user's.
- */
 export async function getPrefs(c: pg.PoolClient, userId: string, agentId: string): Promise<Prefs> {
   await requireOwnedAgent(c, userId, agentId);
   const res = await c.query<PrefsRow>(
@@ -116,15 +95,6 @@ const UPSERT_SQL = `INSERT INTO registry.agent_notification_prefs
     batch_window_secs = EXCLUDED.batch_window_secs, version = EXCLUDED.version,
     updated_at = now()`;
 
-/**
- * Lock the agent row (serializes first inserts, when there is no prefs row to lock yet),
- * check ownership, then lock the prefs row and return its version.
- * @param c - user-scoped client.
- * @param userId - owner.
- * @param agentId - agent.
- * @returns the stored version, 0 when no row is stored.
- * @throws ConnectError NotFound when the agent is not the user's.
- */
 async function lockStoredVersion(
   c: pg.PoolClient,
   userId: string,
@@ -139,16 +109,6 @@ async function lockStoredVersion(
   return current.rows[0]?.version ?? 0;
 }
 
-/**
- * Validate and upsert an owned agent's prefs.
- * @param c - user-scoped client.
- * @param userId - owner.
- * @param agentId - agent.
- * @param raw - requested prefs (any version on it is ignored).
- * @param expectedVersion - version the caller last saw (0 for defaults); omit for last-write-wins.
- * @returns the stored prefs, including the new version.
- * @throws ConnectError InvalidArgument, NotFound, or Aborted `version_conflict`.
- */
 export async function setPrefs(
   c: pg.PoolClient,
   userId: string,

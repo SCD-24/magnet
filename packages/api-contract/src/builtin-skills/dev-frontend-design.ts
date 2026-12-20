@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** When to use it, the stance, and how to ground the design in the product. */
 const GROUND: readonly string[] = [
   'Use this when you build new UI or reshape an existing one. It is for the failure where ' +
     'every generated UI looks the same because the look was never chosen for the product. ' +
@@ -48,7 +47,6 @@ const GROUND: readonly string[] = [
     'list below.',
 ];
 
-/** The rules of a coherent system. */
 const DISCIPLINE: readonly string[] = [
   'System discipline',
   '- Hierarchy: fewer, stronger levels. Build them with position, scale, spacing, weight and ' +
@@ -93,7 +91,6 @@ const DISCIPLINE: readonly string[] = [
   '- Tokens: encode real recurring relations only, not a token for every value.',
 ];
 
-/** Plan, check and build, with the defaults list. */
 const PROCESS: readonly string[] = [
   'Process: plan, check, build, critique',
   'The defaults list. These are defaults, not choices. Avoid them on any axis the task ' +
@@ -126,7 +123,6 @@ const PROCESS: readonly string[] = [
     'sub-agent knows nothing of this conversation.',
 ];
 
-/** The floor every interface meets. */
 const FLOOR: readonly string[] = [
   'Interaction quality floor',
   '- Every interactive element has the states that apply: default, hover, focus-visible, ' +
@@ -147,7 +143,6 @@ const FLOOR: readonly string[] = [
   '- A dark theme sets color-scheme.',
 ];
 
-/** The words of the interface. */
 const WORDS: readonly string[] = [
   'Writing in the interface',
   '- Write from the point of view of the user: plain names, active voice.',
@@ -163,7 +158,6 @@ const WORDS: readonly string[] = [
     'full. Use the real content of the product or a placeholder that is marked as one.',
 ];
 
-/** Critique with a screenshot, and the red flags. */
 const CRITIQUE: readonly string[] = [
   'Critique before you hand off',
   'Start the app with computer__exec. A call waits for its command to exit, and a dev ' +
@@ -194,7 +188,6 @@ const CRITIQUE: readonly string[] = [
   '- Claiming it looks good without seeing it.',
 ];
 
-/** dev-frontend-design: choose the look for the product, reuse its system, check on screen. */
 export const DEV_FRONTEND_DESIGN: DevSkill = {
   key: 'dev-frontend-design',
   name: 'dev-frontend-design',

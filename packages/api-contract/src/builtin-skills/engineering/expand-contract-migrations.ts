@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The expand contract migrations engineering skill. */
 export const EXPAND_CONTRACT_MIGRATIONS: EngineeringSkill = {
   key: 'expand-contract-migrations',
   name: 'expand-contract-migrations',

@@ -33,7 +33,6 @@ const SKILL_SQL = `INSERT INTO runtime.user_skills (user_id, key, builtin, name,
   VALUES ($1, $2, true, 'n', 'd', 'i')`;
 const ROW_SQL = `SELECT to_jsonb(s) AS row FROM runtime.user_skills s
   WHERE user_id = $1 AND key = $2`;
-/** The keys user A holds, per table. */
 const KEYS_SQL = `SELECT 'user_skills' AS t, key FROM runtime.user_skills WHERE user_id = $1
   UNION ALL SELECT 'skill_version', key FROM runtime.skill_version WHERE user_id = $1
   UNION ALL SELECT 'skill_proposal', key FROM runtime.skill_proposal WHERE user_id = $1
@@ -48,14 +47,12 @@ const SUB_AGENT_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_id, par
   VALUES ($1, $2, $3, $3, $3, $3, 1, 'n', 'b', '[]'::jsonb, $4::jsonb, 'running')`;
 const SUB_AGENT_SKILLS_SQL = 'SELECT skills FROM runtime.sub_agent WHERE id = $1 AND user_id = $2';
 
-/** The pre-0257 state: the testing keys were valid custom keys, so the constraint omits them. */
 async function beforeReservedKey(c: pg.Client): Promise<void> {
   await lockMigrationDdl(c);
   await c.query('ALTER TABLE runtime.user_skills DROP CONSTRAINT user_skills_builtin_keys');
   await asTenant(c, A);
 }
 
-/** One row keyed `key` in each dependent table. */
 async function addDependents(c: pg.Client, key: string): Promise<void> {
   const agent = randomUlid();
   await c.query(VERSION_SQL, [randomUlid(), A, key]);
@@ -63,19 +60,16 @@ async function addDependents(c: pg.Client, key: string): Promise<void> {
   await c.query(PROPOSAL_SQL, [randomUlid(), A, agent, randomUlid(), key]);
 }
 
-/** `table:key` for every row of user A in the four tables. */
 async function heldKeys(c: pg.Client): Promise<string[]> {
   const res = await c.query<{ t: string; key: string }>(KEYS_SQL, [A]);
   return res.rows.map((row) => `${row.t}:${row.key}`);
 }
 
-/** User A's whole `user_skills` row keyed `key`. */
 async function skillRow(c: pg.Client, key: string): Promise<unknown> {
   const res = await c.query<{ row: unknown }>(ROW_SQL, [A, key]);
   return res.rows[0]?.row;
 }
 
-/** Saves a setup of `user` listing `skills`, leaves `user` as the tenant and returns its key. */
 async function addSetup(c: pg.Client, user: string, skills: string[]): Promise<string> {
   const key = `custom-${randomUlid().toLowerCase()}`;
   await asTenant(c, user);
@@ -83,14 +77,12 @@ async function addSetup(c: pg.Client, user: string, skills: string[]): Promise<s
   return key;
 }
 
-/** The skills of `user`'s setup `key`. */
 async function setupSkills(c: pg.Client, user: string, key: string): Promise<unknown> {
   await asTenant(c, user);
   const res = await c.query<{ skills: string[] }>(SETUP_SKILLS_SQL, [user, key]);
   return res.rows[0]?.skills;
 }
 
-/** Spawns a running sub-agent of `user` holding `skills`, leaves `user` as the tenant, returns its id. */
 async function addSubAgent(c: pg.Client, user: string, skills: string[]): Promise<string> {
   const id = randomUlid();
   await asTenant(c, user);
@@ -98,7 +90,6 @@ async function addSubAgent(c: pg.Client, user: string, skills: string[]): Promis
   return id;
 }
 
-/** The skills of `user`'s sub-agent `id`. */
 async function subAgentSkills(c: pg.Client, user: string, id: string): Promise<unknown> {
   await asTenant(c, user);
   const res = await c.query<{ skills: string[] }>(SUB_AGENT_SKILLS_SQL, [id, user]);

@@ -2,11 +2,9 @@ import { expect, test, type Page } from '@playwright/test';
 import { signIn } from './support/a11y';
 import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
-/** Chromium reports the host OS: Cmd on macOS, Ctrl elsewhere (Linux CI). */
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+n' : 'Control+n';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -17,7 +15,6 @@ function modal(page: Page) {
   return page.getByRole('dialog', { name: 'New agent' });
 }
 
-/** Opens the modal from the sidebar button and picks the built-in Developer definition. */
 async function pickDevRole(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'New agent' }).click();
   await expect(modal(page)).toBeVisible();

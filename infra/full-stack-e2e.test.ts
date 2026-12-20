@@ -42,7 +42,6 @@ describe('full-stack-e2e workflow', () => {
   });
 
   it('checks out the changes job blobless with only its own workflow file', () => {
-    // dorny/paths-filter with inline filters reads no files: API on pull_request, git objects on push.
     const checkout = workflow.jobs.changes.steps.find((s) =>
       s.uses?.startsWith('actions/checkout@'),
     );

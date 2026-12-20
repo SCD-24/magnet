@@ -9,7 +9,6 @@ import {
   sendJson,
 } from './http.js';
 
-/** The agent fields the handle PUT reads and changes. */
 interface HandleAgent {
   id: string;
   handle: string;
@@ -19,23 +18,12 @@ interface HandleAgent {
 function parseHandle(raw: string): string | undefined {
   try {
     const parsed = RenameAgentHandle.safeParse(JSON.parse(raw));
-    // The contract parses to `@<handle>`; the mock stores handles bare, like its seeded agents.
     return parsed.success ? parsed.data.handle.replace(/^@/, '') : undefined;
   } catch {
     return undefined;
   }
 }
 
-/**
- * Handles PUT /v1/agents/:id/handle: renames the stored agent and answers it (200), 400 for a
- * handle the contract rejects, 404 for an unlisted agent, 409 `not_active` for an archived agent
- * and 409 `handle_taken` when another listed agent already has the handle.
- * @param req - the request.
- * @param res - the response.
- * @param current - the stored agent, undefined when it is not listed.
- * @param taken - handles of every other agent.
- * @param save - stores the renamed agent.
- */
 export async function handleHandlePut<T extends HandleAgent>(
   req: IncomingMessage,
   res: ServerResponse,

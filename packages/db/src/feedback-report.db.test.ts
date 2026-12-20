@@ -21,7 +21,6 @@ const reportA = fixture('FA');
 const reportB = fixture('FB');
 const ROLE = 'platform_api_feedback';
 
-/** One report for A and one for B, written as the role under each tenant. */
 async function seed(c: pg.Client): Promise<void> {
   await c.query(`SET LOCAL ROLE ${ROLE}`);
   await asTenant(c, A);

@@ -1,15 +1,11 @@
 #!/usr/bin/env node
-// Static contract check for infra/tofu (no dependencies).
-// Usage: node check-contract.mjs [tofuRoot]
 import { readdirSync, readFileSync, statSync, existsSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import console from 'node:console';
 import process from 'node:process';
 
-/** argv index of the optional tofuRoot argument. */
 const ROOT_ARG_INDEX = 2;
-/** Encryption must be enforced for both state and plan. */
 const REQUIRED_ENFORCED_BLOCKS = 2;
 const CONTRACT = ['pg_dsn_secret_ref', 'kubeconfig', 'ingress_hostname', 'vault_addr'];
 const CLOUD_BLOCK =
@@ -19,9 +15,7 @@ const CLOUD_MODULE_SOURCE =
   /^\s*source\s*=\s*"[^"]*(?:terraform-aws-modules|terraform-google-modules)\//m;
 const SECRET_BACKEND_KEY = /^\s*(?:access_key|secret_key|token)\s*=/m;
 const KMS_ENVS = ['staging', 'prod'];
-/** PostgreSQL major version every backend pins. */
 const PG_MAJOR = '18';
-/** Where each Postgres backend pins its major version; checked when the file's directory exists. */
 const PG_PINS = [
   {
     file: 'providers/aws/main.tf',
@@ -61,7 +55,6 @@ function listFiles(dir, accept) {
 const tfFiles = (dir) => listFiles(dir, (n) => n.endsWith('.tf'));
 const readAll = (files) => files.map((f) => readFileSync(f, 'utf8')).join('\n');
 
-/** (a) providers/* and envs/* declare exactly the contract outputs across all .tf files. */
 function checkOutputs(root, errors) {
   for (const group of ['providers', 'envs']) {
     for (const name of subdirs(join(root, group))) {
@@ -78,7 +71,6 @@ function checkOutputs(root, errors) {
   }
 }
 
-/** Cloud-specific content checks for one .tf file under envs/ or modules/. */
 function checkCloudFile(file, rel, group, errors) {
   if (file.endsWith('.tf.json')) {
     errors.push(`${rel}: *.tf.json not allowed in ${group}/`);
@@ -94,7 +86,6 @@ function checkCloudFile(file, rel, group, errors) {
   }
 }
 
-/** (b) no cloud-specific content in envs/ or modules/. */
 function checkCloudFree(root, errors) {
   for (const group of ['envs', 'modules']) {
     const dir = join(root, group);
@@ -105,7 +96,6 @@ function checkCloudFree(root, errors) {
   }
 }
 
-/** Body of the `backend "s3" { ... }` block, found by brace counting; null when absent. */
 function s3BackendBody(text) {
   const open = /backend\s+"s3"\s*\{/.exec(text);
   if (!open) return null;
@@ -118,7 +108,6 @@ function s3BackendBody(text) {
   return text.slice(start);
 }
 
-/** s3 backend must lock and carry no credentials. */
 function checkBackend(name, text, errors) {
   const backend = s3BackendBody(text);
   if (backend === null) {
@@ -133,7 +122,6 @@ function checkBackend(name, text, errors) {
   }
 }
 
-/** Encryption enforced for state and plan; aws_kms only in KMS envs. */
 function checkEncryption(name, text, errors) {
   if (!/^\s*encryption\s*\{/m.test(text)) errors.push(`envs/${name}: no encryption block`);
   const enforced = (text.match(/^\s*enforced\s*=\s*true\s*$/gm) ?? []).length;
@@ -147,7 +135,6 @@ function checkEncryption(name, text, errors) {
   }
 }
 
-/** (d) every Postgres backend pins major version PG_MAJOR. */
 function checkPostgresMajor(root, errors) {
   for (const { file, what, re } of PG_PINS) {
     const path = join(root, file);
@@ -161,16 +148,10 @@ function checkPostgresMajor(root, errors) {
   }
 }
 
-/**
- * Check the tofu tree rooted at `root`.
- * @param {string} root
- * @returns {string[]} error messages (empty when the contract holds)
- */
 export function checkContract(root) {
   const errors = [];
   checkOutputs(root, errors);
   checkCloudFree(root, errors);
-  // (c) envs: s3 backend with use_lockfile and no credentials, encryption enforced
   for (const name of subdirs(join(root, 'envs'))) {
     const text = readAll(tfFiles(join(root, 'envs', name)));
     checkBackend(name, text, errors);

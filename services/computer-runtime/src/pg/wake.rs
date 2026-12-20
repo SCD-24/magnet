@@ -1,8 +1,3 @@
-//! `WakeStore` over `computer.agent_wake` (migrations 0154, 0156). Every statement runs under the row's
-//! user's `app.user_id`; only [`WakeStore::list_pending`] reads across tenants, through the
-//! SECURITY DEFINER `computer.list_pending_wakes`. A Stop is read through
-//! `computer.task_is_cancelled` (migration 0155).
-
 use async_trait::async_trait;
 use sqlx::Row;
 
@@ -17,12 +12,8 @@ use super::{backend, PgStore, Tx, EVENT_SOURCE};
 const ROW_COLUMNS: &str = "id::text AS id, vm_id::text AS vm_id, agent_id::text AS agent_id, \
      user_id::text AS user_id, task_id::text AS task_id, kind, program_name, note, deadline_at, \
      created_at, restarted_at";
-/// Serializes registrations of one user, so the cap counts and the insert are one decision.
 const REGISTER_LOCK: &str =
     "SELECT pg_advisory_xact_lock(hashtextextended('computer.agent_wake:' || $1, 0))";
-/// `(pending of the agent, pending of the user, raw pending of the agent, raw pending of the
-/// user)`; the wakes whose ids are in `$3` (a program that exited)
-/// are not pending for the first two, but the raw counts hold every pending wake.
 const COUNTS: &str = "SELECT \
      count(*) FILTER (WHERE agent_id = $2::text AND fired_at = 0 AND id::text <> ALL($3::text[])), \
      count(*) FILTER (WHERE fired_at = 0 AND id::text <> ALL($3::text[])), \
@@ -37,16 +28,12 @@ const CANCEL_ONE: &str = "UPDATE computer.agent_wake SET fired_at = $3::text::bi
      AND ($2::text IS NULL OR agent_id = $2::text)";
 const CANCEL_AGENT: &str = "UPDATE computer.agent_wake SET fired_at = $3::text::bigint, \
      fired_reason = 'cancelled' WHERE vm_id = $1::text AND agent_id = $2::text AND fired_at = 0";
-/// Marks the pending, unmarked program wakes of VM `$1` at `$3`, in one statement with the check
-/// that the VM is still at version `$2`, as `clear_vm`: a read of the version first could pass
-/// just before a takeover.
 const MARK_RESTARTED: &str = "UPDATE computer.agent_wake SET restarted_at = $3::text::bigint \
      WHERE vm_id = $1::text AND kind = 'program' AND fired_at = 0 AND restarted_at = 0 \
      AND EXISTS (SELECT 1 FROM computer.vm WHERE id = $1::text AND version = $2::text::int)";
 const CANCEL_STOPPED: &str = "UPDATE computer.agent_wake SET fired_at = $1::text::bigint, \
      fired_reason = 'cancelled' WHERE fired_at = 0 AND computer.task_is_cancelled(task_id::text)";
 
-/// The `kind` column of `row`.
 fn kind_of(row: &sqlx::postgres::PgRow) -> Result<WakeKind, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
     WakeKind::parse(&kind).ok_or_else(|| sqlx::Error::ColumnDecode {
@@ -79,10 +66,8 @@ fn rows_of(rows: &[sqlx::postgres::PgRow]) -> Result<Vec<WakeRow>, StoreError> {
         .map_err(|e| backend(&e))
 }
 
-/// The counts of [`COUNTS`].
 type Counts = (i64, i64, i64, i64);
 
-/// Which cap of `limits`, if any, the counts hit.
 fn verdict((agent, user, raw_agent, raw_user): Counts, limits: &WakeLimits) -> Registered {
     if agent >= limits.agent_pending || raw_agent >= limits.agent_pending_ceiling() {
         Registered::AgentPendingFull
@@ -94,7 +79,6 @@ fn verdict((agent, user, raw_agent, raw_user): Counts, limits: &WakeLimits) -> R
 }
 
 impl PgStore {
-    /// Runs `sql` under `user_id` with `binds` in order (`None` binds NULL); the rows it touched.
     async fn wake_write(
         &self,
         user_id: &str,
@@ -111,7 +95,6 @@ impl PgStore {
         Ok(done.rows_affected())
     }
 
-    /// The pending wakes under `user_id` matching `filter` (binds `$1`, `$2`), by deadline.
     async fn wake_rows(
         &self,
         user_id: &str,
@@ -133,7 +116,6 @@ impl PgStore {
         rows_of(&rows)
     }
 
-    /// The cap counts of `row`'s agent and user inside `tx`, after taking the user's lock.
     async fn wake_counts(
         tx: &mut Tx,
         row: &WakeRow,
@@ -151,7 +133,6 @@ impl PgStore {
             .await
     }
 
-    /// Inserts `row` inside `tx`.
     async fn insert_wake(tx: &mut Tx, row: &WakeRow) -> Result<(), sqlx::Error> {
         sqlx::query(INSERT)
             .bind(&row.id)
@@ -169,8 +150,6 @@ impl PgStore {
             .map(|_| ())
     }
 
-    /// Ends the pending wakes `filter` picks (binds `$3`, `$4`) as fired for `reason` at `now`
-    /// inside `tx`; the rows that ended. The guarded update decides, so a wake fires once.
     async fn end_fired(
         tx: &mut Tx,
         filter: &str,
@@ -192,7 +171,6 @@ impl PgStore {
         rows.iter().map(row_of).collect()
     }
 
-    /// Appends the `computer.wake_fired` event of `fired` inside `tx`.
     async fn append_fired(tx: &mut Tx, fired: &FiredWake) -> Result<(), sqlx::Error> {
         sqlx::query(
             "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, \
@@ -209,8 +187,6 @@ impl PgStore {
         .map(|_| ())
     }
 
-    /// In one transaction under `user_id`: ends the wakes `filter` picks as fired and appends one
-    /// event each; how many fired.
     async fn fire_where(
         &self,
         user_id: &str,

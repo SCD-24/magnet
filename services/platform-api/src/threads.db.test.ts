@@ -1,10 +1,3 @@
-/**
- * GET /v1/agents/:id/threads over real Postgres RLS: the caller's 1:1 threads with one agent,
- * newest first, never another user's, another agent's or a room's.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
- * the DB CI job.
- */
 import { withUserContext } from '@magnet/db';
 import { monotonicFactory } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -14,7 +7,6 @@ import type { RoomsHarness } from './rooms-harness.js';
 const databaseUrl = process.env.DATABASE_URL;
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
-// Monotonic so back-to-back events within one millisecond still sort in insertion order.
 const ulid = monotonicFactory();
 
 interface ThreadsBody {
@@ -118,7 +110,6 @@ describe.skipIf(databaseUrl === undefined)('agent thread list (requires DATABASE
     const thread = ulid();
     await send(h.userA, thread, agent);
     expect((await list(agent, 'b')).threads).toEqual([]);
-    // Even when B sends to the same agent id and thread id, only B's own rows count.
     await send(h.userB, thread, agent);
     const mine = await list(agent, 'a');
     expect(mine.threads.map((t) => t.thread_id)).toEqual([thread]);
@@ -131,7 +122,6 @@ describe.skipIf(databaseUrl === undefined)('agent thread list (requires DATABASE
       agent_ids: [h.agentA, h.agentA2],
     });
     const room = (await created.json()) as { id: string };
-    // A room message with a (stray) target agent, and a plain room message without one.
     await send(h.userA, room.id, agent);
     await send(h.userA, room.id);
     await send(h.userA, ulid());
@@ -180,7 +170,6 @@ describe.skipIf(databaseUrl === undefined)('agent thread list (requires DATABASE
       [kept, false],
       [archived, true],
     ]);
-    // B's state never reaches A's list, and a bad flag is refused.
     expect((await list(agent, 'b', '?include_archived=1')).threads).toEqual([]);
     const bad = await h.call('GET', `/v1/agents/${agent}/threads?include_archived=yes`, 'a');
     expect(bad.status).toBe(HTTP_BAD_REQUEST);

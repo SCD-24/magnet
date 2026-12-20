@@ -1,13 +1,3 @@
-/**
- * Harness of the MCP call and introspection end-to-end test. Real policy-guard and egress-proxy
- * binaries, the real connector-runner Executor in this process, real mutual TLS with test-generated
- * certificates and the migrated `_test` database. Beside them, in this process: the real
- * agent-registry Principals and UserDirectory handlers, the test's ToolRisk and IntentJudge fakes,
- * and a Vault KV v2 endpoint holding one throwaway credential. A recording Executor relay stands
- * between the Guard and the runner: it forwards each request unchanged and keeps it, so a test sees
- * exactly what the runner received, or holds it unsent. The MCP server is the test's own; it is the
- * only private `host:port` the proxy allows. Temporal points at a closed port: nothing here signals.
- */
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -45,50 +35,37 @@ const SIGNING_DIR = 'guard-keys';
 const KEY_PUSH_MS = 30_000;
 const SECRET_BYTES = 24;
 const HELD_RESULT = new TextEncoder().encode('{"tools":[]}');
-/** Every workload the test speaks or serves as, each with its real SPIFFE id. */
 const SERVERS = [GUARD, 'egress-proxy', 'connector-runner', 'agent-registry'];
 const WORKLOADS = [...SERVERS, 'tool-mcp-registry', 'platform-api'];
 
-/** Tool id of the registered MCP server; its tools are `<id>@1:<name>`. */
 export const MCP_TOOL_ID = 'mcp_e2e';
-/** Actions the seeded grant covers: a grant without an action list covers none (#830). */
 export const MCP_GRANT_ACTIONS = ['echo', 'write'];
-/** Handle of the user's MCP credential: never a secret. */
 export const CREDENTIAL_HANDLE = 'user.mcp-e2e';
-/** Definition version of the seeded agent and of every task. */
 export const DEF_VERSION = 1;
 
-/** The test's MCP server and the registry fakes bound to it. */
 export interface McpTarget {
   port: number;
-  /** The tool's registered destination on that port. */
   endpoint: string;
-  /** Registers the Guard's ToolRisk and IntentJudge fakes. */
   fakes: (router: ConnectRouter) => void;
 }
 
-/** The recording relay between the Guard and the runner. */
 export interface Relay {
   server: GrpcServer;
   seen: ExecuteRequest[];
-  /** True: keep requests unsent and answer each with an empty `tools/list` page. */
   hold: boolean;
 }
 
-/** Everything the test talks to. */
 export interface World {
   leaf: (workload: string) => Leaf;
   pool: pg.Pool;
   userId: string;
   agentId: string;
-  /** The throwaway credential value the proxy injects; never printed. */
   secret: string;
   relay: Relay;
   guard: ServiceProcess;
   proxy: ServiceProcess;
   guardUrl: string;
   runnerUrl: string;
-  /** A loopback port that is not on the proxy's private allowlist. */
   privatePort: number;
 }
 
@@ -131,12 +108,10 @@ function readLeaf(dir: string, workload: string): Leaf {
   return { certPath, keyPath, bundlePath, ...pems };
 }
 
-/** The generator names the subject after the service; a `/` there would start a second RDN. */
 function agentSubject(arg: string): string {
   return arg.replace(/^\/CN=agent\//, '/CN=agent-');
 }
 
-/** Certificates of every workload plus the agent's own SVID `agent/<agentId>`. */
 function generatePki(agentId: string, cleanups: Cleanups) {
   const dir = mkdtempSync(join(tmpdir(), 'mcp-e2e-'));
   cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
@@ -215,7 +190,6 @@ function guardEnv(ctx: Ctx, urls: { deps: string; relay: string; keys: string })
   };
 }
 
-/** A real policy-guard, ready once it has pushed its token keys to the proxy. */
 async function startGuard(ctx: Ctx, urls: { deps: string; relay: string; keys: string }) {
   const p = await ports();
   const env = { ...baseEnv(ctx.leaf(GUARD), 'GUARD', p), ...guardEnv(ctx, urls) };
@@ -251,11 +225,6 @@ async function openPools(databaseUrl: string, cleanups: Cleanups): Promise<Pools
   return { pool, registryPool };
 }
 
-/**
- * A fresh user with one active agent granted the MCP server's tools. The grant is written as the
- * DATABASE_URL login, as the Guard's own tests seed it: the registry role may only grant a tool
- * with a catalogue row, and this test has no tool registry.
- */
 async function seedUser(pools: Pools, agentId: string): Promise<string> {
   const subject = `mcp-e2e-${ulid().toLowerCase()}`;
   const found = await pools.registryPool.query<{ id: string }>(
@@ -354,12 +323,6 @@ async function unwind(cleanups: Cleanups): Promise<void> {
 
 const worldCleanups = new WeakMap<World, Cleanups>();
 
-/**
- * Start the world around the test's MCP server.
- * @param mcp - where the MCP server listens, and the registry fakes bound to it.
- * @returns the world; pair with {@link stopWorld}.
- * @throws Error when cargo, openssl or the database is missing.
- */
 export async function startWorld(mcp: McpTarget): Promise<World> {
   const cleanups: Cleanups = [];
   try {
@@ -372,19 +335,16 @@ export async function startWorld(mcp: McpTarget): Promise<World> {
   }
 }
 
-/** Stop every process and server and undo the world (undefined when {@link startWorld} failed). */
 export async function stopWorld(world: World | undefined): Promise<void> {
   if (world === undefined) return;
   await unwind(worldCleanups.get(world) ?? []);
 }
 
-/** A PolicyGuard client speaking over mTLS as `workload`: a generated one or `agent/<agentId>`. */
 export function guardAs(world: World, workload: string) {
   const tls = tlsOf(world.leaf(workload));
   return createGrpcClient(PolicyGuard, { baseUrl: world.guardUrl, tls });
 }
 
-/** A client of the runner's Executor speaking over mTLS as `workload`, bypassing the relay. */
 export function runnerAs(world: World, workload: string) {
   const tls = tlsOf(world.leaf(workload));
   return createGrpcClient(Executor, { baseUrl: world.runnerUrl, tls });

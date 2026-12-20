@@ -12,18 +12,14 @@ const SAVED = 'Saved';
 const COPIED = 'Copied';
 const COPY_FAILED = "Couldn't copy. Select the text and copy it yourself.";
 
-/** What a confirmed discard goes on to do. */
 export type DiscardNext = 'cancel' | 'back';
 
-/** Inputs of useFileEditor. */
 export interface FileEditorInput {
   api: SharedFilesApi;
   path: string;
-  /** The shown file; undefined while it is not ready. */
   view?: ReadyView;
   onSaved: (text: string, row: SharedFile) => void;
   onUnauthorized: () => void;
-  /** Leaves the viewer. */
   onBack: () => void;
 }
 
@@ -31,7 +27,6 @@ function isConflict(error: unknown): boolean {
   return error instanceof ApiError && error.reason === VERSION_MISMATCH;
 }
 
-/** The edit session: draft text, the version it was opened at, and how the last save went. */
 function useEditSession() {
   const [draft, setDraft] = useState<string | undefined>();
   const [opened, setOpened] = useState(0);
@@ -54,7 +49,6 @@ function useEditSession() {
 
 type Session = ReturnType<typeof useEditSession>;
 
-/** Sends the draft with If-Match of the version the editor opened; never without it. */
 function useSave(input: FileEditorInput, s: Session) {
   const sending = useRef(false);
   const { api, path, view, onSaved, onUnauthorized } = input;
@@ -80,7 +74,6 @@ function useSave(input: FileEditorInput, s: Session) {
   };
 }
 
-/** Ctrl/Cmd+S saves while editing. */
 function useSaveShortcut(editing: boolean, save: () => void): void {
   const latest = useRef(save);
   latest.current = save;
@@ -96,7 +89,6 @@ function useSaveShortcut(editing: boolean, save: () => void): void {
   }, [editing]);
 }
 
-/** Warns before the tab closes while there are unsaved changes. */
 function useUnloadWarning(dirty: boolean): void {
   useEffect(() => {
     if (!dirty) return undefined;
@@ -109,13 +101,6 @@ function useUnloadWarning(dirty: boolean): void {
   }, [dirty]);
 }
 
-/**
- * Edit state of a text file: start, change, save (with If-Match), cancel or leave with a
- * confirmation when there are unsaved changes (browser back and forward ask too), Ctrl/Cmd+S,
- * the tab-close warning and the version-clash notice.
- * @param input - client, path, the shown file and callbacks.
- * @returns the edit state and its actions.
- */
 export function useFileEditor(input: FileEditorInput) {
   const s = useEditSession();
   const { view } = input;
@@ -142,7 +127,6 @@ export function useFileEditor(input: FileEditorInput) {
   return { ...s, editing, dirty, save, start, copy, ...leaveActions(input, s, dirty) };
 }
 
-/** Cancel and Back, each asking first when there are unsaved changes. */
 function leaveActions(input: FileEditorInput, s: Session, dirty: boolean) {
   const cancel = (): void => (dirty ? s.setConfirm('cancel') : s.stop());
   const back = (): void => (dirty ? s.setConfirm('back') : input.onBack());
@@ -154,5 +138,4 @@ function leaveActions(input: FileEditorInput, s: Session, dirty: boolean) {
   return { cancel, back, discard, keepEditing: () => s.setConfirm(undefined) };
 }
 
-/** Edit state and actions returned by useFileEditor. */
 export type FileEditorState = ReturnType<typeof useFileEditor>;

@@ -26,7 +26,6 @@ describe('ApiErrorBody', () => {
   });
 });
 
-/** The single issue message of a failed parse, or undefined when it parsed. */
 const messageOf = (r: { success: boolean; error?: { issues: { message: string }[] } }) =>
   r.success ? undefined : r.error?.issues.map((i) => i.message).join('; ');
 
@@ -66,7 +65,6 @@ describe('zod 3 string formats', () => {
 });
 
 const MAX_ITEMS = 2;
-/** Each issue of a failed parse as [path, code, message]. */
 const issuesOf = (schema: z.ZodType, value: unknown) =>
   schema.safeParse(value).error?.issues.map((i) => [i.path.join('.'), i.code, i.message]);
 

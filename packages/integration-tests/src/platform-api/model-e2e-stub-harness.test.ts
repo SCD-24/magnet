@@ -1,8 +1,3 @@
-/**
- * Unit test of the stub model provider against the real gateway SDK adapters: streamed generate
- * replies (text, tool call, stop reason, usage) must accumulate through the SDK stream helpers,
- * and scripted error statuses must reject with an error carrying that status.
- */
 import type { Logger } from '@magnet/service-kit';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { GenerateDeps } from '../../../../services/model-gateway/src/generate.js';
@@ -32,12 +27,9 @@ const request = (model: string): ProviderRequest => ({
 interface Case {
   provider: ProviderName;
   model: string;
-  /** inputTokens the adapter reports for a script with inputTokens 7 and cacheReadTokens 2. */
   inputTokens: number;
 }
 
-// Anthropic input_tokens exclude cached tokens and the adapter adds them back (7 + 2); Chat
-// Completions prompt_tokens already include them.
 const CASES: Case[] = [
   { provider: 'anthropic', model: 'claude-stub', inputTokens: 9 },
   { provider: 'openai', model: 'gpt-stub', inputTokens: 7 },
@@ -50,7 +42,6 @@ let adapters: GenerateDeps['adapters'];
 
 beforeAll(async () => {
   provider = await startStubProvider();
-  // The very wiring the e2e suites use, so a wire-format slip fails here first.
   adapters = stubAdapters(provider, silent);
 });
 

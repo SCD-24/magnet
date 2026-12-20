@@ -17,7 +17,6 @@ const logger = {
 
 describe.skipIf(!DATABASE_URL)('purge of done work items against postgres (0285)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
-  // The service role the runtime connects as: it may call the two functions and nothing else.
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
   const [userA, userB, userC] = [ulid(), ulid(), ulid()];
@@ -71,7 +70,6 @@ describe.skipIf(!DATABASE_URL)('purge of done work items against postgres (0285)
     await addItem(userA, ids.openA, 'open');
     await addItem(userB, ids.oldDoneB, 'done', 400);
     await addItem(userC, ids.oldDoneC, 'done', 31);
-    // A fact and an access row on an old item go with it (cascade).
     await withUserContext(admin, userA, async (c) => {
       await c.query(
         `INSERT INTO runtime.work_item_access (item_id, user_id, agent_id, via)
@@ -208,7 +206,6 @@ describe.skipIf(!DATABASE_URL)('purge of done work items against postgres (0285)
       );
       await addItem(u, ulid(), 'done', 40);
     }
-    // A pool whose connection for user `x` fails inside the transaction.
     const failing = new pg.Pool({ connectionString: DATABASE_URL });
     failing.on('connect', (c) => void c.query('SET ROLE runtime_service'));
     const flaky = {
@@ -226,7 +223,6 @@ describe.skipIf(!DATABASE_URL)('purge of done work items against postgres (0285)
     try {
       const result = await purgeDoneWorkItems(flaky, logger);
       expect(result.failed).toBe(1);
-      // The failure log carries counts and codes, never a user id or the error message.
       const failureLogs = vi
         .mocked(logger.error)
         .mock.calls.filter(
@@ -256,7 +252,6 @@ describe.skipIf(!DATABASE_URL)('purge of done work items against postgres (0285)
       expect(await timer.run()).toEqual({ skipped: true });
       await other.query("SELECT pg_advisory_unlock(hashtextextended('work-item-purge', 0))");
       expect(await timer.run()).toMatchObject({ failed: 0 });
-      // The pass released its lock: this session can take it.
       const got = await other.query<{ got: boolean }>(
         "SELECT pg_try_advisory_lock(hashtextextended('work-item-purge', 0)) AS got",
       );

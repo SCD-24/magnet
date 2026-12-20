@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The test builders engineering skill. */
 export const TEST_BUILDERS: EngineeringSkill = {
   key: 'test-builders',
   name: 'test-builders',

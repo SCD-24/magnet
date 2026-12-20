@@ -11,7 +11,6 @@ const routed = fixture.routed.routes as HostRoute[];
 const inject = { header: 'Authorization', value: SECRET };
 
 describe('a stale write and the credential record (#124)', () => {
-  /** A fixture whose `nth` matching call after `arm()` waits until `release()`. */
   function holdFirst(match: (path: string, method: string) => boolean, nth = 1) {
     let armed = false;
     let seen = 0;
@@ -45,7 +44,7 @@ describe('a stale write and the credential record (#124)', () => {
       () => 'written',
       (err: unknown) => err,
     );
-    await v.atCall; // A passed the index check and is about to read the credential
+    await v.atCall;
     await v.store.deleteUserSecret(UID, 'gh', [], { generation: NEWER });
     v.release();
     expect(await aOutcome).toBeInstanceOf(StaleHostWriteError);
@@ -65,7 +64,7 @@ describe('a stale write and the credential record (#124)', () => {
       () => 'written',
       (err: unknown) => err,
     );
-    await v.atCall; // A has stored its credential and is about to write the index
+    await v.atCall;
     await v.store.putUserSecret(UID, 'gh', HOST, fresh, routed, { generation: NEWER });
     v.release();
     expect(await aOutcome).toBeInstanceOf(StaleHostWriteError);
@@ -81,7 +80,7 @@ describe('a stale write and the credential record (#124)', () => {
     v.arm();
     const fresh = { header: 'Authorization', value: 'Bearer NEW-VALUE' };
     const put = v.store.putUserSecret(UID, 'gh', HOST, fresh, routed, { generation: NEWER });
-    await v.atCall; // the newer put stored its credential and waits to write the index
+    await v.atCall;
     await expect(
       v.store.deleteUserSecret(UID, 'gh', [], { generation: OLDER }),
     ).rejects.toBeInstanceOf(StaleHostWriteError);
@@ -93,7 +92,6 @@ describe('a stale write and the credential record (#124)', () => {
 
   it('an older delete re-judges the credential right before removing it (#124)', async () => {
     const credPath = `users/${UID}/creds/gh`;
-    // the 2nd read of the credential is the delete's check right before it removes it
     const v = holdFirst((path, method) => path === credPath && method === 'GET', 2);
     await v.store.putUserSecret(UID, 'gh', HOST, inject, routed, { generation: 500 });
     v.arm();
@@ -102,7 +100,7 @@ describe('a stale write and the credential record (#124)', () => {
       () => 'removed',
       (err: unknown) => err,
     );
-    await v.atCall; // the delete wrote its index and is about to remove the credential
+    await v.atCall;
     const fresh = { header: 'Authorization', value: 'Bearer NEW-VALUE' };
     await v.store.putUserSecret(UID, 'gh', HOST, fresh, routed, { generation: NEWER });
     v.release();

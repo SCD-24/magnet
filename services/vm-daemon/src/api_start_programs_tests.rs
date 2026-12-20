@@ -1,6 +1,3 @@
-//! `StartAgentPrograms` behind the real mTLS listener: only the Computer Runtime may start an
-//! agent's recorded programs, and each program gets its own result.
-
 use std::sync::Arc;
 
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
@@ -19,7 +16,6 @@ use crate::token::Ledger;
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const RUNTIME: &str = "spiffe://magnet.local/computer-runtime";
 
-/// Serves a `Desktop` service running its commands on `host`; a client calling as `uri`.
 async fn client(host: &Arc<FakeHost>, uri: &str) -> DesktopClient<Channel> {
     let ca = TestCa::new();
     let manager = Arc::new(DesktopManager::new(host.clone(), DesktopConfig::default()));
@@ -85,7 +81,6 @@ async fn each_program_is_answered_on_its_own_and_a_bad_agent_is_refused() {
         .map(|r| (r.name.as_str(), r.ok))
         .collect();
     assert_eq!(names, [("web", false), ("Bad Name", false)]);
-    // The default transport is tcp, where programs are refused: the start path itself answered.
     assert_eq!(answer.results[0].error, "programs need the vsock transport");
     assert_eq!(answer.results[1].error, "malformed input arguments");
 

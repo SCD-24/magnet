@@ -1,8 +1,3 @@
-/*
- * The registry `Agents` harness stand-in resolves handles like the registry: the current handle or
- * the owner's own live `reserved` redirect, never an expired one, another user's, or an archived
- * agent's. Needs DATABASE_URL (skipped otherwise).
- */
 import { Code } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -18,7 +13,6 @@ describe.skipIf(!DATABASE_URL)('registry Agents harness: handle redirects', () =
   let fx: E2eFixtures;
   let agents: AgentsClient;
 
-  /** Rename an agent away from its handle: the old handle becomes a `reserved` redirect. */
   const renameAway = async (a: { id: string; handle: string; ownerId: string }, days: number) => {
     const next = `${a.handle}-new`;
     await withUserContext(pools.admin, a.ownerId, async (c) => {

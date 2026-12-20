@@ -16,12 +16,10 @@ const MINE = ulid();
 const MINE2 = ulid();
 const THEIRS = ulid();
 
-/** Owner of each task.created event; a task absent here does not exist. */
 const owners = new Map<string, string>();
 const inserts: unknown[][] = [];
 const roles: string[] = [];
 
-/** A pool whose clients answer the ownership lookup from `owners`, scoped by the user param. */
 function fakePool(): pg.Pool {
   const query = vi.fn((sql: string, p: unknown[] = []) => {
     if (sql.includes("type = 'task.created'")) {

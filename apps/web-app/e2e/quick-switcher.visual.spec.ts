@@ -3,7 +3,6 @@ import { expectScreen, openApp, useFixedClock } from './support/visual';
 
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+k' : 'Control+k';
 
-// The visual projects pin the time zone, locale and colour scheme; the clock is frozen here.
 useFixedClock();
 
 test.describe('quick switcher snapshots', () => {

@@ -1,23 +1,15 @@
-/**
- * Seeding of the egress gate end-to-end test: an approved user, their agent, its VM and a task, as
- * the product creates them, in the World of egress-gate-e2e-harness.ts.
- */
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { ISSUER } from './egress-gate-e2e-harness.js';
 import type { World } from './egress-gate-e2e-harness.js';
 
-/** Account cap passed to ensure_user when seeding: far above any account count (the default is 1). */
 const SEED_ACCOUNT_CAP = 1_000_000;
 
-/** A user, their agent and the OIDC subject behind them. */
 export interface SeededAgent {
   userId: string;
   agentId: string;
   subject: string;
-  /** Id of the agent's task. */
   taskId: string;
-  /** Id of the agent's own (isolated) VM, which the Guard confirms it is placed on. */
   vmId: string;
 }
 
@@ -31,10 +23,6 @@ async function insertTask(world: World, seeded: SeededAgent, status: string, run
   );
 }
 
-/**
- * The agent's isolated VM: the proxy keeps a VM connection's agent claim only when the Guard
- * confirms the agent is placed on that VM (CheckAgentPlacement, #900).
- */
 async function insertVm(world: World, seeded: SeededAgent) {
   await withUserContext(world.pool, seeded.userId, (client) =>
     client.query(
@@ -45,16 +33,6 @@ async function insertVm(world: World, seeded: SeededAgent) {
   );
 }
 
-/**
- * A fresh, approved user with an agent in the registry, its VM and one task. The user is created through
- * `registry.ensure_user` with a verified admin e-mail, the product's own path to an approved
- * account, and an explicit account cap far above any account count (no cap means 1, 0250).
- * @param world - the world.
- * @param task - the task's status and whether it belongs to a run.
- * @param task.status - runtime.task status.
- * @param task.inRun - false leaves run_id NULL.
- * @returns the ids.
- */
 export async function seedAgent(
   world: World,
   task: { status: string; inRun: boolean } = { status: 'running', inRun: true },
@@ -85,11 +63,6 @@ export async function seedAgent(
   return seeded;
 }
 
-/**
- * Finish the agent's task, which ends its run and with it any run grant.
- * @param world - the world.
- * @param seeded - the agent.
- */
 export async function finishTask(world: World, seeded: SeededAgent): Promise<void> {
   await withUserContext(world.pool, seeded.userId, (client) =>
     client.query(`UPDATE runtime.task SET status = 'done' WHERE id = $1`, [seeded.taskId]),

@@ -1,24 +1,3 @@
-//! The transport contract: what every [`GuestTransport`] must do, as cases a launcher's rig runs
-//! through [`contract_tests!`].
-//!
-//! A rig ([`Rig`]) gives the cases a fresh host, a way to boot a VM as the launcher would, and
-//! stand-ins for the guest: a service listening on a guest port (host to guest), and a guest
-//! connecting out to a host port (guest to host). Everything else the cases do goes through
-//! the transport and [`super::relay`], so a new launcher proves its transport by writing a rig.
-//!
-//! What is checked, in the words of the rules in [`super::transport`]:
-//! - host to guest: a connect reaches the service of its own VM and port only; a VM with no
-//!   guest refuses; a guest that never answers times out;
-//! - one listener per VM and port: a connection reaches the listener of the VM it came from and
-//!   no other; a VM with no listener cannot be reached through another's; a second listener for
-//!   the same VM and port replaces the first;
-//! - the listener is restricted the way the transport defines ([`Rig::assert_restricted`]);
-//! - listeners die with their drop;
-//! - `listen` and `relay::bind` refuse any port but the relay ports, and `bind` refuses an owner or
-//!   VM id that could change the stamp line;
-//! - the stamp: through [`super::relay`] the egress proxy sees each connection stamped with the
-//!   VM the host bound it for and that VM's owner, whatever the guest wrote.
-
 use std::io;
 use std::time::Duration;
 
@@ -35,19 +14,12 @@ use crate::driver::transport::{
     SYNC_PORT,
 };
 
-/// Guard against a hang; every wait below ends on an event long before it.
 pub(crate) const WAIT: Duration = Duration::from_secs(10);
-/// How long a case waits to be sure something does NOT happen.
 const QUIET: Duration = Duration::from_millis(300);
-/// The VM under test.
 pub(crate) const VM_A: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
-/// A second VM, for the cases of two VMs side by side.
 pub(crate) const VM_B: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCE";
-/// A guest port with no service anywhere in the cases.
 const UNSERVED_PORT: u32 = 4999;
 
-/// A spawned task that is aborted when dropped, so a case that fails early leaves nothing
-/// running.
 pub(crate) struct Task(pub(crate) JoinHandle<()>);
 
 impl Drop for Task {
@@ -56,48 +28,35 @@ impl Drop for Task {
     }
 }
 
-/// What a stand-in guest service does with a connection.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Service {
-    /// Writes `<name>\n`, then echoes every byte back.
     Echo(&'static str),
-    /// Accepts and never says anything.
     Silent,
 }
 
-/// A launcher's side of the contract.
 #[async_trait]
 pub(crate) trait Rig: Send + Sync + Sized + 'static {
-    /// The transport under test.
     type T: GuestTransport;
 
-    /// A fresh host with no VM.
     fn start() -> Self;
 
-    /// The transport under test; the same one every call.
     fn transport(&self) -> &Self::T;
 
-    /// Makes the host ready for VM `vm_id` the way a launcher does at boot, before its guest runs.
     fn boot(&self, vm_id: &str);
 
-    /// Starts a stand-in guest service of `vm_id` on guest port `port`.
     fn guest_serve(&self, vm_id: &str, port: u32, service: Service);
 
-    /// A stand-in guest of `vm_id` connecting out to host port `port`; `Err` when nothing
-    /// listens there.
     async fn guest_dial(
         &self,
         vm_id: &str,
         port: u32,
     ) -> io::Result<<Self::T as GuestTransport>::Stream>;
 
-    /// Asserts that the listener of `vm_id` on `port` is restricted as the transport defines.
     fn assert_restricted(&self, vm_id: &str, port: u32);
 }
 
 type Stream<R> = <<R as Rig>::T as GuestTransport>::Stream;
 
-/// Reads up to and including the first `\n`, byte by byte so no later byte is consumed.
 pub(crate) async fn read_line(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> Vec<u8> {
     let mut line = Vec::new();
     loop {
@@ -109,12 +68,8 @@ pub(crate) async fn read_line(stream: &mut (impl tokio::io::AsyncRead + Unpin)) 
     }
 }
 
-/// What a [`stamping_proxy`] saw of one connection: the attribution line, and every byte after
-/// it up to the end of the connection.
 pub(crate) type Seen = (Vec<u8>, Vec<u8>);
 
-/// An mTLS stand-in for the Egress Proxy that reports each connection it gets, tying the
-/// attribution line to that connection's own bytes.
 pub(crate) async fn stamping_proxy() -> (String, mpsc::UnboundedReceiver<Seen>, Task) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = dns_addr(&listener);
@@ -137,7 +92,6 @@ pub(crate) async fn stamping_proxy() -> (String, mpsc::UnboundedReceiver<Seen>, 
     (addr, seen, Task(task))
 }
 
-/// Connects `guest` of `vm_id` out to `port`, writes `bytes`, closes its write half.
 async fn guest_says<R: Rig>(rig: &R, vm_id: &str, port: u32, bytes: &[u8]) -> Stream<R> {
     let mut guest = rig.guest_dial(vm_id, port).await.unwrap();
     guest.write_all(bytes).await.unwrap();
@@ -145,22 +99,17 @@ async fn guest_says<R: Rig>(rig: &R, vm_id: &str, port: u32, bytes: &[u8]) -> St
     guest
 }
 
-/// Waits for the next connection of `listener`, bounded by [`WAIT`].
 async fn accepted<L: GuestListener>(listener: &mut L) -> L::Stream {
     let one = tokio::time::timeout(WAIT, listener.accept()).await;
     one.expect("the listener accepted nothing").unwrap()
 }
 
-/// Whether `listener` accepts nothing for [`QUIET`].
 async fn stays_quiet<L: GuestListener>(listener: &mut L) -> bool {
     tokio::time::timeout(QUIET, listener.accept())
         .await
         .is_err()
 }
 
-/// Dials `vm_id`'s `port` until a dial fails: the listener is gone. A dial that races the
-/// listener's teardown may still connect (or be reset); such a connection is dropped and the
-/// dial tried again. The wait is bounded by [`WAIT`].
 async fn dial_until_gone<R: Rig>(rig: &R, vm_id: &str, port: u32) {
     let wait = async {
         loop {
@@ -178,7 +127,6 @@ async fn dial_until_gone<R: Rig>(rig: &R, vm_id: &str, port: u32) {
         .expect("the listener never went away");
 }
 
-/// Reads the greeting line of a [`Service::Echo`] and checks it round-trips a byte string.
 async fn expect_echo_service(
     mut stream: impl tokio::io::AsyncRead + AsyncWriteExt + Unpin,
     name: &str,
@@ -194,8 +142,6 @@ async fn expect_echo_service(
     assert_eq!(&pong, b"ping");
 }
 
-/// A connect reaches the service of its own VM and port: two VMs and two ports side by side
-/// never cross, and a port with no service is refused.
 pub(crate) async fn connect_reaches_the_service_of_its_own_vm_and_port<R: Rig>() {
     let rig = R::start();
     for vm in [VM_A, VM_B] {
@@ -217,8 +163,6 @@ pub(crate) async fn connect_reaches_the_service_of_its_own_vm_and_port<R: Rig>()
     assert!(t.connect(VM_B, SYNC_PORT, WAIT).await.is_err());
 }
 
-/// A VM the host never booted is refused (`NotFound` or `ConnectionRefused`), and a guest that
-/// accepts and never answers is `TimedOut`.
 pub(crate) async fn a_vm_without_a_guest_refuses_and_a_silent_guest_times_out<R: Rig>() {
     let rig = R::start();
     let t = rig.transport();
@@ -240,8 +184,6 @@ pub(crate) async fn a_vm_without_a_guest_refuses_and_a_silent_guest_times_out<R:
     assert_eq!(err.kind(), io::ErrorKind::TimedOut, "{err:?}");
 }
 
-/// CROSS-REACH: a guest reaches only the listener of its own VM. With only A listening, B's
-/// guest has nothing to reach; once B listens, B's guest's connection is B's and never A's.
 pub(crate) async fn a_guest_reaches_only_the_listener_of_its_own_vm<R: Rig>() {
     let rig = R::start();
     for vm in [VM_A, VM_B] {
@@ -270,7 +212,6 @@ pub(crate) async fn a_guest_reaches_only_the_listener_of_its_own_vm<R: Rig>() {
     );
 }
 
-/// A listener is for one port: a guest dialing another port reaches nothing.
 pub(crate) async fn a_listener_serves_its_own_port_only<R: Rig>() {
     let rig = R::start();
     rig.boot(VM_A);
@@ -282,8 +223,6 @@ pub(crate) async fn a_listener_serves_its_own_port_only<R: Rig>() {
     assert!(stays_quiet(&mut listener).await);
 }
 
-/// Listening again for the same VM and port leaves one listener, the second: a guest's
-/// connection reaches it, also once the first is dropped; the first never gets one.
 pub(crate) async fn listening_twice_leaves_one_listener_owned_by_the_second<R: Rig>() {
     let rig = R::start();
     rig.boot(VM_A);
@@ -303,8 +242,6 @@ pub(crate) async fn listening_twice_leaves_one_listener_owned_by_the_second<R: R
     accepted(&mut second).await;
 }
 
-/// A listener is restricted before anything can reach it, as the transport defines it, and a VM
-/// id that could name another path is refused.
 pub(crate) async fn a_listener_is_restricted_and_a_bad_vm_id_is_refused<R: Rig>() {
     let rig = R::start();
     rig.boot(VM_A);
@@ -317,8 +254,6 @@ pub(crate) async fn a_listener_is_restricted_and_a_bad_vm_id_is_refused<R: Rig>(
     }
 }
 
-/// Listeners die with their drop: after it nothing is reachable at the VM's port, while another
-/// VM's listener goes on accepting.
 pub(crate) async fn a_dropped_listener_is_gone_and_leaves_the_other_vm_alone<R: Rig>() {
     let rig = R::start();
     for vm in [VM_A, VM_B] {
@@ -334,7 +269,6 @@ pub(crate) async fn a_dropped_listener_is_gone_and_leaves_the_other_vm_alone<R: 
     accepted(&mut listener_b).await;
 }
 
-/// The relay's routes for the egress proxy at `addr`.
 fn egress_route(addr: &str) -> Vec<RelayRoute> {
     vec![RelayRoute::new(
         EGRESS_PROXY_PORT,
@@ -343,10 +277,6 @@ fn egress_route(addr: &str) -> Vec<RelayRoute> {
     )]
 }
 
-/// STAMP: two VMs each connect out through relays bound on one transport to one proxy, and the
-/// proxy sees each connection stamped with the VM it was bound for and that VM's owner, whatever
-/// the guest wrote: a guest that sends a line naming the other VM first is still stamped as
-/// itself, and its own bytes arrive untouched after the stamp.
 pub(crate) async fn each_connection_is_stamped_with_the_vm_it_was_bound_for<R: Rig>() {
     let rig = R::start();
     for vm in [VM_A, VM_B] {
@@ -383,8 +313,6 @@ pub(crate) async fn each_connection_is_stamped_with_the_vm_it_was_bound_for<R: R
     assert_eq!(rest_b, b"from-b");
 }
 
-/// A second relay set for the same VM leaves one listener, the second's: a guest is stamped and
-/// relayed by it, also after the first set is dropped. Ports with no route have no listener.
 pub(crate) async fn binding_relays_twice_leaves_one_listener_and_only_routed_ports<R: Rig>() {
     let rig = R::start();
     rig.boot(VM_A);
@@ -413,14 +341,8 @@ pub(crate) async fn binding_relays_twice_leaves_one_listener_and_only_routed_por
     dial_until_gone(&rig, VM_A, EGRESS_PROXY_PORT).await;
 }
 
-/// A proxy address nothing listens on: the refusal tests below never dial it, so they need no
-/// socket of their own.
 const UNUSED_PROXY: &str = "proxy.invalid:9";
 
-/// No guest can have a line of its own choosing stamped: `bind` refuses every owner that is not
-/// a plain alphanumeric id of a length that fits the line (empty, space, CR, LF, NUL, a forged
-/// second line, non-ASCII, over-long), and every VM id that is not a valid one, and creates no
-/// listener when it does. The longest owner that fits is accepted.
 pub(crate) async fn bind_refuses_a_hostile_owner_or_vm_id_and_binds_nothing<R: Rig>() {
     let rig = R::start();
     rig.boot(VM_A);
@@ -462,9 +384,6 @@ pub(crate) async fn bind_refuses_a_hostile_owner_or_vm_id_and_binds_nothing<R: R
     assert_eq!(fits.unwrap().len(), 1, "the longest owner that fits");
 }
 
-/// Only the relay ports can be listened on: `listen` and `bind` refuse any other (the daemon's
-/// own port, zero, an unused one, the largest), and a refused `bind` creates no listener, not
-/// even for the valid routes next to the bad one. A port routed twice is refused too.
 pub(crate) async fn only_the_relay_ports_can_be_listened_on<R: Rig>() {
     let rig = R::start();
     rig.boot(VM_A);
@@ -503,7 +422,6 @@ pub(crate) async fn only_the_relay_ports_can_be_listened_on<R: Rig>() {
     }
 }
 
-/// Runs every case of the contract against `$rig`, one `#[tokio::test]` each.
 macro_rules! contract_tests {
     ($rig:ty) => {
         $crate::driver::transport::contract::contract_tests!(@each $rig,

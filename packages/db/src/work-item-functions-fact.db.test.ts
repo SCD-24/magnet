@@ -194,7 +194,6 @@ describe.skipIf(!dbUrl)('work-item functions: fact (0261, integration)', () => {
         { fn: 'fact', taskId: task, args: { item: id, claim: 'the 201st' } },
         'work_item_limit',
       );
-      // A repeat of an existing fact is not a new one and still answers.
       const repeat = await callWork(c, 'fact', task, { item: id, claim: 'the 200th' });
       expect(repeat.fact.created).toBe(false);
       const [item] = await ownerRows(c, 'SELECT state, rev FROM runtime.work_item WHERE id = $1', [
@@ -228,17 +227,14 @@ describe.skipIf(!dbUrl)('work-item functions: fact (0261, integration)', () => {
         );
         return res.rows[0]?.ok;
       };
-      // 49 runtime facts: one more fits, the next is refused (false, no raise).
       await fill(49, 'runtime', 'runtime: not woken ');
       expect(await runtimeFact(1)).toBe(true);
       expect(await runtimeFact(2)).toBe(false);
-      // 50 runtime facts do not use up the agents' 200: the 199th and 200th agent facts fit.
       await fill(198, 'self', 'f');
       const ok = await callWork(c, 'fact', task, { item: id, claim: 'agent fact 199' });
       expect(ok.fact.created).toBe(true);
       const last = await callWork(c, 'fact', task, { item: id, claim: 'agent fact 200' });
       expect(last.fact.created).toBe(true);
-      // The agents' cap is still 200 of their own, and does not count runtime facts.
       await expectWorkRefused(
         c,
         { fn: 'fact', taskId: task, args: { item: id, claim: 'agent fact 201' } },

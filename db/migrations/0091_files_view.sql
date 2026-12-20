@@ -1,18 +1,3 @@
--- Owning component: operational-store (schemas tools, registry; in-place update of one seeded row
--- plus a backfill, idempotent).
--- `files` gains the `view` action, risk read: it opens a chat attachment by its pinned reference.
--- 1. As 0075: the row then equals the `files` entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts. FORCE is lifted for the update, with the system
---    user id set, and the immutability trigger only for the update; both are restored below (one
---    transaction per migration file).
--- 2. As 0089: tools reach an agent through its definition's spec.tools and definitions are
---    immutable, so every agent, archived ones included, whose active definition lists `files`
---    version 1 without `view` gets a new definition version at max(version) + 1: the active spec
---    with 'view' appended to the actions of that entry and every other key kept. risky is true, as
---    for any change to the tool set; a registry.deployment row records it and
---    active_definition_version moves to it. An agent without `files` stays without it. Its grant is
---    untouched: the Guard's grant is per tool, not per action, so an existing `approve` stays.
---    Tasks pin their own definition version, so a running task keeps the version it started on.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 
@@ -63,7 +48,6 @@ BEGIN
 END
 $$;
 
--- True for the spec.tools entry this migration extends.
 CREATE OR REPLACE FUNCTION pg_temp.lacks_view(entry jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$

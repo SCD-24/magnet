@@ -9,12 +9,6 @@ const TIMEOUT_MS = 30_000;
 const PLAIN = '@worker could not complete the task (failed)';
 const SECRET = 'secret text';
 
-/**
- * #1374: a failed delegate's reason is read from its owner's own task.failed event, as
- * runtime_service. That role may read every tenant's task.failed rows, so row-level security does
- * not bound this read: the `user_id` filter in the query does, and only this test proves it (the
- * unit tests use a fake pool).
- */
 describe.skipIf(!DATABASE_URL)('failed delegation reason (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -47,7 +41,6 @@ describe.skipIf(!DATABASE_URL)('failed delegation reason (postgres)', () => {
     await admin.end();
   });
 
-  /** A task.failed event of `owner` for `taskId`, carrying an error text that must never leak. */
   const failedEvent = (owner: string, taskId: string, code: string) =>
     withUserContext(admin, owner, (c) =>
       c.query(

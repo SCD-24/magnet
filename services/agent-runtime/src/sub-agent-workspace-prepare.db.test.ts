@@ -8,7 +8,6 @@ import { prepareSubAgentWorkspace } from './sub-agent-workspace-prepare.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const REPO = '~/code/app';
 const BASE_SHA = 'c'.repeat(40);
@@ -19,17 +18,12 @@ describe.skipIf(!DATABASE_URL)('prepareSubAgentWorkspace against postgres', () =
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
   const [userA, userB, agentA, agentB, plan] = [ulid(), ulid(), ulid(), ulid(), ulid()];
 
-  /** Run `fn` as `user` in a committed transaction that takes the migration lock first. */
   const tx = <T>(pool: pg.Pool, user: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     withUserContext(pool, user, async (c) => {
       await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
       return fn(c);
     });
 
-  /**
-   * Run the activity while this file holds the migration lock on its own admin connection: the
-   * activity's own transactions do not take it, and plan-store tests re-apply a migration.
-   */
   const locked = async <T>(fn: (lock: pg.PoolClient) => Promise<T>): Promise<T> => {
     const lock = await admin.connect();
     await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
@@ -82,7 +76,6 @@ describe.skipIf(!DATABASE_URL)('prepareSubAgentWorkspace against postgres', () =
       ],
     );
 
-  /** A pending isolated sub-agent for a plan task, as prepareSubAgent writes it. */
   const spawn = async (): Promise<PrepareSubAgentWorkspaceInput> => {
     const [root, child, subAgentId, requestId] = [ulid(), ulid(), ulid(), ulid()];
     await tx(runtime, userA, async (c) => {
@@ -173,7 +166,6 @@ describe.skipIf(!DATABASE_URL)('prepareSubAgentWorkspace against postgres', () =
       const input = await spawn();
       const res = await locked((lock) => {
         const prepare = vi.fn<WorkspaceClient['prepare']>(async (req) => {
-          // The sub-agent ends while the VM call is open (the lock is re-entrant on this session).
           await lock.query('BEGIN');
           await lock.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
           await lock.query("SELECT set_config('app.user_id', $1, true)", [userA]);

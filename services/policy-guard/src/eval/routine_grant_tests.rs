@@ -1,7 +1,3 @@
-//! The routine-grant stage's pure check: the shared vectors (which `routineGrantCovers` in
-//! `packages/runtime-contracts` also reads), and the refusals only the Guard sees: no routine, no
-//! grant, a revoked or unreadable grant, another agent's task, an argument the grant does not know.
-
 use serde_json::{json, Value};
 
 use super::routine_grant::{
@@ -11,7 +7,6 @@ use super::routine_grant::{
 use crate::store::{RoutineGrantFacts, StoredGrant};
 
 const VECTORS: &str = include_str!("../../testdata/routine-grant-vectors.json");
-/// A change that breaks one part of a stored grant.
 type Break = Box<dyn Fn(&mut StoredGrant)>;
 
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
@@ -30,8 +25,6 @@ fn routine_hash(r: &Value) -> String {
     )
 }
 
-/// The facts of a vector case: the routine, its grant (bound to the routine unless the case gives a
-/// `spec_hash`) and the case's clock.
 fn facts_of(case: &Value) -> RoutineGrantFacts {
     let (r, g) = (&case["routine"], &case["grant"]);
     let hash = g["spec_hash"]

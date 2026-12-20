@@ -24,8 +24,7 @@ import { ulid } from 'ulid';
 
 export { MAX_MENTIONS, extractMentions } from '@magnet/api-contract';
 
-/** Maximum accepted request body size in bytes. */
-export const MAX_BODY_BYTES = 65_536; // 64 KiB
+export const MAX_BODY_BYTES = 65_536;
 
 const HTTP_ACCEPTED = 202;
 const HTTP_BAD_REQUEST = 400;
@@ -35,10 +34,8 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_SERVICE_UNAVAILABLE = 503;
-/** Seconds a caller should wait before retrying after an auth discovery failure. */
 export const AUTH_RETRY_AFTER_SECONDS = 5;
 const BEARER_PATTERN = /^Bearer\s+\S+/i;
-// channel is set only by the mTLS channel route, never by a web caller.
 const bodySchema = messageReceivedBaseSchema
   .omit({ mentions: true, channel: true })
   .refine(hasTextOrAttachments, { error: 'message needs text or an attachment', path: ['text'] });
@@ -47,21 +44,17 @@ const INSERT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, NULL, NULL, $2, $3::jsonb, now(), $4, $5, 'user')`;
 const WEB_SOURCE = 'web-app';
-// A room IS a thread (room.id = threadId). RLS limits both reads to the caller's own rooms.
 const ROOM_SQL = 'SELECT archived_at FROM runtime.room WHERE id = $1';
 const MEMBER_SQL = 'SELECT 1 FROM runtime.room_member WHERE room_id = $1 AND agent_id = $2';
-// Read by event_ingestion_writer (0273 grants SELECT); RLS also limits it to the caller's rows.
 const THREAD_STATE_SQL =
   'SELECT archived_at FROM runtime.thread_state WHERE thread_id = $1 AND user_id = $2';
 
-/** Why a message to a room was refused. */
 interface Rejection {
   status: number;
   code: string;
   message: string;
 }
 
-/** Dependencies of the messages handler. */
 export interface MessagesDeps {
   verifier: BearerVerifier;
   users: {
@@ -107,13 +100,6 @@ async function readRaw(req: IncomingMessage, res: ServerResponse): Promise<unkno
   }
 }
 
-/**
- * Read, cap and validate a JSON body, answering 400/413 on failure.
- * @param req - the request.
- * @param res - the response.
- * @param schema - zod schema the body must satisfy.
- * @returns the parsed data, or undefined when a response was already sent.
- */
 export async function parseBody<T>(
   req: IncomingMessage,
   res: ServerResponse,
@@ -130,14 +116,6 @@ export async function parseBody<T>(
   return parsed.data;
 }
 
-/**
- * Append a message.received event (trust user) under the user's RLS context.
- * @param pool - connection pool.
- * @param userId - owning user ULID.
- * @param source - event source label.
- * @param payload - event payload.
- * @returns the new event id.
- */
 export async function insertMessageEvent(
   pool: pg.Pool,
   userId: string,
@@ -161,10 +139,6 @@ async function appendMessageEvent(
   return eventId;
 }
 
-/**
- * Refuse a message to an archived 1:1 thread (409). A non-room thread is refused only when its
- * thread_state row is archived; a missing row means it is not archived.
- */
 async function checkArchivedThread(
   client: pg.PoolClient,
   userId: string,
@@ -178,10 +152,6 @@ async function checkArchivedThread(
   return { status: HTTP_CONFLICT, code: 'thread_archived', message: 'thread is archived' };
 }
 
-/**
- * When the thread is one of the caller's rooms, refuse an archived room (409) and a target agent
- * that is not a member (400). Any other thread id is a 1:1 thread: see checkArchivedThread.
- */
 async function checkRoom(
   client: pg.PoolClient,
   userId: string,
@@ -209,10 +179,6 @@ interface WebMessage {
   side?: boolean | undefined;
 }
 
-/**
- * Build the stored payload. `side` is kept only when true: a false or absent flag is stored as
- * no key at all.
- */
 function webPayload(body: WebMessage, text: string): Record<string, unknown> {
   const { side, ...rest } = body;
   const sideFlag = side === true ? { side: true } : {};
@@ -233,7 +199,6 @@ function insertEvent(
   });
 }
 
-/** Answer a failed authentication: 503 when the IdP is unreachable, 401 when the token is bad. */
 function sendAuthError(res: ServerResponse, err: AuthError): void {
   if (err.reason === 'discovery') {
     res.setHeader('Retry-After', String(AUTH_RETRY_AFTER_SECONDS));
@@ -267,11 +232,6 @@ async function authenticate(deps: MessagesDeps, req: IncomingMessage, res: Serve
   }
 }
 
-/**
- * Create the request listener serving POST /v1/messages.
- * @param deps - verifier, user directory client, pool, allowed web origin and logger.
- * @returns a RequestListener.
- */
 export function createMessagesHandler(deps: MessagesDeps): RequestListener {
   return async (req, res) => {
     if (applyCors(req, res, deps.webOrigin)) return;

@@ -18,7 +18,6 @@ afterEach(() => {
   else process.env.MAGNET_ADMIN_EMAILS = original;
 });
 
-/** A directory answering `statuses` in order, wrapped with a restore that counts its calls. */
 function setup(statuses: string[]) {
   const ensureUser = vi.fn(() => Promise.resolve(answer(statuses.shift() ?? 'approved')));
   const dir = { ensureUser: ensureUser as unknown as Ensure } as Client<typeof UserDirectory>;

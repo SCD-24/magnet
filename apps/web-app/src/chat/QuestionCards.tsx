@@ -28,11 +28,6 @@ function QuestionCardOf({ questions, agents, item }: CardOfProps) {
   );
 }
 
-/**
- * The question cards of a thread, in the order the agents asked them.
- * @param props - the questions controller and the agents, for handles.
- * @returns the cards as list items.
- */
 export function QuestionCards({ questions, agents }: { questions?: Questions; agents: Agent[] }) {
   if (!questions) return null;
   return (

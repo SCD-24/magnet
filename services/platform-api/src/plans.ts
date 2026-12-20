@@ -1,9 +1,3 @@
-/**
- * The Plan view routes: `GET /v1/agents/:id/plans[?thread=]` and `GET /v1/plans/:id`. Every text
- * field of a plan is text an agent wrote; the answers carry it as plain text, and `pr_url` is the
- * only link (an https URL or null). They are not behind NATIVE_DEVELOPMENT. The user's plan actions
- * (plan-actions.ts) are routed from here too and answer the same detail.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PLAN_RISK_FLAGS } from '@magnet/api-contract/plan';
 import type { PlanStatus } from '@magnet/api-contract/plan';
@@ -23,16 +17,9 @@ import type { PlanStandardsView } from './plan-standards-store.js';
 import { iso, listPlans, loadPlan } from './plans-store.js';
 import type { PlanListRow, StoredPlan } from './plans-store.js';
 
-/** Path of an agent's plans; capture 1 is the agent id. */
 export const PLANS_AGENT_PATH = /^\/v1\/agents\/([^/]+)\/plans$/;
-/** Path of one plan; capture 1 is the plan id. */
 export const PLAN_PATH = /^\/v1\/plans\/([^/]+)$/;
 
-/**
- * Dependencies of the Plan view routes. `nativeDevelopment` is the deployment flag: only while it
- * is true do the check routes answer, the detail carry `check_setup` and `standards`, and `needs`
- * answer 'checks'.
- */
 export type PlansDeps = {
   pool: pg.Pool;
   nativeDevelopment?: boolean | undefined;
@@ -42,39 +29,19 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
-/** The only plan status that can be stalled. */
 const OPEN_STATUS: PlanStatus = 'open';
-/** The plan statuses whose pending check proposals the user is asked about. */
 const CHECKS_STATUSES: readonly string[] = ['open', 'paused', 'needs_user'];
 
-/** The plan fields {@link needsOf} reads. */
 export interface NeedsFields {
   status: string;
   approval_required: boolean;
   approved_at: unknown;
-  /** A finding with ack_required and no acked_at exists. */
   ack_pending: boolean;
-  /** The plan's repository has a pending check proposal. */
   checks_pending: boolean;
-  /** The plan's gate waits for the user's acknowledgement. */
   gate_waiting: boolean;
-  /** A pull-request step of the plan, which is ready to ship, was held back lately. */
   pr_held: boolean;
 }
 
-/**
- * What the plan waits on from the user. Pure.
- * @param plan - the plan's status, approval fields, whether a check proposal waits, whether its
- *   gate waits for an ack, whether a pull-request step was held back and whether a finding waits
- *   for an ack.
- * @param standardsPending - the plan's repo standards document waits for the user; only the detail
- *   knows it, so the list leaves it false.
- * @returns 'answer' for a plan in needs_user, else 'approval' when it needs an approval it does
- *   not have, else 'checks' for an open or paused plan whose repository has a pending proposal,
- *   else 'gate_ack' when its gate waits for the user, else 'pr_blocked' when a pull-request step
- *   was held back, else 'acknowledgement' when a finding waits for one, else 'standards' when the
- *   repo standards document waits for the user, else null.
- */
 export function needsOf(plan: NeedsFields, standardsPending = false): PlanNeeds | null {
   if (plan.status === 'needs_user') return 'answer';
   if (plan.approval_required && plan.approved_at === null) return 'approval';
@@ -85,14 +52,6 @@ export function needsOf(plan: NeedsFields, standardsPending = false): PlanNeeds 
   return standardsPending ? 'standards' : null;
 }
 
-/**
- * Whether a plan could be stalled: its status is exactly 'open' (a paused, needs_user,
- * ready_to_ship, shipped or abandoned plan never is), it waits on nothing from the user and has no
- * unfinished linked task. Pure.
- * @param status - plan status.
- * @param needs - what the plan waits on from the user.
- * @param liveTasks - linked tasks that are not finished.
- */
 export function isStallCandidate(
   status: string,
   needs: PlanNeeds | null,
@@ -101,22 +60,11 @@ export function isStallCandidate(
   return status === OPEN_STATUS && needs === null && liveTasks === 0;
 }
 
-/**
- * Whether a plan is stalled. Pure.
- * @param candidate - the result of {@link isStallCandidate}.
- * @param pendingWake - whether the agent has a pending wake; null when that could not be read.
- * @returns false for a plan that is not a candidate; else null when the wakes are unknown (never a
- *   guess), else true exactly when the agent has no pending wake.
- */
 export function stalledOf(candidate: boolean, pendingWake: boolean | null): boolean | null {
   if (!candidate) return false;
   return pendingWake === null ? null : !pendingWake;
 }
 
-/**
- * Whether the agent has a pending wake; null when there is no computer client, VMs are not
- * available or the call fails.
- */
 async function hasPendingWake(
   deps: PlansDeps,
   userId: string,
@@ -132,7 +80,6 @@ async function hasPendingWake(
   }
 }
 
-/** The pending-wake answer for `agentId`, read only when some plan is a stall candidate. */
 function wakeLookup(
   deps: PlansDeps,
   userId: string,
@@ -142,7 +89,6 @@ function wakeLookup(
   return anyCandidate ? hasPendingWake(deps, userId, agentId) : Promise.resolve(false);
 }
 
-/** One listed plan as the contract has it. */
 function toListItem(r: PlanListRow, pendingWake: boolean | null): PlanListItem {
   const needs = needsOf(r);
   return {
@@ -160,7 +106,6 @@ function toListItem(r: PlanListRow, pendingWake: boolean | null): PlanListItem {
   };
 }
 
-/** Handle `GET /v1/agents/:id/plans[?thread=]`. */
 async function listRoute(
   deps: PlansDeps,
   userId: string,
@@ -180,7 +125,6 @@ async function listRoute(
   sendJson(res, HTTP_OK, body);
 }
 
-/** The risk flags of the stored risk object, each true only when stored true. */
 function toRisk(risk: Record<string, unknown>): PlanDetail['risk'] {
   const flag = (name: (typeof PLAN_RISK_FLAGS)[number]): boolean => risk[name] === true;
   return {
@@ -190,7 +134,6 @@ function toRisk(risk: Record<string, unknown>): PlanDetail['risk'] {
   };
 }
 
-/** The plan detail as the contract has it, before parsing (which drops the row's other fields). */
 function toDetail(
   s: StoredPlan,
   needs: PlanNeeds | null,
@@ -216,7 +159,6 @@ function toDetail(
   };
 }
 
-/** Handle `GET /v1/plans/:id`. */
 async function detailRoute(
   deps: PlansDeps,
   userId: string,
@@ -240,28 +182,12 @@ async function detailRoute(
   sendJson(res, HTTP_OK, body);
 }
 
-/**
- * Whether a request is one of the Plan view routes: GET on the two read paths, POST on one of
- * the three plan action paths, one of the four plan check routes, the standards decide route or
- * one of the gate routes (dispatched by dispatchPlanGate).
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isPlansRoute(method: string | undefined, path: string): boolean {
   const read = method === 'GET' && (PLANS_AGENT_PATH.test(path) || PLAN_PATH.test(path));
   const other = isPlanActionRoute(method, path) || isPlanCheckRoute(method, path);
   return read || other || isPlanGateRoute(method, path) || isStandardsDecideRoute(method, path);
 }
 
-/**
- * Route a request to the Plan view handlers.
- * @param deps - main pool and the Computer Runtime client (for the agent's pending wakes).
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when the request is not a Plan view route.
- */
 export function dispatchPlans(
   deps: PlansDeps,
   userId: string,

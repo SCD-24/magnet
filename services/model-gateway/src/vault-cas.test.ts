@@ -28,10 +28,6 @@ function reply(body: unknown, status = 200): Response {
 
 type Post = { options: { cas: number }; data: unknown };
 
-/**
- * One KV v2 secret with versions and check-and-set, shared by every replica it makes.
- * `beforeNextWrite` runs once, after the next POST arrives and before its cas is checked.
- */
 function casVault(initial?: unknown) {
   let data = initial;
   let version = initial === undefined ? 0 : 1;

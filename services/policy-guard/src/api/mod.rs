@@ -1,6 +1,3 @@
-//! gRPC handlers.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 mod account_gate;
@@ -111,56 +108,34 @@ use crate::oidc::{StepUp, TokenVerifier};
 use crate::store::Store;
 use crate::token::SharedKeyring;
 
-/// Everything the handlers depend on.
 pub struct Deps {
-    /// Database.
     pub store: Store,
-    /// Agent Registry.
     pub principals: Arc<dyn Principals>,
-    /// Tool registry.
     pub tool_risk: Arc<dyn ToolRisk>,
-    /// Connector runner.
     pub executor: Arc<dyn Executor>,
-    /// Intent judge.
     pub judge: Arc<dyn IntentJudge>,
-    /// Signing keys.
     pub keyring: SharedKeyring,
-    /// Seconds a new approval stays valid.
     pub approval_ttl_secs: i64,
-    /// Seconds a computer ALLOW stays executable before a fresh proposal supersedes it.
     pub computer_decision_ttl_secs: i64,
-    /// Most sub-agents running at once under one root task.
     pub sub_agent_max_concurrent: i32,
-    /// Deepest a sub-agent may sit below the user's task.
     pub sub_agent_max_depth: i32,
-    /// Most sub-agents one root task may ever create.
     pub sub_agent_max_total: i32,
-    /// User OIDC token validation.
     pub oidc: Arc<dyn TokenVerifier>,
-    /// Step-up requirements.
     pub step_up: StepUp,
-    /// OIDC identity to user lookup.
     pub users: Arc<dyn UserDirectory>,
-    /// Task workflow signals.
     pub signals: Arc<dyn WorkflowSignals>,
-    /// Destination gate mode.
     pub gate_mode: GateMode,
-    /// VM egress gate. The computer taint exemption applies only while this enforces.
     pub vm_gate_mode: GateMode,
-    /// The per-routine grant stage (`ROUTINE_GRANT_MODE`): off reads nothing, shadow logs, enforce refuses.
     pub routine_grant_mode: GateMode,
-    /// The egress proxy's last reported VM gate mode; see [`Deps::effective_vm_gate`].
     pub vm_gate_report: report_gate_mode::GateReport,
 }
 
-/// The `PolicyGuard` gRPC service.
 pub struct Guard {
     deps: Arc<Deps>,
     limiter: AttemptLimiter,
 }
 
 impl Guard {
-    /// Creates the service.
     #[must_use]
     pub fn new(deps: Arc<Deps>) -> Self {
         Self {
@@ -169,7 +144,6 @@ impl Guard {
         }
     }
 
-    /// Wraps the service for a tonic server.
     #[must_use]
     pub fn into_server(self) -> PolicyGuardServer<Self> {
         PolicyGuardServer::new(self)

@@ -1,19 +1,3 @@
-/**
- * Plan taint end to end on real Postgres: agent-worker's real step path (scripted model, Guard
- * stub) runs the plan tool through the worker's own pool and the plan functions of the store. A
- * plan a tainted task wrote taints the clean task that reads it and what that task writes next,
- * and a review of the plan starts a tainted reviewer whose findings are stored tainted.
- *
- * The Guard stub ALLOWs every proposal and, on an allowed `plan@1:show`, labels the proposing
- * task through policy.taint_task as the real Guard does in enforce. It stores no decision row:
- * the plan tool runs in the worker and nothing on that path reads the decision back.
- *
- * NOT tested here: that agent-runtime itself adds `web` to the reviewer when the plan rows are
- * tainted although the lead's step was clean. That is sub-agent-review.db.test.ts in
- * agent-runtime; this file starts the reviewer with SQL, with the taint of the spawn call.
- *
- * Needs a migrated Postgres at DATABASE_URL; skipped without it.
- */
 import { PLAN_ACTIONS, PLAN_DESTINATION, PLAN_TOOL_ID } from '@magnet/api-contract/plan';
 import { PLAN_TOOL_VERSION } from '@magnet/api-contract/plan';
 import { withUserContext } from '@magnet/db';
@@ -64,7 +48,6 @@ const RECORD = {
   findings: [{ severity: 'blocking', text: 'Empty input still throws.' }],
 };
 
-/** The plan tools a step is offered: one per action of the plan contract. */
 const planTools: AgentTool[] = PLAN_ACTIONS.map((a) => ({
   modelName: `${PLAN_TOOL_ID}__${a.name}`,
   toolRef: `${PLAN_TOOL_ID}@${String(PLAN_TOOL_VERSION)}:${a.name}`,
@@ -79,7 +62,6 @@ const planTools: AgentTool[] = PLAN_ACTIONS.map((a) => ({
 
 const reply = { text: '', model: 'm', inputTokens: 1, outputTokens: 1 };
 const done: GenerateResult = { ...reply, text: 'done', stopReason: 'end_turn' };
-/** A scripted model round that calls one plan action. */
 const toolUse = (action: string, input: object): GenerateResult => ({
   ...{ ...reply, stopReason: 'tool_use' },
   blocks: [
@@ -92,11 +74,9 @@ const toolUse = (action: string, input: object): GenerateResult => ({
   ],
 });
 
-/** The JSON a wrapped plan result holds on its second line. */
 const jsonOf = (result: ToolResultBlock | undefined): Record<string, unknown> =>
   JSON.parse(String(result?.content).split('\n')[1] ?? '{}') as Record<string, unknown>;
 
-/** One proposal the Guard stub received. */
 interface Proposal {
   taskId: string;
   toolRef: string;
@@ -108,10 +88,6 @@ interface Tenant {
 }
 type Use = [action: string, input: object];
 
-/**
- * Run `fn` in one committed transaction that takes the migration lock first: for rows the next
- * worker step must see.
- */
 async function committed<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
   const c = new pg.Client({ connectionString: DATABASE_URL });
   await c.connect();
@@ -129,7 +105,6 @@ async function committed<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
   }
 }
 
-/** Read rows as the owner of the plan store, in a transaction that is rolled back. */
 async function read<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
   let out: T | undefined;
   await planTx(async (c) => {
@@ -140,7 +115,6 @@ async function read<T>(fn: (c: pg.Client) => Promise<T>): Promise<T> {
 
 describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard label)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
-  // The worker's own role cannot run the plan functions; the executor switches role itself.
   const worker = new pg.Pool({ connectionString: DATABASE_URL });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   const tenants: Tenant[] = [];
@@ -151,8 +125,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
   });
   afterEach(async () => {
     proposals = [];
-    // Plan rows go with their plan. Tasks, turns, events, agents and users are append-only for
-    // every service role and stay; each test seeds fresh ULID tenants, so a second run is clean.
     for (const t of tenants.splice(0)) {
       await committed(async (c) => {
         await asOwner(c, t.userId, 'DELETE FROM runtime.sub_agent WHERE user_id = $1', [t.userId]);
@@ -161,7 +133,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
     }
   });
 
-  /** A fresh tenant with one agent. */
   const seed = async (): Promise<Tenant> => {
     const t = { userId: ulid(), agentId: ulid() };
     await withUserContext(admin, t.userId, async (c) => {
@@ -172,7 +143,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
     return t;
   };
 
-  /** A fresh lead task of the tenant's agent with `taint` as its inherited taint. */
   const task = async (t: Tenant, taint: string[] = []): Promise<string> => {
     const id = ulid();
     await withUserContext(admin, t.userId, (c) =>
@@ -181,7 +151,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
     return id;
   };
 
-  /** The Guard stub: records the proposal, labels the task on a show, and ALLOWs. */
   const propose = async (t: Tenant, p: ProposeInput): Promise<ActionOutcome> => {
     proposals.push({ taskId: p.taskId, toolRef: p.toolRef, taint: p.taint ?? [] });
     if (p.toolRef === SHOW_REF) {
@@ -197,10 +166,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
     } as ActionOutcome;
   };
 
-  /**
-   * One real worker step of `taskId` in a fresh conversation: the model calls each of `uses` in
-   * its own round, then ends. Returns the step result and the tool results of its rounds.
-   */
   const step = async (t: Tenant, taskId: string, uses: Use[], taint?: string[]) => {
     const replies = uses.map(([action, input]) => toolUse(action, input));
     const results: ToolResultBlock[] = [];
@@ -231,7 +196,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
     return { res, results };
   };
 
-  /** Task A writes a plan in one step; tainted when `taint` holds a label. Returns the plan id. */
   const planBy = async (t: Tenant, taint: string[]): Promise<string> => {
     const a = await task(t, taint);
     const made = await step(t, a, [['create', CREATE]], taint.length > 0 ? taint : undefined);
@@ -240,7 +204,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
     return (jsonOf(made.results[0])['plan'] as { id: string }).id;
   };
 
-  /** Clean task B, in a fresh conversation, shows the plan in one round and notes it in the next. */
   const readThenNote = async (t: Tenant, planId: string) => {
     const b = await task(t);
     const ran = await step(t, b, [
@@ -278,7 +241,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
       expect(jsonOf(got.show)).toMatchObject({ tainted: true, plan: { id: planId } });
       expect(got.noteProposal?.taint).toContain(WEB);
       expect(got.notes).toEqual([{ task_id: got.b, tainted: true }]);
-      // The Guard labelled B on the show: its stored taint floor now holds the label.
       expect(got.task).toEqual([{ inherited_taint: [WEB] }]);
     },
     TIMEOUT_MS,
@@ -296,16 +258,12 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
       expect(got.show?.taint).toBeUndefined();
       expect(jsonOf(got.show)).toMatchObject({ tainted: false });
       expect(got.noteProposal?.taint).toEqual([]);
-      // The worker carried no label, yet the note row is tainted: the Guard labelled B on the
-      // show (a read), and the store reads the task's inherited taint on every write
-      // (plan_actor, migration 0179), whatever flag the worker passes.
       expect(got.task).toEqual([{ inherited_taint: [WEB] }]);
       expect(got.notes).toEqual([{ task_id: got.b, tainted: true }]);
     },
     TIMEOUT_MS,
   );
 
-  /** Start the reviewer of a review as agent-runtime does: its task, its row, the started mark. */
   const startReviewer = (t: Tenant, lead: string, planId: string, spawn: SpawnCall) =>
     committed(async (c) => {
       const child = await seedTask(c, t.userId, t.agentId, spawn.taint ?? []);
@@ -320,7 +278,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
     async () => {
       const t = await seed();
       const planId = await planBy(t, [WEB]);
-      // A replied task runs no second step, so the review is asked from a second tainted lead task.
       const lead = await task(t, [WEB]);
       const asked = await step(t, lead, [['review', { plan: planId, commit: COMMIT_SHA }]], [WEB]);
       if (asked.res.kind !== 'delegations')
@@ -338,9 +295,6 @@ describe.skipIf(DATABASE_URL === '')('plan taint end to end (worker step, Guard 
       const floor = await read((c) => asOwner(c, t.userId, TASK_TAINT_SQL, [child]));
       expect(floor[0]?.['inherited_taint']).toContain(WEB);
 
-      // The reviewer's conversation holds no tainted tool result, so the worker's own flag is
-      // false; the store adds the task's inherited taint all the same (plan_actor). A replied
-      // task runs no second step, so the second record is the next round of the same step.
       const ran = await step(t, child, [
         ['record_review', RECORD],
         ['record_review', RECORD],

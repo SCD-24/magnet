@@ -1,5 +1,3 @@
-//! Unit tests for the root-signed key trust and its `KeyDistribution` service.
-
 use std::path::Path;
 use std::sync::Arc;
 

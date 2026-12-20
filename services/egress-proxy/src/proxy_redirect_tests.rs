@@ -1,5 +1,3 @@
-//! End-to-end proxy tests for redirects, total deadlines and secret-echo stripping.
-
 use std::net::SocketAddr;
 use std::time::Duration;
 
@@ -11,11 +9,6 @@ use crate::test_util::{
     http_response, launch, raw, start, start_with, Harness, Log, MapLookup, SECRET,
 };
 
-// ---- total deadline across redirects and body (#385) ----
-
-/// Upstream that waits `delay` before answering: `/v1/a` → `/v1/b` → `/v1/c`
-/// redirects, anything else is a 200. With `stall_body`, `/v1/c` promises a
-/// body but sends only part of it and then goes quiet.
 async fn slow_chain_server(delay: Duration, stall_body: bool) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -54,7 +47,6 @@ async fn slow_chain(delay_ms: u64, budget_ms: u64, stall_body: bool, id: &str) -
     (status, text)
 }
 
-/// Like `slow_chain`, also returning the wall time the request took.
 async fn slow_chain_timed(
     delay_ms: u64,
     budget_ms: u64,
@@ -74,7 +66,6 @@ async fn slow_chain_timed(
 
 #[tokio::test]
 async fn slow_redirect_chain_exceeding_total_budget_times_out() {
-    // Each hop (40 ms) is under the 100 ms budget; the three hops are not.
     let (status, text) = slow_chain(40, 100, false, "tot1").await;
     assert_eq!(status, 504, "{text}");
     assert!(text.contains(r#"{"reason":"upstream_timeout"}"#));
@@ -99,9 +90,6 @@ async fn body_stall_past_total_budget_aborts_the_transfer() {
 
 #[tokio::test]
 async fn body_deadline_counts_time_spent_on_earlier_hops() {
-    // Three hops of 100 ms put the stalled 200 headers at ~300 ms. The total
-    // budget (500 ms) runs from the request start, so the abort lands at
-    // ~500 ms - not at ~300 + 500 = 800 ms.
     let (_, text, elapsed) = slow_chain_timed(100, 500, true, "tot4").await;
     assert!(text.contains("part"), "{text}");
     assert!(
@@ -117,8 +105,6 @@ async fn body_deadline_counts_time_spent_on_earlier_hops() {
         "aborted before the total budget: {elapsed:?}"
     );
 }
-
-// ---- same-host redirects via rd (#329) ----
 
 fn redirect_reply(req: &str) -> String {
     let line = req.lines().next().unwrap_or("");
@@ -194,8 +180,6 @@ async fn cross_host_redirect_is_returned_unchanged() {
     assert_eq!(h.log.lock().unwrap().len(), 1);
 }
 
-/// A redirect aimed at a private address (literal, metadata IP, or a name that resolves to one)
-/// is not the same host, so it is returned to the caller and never contacted by the proxy.
 #[tokio::test]
 async fn redirect_to_private_address_is_never_followed() {
     let lookup = MapLookup::of(&[("rebind.test", "127.0.0.1")]);
@@ -221,8 +205,6 @@ async fn redirect_to_private_address_is_never_followed() {
     }
 }
 
-/// A redirect that stays on the host but moves to a port the allowlist does not cover is not
-/// followed either, so an allowlisted private origin cannot be used to reach its other ports.
 #[tokio::test]
 async fn same_host_redirect_to_unlisted_port_is_not_followed() {
     let reply = |_: &str| http_response("302 Found", "Location: http://127.0.0.1:1/v1/x\r\n", "");

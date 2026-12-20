@@ -1,7 +1,3 @@
-//! The in-memory [`WakeStore`]: the lifecycle's default and the tests'. Mirrors the Postgres rules:
-//! the caps, a wake ending once, a fired wake's event and a cancelled one's absence of one, and a
-//! restart marking program wakes once.
-
 use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -13,7 +9,6 @@ use crate::wake::{
     FiredReason, FiredWake, PendingWake, Registered, WakeKind, WakeRow, WakeStore, CANCELLED_REASON,
 };
 
-/// One stored wake and how it ended: `(fired_at, fired_reason)`, `None` while pending.
 #[derive(Debug, Clone)]
 struct Stored {
     row: WakeRow,
@@ -24,16 +19,13 @@ struct Stored {
 struct MemState {
     wakes: BTreeMap<String, Stored>,
     events: Vec<FiredWake>,
-    /// Tasks that read as cancelled (a Stop).
     cancelled_tasks: HashSet<String>,
     events_fail: bool,
     reads_fail: bool,
 }
 
-/// The in-memory [`WakeStore`].
 pub struct MemWakes {
     state: Mutex<MemState>,
-    /// Where [`WakeStore::mark_restarted_wakes`] reads the stored VM's version.
     vms: Arc<dyn VmStore>,
 }
 
@@ -41,19 +33,16 @@ fn down(what: &str) -> StoreError {
     StoreError::Backend(format!("{what} unavailable"))
 }
 
-/// Whether `s` is a pending wake of `user_id`.
 fn pending_of(s: &Stored, user_id: &str) -> bool {
     s.ended.is_none() && s.row.user_id == user_id
 }
 
-/// `rows` by deadline then id.
 fn by_deadline(mut rows: Vec<WakeRow>) -> Vec<WakeRow> {
     rows.sort_by(|a, b| (a.deadline_at, &a.id).cmp(&(b.deadline_at, &b.id)));
     rows
 }
 
 impl MemWakes {
-    /// Empty, judging [`WakeStore::mark_restarted_wakes`] by the VMs of `vms`.
     #[must_use]
     pub fn new(vms: Arc<dyn VmStore>) -> Self {
         Self {
@@ -74,7 +63,6 @@ impl MemWakes {
         }
     }
 
-    /// Makes task `task_id` read as cancelled by a Stop, or not.
     pub fn set_task_cancelled(&self, task_id: &str, cancelled: bool) {
         self.set(|s| {
             if cancelled {
@@ -85,17 +73,14 @@ impl MemWakes {
         });
     }
 
-    /// Makes firing fail, or not.
     pub fn fail_events(&self, fail: bool) {
         self.set(|s| s.events_fail = fail);
     }
 
-    /// Makes every read of pending wakes fail, or not.
     pub fn fail_reads(&self, fail: bool) {
         self.set(|s| s.reads_fail = fail);
     }
 
-    /// Every wake with how it ended, `(fired_at, fired_reason)`, by id.
     #[must_use]
     pub fn wakes(&self) -> Vec<(WakeRow, Option<(i64, String)>)> {
         let all = |s: &MemState| {
@@ -108,13 +93,11 @@ impl MemWakes {
         self.state.lock().map_or_default(|s| all(&s))
     }
 
-    /// The fired wakes, in order.
     #[must_use]
     pub fn events(&self) -> Vec<FiredWake> {
         self.state.lock().map_or_default(|s| s.events.clone())
     }
 
-    /// The pending rows of `s` that `keep` selects, by deadline.
     fn pending(&self, keep: impl Fn(&WakeRow) -> bool) -> Result<Vec<WakeRow>, StoreError> {
         let s = self.state()?;
         if s.reads_fail {
@@ -126,7 +109,6 @@ impl MemWakes {
         ))
     }
 
-    /// Ends every pending wake `select` picks as cancelled at `now`; how many.
     fn cancel_where(&self, now: i64, select: impl Fn(&MemState, &Stored) -> bool) -> u64 {
         let Ok(mut s) = self.state() else { return 0 };
         let picked = s.wakes.iter().filter(|(_, w)| select(&s, w));
@@ -140,7 +122,6 @@ impl MemWakes {
     }
 }
 
-/// Which cap of `limits`, if any, refuses `row` among the stored `wakes`.
 fn refusal(
     wakes: &BTreeMap<String, Stored>,
     row: &WakeRow,
@@ -290,7 +271,6 @@ impl WakeStore for MemWakes {
     }
 }
 
-/// The scheduling fields of `r`.
 fn pending_of_row(r: WakeRow) -> PendingWake {
     PendingWake {
         id: r.id,

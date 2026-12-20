@@ -4,6 +4,7 @@ import {
   isProvenance,
   isSafetyGroup,
   languageOf,
+  pinnedHeaderEnd,
 } from './allowlist.mjs';
 import { scanGo, scanRust, scanShell, scanSql, scanTs } from './scanners.mjs';
 
@@ -55,6 +56,7 @@ function keepGroup(ctx, group) {
   const first = group[0];
   const joined = groupText(group);
   if (first.start < ctx.helpEnd) return true;
+  if (ctx.pinned) return false;
   if (first.start < ctx.firstCode && isProvenance(joined)) return true;
   const after = ctx.text.slice(group.at(-1).end).replace(/^\s*\n/, '');
   return isSafetyGroup(ctx.language, joined, after) && ownLine(ctx.text, first);
@@ -66,11 +68,14 @@ export function analyse(path, text) {
   const ext = path.slice(path.lastIndexOf('.'));
   const { comments, firstCode } = scan(language, text, ext);
   const helpEnd = language === 'shell' ? helpHeaderEnd(text) : -1;
-  const ctx = { text, language, firstCode, helpEnd };
+  const pinnedEnd = pinnedHeaderEnd(path, text);
+  const ctx = { text, language, firstCode, helpEnd, pinned: pinnedEnd >= 0 };
   const stripped = [];
   for (const group of groupComments(text, comments, language)) {
     const keepAll = keepGroup(ctx, group);
-    const doomed = group.filter((c) => !keepAll && !isDirective(language, c.text));
+    const doomed = group.filter(
+      (c) => !keepAll && c.end > pinnedEnd && !isDirective(language, c.text),
+    );
     stripped.push(...doomed);
   }
   return { language, comments, stripped };
@@ -91,7 +96,7 @@ export function violations(path, text) {
 function removalRange(text, comment) {
   const start = comment.jsxBraces?.start ?? comment.start;
   const end = comment.jsxBraces?.end ?? comment.end;
-  return { start, end };
+  return { start, end, jsx: Boolean(comment.jsxBraces) };
 }
 
 function mergeRanges(ranges) {
@@ -99,8 +104,10 @@ function mergeRanges(ranges) {
   const merged = [];
   for (const r of sorted) {
     const last = merged.at(-1);
-    if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
-    else merged.push({ ...r });
+    if (last && r.start <= last.end) {
+      last.end = Math.max(last.end, r.end);
+      last.jsx = last.jsx && r.jsx;
+    } else merged.push({ ...r });
   }
   return merged;
 }
@@ -122,7 +129,9 @@ function cutKeepingBreak(text, range, before) {
   return { from, to, insert: /^[ \t]*$/.test(before) ? '' : '\n' };
 }
 
-function cutRange(text, range, breaksStatements) {
+const LINE_BREAKS = { ts: /[\n\r\u2028\u2029]/, go: /\n/ };
+
+function cutRange(text, range, lineBreak) {
   const ls = lineStartOf(text, range.start);
   const le = lineEndOf(text, range.end);
   const before = text.slice(ls, range.start);
@@ -140,13 +149,13 @@ function cutRange(text, range, breaksStatements) {
     while (from > 0 && /[ \t]/.test(text[from - 1])) from--;
     return { from, to, insert: '' };
   }
-  if (breaksStatements && text.slice(range.start, range.end).includes('\n')) {
+  if (lineBreak?.test(text.slice(range.start, range.end))) {
     return cutKeepingBreak(text, range, before);
   }
   const spaceBefore = /\s/.test(text[from - 1] ?? ' ');
   if (spaceBefore) while (/[ \t]/.test(text[to] ?? '')) to++;
   const emptyBraces = text[from - 1] === '{' && text[to] === '}';
-  const needsSpace = !spaceBefore && !emptyBraces && !/\s/.test(text[to] ?? ' ');
+  const needsSpace = !spaceBefore && !emptyBraces && !range.jsx && !/\s/.test(text[to] ?? ' ');
   return { from, to, insert: needsSpace ? ' ' : '' };
 }
 
@@ -156,12 +165,14 @@ export function strip(path, text) {
   const blocked = protectedJsx(result.comments, result.stripped);
   const ranges = result.stripped.map((c) => {
     const r = removalRange(text, c);
-    return c.jsxBraces && blocked.has(c.jsxBraces.start) ? { start: c.start, end: c.end } : r;
+    return c.jsxBraces && blocked.has(c.jsxBraces.start)
+      ? { start: c.start, end: c.end, jsx: false }
+      : r;
   });
-  const breaksStatements = result.language === 'ts' || result.language === 'go';
+  const lineBreak = LINE_BREAKS[result.language];
   let out = text;
   for (const range of mergeRanges(ranges).reverse()) {
-    const cut = cutRange(out, range, breaksStatements);
+    const cut = cutRange(out, range, lineBreak);
     out = out.slice(0, cut.from) + cut.insert + out.slice(cut.to);
   }
   return out;

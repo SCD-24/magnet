@@ -1,10 +1,3 @@
-/**
- * The development settings catalogue. One store, `runtime.dev_setting`, holds the rows; only the
- * user writes it through the Platform API. DEV_SETTINGS lists per key its kind, allowed scopes,
- * safe default, limits, whether it is on, where it is enforced and what loosens it. A key that is
- * not on is not listed, accepted or shown. Resolution: the agent row, else the user row, else the
- * default; a repo-scoped key reads only the repo row.
- */
 import { z } from 'zod';
 import {
   FOLLOW_UP_DAYS_DEFAULT,
@@ -26,7 +19,6 @@ import {
 
 export * from './dev-settings-values.js';
 
-/** The keys, in catalogue order. */
 export const DEV_SETTING_KEYS = [
   'require_gate',
   'force_with_lease',
@@ -52,10 +44,8 @@ export const DEV_SETTING_KEYS = [
 ] as const;
 export type DevSettingKey = (typeof DEV_SETTING_KEYS)[number];
 
-/** A reserved key: the generic settings routes refuse it. */
 export const DEV_STANDARDS_KEY = 'standards';
 
-/** The codes the settings routes answer with. */
 export const DEV_SETTING_ERROR_CODES = [
   'setting_unknown',
   'setting_invalid',
@@ -64,7 +54,6 @@ export const DEV_SETTING_ERROR_CODES = [
 ] as const;
 export type DevSettingErrorCode = (typeof DEV_SETTING_ERROR_CODES)[number];
 
-/** Most keys one write may name, set and cleared together. */
 export const PUT_DEV_SETTINGS_KEYS_MAX = 32;
 
 const USER_AGENT: DevSettingScope[] = ['user', 'agent'];
@@ -78,7 +67,6 @@ type SpecInput = Omit<DevSettingSpec, 'loosens' | 'scopes'> & {
   loosens?: DevSettingSpec['loosens'];
 };
 
-/** Fills the scopes (user and agent) and the loosening rule (never) a spec leaves out. */
 function spec(input: SpecInput): DevSettingSpec {
   return { scopes: USER_AGENT, loosens: never, ...input };
 }
@@ -334,27 +322,22 @@ const GUIDANCE = [
   }),
 ];
 
-/** The catalogue: one spec per key. */
 export const DEV_SETTINGS = Object.fromEntries(
   [...PLANNING, ...REVIEW_AND_RUN, ...JOBS_AND_CHECKS, ...GUIDANCE].map((s) => [s.key, s]),
 ) as Readonly<Record<DevSettingKey, DevSettingSpec>>;
 
-/** True when the value is a catalogue key. */
 export function isDevSettingKey(value: string): value is DevSettingKey {
   return Object.prototype.hasOwnProperty.call(DEV_SETTINGS, value);
 }
 
-/** The keys that are on, in catalogue order. */
 export function onDevSettingKeys(): DevSettingKey[] {
   return DEV_SETTING_KEYS.filter((key) => DEV_SETTINGS[key].on);
 }
 
-/** The zod schema of one value of the key. */
 export function devSettingValue(key: DevSettingKey): z.ZodType<DevSettingValue> {
   return specValueSchema(DEV_SETTINGS[key]);
 }
 
-/** True when changing the key from `before` to `after` lowers a safeguard; undefined = default. */
 export function devSettingLoosens(
   key: DevSettingKey,
   before: DevSettingValue | undefined,
@@ -366,7 +349,6 @@ export function devSettingLoosens(
 
 const keyEnum = z.enum(DEV_SETTING_KEYS);
 
-/** The effective values of the keys that are on, each with where it came from. */
 export const DevSettingsView = z.object({
   values: z.partialRecord(
     keyEnum,
@@ -378,7 +360,6 @@ export const DevSettingsView = z.object({
 });
 export type DevSettingsView = z.infer<typeof DevSettingsView>;
 
-/** True when the write names a key to set or clear and no key twice. */
 function bodyKeysValid(body: { set?: object; clear?: string[] }): boolean {
   const set = Object.keys(body.set ?? {});
   const clear = body.clear ?? [];
@@ -387,7 +368,6 @@ function bodyKeysValid(body: { set?: object; clear?: string[] }): boolean {
   return !clear.some((key) => set.includes(key));
 }
 
-/** A write: values to set and keys to clear. The routes check each value against its schema. */
 export const PutDevSettingsBody = z
   .strictObject({
     set: z.partialRecord(keyEnum, z.json()).optional(),

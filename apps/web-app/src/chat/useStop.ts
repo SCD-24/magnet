@@ -3,40 +3,26 @@ import { isUnauthorized, type Api } from '../api';
 import type { ChatAction, ChatState, Turn } from './chatTypes';
 import { STOP_TIMEOUT_MS, runningTaskId, stopErrorText } from './stopState';
 
-/** What a stop needs: the backend, the reducer and the session-expired handler. */
 interface StopArgs {
   api: Api;
   dispatch: Dispatch<ChatAction>;
   onUnauthorized: () => void;
 }
 
-/** What useStop needs besides StopArgs. */
 export interface UseStopArgs extends StopArgs {
   state: ChatState;
   send: (text: string, attachments?: Turn['attachments']) => void;
   setPosting: (posting: boolean) => void;
 }
 
-/** Selects, from the state at send time, the tasks Send now stops. */
 export type PickTasks = (state: ChatState) => string[];
 
-/** The stop controls of a conversation. */
 export interface StopActions {
-  /** Stops the running task of a 1:1 thread; the queued ones then run in order. */
   cancel: () => void;
-  /** Stops one task (a room's agent); the others keep going. */
   cancelTask: (taskId: string) => void;
-  /**
-   * Stops every pending task (or those `pick` selects), then sends; resolves false (nothing sent)
-   * when the stop failed.
-   */
   sendNow: (text: string, attachments?: Turn['attachments'], pick?: PickTasks) => Promise<boolean>;
 }
 
-/**
- * Asks the server to cancel the tasks and shows them stopping; a failed request takes the
- * 'Stopping…' back and shows the error. The tasks close only on their task.cancelled.
- */
 function requestStop(a: StopArgs, taskIds: string[]): Promise<boolean> {
   a.dispatch({ type: 'stopping', taskIds });
   const call = a.api.cancelTasks?.(taskIds) ?? Promise.reject(new Error('cancel unavailable'));
@@ -49,7 +35,6 @@ function requestStop(a: StopArgs, taskIds: string[]): Promise<boolean> {
     });
 }
 
-/** After STOP_TIMEOUT_MS without task.cancelled, each stopping task says 'Still stopping…'. */
 function useStopTimers(stopping: ChatState['stopping'], dispatch: Dispatch<ChatAction>): void {
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   useEffect(() => {
@@ -74,10 +59,6 @@ function useStopTimers(stopping: ChatState['stopping'], dispatch: Dispatch<ChatA
   }, []);
 }
 
-/**
- * Send now: stops every pending task (running and queued), or only the picked ones, then sends
- * unless the stop failed.
- */
 function useSendNow(args: UseStopArgs, latest: { current: ChatState }): StopActions['sendNow'] {
   const { api, dispatch, onUnauthorized, send, setPosting } = args;
   return useCallback(
@@ -98,12 +79,6 @@ function useSendNow(args: UseStopArgs, latest: { current: ChatState }): StopActi
   );
 }
 
-/**
- * Stop, per-task Stop and Send now, all through the server's cancel API: nothing says 'Stopped.'
- * until the task.cancelled of a task arrives.
- * @param args - backend, reducer, current state, send and the posting flag.
- * @returns the stop controls.
- */
 export function useStop(args: UseStopArgs): StopActions {
   const { api, dispatch, onUnauthorized, state } = args;
   const latest = useRef(state);

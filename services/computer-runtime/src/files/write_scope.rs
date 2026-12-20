@@ -1,8 +1,3 @@
-//! Where `write`, `edit` and `delete` may change files: the agents' write scope
-//! ([`check_write`]), the same rule the VM sync RPCs apply. The agent's own folder, and
-//! `/rooms/<room_id>/` of a room it is a current member of; a refusal by that rule answers
-//! [`PATH_OUTSIDE`] with a message naming the allowed folders.
-
 use serde_json::{json, Value};
 
 use super::fail::Fail;
@@ -10,7 +5,6 @@ use super::parse::{scope_write, shown};
 use super::{FileActions, PATH_OUTSIDE};
 use crate::shared::{check_write, Caller, ObjectStore, SharedError};
 
-/// The result of a write, edit or delete that the write scope refuses.
 pub(super) fn scope_refused(agent_id: &str) -> Value {
     let message = format!(
         "agents may write only in their own folder agents/{agent_id}/ (a path without a leading \
@@ -20,11 +14,6 @@ pub(super) fn scope_refused(agent_id: &str) -> Value {
 }
 
 impl FileActions {
-    /// The stored path of a write, edit or delete of `path` and whether it is a shared-root
-    /// path; `None` when the write scope refuses it. A malformed path, one that leaves its
-    /// folder or names `uploads/` fails with [`PATH_OUTSIDE`] as before; a room path also
-    /// needs the live shared-files gate ([`Self::guard_root`]). A membership lookup that fails
-    /// fails the call (nothing written, the claim released).
     pub(super) async fn guard_write(
         &self,
         caller: &Caller,
@@ -41,7 +30,6 @@ impl FileActions {
         Ok(Some((full, shared)))
     }
 
-    /// `files@1:write` of `content` at `path`.
     pub(super) async fn write_action(
         &self,
         objects: &dyn ObjectStore,
@@ -58,7 +46,6 @@ impl FileActions {
             .await
     }
 
-    /// `files@1:delete` of `path`.
     pub(super) async fn delete_action(
         &self,
         objects: &dyn ObjectStore,

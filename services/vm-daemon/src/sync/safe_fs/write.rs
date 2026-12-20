@@ -1,6 +1,3 @@
-//! Atomic, durable writes (temp file, fsync, rename, fsync of the directory) and no-replace
-//! renames.
-
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::File;
 use std::io::{self, Write};
@@ -12,19 +9,14 @@ use super::{
     split,
 };
 
-/// Attempts at picking an unused temp name before giving up.
 const TMP_ATTEMPTS: usize = 8;
 
-/// What the target of [`write_file_if`] must be right before it is replaced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Expect {
-    /// Nothing at all under the name.
     Absent,
-    /// A regular file whose content has this SHA-256 (lowercase hex).
     Sha(String),
 }
 
-/// The target of a conditional write no longer matched what the caller expected.
 #[derive(Debug)]
 struct Changed;
 
@@ -36,7 +28,6 @@ impl std::fmt::Display for Changed {
 
 impl std::error::Error for Changed {}
 
-/// Whether `e` is the error of a [`write_file_if`] whose target did not match its [`Expect`].
 #[must_use]
 pub fn is_changed(e: &io::Error) -> bool {
     e.get_ref()
@@ -66,8 +57,6 @@ fn tmp_name() -> io::Result<CString> {
     cstr(OsStr::new(&format!(".~sync-{}", hex::encode(buf))))
 }
 
-/// Writes the content and metadata, then fsyncs the temp file, so the rename that follows can
-/// never make a name point at data that is not on disk yet.
 fn fill(fd: OwnedFd, bytes: &[u8], file_mode: u32, gid: Option<u32>) -> io::Result<()> {
     let mut file = File::from(fd);
     file.write_all(bytes)?;
@@ -82,8 +71,6 @@ fn sync_file(file: &File) -> io::Result<()> {
     file.sync_all()
 }
 
-/// Fsyncs the directory `dir`, so a rename made in it survives a crash. A filesystem that cannot
-/// sync a directory (`EINVAL`) has nothing to flush, so that is not an error.
 fn sync_dir(dir: RawFd) -> io::Result<()> {
     #[cfg(test)]
     order::record(order::Step::SyncDir);
@@ -94,7 +81,6 @@ fn sync_dir(dir: RawFd) -> io::Result<()> {
     }
 }
 
-/// Whether the entry `name` in `dir` is what `expect` asks for.
 fn matches(dir: RawFd, name: &CStr, expect: Expect) -> io::Result<bool> {
     match expect {
         Expect::Absent => match fstatat(dir, name) {
@@ -111,8 +97,6 @@ fn renameat2(from_dir: RawFd, from: &CStr, to_dir: RawFd, to: &CStr, flags: u32)
     check(unsafe { libc::renameat2(from_dir, from.as_ptr(), to_dir, to.as_ptr(), flags) })
 }
 
-/// Checks `expect` against the target and renames the filled temp file over it. `Absent` uses
-/// `RENAME_NOREPLACE`, so a name made after the check is not replaced either.
 fn commit(pfd: RawFd, tmp: &CStr, last: &CStr, expect: Expect) -> io::Result<()> {
     let flags = if expect == Expect::Absent {
         libc::RENAME_NOREPLACE
@@ -131,15 +115,6 @@ fn commit(pfd: RawFd, tmp: &CStr, last: &CStr, expect: Expect) -> io::Result<()>
     }
 }
 
-/// Writes `bytes` to `rel` under `root` atomically and durably (temp file, fsync, rename, fsync
-/// of the parent directory: a crash leaves the old content or the new, never a truncated file),
-/// creating missing directories with `dir_mode`, and giving files `file_mode`. With `gid` the
-/// group is set. The target is only replaced when, right before the rename, it is what `expect`
-/// says. The check reads the target through the parent fd without following symlinks.
-///
-/// # Errors
-/// As [`super::open_read`], plus any write error; an error that [`is_changed`] recognises when
-/// the target did not match. The target is then untouched and no temp file is left.
 pub fn write_file_if(
     root: &Path,
     rel: &str,
@@ -175,11 +150,6 @@ pub fn write_file_if(
     result
 }
 
-/// Renames `from` to `to` under `root`, both walked without following symlinks, refusing to
-/// replace an existing `to` (`AlreadyExists`).
-///
-/// # Errors
-/// As [`super::open_read`] for either path; `AlreadyExists` when `to` exists.
 pub fn rename_noreplace(root: &Path, from: &str, to: &str) -> io::Result<()> {
     let from_comps = split(from)?;
     let to_comps = split(to)?;
@@ -195,7 +165,6 @@ pub fn rename_noreplace(root: &Path, from: &str, to: &str) -> io::Result<()> {
     )
 }
 
-/// The order of the durability steps of one write, recorded on the calling thread for tests.
 #[cfg(test)]
 pub(super) mod order {
     use std::cell::RefCell;
@@ -213,7 +182,6 @@ pub(super) mod order {
         STEPS.with(|s| s.borrow_mut().push(step));
     }
 
-    /// Takes and clears the steps recorded on this thread.
     pub fn take() -> Vec<Step> {
         STEPS.with(|s| std::mem::take(&mut *s.borrow_mut()))
     }

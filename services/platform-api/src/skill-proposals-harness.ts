@@ -1,8 +1,3 @@
-/**
- * The in-memory skill proposal store, the fake pool over it and the platform-api server the skill
- * proposal route tests share. One server per test file: {@link startSkillServer} in `beforeAll`,
- * {@link stopSkillServer} in `afterAll`, {@link resetStore} in `beforeEach`.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { ReviewSummary, SkillProposalList } from '@magnet/api-contract';
@@ -17,16 +12,12 @@ import { createRoutes } from './routes.js';
 import type { RoutesDeps } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
-/** The signed-in user of token `good-a`. */
 export const USER = ulid();
-/** Another user, of token `good-b`. */
 export const OTHER = ulid();
-/** The one agent the fake registry knows (named Alice). */
 export const AGENT = ulid();
 const TASK = ulid();
 const NONE = { rows: [], rowCount: 0 };
 
-/** One stored proposal of the fake store. */
 export interface Proposal {
   id: string;
   userId: string;
@@ -60,13 +51,11 @@ interface Version {
   proposalId: string | null;
 }
 
-/** In-memory runtime.skill_proposal, user_skills and skill_version of every user. */
 export const db = {
   proposals: [] as Proposal[],
   skills: [] as SkillRow[],
   versions: [] as Version[],
 };
-/** Every SQL text the fake pool has been asked to run. */
 export const seenSql: string[] = [];
 const rowsOf = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length });
 const done = (rowCount: number) => Promise.resolve({ rows: [], rowCount });
@@ -126,7 +115,6 @@ function versionQuery(tenant: string, p: unknown[]) {
   return rowsOf([v]);
 }
 
-/** A pool whose clients act for the tenant their transaction set in `app.user_id`. */
 function fakePool(): pg.Pool {
   const connect = () => {
     let tenant = '';
@@ -154,7 +142,6 @@ let base: string;
 let deps: RoutesDeps;
 let clock = 0;
 
-/** Starts the file's server, with NATIVE_DEVELOPMENT off. */
 export async function startSkillServer(): Promise<void> {
   deps = {
     verifier: stubVerifier,
@@ -174,15 +161,12 @@ export async function startSkillServer(): Promise<void> {
   base = `http://127.0.0.1:${server.port}`;
 }
 
-/** Closes the file's server. */
 export const stopSkillServer = (): Promise<void> => server.close();
 
-/** Sets NATIVE_DEVELOPMENT for the requests that follow. */
 export function setNativeDevelopment(on: boolean): void {
   deps.nativeDevelopment = on;
 }
 
-/** Empties the store and the SQL log. */
 export function resetStore(): void {
   db.proposals = [];
   db.skills = [];
@@ -190,28 +174,22 @@ export function resetStore(): void {
   seenSql.length = 0;
 }
 
-/** One request as user `who`; `body` is sent as JSON. */
 export const call = (method: string, path: string, body?: unknown, who = 'a'): Promise<Response> =>
   fetch(`${base}${path}`, {
     method,
     headers: { authorization: `Bearer good-${who}`, 'content-type': 'application/json' },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
-/** Accepts a proposal, with optional edits. */
 export const accept = (id: string, edits?: object): Promise<Response> =>
   call('POST', `/v1/me/skill-proposals/${id}/accept`, edits);
-/** Rejects a proposal. */
 export const reject = (id: string): Promise<Response> =>
   call('POST', `/v1/me/skill-proposals/${id}/reject`);
-/** The listed proposals. */
 export const list = async (query = '') =>
   SkillProposalList.parse(await (await call('GET', `/v1/me/skill-proposals${query}`)).json())
     .proposals;
-/** The review badge's pending count. */
 export const pendingCount = async (): Promise<number> =>
   ReviewSummary.parse(await (await call('GET', '/v1/me/review/summary')).json()).pending_count;
 
-/** Files a pending proposal of USER's agent, as the agent worker would. */
 export function file(over: Partial<Proposal> = {}): Proposal {
   const row: Proposal = {
     id: ulid(),
@@ -233,7 +211,6 @@ export function file(over: Partial<Proposal> = {}): Proposal {
   db.proposals.push(row);
   return row;
 }
-/** Stores a custom skill of USER. */
 export const custom = (key: string, instructions: string, scope: string | null = null) =>
   db.skills.push({
     userId: USER,
@@ -244,5 +221,4 @@ export const custom = (key: string, instructions: string, scope: string | null =
     instructions,
     scope,
   });
-/** The stored skill row of USER with this key. */
 export const skill = (key: string) => db.skills.find((r) => r.userId === USER && r.key === key);

@@ -1,47 +1,22 @@
-/**
- * The `work_item` tool seed (ADR 0003): its schema, description, risk classes and the refusal
- * codes of the store. The agent worker executes it through the work-item functions of schema
- * `runtime` (migrations 0261 and 0262); the Guard only decides.
- */
-
-/** Tool id of the `work_item` tool. */
 export const WORK_ITEM_TOOL_ID = 'work_item';
 
-/** Internal destination of the `work_item` tool: no network host. */
 export const WORK_ITEM_DESTINATION = 'internal:work_item';
 
-/** The states of an item, as the `work_item_state_check` of migration 0260 allows them. */
 export const WORK_ITEM_STATES = ['open', 'in_progress', 'waiting', 'blocked', 'done'] as const;
-/** The states a handoff may leave the item in. */
 export const WORK_ITEM_HANDOFF_STATES = ['open', 'in_progress'] as const;
-/** The pinned ref kinds `runtime.work_ref_ok` accepts. */
 export const WORK_ITEM_REF_KINDS = ['git_commit'] as const;
-/** Where a fact comes from, as the worker may write it: `runtime` is never the worker's. */
 export const WORK_ITEM_FACT_SOURCES = ['self', 'relayed'] as const;
 
-/** Longest title, as the `work_item_title_check` of migration 0260. */
 export const WORK_ITEM_TITLE_MAX = 200;
-/** Longest fact claim, as the claim check of migration 0260. */
 export const WORK_ITEM_CLAIM_MAX = 300;
-/** Longest ref value (a git commit is 40; `work_ref_ok` allows 200 for kinds to come). */
 export const WORK_ITEM_REF_VALUE_MAX = 200;
-/** Longest linked repository key (`host/owner/repo`), as the check of migration 0267. */
 export const WORK_ITEM_PR_REPO_MAX = 300;
-/** Largest pull request number: a Postgres integer, as the check of migration 0267. */
 export const WORK_ITEM_PR_NUMBER_MAX = 2_147_483_647;
-/**
- * A repository key as the Guard builds it: `host[:port]/owner/repo`. Upper case is accepted and
- * folded to lower case when stored. A trailing `.git` is refused by the store (migration 0267), not
- * here: a pattern for it would need a look-ahead, which not every schema reader supports.
- */
 export const WORK_ITEM_PR_REPO_PATTERN =
   '^[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$';
-/** A ULID, as `public.ulid`. */
 export const WORK_ITEM_ID_PATTERN = '^[0-7][0-9A-HJKMNP-TV-Z]{25}$';
-/** An agent handle, with or without its `@` (the registry stores it with one, lowercase). */
 export const WORK_ITEM_HANDLE_PATTERN = '^@?[A-Za-z0-9][A-Za-z0-9-]{1,37}[A-Za-z0-9]$';
 
-/** Every refusal code the work-item functions raise (RAISE EXCEPTION, SQLSTATE P0001). */
 export const WORK_ITEM_ERROR_CODES = [
   'work_item_task_unknown',
   'work_item_lead_only',
@@ -54,10 +29,8 @@ export const WORK_ITEM_ERROR_CODES = [
   'work_item_not_allowed',
   'work_item_rev_mismatch',
 ] as const;
-/** One refusal code of the store. */
 export type WorkItemErrorCode = (typeof WORK_ITEM_ERROR_CODES)[number];
 
-/** What the model is told for each refusal code. */
 export const WORK_ITEM_REFUSAL_HINTS: Readonly<Record<WorkItemErrorCode, string>> = {
   work_item_task_unknown: 'this task is not known to the store; do not retry',
   work_item_lead_only: 'only the lead agent of a task works items, not a sub-agent',
@@ -138,10 +111,6 @@ const action = (
   },
 });
 
-/**
- * The `work_item` tool schema. Its only allowed domain is the internal destination. No input has
- * a field for taint, a user or an agent id of the caller: the worker and the store derive those.
- */
 export const WORK_ITEM_SCHEMA: Record<string, unknown> = {
   allowed_domains: [WORK_ITEM_DESTINATION],
   actions: {
@@ -221,11 +190,9 @@ export const WORK_ITEM_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** Model-facing description of the `work_item` tool. */
 export const WORK_ITEM_DESCRIPTION =
   'Track one piece of work between agents: create, show, list, fact, state, handoff, update.';
 
-/** Risk class per `work_item` action. */
 export const WORK_ITEM_RISK_CLASSES: Record<string, string> = {
   create: 'write-reversible',
   show: 'read',

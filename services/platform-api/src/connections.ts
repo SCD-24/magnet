@@ -26,7 +26,6 @@ import { changeCounts } from './connection-changes.js';
 import type { ChangeCounts } from './connection-changes.js';
 import { UPSTREAM_RETRY_AFTER_SECONDS, upstreamStatus } from './upstream-errors.js';
 
-/** The oauth-broker credentials client. */
 export type Creds = Client<typeof ConnectionCredentials>;
 
 const HTTP_NO_CONTENT = 204;
@@ -34,17 +33,13 @@ const HTTP_NOT_FOUND = 404;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const MS_PER_SECOND = 1000;
 const NS_PER_MS = 1_000_000;
-/** Provider recorded on a connection made with a pasted key. */
 const CONNECTION_PROVIDER = 'custom_mcp';
-/** Auth kind of a connection signed in through the broker's OAuth flow (as connectors-listed.ts). */
 const OAUTH_AUTH_KIND = 'oauth';
 
-/** The caller and one of their connections. */
 export type Ids = { userId: string; connectionId: string };
 
 const NO_CHANGES: ChangeCounts = { pending_changes: 0, paused_tools: 0 };
 const BASE = 'http://localhost';
-/** `counts=0` on GET /v1/connections leaves the change counts out; any other value keeps them. */
 const CountsOptOut = z.literal('0');
 
 function toItem(
@@ -55,7 +50,6 @@ function toItem(
   return itemOf(x, serverId, counts);
 }
 
-/** The list item of a connection with `counts` spread before `created_at` (empty leaves them out). */
 function itemOf<T extends Partial<ChangeCounts>>(x: ToolConnection, serverId: string, counts: T) {
   const ts = x.createdAt;
   const ms = ts ? Number(ts.seconds) * MS_PER_SECOND + Math.floor(ts.nanos / NS_PER_MS) : 0;
@@ -70,7 +64,6 @@ function itemOf<T extends Partial<ChangeCounts>>(x: ToolConnection, serverId: st
   };
 }
 
-/** Whether the request opts out of the change counts with exactly `counts=0`. */
 function skipsCounts(c: Ctx): boolean {
   const raw = new URL(c.req.url ?? '/', BASE).searchParams.get('counts');
   return CountsOptOut.safeParse(raw).success;
@@ -97,7 +90,6 @@ async function listConnections(c: Ctx): Promise<void> {
   }
 }
 
-/** Answer a step failure with fixed text plus the step detail; 503 carries `Retry-After`. */
 function sendStepFailure(c: Ctx, status: number, text: [string, string], extra: object): void {
   if (status === HTTP_UNAVAILABLE) {
     c.res.setHeader('retry-after', String(UPSTREAM_RETRY_AFTER_SECONDS));
@@ -105,7 +97,6 @@ function sendStepFailure(c: Ctx, status: number, text: [string, string], extra: 
   sendError(c.res, status, ...text, { ...extra });
 }
 
-/** Remove the stored key and revoke the connection; returns the cleanup steps that failed. */
 async function compensate(c: Ctx, creds: Creds, ids: Ids): Promise<ConnectionStep[]> {
   const failed: ConnectionStep[] = [];
   await creds.deleteCredential(ids).catch(() => failed.push('delete_credential'));
@@ -118,7 +109,6 @@ async function compensate(c: Ctx, creds: Creds, ids: Ids): Promise<ConnectionSte
   return failed;
 }
 
-/** Undo a connect that failed at `step`, then answer naming the step and any failed cleanup. */
 export async function failConnect(
   c: Ctx,
   creds: Creds,
@@ -136,7 +126,6 @@ export async function failConnect(
   sendStepFailure(c, status, [code, message], { failed_step: step, cleanup_failed });
 }
 
-/** Register the server bound to the new connection (`conn.<id>`); undo the connect on failure. */
 async function bindServer(
   c: Ctx,
   creds: Creds,
@@ -159,7 +148,6 @@ async function bindServer(
   sendJson(c.res, HTTP_CREATED, out);
 }
 
-/** The new connection record (it carries no key), or undefined after answering the failure. */
 export async function createRow(
   c: Ctx,
   name: string,
@@ -176,7 +164,6 @@ export async function createRow(
   }
 }
 
-/** Connect with a pasted key: registry CreateConnection, broker PutApiKey, then register. */
 async function connect(c: Ctx, creds: Creds): Promise<void> {
   const body = await parseBody(c, CreateConnectionRequest);
   if (body === undefined) return;
@@ -198,7 +185,6 @@ async function connect(c: Ctx, creds: Creds): Promise<void> {
   await bindServer(c, creds, body, conn);
 }
 
-/** Broker DeleteCredential, registry DisconnectMcpServer (when bound), then revoke the record. */
 function disconnectSteps(c: Ctx, creds: Creds, conn: ToolConnection) {
   const ids = { userId: c.userId, connectionId: conn.id };
   const serverId = conn.mcpServerId;
@@ -213,7 +199,6 @@ function disconnectSteps(c: Ctx, creds: Creds, conn: ToolConnection) {
   return steps;
 }
 
-/** Run the disconnect steps in order; stops at the first failure and names it. */
 async function runDisconnect(c: Ctx, creds: Creds, conn: ToolConnection): Promise<void> {
   const completed_steps: ConnectionStep[] = [];
   for (const [step, run] of disconnectSteps(c, creds, conn)) {
@@ -244,12 +229,6 @@ async function disconnect(c: Ctx, creds: Creds, id: string): Promise<void> {
   await runDisconnect(c, creds, conn);
 }
 
-/**
- * Handle the connection routes (list, connect, disconnect).
- * @param c - request context.
- * @param creds - oauth-broker credentials client; absent answers 503 for connect/disconnect.
- * @param path - request path.
- */
 export function dispatchConnections(c: Ctx, creds: Creds | undefined, path: string): Promise<void> {
   if (c.req.method === 'GET') return listConnections(c);
   if (creds === undefined) {

@@ -12,26 +12,18 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 
-/** Model catalogue and per-agent model selection calls. */
 export interface ModelsApi {
   listModels(): Promise<ListModelsResponse>;
   getAgent(agentId: string): Promise<ContractAgent>;
   setAgentModel(agentId: string, req: SetAgentModelRequest): Promise<ContractAgent>;
 }
 
-/** How a failed model save should be presented. */
 export type SaveErrorKind =
   | { kind: 'stale'; agent: ContractAgent }
   | { kind: 'unread' }
   | { kind: 'unavailable' }
   | { kind: 'other' };
 
-/**
- * Classifies a failed model save by status and contract body.
- * @param err - the thrown value.
- * @returns stale (409), unread (502 save committed, read-back failed),
- *   unavailable (400 model_not_available) or other.
- */
 export function classifySaveError(err: unknown): SaveErrorKind {
   if (!(err instanceof ApiError)) return { kind: 'other' };
   if (err.status === HTTP_BAD_REQUEST) {
@@ -50,11 +42,6 @@ export function classifySaveError(err: unknown): SaveErrorKind {
   return { kind: 'other' };
 }
 
-/**
- * Creates the model selection calls.
- * @param config - base URLs and token getter.
- * @returns the models API.
- */
 export function modelsApi(config: ApiConfig): ModelsApi {
   return {
     listModels: async () => {

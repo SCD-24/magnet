@@ -9,7 +9,6 @@ type History = { events?: { timerStartedEventAttributes?: unknown }[] };
 const timersOf = (history: unknown): number =>
   ((history as History).events ?? []).filter((e) => e.timerStartedEventAttributes != null).length;
 
-/** A promise plus its resolver, to learn when an activity was reached. */
 function signalled(): { reached: Promise<void>; reach: () => void } {
   let reach = (): void => undefined;
   const reached = new Promise<void>((resolve) => {
@@ -83,12 +82,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow turn wait', () => {
     SERVER_TIMEOUT_MS,
   );
 
-  /**
-   * Resolves once the workflow sleeps in the turn wait (a timer started). Cancelling from inside the
-   * turn check instead races its completion, which the test server then refuses for good
-   * (ACTIVITY_UNKNOWN) and the workflow never ends. The clock stands still until a result is
-   * awaited, so the timer cannot fire first.
-   */
   async function sleeping(handle: Started): Promise<void> {
     await vi.waitFor(
       async () => {
@@ -98,7 +91,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow turn wait', () => {
     );
   }
 
-  /** Cancel the workflow once `reached` resolves; returns what the cancellation left behind. */
   async function cancelAt(handle: Started, reached: Promise<void>) {
     await reached;
     await handle.cancel();

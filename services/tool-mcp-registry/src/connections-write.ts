@@ -15,7 +15,6 @@ import {
 import type { ConnectionRow } from './connections-admin.js';
 import type { ToolRiskLogger } from './tool-risk.js';
 
-/** Set the switch on the user's own connection; NotFound when it is absent or another tenant's. */
 async function updateWriteEnabled(
   c: pg.PoolClient,
   req: Req<SetConnectionWriteEnabledRequest>,
@@ -41,12 +40,6 @@ function createSetWriteEnabled(pool: pg.Pool, logger: ToolRiskLogger) {
   };
 }
 
-/**
- * Build the write-switch half of the ToolAdmin service: SetConnectionWriteEnabled
- * (callers platform-api and oauth-broker).
- * @param pool - pg pool; every query runs under RLS for the acting user.
- * @param logger - structured logger; ids and the flag only.
- */
 export function createConnectionsWrite(pool: pg.Pool, logger: ToolRiskLogger) {
   return { setConnectionWriteEnabled: createSetWriteEnabled(pool, logger) };
 }

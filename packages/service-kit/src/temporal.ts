@@ -1,7 +1,3 @@
-/**
- * Temporal payload encryption (#906). A separate entry point (`@magnet/service-kit/temporal`) so
- * services that do not use Temporal never load the Temporal SDK packages.
- */
 export {
   AAD_METADATA,
   AAD_WORKFLOW_V1,

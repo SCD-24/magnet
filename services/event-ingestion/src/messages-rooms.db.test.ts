@@ -1,8 +1,3 @@
-/**
- * POST /v1/messages into a room: an archived room is refused (409) and a target agent must be a
- * member (400). Runs as `event_ingestion_writer` so the 0032 grants and row-level security apply.
- * Needs a Postgres (`DATABASE_URL`, migrated); skipped cleanly without it.
- */
 import { createServer } from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, withUserContext } from '@magnet/db';

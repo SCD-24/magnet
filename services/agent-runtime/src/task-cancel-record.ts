@@ -9,16 +9,9 @@ import { UNFINISHED_LIST } from './thread-turn.js';
 const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
 
-/** Cancel a task; returns a row only when it was still unfinished. */
 const CLOSE_TASK = `UPDATE runtime.task SET status = 'cancelled'
   WHERE id = $1 AND status IN (${UNFINISHED_LIST}) RETURNING id`;
 
-/**
- * The end a task's step already committed ($1 task): its own agent.reply ($2), else a room turn's
- * silent step.model_call ($3). A message the task posted to a room on its way is an agent.reply
- * with `via` set: it is not the task's answer (AgentReplyPayload.via). A task that failed or was
- * cancelled meanwhile has none to finish.
- */
 const STEP_END = `SELECT e.id, e.type FROM event_log.event e
   JOIN runtime.task t ON t.id = e.task_id
   WHERE e.task_id = $1 AND COALESCE(t.status, '') NOT IN ('failed', 'cancelled')
@@ -30,25 +23,18 @@ const INSERT_CANCELLED = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, NULL, $2, $3, $4, now(), $5, $6, $7)`;
 
-/** What a user cancel records on a task. */
 export interface TaskCancelRecord {
   userId: string;
   taskId: string;
   payload: TaskCancelledPayload;
 }
 
-/**
- * What a user cancel did to a task: `cancelled` (recorded here); `finished` (it had already ended,
- * nothing changed); `replied` or `silent` (its step committed its end before the cancel, which is
- * then a no-op: the task is to finish normally with that end).
- */
 export type TaskCancelOutcome =
   | { kind: 'cancelled' }
   | { kind: 'finished' }
   | { kind: 'replied'; replyEventId: string }
   | { kind: 'silent' };
 
-/** The end the task's step committed, read under the task's end lock; undefined when none. */
 async function committedEnd(
   client: pg.PoolClient,
   taskId: string,
@@ -62,16 +48,6 @@ async function committedEnd(
     : { kind: 'silent' };
 }
 
-/**
- * Set a still-unfinished task to 'cancelled' and append task.cancelled, in one transaction that
- * first takes the task's end lock (the agent worker's final write takes it too), so a reply and a
- * cancel never overlap and whichever commits first wins. A task whose step already committed its
- * end, or that already finished (done, failed, cancelled), is left as it is and gets no event.
- * @param pool - database pool.
- * @param newId - event id generator.
- * @param record - the user, task and task.cancelled payload.
- * @returns what the cancel did to the task.
- */
 export function closeCancelledTask(
   pool: pg.Pool,
   newId: () => string,
@@ -85,23 +61,15 @@ export function closeCancelledTask(
     if (res.rows.length === 0) return { kind: 'finished' };
     const params = [newId(), taskId, EVENT_TYPES.taskCancelled, JSON.stringify(payload), userId];
     await c.query(INSERT_CANCELLED, [...params, EVENT_SOURCE, EVENT_TRUST]);
-    // A question the task still waits on can no longer be answered: close its card (#973).
     await closeOpenQuestions(c, newId, { userId, taskId });
     return { kind: 'cancelled' };
   });
 }
 
-/** The cancel-recording activity served on the agent-runtime task queue. */
 export interface TaskCancelActivities {
-  /** Record a user cancel on a still-unfinished task; says what it did. */
   recordTaskCancelled(input: TaskCancelRecord): Promise<TaskCancelOutcome>;
 }
 
-/**
- * Create the cancel-recording activity.
- * @param deps - pool and optional event id generator.
- * @returns the activity implementations.
- */
 export function taskCancelActivities(deps: {
   pool: pg.Pool;
   newId?: () => string;

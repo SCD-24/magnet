@@ -1,8 +1,3 @@
-/**
- * The proposal review routes over hidden skill keys (development-workflow and engineering pattern
- * keys): while NATIVE_DEVELOPMENT is off a hidden key, or a proposal for one, is answered exactly
- * as an unknown one and nothing is written; while it is on they behave like any other.
- */
 import { SKILL_INSTRUCTIONS_MAX } from '@magnet/api-contract/skills';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -30,9 +25,7 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
-/** One development-workflow key and one engineering pattern key. */
 const HIDDEN = ['dev-plan', 'fakes'] as const;
-/** Instructions long enough to exceed the accept body's byte limit. */
 const OVERSIZE = 'x'.repeat(SKILL_INSTRUCTIONS_MAX * 10);
 
 const answer = async (res: Promise<Response>) => {
@@ -107,7 +100,6 @@ describe('the same keys with NATIVE_DEVELOPMENT on', () => {
   });
 
   it.each(HIDDEN)('decides %s proposals and widens the key', async (key) => {
-    // A new skill under a built-in key is refused as taken, not as unknown.
     expect((await accept(file({ key }).id)).status).toBe(HTTP_CONFLICT);
     const p = file({ key });
     expect((await reject(p.id)).status).toBe(HTTP_OK);

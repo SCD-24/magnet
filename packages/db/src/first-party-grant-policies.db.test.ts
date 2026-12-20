@@ -126,7 +126,6 @@ describe.skipIf(!dbUrl)('first-party grant policies (integration)', () => {
     for (const row of res.rows) {
       expect(row.permissive).toBe('RESTRICTIVE');
       const literals = [...row.expr.matchAll(/'([^']*)'/g)].map((m) => m[1]).sort();
-      // The insert policy also pins mode = 'allow' (0112).
       const allow = row.policyname === 'registry_first_party_insert' ? ['allow'] : [];
       expect(literals).toEqual([...FIRST_PARTY_TOOL_SEEDS.map((s) => s.id), ...allow].sort());
     }

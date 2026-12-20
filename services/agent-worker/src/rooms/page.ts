@@ -1,37 +1,23 @@
-/**
- * Shaping of one `rooms.read` page: byte caps, oversized-turn truncation, authors. Pure, so the
- * caps are testable without a database.
- */
 import { ROOMS_READ_MAX_LIMIT } from '@magnet/api-contract';
 import { escapeMarkup } from '@magnet/runtime-contracts';
 
-/** Most bytes of the serialised messages one page holds; keeps the wrapped result under its cap. */
 export const ROOMS_PAGE_MAX_BYTES = 6000;
-/** Most bytes of one message's text; a longer message is cut and marked. */
 export const ROOMS_TURN_MAX_BYTES = 1500;
-/** Appended to a message whose text was cut. */
 export const ROOMS_TURN_TRUNCATED_MARK = '\n[message truncated]';
-/** Author length assumed when sizing a page, before handles are resolved. */
 export const ROOMS_AUTHOR_BUDGET_CHARS = 64;
-/** Author of a human turn. */
 export const ROOMS_USER_AUTHOR = 'user';
-/** Author of an agent turn that has no agent id. */
 export const ROOMS_UNKNOWN_AUTHOR = 'unknown';
-/** Most rows one read fetches: a full page plus one to learn whether older turns exist. */
 export const ROOMS_READ_FETCH_ROWS = ROOMS_READ_MAX_LIMIT + 1;
 
-/** One history.interaction_turn row of a room. */
 export interface TurnRow {
   id: string;
   agent_id: string | null;
   role: string;
   content: string;
   created_at: Date;
-  /** Stored provenance; never shown to the model. Absent in a row selected without it. */
   origin?: unknown;
 }
 
-/** One message as the model sees it. */
 export interface RoomMessage {
   id: string;
   author: string;
@@ -40,7 +26,6 @@ export interface RoomMessage {
   text: string;
 }
 
-/** A page of messages, oldest first, with the cursor for the page before it. */
 export interface RoomPage {
   messages: RoomMessage[];
   before?: string;
@@ -49,17 +34,10 @@ export interface RoomPage {
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
-/** Bytes of a JSON value after wrapUntrusted escapes it (markup and the platform marker). */
 function wireBytes(value: unknown): number {
   return encoder.encode(escapeMarkup(JSON.stringify(value))).length;
 }
 
-/**
- * Cut text to a byte budget on a character boundary and mark the cut.
- * @param text - message text.
- * @param maxBytes - most UTF-8 bytes to keep.
- * @returns the text, or its head plus the truncation marker.
- */
 export function truncateTurn(text: string, maxBytes: number = ROOMS_TURN_MAX_BYTES): string {
   const bytes = encoder.encode(text);
   if (bytes.length <= maxBytes) return text;
@@ -67,7 +45,6 @@ export function truncateTurn(text: string, maxBytes: number = ROOMS_TURN_MAX_BYT
   return head + ROOMS_TURN_TRUNCATED_MARK;
 }
 
-/** A message with a placeholder author, for sizing. */
 function sized(row: TurnRow): RoomMessage {
   return toMessage(row, 'x'.repeat(ROOMS_AUTHOR_BUDGET_CHARS));
 }
@@ -82,12 +59,6 @@ function toMessage(row: TurnRow, author: string): RoomMessage {
   };
 }
 
-/**
- * The newest rows that fit a page by count and bytes. The newest row is always kept.
- * @param rows - turns, newest first (one more than `limit` when older turns exist).
- * @param limit - most messages on the page.
- * @returns the rows of the page, newest first, and whether older turns remain.
- */
 export function fitPage(rows: TurnRow[], limit: number): { kept: TurnRow[]; older: boolean } {
   const kept: TurnRow[] = [];
   let bytes = 0;
@@ -99,7 +70,6 @@ export function fitPage(rows: TurnRow[], limit: number): { kept: TurnRow[]; olde
   return { kept, older: rows.length > kept.length };
 }
 
-/** Who wrote a turn: the user, the agent's handle, or a stable fallback. */
 export function authorOf(row: TurnRow, handles: ReadonlyMap<string, string>): string {
   if (row.role !== 'agent') return ROOMS_USER_AUTHOR;
   if (row.agent_id === null) return ROOMS_UNKNOWN_AUTHOR;
@@ -107,13 +77,6 @@ export function authorOf(row: TurnRow, handles: ReadonlyMap<string, string>): st
   return handle === '' ? `agent:${row.agent_id}` : `@${handle}`;
 }
 
-/**
- * Build the page the model receives.
- * @param kept - the rows that fit, newest first.
- * @param older - whether older turns remain.
- * @param handles - agent id to handle for the kept agent turns.
- * @returns messages oldest first, and the cursor when older turns remain.
- */
 export function buildPage(
   kept: TurnRow[],
   older: boolean,

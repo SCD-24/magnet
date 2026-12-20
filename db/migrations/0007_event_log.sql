@@ -1,4 +1,3 @@
--- Owning component: event-log (schema event_log). Append-only.
 CREATE TABLE IF NOT EXISTS event_log.event (
   id public.ulid PRIMARY KEY,
   agent_id public.ulid,

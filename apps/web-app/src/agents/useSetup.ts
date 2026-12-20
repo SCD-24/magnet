@@ -4,7 +4,6 @@ import type { AgentSetupState, SetupItem, SetupPreview, SetupsApi } from './setu
 import { useLoad } from './useLoad';
 
 const HTTP_CONFLICT = 409;
-/** Codes after which the agent's definition may have changed, so its setup is read again. */
 const RELOAD_CODES: ReadonlySet<string> = new Set([
   'setup_skills_failed',
   'unknown_tool',
@@ -13,7 +12,6 @@ const RELOAD_CODES: ReadonlySet<string> = new Set([
   'unknown_action',
   'connection_write_not_enabled',
 ]);
-/** Shown when an apply or remove met a newer definition of the agent. */
 export const SETUP_CHANGED =
   'This agent changed since its setup was loaded. The setup was reloaded; check it and try again.';
 const CHANGE_FAILED = 'Could not change the setup. Try again.';
@@ -21,7 +19,6 @@ const PREVIEW_FAILED = 'Could not load what this setup changes. Try again.';
 const SAVE_FAILED = 'Could not save the setup. Try again.';
 const LIMIT_TEXT = 'You have reached the most saved setups. Delete one to save another.';
 
-/** Inputs of {@link useSetup}. */
 export interface UseSetupProps {
   api: Pick<
     SetupsApi,
@@ -29,11 +26,9 @@ export interface UseSetupProps {
   >;
   agent: Agent;
   onUnauthorized: () => void;
-  /** Called after a setup was applied or removed. */
   onChanged: () => void;
 }
 
-/** Status line of the section: a polite message, or an alert after a failure. */
 export interface SetupNotice {
   text: string;
   failed: boolean;
@@ -41,16 +36,11 @@ export interface SetupNotice {
 
 type Notify = (notice: SetupNotice | null) => void;
 
-/** The server's message of an error body, or '' when it has none. */
 function serverMessage(body: unknown): string {
   const message = (body as { message?: unknown } | null | undefined)?.message;
   return typeof message === 'string' ? message : '';
 }
 
-/**
- * What a failed apply or remove shows, whether the setup is read again, and whether the sections
- * beside it are told the agent changed (the setup was saved even though the change failed).
- */
 function failureOf(error: unknown): { text: string; reload: boolean; changed: boolean } {
   if (!(error instanceof ApiError)) return { text: CHANGE_FAILED, reload: false, changed: false };
   if (error.status === HTTP_CONFLICT) return { text: SETUP_CHANGED, reload: true, changed: false };
@@ -61,7 +51,6 @@ function failureOf(error: unknown): { text: string; reload: boolean; changed: bo
   return { text: serverMessage(error.body) || CHANGE_FAILED, reload: true, changed: true };
 }
 
-/** Reads the agent's setup once; a result after `live` went false is dropped. */
 function readSetup(
   props: UseSetupProps,
   live: { current: boolean },
@@ -79,7 +68,6 @@ function readSetup(
   );
 }
 
-/** The agent's setup, read on mount and on `reload`; a failed read keeps what is shown. */
 function useAgentSetupState(props: UseSetupProps) {
   const [state, setState] = useState<AgentSetupState | null>(null);
   const [failed, setFailed] = useState(false);
@@ -102,7 +90,6 @@ function useAgentSetupState(props: UseSetupProps) {
 
 type SetupStateLoad = ReturnType<typeof useAgentSetupState>;
 
-/** The listed setups with the ones saved here appended; null while loading or after a failure. */
 function useSetupsList(props: UseSetupProps) {
   const { api, agent, onUnauthorized } = props;
   const load = useLoad(() => api.listSetups(), agent.id, onUnauthorized);
@@ -111,7 +98,6 @@ function useSetupsList(props: UseSetupProps) {
   return { setups, add: (item: SetupItem) => setSaved((all) => [...all, item]) };
 }
 
-/** The picked setup and what applying it would change; a newer pick discards an older preview. */
 function usePreview(props: UseSetupProps, notify: Notify) {
   const [picked, setPicked] = useState('');
   const [preview, setPreview] = useState<SetupPreview | null>(null);
@@ -133,7 +119,6 @@ function usePreview(props: UseSetupProps, notify: Notify) {
   return { picked, preview, pick };
 }
 
-/** Handles a failed apply or remove; resolves true when the setup is read again. */
 function changeFailed(error: unknown, props: UseSetupProps, notify: Notify, reload: () => void) {
   if (isUnauthorized(error)) {
     props.onUnauthorized();
@@ -148,7 +133,6 @@ function changeFailed(error: unknown, props: UseSetupProps, notify: Notify, relo
 
 type Call = (version: number) => Promise<AgentSetupState>;
 
-/** Runs one apply or remove at the shown definition version; resolves true once it settled. */
 function useChange(props: UseSetupProps, loaded: SetupStateLoad, notify: Notify) {
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
@@ -178,7 +162,6 @@ function saveFailedText(error: unknown): string {
   return error instanceof ApiError && error.reason === 'setup_limit' ? LIMIT_TEXT : SAVE_FAILED;
 }
 
-/** Saves the agent's current tools, skills and sub-agent setting as a new setup. */
 function useSaveAs(props: UseSetupProps, add: (item: SetupItem) => void, notify: Notify) {
   const [saving, setSaving] = useState(false);
   const save = async (title: string, description: string): Promise<boolean> => {
@@ -200,7 +183,6 @@ function useSaveAs(props: UseSetupProps, add: (item: SetupItem) => void, notify:
   return { saving, save };
 }
 
-/** Apply of the previewed setup, Remove setup and Re-apply of the current one. */
 function useActions(props: UseSetupProps, loaded: SetupStateLoad, notify: Notify) {
   const { api, agent } = props;
   const change = useChange(props, loaded, notify);
@@ -225,13 +207,6 @@ function useActions(props: UseSetupProps, loaded: SetupStateLoad, notify: Notify
   return { ...preview, busy: change.busy, apply, reapply, remove };
 }
 
-/**
- * State and actions of the Setup section: the agent's setup, the setups to pick from, the preview
- * of the picked one, apply, remove, re-apply and save as setup. A 409, a failed skill write or a
- * refused grant reads the agent's setup again.
- * @param props - the setups client, the agent and the callbacks.
- * @returns the section state.
- */
 export function useSetup(props: UseSetupProps) {
   const [notice, setNotice] = useState<SetupNotice | null>(null);
   const loaded = useAgentSetupState(props);
@@ -242,5 +217,4 @@ export function useSetup(props: UseSetupProps) {
   return { state: loaded.state, hidden, setups: list.setups, notice, ...actions, ...saveAs };
 }
 
-/** What {@link useSetup} returns. */
 export type SetupSectionState = ReturnType<typeof useSetup>;

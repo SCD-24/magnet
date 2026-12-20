@@ -1,5 +1,3 @@
-//! Why a shared-file call failed, and how that maps onto gRPC.
-
 use std::fmt;
 
 use tonic::Status;
@@ -8,34 +6,21 @@ use crate::files::PATH_OUTSIDE;
 use crate::shared_path::PathError;
 use crate::store::StoreError;
 
-/// Why a shared-file call failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SharedError {
-    /// A malformed argument; carries a stable code.
     Invalid(&'static str),
-    /// The caller is not an agent of a VM allowed to write the shared folder.
     Denied,
-    /// The path is outside the shared root and the caller's own folder (another agent's
-    /// folder, or `agents` itself).
     OutsideAgentFolder,
-    /// No file at the path.
     NotFound,
-    /// The destination of a move exists.
     Exists,
-    /// `expected_version` is stale.
     VersionConflict,
-    /// The write would exceed the user's quota.
     QuotaExceeded,
-    /// The uploaded object is absent or of another size.
     ObjectMissing,
-    /// No object store is configured.
     Unavailable,
-    /// The database or object store failed.
     Backend(String),
 }
 
 impl SharedError {
-    /// The stable error code carried as the gRPC message.
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {

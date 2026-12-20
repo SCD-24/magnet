@@ -36,7 +36,6 @@ describe('apply-realm-security.sh keeps a stricter realm (#823)', () => {
     const r = runUpgrade('defaults', { bruteForceProtected: false, permanentLockout: false });
     expect(r.status).toBe(0);
     expect(r.updated).toBe(true);
-    // The password reaches kcadm through the environment only, never argv.
     expect(r.calls.filter((c) => c.includes('s3cret') && !c.endsWith('[pw=s3cret]'))).toEqual([]);
     expect(r.calls.filter((c) => c.includes('[pw=s3cret]')).length).toBe(1);
     expect(r.calls.find((c) => c.startsWith('get '))).toContain('--fields');
@@ -73,7 +72,6 @@ describe('apply-realm-security.sh keeps a stricter realm (#823)', () => {
       maxFailureWaitSeconds: 1800,
       passwordPolicy: 'length(14) and notUsername and notEmail and digits(1)',
     });
-    // Stricter lockout and a longer, richer policy: must be kept, not applied over.
     expect(r.stderr).toMatch(/failureFactor[\s\S]*maxFailureWaitSeconds[\s\S]*passwordPolicy/);
     expect(r.status).toBe(3);
     expect(r.updated).toBe(false);
@@ -96,7 +94,6 @@ describe('apply-realm-security.sh keeps a stricter realm (#823)', () => {
 
   it('refuses to turn a permanent lockout or the lockout itself off', () => {
     expect(runUpgrade('perm', { ...OURS, permanentLockout: true }).status).toBe(3);
-    // Lockout on in the realm cannot be lowered, but a realm with it off has nothing to keep.
     const off = runUpgrade('off', { bruteForceProtected: false, failureFactor: 1 });
     expect(off.status).toBe(0);
   });
@@ -138,7 +135,6 @@ describe('apply-realm-security.sh keeps a stricter realm (#823)', () => {
   });
 
   it('does not let --force write over a realm it cannot read', () => {
-    // --force overrides a readable, stricter realm only; an unreadable realm is never written blindly.
     const r = runUpgrade('unreadable-force', {}, { args: ['--force'], env: { FAKE_REALM: '' } });
     expect(r.status).toBe(4);
     expect(r.updated).toBe(false);
@@ -184,7 +180,6 @@ describe('magnet realm import', () => {
 
   it('locks out repeated failed logins and enforces a password policy (#787)', () => {
     expect(realm.bruteForceProtected).toBe(true);
-    // Temporary lockout only: a permanent one would let anyone lock a known user out for good.
     expect(realm.permanentLockout).toBe(false);
     expect(realm.failureFactor).toBeGreaterThan(0);
     expect(realm.failureFactor).toBeLessThanOrEqual(10);
@@ -193,7 +188,6 @@ describe('magnet realm import', () => {
   });
 
   it('ships an idempotent upgrade script that applies the same values to existing realms (#787)', () => {
-    // `--import-realm` skips a realm that already exists, so existing deployments need this step.
     const script = readFileSync(
       fileURLToPath(new URL('./keycloak-upgrade/apply-realm-security.sh', import.meta.url)),
       'utf8',
@@ -216,16 +210,13 @@ describe('magnet realm import', () => {
     expect(Object.keys(set).sort()).toEqual([...security].sort());
     for (const key of security) expect(set[key]).toBe(String(file[key]));
     expect(script).toContain('update "realms/$REALM"');
-    // #823: the admin password must not be a kcadm argument (visible in /proc/<pid>/cmdline and `ps`).
     expect(script).not.toMatch(/--password|--secret/);
     expect(script).toMatch(/^ {2}KC_CLI_PASSWORD="\$USER_PASS"$/m);
     expect(script).toMatch(/^ {2}kc config credentials /m);
-    // #933: every kcadm call goes through kc(), which adds --config and --truststore; only kc() runs "$KCADM"
-    expect(script.match(/"\$KCADM"/g)).toHaveLength(2); // the default in KCADM="${KCADM:-...}" and kc()
+    expect(script.match(/"\$KCADM"/g)).toHaveLength(1);
     expect(script).toContain(
       '"$KCADM" "$@" --config "$CONFIG" ${TRUSTSTORE:+--truststore "$TRUSTSTORE"}',
     );
-    // dash skips the EXIT trap on a fatal signal, which would leave the 0600 token file behind.
     for (const [sig, code] of [
       ['HUP', 129],
       ['INT', 130],
@@ -248,16 +239,11 @@ describe('magnet realm import', () => {
   });
 
   it('pins verifyEmail off while the realm has no SMTP server (#819)', () => {
-    // verifyEmail:true adds the VERIFY_EMAIL required action to every sign-up. Keycloak cannot send the
-    // mail without realm smtpServer settings, so every new user would be stuck at the login. Turn it on
-    // only together with an smtpServer block (or a deployment override that sets one).
     expect(realm.verifyEmail).toBe(false);
     if (realm.verifyEmail === true) expect(realm.smtpServer?.host).toBeTruthy();
   });
 
   it('keeps the admin-email match tied to a verified email (#819)', () => {
-    // With verifyEmail off a self-registered user can claim any address, so MAGNET_ADMIN_EMAILS must
-    // only ever match when the token says email_verified is true (packages/service-kit admin-email.ts).
     const src = readFileSync(
       fileURLToPath(new URL('../packages/service-kit/src/admin-email.ts', import.meta.url)),
       'utf8',

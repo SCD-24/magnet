@@ -1,7 +1,3 @@
--- Owning component: operational-store (per-user system guidance overrides; additive, idempotent).
--- The built-in guidance sections (keys and default texts) ship in @magnet/api-contract
--- (system-guidance); a row here replaces one section's text for one user. Resetting a section
--- deletes its row. Platform API writes the rows; the agent runtime reads them.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_guidance') THEN
@@ -38,7 +34,6 @@ GRANT USAGE ON SCHEMA runtime TO platform_api_guidance, runtime_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON runtime.user_system_guidance TO platform_api_guidance;
 GRANT SELECT ON runtime.user_system_guidance TO runtime_service;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

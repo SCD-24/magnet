@@ -172,7 +172,6 @@ describe('room reply mentions: hop_limit pause note', () => {
 });
 
 describe('room reply mentions: room hop limit', () => {
-  // The limit is min(max(maxHops 3, agents in the room), 8): one turn per agent.
   it.each([
     ['3 agents keep maxHops', 3, 3],
     ['4 agents', 4, 4],
@@ -197,7 +196,6 @@ describe('room reply mentions: wake_limit pause note', () => {
     const r = await route('hi @b and @c', capped);
     expect(droppedReasons(r)).toEqual(['wake_limit', 'wake_limit']);
     const payloads = r.events.map((e) => e.payload);
-    // Wakes run concurrently: compare order-independently.
     expect(payloads).toContainEqual(
       expect.objectContaining({ recipientAgentId: B, heldAgentIds: [B], limit: 10 }),
     );
@@ -205,7 +203,6 @@ describe('room reply mentions: wake_limit pause note', () => {
       expect.objectContaining({ recipientAgentId: C, heldAgentIds: [C], limit: 10 }),
     );
     for (const payload of payloads) expect(payload).toMatchObject({ correlationId: CORR });
-    // A client takes the union of heldAgentIds across the chain's pause rows.
     const union = payloads.flatMap((p) => p['heldAgentIds'] as string[]);
     expect([...union].sort()).toEqual([B, C].sort());
     expect(r.tasks).toEqual([]);
@@ -250,7 +247,6 @@ describe('room reply mentions: tainted wake guard', () => {
     expect(r.start).not.toHaveBeenCalled();
     expect(droppedReasons(r)).toEqual(['taint_held']);
     expect(r.events[0]?.payload).toMatchObject({ recipientAgentId: A, senderAgentId: SENDER });
-    // The hold names the approval it waits on, so approving it can wake the member.
     expect(r.events[0]?.payload).toMatchObject({ approvalId: APPROVAL });
   });
 

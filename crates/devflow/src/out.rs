@@ -1,49 +1,34 @@
-//! Command output: plain text or `--json`, the stdout budget, `--limit`/`--offset`
-//! paging, the spill of cut output to the logs folder, and the error type.
-
 use std::fmt;
 use std::path::Path;
 
 use serde_json::{json, Value};
 
-/// Most characters a command writes to stdout.
 pub const BUDGET_CHARS: usize = 10_000;
 
-/// Characters kept free under the budget for the line that says what was cut.
 const FOOTER_RESERVE: usize = 400;
 
-/// Process exit codes of the contract.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    /// Everything went fine.
     Ok = 0,
-    /// The command reported findings.
     Findings = 1,
-    /// Wrong usage.
     Usage = 2,
-    /// A prerequisite is missing.
     Missing = 3,
 }
 
 impl Exit {
-    /// The numeric process exit code.
     #[must_use]
     pub fn code(self) -> i32 {
         self as i32
     }
 }
 
-/// A failure that ends the command: a message for stderr and its exit code.
 #[derive(Debug)]
 pub struct Fail {
-    /// Exit code the process ends with.
     pub exit: Exit,
-    /// Text printed to stderr.
     pub message: String,
 }
 
 impl Fail {
-    /// Wrong usage (exit 2).
     pub fn usage(message: impl Into<String>) -> Self {
         Self {
             exit: Exit::Usage,
@@ -51,7 +36,6 @@ impl Fail {
         }
     }
 
-    /// A missing prerequisite (exit 3).
     pub fn missing(message: impl Into<String>) -> Self {
         Self {
             exit: Exit::Missing,
@@ -66,21 +50,15 @@ impl fmt::Display for Fail {
     }
 }
 
-/// What a command produced, before paging and the budget are applied.
 #[derive(Debug, Default)]
 pub struct Report {
-    /// Lines printed before the items; never paged.
     pub head: Vec<String>,
-    /// The list-shaped part: paged by `--limit`/`--offset` and cut by the budget.
     pub items: Vec<String>,
-    /// Extra machine-readable data, shown under `data` with `--json`.
     pub data: Value,
-    /// True when the command reported findings (exit 1).
     pub findings: bool,
 }
 
 impl Report {
-    /// The exit code this report ends the process with.
     #[must_use]
     pub fn exit(&self) -> Exit {
         if self.findings {
@@ -91,25 +69,18 @@ impl Report {
     }
 }
 
-/// Paging asked for with `--limit` and `--offset`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Page {
-    /// Most items to show; `None` shows all that fit.
     pub limit: Option<usize>,
-    /// Items to skip first.
     pub offset: usize,
 }
 
-/// Where cut output is written in full.
 #[derive(Debug)]
 pub struct Spill<'a> {
-    /// The repo's logs folder, or why it is unknown.
     pub dir: Result<&'a Path, &'a str>,
-    /// Command name; the file is `<dir>/<command>.txt`.
     pub command: &'a str,
 }
 
-/// Renders a report for stdout, spilling the full output when anything is left out.
 #[must_use]
 pub fn render(report: &Report, page: Page, json: bool, spill: &Spill) -> String {
     let paged = paged(&report.items, page);
@@ -132,7 +103,6 @@ pub fn render(report: &Report, page: Page, json: bool, spill: &Spill) -> String 
     over_budget(report, json, note, spill)
 }
 
-/// The `--machine` form: one object with the whole `data`, no page, no spill, no cap.
 #[must_use]
 pub fn render_machine(report: &Report) -> String {
     json!({
@@ -205,7 +175,6 @@ fn plain_text(head: &[String], items: &[String], omitted: usize, note: Option<&s
     text
 }
 
-/// Writes the whole report to the logs folder; returns the path or why it failed.
 fn spill_full(report: &Report, json: bool, spill: &Spill) -> String {
     let full = if json {
         json_value(report, &report.items, 0, None).to_string() + "\n"
@@ -224,7 +193,6 @@ fn spill_full(report: &Report, json: bool, spill: &Spill) -> String {
     }
 }
 
-/// Head or data alone exceed the budget: print only where the full output went.
 fn over_budget(report: &Report, json: bool, note: Option<String>, spill: &Spill) -> String {
     let note = note.unwrap_or_else(|| spill_full(report, json, spill));
     let total = report.head.len() + report.items.len();

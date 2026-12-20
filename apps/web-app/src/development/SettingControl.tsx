@@ -11,26 +11,18 @@ const HOST_ERROR = 'Enter a host name such as registry.example.org.';
 const HOST_DUPLICATE = 'That host is already in the list.';
 const HOSTS_FULL = `The list holds at most ${REGISTRY_HOSTS_MAX} hosts.`;
 
-/** Props of SettingControl. */
 export interface SettingControlProps {
-  /** The catalogue entry: the control is built from it alone. */
   spec: DevSettingSpec;
-  /** The value in effect. */
   value: DevSettingValue;
-  /** Where the value came from; anything but 'default' shows "changed" and Reset. */
   source: string;
-  /** Sets the value. */
   onSet: (value: DevSettingValue) => void;
-  /** Clears the value, so the default applies again. */
   onClear: () => void;
 }
 
 type KindProps = Pick<SettingControlProps, 'spec' | 'value' | 'onSet' | 'onClear'> & {
-  /** Id of the element holding the help text. */
   helpId: string;
 };
 
-/** A value as the page words it. */
 export function formatSettingValue(value: DevSettingValue): string {
   if (value === null) return 'not set';
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
@@ -52,7 +44,6 @@ function SwitchControl({ spec, value, onSet, helpId }: KindProps) {
   );
 }
 
-/** True when the text is a whole number inside the spec's limits. */
 function inLimits(spec: DevSettingSpec, text: string): boolean {
   const count = Number(text);
   if (text.trim() === '' || !Number.isInteger(count)) return false;
@@ -61,12 +52,10 @@ function inLimits(spec: DevSettingSpec, text: string): boolean {
   );
 }
 
-/** The text of a value as an input holds it. */
 function toDraft(value: DevSettingValue): string {
   return value === null ? '' : String(value);
 }
 
-/** The draft text of a number input, whether it is rejected, and the commit on blur or Enter. */
 function useNumberDraft(spec: DevSettingSpec, value: DevSettingValue, onSet: KindProps['onSet']) {
   const [draft, setDraft] = useState(toDraft(value));
   const [invalid, setInvalid] = useState(false);
@@ -184,14 +173,12 @@ function SetControl({ spec, value, onSet, helpId }: KindProps) {
   );
 }
 
-/** Why the text cannot join the list, or undefined when it can. */
 function hostProblem(text: string, hosts: string[]): string | undefined {
   if (hosts.length >= REGISTRY_HOSTS_MAX) return HOSTS_FULL;
   if (hosts.includes(text)) return HOST_DUPLICATE;
   return registryHost.safeParse(text).success ? undefined : HOST_ERROR;
 }
 
-/** The draft host, its error, and the add call that checks it. */
 function useHostDraft(hosts: string[], onSet: KindProps['onSet']) {
   const [draft, setDraft] = useState('');
   const [error, setError] = useState<string | undefined>(undefined);
@@ -297,12 +284,6 @@ function ChangedLine({ label, onClear }: { label: string; onClear: () => void })
   );
 }
 
-/**
- * One development setting: its control, help text, default and, when changed, a Reset. Built from
- * the catalogue entry alone.
- * @param props - the entry, the value, where it came from and the set and clear calls.
- * @returns the control.
- */
 export function SettingControl(props: SettingControlProps) {
   const { spec, source, onClear } = props;
   const helpId = useId();

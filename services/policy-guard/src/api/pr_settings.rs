@@ -1,8 +1,3 @@
-//! `GetPrApproval` and `SetPrApproval`: the user's choices for opening and merging a pull request.
-//! The acting user, and whether they passed the step-up, come only from the OIDC token the guard
-//! validates itself; the gRPC caller (the Platform API) is merely allowed to relay it. Choosing
-//! `auto` to open removes a question, so it needs the step-up that turning skip-all on needs.
-
 use guard_proto::guard::v1::{
     GetPrApprovalRequest, PrApproval as WirePrApproval, PrChoice as WireChoice,
     SetPrApprovalRequest,
@@ -16,11 +11,8 @@ use super::Deps;
 use crate::eval::pr::PrChoice;
 use crate::store::{self, PrApproval, Store};
 
-/// What a request does to one choice: `None` leaves it, `Some(None)` clears it, `Some(Some(c))`
-/// sets it.
 type Edit = Option<Option<PrChoice>>;
 
-/// The wire value of a stored choice; unset is `PR_CHOICE_UNSPECIFIED`.
 fn to_wire(choice: Option<PrChoice>) -> i32 {
     match choice {
         None => WireChoice::Unspecified,
@@ -30,8 +22,6 @@ fn to_wire(choice: Option<PrChoice>) -> i32 {
     .into()
 }
 
-/// The wire answer for `stored`. A merge always asks, so a merge value other than `ask` reads as
-/// unset.
 fn to_answer(stored: PrApproval) -> WirePrApproval {
     WirePrApproval {
         open_pr: to_wire(stored.open_pr),
@@ -39,7 +29,6 @@ fn to_answer(stored: PrApproval) -> WirePrApproval {
     }
 }
 
-/// One choice of a request: the value set and whether it is cleared.
 fn edit_of(set: Option<i32>, clear: bool) -> Result<Edit, Status> {
     let Some(raw) = set else {
         return Ok(clear.then_some(None));
@@ -54,8 +43,6 @@ fn edit_of(set: Option<i32>, clear: bool) -> Result<Edit, Status> {
     }
 }
 
-/// The edits of a request as `(open_pr, merge_pr)`, refused when empty, contradictory, or an
-/// automatic merge.
 fn edits_of(req: &SetPrApprovalRequest) -> Result<(Edit, Edit), Status> {
     let open = edit_of(req.open_pr, req.clear_open_pr)?;
     let merge = edit_of(req.merge_pr, req.clear_merge_pr)?;
@@ -68,8 +55,6 @@ fn edits_of(req: &SetPrApprovalRequest) -> Result<(Edit, Edit), Status> {
     Ok((open, merge))
 }
 
-/// Applies the edits to the user's stored choices, appends the audit event and returns the choices
-/// read back, all in one transaction. A request that changes nothing writes nothing.
 async fn change_pr_approval(
     d: &Deps,
     user_id: &str,
@@ -93,8 +78,6 @@ async fn change_pr_approval(
     Ok(stored)
 }
 
-/// Sets or clears the user's choices. `auto` to open needs the step-up; `ask` and clearing need
-/// none; an automatic merge is refused.
 pub async fn set_pr_approval(
     d: &Deps,
     req: SetPrApprovalRequest,
@@ -108,7 +91,6 @@ pub async fn set_pr_approval(
     Ok(to_answer(stored.map_err(|e| store_err(&e))?))
 }
 
-/// Reads the user's choices; a choice never set is `PR_CHOICE_UNSPECIFIED`.
 pub async fn get_pr_approval(
     d: &Deps,
     req: GetPrApprovalRequest,

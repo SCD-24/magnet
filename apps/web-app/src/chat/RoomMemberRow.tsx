@@ -4,15 +4,11 @@ import { formatHandle } from './handle';
 import type { MemberView } from './roomMembersModel';
 import { SAVE_FAILED_TEXT } from './useRoomMembership';
 
-/** Props of RoomMemberRow. */
 export interface RoomMemberRowProps {
   view: MemberView;
-  /** Whether this row holds the roving tab stop. */
   active: boolean;
-  /** Read-only: no More button. */
   readOnly: boolean;
   saving: boolean;
-  /** Retry of the last failed change, if it failed. */
   retry?: () => void;
   rowRef: Ref<HTMLButtonElement>;
   moreRef: Ref<HTMLButtonElement>;
@@ -102,12 +98,6 @@ function Trailing(props: RoomMemberRowProps) {
   );
 }
 
-/**
- * One member of the list: the row button that opens the agent's chat, the More button and a
- * failure line with Retry when the last change did not save.
- * @param props - the row data, its roving tab stop and handlers.
- * @returns the list item.
- */
 export function RoomMemberRow(props: RoomMemberRowProps) {
   const { retry } = props;
   return (

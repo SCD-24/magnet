@@ -8,17 +8,11 @@ type Props = { turn: Turn } & Pick<
   'agents' | 'replyAgent' | 'onRetryTurn' | 'resendDisabled' | 'agentPending'
 >;
 
-/** Retry's accessible name where cards of several agents stack: it says whom the resend is for. */
 function retryLabel(turn: Turn, agent: { handle: string } | undefined, room: boolean) {
   if (!room || !agent || turn.code !== 'no_active_version') return undefined;
   return 'Retry message to ' + formatHandle(agent.handle);
 }
 
-/**
- * A failed turn of the conversation as a failure card, with its Retry.
- * @param props - the turn and the thread's agents and retry handlers.
- * @returns the card.
- */
 export function FailureTurn({ turn, ...props }: Props) {
   const { agents, replyAgent, onRetryTurn, resendDisabled } = props;
   const known = agents.find((candidate) => candidate.id === turn.agentId);

@@ -7,8 +7,6 @@ import { stableContext, TOOL_ROUND_BUDGET_NOTICE } from './prompt-context.js';
 import { PLATFORM_MARK, remindRounds, roundReminder, toolRoundCap } from './round-budget.js';
 import { allow, base, harness, textRes, useRes } from './step-harness.js';
 
-/** Rounds left after each round index of a step capped at `cap`, for the rounds that get a reminder. */
-/** A cap; the config default is 200 and 0 opts out. */
 const MAX_TOOL_ROUNDS = 40;
 
 const remindedLeft = (cap: number) =>
@@ -16,7 +14,6 @@ const remindedLeft = (cap: number) =>
     .filter((i) => roundReminder(i, cap) !== undefined)
     .map((i) => cap - i - 1);
 
-/** The platform's text blocks in the messages of one gateway request, in order. */
 const reminderTexts = (req: GenerateRequest | undefined) =>
   (req?.messages ?? []).flatMap((m) =>
     (m.blocks ?? []).flatMap((b) =>
@@ -148,7 +145,6 @@ describe('runAgentStep tool-round reminders', () => {
         JSON.stringify(prev),
       );
     }
-    // The request before the wrap-up holds every reminder of the step, in order.
     const left = reminderTexts(h.requests[CAP - 1]).map((t) => /\] (\d+) tool/.exec(t)?.[1]);
     expect(left).toEqual(['10', '5', '2', '1']);
   });
@@ -175,7 +171,6 @@ describe('runAgentStep tool-round reminders', () => {
 });
 
 describe('runAgentStep without a round cap', () => {
-  // More rounds than the old default cap of 40, so a hidden cap would show.
   const ROUNDS = 45;
 
   it.each([[undefined], [0]])(

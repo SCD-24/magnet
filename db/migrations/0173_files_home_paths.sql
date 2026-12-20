@@ -1,13 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- A path starting with '~/' in a files call is a file in the user's computer home folder: every
--- action but view says so, write, edit and delete take an optional expected_sha256, and edit takes
--- an optional edits array (several replacements in one call) with old_string and new_string
--- optional but required together.
--- As 0142 and 0168: the row then equals the `files` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. The risk classes are unchanged, so no agent
--- definition moves (a definition lists actions, not their schemas). FORCE is lifted for the
--- update, with the system user id set, and the immutability trigger only for the update; both are
--- restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

@@ -1,6 +1,3 @@
-//! The shutdown hibernate: every held VM is paused and hibernated through the lifecycle,
-//! a bounded number at a time, within a deadline.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,13 +12,9 @@ use computer_runtime::store::{Pending, VmOp, VmRow, VmStore};
 
 use crate::common::{isolated, shared, Fixture, IMAGE, T0, USER};
 
-/// The deadline of runs that are not about the deadline.
 const AMPLE: Duration = Duration::from_mins(2);
-/// How long each driver call takes in the timing tests.
 const STEP: Duration = Duration::from_secs(10);
 
-/// Delegates to the fake driver, fails the hibernate of the VM named in `fail_hibernate`, and
-/// records the most pause and hibernate calls in flight at once.
 struct Probe {
     inner: FakeDriver,
     fail_hibernate: Mutex<Option<String>>,
@@ -92,7 +85,6 @@ struct Probed {
     lifecycle: Arc<Lifecycle>,
 }
 
-/// `vms` RUNNING VMs (isolated, one agent each) over the probe driver.
 async fn running(vms: usize) -> Probed {
     let store = Arc::new(MemStore::new());
     let driver = Arc::new(Probe {
@@ -211,9 +203,6 @@ async fn one_failing_hibernate_leaves_the_others_hibernated() {
     }
 }
 
-/// Six VMs, four at a time, two calls of `STEP` each: the first four are hibernated at 2 steps,
-/// the last two are mid-pause at the deadline of 2.5 steps. Their pause claims are released, so
-/// the next start's reconcile (no VMMs) fails them `vmm_lost`, keeping their system disk.
 #[tokio::test(start_paused = true)]
 async fn the_run_returns_at_its_deadline_and_reports_the_rest_not_reached() {
     let f = running(6).await;
@@ -263,7 +252,6 @@ async fn no_more_than_the_concurrency_limit_run_at_once() {
         f.driver.peak.load(Ordering::SeqCst),
         SHUTDOWN_HIBERNATE_CONCURRENCY
     );
-    // Two waves of pause + hibernate.
     assert_eq!(began.elapsed(), STEP * 4);
 }
 
@@ -280,8 +268,6 @@ async fn a_zero_deadline_does_nothing() {
     assert_eq!(f.driver.count("pause"), 0);
 }
 
-/// The shutdown pause skips its own sync, so the guest's filesystems are synced before it: the
-/// pause does not start until the sync answers.
 #[tokio::test(start_paused = true)]
 async fn the_shutdown_syncs_the_guest_before_pausing_it() {
     let (f, desktops) = crate::wake_sleep::recording_forgets(Fixture::new());
@@ -299,7 +285,6 @@ async fn the_shutdown_syncs_the_guest_before_pausing_it() {
     assert_eq!(crate::wake_sleep::syncs(&desktops), 1);
 }
 
-/// A sync that never answers delays the pause by 2 s at most: the VM still hibernates.
 #[tokio::test(start_paused = true)]
 async fn a_hung_sync_delays_the_shutdown_pause_by_two_seconds_at_most() {
     let (f, desktops) = crate::wake_sleep::recording_forgets(Fixture::new());
@@ -313,7 +298,6 @@ async fn a_hung_sync_delays_the_shutdown_pause_by_two_seconds_at_most() {
     assert_eq!(f.driver.count("pause"), 1);
 }
 
-/// A sync that fails is only logged: the VM still hibernates.
 #[tokio::test]
 async fn a_failed_sync_does_not_stop_the_shutdown_hibernate() {
     let (f, desktops) = crate::wake_sleep::recording_forgets(Fixture::new());

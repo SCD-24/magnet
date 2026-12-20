@@ -32,7 +32,6 @@ const DEV: BuiltinSetup = {
   settings: { subAgents: true },
   listed: 'flag',
 };
-/** Adds no tools: applying it changes only the sub-agent setting. */
 const SOLO: BuiltinSetup = {
   ...DEV,
   key: 'solo',
@@ -64,7 +63,6 @@ let failRowWrite = false;
 let active: { version: number; spec: Spec };
 const knownTools = new Set<string>();
 
-/** In-memory runtime.skill_setting of one user; no saved setups; other statements get no rows. */
 function fakePool(): pg.Pool {
   const query = vi.fn((sql: string, p: unknown[] = []) => {
     if (sql.startsWith('SELECT agent_id, skill_key')) {
@@ -107,7 +105,6 @@ interface SetupReq {
   tools: { toolId: string; version: number; actions: string[] }[];
   setup?: { key: string; subAgents: boolean; added: { toolId: string; actions: string[] }[] };
 }
-/** The registry's SetAgentSetup: a version check, then spec.tools and spec.setup replaced. */
 const setAgentSetup = vi.fn((r: SetupReq) => {
   if (r.expectedVersion !== active.version) {
     return Promise.reject(new ConnectError('version_conflict', Code.Aborted));

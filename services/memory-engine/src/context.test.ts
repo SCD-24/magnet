@@ -34,7 +34,6 @@ describe('Q4: BuildContext system user id', () => {
 });
 
 describe('BuildContext caller check', () => {
-  /** A pool whose every query returns no rows. */
   const pool = {
     connect: () =>
       Promise.resolve({ query: () => Promise.resolve({ rows: [] }), release: () => {} }),

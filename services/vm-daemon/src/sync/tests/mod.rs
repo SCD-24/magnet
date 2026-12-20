@@ -1,6 +1,3 @@
-//! In-process tests: a fake Computer Runtime (rpcs and object store in one) and a temp-dir
-//! `/shared`; no docker, no fanotify, no root.
-
 #![allow(clippy::assert_is_empty, clippy::similar_names)]
 
 use std::collections::{BTreeMap, HashMap};
@@ -102,7 +99,6 @@ impl Env {
         std::fs::read_to_string(self.path(rel)).unwrap()
     }
 
-    /// Feeds an event at `t0 + at_ms`.
     fn event(&mut self, change: FsChange, uid: Option<u32>, at_ms: u64) {
         let at = self.t0 + Duration::from_millis(at_ms);
         self.syncer.ingest(FsEvent { change, uid }, at);
@@ -114,7 +110,6 @@ impl Env {
             .await;
     }
 
-    /// Feeds one event and lets its debounce window close.
     async fn settle(&mut self, change: FsChange, uid: Option<u32>) {
         self.event(change, uid, 0);
         self.flush(500).await;

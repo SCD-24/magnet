@@ -1,15 +1,3 @@
-//! Temporal payload encryption (#906, #946): the Rust side of `service-kit`'s `AesGcmPayloadCodec`.
-//!
-//! The wire format is the one of `packages/service-kit/src/temporal-codec.ts`: the whole
-//! serialised `Payload` is sealed with AES-256-GCM under a random 12-byte IV, and the result is
-//! `iv || ciphertext || tag` with metadata `encoding: binary/encrypted` and `encryption-key-id`.
-//! policy-guard only encodes (its `approvalResolved` signal); it never reads Temporal history.
-//!
-//! Workflow binding (#946 step 6): [`PayloadKey::encrypt_for_workflow`] authenticates
-//! `magnet/v1|<namespace>|<workflowId>` as GCM associated data and adds `encryption-aad: wf-v1`,
-//! exactly like `AesGcmPayloadCodec` does for a payload whose SDK serialization context names that
-//! workflow. A ciphertext copied into another workflow then fails its tag check.
-
 use std::collections::HashMap;
 
 use base64::engine::general_purpose::STANDARD;
@@ -19,26 +7,16 @@ use prost::Message;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM, NONCE_LEN};
 use ring::rand::{SecureRandom, SystemRandom};
 
-/// Payload `encoding` metadata value of an encrypted payload.
 pub const ENCRYPTED_ENCODING: &[u8] = b"binary/encrypted";
-/// Payload metadata key holding the id of the key that encrypted it.
 pub const KEY_ID_METADATA: &str = "encryption-key-id";
-/// Payload metadata key marking a payload sealed with workflow-bound associated data.
 const AAD_METADATA: &str = "encryption-aad";
-/// Value of [`AAD_METADATA`]: the associated data is `magnet/v1|<namespace>|<workflowId>`.
 const AAD_WORKFLOW_V1: &[u8] = b"wf-v1";
-/// Start of the associated data (versioned together with the `wf-v1` marker).
 const AAD_PREFIX: &str = "magnet/v1";
-/// Payload metadata key of the encoding.
 const ENCODING_METADATA: &str = "encoding";
-/// Bytes of an AES-256 key.
 const KEY_BYTES: usize = 32;
-/// Longest key id.
 const KEY_ID_MAX: usize = 64;
-/// Most keys a `TEMPORAL_PAYLOAD_KEY` list may hold (the same limit as service-kit).
 const MAX_KEYS: usize = 8;
 
-/// Why a `TEMPORAL_PAYLOAD_KEY` value was refused. Never contains the value: it is a secret.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PayloadKeyError(pub &'static str);
 
@@ -50,7 +28,6 @@ impl std::fmt::Display for PayloadKeyError {
 
 impl std::error::Error for PayloadKeyError {}
 
-/// The key that encrypts outgoing Temporal payloads.
 #[derive(Clone)]
 pub struct PayloadKey {
     id: String,
@@ -96,7 +73,6 @@ fn parse_entry(entry: &str) -> Result<PayloadKey, PayloadKeyError> {
         .as_slice()
         .try_into()
         .map_err(|_| PayloadKeyError("wrong key length"))?;
-    // Non-canonical padding bits decode fine but the Node codec refuses them: so do we.
     if STANDARD.encode(key) != b64 {
         return Err(PayloadKeyError("not canonical base64"));
     }
@@ -107,10 +83,6 @@ fn parse_entry(entry: &str) -> Result<PayloadKey, PayloadKeyError> {
 }
 
 impl PayloadKey {
-    /// Parses a `TEMPORAL_PAYLOAD_KEY` value: `<keyId>:<base64 of 32 bytes>`, or a
-    /// comma-separated list of up to eight with distinct ids (a rotation). The first key
-    /// encrypts; the others only matter to the Node services that decode, so they are checked
-    /// and dropped.
     pub fn parse(value: &str) -> Result<Self, PayloadKeyError> {
         let entries: Vec<&str> = value.split(',').collect();
         if entries.len() > MAX_KEYS {
@@ -131,21 +103,15 @@ impl PayloadKey {
             .ok_or(PayloadKeyError("lists no key"))
     }
 
-    /// Id of the key.
     #[must_use]
     pub fn id(&self) -> &str {
         &self.id
     }
 
-    /// Encrypts `payload` into the `binary/encrypted` format of the Node codec, bound to no
-    /// workflow (empty associated data, no marker).
     pub fn encrypt(&self, payload: &Payload) -> Result<Payload, PayloadKeyError> {
         self.encrypt_with_iv(payload, random_iv()?, None)
     }
 
-    /// Encrypts `payload` bound to the workflow `workflow_id` of `namespace` (#946 step 6): the
-    /// associated data is `magnet/v1|<namespace>|<workflowId>` and the payload carries
-    /// `encryption-aad: wf-v1`, which the Node codec decodes only under the same workflow.
     pub fn encrypt_for_workflow(
         &self,
         payload: &Payload,
@@ -166,7 +132,6 @@ impl PayloadKey {
             UnboundKey::new(&AES_256_GCM, &self.key)
                 .map_err(|_| PayloadKeyError("unusable key"))?,
         );
-        // ring appends the 16-byte tag to the ciphertext: iv || ciphertext || tag.
         let mut sealed = payload.encode_to_vec();
         let seal_aad = Aad::from(aad.unwrap_or_default());
         key.seal_in_place_append_tag(Nonce::assume_unique_for_key(iv), seal_aad, &mut sealed)
@@ -193,8 +158,6 @@ fn random_iv() -> Result<[u8; NONCE_LEN], PayloadKeyError> {
     Ok(iv)
 }
 
-/// The associated data of a workflow-bound payload: `magnet/v1|<namespace>|<workflowId>`, the
-/// string `workflowAad` builds in `service-kit`.
 fn workflow_aad(namespace: &str, workflow_id: &str) -> Vec<u8> {
     format!("{AAD_PREFIX}|{namespace}|{workflow_id}").into_bytes()
 }
@@ -268,8 +231,6 @@ mod tests {
         assert_ne!(a.data[..NONCE_LEN], b.data[..NONCE_LEN]);
     }
 
-    /// Known answer made with the Node codec (`AesGcmPayloadCodec`, key 32 x 0x01, IV 0..11,
-    /// payload `{encoding: json/plain, data: {"a":1}}`): the two codecs must stay compatible.
     #[test]
     fn matches_the_node_codec_known_answer() {
         let key = PayloadKey::parse(&format!("k1:{}", b64(1))).unwrap();
@@ -283,9 +244,6 @@ mod tests {
         );
     }
 
-    /// Cross-language test vector for the workflow binding (#946 step 6): same key (32 x 0x01), IV
-    /// (0..11), namespace `magnet`, workflow id `task-T1` and payload as the Node codec's test,
-    /// which holds the same hex: the two codecs must seal to the same bytes.
     #[test]
     fn matches_the_node_codec_workflow_bound_known_answer() {
         let key = PayloadKey::parse(&format!("k1:{}", b64(1))).unwrap();
@@ -338,19 +296,19 @@ mod tests {
         let long_id = "a".repeat(65);
         let bad = [
             String::new(),
-            good.clone(),                                 // no key id
-            format!(":{good}"),                           // empty key id
-            format!("k 1:{good}"),                        // bad id characters
-            format!("{long_id}:{good}"),                  // id too long
-            "k1:not base64!!".to_string(),                // bad base64
-            format!("k1:{}", STANDARD.encode([1u8; 16])), // wrong length
-            format!("k1:{}", STANDARD.encode([1u8; 33])), // wrong length
-            format!("k1:{good},k1:{}", b64(2)),           // repeated id
-            format!("k1:{good},"),                        // empty entry
+            good.clone(),
+            format!(":{good}"),
+            format!("k 1:{good}"),
+            format!("{long_id}:{good}"),
+            "k1:not base64!!".to_string(),
+            format!("k1:{}", STANDARD.encode([1u8; 16])),
+            format!("k1:{}", STANDARD.encode([1u8; 33])),
+            format!("k1:{good},k1:{}", b64(2)),
+            format!("k1:{good},"),
             (0..9)
                 .map(|i| format!("k{i}:{good}"))
                 .collect::<Vec<_>>()
-                .join(","), // too many keys
+                .join(","),
         ];
         for value in bad {
             let err = PayloadKey::parse(&value).expect_err(&value);

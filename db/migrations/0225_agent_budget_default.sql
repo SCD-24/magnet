@@ -1,9 +1,3 @@
--- Owning component: operational-store (per-user default spend budget; additive, idempotent).
--- One optional row per user holds the default daily and/or monthly USD limit (micro-dollars) for
--- that user's agents. No row = the deployment default applies; a row with both limits NULL = the
--- user chose no limit. Platform API writes it; the Agent Worker reads it. An agent that should go
--- back to the default has its runtime.agent_budget row deleted, so platform_api_budgets may now
--- DELETE from that table too (0045 granted INSERT and UPDATE only).
 CREATE TABLE IF NOT EXISTS runtime.agent_budget_default (
   user_id public.ulid PRIMARY KEY,
   daily_usd_micros bigint CHECK (daily_usd_micros > 0),

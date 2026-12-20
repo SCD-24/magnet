@@ -1,4 +1,3 @@
-/** Scheme `headers`: several values per secret, and reading the non-secret ones back. */
 import { randomUUID } from 'node:crypto';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { SECRET_MAX_VALUE_LENGTH, SecretSummary } from '@magnet/api-contract/secrets';

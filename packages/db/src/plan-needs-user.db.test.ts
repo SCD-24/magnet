@@ -15,7 +15,6 @@ import {
   seedTask,
 } from './__fixtures__/plan.js';
 
-/** Role Platform API calls the user's plan actions as. */
 const API_ROLE = 'platform_api_plans';
 const U = fixture('WA');
 const AGENT = fixture('WB');
@@ -32,53 +31,45 @@ interface Plan {
   id: string;
 }
 
-/** Creates a plan of AGENT from a fresh task of the lead. */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<Plan> {
   const task = await seedTask(c, U, AGENT);
   const res = await callPlan(c, U, 'create', task, createArgs(extra));
   return { task, id: res.plan.id };
 }
 
-/** Creates a plan and asks the user a question from the lead's task. */
 async function ask(c: pg.Client): Promise<Plan> {
   const plan = await start(c);
   await move(c, plan.task, plan, { to: 'needs_user', question: QUESTION });
   return plan;
 }
 
-/** Moves `plan` from the runtime task `task` and returns the summary. */
 async function move(c: pg.Client, task: string, plan: Plan, args: PlanArgs): Promise<PlanSummary> {
   return (await callPlan(c, U, 'state', task, { plan: plan.id, ...args })).plan;
 }
 
-/** Expects a move of `plan` from `task` to be refused with `code`. */
 function refused(c: pg.Client, task: string, plan: Plan, to: string, code: string): Promise<void> {
   const call = { fn: 'state' as const, taskId: task, args: { plan: plan.id, to } };
   return expectRefused(c, U, call, code);
 }
 
-/** Seeds a late task the user requested and sets one more column of it as the table owner. */
 async function userTaskWith(c: pg.Client, column: string, value: unknown): Promise<string> {
   const task = await seedTask(c, U, AGENT, [], LATE_USER);
   await asOwner(c, U, `UPDATE runtime.task SET ${column} = $2 WHERE id = $1`, [task, value]);
   return task;
 }
 
-/** Seeds a task the user requested whose id sorts before every id minted in this century. */
 async function earlyUserTask(c: pg.Client): Promise<string> {
   const id = `00${randomUlid().slice(2)}`;
   await userTaskWith(c, 'id', id);
   return id;
 }
 
-/** Approves the current version of `plan` as Platform API's plan role. */
 async function approve(c: pg.Client, plan: Plan): Promise<void> {
   await asRole(c, API_ROLE, U);
   const sql = 'SELECT runtime.plan_approve($1, runtime.plan_version($1))';
   await c.query(sql, [plan.id]);
 }
 
-/** Expects a start of t1 to need the approval again, with no approval left on the row. */
 async function expectApprovalGone(c: pg.Client, plan: Plan): Promise<void> {
   const args = { plan: plan.id, op: 'start', ids: ['t1'] };
   const call = { fn: 'task_set' as const, taskId: plan.task, args };

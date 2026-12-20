@@ -3,8 +3,6 @@ import { SERVER_TIMEOUT_MS, temporalEnabled } from '../__fixtures__/temporal.js'
 import { NO_WORKER_ERROR } from './failure-reason.js';
 import { type Harness, startHarness } from './task-workflow-harness.js';
 
-// #234: with no agent-worker polling its queue, the step must time out and the task must fail
-// visibly (task.failed with a plain-words reason) instead of the chat showing 'working' forever.
 describe.skipIf(!temporalEnabled)('taskWorkflow without an agent-worker', () => {
   let h: Harness;
   beforeAll(async () => {

@@ -11,9 +11,7 @@ import { STATUS_BAD_REQUEST, STATUS_CONFLICT, STATUS_OK, readBody, sendJson } fr
 import { sendAfterDelay } from './audit.js';
 import { AGENT_B_ID } from './ids.js';
 
-/** Legacy route the web app calls today (camelCase, unversioned). */
 const PREFS_PATH = /^\/v1\/agents\/([^/]+)\/notification-prefs$/;
-/** Versioned route of the platform API contract (snake_case, version / expected_version). */
 const NOTIFICATIONS_PATH = /^\/v1\/agents\/([^/]+)\/notifications$/;
 const FIRST_BATCH_SECS = 900;
 const SECOND_BATCH_SECS = 3600;
@@ -29,7 +27,6 @@ interface Prefs {
   batchWindowSecs: number;
 }
 
-/** Prefs plus the version both routes share: 0 until the first save, then +1 per save. */
 interface Stored extends Prefs {
   version: number;
 }
@@ -83,7 +80,6 @@ const INITIAL_ROUTING: ModelRouting = ModelRouting.parse({
 let saved = new Map<string, Stored>();
 let routing: ModelRouting = INITIAL_ROUTING;
 
-/** Forgets every saved value, restoring the per-agent defaults. */
 export function resetPrefs(): void {
   saved = new Map();
   routing = INITIAL_ROUTING;
@@ -171,7 +167,6 @@ async function putVersioned(req: IncomingMessage, res: ServerResponse, agentId: 
   sendAfterDelay(res, agentId, STATUS_OK, wire(agentId, next));
 }
 
-/** The routing a valid PUT saves: every choice reads as usable and the version moves on. */
 function nextRouting(data: PutModelRouting): ModelRouting {
   const tiers = Object.fromEntries(
     Object.entries(data.tiers).map(([tier, choice]) => [tier, { ...choice, status: 'ok' }]),
@@ -204,14 +199,6 @@ async function putRouting(req: IncomingMessage, res: ServerResponse) {
   sendJson(res, STATUS_OK, routing);
 }
 
-/**
- * Serves the Decisions settings: GET/PUT /v1/me/model-routing (409 when expected_version is stale),
- * GET /v1/decision-providers and GET /v1/decision-models.
- * @param req - the request.
- * @param res - the response.
- * @param pathname - request path.
- * @returns true when the route belongs to the decisions settings.
- */
 function handleDecisions(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   if (pathname === ROUTING_PATH) {
     if (req.method === 'PUT') void putRouting(req, res);
@@ -226,15 +213,6 @@ function handleDecisions(req: IncomingMessage, res: ServerResponse, pathname: st
   return true;
 }
 
-/**
- * Serves GET/PUT /v1/agents/:id/notification-prefs (legacy) and GET/PUT /v1/agents/:id/notifications
- * (versioned, 409 with the current settings when expected_version is stale), with per-agent state,
- * and the Decisions routes (see handleDecisions).
- * @param req - the request.
- * @param res - the response.
- * @param pathname - request path.
- * @returns true when the route belongs to the notification prefs or the decisions settings.
- */
 export function handlePrefs(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   if (handleDecisions(req, res, pathname)) return true;
   const legacy = PREFS_PATH.exec(pathname);

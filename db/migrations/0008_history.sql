@@ -1,4 +1,3 @@
--- Owning component: operational-store (schema history).
 CREATE TABLE IF NOT EXISTS history.interaction_turn (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,

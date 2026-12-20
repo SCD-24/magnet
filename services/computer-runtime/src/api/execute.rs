@@ -1,8 +1,3 @@
-//! The execute RPCs of the `Computer` service: the action token is verified on arrival, before
-//! the action is claimed and carried out. A `files@1` call on a `~/` path reads or changes the
-//! agent's home folder inside its VM, so it runs as a computer action does; every other files
-//! call goes to object storage.
-
 use exec_token::CLOCK_SKEW_SECS;
 use guard_proto::computer::v1::{
     ExecuteComputerActionRequest, ExecuteComputerActionResponse, ExecuteFileActionRequest,
@@ -19,14 +14,10 @@ use super::ComputerService;
 use crate::execute::{hash_of, ActionRequest, Outcome, STATUS_EXECUTED};
 use crate::files::{action_of, FileOutcome, TOOL_PREFIX as FILES_PREFIX};
 
-/// The only tool references `ExecuteComputerAction` carries out.
 const COMPUTER_PREFIX: &str = "computer@1:";
-/// What the lifecycle answers when this runtime carries out no VM actions.
 const ACTIONS_UNAVAILABLE: &str = "actions_unavailable";
-/// What a `~/` files call answers when this runtime carries out no VM actions.
 const COMPUTER_UNAVAILABLE: &str = "computer_unavailable";
 
-/// The fields both execute requests carry.
 struct Call {
     decision_id: String,
     request_id: String,
@@ -75,7 +66,6 @@ impl From<ExecuteFileActionRequest> for Call {
 }
 
 impl Call {
-    /// Checks the ids of the call and returns its arguments, which must be canonical JSON.
     fn checked(&self) -> Result<Value, Status> {
         ids(&self.user_id, &self.agent_id)?;
         for (name, id) in [
@@ -91,7 +81,6 @@ impl Call {
             .map_err(|_| Status::invalid_argument("arguments_not_canonical_json"))
     }
 
-    /// The request of this call, whose Action Hash binds its canonical `arguments`.
     fn into_request(self, arguments: &Value) -> ActionRequest {
         let action_hash = hash_of(
             &self.user_id,
@@ -119,8 +108,6 @@ impl Call {
     }
 }
 
-/// The input of a `computer@1:` call; `INVALID_ARGUMENT` (`unsupported_action`) for any other
-/// tool reference, a `files@1` one included, and for arguments the tool does not take.
 fn computer_input(tool_ref: &str, arguments: &Value) -> Result<Input, Status> {
     tool_ref
         .starts_with(COMPUTER_PREFIX)
@@ -129,7 +116,6 @@ fn computer_input(tool_ref: &str, arguments: &Value) -> Result<Input, Status> {
         .ok_or_else(|| Status::invalid_argument("unsupported_action"))
 }
 
-/// The home input of a `files@1:` call on a `~/` path; `None` for every other call.
 fn home_input(tool_ref: &str, arguments: &Value) -> Option<Input> {
     tool_ref
         .starts_with(FILES_PREFIX)
@@ -138,8 +124,6 @@ fn home_input(tool_ref: &str, arguments: &Value) -> Option<Input> {
         .filter(|input| is_home_file(input.kind))
 }
 
-/// A lifecycle without an action store carries out no VM actions: for a `~/` files call that
-/// is `FAILED_PRECONDITION` (`computer_unavailable`). Every other status is kept.
 fn no_computer(status: Status) -> Status {
     if status.code() == Code::Unavailable && status.message() == ACTIONS_UNAVAILABLE {
         Status::failed_precondition(COMPUTER_UNAVAILABLE)
@@ -149,11 +133,6 @@ fn no_computer(status: Status) -> Status {
 }
 
 impl ComputerService {
-    /// Verifies the action token of an execute call on arrival, before anything is woken,
-    /// claimed or audited, and records in `req` whether it had expired. `UNAVAILABLE`
-    /// (`token_keys_unavailable`) without keys; `FAILED_PRECONDITION` `token_missing`,
-    /// `token_invalid` or `token_mismatch` (minted for another action, user, task, request or
-    /// decision). Expiry is judged on the lifecycle's clock; an expired token is the claim's call.
     fn verify_token(&self, req: &mut ActionRequest, arguments: &Value) -> Result<(), Status> {
         let keys = self
             .keys
@@ -188,8 +167,6 @@ impl ComputerService {
         Ok(())
     }
 
-    /// Carries `input` out on the agent's VM: its result, content type and whether it was a
-    /// replay. A join answers exactly as the run it joined: the worker sees no difference.
     async fn run_input(
         &self,
         req: &ActionRequest,
@@ -245,8 +222,6 @@ impl ComputerService {
         Ok(file_response(result, already_executed))
     }
 
-    /// Carries a `~/` files call out on the agent's VM as a computer action is, after verifying
-    /// its token; `FAILED_PRECONDITION` (`computer_unavailable`) when this runtime has no VMs.
     async fn execute_home(
         &self,
         call: Call,
@@ -261,7 +236,6 @@ impl ComputerService {
     }
 }
 
-/// The answer of a files call that ran (or replayed).
 fn file_response(result: Vec<u8>, already_executed: bool) -> Response<ExecuteFileActionResponse> {
     Response::new(ExecuteFileActionResponse {
         status: STATUS_EXECUTED.to_string(),

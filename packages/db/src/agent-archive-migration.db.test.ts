@@ -34,7 +34,6 @@ describe.skipIf(!dbUrl)('registry.agent archive columns (0050, integration)', ()
     const paused = fixture('AR6');
     await inTx(async (c) => {
       await lockMigrationDdl(c);
-      // Back to the pre-0050 shape: no status check, so any text is accepted.
       await c.query('ALTER TABLE registry.agent DROP CONSTRAINT agent_status_check');
       await asTenant(c, legacyUser);
       await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
@@ -45,7 +44,6 @@ describe.skipIf(!dbUrl)('registry.agent archive columns (0050, integration)', ()
       await c.query(insert, [enabled, legacyUser, 'enabled']);
       await c.query(insert, [spaced, legacyUser, ' Active ']);
       await c.query(insert, [paused, legacyUser, 'PAUSED']);
-      // The migrator runs without a tenant, so the backfill must not depend on app.user_id.
       await asTenant(c, '');
       const sql = readFileSync(resolve(migrationsDir, ARCHIVE_FILE), 'utf8');
       await reapplyMigrationSql(c, sql);

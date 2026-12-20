@@ -122,7 +122,6 @@ describe('ChatView blocked state', () => {
   const boltMark = () =>
     screen.getByRole('button', { name: /@bolt/ }).querySelector('svg.agent-avatar');
 
-  /** Opens @bolt's chat; `fail` then ends a task of theirs as failed. */
   async function openBolt() {
     const { emit } = setup();
     await act(async () => undefined);

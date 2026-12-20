@@ -1,9 +1,3 @@
-/**
- * The thread state writer (thread-store.ts) over real Postgres row-level security, as the deployed
- * role: runtime.thread_state is keyed by (user_id, thread_id) (0283), so a user who wrote a row
- * for another user's thread id first blocks nobody. Needs a Postgres (`DATABASE_URL`, migrated
- * on start); skipped cleanly without it.
- */
 import { migrate, withUserContext } from '@magnet/db';
 import pg from 'pg';
 import { monotonicFactory } from 'ulid';
@@ -54,7 +48,6 @@ describe.skipIf(databaseUrl === undefined)('thread state writes (requires DATABA
         c.query(squat, [thread, squatter, squatterAgent]),
       );
       const target = { threadId: thread, userId: owner, agentId: ownerAgent };
-      // First write (expected_version 0): inserted, not swallowed by the other user's row.
       const first = await withUserContext(api, owner, (c) =>
         writeState(c, target, { title: 'Mine', expected_version: 0 }),
       );
@@ -62,14 +55,12 @@ describe.skipIf(databaseUrl === undefined)('thread state writes (requires DATABA
       const second = await withUserContext(api, owner, (c) =>
         writeState(c, target, { archived: true, expected_version: 0 }),
       );
-      // The same user and thread still conflict: a stale version 0 writes nothing.
       expect(second).toBeNull();
       const archived = await withUserContext(api, owner, (c) =>
         writeState(c, target, { archived: true, expected_version: 1 }),
       );
       expect(archived).toMatchObject({ title: 'Mine', version: 2 });
       expect(archived?.archived_at).not.toBeNull();
-      // The other user's row is untouched.
       const theirs = await withUserContext(api, squatter, (c) => readState(c, squatter, thread));
       expect(theirs).toMatchObject({ title: 'squat', archived_at: null });
     },

@@ -1,5 +1,3 @@
-//! Renewals and final writes that lose their CAS, lose their reply, or commit unseen.
-
 use std::time::Duration;
 
 use crate::common::{self, shared, Fixture, TimedFixture, USER};
@@ -12,9 +10,6 @@ use tonic::Code;
 
 use crate::{driver_ops, reasons_of, row_of, LEASE, SHORT_LEASE};
 
-/// A renewal that finds the row moved on (another writer bumped its version) ends the driver
-/// call at once: the call is dropped at that renewal, never reaches the machine, and the newer
-/// row is left as it is.
 #[tokio::test(start_paused = true)]
 async fn a_renewal_that_loses_its_cas_stops_the_driver_call_at_once() {
     let f = TimedFixture::new();
@@ -41,8 +36,6 @@ async fn a_renewal_that_loses_its_cas_stops_the_driver_call_at_once() {
     assert_eq!(row_of(&f.store), other);
 }
 
-/// A renewal whose commit landed but whose reply was lost is adopted after a re-read: the
-/// holder keeps its lease, renews on, and its call settles normally.
 #[tokio::test(start_paused = true)]
 async fn a_renewal_whose_reply_was_lost_is_adopted_and_the_call_settles() {
     let f = TimedFixture::new();
@@ -60,9 +53,6 @@ async fn a_renewal_whose_reply_was_lost_is_adopted_and_the_call_settles() {
     assert_eq!(reasons_of(&f.store), ["create", "started", "pause"]);
 }
 
-/// At the shortest lease a holder whose renewals keep failing drops its driver call at its
-/// `held_until` less the 3 s margin (9 s in), before an observer whose clock runs 2 s ahead
-/// (another replica) sees the claim expire (10 s in).
 #[tokio::test(start_paused = true)]
 async fn a_holder_stops_before_an_observer_two_seconds_ahead_sees_its_claim_expire() {
     let f = TimedFixture::with_claim_timeout(SHORT_LEASE);
@@ -104,9 +94,6 @@ async fn a_holder_stops_before_an_observer_two_seconds_ahead_sees_its_claim_expi
     assert_eq!(driver_ops(&f.driver), ["start"]);
 }
 
-/// A renewal that commits as its holder stops (sent, landed, its reply never seen) leaves the
-/// row one version on, carrying a claim this holder sent: the row is still the holder's, so it
-/// is failed (`diverged`) and its claim released in one write, and the VM is not left busy.
 #[tokio::test(start_paused = true)]
 async fn a_renewal_that_commits_as_its_holder_stops_is_failed_and_released() {
     let f = TimedFixture::with_claim_timeout(SHORT_LEASE);
@@ -118,11 +105,9 @@ async fn a_renewal_that_commits_as_its_holder_stops_is_failed_and_released() {
     let pause = tokio::spawn(async move { lc.advance(&row, Transition::Pause).await });
     tokio::time::sleep(Duration::from_secs(1)).await;
     let claimed = row_of(&f.store);
-    // The renewal at 4 s is lost: the holder keeps `held_until` at 12 s and stops at 9 s.
     f.store.fail_writes(Write::Claim, WriteFault::Lost, 1);
     tokio::time::sleep_until(began + Duration::from_secs(5)).await;
     assert_eq!(row_of(&f.store), claimed);
-    // The renewal at 8 s lands but never answers; the stop at 9 s wins.
     f.store.fail_writes(Write::Claim, WriteFault::Hung, 1);
 
     let err = pause.await.unwrap().unwrap_err();
@@ -139,9 +124,6 @@ async fn a_renewal_that_commits_as_its_holder_stops_is_failed_and_released() {
     assert_eq!((reset.state, reset.pending), (VmState::Running, None));
 }
 
-/// A call that succeeds while its renewal is in flight (the renewal landed but has not
-/// answered) waits for that renewal's answer, so its final write settles the row the renewal
-/// left: the VM is paused, its claim released, and it is not left busy.
 #[tokio::test(start_paused = true)]
 async fn a_call_that_succeeds_while_its_renewal_is_in_flight_settles_on_the_renewed_row() {
     let f = TimedFixture::with_claim_timeout(SHORT_LEASE);
@@ -152,7 +134,6 @@ async fn a_call_that_succeeds_while_its_renewal_is_in_flight_settles_on_the_rene
     let pause = tokio::spawn(async move { lc.advance(&row, Transition::Pause).await });
     tokio::time::sleep(Duration::from_secs(1)).await;
     let claimed = row_of(&f.store);
-    // The renewal at 4 s lands but never answers; the pause succeeds at 4.5 s.
     f.store.fail_writes(Write::Claim, WriteFault::Hung, 1);
 
     let paused = pause.await.unwrap().unwrap();
@@ -168,10 +149,6 @@ async fn a_call_that_succeeds_while_its_renewal_is_in_flight_settles_on_the_rene
     assert_eq!((woke.state, woke.pending), (VmState::Running, None));
 }
 
-/// A call that succeeds while a renewal is in flight, and whose stop comes before that
-/// renewal answers, settles a row one version on that carries the renewal (sent, landed, its
-/// reply never seen): the row is still the holder's, so it is settled (paused, claim
-/// released), not failed as `diverged`, and the VM is not left busy.
 #[tokio::test(start_paused = true)]
 async fn a_renewal_that_commits_unseen_as_its_call_succeeds_is_settled() {
     let f = TimedFixture::with_claim_timeout(SHORT_LEASE);
@@ -183,12 +160,9 @@ async fn a_renewal_that_commits_unseen_as_its_call_succeeds_is_settled() {
     let pause = tokio::spawn(async move { lc.advance(&row, Transition::Pause).await });
     tokio::time::sleep(Duration::from_secs(1)).await;
     let claimed = row_of(&f.store);
-    // The renewal at 4 s is lost: the holder keeps `held_until` at 12 s and stops at 9 s.
     f.store.fail_writes(Write::Claim, WriteFault::Lost, 1);
     tokio::time::sleep_until(began + Duration::from_secs(5)).await;
     assert_eq!(row_of(&f.store), claimed);
-    // The renewal at 8 s lands but never answers; the pause succeeds at 8.5 s, the stop at
-    // 9 s comes before that renewal times out.
     f.store.fail_writes(Write::Claim, WriteFault::Hung, 1);
 
     let paused = pause.await.unwrap().unwrap();
@@ -204,9 +178,6 @@ async fn a_renewal_that_commits_unseen_as_its_call_succeeds_is_settled() {
     assert_eq!((woke.state, woke.pending), (VmState::Running, None));
 }
 
-/// A renewal that commits unseen as its call passes the deadline leaves the row one version
-/// on, carrying a claim the holder sent: the row is still the holder's, so it is failed
-/// (`driver_timeout`) and its claim released in one write, and the VM is not left busy.
 #[tokio::test(start_paused = true)]
 async fn a_renewal_that_commits_unseen_at_the_deadline_is_failed_and_released() {
     let f = TimedFixture::with_claim_timeout(SHORT_LEASE);
@@ -218,7 +189,6 @@ async fn a_renewal_that_commits_unseen_at_the_deadline_is_failed_and_released() 
     let pause = tokio::spawn(async move { lc.advance(&row, Transition::Pause).await });
     tokio::time::sleep_until(began + Duration::from_secs(30)).await;
     let renewed = row_of(&f.store);
-    // The renewal at 32 s lands but never answers; the deadline at 36 s comes first.
     f.store.fail_writes(Write::Claim, WriteFault::Hung, 1);
 
     let err = pause.await.unwrap().unwrap_err();
@@ -240,9 +210,6 @@ async fn a_renewal_that_commits_unseen_at_the_deadline_is_failed_and_released() 
     assert_eq!((reset.state, reset.pending), (VmState::Running, None));
 }
 
-/// A renewal that commits unseen as its pause fails on the driver leaves the row one version
-/// on, carrying a claim the holder sent: the row is still the holder's, so its claim is
-/// released (the state left unchanged, as for any failed pause), and the VM is not left busy.
 #[tokio::test(start_paused = true)]
 async fn a_renewal_that_commits_unseen_as_a_pause_fails_is_released() {
     let f = TimedFixture::with_claim_timeout(SHORT_LEASE);
@@ -254,7 +221,6 @@ async fn a_renewal_that_commits_unseen_as_a_pause_fails_is_released() {
     let pause = tokio::spawn(async move { lc.advance(&row, Transition::Pause).await });
     tokio::time::sleep(Duration::from_secs(1)).await;
     let claimed = row_of(&f.store);
-    // The renewal at 4 s lands but never answers; the pause fails at 4.5 s.
     f.store.fail_writes(Write::Claim, WriteFault::Hung, 1);
 
     let err = pause.await.unwrap().unwrap_err();
@@ -275,9 +241,6 @@ async fn a_renewal_that_commits_unseen_as_a_pause_fails_is_released() {
     );
 }
 
-/// A renewal that commits unseen as a wake fails on the driver leaves the row one version on,
-/// carrying a claim the holder sent: the row is still the holder's, so it is failed (as for
-/// any failed wake) and its claim released in one write, and the VM is not left busy.
 #[tokio::test(start_paused = true)]
 async fn a_renewal_that_commits_unseen_as_a_wake_fails_is_failed_and_released() {
     let f = TimedFixture::with_claim_timeout(SHORT_LEASE);
@@ -290,7 +253,6 @@ async fn a_renewal_that_commits_unseen_as_a_wake_fails_is_failed_and_released() 
     tokio::time::sleep(Duration::from_secs(1)).await;
     let claimed = row_of(&f.store);
     assert_eq!(claimed.pending.map(|p| p.op), Some(VmOp::Wake));
-    // The renewal at 4 s lands but never answers; the resume fails at 4.5 s.
     f.store.fail_writes(Write::Claim, WriteFault::Hung, 1);
 
     let err = wake.await.unwrap().unwrap_err();
@@ -308,7 +270,6 @@ async fn a_renewal_that_commits_unseen_as_a_wake_fails_is_failed_and_released() 
     assert_eq!((reset.state, reset.pending), (VmState::Running, None));
 }
 
-/// The `Hung` write hook hangs each of its `times` writes, and lands each of them once.
 #[tokio::test(start_paused = true)]
 async fn a_hung_write_hook_hangs_each_of_its_writes_and_lands_each_once() {
     let f = Fixture::new();
@@ -326,8 +287,6 @@ async fn a_hung_write_hook_hangs_each_of_its_writes_and_lands_each_once() {
     assert_eq!(landed.version, first.version + 3);
 }
 
-/// A final write whose commit landed but whose reply was lost is the write the holder meant:
-/// the call succeeds, and the VM is not failed as `diverged`.
 #[tokio::test]
 async fn a_final_write_whose_reply_was_lost_counts_as_written() {
     let f = Fixture::new();

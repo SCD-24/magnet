@@ -2,19 +2,15 @@ import { FIRST_PARTY_TOOL_IDS } from '@magnet/api-contract';
 import type pg from 'pg';
 import { newId } from './common.js';
 
-/** One non-first-party allowlist entry of a definition version. */
 export interface AllowlistedTool {
   toolId: string;
   version: number;
   actions: string[];
 }
 
-/** Risk class that needs no default rule. */
 const READ_RISK = 'read';
-/** A tool id or action the registry_service RLS policy of migration 0064 admits in a tool_ref. */
 export const TOOL_REF_PART = /^[^@*:]+$/;
 
-/** Merges allowlist rows into one entry per tool id. */
 export function mergeEntries(
   rows: { tool_id: string; version: number | null; actions: unknown }[],
 ): AllowlistedTool[] {
@@ -31,14 +27,6 @@ export function mergeEntries(
   return [...byId.values()];
 }
 
-/**
- * The non-first-party entries on the allowlist of one definition version, one per tool id (the
- * first entry's version wins; actions are the union).
- * @param client - client scoped to the owner.
- * @param agentId - agent id.
- * @param version - definition version.
- * @returns the allowlisted user and MCP tools.
- */
 async function allowlistedTools(
   client: pg.PoolClient,
   agentId: string,
@@ -59,28 +47,6 @@ async function allowlistedTools(
   return mergeEntries(res.rows);
 }
 
-/**
- * Keep an agent's policy grants for user-registered and MCP tools (every tool that is not
- * first-party) equal to the matching entries of the allowlist of the definition `version`. The
- * policy guard allows a tool only when the agent has a grant for it. Runs in the caller's
- * transaction. Only tools with a visible tools.tool row are managed (the owner's own tools and
- * the global catalogue); an allowlist entry without one gets no grant and no error, and a grant
- * for such an id is left alone, because registry_service may not write or delete it
- * (migration 0064).
- * A newly inserted grant also seeds one agent-scope always-ask rule per allowlisted action whose
- * risk class in tools.tool_version is not `read` (an unknown version or action counts as not
- * read). For a tool whose grant already existed, a rule is seeded only for an action that is not
- * `read` now and either was not on the `previous` version's entry for the tool or was `read`
- * there (its risk escalated); an action that was already allowlisted at a non-read risk is left
- * as the user set it, so a rule the user removed or changed stays that way. No rule is inserted
- * twice. A tool that leaves the allowlist loses its grant and its per-action rules of the shape
- * registry_service may write. First-party tools are not handled here; see syncFirstPartyGrants.
- * @param client - client scoped to the owner.
- * @param agentId - agent id.
- * @param ownerId - agent owner; the grant and rule rows belong to this user.
- * @param version - the definition version that is, or is becoming, the active one.
- * @param previous - the version that was active before this sync, or null for a new agent.
- */
 export async function syncToolGrants(
   client: pg.PoolClient,
   agentId: string,
@@ -105,17 +71,6 @@ export async function syncToolGrants(
   }
 }
 
-/**
- * Sets `policy."grant".actions` of the agent's grants of `tools` to the entry's actions,
- * so the grant carries the allowlist of the definition it was synced from (#804). A grant that
- * already has the same set is not written; one written by an older release (NULL) is filled in.
- * Tools without a grant (not visible to the owner) match no row. registry_service may update
- * only this column (migration 0222).
- * @param client - client scoped to the owner.
- * @param agentId - agent id.
- * @param ownerId - agent owner; the grant rows belong to this user.
- * @param tools - allowlist entries, first-party or not, one per tool id.
- */
 export async function setGrantActions(
   client: pg.PoolClient,
   agentId: string,
@@ -135,7 +90,6 @@ export async function setGrantActions(
   );
 }
 
-/** Deletes the visible non-first-party grants not on the allowlist; returns their tool ids. */
 async function removeToolGrants(
   client: pg.PoolClient,
   agentId: string,
@@ -154,7 +108,6 @@ async function removeToolGrants(
   return res.rows.map((r) => r.tool_id);
 }
 
-/** Deletes the registry-shaped per-action rules of the given tools. */
 async function deleteToolRules(
   client: pg.PoolClient,
   agentId: string,
@@ -173,7 +126,6 @@ async function deleteToolRules(
   );
 }
 
-/** The ids of `tools` whose tools.tool row is visible to the owner and fit a tool_ref. */
 async function visibleToolIds(
   client: pg.PoolClient,
   ownerId: string,
@@ -187,7 +139,6 @@ async function visibleToolIds(
   return res.rows.map((r) => r.id).filter((id) => TOOL_REF_PART.test(id));
 }
 
-/** Inserts the missing allow grants of visible tools; returns the tool ids this call inserted. */
 async function addToolGrants(
   client: pg.PoolClient,
   agentId: string,
@@ -207,7 +158,6 @@ async function addToolGrants(
   return res.rows.map((r) => r.tool_id);
 }
 
-/** Risk class per action of one tool version visible to the owner; {} when there is none. */
 async function riskClasses(
   client: pg.PoolClient,
   ownerId: string,
@@ -222,12 +172,6 @@ async function riskClasses(
   return res.rows[0]?.risk_classes ?? {};
 }
 
-/**
- * The `tool_ref` of the actions of `tool` that need a default ask rule: the actions that are not
- * `read` in its version and, when the tool was granted before (`prior` is its entry on the
- * previous allowlist), were absent from `prior` or `read` in prior's version. `prior` is
- * undefined for a new grant or a tool the previous allowlist did not name.
- */
 async function askRefs(
   client: pg.PoolClient,
   ownerId: string,
@@ -243,7 +187,6 @@ async function askRefs(
     .map((a) => `${tool.toolId}@*:${a}`);
 }
 
-/** Inserts one agent-scope always-ask rule for `ref` unless an identical rule exists. */
 async function insertAskRule(
   client: pg.PoolClient,
   agentId: string,

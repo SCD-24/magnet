@@ -57,7 +57,6 @@ describe('runtime configuration', () => {
   });
 
   it('matches the dev manifest: deploy/services.yaml leaves the tool registry and TLS empty', () => {
-    // Compose and dev:all drop empty values, so this is what a local stack passes in (#234).
     const config = configSchema.parse({ ...core, TEMPORAL_ADDRESS: 'temporal:7233' });
     expect(config.TOOL_REGISTRY_URL).toBeUndefined();
     expect(config.RUNTIME_TLS_CERT).toBeUndefined();

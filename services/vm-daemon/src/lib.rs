@@ -1,9 +1,3 @@
-//! In-VM daemon of Agent VMs: health endpoint plus the mTLS-only `Desktop` gRPC service that
-//! provisions per-agent users, desktops, VNC sockets and `/shared`, relays their VNC streams and
-//! syncs `/shared` with the Computer Runtime. Every agent input needs the Policy Guard's action
-//! token, verified against keys signed by the key-set root key baked into the image. In a
-//! Firecracker VM every path in or out is a vsock port (see [`vsock`] and [`transport`]).
-
 pub mod api;
 mod api_interfaces;
 mod api_repo_facts;

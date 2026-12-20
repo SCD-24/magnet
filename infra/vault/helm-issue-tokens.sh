@@ -1,40 +1,4 @@
 #!/bin/sh
-# Helm installs (#819, docs/architecture/adr/0002-per-service-vault-tokens.md): issue the three per-service
-# Vault tokens and retire the tokens they replace, including an old token that all three services shared.
-# The chart cannot do this itself: it creates no Vault token, and a hook Job would need a Vault admin token
-# inside the cluster. An operator with a Vault token that may write policies, create tokens, look up and revoke
-# tokens by accessor and write magnet/*/vault and magnet-ops/vault-accessors/* runs this from a workstation
-# (VAULT_ADDR and VAULT_TOKEN set):
-#
-#   helm-issue-tokens.sh issue
-#       Writes the policies magnet-model-gateway, magnet-oauth-broker and magnet-egress-proxy
-#       (infra/vault/policies/), creates one orphan token per service with only its own policy and stores it
-#       at magnet/<svc>/vault, keys token and accessor, in one write. It also appends the accessor to the ledger
-#       magnet-ops/vault-accessors/<svc> (key pending, one accessor per line). The ledger sits outside
-#       magnet/*, so External Secrets cannot read it, and it survives a deleted, destroyed or pruned KV version.
-#       It revokes nothing, so pods still running with the old token keep working. Then let External Secrets
-#       sync (or force it) and restart the three services.
-#   helm-issue-tokens.sh revoke-previous
-#       Run only after the services run with the new tokens. Builds a keep set (the three current tokens and
-#       VAULT_TOKEN, by accessor) and a candidate set: the accessors in the older KV versions, in the ledger,
-#       and the accessor of VAULT_OLD_SHARED_TOKEN when set (a shared token that was never stored in those
-#       entries). A token that has no stored accessor (stored before this script recorded them) is turned into
-#       one with a lookup. Each candidate outside the keep set is looked up by accessor and is revoked only
-#       when it is an orphan with exactly the policies default and magnet-<svc> (magnet-services for the old
-#       shared token) and the display name token-magnet-<svc>: such a token cannot have child tokens, which a
-#       revoke by accessor would also revoke. Any other token is reported with its accessor and left alone. An
-#       accessor Vault calls invalid is already gone. A lookup or revoke that fails for any other reason
-#       (permission, network) leaves the token and its ledger entry in place, is reported and the run exits 1.
-#       A KV version that cannot be read (deleted, destroyed) may hold a token that is still valid: it is
-#       reported, see below. Run it again after a failed or partial run: it is safe to repeat.
-#
-# Token values are never printed. Env: VAULT_KV_MOUNT (secret), VAULT_SERVICES_TOKEN_TTL (2160h: digits and one
-# unit s, m, h or d; the services renew their token at half the lease, so this is the renewal window),
-# VAULT_SERVICES_TOKEN_MAX_TTL (same format, default: the TTL; the hard ceiling, `-explicit-max-ttl`, and your
-# rotation interval: renewal never takes a token past it), VAULT_POLICY_DIR,
-# VAULT_OLD_SHARED_TOKEN (set it in the environment without echoing it, for example `read -r -s`; never write it
-# in a command line). Token values and the JSON of token create and lookup stay in shell variables; token
-# values go to vault on stdin only, never as arguments. Accessors may be printed and passed as arguments.
 set -eu
 
 mode="${1:-}"
@@ -56,7 +20,6 @@ old_shared="${VAULT_OLD_SHARED_TOKEN:-}"
 services="model-gateway oauth-broker egress-proxy"
 ledger_prefix="magnet-ops/vault-accessors"
 
-# Everything is checked before the first Vault call, so a typo changes nothing.
 if ! printf '%s' "$ttl" | grep -Eq '^[0-9]+[smhd]$' || printf '%s' "$ttl" | grep -Eq '^0+[smhd]$'; then
   echo "helm-issue-tokens: VAULT_SERVICES_TOKEN_TTL='$ttl' must be a positive number and one unit s, m, h or d; nothing was changed." >&2
   exit 1
@@ -76,10 +39,6 @@ for svc in $services; do
   fi
 done
 
-# The ledger: magnet-ops/vault-accessors/<svc>, key pending, one accessor per line (issued, not yet revoked).
-# Writes use check-and-set on the version read just before, so two operators cannot drop each other's entry.
-# ledger_read sets ledger_ver (0 when the entry does not exist) and ledger_list; it returns 1 on any read error
-# other than "no value found", so a permission error never looks like an empty ledger.
 ledger_read() {
   ledger_ver=0
   ledger_list=""
@@ -106,7 +65,6 @@ $2
 "*) return 0 ;; esac
   return 1
 }
-# ledger_add <svc> <accessor> and ledger_remove <svc> <accessor>: three tries (a lost CAS race re-reads).
 ledger_add() {
   _try=0
   while [ "$_try" -lt 3 ]; do
@@ -128,8 +86,6 @@ ledger_remove() {
   return 1
 }
 
-# Revoke by accessor. It revokes the token and its children; every caller has either just created the token
-# or has checked that it is an orphan with only a magnet-<svc> policy (which grants no auth/token/create).
 revoke_accessor() {
   vault write auth/token/revoke-accessor accessor="$1" >/dev/null 2>&1
 }
@@ -157,8 +113,6 @@ if [ "$mode" = issue ]; then
       fi
       exit 1
     fi
-    # The token and its accessor go into one version, so every version that holds a token also names it.
-    # A token that was not stored is useless and must not stay valid.
     if ! printf '%s' "$token" | vault kv put -mount="$mount" "magnet/$svc/vault" token=- accessor="$accessor" >/dev/null; then
       if revoke_accessor "$accessor"; then
         echo "helm-issue-tokens: could not store the $svc token at magnet/$svc/vault; it was revoked again (accessor $accessor)." >&2
@@ -168,7 +122,6 @@ if [ "$mode" = issue ]; then
       exit 1
     fi
     token=""
-    # The token is stored and may already be in use: it must not be revoked if only the ledger write fails.
     if ! ledger_add "$svc" "$accessor"; then
       echo "helm-issue-tokens: the $svc token (accessor $accessor) is stored at magnet/$svc/vault and valid, but its accessor could not be added to the ledger $ledger_prefix/$svc. Add it by hand (key pending, one accessor per line) or revoke-previous will find it only through the KV versions. Check that VAULT_TOKEN may create, read and update $mount/data/$ledger_prefix/* and read $mount/metadata/$ledger_prefix/*." >&2
       exit 1
@@ -179,11 +132,6 @@ if [ "$mode" = issue ]; then
   exit 0
 fi
 
-# revoke-previous.
-# acc_of_token <token>: the accessor of a token, from a lookup (the JSON, which holds the token, stays in a
-# variable). Sets aot_acc. Returns 0 found, 1 Vault says the token is gone ("bad token"), 2 any other failure.
-# "permission denied" (with or without "invalid token") is the answer for an expired or revoked OPERATOR token,
-# so it is never read as "gone". Vault's text is not echoed (it could carry the token).
 acc_of_token() {
   aot_acc=""
   if aot_out="$(printf '%s' "$1" | vault write -format=json auth/token/lookup token=- 2>&1)"; then
@@ -200,7 +148,6 @@ acc_of_token() {
   return 2
 }
 
-# The keep set: the operator token and the three current tokens, by accessor. Nothing here may be revoked.
 if ! op_json="$(vault read -format=json auth/token/lookup-self 2>/dev/null)"; then
   echo "helm-issue-tokens: VAULT_TOKEN (the operator token) cannot be looked up. Log in again and run revoke-previous again. Nothing was revoked." >&2
   exit 1
@@ -221,7 +168,6 @@ for svc in $services; do
   fi
   cur_acc="$(vault kv get -mount="$mount" -field=accessor "magnet/$svc/vault" 2>/dev/null)" || cur_acc=""
   if [ -z "$cur_acc" ]; then
-    # Stored before accessors were recorded: ask Vault whose token it is.
     rc=0
     acc_of_token "$now" || rc=$?
     if [ "$rc" -ne 0 ]; then
@@ -235,7 +181,6 @@ for svc in $services; do
 $cur_acc"
 done
 
-# The candidates, one "accessor:svc" per line. svc names the policy the token must carry.
 candidates=""
 unreadable=0
 lookup_failed=0
@@ -247,15 +192,11 @@ for svc in $services; do
     echo "helm-issue-tokens: cannot read the version of magnet/$svc/vault. Nothing was revoked." >&2
     exit 1
   fi
-  # Every older version, so two runs of `issue` in a row do not leave the first token behind. A version that
-  # cannot be read (deleted, destroyed, or a read error) is counted and reported at the end: the token in it
-  # may still be valid; the ledger below may still name it.
   v=1
   while [ "$v" -lt "$version" ]; do
     prev_acc="$(vault kv get -mount="$mount" -version="$v" -field=accessor "magnet/$svc/vault" 2>/dev/null)" || prev_acc=""
     if [ -z "$prev_acc" ]; then
       if prev="$(vault kv get -mount="$mount" -version="$v" -field=token "magnet/$svc/vault" 2>/dev/null)" && [ -n "$prev" ]; then
-        # An entry from before accessors were recorded: turn its token into an accessor.
         rc=0
         acc_of_token "$prev" || rc=$?
         prev=""
@@ -300,16 +241,12 @@ $aot_acc:services"
   fi
 fi
 
-# ledger_forget <accessor>: drop it from every ledger that names it (a failure only leaves a stale line, which
-# the next run finds "invalid" and drops).
 ledger_forget() {
   for _s in $services; do
     ledger_remove "$_s" "$1" || echo "helm-issue-tokens: WARNING: could not remove accessor $1 from the ledger $ledger_prefix/$_s; the next run will drop it." >&2
   done
 }
 
-# Why a looked-up token may not be revoked; prints nothing and returns 0 when it may.
-# $1 flattened lookup-accessor JSON, $2 svc.
 unsafe_reason() {
   _orphan="$(printf '%s' "$1" | sed -n 's/.*"orphan":\([a-z]*\).*/\1/p')"
   _pols="$(printf '%s' "$1" | sed -n 's/.*"policies":\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' '\n' | sort | tr '\n' ' ')"
@@ -318,8 +255,6 @@ unsafe_reason() {
     echo "it is not an orphan, so revoking it would also revoke its child tokens"
     return 1
   fi
-  # The policy and the display name must belong together: magnet-<svc> with token-magnet-<svc>, or the old
-  # shared token's magnet-services with token-magnet-services (Vault adds the "token-" prefix).
   case "$_pols|$_name" in
     "default magnet-$2 |token-magnet-$2" | "default magnet-services |token-magnet-services") return 0 ;;
   esac
@@ -352,9 +287,6 @@ $acc
     continue
     ;;
   esac
-  # Only Vault's own "invalid accessor" answer means the token is gone. Any other failure (a 403 because the
-  # operator lacks update on auth/token/lookup-accessor, a network error) says nothing about the token: it may
-  # still be valid, so it is counted and reported, never skipped as gone, and its ledger entry stays.
   if ! info="$(vault write -format=json auth/token/lookup-accessor accessor="$acc" 2>&1)"; then
     if printf '%s' "$info" | grep -Eqi 'invalid accessor' && ! printf '%s' "$info" | grep -Eqi 'permission denied'; then
       echo "helm-issue-tokens: a previous token (accessor $acc) is already gone; skipped"
@@ -380,8 +312,6 @@ $acc
   fi
 done
 echo "helm-issue-tokens: revoked $revoked previous token(s)"
-# An operator token that expired or was revoked during the run makes every later lookup fail like a dead
-# previous token. Check it, so such a run never ends as a success.
 if ! vault read auth/token/lookup-self >/dev/null 2>&1; then
   echo "helm-issue-tokens: VAULT_TOKEN (the operator token) is no longer valid, so the lookups above prove nothing. Log in again and run revoke-previous again." >&2
   exit 1

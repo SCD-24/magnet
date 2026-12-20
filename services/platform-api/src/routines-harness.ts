@@ -1,8 +1,3 @@
-/**
- * Test harness for the routines endpoints: the real routes over real Postgres, with the pool
- * running as `platform_api_routines` so row-level security applies. Needs a Postgres reachable
- * at `DATABASE_URL`; it is migrated on start.
- */
 import { createPool, migrate } from '@magnet/db';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -11,31 +6,19 @@ import { ulid } from 'ulid';
 import { createRoutes } from './routes.js';
 import { insertAgentPair, stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
-/** Which of the two seeded users makes a request. */
 export type Caller = 'a' | 'b';
 
-/** A running routines API over real Postgres. */
 export interface RoutinesHarness {
-  /** `http://127.0.0.1:<port>`. */
   base: string;
   userA: string;
   userB: string;
-  /** An active agent owned by user A. */
   agentA: string;
-  /** An active agent owned by user B. */
   agentB: string;
-  /** Pool for seeding and reading rows as the (privileged) migrator. */
   admin: pg.Pool;
-  /** Send a JSON request as `user` (or unauthenticated when null). */
   call(method: string, path: string, user: Caller | null, body?: unknown): Promise<Response>;
-  /** Stop the server and close the pools. */
   close(): Promise<void>;
 }
 
-/**
- * Start the routines API over real Postgres.
- * @param databaseUrl - Postgres connection string; migrated before use.
- */
 export async function startRoutinesHarness(databaseUrl: string): Promise<RoutinesHarness> {
   await migrate(databaseUrl);
   const userA = ulid();
@@ -82,7 +65,6 @@ export async function startRoutinesHarness(databaseUrl: string): Promise<Routine
   };
 }
 
-/** A valid schedule-routine create body (without `agent_id`, which comes from the path). */
 export const scheduleBody = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   name: 'Morning digest',
   kind: 'schedule',

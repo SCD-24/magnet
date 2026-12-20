@@ -1,12 +1,9 @@
-//! Unit tests for the `read_page` mapping.
-
 use serde_json::{json, Value};
 
 use crate::input::{input_of, is_control_free};
 
 const URL: &str = "https://example.com/a";
 
-// Takes the arguments by value so each case reads as one literal.
 #[allow(clippy::needless_pass_by_value)]
 fn read_page(arguments: Value) -> Option<Vec<String>> {
     input_of("computer@1:read_page", &arguments).map(|i| {

@@ -12,17 +12,14 @@ import {
 } from './task-workflow-delegation-harness.js';
 
 const STATE = { messages: [], pending: [] };
-/** The review ids of the two tests: each is its spawn's request id, as the plan executor sets it. */
 const REVIEW_1 = '01K9RV00000000000000000001';
 const REVIEW_2 = '01K9RV00000000000000000002';
 const NOT_WAITING = 'review: this review is not waiting to start';
 
-/** The spawn call the worker's plan executor returns for an accepted review request. */
 const reviewSpawn = (reviewId: string): SpawnCall => ({
   ...{ toolUseId: `toolu_${reviewId}`, requestId: reviewId, input: {} },
   review: { reviewId },
 });
-/** The ids of the reviewer started for a review; unique so REJECT_DUPLICATE never trips. */
 const subAgent = (reviewId: string): string => `01K9SA${reviewId.slice(-20)}`;
 const child = (reviewId: string): string => `01K9CT${reviewId.slice(-20)}`;
 
@@ -51,7 +48,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow plan review', () => {
         userText: 'the header',
       },
     });
-  /** The lead asks for the review in its first round and replies once resumed; a child replies. */
   const lead =
     (reviewId: string) =>
     (i: RunAgentStepInput): Promise<unknown> => {

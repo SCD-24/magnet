@@ -1,56 +1,28 @@
-/**
- * The verified-lease account cap, registered with `setAccountCapResolver` (account-cap.ts). It reads
- * the stored `response_jws` and verifies it as the held lease (held-lease.ts: signature, kid, typ,
- * headers, the key_id it was signed with, instance_id of runtime.instance, not expired, clock check
- * against the stored last_server_time), so a key change never drops a lease that still counts. The
- * cap is the verified lease's max_accounts, else 1; the `max_accounts` column is never read. No
- * usable MAGNET_LICENSE_SERVER_URL means cap 1.
- *
- * The result is cached for at most {@link LEASE_CAP_CACHE_MS} and never past the lease's
- * expires_at; {@link LeaseCapResolver.invalidate} drops it on a lease change in this process, and
- * every other replica sees a change once its own cache expires. A database error is never cached:
- * {@link LeaseCapResolver.cap} answers 1 for that one decision, while
- * {@link LeaseCapResolver.verifiedCap} answers undefined so nobody is suspended over an outage.
- */
 import { countingLease } from './held-lease.js';
 import { UNLICENSED_ACCOUNT_CAP, lastServerSeconds, readLicenseContext } from './license-status.js';
 import type { LicenseDeps } from './license-status.js';
 
-/** Longest time a verified cap is reused. */
 export const LEASE_CAP_CACHE_MS = 60_000;
 
 const MS_PER_SECOND = 1000;
 
-/** The verified cap, with its cache lifetime. */
 interface Resolved {
   cap: number;
-  /** Epoch ms after which the cap must be resolved again. */
   until: number;
 }
 
-/** Resolves the verified cap, cached. */
 export interface LeaseCapResolver {
-  /** The cap for a registry call: the verified cap, or 1 on an internal error. Never throws. */
   cap(): Promise<number>;
-  /** The verified cap, or undefined when it could not be read (never a fallback). Never throws. */
   verifiedCap(): Promise<number | undefined>;
-  /** Drop the cached cap (a lease change, a key change). */
   invalidate(): void;
-  /** Called with every freshly resolved cap; the lease loop applies a changed cap. */
   onResolved(fn: ((cap: number) => void) | undefined): void;
 }
 
-/** The Postgres error code of `err` as a log field, or nothing. Never the message. */
 const codeOf = (err: unknown): { code?: string } => {
   const code = (err as { code?: unknown } | null)?.code;
   return typeof code === 'string' ? { code } : {};
 };
 
-/**
- * Read and verify the stored lease once.
- * @param deps - pool, key, URL, clock and the test-only key map.
- * @returns the cap and how long it may be reused.
- */
 async function resolve(deps: LicenseDeps): Promise<Resolved> {
   const now = (deps.now ?? Date.now)();
   const ctx = await readLicenseContext(deps);
@@ -72,7 +44,6 @@ async function resolve(deps: LicenseDeps): Promise<Resolved> {
 class CachedLeaseCap implements LeaseCapResolver {
   private cached: Resolved | undefined;
   private inflight: Promise<Resolved> | undefined;
-  /** Bumped by every invalidation; a read started before it is not cached. */
   private generation = 0;
   private observer: ((cap: number) => void) | undefined;
 
@@ -118,10 +89,6 @@ class CachedLeaseCap implements LeaseCapResolver {
   }
 }
 
-/**
- * Create the resolver.
- * @param deps - pool, key, URL, clock, logger and the test-only key map.
- */
 export function createLeaseCapResolver(deps: LicenseDeps): LeaseCapResolver {
   return new CachedLeaseCap(deps);
 }

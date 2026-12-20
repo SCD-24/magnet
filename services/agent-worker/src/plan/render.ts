@@ -1,14 +1,8 @@
-/**
- * What the model sees of a plan call. Pure: no I/O. A refusal carries a hint on what to do next, a
- * result carries advice where the next step is not obvious from the data, and a show result is cut
- * to the tool result budget so the wrapper never has to cut it mid-JSON.
- */
 import { PLAN_ATTEMPTS_BEFORE_ESCALATION } from '@magnet/api-contract/plan';
 import type { PlanErrorCode, PlanShipMode } from '@magnet/api-contract/plan';
 import { escapeMarkup } from '@magnet/runtime-contracts';
 import { MAX_TOOL_RESULT_CHARS } from '../activities/untrusted-output.js';
 
-/** One short sentence per plan error code: what the caller does next. */
 export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
   plan_task_unknown: 'this step is not a task the plan store knows; report it to the user and stop',
   plan_not_found:
@@ -66,37 +60,26 @@ export const PLAN_REFUSAL_HINTS: Readonly<Record<PlanErrorCode, string>> = {
     'this user wants a review after every wave: call plan review on the commit you verified the last wave on, and start the next wave when that review passed',
 };
 
-/**
- * Advice on a verify that escalated.
- * @param limit - the user's verify_attempts; the default when the store did not say.
- * @returns the sentence naming that many attempts.
- */
 export function escalateNext(limit: number = PLAN_ATTEMPTS_BEFORE_ESCALATION): string {
   return `this task failed verification ${limit} times: stop retrying, set the plan to needs_user with what you tried`;
 }
-/** Advice on a verify that escalated, at the default number of attempts. */
 export const ESCALATE_NEXT = escalateNext();
-/** Note on a create that found an open plan. */
 export const EXISTING_PLAN_NOTE =
   'an open plan for this repository already exists; it is returned and nothing was changed';
-/** How to finish a ship in each mode. */
 export const SHIP_NEXT: Readonly<Record<PlanShipMode, string>> = {
   pr: 'open the pull request with your pull-request tool, then call ship again with result.pr_url (an https URL) and result.pr_number',
   'push-only':
     'no pull-request tool is offered on this step, so this plan ships push-only: push the branch, call ship again with result.pushed_sha, and tell the user the branch name so they can open the pull request themselves',
   local: 'this repository has no remote: commit the work and call ship again with an empty result',
 };
-/** Advice on a pull-request report, by what was reported. */
 export const PR_REPORT_NEXT = {
   failed:
     'reopen the plan (plan state, to: reopen), add fix tasks with plan update, then build, verify, review, ship and push as before',
   finished: 'the pull request is finished; the follow-up has stopped',
   idle: 'nothing to do now; the follow-up will look again',
 } as const;
-/** Advice on a recorded review: the reviewer's last step. */
 export const RECORD_REVIEW_NEXT =
   'recorded; now answer with a short summary of the verdict and the blocking findings, and call nothing else';
-/** Advice on a finding call, per op. */
 export const FINDING_NEXT: Readonly<Record<'fix_task' | 'resolve', string>> = {
   fix_task:
     'the fix task was added; start it like any task, then verify and ask for a new review of the new commit',
@@ -104,36 +87,24 @@ export const FINDING_NEXT: Readonly<Record<'fix_task' | 'resolve', string>> = {
     'a blocking finding closed with a reason needs the user to acknowledge it before the plan can ship; tell the user',
 };
 
-/** How a result lists the sub-agent branches and folders that are left. */
 export const LEFT_NEXT_PREFIX =
   'these sub-agent branches and folders are still there, nothing was deleted: ';
-/** Where to find and how to remove what is left. */
 export const LEFT_NEXT_SUFFIX =
   '. `devflow worktrees` lists them; remove one by hand when you no longer need it.';
 
-/** Text fields never shortened: ids, statuses and the view name. */
 const KEPT_KEYS: ReadonlySet<string> = new Set(['id', 'status', 'view']);
-/** Shortest a text field is cut to. */
 const MIN_FIELD_CHARS = 40;
 const CUT_MARK = ' [cut]';
-/** The search for the cap halves its range each step. */
 const HALVES = 2;
 
-/**
- * The tool error of a plan refusal.
- * @param code - the plan error code.
- * @returns `plan_refused: <code> (<hint>)`.
- */
 export function refusalText(code: PlanErrorCode): string {
   return `plan_refused: ${code} (${PLAN_REFUSAL_HINTS[code]})`;
 }
 
-/** True for a key whose text value is never shortened. */
 function isKept(key: string | undefined): boolean {
   return key === undefined || KEPT_KEYS.has(key) || key.endsWith('_id');
 }
 
-/** A copy of a value with every shortenable text field over `cap` characters cut to it. */
 function capped(value: unknown, cap: number, key?: string): unknown {
   if (typeof value === 'string') {
     return isKept(key) || value.length <= cap + CUT_MARK.length
@@ -147,12 +118,10 @@ function capped(value: unknown, cap: number, key?: string): unknown {
   return out;
 }
 
-/** Characters the wrapper would keep of a result: its escaped JSON. */
 function size(value: unknown): number {
   return escapeMarkup(JSON.stringify(value)).length;
 }
 
-/** The longest shortenable text field of a value. */
 function longest(value: unknown, key?: string): number {
   if (typeof value === 'string') return isKept(key) ? 0 : value.length;
   if (Array.isArray(value)) return Math.max(0, ...value.map((v: unknown) => longest(v)));
@@ -160,13 +129,6 @@ function longest(value: unknown, key?: string): number {
   return Math.max(0, ...Object.entries(value).map(([k, v]) => longest(v, k)));
 }
 
-/**
- * A show result that fits the tool result budget. The longest text fields are shortened first
- * (one cap for all, the highest that fits); ids, statuses and every array entry stay whole.
- * @param result - the show result.
- * @param budget - characters of escaped JSON allowed; MAX_TOOL_RESULT_CHARS by default.
- * @returns the result itself when it fits, else a shortened copy with `truncated: true`.
- */
 export function fitShow(
   result: Record<string, unknown>,
   budget = MAX_TOOL_RESULT_CHARS,
@@ -182,7 +144,6 @@ export function fitShow(
   return capped(marked, low) as Record<string, unknown>;
 }
 
-/** The ship mode of a result, if it names one. */
 function shipMode(result: Record<string, unknown>): PlanShipMode | undefined {
   const mode = result['mode'];
   return typeof mode === 'string' && Object.hasOwn(SHIP_NEXT, mode)
@@ -190,17 +151,12 @@ function shipMode(result: Record<string, unknown>): PlanShipMode | undefined {
     : undefined;
 }
 
-/** The advice of a ship that reported the pull request, from the state and checks stored. */
 function prReportNext(result: Record<string, unknown>): string {
   const { state, checks } = (result['pr'] ?? {}) as Record<string, unknown>;
   if (state === 'merged' || state === 'closed') return PR_REPORT_NEXT.finished;
   return checks === 'failed' ? PR_REPORT_NEXT.failed : PR_REPORT_NEXT.idle;
 }
 
-/**
- * The advice of a finding call. The result names no severity, so a resolve gets the advice on a
- * blocking finding whenever it lists a finding.
- */
 function findingNext(
   input: Record<string, unknown>,
   result: Record<string, unknown>,
@@ -210,7 +166,6 @@ function findingNext(
   return input['op'] === 'resolve' && listed ? FINDING_NEXT.resolve : undefined;
 }
 
-/** One entry of `left`, as text; a failed one only may exist. */
 function leftEntry(entry: unknown): string {
   const { branch, path, state, task } = entry as Record<string, unknown>;
   return state === 'failed'
@@ -218,7 +173,6 @@ function leftEntry(entry: unknown): string {
     : `${String(branch)} in ${String(path)} (${String(state)}, task ${String(task)})`;
 }
 
-/** The advice of a plan update whose repo standards wait for the user; undefined otherwise. */
 function standardsNext(result: Record<string, unknown>): string | undefined {
   const standards = result['standards'];
   if (typeof standards !== 'object' || standards === null) return undefined;
@@ -231,26 +185,12 @@ function standardsNext(result: Record<string, unknown>): string | undefined {
   return `${n} values of the repository's standards file wait for the user's decision on the Plans tab; they are not applied; continue with the user's values`;
 }
 
-/** The advice listing what is left; undefined when `left` is absent or empty. */
 function leftNext(result: Record<string, unknown>): string | undefined {
   const left = result['left'];
   if (!Array.isArray(left) || left.length === 0) return undefined;
   return `${LEFT_NEXT_PREFIX}${left.map(leftEntry).join(', ')}${LEFT_NEXT_SUFFIX}`;
 }
 
-/**
- * The result the model sees for one plan call: the store's result plus what to do next.
- * @param action - the plan action.
- * @param input - the validated model input.
- * @param result - the plan function's result.
- * @returns verify with escalate gets `next`; a create that found an open plan gets `note`; a ship
- *   without `result` that returned a mode gets `next` for that mode; a ship with `pr` and no
- *   `result` gets `next` by the reported state and checks, never the open-the-pull-request text; record_review gets `next`;
- *   a finding with op fix_task, or op resolve that lists a finding, gets `next`; an update whose
- *   `standards` state is pending gets `next` saying its values wait for the user; a result with a
- *   non-empty `left` gets `next` listing those sub-agent branches and folders; show is cut to
- *   the budget.
- */
 export function renderResult(
   action: string,
   input: Record<string, unknown>,

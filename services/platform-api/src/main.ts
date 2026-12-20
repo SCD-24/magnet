@@ -83,11 +83,6 @@ function bearerVerifierOf(deps: FullDeps) {
   });
 }
 
-/**
- * The registry clients plus an EnsureUser cache; the AgentAdmin client drops a user's entry on
- * the calls that can change their default agent.
- * @param clients - the built clients.
- */
 function withUserCache(clients: ReturnType<typeof buildClients>) {
   const userCache = createUserCache();
   const admin = clients.agentAdmin;
@@ -98,7 +93,6 @@ function withUserCache(clients: ReturnType<typeof buildClients>) {
   };
 }
 
-/** The settings {@link createRoutes} takes from the full deps as they are. */
 const routeSettings = (deps: FullDeps) => ({
   computerTicketSecret: deps.computerTicketSecret,
   computerVmsAvailable: deps.computerVmsAvailable,
@@ -114,7 +108,6 @@ function buildFull(logger: Logger, deps: FullDeps) {
   const pool = createPool(deps.db);
   const verifier = bearerVerifierOf(deps);
   const built = buildClients(deps);
-  // A suspended listed admin re-applies the cap (admin-restore.ts); licensing starts below.
   const restore = (): Promise<void> => licensing.applyCap();
   const clients = { ...built, userDirectory: restoringUserDirectory(built.userDirectory, restore) };
   const sharedFiles =
@@ -136,7 +129,6 @@ function buildFull(logger: Logger, deps: FullDeps) {
   return { closePools, handler, stream, pool };
 }
 
-/** The verified-lease cap resolver, registered before any request, and the lease loop. */
 function licensingOf(pool: pg.Pool, deps: FullDeps, logger: Logger, cache: { clear(): void }) {
   const { licenseKey, licenseServerUrl } = deps;
   return startLicensing({
@@ -145,7 +137,6 @@ function licensingOf(pool: pg.Pool, deps: FullDeps, logger: Logger, cache: { cle
   });
 }
 
-/** The daily usage report loop: off unless MAGNET_LICENSE_HEARTBEAT_URL is set in production. */
 function usageReportOf(pool: ReturnType<typeof createPool>, deps: FullDeps, logger: Logger) {
   return startUsageReportLoop({
     ...{ pool, url: deps.usageReportUrl, nodeEnv: process.env.NODE_ENV, logger },
@@ -154,7 +145,6 @@ function usageReportOf(pool: ReturnType<typeof createPool>, deps: FullDeps, logg
   });
 }
 
-/** The upgrade hub: `/v1/stream` events plus the `/v1/computer/stream` desktop gateway. */
 function buildStream(a: {
   logger: Logger;
   deps: FullDeps;
@@ -174,11 +164,6 @@ function buildStream(a: {
   return routeUpgrades(events, desktop);
 }
 
-/**
- * Send each WebSocket upgrade to the hub that owns its path; closing closes both.
- * @param events - the /v1/stream event hub.
- * @param computer - the /v1/computer/stream desktop gateway.
- */
 function routeUpgrades(events: Stream, computer: Stream): Stream {
   return {
     onUpgrade(req, socket, head) {
@@ -191,10 +176,6 @@ function routeUpgrades(events: Stream, computer: Stream): Stream {
   };
 }
 
-/**
- * Start the internal mTLS listener (agent-worker routine mutations) with the workload
- * certificate as server material; without it the listener is not served.
- */
 async function startInternal(
   config: Config,
   logger: Logger,
@@ -217,7 +198,6 @@ async function startInternal(
   });
 }
 
-/** Close the stream, then the given servers in order, then the pools. */
 async function closeAll(
   built: { stream: Stream; closePools: () => Promise<void> },
   servers: (HttpServer | undefined)[],
@@ -227,13 +207,6 @@ async function closeAll(
   await built.closePools();
 }
 
-/**
- * Start the full server and the internal listener; if either fails to listen, everything already
- * started (servers, stream, pools) is closed before rethrowing.
- * @param config - parsed configuration.
- * @param logger - service logger.
- * @param deps - required settings.
- */
 export async function startFull(
   config: Config,
   logger: Logger,
@@ -257,7 +230,6 @@ export async function startFull(
   return { port: server.port, close: () => closeAll(built, [internal, server]) };
 }
 
-/** Shared-folder object store settings, or undefined when it is not configured. */
 function sharedFilesSettings(config: Config): SharedFilesSettings | undefined {
   const endpoint = config.SHARED_FILES_S3_ENDPOINT;
   const accessKey = config.SHARED_FILES_S3_ACCESS_KEY;
@@ -273,10 +245,6 @@ function sharedFilesSettings(config: Config): SharedFilesSettings | undefined {
   };
 }
 
-/**
- * Computer Runtime settings and the NATIVE_DEVELOPMENT flag from config. `computerVmsAvailable` is false unless
- * COMPUTER_VMS_AVAILABLE is set, because computer-runtime has no real VM driver yet.
- */
 function computerSettings(
   config: Config,
 ): Pick<
@@ -292,11 +260,6 @@ function computerSettings(
   };
 }
 
-/**
- * Optional client settings (guard, workload TLS, registry mTLS, model gateway) from config, plus
- * the dev-only plaintext registry admin and Computer Runtime fallbacks (on only with
- * MAGNET_INSECURE_DEV_AUTH=1, and never when NODE_ENV is production).
- */
 export function optionalDeps(
   config: Config,
 ): Omit<FullDeps, 'db' | 'issuer' | 'audience' | 'registry' | 'origin'> {
@@ -323,13 +286,6 @@ export function optionalDeps(
   };
 }
 
-/**
- * Full-mode guard check: the GUARD_TLS_* trio without GUARD_URL is refused, and a missing guard
- * is logged so approvals and rules answer 502 knowingly. Config keeps the base env startable.
- * @param config - parsed service configuration.
- * @param logger - service logger.
- * @throws Error when the GUARD_TLS_* trio is set and GUARD_URL is not.
- */
 export function assertGuardWired(config: Config, logger: Logger): void {
   const { GUARD_URL: url, GUARD_TLS_CERT: cert, GUARD_TLS_KEY: key, GUARD_TLS_CA: ca } = config;
   if (url) return;
@@ -341,13 +297,6 @@ export function assertGuardWired(config: Config, logger: Logger): void {
   logger.error({ event: 'guard.disabled' }, 'approvals and rules routes will answer 502');
 }
 
-/**
- * Full-mode check of the gRPC peer URL settings: http:// warns, and is refused when NODE_ENV is
- * production.
- * @param config - parsed service configuration.
- * @param logger - service logger.
- * @throws Error naming an http:// setting when NODE_ENV is production.
- */
 function checkGrpcPeers(config: Config, logger: Logger): void {
   checkPeerUrls(
     {
@@ -364,12 +313,6 @@ function checkGrpcPeers(config: Config, logger: Logger): void {
   );
 }
 
-/**
- * Start platform-api. Without full configuration only /healthz is served.
- * @param config - parsed service configuration.
- * @returns the running HTTP server handle.
- * @throws Error when a required setting is unset and NODE_ENV is production.
- */
 export function start(config: Config): Promise<HttpServer> {
   assertProduction(config);
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);

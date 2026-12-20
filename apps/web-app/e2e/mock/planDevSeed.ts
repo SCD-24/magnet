@@ -2,15 +2,11 @@ import type { PlanCheckHealth, PlanDetail } from '@magnet/api-contract/plan-view
 import { FIXED_TIME } from './ids.js';
 import { OPEN_PLAN_ID, planOf } from './plans.js';
 
-/** What POST /__mock/plans may add to the seeded plans beside `plans: 'seeded'`. */
 export interface PlanDevSeeds {
-  /** 'pending': the open plan's repository standards file waits, loosening one value. */
   standards?: 'pending';
-  /** 'listed': the open plan's checks carry a health with a row in each of its four lists. */
   health?: 'listed';
 }
 
-/** The body of POST /__mock/plans, as far as the seeds go. */
 export interface PlansBody extends PlanDevSeeds {
   plans: 'seeded' | 'none';
 }
@@ -28,7 +24,6 @@ const LAST_RUN_MS = LAST_RUN_SECONDS * MS_SECOND;
 const USUAL_RUN_MS = USUAL_RUN_SECONDS * MS_SECOND;
 const BUDGET_MS = BUDGET_SECONDS * MS_SECOND;
 
-/** The seeded plan's standards: the user's file limit is set, the repository's file asks for more. */
 function pendingStandards(): NonNullable<PlanDetail['standards']> {
   return {
     merged: {
@@ -52,7 +47,6 @@ function pendingStandards(): NonNullable<PlanDetail['standards']> {
   };
 }
 
-/** A health with one slowest test, one flaky test, one flaky check and one check over budget. */
 function listedHealth(): PlanCheckHealth {
   return {
     state: 'ok',
@@ -79,12 +73,6 @@ function listedHealth(): PlanCheckHealth {
   };
 }
 
-/**
- * Parses the body of POST /__mock/plans.
- * @param raw - the parsed JSON, or undefined when the body was not JSON.
- * @returns the body, or undefined when it is not valid: a seed other than the known words, or a
- * seed beside `plans: 'none'`.
- */
 export function parsePlansBody(raw: unknown): PlansBody | undefined {
   const body = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
   const { plans, standards, health } = body;
@@ -95,10 +83,6 @@ export function parsePlansBody(raw: unknown): PlansBody | undefined {
   return { plans, ...(standards ? { standards } : {}), ...(health ? { health } : {}) };
 }
 
-/**
- * Adds the requested development seeds to the seeded open plan.
- * @param seeds - which seeds to add.
- */
 export function seedPlanDevelopment(seeds: PlanDevSeeds): void {
   const plan = planOf(OPEN_PLAN_ID);
   if (!plan) return;

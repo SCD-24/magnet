@@ -1,5 +1,3 @@
-//! What the gate switches lift and keep on a proposal, through the public handlers (DB-gated on
-//! `DATABASE_URL`). The pure stage logic is in `eval/switches.rs`.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -44,7 +42,6 @@ async fn enforce() -> Option<Fixture> {
     Fixture::new(GateMode::Enforce).await
 }
 
-/// A store on a closed pool: any query fails at once.
 async fn closed_store() -> Store {
     let pool = PgPoolOptions::new()
         .connect_lazy("postgres://unused@127.0.0.1:1/none")
@@ -268,7 +265,6 @@ async fn the_agent_skip_all_lifts_the_gate_the_asks_and_the_taint_ask_of_that_ag
         assert_eq!(f.decision_row(&out.decision_id).await.2, reason);
         assert_eq!(f.decision_event_reason(&out.decision_id).await, reason);
     }
-    // Only the sibling's gate ask and taint ask raised a card.
     assert_eq!(f.seed.count_rows("policy.approval").await, 2);
     f.seed.cleanup().await;
 }
@@ -297,7 +293,6 @@ fn untainted(mut req: ActionRequest) -> ActionRequest {
     req
 }
 
-/// A tainted computer call of `tool_ref` with `arguments`, under an allowing computer grant.
 fn computer_call(f: &Fixture, tool_ref: &str, arguments: &[u8]) -> ActionRequest {
     f.h.principals
         .extra_grants
@@ -360,7 +355,6 @@ async fn the_agent_skip_all_lifts_grant_approve_spend_and_an_unavailable_judge_n
     f.seed.cleanup().await;
 }
 
-/// Enforce with an agent that may message and delegate to a sibling; returns the sibling's id.
 async fn with_recipient() -> Option<(Fixture, String)> {
     let mut f = enforce().await?;
     let recipient = f.seed.sibling().await.agent;
@@ -538,7 +532,6 @@ async fn a_lifted_unattended_gate_writes_no_refusal_event() {
     f.seed.cleanup().await;
 }
 
-/// A tainted `computer@1:exec`, distinct per `n` so no earlier decision answers it.
 fn tainted_exec(f: &Fixture, n: usize) -> ActionRequest {
     let mut req = f.seed.request();
     req.tool_ref = "computer@1:exec".into();
@@ -549,8 +542,6 @@ fn tainted_exec(f: &Fixture, n: usize) -> ActionRequest {
     req
 }
 
-/// Both gates enforce and the computer grant allows; the proxy's report is aged by the returned
-/// clock, which only the test moves.
 async fn computer_fixture() -> Option<(Fixture, Arc<Mutex<Instant>>)> {
     let mut f = enforce().await?;
     let computer = ("computer".to_string(), GrantMode::Allow);
@@ -569,7 +560,6 @@ async fn a_tainted_computer_exec_is_exempt_only_under_a_fresh_enforce_report() {
         return;
     };
     let (over, zero) = (REPORT_FRESH_FOR + Duration::from_secs(1), Duration::ZERO);
-    // (report sent, age of the last report, exempt): none, off, shadow, enforce, 30 s, 31 s.
     let unfresh = [
         ("", zero, false),
         ("off", zero, false),
@@ -598,7 +588,6 @@ async fn a_tainted_computer_exec_is_exempt_only_under_a_fresh_enforce_report() {
     f.seed.cleanup_with_executions().await;
 }
 
-/// Serves `deps` over mTLS and sends an `enforce` report from the SVID `uri`.
 async fn report_as(ca: &TestCa, deps: &Arc<Deps>, uri: &str) -> Result<(), Status> {
     let svid = |uri: &str| {
         let s = ca.issue(uri);

@@ -1,5 +1,3 @@
-//! Tests of the `exec` options: their validation, the unit of each mode, and the call flow.
-
 use super::super::programs_tests::vsock_running;
 use super::super::programs_unit::{pid_namespace_prefix, WRAPPER_CAPABILITIES};
 use super::super::session::{DesktopConfig, DesktopManager};
@@ -18,7 +16,6 @@ fn policy(message: &str) -> DesktopError {
     DesktopError::Policy(message.into())
 }
 
-/// A manager on `transport` with the image's default paths.
 fn manager_on(transport: Transport) -> DesktopManager {
     let cfg = DesktopConfig {
         transport,
@@ -27,7 +24,6 @@ fn manager_on(transport: Transport) -> DesktopManager {
     DesktopManager::with_probe(healthy_host(), cfg, FakeProbe::ready_after(0))
 }
 
-/// The unit arguments of an `exec` in `mode` on `transport`.
 fn mode_args(transport: Transport, mode: ExecMode) -> Vec<String> {
     let opts = ExecOpts {
         working_dir: Some("/home/agent-x/proj".into()),
@@ -57,7 +53,6 @@ fn parse_accepts_a_folder_alone_with_safe_or_with_registries() {
         parse("proj/sub", "", "registries"),
         Ok(request(false, true))
     );
-    // A plain folder may hold what a property value may not.
     for cwd in ["my proj", "a:b", "a,b", "./proj", "proj/"] {
         let parsed = parse(cwd, "", "").unwrap();
         assert_eq!(parsed.cwd_rel.as_deref(), Some(cwd));
@@ -201,7 +196,6 @@ async fn registries_on_the_tcp_transport_are_refused_before_the_host() {
     assert_eq!(host.lines().len(), before, "{:?}", host.lines());
 }
 
-/// The plain `exec` options of an unattended task.
 fn unattended_opts() -> ExecOpts {
     ExecOpts {
         unattended: true,
@@ -230,7 +224,6 @@ fn an_unattended_exec_unit_has_no_display_cookie_or_run_directory() {
             .unwrap_or_else(|| panic!("no ReadWritePaths in {args:?}"));
         assert!(!writable.contains(&run_dir), "{writable}");
         assert!(writable.contains(&m.home(USER)), "{writable}");
-        // The rest of the sandbox is the plain one.
         for kept in [
             "NoNewPrivileges=yes",
             "PrivateTmp=yes",
@@ -244,8 +237,6 @@ fn an_unattended_exec_unit_has_no_display_cookie_or_run_directory() {
 
 #[test]
 fn an_unattended_exec_unit_has_its_own_pid_namespace_and_no_debug_calls() {
-    // /proc/<pid>/root and ptrace of the agent's desktop processes (same uid) would reach the
-    // hidden run directory and the X connection: the unit gets a fresh /proc and no ptrace.
     for transport in [Transport::Tcp, Transport::Vsock] {
         let m = manager_on(transport);
         let opts = ExecOpts {
@@ -264,7 +255,6 @@ fn an_unattended_exec_unit_has_its_own_pid_namespace_and_no_debug_calls() {
             ),
             "{args:?}"
         );
-        // A refused call returns EPERM; the default would kill the process with SIGSYS.
         assert!(
             head.contains(&"SystemCallErrorNumber=EPERM".to_string()),
             "{args:?}"
@@ -273,7 +263,6 @@ fn an_unattended_exec_unit_has_its_own_pid_namespace_and_no_debug_calls() {
             head.contains(&format!("CapabilityBoundingSet={WRAPPER_CAPABILITIES}")),
             "{args:?}"
         );
-        // Starts as root (no --uid), the wrapper becomes the agent with no capabilities.
         assert!(!has_prefix(head, "--uid="), "{args:?}");
         assert!(!has_prefix(head, "--working-directory="), "{args:?}");
         let wrapper = pid_namespace_prefix(USER);
@@ -281,8 +270,6 @@ fn an_unattended_exec_unit_has_its_own_pid_namespace_and_no_debug_calls() {
         for needed in ["--pid", "--mount-proc", "--fork", "--no-new-privs"] {
             assert!(tail.contains(&needed.to_string()), "{needed} in {tail:?}");
         }
-        // The folder reaches the shell as an argument, the command as the next one, with `$`
-        // doubled for systemd.
         let last = tail.len();
         assert_eq!(tail[last - 2], "/home/agent-x/proj");
         assert_eq!(tail[last - 1], "echo $$HOME");
@@ -341,8 +328,6 @@ fn an_unattended_exec_unit_on_vsock_cannot_open_a_local_socket_and_on_tcp_keeps_
         ["RestrictAddressFamilies=AF_INET AF_INET6"],
         "{vsock:?}"
     );
-    // On tcp AF_UNIX is the only family the unit has: removing it would remove the network
-    // namespace's last socket type, so the fence there is the hidden run directory alone.
     let tcp = manager_on(Transport::Tcp)
         .exec_unit_with(ID, "u", 3, "true", 30, false, &unattended_opts())
         .args;
@@ -374,7 +359,6 @@ fn an_attended_exec_unit_is_unchanged_by_the_fence() {
 #[tokio::test]
 async fn only_an_unattended_token_fences_the_exec_and_the_arguments_cannot_ask_for_it() {
     let host = healthy_host();
-    // Unattended work runs on vsock only (#860), so the manager is the vsock one.
     let (m, before) = vsock_running(&host).await;
     host.reply_limited("systemd-run --unit=magnet-exec-", LimitedReply::default());
     host.reply_limited("systemd-run --unit=magnet-exec-", LimitedReply::default());
@@ -405,6 +389,5 @@ async fn only_an_unattended_token_fences_the_exec_and_the_arguments_cannot_ask_f
         "{:?}",
         attended.args
     );
-    // No argument shape sets the flag: a parsed request is always attended.
     assert!(!parse("proj", "", "").unwrap().unattended);
 }

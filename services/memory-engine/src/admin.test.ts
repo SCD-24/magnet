@@ -9,7 +9,6 @@ const USER = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const AGENT = '01HYYYYYYYYYYYYYYYYYYYYYYY';
 const MEMORY = '01HXXXXXXXXXXXXXXXXXXXXXXX';
 
-/** A pool that fails the test if validation lets a request through to the database. */
 const pool = {
   connect: () => {
     throw new Error('database must not be reached');

@@ -4,10 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NATIVE_DEVELOPMENT_SKILL_KEYS } from '@magnet/api-contract/skills';
 import type { RunContext } from '@magnet/runtime-contracts';
 
-/**
- * A stand-in for the user-scoped client. It answers the queries the real `@magnet/db` helpers
- * send, applying the `scope_agent_id` rule of runtime.user_skills to the `$2` agent parameter.
- */
 interface SkillFixture {
   key: string;
   builtin: boolean;

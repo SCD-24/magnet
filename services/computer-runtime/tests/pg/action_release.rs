@@ -1,6 +1,3 @@
-//! Released and finished action executions against Postgres: a released decision is claimed
-//! again like a fresh one, and ending an execution twice appends nothing.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::execute::{ActionRequest, ActionStore, Claim, Reason};
 use computer_runtime::pg::PgStore;
@@ -8,7 +5,6 @@ use computer_runtime::pg::PgStore;
 use crate::actions::{action_events, click, execution_status, seed_decision, summary};
 use crate::common::pg::{env, seed, vms_undisturbed};
 
-/// Claims `req` at `at`; the claim id of the run it must start.
 async fn claimed(store: &PgStore, req: &ActionRequest, at: i64) -> String {
     match store.claim(req, false, at).await.unwrap() {
         Ok(Claim::Run(id)) => id,
@@ -38,7 +34,6 @@ async fn a_released_decision_is_claimed_again_and_runs_once() {
             .as_deref(),
         Some("executed")
     );
-    // Released only while started: an executed row stays executed and appends nothing.
     e.store.release(&req, &id, now).await.unwrap();
     assert_eq!(
         execution_status(&e.admin, &user, &req.decision_id)
@@ -105,7 +100,6 @@ async fn finishing_an_ended_execution_again_appends_nothing() {
         .finish(&req, &id, true, None, &summary(), now)
         .await
         .unwrap();
-    // A retry after a commit whose reply was lost, with either outcome.
     e.store
         .finish(&req, &id, true, None, &summary(), now)
         .await
@@ -135,8 +129,6 @@ async fn a_released_decision_is_judged_like_a_fresh_one_not_as_used() {
     let now = e.clock.now_secs();
     let id = claimed(&e.store, &req, now).await;
     e.store.release(&req, &id, now).await.unwrap();
-    // Released holds nothing: there is nothing to replay, and under an expired token it is
-    // expired.
     assert_eq!(e.store.executed(&req).await.unwrap(), None);
     let later = now + 61;
     let expired = ActionRequest {
@@ -153,7 +145,6 @@ async fn a_released_decision_is_judged_like_a_fresh_one_not_as_used() {
             .as_deref(),
         Some("released")
     );
-    // Under a token unexpired on arrival, the same request claims it again.
     assert!(matches!(
         e.store.claim(&req, false, later).await.unwrap(),
         Ok(Claim::Run(_))
@@ -184,7 +175,6 @@ async fn a_stale_release_or_finish_cannot_end_a_later_claim() {
     e.store.release(&req, &first, now).await.unwrap();
     let second = claimed(&e.store, &req, now).await;
     assert_ne!(first, second);
-    // The first claim's release and finish, retried after their replies were lost.
     e.store.release(&req, &first, now).await.unwrap();
     e.store
         .finish(&req, &first, true, None, &summary(), now)

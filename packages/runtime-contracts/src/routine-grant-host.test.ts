@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { IANA_TLDS } from './routine-grant-tlds.js';
+import { IANA_TLDS, IANA_TLDS_VERSION } from './routine-grant-tlds.js';
 import { isGrantableHost, routineGrantSchema } from './routine-grant.js';
 
 const ULID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -43,7 +42,6 @@ describe('routine grant hosts (infosec M1 of #1316)', () => {
       'router.home.arpa',
       'kubernetes.default.svc',
       'redis.svc',
-      // Short in-cluster and reserved names: the last label is no TLD of the IANA root zone.
       'postgres.default',
       'minio.magnet-system',
       'foo.test',
@@ -72,7 +70,6 @@ describe('routine grant hosts (infosec M1 of #1316)', () => {
     expect(isGrantableHost('notlocal.example.com')).toBe(true);
     expect(isGrantableHost('local.example.com')).toBe(true);
     expect(isGrantableHost('svc.example.com')).toBe(true);
-    // Real TLDs, ASCII and punycode, and a new gTLD.
     for (const host of [
       'example.org',
       'example.io',
@@ -86,22 +83,16 @@ describe('routine grant hosts (infosec M1 of #1316)', () => {
 
   it('has the IANA TLD list well formed: one whole name per entry, as many as the IANA file version in the header', () => {
     expect(IANA_TLDS.size).toBeGreaterThan(1000);
-    // A name is letters only, or `xn--` plus a punycode body: a fragment such as `xn` or `l1acc` fails.
     for (const tld of IANA_TLDS) expect(tld, tld).toMatch(/^(?:[a-z]{2,63}|xn--[a-z0-9-]+)$/);
     for (const name of ['localhost', 'local', 'internal', 'svc', 'test', 'invalid', 'example']) {
       expect(IANA_TLDS.has(name), name).toBe(false);
     }
     for (const name of ['com', 'org', 'io', 'arpa', 'xn--p1ai'])
       expect(IANA_TLDS.has(name), name).toBe(true);
-    // The list was once wrapped inside names: `xn--l1acc` came out as `xn--` + `l1acc`.
     for (const name of ['xn--l1acc', 'xn--mgbbh1a', 'xn--vermgensberater-ctb', 'xn--w4rs40l'])
       expect(IANA_TLDS.has(name), name).toBe(true);
     for (const fragment of ['xn', 'l1acc', '--mgbbh1a71e', 'xn--', 'mgbaam7a8h', '30rr7y'])
       expect(IANA_TLDS.has(fragment), fragment).toBe(false);
-    // The header names the IANA file version and its entry count; the set must have that many.
-    const header = readFileSync(new URL('./routine-grant-tlds.ts', import.meta.url), 'utf8');
-    const match = /Version (\d{10}), (\d+) entries/.exec(header);
-    expect(match, 'header names "Version <n>, <count> entries"').not.toBeNull();
-    expect(IANA_TLDS.size).toBe(Number(match?.[2]));
+    expect(IANA_TLDS.size).toBe(IANA_TLDS_VERSION.entries);
   });
 });

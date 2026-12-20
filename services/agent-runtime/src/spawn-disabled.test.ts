@@ -7,7 +7,6 @@ const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 
-/** The offered tool names of a solo task's turn for an agent with `spawnDisabled`. */
 async function offered(spawnDisabled: boolean) {
   const query = vi.fn(() => Promise.resolve({ rows: [], rowCount: 0 }));
   const pool = {

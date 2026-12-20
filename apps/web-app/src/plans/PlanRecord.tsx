@@ -10,19 +10,16 @@ const DECISION_WORDS: Record<PlanDecisionKind, string> = {
   other: 'Decision',
 };
 
-/** Props of {@link PlanRecord}. */
 export interface PlanRecordProps {
   notes: PlanNoteView[];
   map: PlanDetail['map'];
   usage: PlanUsage;
 }
 
-/** The model usage as words. */
 function usageText(usage: PlanUsage): string {
   return `${usage.rounds} model rounds, ${usage.input_tokens} input and ${usage.output_tokens} output tokens`;
 }
 
-/** One note, or one decision with its kind in words. */
 function NoteItem({ note }: { note: PlanNoteView }) {
   const label = note.decision_kind ? DECISION_WORDS[note.decision_kind] : 'Note';
   return (
@@ -33,11 +30,6 @@ function NoteItem({ note }: { note: PlanNoteView }) {
   );
 }
 
-/**
- * The plan's notes and decisions, its repository map and the model usage.
- * @param props - the notes, the map and the usage.
- * @returns the record section.
- */
 export function PlanRecord({ notes, map, usage }: PlanRecordProps) {
   return (
     <section className="plan-section" aria-label="Record">

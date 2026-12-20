@@ -1,22 +1,3 @@
--- Owning component: operational-store (the signed instance license lease; additive, idempotent).
--- One row for the whole server holds the latest lease that the license server issued for this
--- instance, and the result of the last renewal attempt (#977).
--- It is server state, not tenant data, so it has no user_id and no row-level security (as
--- runtime.instance, 0245, and runtime.instance_license, 0246).
---
--- DISPLAY-CACHE RULE. response_jws is the raw signed token from the license server and is the
--- only source of truth. Every other decoded column (kid, key_id, tier, max_accounts, issued_at,
--- expires_at, last_server_time) is a display cache: it is written from the verified token so an
--- administrator can read it, and it must never drive the account cap or any other decision. The
--- cap comes from a signature check in platform-api, which passes the verified value into the
--- registry functions as a parameter. No SQL function reads this table.
---
--- Only role platform_api_license may read or write the table (SELECT, INSERT, UPDATE). It never
--- deletes the row, so DELETE is not granted. No other role, and no SECURITY DEFINER function,
--- gets any privilege on it. platform_api_reader gets nothing on this table.
--- Platform API reaches the role with SET LOCAL ROLE inside a transaction (as 0246).
--- A CHECK on a constant column keeps it to one row.
--- Locks: CREATE TABLE on a new table; no existing table is locked.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_license') THEN
@@ -59,8 +40,6 @@ COMMENT ON COLUMN runtime.instance_lease.max_accounts IS
 GRANT USAGE ON SCHEMA runtime TO platform_api_license;
 GRANT SELECT, INSERT, UPDATE ON runtime.instance_lease TO platform_api_license;
 
--- Dev service role may SET ROLE to the NOLOGIN role, only where it exists, and does not inherit it: the dev service
--- role has no access to the table on its own, only inside the SET LOCAL ROLE transaction (as 0246).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

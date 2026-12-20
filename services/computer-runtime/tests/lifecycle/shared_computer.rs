@@ -1,6 +1,3 @@
-//! `GetSharedComputer`: the user's shared VM, its agents, its programs and the shared agents
-//! with root, read without waking or creating it.
-
 use computer_runtime::machine::VmState;
 use computer_runtime::programs::ProgramStore;
 use computer_runtime::settings::Change;
@@ -14,7 +11,6 @@ const ISOLATED_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
 const NO_ROOT_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB3";
 const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
 
-/// Saves the settings of `agent` of `user`, which the store learns it owns.
 async fn save(e: &Env<Fixture>, user: &str, agent: &str, isolated: bool, root_enabled: bool) {
     e.f.store.add_agent(user, agent);
     let change = Change {
@@ -28,7 +24,6 @@ async fn save(e: &Env<Fixture>, user: &str, agent: &str, isolated: bool, root_en
         .unwrap();
 }
 
-/// The user's shared VM as stored now.
 async fn stored(e: &Env<Fixture>) -> computer_runtime::store::VmRow {
     e.f.store.get(&shared(USER)).await.unwrap().unwrap()
 }

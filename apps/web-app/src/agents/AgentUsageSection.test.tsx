@@ -182,7 +182,6 @@ describe('AgentUsageSection', () => {
     expect(rows[1]).toHaveTextContent('2');
     expect(rows[2]).toHaveTextContent('claude-sonnet-4 openrouter');
     expect(rows[2]).toHaveTextContent('$0.50');
-    // Distinct React keys: no duplicate-key warning for the two rows of one model.
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
   });
@@ -289,7 +288,6 @@ describe('AgentUsageSection refresh', () => {
     return { getAgentUsage, emit, close, view };
   }
 
-  /** task.completed as the runtime writes it: agent_id NULL, the agent known only via task_id. */
   const completed = (taskId: string) => ({
     type: 'task.completed',
     agent_id: null,
@@ -297,7 +295,6 @@ describe('AgentUsageSection refresh', () => {
     payload: { taskId, threadId: 'TH1', replyEventId: 'R1' },
   });
 
-  /** task.failed as the runtime writes it: agent_id NULL, the owner in payload.agentId. */
   const failed = (taskId: string, agentId: string) => ({
     type: 'task.failed',
     agent_id: null,

@@ -1,28 +1,5 @@
--- Owning component: operational-store (schemas tools, runtime, policy and registry; additive, idempotent).
--- Adds `work_item` as a first-party tool (ADR 0003 WP3): create, show, list, fact, state, handoff and
--- update on work items, executed by the agent worker through the work-item functions of 0261 and
--- 0262. It is a setup-only tool, as `plan` and `ask_user` are: seeded and grantable, but no
--- new-agent default, so no agent gets a grant and nothing is backfilled (ADR 0003, Rollout: the
--- owner's four dev agents are granted by hand in WP5).
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
--- 1. Seeds `work_item` as a global catalogue row and approved version 1, as 0188 does for `memory`.
---    The row must equal the `work_item` entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts.
--- 2. Widens the user_tool_defaults tool_id CHECK, the first-party grant and default-rule policies
---    and registry.purge_agent to name 'work_item'. Each is copied from its latest definition
---    (0241_ask_user_tool.sql) with only the tool list changed, except registry_first_party_insert,
---    which also keeps the `actions` bound that 0259_grant_insert_actions_bound.sql restored (0241
---    lacks it). 0241 and 0259 name 13 ids; this file names 14, in the six statements of 0241 and
---    in registry_first_party_update (item 3): seven id lists in all (the update policy names it in
---    its USING and its WITH CHECK, so the text holds eight).
--- 3. registry_first_party_update (0222_grant_actions.sql) is redefined with the full list: its old
---    list has 10 ids and lacks resolve_link, linkedin_jobs and ask_user, which still pass through
---    policy.registry_tool_visible, so no behaviour changes for them; naming every id makes the
---    next tool one more entry in a list that is complete.
 SET LOCAL lock_timeout = '5s';
 
--- 1. Seed. As 0188: the system user id is set and FORCE is lifted for the seed, then restored in
---    this same transaction.
 ALTER TABLE tools.tool NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
@@ -100,13 +77,10 @@ ALTER TABLE tools.tool FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. user_tool_defaults CHECK, as 0241_ask_user_tool.sql section 2.
 ALTER TABLE runtime.user_tool_defaults DROP CONSTRAINT IF EXISTS user_tool_defaults_tool_id_check;
 ALTER TABLE runtime.user_tool_defaults ADD CONSTRAINT user_tool_defaults_tool_id_check
   CHECK (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan', 'memory', 'resolve_link', 'linkedin_jobs', 'ask_user', 'work_item'));
 
--- Grant policies, as 0241_ask_user_tool.sql with 'work_item' in the first-party list. ALTER
--- POLICY keeps the names and RESTRICTIVE kind.
 ALTER POLICY registry_first_party_insert ON policy."grant"
   WITH CHECK (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan', 'memory', 'resolve_link', 'linkedin_jobs', 'ask_user', 'work_item')
     OR policy.registry_tool_visible(tool_id, user_id))
@@ -117,8 +91,6 @@ ALTER POLICY registry_first_party_delete ON policy."grant"
   USING (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan', 'memory', 'resolve_link', 'linkedin_jobs', 'ask_user', 'work_item')
     OR policy.registry_tool_visible(tool_id, user_id)));
 
--- Default-rule policies and purge, as 0241_ask_user_tool.sql with 'work_item' in the first-party
--- list.
 ALTER POLICY registry_default_rule_insert ON policy.policy_rule
   WITH CHECK (scope = 'agent' AND scope_ref IS NOT NULL
     AND created_from_approval_id IS NULL AND expires_at IS NULL
@@ -141,7 +113,6 @@ ALTER POLICY registry_default_rule_delete ON policy.policy_rule
           NOT IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan', 'memory', 'resolve_link', 'linkedin_jobs', 'ask_user', 'work_item')
         AND policy.registry_tool_visible(policy.registry_rule_tool_id(conditions), user_id))));
 
--- 3. registry_first_party_update, as 0222_grant_actions.sql with the full list.
 ALTER POLICY registry_first_party_update ON policy."grant"
   USING (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan', 'memory', 'resolve_link', 'linkedin_jobs', 'ask_user', 'work_item')
     OR policy.registry_tool_visible(tool_id, user_id)))
@@ -197,16 +168,6 @@ ALTER FUNCTION registry.purge_agent(public.ulid, public.ulid) OWNER TO registry_
 REVOKE ALL ON FUNCTION registry.purge_agent(public.ulid, public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION registry.purge_agent(public.ulid, public.ulid) TO registry_service;
 
--- 4. Handle lookups for the tool (ADR 0003, Tool route and finding 3). The model names an agent by
--- handle; the worker turns it into an id here, and turns the ids of a result back into handles.
--- Both are SECURITY DEFINER functions of registry_owner that filter on the caller's app.user_id
--- and return nothing when it is unset, as registry.room_author_handles (0088) does; the handle
--- table's public-read policy would otherwise show every tenant's handles. USAGE on schema registry
--- only resolves the function name; it exposes no table.
--- agent_by_handle takes a handle with its '@' (the form the registry stores), lowercases it and
--- answers the id of the live (not archived) agent that holds it as an active handle of the
--- caller's user, else NULL. A reserved (renamed-away) handle is deliberately not followed: the
--- tool names the agent's current handle only.
 CREATE OR REPLACE FUNCTION registry.work_item_agent_by_handle(p_handle text)
 RETURNS public.ulid
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -227,9 +188,6 @@ REVOKE ALL ON FUNCTION registry.work_item_agent_by_handle(text) FROM PUBLIC;
 GRANT USAGE ON SCHEMA registry TO agent_worker_work_item;
 GRANT EXECUTE ON FUNCTION registry.work_item_agent_by_handle(text) TO agent_worker_work_item;
 
--- work_item_agent_handles: the active handle of each agent id of the caller's user in the list (at
--- most the first 100 ids are read), so a result can name agents the way the model does. An
--- archived agent keeps its handle row until it is purged, so it is named too.
 CREATE OR REPLACE FUNCTION registry.work_item_agent_handles(p_agent_ids text[])
 RETURNS TABLE (agent_id text, handle text)
 LANGUAGE sql STABLE SECURITY DEFINER

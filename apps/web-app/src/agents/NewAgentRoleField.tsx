@@ -6,7 +6,6 @@ import type { NewAgentForm } from './useNewAgentForm';
 
 const ROLE_LABEL_ID = 'new-agent-role-label';
 
-/** Where loading the definitions stands; Start from scratch stays on offer meanwhile. */
 function DefinitionsStatus({ definitions }: { definitions: AgentTemplatesState }) {
   if (definitions.phase === 'loading') {
     return (
@@ -26,18 +25,12 @@ function DefinitionsStatus({ definitions }: { definitions: AgentTemplatesState }
   );
 }
 
-/** Props of RoleField. */
 export interface RoleFieldProps {
   form: NewAgentForm;
   options: readonly StartOption[];
   definitions: AgentTemplatesState;
 }
 
-/**
- * Moves focus to the picked card, else the first, once the definitions have loaded (the cards are
- * not shown while they load), unless the user has moved focus meanwhile.
- * @param phase - where loading the definitions stands.
- */
 function useFocusCardsWhenLoaded(phase: AgentTemplatesState['phase']): void {
   const wasLoading = useRef(phase === 'loading');
   useEffect(() => {
@@ -52,11 +45,6 @@ function useFocusCardsWhenLoaded(phase: AgentTemplatesState['phase']): void {
   }, [phase]);
 }
 
-/**
- * The Start from cards, with where loading the definitions stands.
- * @param props - the form, the cards and the definitions state.
- * @returns the field.
- */
 export function RoleField({ form, options, definitions }: RoleFieldProps) {
   useFocusCardsWhenLoaded(definitions.phase);
   return (

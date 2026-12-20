@@ -41,7 +41,6 @@ const TASK_PARENT = { hop: 0, correlationId: null, threadId: undefined, delegati
 const LEAD: Parent = { task: { ...TASK_PARENT, parentInRoom: false }, sub: undefined };
 const SUB: ParentSubAgent = { id: 's', rootTaskId: 'r', depth: 1, ceiling: [], skills: [] };
 
-/** A client whose plan read answers with `found` rows. */
 const client = (found: number) => {
   const query = vi.fn(() => Promise.resolve({ rows: Array.from({ length: found }, () => ({})) }));
   return { c: { query } as unknown as pg.PoolClient, query };
@@ -114,7 +113,6 @@ describe('prepareSubAgent plan task columns', () => {
     return inserts[0] ?? [];
   };
 
-  // $22 and $23 of the insert (indexes 21 and 22): the plan id and the task id.
   const planColumns = (params: unknown[]) => params.slice(21, 23);
 
   it('carry the plan id and task id when the spawn names them, else two nulls', async () => {

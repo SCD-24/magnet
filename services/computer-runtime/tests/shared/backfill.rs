@@ -1,6 +1,3 @@
-//! The orphan backfill (#1430, R6) and the release-health counts against a real database: the
-//! insert is `ON CONFLICT DO NOTHING` under row-level security, a key is judged against
-//! `computer.shared_file` and the database clock, and the sweep stays the only deleter.
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -25,7 +22,6 @@ fn now_secs() -> i64 {
     .unwrap()
 }
 
-/// A listing of fixed objects that also deletes (the sweep of the race tests shares it).
 struct Lister {
     objects: Mutex<Vec<ListedObject>>,
     deletes: AtomicUsize,
@@ -130,7 +126,6 @@ fn files(e: &Env, bucket: &Arc<Lister>) -> SharedFiles {
     )
 }
 
-/// `(delete_after, delete_attempted_at set)` of one release row, as epoch seconds.
 async fn row(e: &Env, user: &str, key: &str) -> Option<(i64, bool)> {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     let got = sqlx::query_as(
@@ -172,7 +167,6 @@ async fn an_old_unreferenced_object_gets_a_release_row_with_the_normal_window_an
     assert_eq!(report.counts.inserted, 1);
     assert_eq!(released(&e, &c.user_id).await, vec![old.clone()]);
 
-    // delete_after is the database clock plus the 7-day window, no mark.
     let (after, marked) = row(&e, &c.user_id, &old).await.unwrap();
     assert!(!marked);
     let wait = after - now_secs();
@@ -257,7 +251,6 @@ async fn an_existing_release_row_keeps_its_time_and_its_mark() {
         .await
         .unwrap();
     svc.delete(&c, "a.txt", Some(1)).await.unwrap();
-    // Earlier than any default, with a mark: an upsert would move the first and clear the second.
     let mut tx = scoped(&e.admin, "platform_api_files", &c.user_id).await;
     sqlx::query(
         "UPDATE computer.shared_object_release SET delete_after = delete_after - interval '6 days', \
@@ -285,7 +278,6 @@ async fn a_key_of_another_tenant_is_refused_before_any_write_and_the_table_check
     let (a, b) = (caller(&e).await, caller(&e).await);
     let foreign = object(tool_key(&b.user_id), OLD);
     let mine = object(tool_key(&a.user_id), OLD);
-    // The store call itself refuses a batch holding another user's key: nothing of it is written.
     let err = e
         .store
         .record_orphans(
@@ -299,7 +291,6 @@ async fn a_key_of_another_tenant_is_refused_before_any_write_and_the_table_check
     assert_eq!(err, SharedError::Invalid("key_outside_prefix"));
     assert_eq!(released(&e, &a.user_id).await, Vec::<String>::new());
     assert_eq!(released(&e, &b.user_id).await, Vec::<String>::new());
-    // Even with the code guard gone, the CHECK of migration 0305 refuses the insert.
     let mut tx = scoped(&e.admin, "platform_api_files", &a.user_id).await;
     let direct = sqlx::query(
         "INSERT INTO computer.shared_object_release (user_id, object_key) VALUES ($1::text, $2)",
@@ -311,7 +302,6 @@ async fn a_key_of_another_tenant_is_refused_before_any_write_and_the_table_check
     assert!(direct.is_err(), "the table accepted another tenant's key");
     tx.rollback().await.unwrap();
 
-    // Through the whole backfill, a key goes to the user it names and to nobody else.
     let bucket = Lister::new(vec![mine.clone(), foreign.clone()]);
     run(&e, &bucket, live()).await;
     assert_eq!(released(&e, &a.user_id).await, vec![mine.key]);
@@ -333,7 +323,6 @@ async fn a_commit_after_the_backfill_keeps_the_object_when_the_sweep_runs() {
 
     run(&e, &bucket, live()).await;
     assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
-    // The VM now commits the very same content-addressed object: the row is unmarked, so it works.
     svc.commit(&c, "a.txt", &sha(1), 10, "", Some(0))
         .await
         .unwrap();
@@ -404,7 +393,6 @@ async fn a_second_run_inserts_nothing_new() {
     );
 }
 
-/// Marks of one user: `(count, age of the mark in seconds)`; sets them through the table.
 async fn mark_rows(e: &Env, c: &Caller, keys: &[String], mark_age_secs: i64) {
     let mut tx = scoped(&e.admin, "platform_api_files", &c.user_id).await;
     for key in keys {
@@ -432,7 +420,6 @@ async fn the_health_counts_see_every_tenant_and_count_only_marks_older_than_the_
         .await
         .unwrap()
         .unwrap();
-    // A mark younger than the settle time and one just under a day are not stale; two days old is.
     mark_rows(&e, &a, &[tool_key(&a.user_id)], DELETE_SETTLE_SECS - 100).await;
     mark_rows(&e, &a, &[web_key(&a.user_id)], MARK_ALERT_SECS - 300).await;
     mark_rows(&e, &b, &[tool_key(&b.user_id)], 2 * MARK_ALERT_SECS).await;
@@ -447,9 +434,6 @@ async fn the_health_counts_see_every_tenant_and_count_only_marks_older_than_the_
         1,
         "{before:?} {after:?}"
     );
-    // The counts are global and other tests add and remove rows while this one runs, so a
-    // difference to `before` could be hit by their deletes: only this test's own three rows are
-    // certain to be there, as a lower bound.
     assert!(after.marks_total >= 3, "{after:?}");
     assert!(after.release_rows >= 3, "{after:?}");
     assert!(
@@ -457,7 +441,6 @@ async fn the_health_counts_see_every_tenant_and_count_only_marks_older_than_the_
         "{after:?}"
     );
 
-    // A longer alert age counts fewer; the age is clamped, never an error.
     let long = e
         .store
         .release_health(3 * MARK_ALERT_SECS)
@@ -524,7 +507,6 @@ async fn a_sweep_reports_the_health_it_read() {
     assert!(report.health.is_some());
 }
 
-/// The real store with no due users, so a sweep here touches no other test's rows.
 struct NoUsers<'a>(&'a PgStore);
 
 #[async_trait]

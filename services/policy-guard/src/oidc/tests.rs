@@ -1,5 +1,3 @@
-//! Verifier tests with a locally generated key and an axum JWKS stub.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -183,7 +181,6 @@ async fn unreachable_jwks_is_unavailable() {
     assert_eq!(v.verify(&token).await, Err(OidcError::Unavailable));
 }
 
-/// A P-384 key made by rcgen; its JWK carries the 48-byte coordinates.
 fn p384_key(kid: &str) -> Key {
     Key {
         kid: kid.to_string(),
@@ -258,13 +255,11 @@ async fn an_rs384_token_verifies_and_a_wrong_signature_does_not() {
     let enc = EncodingKey::from_rsa_pem(rsa_key("rsa2048", "pem").as_bytes()).unwrap();
     let token = encode(&h, &good, &enc).unwrap();
     assert_eq!(v.verify(&token).await.unwrap().subject, "user-1");
-    // The same token signed by another RSA key: that key is not the one in the JWKS.
     let other = EncodingKey::from_rsa_pem(rsa_key("rsa1024", "pem").as_bytes()).unwrap();
     let forged = encode(&h, &good, &other).unwrap();
     assert_eq!(v.verify(&forged).await, Err(OidcError::Invalid));
 }
 
-/// A token header and payload with an arbitrary `alg`, signature part `sig`.
 fn raw_token(alg: &str, kid: &str, sig: &str) -> String {
     let header = URL_SAFE_NO_PAD.encode(json!({"alg": alg, "typ": "JWT", "kid": kid}).to_string());
     let payload = URL_SAFE_NO_PAD.encode(claims(ISS, AUD, now() + 600).to_string());
@@ -276,7 +271,6 @@ async fn hs256_none_and_unlisted_algorithms_are_still_refused() {
     let key = Key::new("k1");
     let (_, url) = serve(&[&key]).await;
     let v = verifier(url);
-    // A real HS256 token, MACed with the public x coordinate as the secret (key confusion).
     let mut h = Header::new(Algorithm::HS256);
     h.kid = Some("k1".into());
     let secret = key.jwk()["x"].as_str().unwrap().to_string();
@@ -297,10 +291,7 @@ async fn hs256_none_and_unlisted_algorithms_are_still_refused() {
     }
 }
 
-/// Fixed RSA keys made with `openssl genpkey -algorithm RSA`: each its PKCS#8 PEM and its
-/// base64url modulus.
 const RSA_KEYS: &str = include_str!("rsa_keys.json");
-/// The base64url encodings of e = 65537, 2, 65536, 2^33 + 1 and 65537 with a leading zero byte.
 const E_65537: &str = "AQAB";
 const E_TWO: &str = "Ag";
 const E_EVEN: &str = "AQAA";
@@ -364,7 +355,6 @@ async fn rsa_keys_ring_refused_are_dropped() {
     assert_eq!(v.verify(&small).await, Err(OidcError::Invalid));
 }
 
-/// An odd modulus of `len` bytes with a non-zero leading byte.
 fn modulus_of(len: usize) -> Vec<u8> {
     let mut n = vec![0xff; len];
     n[0] = 0x80;

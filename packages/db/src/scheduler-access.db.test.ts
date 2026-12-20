@@ -15,7 +15,6 @@ import {
   inTx,
 } from './__fixtures__/db.js';
 
-/** Top of the ULID range: keeps fixtures after any real rows for pagination checks. */
 const TOP = '7' + 'Z'.repeat(ULID_LENGTH - 3);
 const top = (suffix: string): string => TOP + suffix;
 

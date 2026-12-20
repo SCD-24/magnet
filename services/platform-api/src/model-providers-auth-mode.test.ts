@@ -70,7 +70,6 @@ afterAll(async () => {
 });
 
 describe('write responses come from the fresh list', () => {
-  // The real gateway returns the written connection without the three derived fields.
   const written = {
     ...conn,
     provider: 'anthropic',

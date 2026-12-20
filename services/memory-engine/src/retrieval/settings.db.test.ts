@@ -1,9 +1,3 @@
-/**
- * The embedding setting and index status over real Postgres, read and written as a role with
- * exactly memory-engine's two privilege roles. Each test runs in one transaction that takes the
- * migration lock first and is always rolled back (inTx of retrieval-harness.ts); the store's own
- * transactions become savepoints of it. Skipped without DATABASE_URL.
- */
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { peerSpiffeId, spiffeId } from '@magnet/service-kit';
@@ -30,14 +24,12 @@ const FILE_CHUNK_SQL = `INSERT INTO memory.index_chunk (id, user_id, source, sou
 const QUEUE_SQL = `INSERT INTO memory.index_queue (user_id, source, source_id, attempts)
   VALUES ($1, 'memory', $2, $3)`;
 
-/** The store's transaction statements, as savepoints of the test transaction. */
 const NESTED: Record<string, string> = {
   BEGIN: 'SAVEPOINT settings_store',
   COMMIT: 'RELEASE SAVEPOINT settings_store',
   ROLLBACK: 'ROLLBACK TO SAVEPOINT settings_store',
 };
 
-/** A pool whose one client is the test transaction, switched to the engine role. */
 function txPool(c: pg.PoolClient): pg.Pool {
   const client = {
     query: (sql: string, params?: unknown[]) => c.query(NESTED[sql] ?? sql, params),
@@ -84,7 +76,6 @@ describe.skipIf(!hasDb)('retrieval settings (requires DATABASE_URL)', () => {
     await pool.end();
   });
 
-  /** Runs `fn` with a fresh user, the engine role created and a pool over the test transaction. */
   const run = (fn: (c: pg.PoolClient, p: pg.Pool, user: string) => Promise<void>) => {
     const user = unique();
     return inTx(pool, user, async (c) => {

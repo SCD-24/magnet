@@ -1,8 +1,3 @@
-//! Sub-agent workspaces: making, ending and merging the git worktrees (or plain folders) the VM
-//! daemon keeps for an agent's sub-agents. No action token covers these calls, so each one first
-//! confirms the agent is the user's, then finds the agent's VM, refuses one off the target image
-//! and records activity on it before the daemon is called.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,21 +13,12 @@ use crate::store::{StoreError, VmKey, VmRow};
 
 use super::super::{driver_status, vm_not_ready, Lifecycle};
 
-/// Longest wake a prepare or a merge goes on from. The caller's deadline covers the wake and the
-/// driver call, so after a longer wake the call answers `vm_not_ready` and the driver call of the
-/// caller's next try starts with its whole bound left.
 const WORKSPACE_WAKE_BUDGET: Duration = Duration::from_secs(5);
-/// Error of a workspace call on a VM off the target image, or whose daemon lacks the RPC.
 pub(super) const VM_IMAGE_OUTDATED: &str = "vm_image_outdated";
-/// Error of a workspace call that passed the driver's or the daemon's deadline.
 const WORKSPACE_TIMED_OUT: &str = "workspace_timed_out";
-/// Error of a workspace call the daemon refused as invalid; the daemon's own text is not passed on.
 const WORKSPACE_INVALID: &str = "workspace_invalid_argument";
-/// How every driver error of a daemon answer starts (`daemon_refusal` in `desktop/workspace.rs`).
 const DAEMON_PREFIX: &str = "vm-daemon: ";
-/// The driver error of a workspace call that passed its deadline (`desktop/workspace.rs`).
 const DRIVER_DEADLINE: &str = "vm-daemon: workspace deadline exceeded";
-/// The daemon's `FAILED_PRECONDITION` refusals that are passed on as they are.
 const DAEMON_REFUSALS: [&str; 4] = [
     "workspace_git_failed",
     "workspace_refused",
@@ -40,15 +26,11 @@ const DAEMON_REFUSALS: [&str; 4] = [
     "workspace_target_missing",
 ];
 
-/// The daemon's message in the driver error text `text`, when the daemon answered `code`.
 pub(super) fn refusal_of(text: &str, code: Code) -> Option<&str> {
     let answer = text.strip_prefix(DAEMON_PREFIX)?;
     answer.strip_prefix(&format!("{code}: "))
 }
 
-/// The status of a failed workspace driver call: a known daemon refusal keeps its message, a
-/// daemon without the RPC is an outdated image, a deadline is `workspace_timed_out`, and a daemon
-/// `INVALID_ARGUMENT` answers a fixed text, because its message can quote agent text.
 fn workspace_status(e: &DriverError) -> Status {
     let text = e.message();
     if text == DRIVER_DEADLINE || refusal_of(text, Code::DeadlineExceeded).is_some() {
@@ -67,8 +49,6 @@ fn workspace_status(e: &DriverError) -> Status {
     }
 }
 
-/// Whether a wake that took `took` leaves the driver call its whole bound: `UNAVAILABLE`
-/// (`vm_not_ready`) once it took longer than [`WORKSPACE_WAKE_BUDGET`].
 fn within_wake_budget(took: Duration) -> Result<(), Status> {
     if took > WORKSPACE_WAKE_BUDGET {
         return Err(vm_not_ready());
@@ -77,11 +57,6 @@ fn within_wake_budget(took: Duration) -> Result<(), Status> {
 }
 
 impl Lifecycle {
-    /// Makes the workspace `req` names on the VM of `req.agent_id`, an agent of `user_id`
-    /// (`PERMISSION_DENIED`, `agent_not_owned`, otherwise). The VM is woken first; a wake longer
-    /// than [`WORKSPACE_WAKE_BUDGET`] answers `UNAVAILABLE` (`vm_not_ready`) without a driver
-    /// call. A VM off the target image answers `FAILED_PRECONDITION` (`vm_image_outdated`), one
-    /// held by a driver call `UNAVAILABLE` (`vm_busy`). The call counts as VM activity.
     pub async fn prepare_sub_agent_workspace(
         self: &Arc<Self>,
         user_id: &str,
@@ -94,10 +69,6 @@ impl Lifecycle {
         made.map_err(|e| workspace_status(&e))
     }
 
-    /// Ends `sub_agent_id`'s workspace on the VM of `agent_id`, an agent of `user_id`, with the
-    /// refusals of [`Self::prepare_sub_agent_workspace`], except that it never wakes the VM: one
-    /// that is not RUNNING answers `FAILED_PRECONDITION` (`vm_not_running`), and the caller asks
-    /// again later.
     pub async fn finish_sub_agent_workspace(
         self: &Arc<Self>,
         user_id: &str,
@@ -115,10 +86,6 @@ impl Lifecycle {
         finish.await.map_err(|e| workspace_status(&e))
     }
 
-    /// Merges the branches `req` names on the VM of `req.agent_id`, an agent of `user_id`, with
-    /// the wake and the refusals of [`Self::prepare_sub_agent_workspace`]. While the driver call
-    /// runs, activity is recorded again every tenth of the idle pause timeout, so the idle loop
-    /// never pauses the VM under a merge.
     pub async fn merge_sub_agent_workspaces(
         self: &Arc<Self>,
         user_id: &str,
@@ -131,9 +98,6 @@ impl Lifecycle {
         merged.map_err(|e| workspace_status(&e))
     }
 
-    /// Where `agent_id`'s workspaces live: the VM its settings place it on. `PERMISSION_DENIED`
-    /// (`agent_not_owned`) unless `user_id` owns the agent: no action token vouches for the pair
-    /// here, and the settings of an agent that is not the user's read as the defaults.
     async fn workspace_key(&self, user_id: &str, agent_id: &str) -> Result<VmKey, Status> {
         if !self.store.agent_exists(user_id, agent_id).await? {
             return Err(Status::from(StoreError::AgentNotOwned));
@@ -141,18 +105,12 @@ impl Lifecycle {
         Ok(self.place(user_id, agent_id).await?.key)
     }
 
-    /// Wakes the VM for `key` and waits until it runs, as an action does; `UNAVAILABLE`
-    /// (`vm_not_ready`) when that took longer than [`WORKSPACE_WAKE_BUDGET`]. The wake runs on
-    /// its own task, so the caller's next try finds the VM running.
     pub(super) async fn wake_for_workspace(self: &Arc<Self>, key: &VmKey) -> Result<(), Status> {
         let begun = Instant::now();
         self.wait_running(key).await?;
         within_wake_budget(begun.elapsed())
     }
 
-    /// The RUNNING VM for `key`, on the target image and with activity recorded on it:
-    /// `FAILED_PRECONDITION` (`vm_not_running`, `vm_image_outdated`) or `UNAVAILABLE` (`vm_busy`)
-    /// otherwise.
     pub(super) async fn workspace_vm(&self, key: &VmKey, agent_id: &str) -> Result<VmRow, Status> {
         let vm = self.running_vm(key, agent_id).await?;
         if self.off_target(&vm).await {
@@ -161,8 +119,6 @@ impl Lifecycle {
         self.active_vm(key, agent_id).await
     }
 
-    /// The driver's merge of `req` on the RUNNING `vm`, recording activity on it every
-    /// [`activity_interval`] of the idle pause timeout meanwhile; a failed record is logged.
     async fn merge_active(
         &self,
         vm: &VmRow,
@@ -199,9 +155,7 @@ mod tests {
     const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
     const SUB: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
     const START: i64 = 1_000_000;
-    /// A configured pause timeout far shorter than the default, in seconds.
     const SHORT_PAUSE: i64 = 30;
-    /// How long the fake driver holds a merge open (virtual time).
     const MERGE_HELD: Duration = Duration::from_secs(300);
 
     struct Fx {
@@ -262,7 +216,6 @@ mod tests {
         }
     }
 
-    /// A merge the driver holds open records activity once per activity interval of `pause_after`.
     async fn a_held_merge_records_activity_each_interval(pause_after: i64) {
         let f = fixture(pause_after);
         f.lc.ensure_running(&key()).await.unwrap();
@@ -273,7 +226,6 @@ mod tests {
                 async move { lc.merge_sub_agent_workspaces(USER, &merge_request()).await },
             );
         let every = activity_interval(pause_after);
-        // Look a second after each tick, never at the same instant.
         tokio::time::sleep(Duration::from_secs(1)).await;
         for _ in 0..3 {
             f.clock.advance(i64::try_from(every.as_secs()).unwrap());

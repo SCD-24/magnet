@@ -5,11 +5,10 @@ import type { UsageReportLoopOptions } from './usage-report-loop.js';
 import type { PostJson } from './usage-report.js';
 import { KEY, KEY_ID, PUBLIC_KEYS, activePayload, activeRow, signToken } from './lease-harness.js';
 
-const INSTANCE_ID = '00000000-8a52-4b1f-9c57-0d2b7a4e9f10'; // offset 0: any time of day is allowed
-const LATE_INSTANCE_ID = '0001517f-8a52-4b1f-9c57-0d2b7a4e9f10'; // 0x1517f = 86399 seconds
+const INSTANCE_ID = '00000000-8a52-4b1f-9c57-0d2b7a4e9f10';
+const LATE_INSTANCE_ID = '0001517f-8a52-4b1f-9c57-0d2b7a4e9f10';
 const URL_OK = 'https://heartbeat.example.test/v1/report?token=secret-token';
 const NOON = Date.parse('2026-12-01T12:00:00Z');
-/** A stored lease token for `instanceId`, valid for 100 days from NOON. */
 const tokenFor = (instanceId: string): string =>
   signToken(
     activePayload({
@@ -21,7 +20,6 @@ const tokenFor = (instanceId: string): string =>
   );
 
 interface Script {
-  /** What the claim INSERT returns: a row, or none (another pod owns the day), or an error. */
   claim?: { id: string } | 'none' | Error;
   counts?: { total: number; approved: number; active_30d: number } | Error;
   finish?: Error;
@@ -29,7 +27,6 @@ interface Script {
   instanceId?: string;
 }
 
-/** A pool that records every statement and answers by what the statement is. */
 function fakePool(script: Script = {}) {
   const log: { sql: string; params?: unknown[] }[] = [];
   let held = 0;
@@ -163,7 +160,6 @@ describe('startUsageReportLoop: schedule (R5, R11)', () => {
     await vi.advanceTimersByTimeAsync(MIN_WAIT_MS - 1);
     expect(f.query).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
-    // The tick verifies the stored lease (WebCrypto), so wait for it to finish before counting.
     await loop.stop();
     expect(o.post).toHaveBeenCalledTimes(1);
   });
@@ -172,7 +168,6 @@ describe('startUsageReportLoop: schedule (R5, R11)', () => {
     vi.useFakeTimers();
     const f = fakePool({ claim: 'none' });
     const o = options(f.pool, { random: () => 0.5 });
-    // A tick ends with its debug line; the next wait starts only then (the lease check is WebCrypto).
     const tickDone = new Promise<void>((resolve) =>
       o.logger.debug.mockImplementation(() => resolve()),
     );

@@ -1,8 +1,3 @@
-//! `devflow outline <file>` and `devflow symbol <name>`: declarations and their source.
-//!
-//! Declarations come from universal-ctags when it runs, else from a plain-text
-//! scan for common declaration keywords. Nesting is the indent of the declaring line.
-
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -15,31 +10,22 @@ use crate::cli::Ctx;
 use crate::git;
 use crate::out::{Fail, Report};
 
-/// Most source lines `devflow symbol` prints for one declaration.
 pub const MAX_SYMBOL_LINES: usize = 200;
 
-/// The flag that narrows `devflow symbol` to a folder.
 const SCOPE_FLAG: &str = "--scope";
 
-/// The tag generator looked up on PATH.
 const CTAGS: &str = "ctags";
 
-/// Words that start a declaration in the plain-text fallback, with an optional
-/// modifier prefix and generics, then the declared name.
 const DECLARATION: &str = r"^\s*(?:(?:pub(?:\([^)]*\))?|export|default|async|abstract|unsafe|static|declare|const)\s+)*(fn|function|class|struct|enum|trait|impl|interface|type|mod|def|func|const)(?:\s+|<[^>]*>\s*)([A-Za-z_$][A-Za-z0-9_$]*)";
 
-/// One declaration found in a file.
 #[derive(Debug, Clone)]
 struct Decl {
     name: String,
     kind: String,
-    /// 1-based line.
     line: usize,
-    /// Leading whitespace characters of the declaring line.
     indent: usize,
 }
 
-/// A tag as ctags reports it.
 struct Tag {
     path: String,
     name: String,
@@ -47,7 +33,6 @@ struct Tag {
     line: usize,
 }
 
-/// Which finder produced the declarations.
 #[derive(Clone, Copy)]
 enum Finder {
     Ctags,
@@ -63,14 +48,12 @@ impl Finder {
     }
 }
 
-/// Declarations per file (path relative to the repo root), and the finder used.
 struct Found {
     finder: Finder,
     texts: BTreeMap<String, String>,
     decls: BTreeMap<String, Vec<Decl>>,
 }
 
-/// `devflow outline <file>`.
 pub fn outline(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let [file] = args else {
         return Err(Fail::usage("usage: devflow outline <file>"));
@@ -86,7 +69,6 @@ pub fn outline(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     })
 }
 
-/// `devflow symbol <name> [--scope <dir>]`.
 pub fn symbol(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let (name, scope) = symbol_args(args)?;
     let root = &ctx.repo.root;
@@ -106,7 +88,6 @@ pub fn symbol(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     })
 }
 
-/// Source lines and match records of every declaration called `name`.
 fn named_declarations(found: &Found, name: &str) -> (Vec<String>, Vec<Value>) {
     let (mut items, mut matches) = (Vec::new(), Vec::new());
     for (path, decls) in &found.decls {
@@ -136,7 +117,6 @@ fn symbol_args(args: &[String]) -> Result<(&str, Option<&str>), Fail> {
     Ok((name.ok_or_else(usage)?, scope))
 }
 
-/// The file as a path relative to the repo root; it must exist and lie inside the repo.
 fn resolve_file(root: &Path, arg: &str) -> Result<String, Fail> {
     let given = Path::new(arg);
     let found = [given.to_path_buf(), root.join(given)]
@@ -153,7 +133,6 @@ fn relative(root: &Path, path: &Path) -> Result<String, Fail> {
         .map_err(|_| Fail::usage(format!("outside the repo: {}", path.display())))
 }
 
-/// Tracked files, optionally limited to `scope` (relative to the repo root, or absolute).
 fn list_files(root: &Path, scope: Option<&str>) -> Result<Vec<String>, Fail> {
     let mut args = vec!["ls-files".to_owned(), "-z".to_owned()];
     if let Some(scope) = scope {
@@ -194,7 +173,6 @@ fn scope_pathspec(root: &Path, scope: &str) -> Result<String, Fail> {
     })
 }
 
-/// Reads the files and finds their declarations with ctags, else by text scan.
 fn find_declarations(root: &Path, files: &[String]) -> Found {
     let texts: BTreeMap<String, String> = files
         .iter()
@@ -212,7 +190,6 @@ fn find_declarations(root: &Path, files: &[String]) -> Found {
     }
 }
 
-/// Runs ctags once over the files; `None` when it is missing or fails.
 fn run_ctags(root: &Path, files: &[String]) -> Option<Vec<Tag>> {
     let mut child = Command::new(CTAGS)
         .args(["--options=NONE", "--quiet", "--output-format=json"])
@@ -297,7 +274,6 @@ fn fallback_decls(texts: &BTreeMap<String, String>) -> BTreeMap<String, Vec<Decl
     decls
 }
 
-/// Orders by line and drops a second tag for the same name on the same line.
 fn tidy(decls: &mut Vec<Decl>) {
     decls.sort_by(|a, b| (a.line, &a.name).cmp(&(b.line, &b.name)));
     decls.dedup_by(|a, b| a.line == b.line && a.name == b.name);
@@ -307,8 +283,6 @@ fn indent_of(line: &str) -> usize {
     line.chars().take_while(|c| c.is_whitespace()).count()
 }
 
-/// Last line of the declaration: before the next declaration at the same or lower
-/// nesting, or the end of the file; trailing blank lines are not part of it.
 fn decl_end(decls: &[Decl], index: usize, total: usize) -> usize {
     let decl = &decls[index];
     let next = decls[index + 1..]
@@ -317,7 +291,6 @@ fn decl_end(decls: &[Decl], index: usize, total: usize) -> usize {
     next.map_or(total, |other| other.line - 1).max(decl.line)
 }
 
-/// The declaration's header line and its source lines, cut at `MAX_SYMBOL_LINES`.
 fn render(path: &str, decl: &Decl, end: usize, text: &str) -> Vec<String> {
     let body: Vec<&str> = text
         .lines()

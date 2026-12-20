@@ -31,7 +31,6 @@ type Policy = {
   };
 };
 
-/** Services whose env points TEMPORAL_ADDRESS at the in-cluster frontend (the manifest is the source). */
 function temporalClients(): string[] {
   const manifest = parse(read('deploy/services.yaml')) as {
     services: { name: string; deploy?: { kubernetes?: unknown }; env?: Record<string, string> }[];
@@ -45,8 +44,6 @@ function temporalClients(): string[] {
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart: the unit job installs helm and builds the chart dependencies, and the
-// no-skipped-tests gate would otherwise only notice a skip, not say why.
 const helmRequired = process.env['CI'] === 'true';
 
 function render(...args: string[]): Policy[] {
@@ -130,7 +127,6 @@ describe('Temporal frontend NetworkPolicy (#906)', () => {
       const [policy] = render();
       const [clients, internal, ...more] = policy?.spec.ingress ?? [];
       expect(more).toHaveLength(0);
-      // Every rule has a `from` (a rule without one would allow every source).
       for (const rule of [clients, internal]) expect(rule?.from?.length ?? 0).toBeGreaterThan(0);
       expect(clients?.ports).toEqual([{ protocol: 'TCP', port: 7233 }]);
       const sel = clients?.from?.[0]?.podSelector;
@@ -252,7 +248,6 @@ describe('Temporal frontend NetworkPolicy (#906)', () => {
           'app.kubernetes.io/part-of': 'magnet',
         });
       }
-      // A service that does not talk to Temporal is not in the allow list.
       expect(temporalClients()).not.toContain('platform-api');
     });
 
@@ -321,7 +316,6 @@ describe('Temporal frontend NetworkPolicy (#906)', () => {
             ),
           ).toThrow(/from/);
         }
-        // A peer with only unknown keys is as empty as `{}`.
         expect(() =>
           render('--set-json', `networkPolicy.temporalFrontend.${key}=[{"from":[{"bogus":1}]}]`),
         ).toThrow(/from/);

@@ -1,7 +1,3 @@
-/**
- * Guards the standards route of the Playwright mock server against drifting from the contract:
- * the seeded open plan has no repository file, and the decide route answers like platform-api.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PlanDetail } from '@magnet/api-contract/plan-view';
 import { ORIGIN } from '../../e2e/mock/http.js';
@@ -15,7 +11,6 @@ const OTHER_SHA = 'f'.repeat(64);
 
 type Handler = (req: IncomingMessage, res: ServerResponse, url: URL) => boolean;
 
-/** Sends a request to the handler; resolves with the recorded status and JSON body. */
 function send(method: string, path: string, body?: unknown, handler: Handler = handlePlans) {
   return new Promise<{ status: number; body: unknown }>((resolve) => {
     let status = 0;
@@ -33,7 +28,6 @@ function send(method: string, path: string, body?: unknown, handler: Handler = h
   });
 }
 
-/** A plan whose repository file waits, served by the standards handler alone. */
 function waitingPlan() {
   const repo = { sha256: SHA, state: 'pending' as const, loosens: [], updated_at: 'now' };
   const plan = { standards: { merged: null, repo } };

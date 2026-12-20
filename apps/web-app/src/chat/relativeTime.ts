@@ -2,12 +2,6 @@ const MS_PER_MINUTE = 60000;
 const MINUTES_PER_HOUR = 60;
 const HOURS_PER_DAY = 24;
 
-/**
- * A moment as words relative to now, such as "in 10 minutes" or "4 minutes ago".
- * @param iso - the moment, as an ISO timestamp.
- * @param now - current time in ms.
- * @returns the words, or null when the timestamp cannot be read.
- */
 export function formatRelative(iso: string, now: number): string | null {
   const at = Date.parse(iso);
   if (Number.isNaN(at)) return null;

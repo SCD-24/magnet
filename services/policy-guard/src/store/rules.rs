@@ -1,5 +1,3 @@
-//! User rule loading.
-
 use serde_json::Value;
 use sqlx::Row;
 
@@ -23,7 +21,6 @@ fn mode_of(s: &str) -> RuleMode {
 }
 
 impl Store {
-    /// Loads all of the user's rules (expired ones flagged, not dropped).
     pub async fn load_rules(&self, user_id: &str) -> Result<Vec<Rule>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
         let rows = sqlx::query(
@@ -49,23 +46,15 @@ impl Store {
     }
 }
 
-/// A standing rule created from an approval.
 #[derive(Debug, Clone, Copy)]
 pub struct NewRule<'a> {
-    /// Rule id (used only when no rule exists for the approval yet).
     pub id: &'a str,
-    /// Owning user.
     pub user_id: &'a str,
-    /// Agent the rule is scoped to (the approval's agent).
     pub agent_id: &'a str,
-    /// Match conditions.
     pub conditions: &'a Value,
-    /// The approval this rule was converted from.
     pub approval_id: &'a str,
 }
 
-/// Takes a transaction lock on the (user, agent, conditions) shape and returns the id of an
-/// existing `allow` rule with that shape, so identical always-allow rules are not inserted twice.
 async fn existing_allow_rule(tx: &mut Tx, r: &NewRule<'_>) -> Result<Option<String>, sqlx::Error> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended($1::text || '|' || $2::text || '|' || \
@@ -89,8 +78,6 @@ async fn existing_allow_rule(tx: &mut Tx, r: &NewRule<'_>) -> Result<Option<Stri
     Ok(row.map(|(id,)| id))
 }
 
-/// Creates an `allow` rule for the approval, or returns the one already created for it.
-/// An identical `allow` rule for the same user, agent and conditions is reused, not duplicated.
 pub async fn insert_rule_from_approval(
     tx: &mut Tx,
     r: &NewRule<'_>,

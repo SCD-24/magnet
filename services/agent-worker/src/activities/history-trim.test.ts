@@ -27,7 +27,6 @@ const use = (id: string): ModelMessage => ({
   blocks: [{ type: 'tool_use', id, name: 'web', input: { q: id } }],
 });
 
-/** A task message, then `n` rounds of a tool use and a result of `chars`. */
 function conversation(n: number, chars = BIG): ModelMessage[] {
   const messages: ModelMessage[] = [{ role: 'user', blocks: [{ type: 'text', text: 'task' }] }];
   for (let i = 0; i < n; i++) {
@@ -55,10 +54,9 @@ describe('trimHistory', () => {
   });
 
   it('drops the oldest tool results first and keeps the newest ones intact', () => {
-    const out = trimHistory(conversation(8), MAX); // about 80_000 chars against 40_000
+    const out = trimHistory(conversation(8), MAX);
     const dropped = resultsOf(out).map(isDropped);
     expect(dropped.indexOf(false)).toBeGreaterThan(0);
-    // Once a result is kept, every newer one is kept too.
     expect(dropped.slice(dropped.indexOf(false)).every((d) => !d)).toBe(true);
     expect(dropped.at(-1)).toBe(false);
     expect(historyChars(out)).toBeLessThanOrEqual(MAX + 4 * BIG);
@@ -104,7 +102,6 @@ describe('trimHistory', () => {
         }),
       ],
     };
-    // The 10_000 text characters count, not the 5 of `content` and not the image's 500_000.
     expect(historyChars(messages)).toBe(historyChars(conversation(8)));
     const first = resultsOf(trimHistory(messages, MAX))[0];
     expect(first?.parts).toBeUndefined();
@@ -136,8 +133,6 @@ describe('trimHistory', () => {
       if (dropped !== previous) moves++;
       previous = dropped;
     }
-    // 35 rounds were added, 10_000 chars each; a step is MAX / 4 = 10_000 chars, so allow
-    // one move per round at most, and require that the first dropped results never change back.
     expect(moves).toBeGreaterThan(0);
     const at = (n: number) => resultsOf(trimHistory(conversation(n), MAX)).filter(isDropped);
     expect(at(30).length).toBeGreaterThanOrEqual(at(20).length);

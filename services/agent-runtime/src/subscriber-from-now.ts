@@ -5,13 +5,6 @@ import type { EventSubscriberSpec, Subscriber, SubscriberDeps } from './subscrib
 const SEED_CURSOR = `INSERT INTO runtime.subscription_cursor (name, last_event_id, updated_at)
   VALUES ($1, $2, now()) ON CONFLICT (name) DO NOTHING`;
 
-/**
- * Create an event subscriber whose brand-new cursor starts at "now": events from before it
- * existed are not replayed. An existing cursor is left as it is.
- * @param deps - pool, LISTEN client factory, clients and logger.
- * @param spec - cursor name, event query and per-event handler.
- * @returns start/stop/drain controls.
- */
 export function createEventSubscriberFromNow(
   deps: SubscriberDeps,
   spec: EventSubscriberSpec,

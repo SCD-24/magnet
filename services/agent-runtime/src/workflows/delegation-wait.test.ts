@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-/*
- * The two-phase wait of delegations (#884 B2b), without a Temporal server: `condition` is a
- * fake-timer poll, `patched` is switchable, and the runs are plain objects.
- */
 const sdk = vi.hoisted(() => ({
   patches: new Set<string>(),
   warn: vi.fn(),
@@ -11,7 +7,6 @@ const sdk = vi.hoisted(() => ({
   pending: [] as Array<() => void>,
 }));
 
-/** The wrap-up scope: `run` calls the function; `cancel` ends the pending requests as the SDK does. */
 class FakeScope {
   cancelled = false;
   constructor() {

@@ -10,7 +10,6 @@ const DESCRIPTION_PLACEHOLDER = 'What this agent is for, in one line';
 const INSTRUCTIONS_HELP =
   'The agent follows these on every turn. Changes apply from its next turn.';
 const INSTRUCTIONS_HELP_ID = 'profile-instructions-help';
-/** The instructions counter appears from here, and turns to a warning at INSTRUCTIONS_WARN_AT. */
 const INSTRUCTIONS_COUNTER_FROM = 30000;
 const INSTRUCTIONS_WARN_AT = 32000;
 const DESCRIPTION_LINES = { minLines: 2, maxLines: 4 };
@@ -20,15 +19,10 @@ interface FieldProps {
   editor: ProfileEditor;
   field: ProfileField;
   label: string;
-  /** Character limit shown as a counter; none for a field without one. */
   max?: number;
-  /** Text length as the limit counts it. */
   used?: number;
-  /** The counter shows only from this length; always when absent. */
   counterFrom?: number;
-  /** The counter turns to a warning from this length. */
   warnAt?: number;
-  /** Helper text under the control, tied to it with aria-describedby. */
   help?: { id: string; text: string };
   control: (props: ControlProps) => ReactNode;
 }
@@ -161,10 +155,6 @@ function titleControl(titleInput: RefObject<HTMLInputElement | null>) {
   };
 }
 
-/**
- * The version-conflict note. The live region is mounted (empty) with the form and only its text
- * changes on a 409: screen readers skip a live region that appears already holding its text.
- */
 function ConflictStatus({ editor }: { editor: ProfileEditor }) {
   return (
     <p className="settings-help profile-conflict" role="status">
@@ -239,10 +229,6 @@ function EditFields({ editor, titleInput }: EditProps) {
   );
 }
 
-/**
- * Escape leaves a clean draft (back to read mode) and never closes the panel: with unsaved edits
- * it does nothing, so the text is kept. Cmd/Ctrl+Enter saves from any field.
- */
 function handleKey(event: KeyboardEvent<HTMLFormElement>, editor: ProfileEditor): void {
   if (event.nativeEvent.isComposing) return;
   if (event.key === 'Escape') {
@@ -255,12 +241,6 @@ function handleKey(event: KeyboardEvent<HTMLFormElement>, editor: ProfileEditor)
   }
 }
 
-/**
- * The profile edit form: title, description and instructions with counters, a Cancel / Save
- * footer, Escape and Cmd/Ctrl+Enter keys.
- * @param props - the editor and the title input ref (focused when editing starts).
- * @returns the form.
- */
 export function ProfileEditForm({ editor, titleInput }: EditProps) {
   const submit = (event: FormEvent): void => {
     event.preventDefault();

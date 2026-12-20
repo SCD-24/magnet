@@ -1,13 +1,3 @@
--- Owning component: operational-store (built-in skill keys; additive, idempotent).
--- runtime.user_skills.builtin must equal "key is a built-in skill key". The five keys
--- ('install-non-debian-app', 'share-screenshot-or-file', 'web-research', 'report-from-files',
--- 'check-before-done') are the single list; BUILTIN_SKILL_KEYS in
--- packages/api-contract/src/skills.ts must match it. 0081 declared the CHECK unnamed with three
--- keys; this replaces it with the named constraint user_skills_builtin_keys. A rerun is a no-op.
--- The two new keys were valid custom keys before: a builtin=false row with either key is renamed to
--- <key>-custom (with its skill_version, agent_skill_optouts and skill_proposal rows), or the
--- constraint could not be added. As in 0126, FORCE RLS is lifted only for the rename (the migrator
--- has no app.user_id) and restored in this same transaction.
 DO $$
 DECLARE
   old_name text;

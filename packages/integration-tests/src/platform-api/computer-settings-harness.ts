@@ -1,13 +1,3 @@
-/**
- * Test harness of the computer settings and placement end-to-end tests (issue #223): the real
- * platform-api routes and desktop stream gateway over real Postgres and a real agent-registry,
- * talking gRPC to a recording Computer Runtime stub. The stub owns the settings the way the Rust
- * runtime does (compare-and-set on the version, ABORTED `version_conflict`) and resolves the VM of
- * an agent from its own stored settings, so the tests can prove that the caller never names one.
- *
- * Needs a Postgres reachable at `DATABASE_URL`; it is migrated on start. The pools run as the
- * existing `registry_service` and `platform_api_computer` roles (via `SET ROLE`).
- */
 import type { ConnectRouter } from '@connectrpc/connect';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
@@ -38,68 +28,43 @@ import type { ComputerRpc, Settings } from './computer-settings-stub.js';
 import { ALLOWED, plain, STEP_UP_SUFFIX, STUB_LIMITS } from './computer-settings-stub.js';
 import { stepUpVerifier } from './computer-settings-stub.js';
 
-/** Which of the two seeded users makes a request: `u` owns the agents, `v` is a stranger. */
 export type Caller = 'u' | 'v';
 
 export type { ComputerRpc } from './computer-settings-stub.js';
 
-/** One request the Computer stub received: the RPC and the message fields as sent. */
 export interface StubCall {
   rpc: ComputerRpc;
   req: Record<string, unknown>;
 }
 
-/** Outcome of a desktop stream upgrade attempt. */
 export interface StreamAttempt {
-  /** 101 when the gateway admitted the viewer, else the HTTP status it refused with. */
   status: number;
-  /** The `code` of a refusal body. */
   code?: string;
-  /** The `Retry-After` header of a refusal. */
   retryAfter?: string;
 }
 
-/** A running platform-api over real Postgres, a real registry and a recording Computer stub. */
 export interface ComputerSettingsHarness {
-  /** `http://127.0.0.1:<port>`. */
   base: string;
-  /** User who owns `agentU1` and `agentU2`. */
   userU: string;
-  /** User who owns `agentV`. */
   userV: string;
   agentU1: string;
   agentU2: string;
   agentV: string;
-  /** Every request the Computer stub received since the last {@link reset}. */
   calls: StubCall[];
-  /** Forget recorded calls, saved settings, running VMs and failure switches. */
   reset(): void;
-  /** Make the stub answer `rpc` with an error until {@link reset}. */
   failRpc(rpc: ComputerRpc, code?: Code): void;
-  /** Keep the registry bound but make its Agents service answer UNAVAILABLE (until closed). */
   failRegistry(): void;
-  /** Agent ids the stub reports on the shared computer (until {@link reset}). */
   setSharedAgents(agentIds: string[]): void;
-  /** GET the caller's shared computer status. */
   sharedStatus(user: Caller): Promise<Response>;
-  /** The VM the stub currently resolves for an agent, from the settings it stores. */
   vmOf(user: Caller, agentId: string): string;
-  /** Fields of recorded requests that go beyond what each RPC may carry from a caller. */
   unexpectedFields(): string[];
   getSettings(user: Caller, agentId: string): Promise<Response>;
-  /** PUT settings; a string body as is, else JSON. `stepUpAge`: a step-up that many seconds old. */
   putSettings(user: Caller, agentId: string, body: unknown, stepUpAge?: number): Promise<Response>;
-  /** POST a restart; a string body is sent as is, anything else as JSON, none sends no body. */
   restart(user: Caller, agentId: string, body?: unknown): Promise<Response>;
-  /** POST a view ticket. */
   ticket(user: Caller, agentId: string): Promise<Response>;
-  /** GET the computer status. */
   status(user: Caller, agentId: string): Promise<Response>;
-  /** Try to open the desktop stream with a ticket and report whether it was admitted. */
   openStream(user: Caller, ticket: string, agentId: string): Promise<StreamAttempt>;
-  /** The claims a ticket carries (unverified). */
   decodeTicket(ticket: string): TicketClaims;
-  /** Stop the servers and close the pools. */
   close(): Promise<void>;
 }
 
@@ -114,7 +79,6 @@ const DEFAULTS: Settings = {
   rootEnabled: false,
   version: 0,
 };
-/** State of the recording Computer Runtime stub. */
 function createStubState() {
   const settings = new Map<string, Settings>();
   const running = new Set<string>();
@@ -131,7 +95,6 @@ function createStubState() {
     settingsOf,
     vmOf: (u: string, a: string): string =>
       settingsOf(u, a).isolated ? `vm-isolated-${a}` : `vm-shared-${u}`,
-    /** Record a request, then fail it when the switch for its RPC is on. */
     enter(rpc: ComputerRpc, req: object): void {
       calls.push({ rpc, req: plain(req) });
       const code = failures.get(rpc);
@@ -142,7 +105,6 @@ function createStubState() {
 
 type StubState = ReturnType<typeof createStubState>;
 
-/** The Computer service: settings owned here, VM resolved from them, every request recorded. */
 function computerRoutes(state: StubState): (router: ConnectRouter) => void {
   return (router) => {
     router.service(Computer, {
@@ -212,7 +174,6 @@ function computerRoutes(state: StubState): (router: ConnectRouter) => void {
   };
 }
 
-/** Wrap every handler of a service so it throws UNAVAILABLE while `down()` holds. */
 function gateHandlers<T extends object>(impl: T, down: () => boolean): T {
   const gated: Record<string, unknown> = {};
   for (const [name, fn] of Object.entries(impl)) {
@@ -224,17 +185,12 @@ function gateHandlers<T extends object>(impl: T, down: () => boolean): T {
   return gated as T;
 }
 
-/**
- * A router whose registered services fail while `down()` holds. Only `service(def, impl)` is
- * gated (registerAgents makes one such call); `rpc` and service options are not forwarded.
- */
 function gateRouter(router: ConnectRouter, down: () => boolean): ConnectRouter {
   const service = ((def: never, impl: object) =>
     router.service(def, gateHandlers(impl, down) as never)) as ConnectRouter['service'];
   return { ...router, service };
 }
 
-/** Read a refused upgrade's JSON body and headers. */
 function refusal(ws: WebSocket): Promise<StreamAttempt> {
   return new Promise((resolve) => {
     ws.once('unexpected-response', (_req, res) => {
@@ -254,10 +210,6 @@ function refusal(ws: WebSocket): Promise<StreamAttempt> {
   });
 }
 
-/**
- * Start the settings harness.
- * @param databaseUrl - Postgres connection string; migrated before use.
- */
 export async function startComputerSettingsHarness(
   databaseUrl: string,
 ): Promise<ComputerSettingsHarness> {
@@ -275,7 +227,6 @@ export async function startComputerSettingsHarness(
   const pairV = await insertAgentPair(admin, userV);
 
   const state = createStubState();
-  // Plaintext gRPC stubs without peer identity: dev-only opt-in until close().
   vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
   const computerServer = await startGrpcServer({
     ...{ service: 'computer-stub', port: 0, host: '127.0.0.1', logger },

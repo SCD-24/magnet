@@ -1,10 +1,3 @@
-//! The size of a cold boot, from the settings as they are right before it. Only an isolated VM has
-//! one: a shared VM has none and boots at the defaults (its volume is grown to the default by
-//! the driver, best effort). A boot that fails at a stored size records why,
-//! so the next boot falls back ([`boot_size`]) rather than retrying that size in a loop, and one
-//! that succeeds records what it booted at. Nothing here ever starts a boot: a saved size waits for
-//! the next cold boot.
-
 use crate::driver::{DriverError, DriverErrorKind, VmSpec};
 use crate::machine::VmKind;
 use crate::settings::Settings;
@@ -14,17 +7,12 @@ use crate::store::VmRow;
 use super::lease::Fault;
 use super::Lifecycle;
 
-/// The size chosen for one cold boot, and what its failure would mean.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SizedBoot {
-    /// The agent's settings at the time, which decide whether a failure is worth recording.
     settings: Settings,
-    /// What the boot asks the driver for.
     size: BootSize,
 }
 
-/// What `fault`, of a boot at a stored size, says about that size; `None` when it says nothing: a
-/// lost lease, or a cold tier that is down or empty.
 fn failure_of(fault: &Fault) -> Option<SizeFailure> {
     match fault {
         Fault::LeaseLost => None,
@@ -41,9 +29,6 @@ fn failure_of(fault: &Fault) -> Option<SizeFailure> {
 }
 
 impl Lifecycle {
-    /// Reads the settings of `row`'s owner now and returns `spec` with the size a cold boot of it
-    /// must use, recording a stored value that a lowered cap now refuses. A shared VM gets none, and records nothing.
-    /// A failed read fails the boot rather than guess at a size.
     pub(super) async fn sized_spec(
         &self,
         row: &VmRow,
@@ -63,9 +48,6 @@ impl Lifecycle {
         Ok((spec, Some(SizedBoot { settings, size })))
     }
 
-    /// After a cold boot at `sized` that failed with `fault`: records why, unless nothing was asked
-    /// for or a failure is already recorded. A failure to record is only logged: the next boot may
-    /// then try the size once more.
     pub(super) async fn note_failed_boot(
         &self,
         row: &VmRow,
@@ -94,9 +76,6 @@ impl Lifecycle {
         }
     }
 
-    /// After a successful cold boot at `sized`: records on `row`, still under its claim, the size
-    /// it booted at. Returns the row to settle with. A lost write is logged and changes nothing
-    /// but what `GetComputerSettings` shows and the next fallback.
     pub(super) async fn note_booted(
         &self,
         row: VmRow,
@@ -121,8 +100,6 @@ impl Lifecycle {
         }
     }
 
-    /// The size a boot at `size` ended up with: vCPUs and memory as asked, or the defaults; the
-    /// workspace as the driver reads it, else as asked (never below what was last recorded).
     async fn booted_size(&self, row: &VmRow, size: BootSize, spec: &VmSpec) -> VmSize {
         let default = self.driver.size_limits().default;
         let asked = size.workspace_gib.unwrap_or(default.workspace_gib);

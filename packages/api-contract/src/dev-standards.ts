@@ -1,12 +1,5 @@
-/**
- * The development standards catalogue. A user holds one typed standards document, with an
- * optional override per agent, stored as the setting `standards`. A repo may carry
- * `.magnet/standards.json` of the same shape; that content is data, stored per user and repo,
- * and `repoValueEffect` decides which of its values apply at once and which wait for the user.
- */
 import { z } from 'zod';
 
-/** The groups, in contract order, each with its plain label. */
 export const STANDARD_GROUPS = [
   { id: 'coding', label: 'Coding' },
   { id: 'testing', label: 'Testing' },
@@ -17,38 +10,25 @@ export const STANDARD_GROUPS = [
   { id: 'error_handling', label: 'Error handling' },
 ] as const;
 
-/** One group id. */
 export type StandardGroup = (typeof STANDARD_GROUPS)[number]['id'];
 
 const GROUP_IDS = STANDARD_GROUPS.map((group) => group.id) as [StandardGroup, ...StandardGroup[]];
 
-/** Longest text value. */
 export const STANDARD_TEXT_MAX = 300;
-/** Longest note of a group. */
 export const STANDARD_NOTES_MAX = 1000;
-/** Largest standards document, as JSON bytes. */
 export const STANDARDS_DOC_MAX_BYTES = 16000;
-/** Lower bound of max_file_lines. */
 export const MAX_FILE_LINES_MIN = 50;
-/** Upper bound of max_file_lines. */
 export const MAX_FILE_LINES_MAX = 5000;
-/** Lower bound of max_function_lines. */
 export const MAX_FUNCTION_LINES_MIN = 5;
-/** Upper bound of max_function_lines. */
 export const MAX_FUNCTION_LINES_MAX = 500;
-/** Lower bound of max_nesting. */
 export const MAX_NESTING_MIN = 1;
-/** Upper bound of max_nesting. */
 export const MAX_NESTING_MAX = 10;
-/** Upper bound of min_coverage_percent. */
 export const MIN_COVERAGE_MAX = 100;
 
-/** What one catalogue key holds. */
 export type DevStandardSpec = {
   kind: 'number' | 'text' | 'switch';
   min?: number;
   max?: number;
-  /** The direction in which a repo value is stricter than the user's. */
   stricter?: 'lower' | 'higher' | 'on';
   label: string;
   help: string;
@@ -69,7 +49,6 @@ const flag = (label: string, help: string): DevStandardSpec => ({
 });
 const text = (label: string, help: string): DevStandardSpec => ({ kind: 'text', label, help });
 
-/** The catalogue: per group, per key, its kind, range, stricter direction, label and help. */
 export const DEV_STANDARDS: Readonly<Record<StandardGroup, Record<string, DevStandardSpec>>> = {
   coding: {
     max_file_lines: num(
@@ -142,13 +121,8 @@ export const DEV_STANDARDS: Readonly<Record<StandardGroup, Record<string, DevSta
   },
 };
 
-/** One style text key of the catalogue. */
 export type StyleTextKey = { group: StandardGroup; key: string };
 
-/**
- * The text keys of style. A repo value for one applies at once when the user left the key empty;
- * every other text key waits for the user.
- */
 export const STYLE_TEXT_KEYS: readonly StyleTextKey[] = [
   { group: 'coding', key: 'naming' },
   { group: 'coding', key: 'comments' },
@@ -159,7 +133,6 @@ export const STYLE_TEXT_KEYS: readonly StyleTextKey[] = [
   { group: 'error_handling', key: 'error_style' },
 ];
 
-/** A value a key may hold. */
 export type StandardValue = number | string | boolean;
 
 function valueSchema(spec: DevStandardSpec): z.ZodType<StandardValue> {
@@ -184,7 +157,6 @@ function docShape(): Record<string, z.ZodType> {
   return shape;
 }
 
-/** A standards document: only known groups, in a group only known keys and `notes`. */
 export const DevStandardsDoc = z
   .object(docShape())
   .strict()
@@ -194,21 +166,14 @@ export const DevStandardsDoc = z
       error: `standards document is over ${STANDARDS_DOC_MAX_BYTES} bytes`,
     },
   ) as z.ZodType<Partial<Record<StandardGroup, Record<string, StandardValue>>>>;
-/** Inferred type of {@link DevStandardsDoc}. */
 export type DevStandardsDoc = z.infer<typeof DevStandardsDoc>;
 
-/**
- * Whether a standards document sets nothing.
- * @param doc - the document.
- * @returns true when no group holds a value.
- */
 export function emptyStandards(doc: DevStandardsDoc): boolean {
   return Object.values(doc).every(
     (group) => group === undefined || Object.keys(group).length === 0,
   );
 }
 
-/** What happens to one value of a repo standards file. */
 export type RepoValueEffect = 'apply' | 'pending' | 'drop';
 
 function isEmpty(value: StandardValue | null | undefined): boolean {
@@ -226,17 +191,6 @@ function numberEffect(
   return atLeastAsStrict ? 'apply' : 'pending';
 }
 
-/**
- * Decide what a repo value does. A number applies at once when the user set none or the repo
- * value is at least as strict; a switch applies when true and is dropped when false; a style text
- * applies at once when the user left it empty or holds the same text. Everything else, including
- * every `notes`, waits for the user.
- * @param group - the group id.
- * @param key - the key, or 'notes'.
- * @param userValue - the user's merged value, or null/undefined when none.
- * @param repoValue - the repo's value.
- * @returns apply, pending or drop.
- */
 export function repoValueEffect(
   group: StandardGroup,
   key: string,
@@ -259,7 +213,6 @@ const ValueSource = z.object({
 });
 const GroupRecord = <T extends z.ZodType>(item: T) => z.partialRecord(z.enum(GROUP_IDS), item);
 
-/** The standards in force: user doc, overridden per key by the agent doc, then the repo doc. */
 export const MergedStandards = z.object({
   groups: GroupRecord(z.record(z.string(), ValueSource)),
   notes: GroupRecord(z.array(z.object({ text: z.string(), source: Source }))),
@@ -269,17 +222,13 @@ export const MergedStandards = z.object({
     maxNesting: z.number().int().optional(),
   }),
 });
-/** Inferred type of {@link MergedStandards}. */
 export type MergedStandards = z.infer<typeof MergedStandards>;
 
-/** Body that approves or rejects the repo standards at the hash the user saw. */
 export const DecideRepoStandardsBody = z
   .object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), approve: z.boolean() })
   .strict();
-/** Inferred type of {@link DecideRepoStandardsBody}. */
 export type DecideRepoStandardsBody = z.infer<typeof DecideRepoStandardsBody>;
 
-/** Error codes of the standards routes. */
 export const STANDARDS_ERROR_CODES = [
   'standards_invalid',
   'standards_changed',

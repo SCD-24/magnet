@@ -1,4 +1,3 @@
-/** Unbounded async queue feeding the upstream request stream. */
 export class AsyncQueue<T extends object> implements AsyncIterable<T> {
   private readonly items: T[] = [];
   private waiter: ((r: IteratorResult<T>) => void) | undefined;
@@ -31,7 +30,6 @@ export class AsyncQueue<T extends object> implements AsyncIterable<T> {
         this.close();
         return Promise.resolve({ value: undefined, done: true });
       },
-      // connect's abortable wrapper requires throw(); like return() it closes, then rejects.
       throw: (err?: unknown) => {
         this.close();
         return Promise.reject(err);

@@ -5,10 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #906 step 2/4: the Temporal frontend requires client certificates, every Temporal client presents
- * one, and a production release cannot render without that. Dev/kind stay plaintext.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -16,7 +12,6 @@ const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 
 const SELFHOST = [
@@ -34,11 +29,9 @@ const SAAS = [
   'global.requireDigest=false',
 ];
 const KIND = ['-f', join(chart, 'ci/kind-values.yaml')];
-// Production services need an https OIDC issuer (#905), unrelated to this test.
 const HTTPS_ISSUER = ['--set', 'keycloak.externalUrl=https://sso.example.com/auth'];
 const TLS_KEYS = ['TEMPORAL_TLS_CERT', 'TEMPORAL_TLS_KEY', 'TEMPORAL_TLS_CA'];
 
-/** The services whose env points TEMPORAL_ADDRESS at the frontend (the manifest is the source). */
 function temporalClients(): string[] {
   const manifest = parse(read('deploy/services.yaml')) as {
     services: { name: string; deploy?: { kubernetes?: unknown }; env?: Record<string, string> }[];
@@ -78,7 +71,6 @@ function render(...args: string[]): Doc[] {
     .filter((d): d is Doc => d !== null);
 }
 
-/** Env of each service Deployment's first container, by Deployment name. */
 function envs(docs: Doc[]): Record<string, Record<string, string>> {
   const out: Record<string, Record<string, string>> = {};
   for (const d of docs) {
@@ -145,7 +137,6 @@ describe('Temporal client mTLS values (#906)', () => {
         expect(e?.['TEMPORAL_TLS_CA'], svc).toBe('/var/run/magnet/tls/bundle.pem');
         expect(e?.['TEMPORAL_TLS_SERVER_NAME'], svc).toBe('temporal-frontend');
       }
-      // Services that do not talk to Temporal get none of it.
       for (const [name, e] of Object.entries(env)) {
         if (temporalClients().includes(name.replace(/^magnet-/, ''))) continue;
         for (const key of TLS_KEYS) expect(e[key], `${name} ${key}`).toBeUndefined();
@@ -247,7 +238,6 @@ describe('Temporal client mTLS values (#906)', () => {
       const rows = res.stdout.split('\n');
       expect(rows).toContain('magnet/temporal/frontend-tls\t-\ttemporal-tls:temporal-frontend');
       expect(rows).toContain('magnet/temporal/internode-tls\t-\ttemporal-tls:temporal-internode');
-      // The seeded keys are the ones the chart's ExternalSecrets read.
       const body = /temporal-tls:\*\) [^\n]*\n([\s\S]*?);;/.exec(script)?.[1] ?? '';
       for (const key of ['tls.crt', 'tls.key', 'ca.crt']) {
         expect(body).toContain(`put "$path" ${key} `);
@@ -256,8 +246,6 @@ describe('Temporal client mTLS values (#906)', () => {
     });
 
     it('check-temporal-tls.sh drops the client certificate the admin-tools pod presets from its refusal checks', () => {
-      // The admin-tools env carries the internode client certificate (same CA as the frontend trusts):
-      // a "no certificate" call that inherits it would present it and the frontend would rightly answer.
       const preset = Object.keys(envs(render(...KIND))['temporal-admintools'] ?? {}).filter((k) =>
         k.startsWith('TEMPORAL_TLS_CLIENT_'),
       );
@@ -270,7 +258,7 @@ describe('Temporal client mTLS values (#906)', () => {
           /if out=\$\(([\s\S]*?)\); then\n\s*echo "::error::the Temporal frontend answered/g,
         ),
       ].map((m) => m[1] ?? '');
-      expect(refusals).toHaveLength(2); // without a certificate, plaintext
+      expect(refusals).toHaveLength(2);
       for (const cmd of refusals) {
         for (const key of preset) expect(cmd, key).toContain(`-u ${key} `);
       }

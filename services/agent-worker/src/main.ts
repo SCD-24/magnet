@@ -36,16 +36,13 @@ import type { Config } from './config.js';
 
 const SERVICE_NAME = 'agent-worker';
 
-/** Handle of the running service. */
 export interface Running {
   health: HealthServer;
   stop(): Promise<void>;
 }
 
-/** Called when the worker dies after startup. */
 export type FatalHandler = (err: unknown) => void;
 
-/** Per-agent Guard resolver plus the cleanup of whatever it holds open. */
 interface GuardResolver {
   resolve?: (agentId: string) => GuardClient;
   close(): void;
@@ -53,7 +50,6 @@ interface GuardResolver {
 
 const noGuard: GuardResolver = { close: () => undefined };
 
-/** Guard resolver: per-agent SVIDs from SPIRE (SPIRE_AGENT_ADMIN_SOCKET) or GUARD_TLS_DIR files. */
 function guardResolver(config: Config, logger: Logger): GuardResolver {
   const { GUARD_URL, GUARD_TLS_CA, GUARD_TLS_DIR, SPIRE_AGENT_ADMIN_SOCKET: socket } = config;
   if (!GUARD_URL || !GUARD_TLS_CA || (!GUARD_TLS_DIR && !socket)) return noGuard;
@@ -70,18 +66,12 @@ function guardResolver(config: Config, logger: Logger): GuardResolver {
   };
 }
 
-/** The native development flag from NATIVE_DEVELOPMENT; absent when it is unset. */
 function nativeDevelopment(config: Config): { nativeDevelopment?: boolean } {
   return config.NATIVE_DEVELOPMENT === undefined
     ? {}
     : { nativeDevelopment: config.NATIVE_DEVELOPMENT };
 }
 
-/**
- * Per-task and per-step settings from ROOM_POST_MAX_PER_TASK, AGENT_MAX_TOOL_ROUNDS,
- * AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS, AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS and
- * NATIVE_DEVELOPMENT.
- */
 function stepLimits(config: Config): {
   roomPostMaxPerTask: number;
   maxToolRounds: number;
@@ -116,7 +106,6 @@ function computerClient(config: Config): { computerClient?: ComputerClient } {
   };
 }
 
-/** memory-engine BrainLookup client from MEMORY_ENGINE_*; config guarantees the trio for https://. */
 function brainClient(config: Config): { brainClient?: BrainClient } {
   const { MEMORY_ENGINE_URL: url, MEMORY_ENGINE_TLS_CERT: cert } = config;
   const { MEMORY_ENGINE_TLS_KEY: key, MEMORY_ENGINE_TLS_CA: ca } = config;
@@ -126,7 +115,6 @@ function brainClient(config: Config): { brainClient?: BrainClient } {
   return { brainClient: createBrainClient({ url, tls }) };
 }
 
-/** memory-engine clients: BrainLookup and Retrieval, on one address and mTLS material. */
 function memoryEngineClients(config: Config): {
   brainClient?: BrainClient;
   retrievalClient?: RetrievalClient;
@@ -138,7 +126,6 @@ function memoryEngineClients(config: Config): {
   };
 }
 
-/** platform-api routines client from ROUTINES_API_*; config guarantees all four or none. */
 function routinesClient(config: Config): { routinesClient?: RoutinesClient } {
   const { ROUTINES_API_URL: url, ROUTINES_API_TLS_CERT: cert } = config;
   const { ROUTINES_API_TLS_KEY: key, ROUTINES_API_TLS_CA: ca } = config;
@@ -147,12 +134,6 @@ function routinesClient(config: Config): { routinesClient?: RoutinesClient } {
   return { routinesClient: createRoutinesClient({ url, tls }) };
 }
 
-/**
- * Store of checkpointed tool results over the inline limit: the shared-files bucket, so a retried
- * step that lands on another worker still resolves them.
- * @param config - parsed service configuration.
- * @returns the result store, or nothing when SHARED_FILES_S3_* is unset.
- */
 export function resultStore(config: Config): { resultStore?: ResultStore } {
   const { SHARED_FILES_S3_ENDPOINT: endpoint, SHARED_FILES_S3_ACCESS_KEY: accessKey } = config;
   const { SHARED_FILES_S3_SECRET_KEY: secretKey, SHARED_FILES_S3_REGION: region } = config;
@@ -169,19 +150,11 @@ function modelGatewayTls(config: Config): GrpcTlsOptions | undefined {
   return { cert: readFileSync(cert), key: readFileSync(key), ca: readFileSync(ca) };
 }
 
-/**
- * Typed ModelGateway client; presents the MODEL_GATEWAY_TLS_* client certificate when set
- * (model-gateway authorizes Generate callers by their mTLS SPIFFE id), plaintext otherwise.
- * @param config - parsed service configuration.
- * @param baseUrl - model-gateway URL.
- * @returns the client.
- */
 export function createModelClient(config: Config, baseUrl: string) {
   const tls = modelGatewayTls(config);
   return createGrpcClient(ModelGateway, { baseUrl, ...(tls === undefined ? {} : { tls }) });
 }
 
-/** The optional clients (computer, routines, memory engine) and the result store, as activity deps. */
 function optionalClients(config: Config) {
   return {
     ...computerClient(config),
@@ -241,7 +214,6 @@ async function startWorker(
   return closingGuard(runWorker(worker, pool, connection, logger, onFatal), guard);
 }
 
-/** Stop the worker, then release the Guard resolver (SPIRE subscriptions). */
 function closingGuard(stop: () => Promise<void>, guard: GuardResolver): () => Promise<void> {
   return async () => {
     await stop();
@@ -268,35 +240,16 @@ function runWorker(
   };
 }
 
-/**
- * Names of the keys that make the worker poll its task queue and are unset (never their values).
- * @param config - parsed service configuration.
- * @returns the unset key names, in a stable order.
- */
 export function missingWorkerKeys(config: Config): string[] {
   return (['DATABASE_URL', 'MODEL_GATEWAY_URL'] as const).filter(
     (key) => config[key] === undefined,
   );
 }
 
-/**
- * Reason the worker is idle, naming (never printing) the unset keys.
- * @param missing - unset key names.
- * @returns the human-readable reason.
- */
 export function idleReason(missing: readonly string[]): string {
   return `agent-worker is not polling the ${AGENT_WORKER_QUEUE} task queue: ${missing.join(', ')} unset`;
 }
 
-/**
- * Start agent-worker: the health server and, when DATABASE_URL and MODEL_GATEWAY_URL are set, the
- * Temporal worker. Without them it never runs silently idle: it logs `worker.disabled` (error)
- * and /healthz answers 503 (#258).
- * @param config - parsed service configuration.
- * @param onFatal - invoked if the worker run fails after startup.
- * @param logger - service logger; created from LOG_LEVEL when omitted.
- * @returns the running health server handle.
- */
 export async function start(
   config: Config,
   onFatal: FatalHandler = () => undefined,
@@ -322,13 +275,6 @@ export async function start(
   return withWorker(health, config, config.DATABASE_URL, config.MODEL_GATEWAY_URL, onFatal);
 }
 
-/**
- * Check the gRPC peer URL settings the worker dials: http:// warns, and is refused when NODE_ENV
- * is production.
- * @param config - parsed service configuration.
- * @param logger - service logger.
- * @throws Error naming an http:// setting when NODE_ENV is production.
- */
 function checkGrpcPeers(config: Config, logger: Logger): void {
   checkPeerUrls(
     {
@@ -341,7 +287,6 @@ function checkGrpcPeers(config: Config, logger: Logger): void {
   );
 }
 
-/** Start the Temporal worker behind a running health server; close stops both. */
 async function withWorker(
   health: HealthServer,
   config: Config,

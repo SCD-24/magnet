@@ -1,26 +1,5 @@
--- Owning component: operational-store (the work-item store of ADR 0003, WP1; additive,
--- idempotent apart from the CREATE OR REPLACE of the user-delete function, which replaces the
--- newest definition, 0218, with the same body plus one statement).
--- 1. Role agent_worker_work_item, as 0177 does for agent_worker_plan. It gets no table
---    privilege, now or later: from WP2 on it only executes functions.
--- 2. runtime.work_ref_ok(kind, value): the one place that says which pinned refs are valid.
--- 3. Three tenant-isolated tables in schema runtime, owned by runtime_owner, row-level security
---    enabled and forced: work_item, work_item_access (one row per agent per item) and
---    work_item_fact. Both child tables carry user_id and go with their item (ON DELETE CASCADE).
---    No plan link (deferred). No grant of any table to any role.
--- 4. runtime.task gains work_item_id and work_item_rev (nullable, no foreign key: tasks are purged
---    separately) and a partial index on work_item_id.
--- 5. runtime.purge_agent_work_items(agent) removes a deleted agent's items and access rows and
---    clears its waiting_on and assigner references; runtime.purge_done_work_items(interval) removes
---    done items older than the interval. Both act on the current tenant only. Neither is scheduled.
--- 6. User delete: runtime.purge_user_dev_settings (0218) also removes the user's work items.
--- Deploy: the first statement sets lock_timeout to 5s. The ALTER of runtime.task and its index
--- need a short lock on that table; on a lock timeout nothing has changed, run the migration
--- again. Forward-only: a defect is fixed by a later migration (CREATE OR REPLACE for functions,
--- ALTER for constraints), never by editing this file or dropping the tables.
 SET LOCAL lock_timeout = '5s';
 
--- 1. Role.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_worker_work_item') THEN
@@ -36,7 +15,6 @@ $$;
 
 GRANT USAGE ON SCHEMA runtime TO agent_worker_work_item;
 
--- The dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_agent_worker') THEN
@@ -45,10 +23,6 @@ BEGIN
 END
 $$;
 
--- 2. Pinned ref check. git_commit is a full lowercase hex object id. Every other kind is refused
--- until a later migration widens this function with CREATE OR REPLACE; rows already stored are not
--- checked again. The value is capped at 200 characters for kinds to come. Never NULL: a CHECK
--- treats NULL as a pass.
 CREATE OR REPLACE FUNCTION runtime.work_ref_ok(p_kind text, p_value text)
 RETURNS boolean
 LANGUAGE sql IMMUTABLE
@@ -61,7 +35,6 @@ AS $$
 $$;
 ALTER FUNCTION runtime.work_ref_ok(text, text) OWNER TO runtime_owner;
 
--- 3. Tables.
 CREATE TABLE IF NOT EXISTS runtime.work_item (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,
@@ -101,7 +74,6 @@ CREATE TABLE IF NOT EXISTS runtime.work_item (
     ref_source IS NULL OR ref_source IN ('self', 'runtime')),
   CONSTRAINT work_item_rev_ck CHECK (rev >= 1),
   CONSTRAINT work_item_done_at_ck CHECK ((state = 'done') = (done_at IS NOT NULL)),
-  -- Target of the composite foreign keys below: a child row cannot name another user's item.
   CONSTRAINT work_item_id_user_key UNIQUE (id, user_id)
 );
 CREATE INDEX IF NOT EXISTS work_item_owner_open_idx
@@ -111,8 +83,6 @@ CREATE INDEX IF NOT EXISTS work_item_waiting_on_idx
 CREATE INDEX IF NOT EXISTS work_item_updated_idx
   ON runtime.work_item (user_id, updated_at DESC);
 
--- One row per agent per item: the agents an item was handed to, reached by a channel, or is
--- waiting on, besides its owner and assigner (columns of the item).
 CREATE TABLE IF NOT EXISTS runtime.work_item_access (
   item_id public.ulid NOT NULL,
   user_id public.ulid NOT NULL,
@@ -128,8 +98,6 @@ CREATE TABLE IF NOT EXISTS runtime.work_item_access (
 CREATE INDEX IF NOT EXISTS work_item_access_agent_idx
   ON runtime.work_item_access (user_id, agent_id);
 
--- A fact says who observed a claim and how: self (the writer saw it), runtime (written by the
--- runtime only) or relayed (another agent said it, named in relayed_from_agent_id).
 CREATE TABLE IF NOT EXISTS runtime.work_item_fact (
   id public.ulid PRIMARY KEY,
   item_id public.ulid NOT NULL,
@@ -154,7 +122,6 @@ CREATE TABLE IF NOT EXISTS runtime.work_item_fact (
   CONSTRAINT work_item_fact_ref_ok_ck CHECK (
     ref_kind IS NULL OR runtime.work_ref_ok(ref_kind, ref_value))
 );
--- The same observer saying the same thing about the same ref twice is one fact.
 CREATE UNIQUE INDEX IF NOT EXISTS work_item_fact_dedupe_key
   ON runtime.work_item_fact (item_id, observer_agent_id, md5(claim), coalesce(ref_value, ''));
 CREATE INDEX IF NOT EXISTS work_item_fact_item_at_idx ON runtime.work_item_fact (item_id, at);
@@ -183,17 +150,12 @@ CREATE POLICY tenant_isolation ON runtime.work_item_fact
   USING (user_id = current_setting('app.user_id', true))
   WITH CHECK (user_id = current_setting('app.user_id', true));
 
--- 4. The item a task was woken for, and its revision then. No foreign key.
 ALTER TABLE runtime.task
   ADD COLUMN IF NOT EXISTS work_item_id public.ulid,
   ADD COLUMN IF NOT EXISTS work_item_rev integer;
 CREATE INDEX IF NOT EXISTS task_work_item_idx
   ON runtime.task (work_item_id) WHERE work_item_id IS NOT NULL;
 
--- 5. Purge. A deleted agent's items go with their facts and access rows (cascade); its access
--- rows on other agents' items go; it stops being an assigner or the agent an item waits on. An
--- item that waited on it keeps its state. Returns the number of items removed. Like
--- purge_agent_plans (0177) it does not check that the agent still exists.
 CREATE OR REPLACE FUNCTION runtime.purge_agent_work_items(p_agent_id public.ulid)
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER
@@ -218,8 +180,6 @@ ALTER FUNCTION runtime.purge_agent_work_items(public.ulid) OWNER TO runtime_owne
 REVOKE ALL ON FUNCTION runtime.purge_agent_work_items(public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.purge_agent_work_items(public.ulid) TO runtime_service;
 
--- Done items older than the interval, in the current tenant; the caller passes 30 days. A NULL
--- or negative interval removes nothing. Not scheduled by this migration.
 CREATE OR REPLACE FUNCTION runtime.purge_done_work_items(p_older_than interval)
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER
@@ -242,8 +202,6 @@ ALTER FUNCTION runtime.purge_done_work_items(interval) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.purge_done_work_items(interval) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.purge_done_work_items(interval) TO runtime_service;
 
--- 6. User delete: the body of 0218 plus the user's work items (their facts and access rows go by
--- cascade).
 CREATE OR REPLACE FUNCTION runtime.purge_user_dev_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER

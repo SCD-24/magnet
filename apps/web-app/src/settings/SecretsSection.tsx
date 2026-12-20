@@ -33,10 +33,6 @@ const EMPTY_TEXT =
   'No secrets yet. An agent asks for one when it needs it, or you can add one below.';
 const WHERE_ERROR = "Couldn't check where your secrets work.";
 const NOT_AN_AGENT = '—';
-/**
- * Runs a write: resolves to null when it worked, else to the fixed text to show. `note` turns the
- * state read after the write into one more sentence for the status line.
- */
 type Run = (
   call: () => Promise<unknown>,
   done: string,
@@ -49,16 +45,13 @@ interface Control {
   status: string;
   agents: Agent[];
   where: WhereControl;
-  /** Opens an agent's Computer tab; absent when the app cannot. */
   onGiveOwn?: (agentId: string) => void;
   reload: () => void;
   run: Run;
   onUnauthorized: () => void;
-  /** Starts a step-up sign-in (returning to Settings); absent when the app cannot. */
   stepUp?: ((state: StepUpState) => Promise<void>) | undefined;
 }
 
-/** The user's agents (all pages); starts empty while loading or if loading fails. */
 function useAgents(api: Api): Agent[] {
   const [agents, setAgents] = useState<Agent[]>([]);
   useEffect(() => {
@@ -75,7 +68,6 @@ function useAgents(api: Api): Agent[] {
   return agents;
 }
 
-/** Loads the secrets; only the latest read may answer. */
 function useSecretRows(secrets: SecretsApi, onUnauthorized: () => void) {
   const [rows, setRows] = useState<SecretSummary[] | null>(null);
   const [loadFailed, setLoadFailed] = useState(false);
@@ -99,7 +91,6 @@ function useSecretRows(secrets: SecretsApi, onUnauthorized: () => void) {
   return { rows, loadFailed, reload };
 }
 
-/** The write runner: status line, reloads after a write, and the one sentence the new state adds. */
 function useRunner(
   loaded: { reload: () => void },
   where: WhereControl,
@@ -112,7 +103,6 @@ function useRunner(
       await call();
       setStatus(done);
       loaded.reload();
-      // The state is read again after any write, and the status says once what it now means.
       const extra = note?.(await where.reload()) ?? '';
       if (extra !== '') setStatus([done, extra].join(' '));
       return null;
@@ -180,7 +170,6 @@ function ValueForm({ row, secrets, control, onClose }: RowProps & { onClose: () 
   );
 }
 
-/** Open or closed; closing gives focus back to the button that opened the form. */
 function useValueForm() {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -217,7 +206,6 @@ function requestedBy(agents: Agent[], agentId: string | null): string {
   return agentId === null ? NOT_AN_AGENT : secretAgentName(agents, agentId);
 }
 
-/** Ticks every non-archived agent; refuses when no active agents are loaded so W8 never wipes ticks. */
 function checkAll({ row, secrets, control }: RowProps): Promise<string | null> {
   const agentIds = activeAgentIds(control.agents);
   if (agentIds.length === 0) return Promise.resolve('No active agents loaded to check.');
@@ -225,7 +213,6 @@ function checkAll({ row, secrets, control }: RowProps): Promise<string | null> {
   return control.run(call, `Every current agent can now use ${row.name}.`);
 }
 
-/** The "Where it works" block; none while the server does not report it. */
 function WhereBlock(props: RowProps) {
   const { row, control } = props;
   const { where, agents, onGiveOwn } = control;
@@ -242,7 +229,6 @@ function WhereBlock(props: RowProps) {
   );
 }
 
-/** Paths, agents and who asked: each value keeps its label. */
 function SecretFacts({ row, control }: Pick<RowProps, 'row' | 'control'>) {
   return (
     <dl className="secret-card-facts">
@@ -318,19 +304,16 @@ function WhereError({ where }: { where: Control['where'] }) {
   );
 }
 
-/** Above the table, only once the read answered: never a warning while loading or after a failure. */
 function OffBanner({ rows, where }: { rows: SecretSummary[]; where: Control['where'] }) {
   if (where.phase !== 'ready') return null;
   return <OffOnSharedBanner rows={rows} map={where.map} />;
 }
 
-/** Under the table when this server cannot report where secrets work: say what is still true. */
 function RouteAbsent({ rows, where }: { rows: SecretSummary[]; where: Control['where'] }) {
   if (where.phase !== 'absent' || rows.length === 0) return null;
   return <p className="settings-help">{ROUTE_ABSENT_TEXT}</p>;
 }
 
-/** A wide block: the page gives it the full column, not the readable text width. */
 const SECTION_CLASS = 'settings-section settings-wide-block';
 
 function SecretsBody({
@@ -359,22 +342,13 @@ function SecretsBody({
   );
 }
 
-/** Props of SecretsSection. */
 export interface SecretsSectionProps {
   api: Api;
   onUnauthorized: () => void;
-  /** Opens an agent's Computer tab, leaving Settings. Without it the page offers no such button. */
   onOpenAgentComputer?: (agentId: string) => void;
-  /** Starts a step-up sign-in; turning "Ask me each time" off needs one. */
   stepUp?: ((state: StepUpState) => Promise<void>) | undefined;
 }
 
-/**
- * The user's secrets: name, host, routing, status and who asked, with add, set or replace value,
- * edit routing, revoke, and delete of a revoked record, each after a confirm. Renders nothing without a secrets client.
- * @param props - backend and unauthorized handler.
- * @returns the section.
- */
 export function SecretsSection(props: SecretsSectionProps) {
   const { secrets } = props.api;
   if (!secrets) return null;

@@ -16,7 +16,6 @@ const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const OVERRIDE_KEY = SYSTEM_GUIDANCE_SECTIONS[0]?.key ?? '';
 
-/** A pool whose clients answer the guidance read with `rows` (or reject it). */
 function poolWith(rows: { key: string; text: string }[] | Error) {
   const query = vi.fn((sql: string) => {
     if (!sql.includes('user_system_guidance')) return Promise.resolve({ rows: [] });
@@ -178,7 +177,6 @@ describe('environmentFacts preloaded skill texts', () => {
   const C = { key: 'c', name: 'C', description: 'Third.' };
   const granted = new Set(['web:fetch']);
 
-  /** The skills [A, B, C] listed, and each key's text as `texts` gives it (a rejection throws). */
   const preload = (texts: Record<string, string | null> | Error, extra = {}) => {
     vi.mocked(skillsForAgent).mockResolvedValueOnce([A, B, C]);
     vi.mocked(skillInstructions).mockReset();

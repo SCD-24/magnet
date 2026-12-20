@@ -1,9 +1,3 @@
-/*
- * Group rooms end to end on real Postgres (RLS included): the real platform-api room routes, the
- * real event-ingestion POST /v1/messages and the real agent-runtime subscriber, with a
- * fixture-only agent registry and a recording `workflow.start`. Needs DATABASE_URL (skipped
- * otherwise). Every subscriber cursor is seeded just below the test's first event id.
- */
 import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -50,7 +44,6 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
     starts.map((s) => s.ownerAgentId).sort();
   const ids = (...agents: AgentFixture[]): string[] => agents.map((x) => x.id).sort();
 
-  /** U's room.* events about one message event, by type. */
   async function roomEvents(type: string, eventId: string) {
     const all = await eventsByType(e2e.pools.runtime, u().id, type);
     return all.filter((ev) => ev.payload['eventId'] === eventId);
@@ -157,8 +150,6 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
       expect(await woken(after.eventId ?? '')).toEqual(ids(b()));
       const ignored = await roomEvents(EVENT_TYPES.roomMentionIgnored, after.eventId ?? '');
       expect(ignored.map((ev) => ev.payload['handle'])).toEqual([c().handle]);
-      // The earlier message was posted while c was a member; routing sees the room as it is at
-      // drain time, so it is not a regression guard for c: it only has to not crash.
       expect(before.status).toBe(HTTP_ACCEPTED);
     },
     TIMEOUT_MS,
@@ -269,18 +260,15 @@ describe.skipIf(!DATABASE_URL)('group rooms end to end', () => {
       const w = e2e.fx.v.agents.w;
       const room = await e2e.createRoom({ agents: [a(), b()], lead: a() });
       const scope = e2e.scope();
-      // (a) V cannot read, change, join or leave U's room.
       expect((await e2e.api('v', 'GET', `/v1/rooms/${room}`)).status).toBe(HTTP_NOT_FOUND);
       const join = await e2e.api('v', 'PUT', `/v1/rooms/${room}/members/${w.id}`, { wake: 'all' });
       expect(join.status).toBe(HTTP_NOT_FOUND);
       const leave = await e2e.api('v', 'DELETE', `/v1/rooms/${room}/members/${a().id}`);
       expect(leave.status).toBe(HTTP_NOT_FOUND);
-      // (b) V cannot build a room out of U's agents; (c) U cannot add V's agent to its room.
       const stolen = await e2e.api('v', 'POST', '/v1/rooms', { title: 'x', agent_ids: [a().id] });
       expect(stolen.status).toBe(HTTP_NOT_FOUND);
       const adopt = await e2e.api('u', 'PUT', `/v1/rooms/${room}/members/${w.id}`, { wake: 'all' });
       expect(adopt.status).toBe(HTTP_NOT_FOUND);
-      // (d) V posting to U's room id is an ordinary thread of V: it never wakes U's agents.
       const posted = await scope.post('v', room, mention(a(), b()));
       expect(posted.status).toBe(HTTP_ACCEPTED);
       await scope.drain();

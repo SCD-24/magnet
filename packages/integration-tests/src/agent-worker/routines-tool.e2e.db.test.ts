@@ -1,13 +1,3 @@
-/**
- * Routines tool end to end on real Postgres: an agent's routines.create tool call runs through
- * agent-worker's real step path (scripted model, Guard stub that ALLOWs and stores its decision
- * as the Guard does), the worker's real client sends it over mTLS to platform-api's real internal
- * listener, which re-verifies the decision and writes the routine; the real task-scheduler fires
- * it, the task's principal is the authoring agent (so the Guard does not trust the goal), and the
- * real Platform API run history lists the run.
- *
- * Needs a migrated Postgres at DATABASE_URL; skipped without it.
- */
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
 import { ACTION_KIND_TOOL_CALL, actionHash } from '@magnet/runtime-contracts';
@@ -61,11 +51,9 @@ const toolUse = (id: string): GenerateResult => ({
     },
   ],
 });
-/** An ALLOW as the Guard stores it (policy_owner owns the table; the Guard writes it). */
 const DECISION_SQL = `INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash,
   outcome, stage, reason, decided_at, request_id, tool_ref)
   VALUES ($1, $2, $3, $4, $5, 'allow', 'rules', 'e2e', now(), $6, $7)`;
-/** The attended (non-routine) task the step runs in. */
 const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth)
   VALUES ($1, $2, $3, 'normal', 0)`;
 const done: GenerateResult = {
@@ -101,13 +89,8 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
     await h.cleanup();
   });
 
-  /** Decision id per Guard request id: a re-proposed request gets its recorded decision back. */
   const decisions = new Map<string, string>();
 
-  /**
-   * Store an ALLOW for `input` as the Guard does, hashing the envelope it was proposed with (the
-   * shared Action Hash), and return its id.
-   */
   const decide = async (input: ProposeInput): Promise<string> => {
     const requestId = input.requestId ?? '';
     const known = decisions.get(requestId);
@@ -126,14 +109,12 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
     return id;
   };
 
-  /** A fresh attended task of agent X for the step to run in. */
   const attendedTask = async (): Promise<string> => {
     const taskId = ulid();
     await execAs(h.seed.runtime, f.u.id, TASK_SQL, [taskId, f.u.x, f.u.id]);
     return taskId;
   };
 
-  /** One worker step in which the agent calls routines.create; the same `taskId` is a retried activity. */
   const stepCreating = async (taskId: string): Promise<void> => {
     const replies = [toolUse('tu-create'), done];
     const acts = createActivities({
@@ -225,7 +206,6 @@ describe.skipIf(!DATABASE_URL)('routines tool end to end (agent creates, schedul
       await stepCreating(taskId);
       await stepCreating(taskId);
       expect(await routinesOf(f.u.x)).toHaveLength(1);
-      // The retry re-proposed the same request, got the same decision and platform-api replayed it.
       expect(await claimsOf(f.u.x)).toBe(1);
     },
     TIMEOUT_MS,

@@ -1,6 +1,3 @@
--- Owning component: operational-store (per-user preferences; additive, idempotent).
--- One row per user holds UI preferences such as the theme. Platform API reads and writes
--- the row; a missing row means the defaults apply.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_preferences') THEN
@@ -31,7 +28,6 @@ CREATE POLICY tenant_isolation ON runtime.user_preferences
 GRANT USAGE ON SCHEMA runtime TO platform_api_preferences;
 GRANT SELECT, INSERT, UPDATE ON runtime.user_preferences TO platform_api_preferences;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

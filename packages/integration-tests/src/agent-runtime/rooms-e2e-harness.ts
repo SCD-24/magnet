@@ -1,14 +1,3 @@
-/*
- * Harness of the group-rooms E2E (rooms.e2e.db.test.ts): the real platform-api `createRoutes`
- * (as a role inheriting platform_api_rooms + platform_api_reader), the real event-ingestion
- * `createMessagesHandler` (as event_ingestion_writer) and the real agent-runtime `createSubscriber`
- * (as runtime_service) over one real Postgres, with a fixture-only agent registry and a recording
- * `workflow.start`. Never imported by production code (excluded from the build).
- *
- * Fixtures are append-only with unique ULIDs; only the subscriber cursors a test created are
- * deleted. Every subscriber cursor is seeded just below the scope's first event (see
- * {@link cursorJustBelow}) so a drain never replays other tests' or other files' history.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Client } from '@connectrpc/connect';
 import { CURSOR_LOOKBACK_MS, createPool, withUserContext } from '@magnet/db';
@@ -37,10 +26,8 @@ import { insertAgentRows } from './registry-agent-harness.js';
 export { insertUser };
 export type { AgentFixture, UserFixture };
 
-/** The platform-api test users: bearer `good-u` is U, `good-v` is V. */
 export type RoomUser = 'u' | 'v';
 
-/** The seeded tenants: U owns A..E and F; V owns W. */
 export interface RoomFixtures {
   suffix: string;
   u: UserFixture<'a' | 'b' | 'c' | 'd' | 'e' | 'f'>;
@@ -48,78 +35,52 @@ export interface RoomFixtures {
   userIds: [string, string];
 }
 
-/** Pools of the roles involved, all against the same DATABASE_URL. */
 export interface RoomPools {
-  /** Migrator/admin: seeding, cursor management, raw assertions. */
   admin: pg.Pool;
-  /** `SET ROLE runtime_service`: subscriber and activities. */
   runtime: pg.Pool;
-  /** `SET ROLE platform_api_rooms_test` (platform_api_rooms + platform_api_reader): the API. */
   api: pg.Pool;
-  /** `SET ROLE event_ingestion_writer`: POST /v1/messages. */
   ingestion: pg.Pool;
 }
 
-/** Result of an API call. */
 export interface ApiResult<T = Record<string, unknown>> {
   status: number;
   body: T;
 }
 
-/** Options of {@link RoomsE2e.createRoom}. */
 export interface CreateRoomOptions {
   agents: AgentFixture[];
   lead?: AgentFixture;
   wake?: 'mention' | 'all';
   title?: string;
-  /**
-   * Leave the room without a lead, as rooms made before the lead rule were (a legacy fixture: the
-   * API gives a 2+ agent room a lead, so the lead is cleared directly in the database).
-   */
   legacy?: boolean;
 }
 
-/** A started room stack. */
 export interface RoomsE2e {
   pools: RoomPools;
   fx: RoomFixtures;
-  /** Call the platform-api as `user`. */
   api<T = Record<string, unknown>>(
     user: RoomUser,
     method: string,
     path: string,
     body?: unknown,
   ): Promise<ApiResult<T>>;
-  /** Create a room through POST /v1/rooms as U (`legacy`: then clear its lead). */
   createRoom(opts: CreateRoomOptions): Promise<string>;
-  /** Insert one more active agent (with a handle) owned by U. */
   newUAgent(): Promise<AgentFixture>;
-  /**
-   * A fresh scope: its own first-event tracking, recorded workflow starts and cursors. With
-   * `temporal`, each recorded start is also handed to it (a real workflow run).
-   */
   scope(temporal?: WorkflowStarter): RoomScope;
   close(): Promise<void>;
 }
 
-/** What one test sends and drains. */
 export interface RoomScope {
-  /** Every `workflow.start` the scope's subscribers made, in order. */
   starts: ChannelTaskInput[];
-  /** POST /v1/messages as `user`; the first accepted event fixes the cursor seed. */
   post(
     user: RoomUser,
     threadId: string,
     text: string,
     targetAgentId?: string,
   ): Promise<{ status: number; code?: string; eventId?: string }>;
-  /** Fix the cursor seed on an event that was inserted without `post` (a raw event). */
   track(eventId: string): void;
-  /** A new subscriber with its own freshly seeded cursor (call after the first `post`). */
   subscriber(): Promise<Subscriber>;
-  /** Drain one fresh subscriber. */
   drain(): Promise<void>;
-  /** Put every cursor of this scope back below the first event (redelivery). */
   rewind(): Promise<void>;
 }
 
@@ -130,10 +91,6 @@ const ULID_RANDOM_LEN = 16;
 const ULID_TIME_LEN = 10;
 const AGENT_NAMES = ['a', 'b', 'c', 'd', 'e', 'f'];
 
-/**
- * A cursor whose lookback floor is the start of the millisecond of `eventId`: a drain from it
- * reads that event and everything after, and nothing older.
- */
 export function cursorJustBelow(eventId: string): string {
   const ms = decodeTime(eventId) + CURSOR_LOOKBACK_MS;
   return encodeTime(ms, ULID_TIME_LEN) + '0'.repeat(ULID_RANDOM_LEN);
@@ -182,7 +139,6 @@ async function insertExtraAgent(admin: pg.Pool, fx: RoomFixtures): Promise<Agent
   return agent;
 }
 
-/** Clear a room's lead directly, building a legacy (pre lead rule) leadless room. */
 async function clearLead(admin: pg.Pool, userId: string, roomId: string): Promise<void> {
   await withUserContext(admin, userId, (c) =>
     c.query('UPDATE runtime.room SET lead_agent_id = NULL WHERE id = $1', [roomId]),
@@ -281,10 +237,6 @@ function makeScope(
   };
 }
 
-/**
- * Start the room stack against `url` (a migrated database).
- * @param url - DATABASE_URL.
- */
 export async function startRoomsE2e(url: string): Promise<RoomsE2e> {
   const admin = poolAs(url);
   await ensureApiRole(admin);

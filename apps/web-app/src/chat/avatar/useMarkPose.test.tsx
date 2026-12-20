@@ -4,13 +4,11 @@ import * as reducedMotion from './reducedMotion';
 import { alarmRestS } from './marks';
 
 const FRAME_MS = 100;
-/** More frames than one alarm period (2.6 s) takes, so a blocked mark has had time to rest. */
 const FRAMES_PER_PERIOD = 30;
 
 let frames: Map<number, FrameRequestCallback>;
 let clock: number;
 
-/** Runs the queued animation frames, FRAME_MS after the previous ones. */
 function step(): void {
   clock += FRAME_MS;
   const callbacks = [...frames.values()];
@@ -18,7 +16,6 @@ function step(): void {
   act(() => callbacks.forEach((callback) => callback(clock)));
 }
 
-/** Steps until the shared loop has nothing queued, or the limit passes; true when it slept. */
 function stepUntilParked(limit = FRAMES_PER_PERIOD): boolean {
   for (let i = 0; i < limit && frames.size > 0; i++) step();
   return frames.size === 0;

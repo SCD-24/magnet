@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# #184a: Firecracker cold wake (hibernate -> first drawn frame) with the 4 GiB / 4-desktop guest
-# from vm-bench-multi.sh (#348), comparing the wake paths in vm-bench.sh's COLD_VARIANTS.
-# Rootless; needs setup.sh and vm-bench-multi.sh run once (same $MAGNET_VM_DIR), plus zstd.
-# The uffd variants also need read/write on /dev/userfaultfd (for example
-# `sudo setfacl -m u:$USER:rw /dev/userfaultfd`, undone with `setfacl -x u:$USER`); without it
-# they are recorded as skipped.
-# Env: COLD_VARIANTS (default "zstd pack uffd uffd-lazy"; pack-shm only runs when /dev/shm can hold
-#      the whole guest RAM, since a private mapping of a tmpfs file allocates its holes on access),
-#      COLD_ITER (default 3),
-#      DESKTOPS (default 4), GUEST_MIB (default 4096).
 set -euo pipefail
 D=${MAGNET_VM_DIR:-$HOME/magnet-vm}
 HERE=$(cd "$(dirname "$0")" && pwd)

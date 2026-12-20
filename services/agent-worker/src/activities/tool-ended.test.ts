@@ -28,7 +28,6 @@ import type { ToolContext, ToolUseBlock } from './tools.js';
 
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const AGENT = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
-/** Request id a suspended step carries for its pending call. */
 const PENDING_ID = '01HZ3NDEKTSV4RRFFQ69G5FAZ0';
 const use = { type: 'tool_use', id: 'u1', name: 'computer_click', input: { x: 1 } } as ToolUseBlock;
 const pending: PendingToolUse = {
@@ -40,7 +39,6 @@ const pending: PendingToolUse = {
 type Answer = MessageInitShape<typeof ActionOutcomeSchema> | (() => never);
 let warn: ReturnType<typeof vi.fn>;
 
-/** A step whose Guard answers `answer` (or throws it) and whose runtime is `computer`. */
 function stepCtx(answer: Answer, computer?: ComputerClient): ToolContext {
   const proposeAction = () => Promise.resolve(create(ActionOutcomeSchema, answer as object));
   const guardFor = typeof answer === 'function' ? answer : () => ({ proposeAction });
@@ -54,7 +52,6 @@ function stepCtx(answer: Answer, computer?: ComputerClient): ToolContext {
   } as ToolContext;
 }
 
-/** A runtime that refuses every computer action with `reason`. */
 function refusing(reason: string): ComputerClient {
   return {
     executeComputerAction: () => Promise.reject(new ConnectError(reason, Code.FailedPrecondition)),
@@ -62,7 +59,6 @@ function refusing(reason: string): ComputerClient {
   };
 }
 
-/** The tool.started and tool.outcome rows inserted so far, in insert order. */
 function events(): { type: unknown; payload: Record<string, unknown> }[] {
   return mocks.query.mock.calls.map(([, params]) => {
     const p = params as unknown[];
@@ -70,7 +66,6 @@ function events(): { type: unknown; payload: Record<string, unknown> }[] {
   });
 }
 
-/** Exactly one tool.started then one tool.outcome with `status` and `errorClass`, same requestId. */
 function expectStartedThenEnded(status: string, errorClass: string): void {
   const rows = events();
   expect(rows.map((e) => e.type)).toEqual([EVENT_TYPES.toolStarted, EVENT_TYPES.toolOutcome]);

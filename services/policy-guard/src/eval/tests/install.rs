@@ -1,7 +1,6 @@
 use super::*;
 use crate::eval::builtin::INSTALL_PACKAGES_TOOL_REF;
 
-/// `tool_ref` on `internal:computer` as an irreversible write, with the given rules and state.
 fn install_eval(tool_ref: &str, rules: &[Rule], mode: AgentMode, approved: bool) -> Decision {
     let c = Case::new();
     let domains = vec![INTERNAL_COMPUTER_DESTINATION.to_string()];

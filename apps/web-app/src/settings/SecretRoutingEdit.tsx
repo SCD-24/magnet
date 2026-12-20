@@ -11,7 +11,6 @@ import {
   type RoutingValue,
 } from './SecretRoutingFields';
 
-/** Props of SecretRoutingEdit. */
 export type SecretRoutingEditProps = Pick<RowProps, 'row' | 'secrets'> & {
   control: Pick<RowProps['control'], 'agents' | 'run'>;
 };
@@ -28,7 +27,6 @@ const startOf = ({
   respectExistingAuth,
 });
 
-/** The form's routing, error and save; the call runs through the section's write runner. */
 function useRoutingSave({ row, secrets, control }: SecretRoutingEditProps, onClose: () => void) {
   const [value, setValue] = useState<RoutingValue>(() => startOf(row));
   const [error, setError] = useState('');
@@ -77,7 +75,6 @@ function EditForm(props: SecretRoutingEditProps & { onClose: () => void }) {
   );
 }
 
-/** Open or closed; closing gives focus back to the button that opened the form. */
 function useEditOpen() {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
@@ -94,12 +91,6 @@ function useEditOpen() {
   return { open, show: () => setOpen(true), close, button };
 }
 
-/**
- * Edits which requests a secret serves. Renders nothing for a revoked secret. Closing gives focus
- * back to the button that opened the form.
- * @param props - the row, agents, routing call and write runner.
- * @returns the button, or the form while open.
- */
 export function SecretRoutingEdit(props: SecretRoutingEditProps) {
   const edit = useEditOpen();
   if (props.row.status === 'revoked') return null;

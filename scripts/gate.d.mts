@@ -26,7 +26,6 @@ export interface GateStep {
   durationMs: number;
   reason?: string;
 }
-/** What the gate tested: the output of scripts/affected.mjs. */
 export interface GateAffected {
   full: boolean;
   pnpm: string[];
@@ -50,7 +49,6 @@ export interface GateResult {
     integration: GateCounts;
     cargo: { passed: number; ignored: number; failed: number };
   };
-  /** Absent from results written before affected scoping. */
   affected?: GateAffected;
 }
 export interface BlockStep {
@@ -66,7 +64,6 @@ export interface BlockData {
   dirty: boolean;
   steps: BlockStep[];
   tests: GateResult['tests'];
-  /** One-line text of the affected set; absent from blocks written before affected scoping. */
   affected?: string;
 }
 export interface GateOptions {
@@ -76,7 +73,6 @@ export interface GateOptions {
   root?: string;
   now?: () => Date;
   nodeVersion?: string;
-  /** Resolves the affected set from scripts/affected.mjs arguments (`--full` or `--base <sha>`). */
   affected?: (argv: string[]) => GateAffected;
   log?: (message: string) => void;
   err?: (message: string) => void;

@@ -1,12 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Shared-files layout: the `files` tool now says that write, edit and delete take a path starting
--- with '/' only under '/rooms/<roomId>/' of rooms the agent belongs to. The wording is in the
--- tool description and in the write, delete and edit actions of the schema; reading is unchanged.
--- As 0173 and 0289: the row then equals the `files` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. Version 1 stays and the risk classes are not
--- written, so no agent definition moves (a definition lists actions, not their texts). FORCE is
--- lifted for the update, with the system user id set, and the immutability trigger only for the
--- update; both are restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

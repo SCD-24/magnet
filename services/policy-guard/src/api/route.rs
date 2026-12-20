@@ -1,42 +1,22 @@
-//! Which evaluation a proposal's action kind goes to. Kept pure (no lookups) so the refusals it
-//! makes hold whatever the dependencies answer: a sub-agent never messages or delegates, and the
-//! runtime-only kinds are evaluated on the single-proposal path alone, where the caller is checked
-//! to be the agent runtime (a batch comes from the agent itself).
-
 use guard_proto::guard::v1::ActionKind;
 
-/// Stage of the block on an action kind a sub-agent's task may not propose.
 pub(super) const STAGE_SUB_AGENT: &str = "hard_rules";
-/// Reason of that block.
 pub(super) const REASON_SUB_AGENT: &str = "sub_agent_action_not_allowed";
-/// Stage of the block on an action kind that is not evaluated on this path.
 pub(super) const STAGE_KIND: &str = "kind";
-/// Reason of that block.
 pub(super) const REASON_KIND: &str = "kind_not_supported";
 
-/// The evaluation of one proposal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Route {
-    /// A tool call: the staged evaluation.
     Tool,
-    /// A message to another agent.
     Message,
-    /// A delegation to another agent.
     Delegate,
-    /// The creation of a sub-agent.
     Spawn,
-    /// A BLOCK at `stage` with `reason`, made without consulting anything.
     Refused {
-        /// Stage of the block.
         stage: &'static str,
-        /// Reason of the block.
         reason: &'static str,
     },
 }
 
-/// Routes action `kind`. `is_sub_agent` marks a proposal from a sub-agent's task; `single` marks
-/// the single-proposal path (`ProposeAction`), the only one whose caller is checked to be the
-/// agent runtime. A sub-agent may spawn (within the depth limit) but never message or delegate.
 pub(super) fn route(kind: i32, is_sub_agent: bool, single: bool) -> Route {
     let is = |k: ActionKind| kind == k as i32;
     if is(ActionKind::ToolCall) {

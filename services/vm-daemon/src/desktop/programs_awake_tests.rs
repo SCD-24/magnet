@@ -1,5 +1,3 @@
-//! Tests of `keep_program_awake`: a read-only question whether the named program is running.
-
 use serde_json::json;
 use token_verify::input::{KEEP_AWAKE_MINUTES_CODEC_MAX, KEEP_AWAKE_MINUTES_MIN};
 

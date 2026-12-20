@@ -30,7 +30,6 @@ import {
 import { BASE_SHA, COMMIT_SHA, RUNTIME_ROLE } from './__fixtures__/plan-review.js';
 
 const ACTIONS_FILE = '0184_plan_user_actions.sql';
-/** Role Platform API calls the user's plan actions as. */
 const API_ROLE = 'platform_api_plans';
 const U = fixture('VA');
 const OTHER = fixture('VC');
@@ -62,29 +61,24 @@ interface Plan {
   id: string;
 }
 
-/** Creates a plan of AGENT from a fresh lead task. */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<Plan> {
   const lead = await seedTask(c, U, AGENT);
   const { plan } = await callPlan(c, U, 'create', lead, createArgs(extra));
   return { lead, id: plan.id };
 }
 
-/** Runs one statement as Platform API's plan role under `user` and returns its `r`. */
 async function api<T>(c: pg.Client, user: string, sql: string, params: unknown[]): Promise<T> {
   await asRole(c, API_ROLE, user);
   return (await c.query<{ r: T }>(sql, params)).rows[0]!.r;
 }
 
-/** The version of `plan` as `user` sees it. */
 const version = (c: pg.Client, plan: string, user = U): Promise<string | null> =>
   api<string | null>(c, user, VERSION_SQL, [plan]);
 
-/** Approves the current version of `plan` as U. */
 async function approve(c: pg.Client, plan: string): Promise<Row> {
   return api<Row>(c, U, APPROVE_SQL, [plan, await version(c, plan)]);
 }
 
-/** Expects a user action to refuse with exactly `code`, then restores the transaction. */
 async function refused(
   c: pg.Client,
   call: { sql: string; params: unknown[]; user?: string },
@@ -98,7 +92,6 @@ async function refused(
   await c.query('ROLLBACK TO user_refused');
 }
 
-/** Seeds one finding of `severity` on a new review of `plan`, as the table owner. */
 async function seedFinding(c: pg.Client, plan: string, severity: string): Promise<string> {
   const review = randomUlid();
   const id = randomUlid();
@@ -107,7 +100,6 @@ async function seedFinding(c: pg.Client, plan: string, severity: string): Promis
   return id;
 }
 
-/** Reads one finding row as the table owner. */
 async function readFinding(c: pg.Client, id: string): Promise<Row> {
   return (await asOwner(c, U, 'SELECT * FROM runtime.plan_finding WHERE id = $1', [id]))[0]!;
 }
@@ -246,7 +238,6 @@ describe.skipIf(!dbUrl)('plan user actions (0184, integration)', () => {
 
       const first = await api<Row>(c, U, ACK_SQL, [plan.id, blocking]);
       expect(first['acked_at']).toEqual(expect.any(String));
-      // now() does not move inside one transaction, so an earlier time shows the row is kept.
       const earlier = `UPDATE runtime.plan_finding SET acked_at = '2020-01-02T03:04:05Z' WHERE id = $1`;
       await asOwner(c, U, earlier, [blocking]);
       const again = await api<Row>(c, U, ACK_SQL, [plan.id, blocking]);

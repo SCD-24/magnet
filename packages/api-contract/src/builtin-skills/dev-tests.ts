@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** When to use it, what is data, and how to find and pick tests. */
 const FIND: readonly string[] = [
   'Use this when you write, change or clean tests. It is the main skill of a QA agent. The ' +
     'tool actions it uses are files__read, files__write, files__edit, files__grep, ' +
@@ -40,7 +39,6 @@ const FIND: readonly string[] = [
     'true, still write the test with the change, never after the task is closed.',
 ];
 
-/** What a test must prove, and what you may never do to get green. */
 const WRITE: readonly string[] = [
   '4. Write the test.',
   '   - A bug fix gets a test that fails on the old code. Prove it: run the test before the ' +
@@ -84,7 +82,6 @@ const WRITE: readonly string[] = [
     'what it needs.',
 ];
 
-/** How to clean, run and report. */
 const CLEAN: readonly string[] = [
   '6. Clean, when your task asks for it or your change leaves waste behind. Make each ' +
     'step its own small commit, with the reason in the message, so each is easy to undo:',
@@ -124,7 +121,6 @@ const CLEAN: readonly string[] = [
     'checks passed.',
 ];
 
-/** dev-tests: write, change and clean tests. */
 export const DEV_TESTS: DevSkill = {
   key: 'dev-tests',
   name: 'dev-tests',

@@ -34,19 +34,12 @@ import { settingsHandlers } from './retrieval/settings.js';
 
 const SERVICE_NAME = 'memory-engine';
 
-/** Handle to the running servers. */
 export interface Running {
-  /** HTTP health port. */
   port: number;
-  /** gRPC port, when DATABASE_URL is configured. */
   grpcPort?: number;
   close(): Promise<void>;
 }
 
-/**
- * Register KnowledgeAdmin (pins and the embedding setting; platform-api only). Without the store,
- * a pin from a path answers pin_unreadable; a typed-in pin still works.
- */
 function registerKnowledgeAdmin(router: ConnectRouter, pool: pg.Pool, deps: RetrievalDeps): void {
   router.service(KnowledgeAdmin, {
     ...pinsHandlers(pool, deps.retrieval, { store: deps.store }),
@@ -54,15 +47,6 @@ function registerKnowledgeAdmin(router: ConnectRouter, pool: pg.Pool, deps: Retr
   });
 }
 
-/**
- * The gRPC routes of memory-engine: MemoryContext, Retrieval, KnowledgeAdmin, MemoryAdmin,
- * BrainAdmin and BrainLookup.
- * @param pool - pg pool of the service.
- * @param logger - service logger.
- * @param deps - the retrieval settings, the embedding client and the shared-files store.
- * @param brainJobIntervalMs - the brain job interval Stats reports; unset leaves it out.
- * @returns the routes callback of the gRPC server.
- */
 export function registerRoutes(
   pool: pg.Pool,
   logger: Logger,
@@ -95,13 +79,6 @@ function startBrain(config: Config, logger: Logger, pool: pg.Pool): BrainLoop {
   return startBrainLoop({ intervalMs: config.BRAIN_JOB_INTERVAL_MS, logger, run });
 }
 
-/**
- * One indexer run: the indexer, with the embed pass of each user through its afterUser hook.
- * @param pool - pg pool of the service.
- * @param logger - service logger.
- * @param deps - the retrieval settings, the embedding client and the shared-files store.
- * @returns the run the index loop calls.
- */
 export function indexRun(
   pool: pg.Pool,
   logger: Logger,
@@ -114,17 +91,12 @@ export function indexRun(
   return () => runIndexer(pool, { logger, afterUser, store: deps.store });
 }
 
-/**
- * The retrieval deps, built once: the config view, the embedder (none without a gateway) and the
- * shared-files store (none without its settings).
- */
 function retrievalDeps(config: Config): RetrievalDeps {
   const files = filesSettings(config);
   const store = files === undefined ? undefined : createS3Store(files);
   return { retrieval: retrievalSettings(config), embedder: createEmbedder(config), store };
 }
 
-/** Starts the index and brain loops; returns their stops, the index loop's first. */
 function startLoops(
   config: Config,
   logger: Logger,
@@ -152,18 +124,10 @@ async function startRpc(
     ...(tls === undefined ? {} : { tls }),
   }).catch(cleanupThenThrow(health, pool));
   const loops = startLoops(config, logger, pool, deps);
-  // The loops stop first so no run is left holding a pool client when the pool ends.
   const close = inOrder([...loops, () => grpc.close(), () => health.close(), () => pool.end()]);
   return { port: health.port, grpcPort: grpc.port, close };
 }
 
-/**
- * Start memory-engine: health server, plus gRPC MemoryContext and Retrieval, the index loop
- * (NATIVE_DEVELOPMENT off or RETRIEVAL_INDEX_INTERVAL_MS=0 disables it) and the brain job loop
- * (BRAIN_JOB_INTERVAL_MS=0 disables it), both after the RPC server is up, when DATABASE_URL is set.
- * @param config - parsed service configuration.
- * @returns the running servers handle.
- */
 export async function start(config: Config): Promise<Running> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
   const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });

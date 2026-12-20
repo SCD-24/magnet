@@ -56,8 +56,6 @@ describe.skipIf(!url)('guard enforcement schema (integration)', () => {
         },
       ]);
       await c.query('RESET ROLE');
-      // The login inherits runtime_owner; the lookup policy must not leak
-      // another tenant's task to an ordinary session.
       await c.query("SELECT set_config('app.user_id', $1, true)", [OTHER]);
       const leak = await c.query('SELECT id FROM runtime.task WHERE id = $1', [T]);
       expect(leak.rows).toEqual([]);

@@ -16,7 +16,6 @@ const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const LEAD = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const A = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 const B = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
-/** The room message that starts the conversation: its event id is the correlation id. */
 const MSG = '01ARZ3NDEKTSV4RRFFQ69G5FB0';
 const HANDLES: Record<string, string> = { lead: LEAD, a: A, b: B };
 const { maxWakesPerCorrelation: BACKSTOP } = DEFAULT_AGENT_MESSAGE_LIMITS;
@@ -24,7 +23,6 @@ const COUNT_CORRELATION_TASKS = `SELECT count(*)::int AS n FROM runtime.task t
   WHERE t.correlation_id = $1
     AND NOT EXISTS (SELECT 1 FROM runtime.sub_agent s WHERE s.child_task_id = t.id)`;
 
-/** A 3-member room led by LEAD. */
 const room: RoomInfo = {
   id: ROOM,
   leadAgentId: LEAD,
@@ -40,17 +38,11 @@ interface Row {
   parent: string | null;
 }
 
-/**
- * A pool holding runtime.task rows, answering the routing reads the way the SQL does: the
- * conversation count is every task with the correlation id, delegated or not (this store holds
- * no sub-agent child task, the one kind the count leaves out; see sub-agent-wake-cap.db.test.ts).
- */
 function taskStore() {
   const tasks: Row[] = [];
   const dropped: Record<string, unknown>[] = [];
   const find = (p: unknown[]) => tasks.filter((t) => t.source === p[0] && t.owner === p[1]);
   const run = (sql: string, p: unknown[] = []) => {
-    // Exactly the routing count: a changed filter is not answered, and the backstop test fails.
     if (sql === COUNT_CORRELATION_TASKS) {
       return [{ n: tasks.filter((t) => t.correlation === p[0]).length }];
     }
@@ -104,7 +96,6 @@ const lookup = (h: string) => Promise.resolve(HANDLES[h]);
 const roomMessage = (text: string, mentions: string[]): MessageReceivedPayload =>
   ({ threadId: ROOM, text, mentions }) as MessageReceivedPayload;
 
-/** The room message's lead task and the lead's delegations to A and B. */
 async function leadDelegatesToBoth(s: ReturnType<typeof setup>): Promise<string> {
   const row = { id: MSG, user_id: USER, payload: {} };
   await createTask(s.deps, row, roomMessage('plan the launch', []), LEAD, MSG);
@@ -120,7 +111,6 @@ async function leadDelegatesToBoth(s: ReturnType<typeof setup>): Promise<string>
   return leadTask;
 }
 
-/** A room @mention wake in the conversation, from the lead's reply `replyId`. */
 function mentionWake(leadTask: string, replyId: string, member: string) {
   const row = { id: replyId, user_id: USER, payload: {} };
   const reply = { taskId: leadTask, threadId: ROOM, agentId: LEAD, text: 'over to you' };
@@ -133,13 +123,11 @@ describe('room delegation and the wake caps', () => {
     const s = setup();
     const leadTask = await leadDelegatesToBoth(s);
     expect(s.tasks.filter((t) => t.parent === leadTask).map((t) => t.owner)).toEqual([A, B]);
-    // The lead's reply hands off to both members: the room cap (3) wakes both.
     const replyId = ulid();
     const ctx = { room, eventId: replyId };
     const reply = { senderAgentId: LEAD, text: '@a and @b, over to you' };
     expect(await resolveReplyTargets(s.deps, USER, reply, ctx, lookup)).toEqual([A, B]);
     for (const member of [A, B]) await wakeAgent(s.deps, mentionWake(leadTask, replyId, member));
-    // A user @mention of a member in the same room still wakes that member.
     const post = { id: ulid(), user_id: USER, payload: {} };
     const payload = roomMessage('@a one more thing', ['a']);
     const { targets } = await resolveRoomTargets(
@@ -158,7 +146,6 @@ describe('room delegation and the wake caps', () => {
   it('the per-conversation backstop still counts the delegated tasks', async () => {
     const s = setup();
     const leadTask = await leadDelegatesToBoth(s);
-    // 1 room task + 2 delegated + 7 mention wakes = the backstop of 10.
     const fill = BACKSTOP - s.tasks.length;
     for (let i = 0; i < fill; i += 1) {
       await wakeAgent(s.deps, mentionWake(leadTask, ulid(), i % 2 === 0 ? A : B));

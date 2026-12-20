@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** When to use it, and how the `devflow` commands run here. */
 const RULES: readonly string[] = [
   'Use this before you change a repository, to know where things are and how it builds, tests ' +
     'and lints, and whenever the stored map may be stale.',
@@ -22,7 +21,6 @@ const RULES: readonly string[] = [
     'run with the same cwd reads them.',
 ];
 
-/** Reading, checking, building and storing the map. */
 const MAP: readonly string[] = [
   '1. Read the stored map with plan__map, op: read, naming the plan or the repository (its ' +
     'remote URL or its ~/ path), never both.',
@@ -48,7 +46,6 @@ const MAP: readonly string[] = [
     'from it.',
 ];
 
-/** What a map holds, rule files, empty repositories and the questions to ask. */
 const CONTENT: readonly string[] = [
   'What the map holds: facts only, at most 65,536 characters.',
   '- Layout: the top-level folders and what each holds.',
@@ -79,7 +76,6 @@ const CONTENT: readonly string[] = [
   'End by saying what the map holds and what is still unknown (a sub-agent: in its result).',
 ];
 
-/** dev-map: knowing the repository before changing it. */
 export const DEV_MAP: DevSkill = {
   key: 'dev-map',
   name: 'dev-map',

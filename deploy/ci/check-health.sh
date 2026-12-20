@@ -1,8 +1,4 @@
 #!/usr/bin/env bash
-# Port-forwards every Kubernetes-enabled service of the installed chart and requires its
-# healthPath (deploy/services.yaml) to answer HTTP 200. model-gateway is asserted explicitly
-# against /healthz. Usage: deploy/ci/check-health.sh   (env: NAMESPACE, default magnet)
-# Needs: kubectl with access to the cluster, curl, node + `pnpm install` (yaml package).
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

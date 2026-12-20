@@ -13,8 +13,6 @@ type Svc = {
 };
 import { clientIdsJson, realmJson, runUpgrade } from './keycloak-upgrade-harness';
 
-// --check-signup-only (#1020, S5): a read-only gate on the LIVE realms, used by the proxy overlay's
-// `signup-guard`. The fake kcadm answers `get realms/<name>` with FAKE_REALM (and FAKE_REALM_MASTER for master).
 const check = (
   name: string,
   magnet: Record<string, string | number | boolean>,
@@ -97,9 +95,6 @@ describe('apply-realm-security.sh --check-signup-only', () => {
   });
 });
 
-// --check-redirects (#1020, infosec I1): the magnet-web client of the live realm must carry exactly the
-// redirect URI, web origin and post-logout URI of https://$MAGNET_DOMAIN. The fake kcadm answers `get clients`
-// with FAKE_CLIENTS, in the pretty layout kcadm prints (`"key" : value`, arrays on one line or split).
 const DOMAIN = 'magnet.example.com';
 const clientJson = (o: { redirects?: string; origins?: string; logout?: string | null } = {}) =>
   [
@@ -254,7 +249,6 @@ describe('apply-realm-security.sh --check-redirects', () => {
     expect(badRedirect.stderr).toContain('does not have the redirect settings');
     expect(badRedirect.stdout).toContain('sign-up is closed');
 
-    // An unreadable answer beats the 5s: exit 4.
     const unreadable = redirects('re-both-unread', '', {}, both);
     expect(unreadable.status).toBe(4);
   });
@@ -265,9 +259,6 @@ describe('apply-realm-security.sh --check-redirects', () => {
   });
 });
 
-// G3 and G2 of infosec 7211697789, part of --check-redirects: no client besides the built-ins and magnet-web, and
-// no identity provider with trustEmail true. The fake kcadm answers the id list with FAKE_CLIENT_IDS and
-// `get identity-provider/instances` with FAKE_IDPS.
 const idp = (alias: string, trust: string) =>
   `{\n  "alias" : "${alias}",\n  "trustEmail" : ${trust}\n}`;
 
@@ -284,7 +275,6 @@ describe('apply-realm-security.sh --check-redirects: other clients (G3) and iden
     expect(r.calls.some((c) => c.startsWith('get identity-provider/instances -r magnet '))).toBe(
       true,
     );
-    // Both lists are read with max=1000 (Keycloak lists 100 by default; a provider past the first page must not hide).
     expect(
       r.calls.some(
         (c) =>
@@ -299,7 +289,6 @@ describe('apply-realm-security.sh --check-redirects: other clients (G3) and iden
     expect(r.updated).toBe(false);
     expect(r.stderr).toContain("'evil-app'");
     expect(r.stderr).toContain('MAGNET_ALLOW_CLIENTS');
-    // The redirect check above it still passed and printed.
     expect(r.stdout).toContain('are exactly those of');
   });
 
@@ -317,14 +306,12 @@ describe('apply-realm-security.sh --check-redirects: other clients (G3) and iden
     const r = redirects('g3-two-in-one', clientJson(), { FAKE_CLIENT_IDS: clientIdsJson([id]) });
     expect(r.status).toBe(5);
     expect(r.stderr).toContain("'admin-cli broker'");
-    // Every character outside [A-Za-z0-9._-] counts, whatever the id otherwise looks like.
     for (const odd of ['magnet-web x', 'a/b', 'caf\u00e9', 'x$y']) {
       const o = redirects('g3-odd-' + odd.replace(/\W/g, '_'), clientJson(), {
         FAKE_CLIENT_IDS: clientIdsJson([odd]),
       });
       expect(o.status, odd).toBe(5);
     }
-    // The allow-list takes plain characters only, so it cannot be used to wave such an id through.
     const w = redirects('g3-two-in-one-allow', clientJson(), {
       FAKE_CLIENT_IDS: clientIdsJson([id]),
       MAGNET_ALLOW_CLIENTS: 'admin-cli broker',

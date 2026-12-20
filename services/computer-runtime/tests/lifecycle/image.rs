@@ -1,8 +1,3 @@
-//! A VM records the image version and digest it cold-booted from. A PAUSED, HIBERNATED or
-//! ARCHIVED VM off the target image (another version, or a digest that is not the target's now on
-//! disk) is reset onto the target (a cold boot that keeps the VM and its volume) the next time it
-//! is ensured, instead of being resumed or restored. RUNNING VMs: see `image_running`.
-
 use std::sync::Arc;
 
 use crate::common::{shared, Fixture, IMAGE, USER};
@@ -11,10 +6,8 @@ use computer_runtime::lifecycle::{classify_image_versions, ImageVersionReport, L
 use computer_runtime::machine::{Transition, VmState};
 use computer_runtime::store::{ImageVersionCount, VmRow, VmStore};
 
-/// The image version a deploy moved `VM_IMAGE_VERSION` to.
 pub(crate) const TARGET: &str = "img-2";
 
-/// A lifecycle over `f`'s store, driver and clock whose target image is [`TARGET`].
 pub(crate) fn retargeted(f: &Fixture) -> Arc<Lifecycle> {
     let lifecycle = Lifecycle::new(
         f.store.clone(),
@@ -25,8 +18,6 @@ pub(crate) fn retargeted(f: &Fixture) -> Arc<Lifecycle> {
     Arc::new(lifecycle.with_settings(f.store.clone()))
 }
 
-/// Puts the started shared VM `depth` steps to sleep: 0 RUNNING, 1 PAUSED, 2 HIBERNATED,
-/// 3 ARCHIVED.
 async fn put_to_sleep(f: &Fixture, depth: usize) -> VmRow {
     for _ in 0..depth.min(2) {
         f.lifecycle.sleep(&shared(USER)).await.unwrap();

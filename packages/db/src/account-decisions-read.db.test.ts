@@ -10,7 +10,6 @@ import {
   inTx,
 } from './__fixtures__/db.js';
 
-/** Largest fixture id of this file: above all its events, below any real ULID. */
 const TOP = fixture('Z');
 const LIST = 'SELECT * FROM registry.list_account_decisions($1, $2)';
 const ensure = 'SELECT * FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8)';
@@ -24,7 +23,6 @@ const COLUMNS = [
   'target_username',
 ];
 
-/** Appends a decision event as registry_owner (the only role the policy lets write them). */
 async function decision(
   c: pg.Client,
   id: string,

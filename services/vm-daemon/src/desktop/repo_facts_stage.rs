@@ -1,8 +1,3 @@
-//! Step two of `RepoFacts`, as the verify user: a fresh bare repository in a run folder of its
-//! own, the commits fetched into it with their full history, and the facts computed there with no
-//! network. No command of this step reads a git config the agent wrote; only the serving side of
-//! the fetch runs in the agent's repository.
-
 use std::collections::HashSet;
 use std::io::{self, ErrorKind};
 use std::path::Path;
@@ -24,27 +19,18 @@ use super::{WorkspaceError, Ws, DEVFLOW};
 use crate::host::{Cmd, HostError, Limits};
 use crate::shared::run_ok;
 
-/// Most bytes of a changes or secrets JSON; a longer one is dropped.
 const MAX_JSON_BYTES: usize = 262_144;
-/// Bound of all the fetches of one call together.
 const FETCH_LIMIT: Duration = Duration::from_secs(150);
-/// Bound of each query on the stage.
 const QUERY_LIMIT: Duration = Duration::from_secs(60);
 
-/// A fresh bare repository of the verify user, and the agent's repository it fetches from.
 pub(super) struct Stage<'a> {
-    /// The facts run, a new lowercase ULID: names its folder and its units.
     pub(super) run: String,
-    /// The run's places; only its folder and `stage.git` are used.
     pub(super) places: Places,
-    /// The agent's repository, absolute: exactly the path that was checked.
     pub(super) repo: &'a str,
-    /// When the call ends.
     pub(super) deadline: Instant,
 }
 
 impl DesktopManager {
-    /// Step two: makes the stage, fetches the commits and computes the facts on it.
     pub(super) async fn stage_facts(
         &self,
         s: &Stage<'_>,
@@ -83,7 +69,6 @@ impl DesktopManager {
         Ok(())
     }
 
-    /// Caps the verify slice, makes the stage's folders and the empty bare repository.
     async fn make_stage(&self, s: &Stage<'_>) -> Ws<()> {
         let host = self.host.as_ref();
         run_ok(host, &slice_limits(&self.cfg))
@@ -102,9 +87,6 @@ impl DesktopManager {
         }
     }
 
-    /// Fetches the head and every other commit given, in one fetch; when that fails, the head
-    /// alone and then each other commit on its own. Answers the commits on the stage; a head that
-    /// cannot be fetched is [`WorkspaceError::GitFailed`].
     async fn facts_fetch(
         &self,
         s: &Stage<'_>,
@@ -142,8 +124,6 @@ impl DesktopManager {
         Ok(fetched)
     }
 
-    /// Whether one fetch of `commits` into the stage, as the step `step`, succeeded. After it,
-    /// whatever it answered, a run folder at its cap is [`REPO_TOO_LARGE`].
     async fn facts_fetch_one(
         &self,
         s: &Stage<'_>,
@@ -163,7 +143,6 @@ impl DesktopManager {
         Ok(ran?.0 == 0)
     }
 
-    /// Whether `commit` is an ancestor of `of` on the stage; any failure is no.
     async fn stage_is_ancestor(&self, s: &Stage<'_>, step: &str, commit: &str, of: &str) -> bool {
         let git_dir = format!("--git-dir={}", s.places.stage());
         let argv = ["git", &git_dir, "merge-base", "--is-ancestor", commit, of];
@@ -172,7 +151,6 @@ impl DesktopManager {
         matches!(ran.await, Ok((0, ..)))
     }
 
-    /// The merge base of `a` and `b` on the stage; empty when there is none or git fails.
     async fn stage_merge_base(&self, s: &Stage<'_>, a: &str, b: &str) -> String {
         let git_dir = format!("--git-dir={}", s.places.stage());
         let argv = ["git", &git_dir, "merge-base", a, b];
@@ -187,8 +165,6 @@ impl DesktopManager {
         }
     }
 
-    /// The JSON and exit of `devflow <kind> <range> --machine` on the stage. Empty and `-1` when
-    /// there is no range, the unit fails to run, or its answer is cut or not UTF-8.
     async fn stage_scan(&self, s: &Stage<'_>, kind: &str, range: Option<&str>) -> (String, i32) {
         let Some(range) = range else {
             return (String::new(), -1);
@@ -206,9 +182,6 @@ impl DesktopManager {
         }
     }
 
-    /// Runs the stage unit `cmd` of `step` until `until` or the call's deadline, keeping `max`
-    /// bytes of its stdout: its exit (`-1` when a signal killed it), stdout and whether that was
-    /// cut. A unit that did not end is stopped by its exact name.
     async fn stage_run(
         &self,
         s: &Stage<'_>,
@@ -236,8 +209,6 @@ impl DesktopManager {
     }
 }
 
-/// The apparent size of every file under the run folder `dir`, no link followed; a missing
-/// folder holds nothing.
 fn run_bytes(dir: &Path) -> io::Result<u64> {
     let mut total = 0_u64;
     let mut left = vec![dir.to_path_buf()];

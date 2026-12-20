@@ -26,7 +26,6 @@ const cancelled = (taskId: string): ThreadItem => ({
   payload: { taskId, agentId: 'A', threadId: THREAD, reason: 'user' },
 });
 
-/** A running task T1 and a queued task T2 behind it. */
 const twoTasks = apply(apply(initialChatState, created('T1')), created('T2'));
 
 const notes = (state: ChatState) => state.turns.filter((turn) => turn.role === 'note');

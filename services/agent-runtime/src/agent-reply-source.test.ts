@@ -4,11 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { ulid } from 'ulid';
 import { MAX_WAKE_CHAIN, returnSourceOf } from './agent-reply-source.js';
 
-/**
- * The wake walk's guards that a fake pool can pin: the chain limit and the owner and tenant
- * bindings of every step's SQL. Under row-level security the tenant binding is a second line of
- * defence that a database test cannot see fail, so it is pinned by what the query is sent.
- */
 const USER = ulid();
 const AGENT = ulid();
 const START = ulid();
@@ -30,10 +25,6 @@ const message = () => ({
   ...{ senderTaskId: ulid(), priority: 'normal', kind: 'message' },
 });
 
-/**
- * A pool for a chain of `wakes` wake tasks above the answering one: every task is a wake of AGENT
- * continuing the next, and the task after the last wake was started by an agent message.
- */
 function chainPool(wakes: number, calls: Call[]): pg.Pool {
   const query = (sql: string, params: unknown[] = []) => {
     if (!sql.includes('JOIN event_log.event')) return Promise.resolve({ rows: [] });

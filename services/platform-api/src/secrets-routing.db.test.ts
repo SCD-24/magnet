@@ -1,9 +1,3 @@
-/**
- * PATCH /v1/secrets/:id/routing over real Postgres: the row update, the route trigger
- * (user_secret_route_conflict) and the rollback when the gateway fails all run for real.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a `_test` database); skipped cleanly without it.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createPool, listUserSecrets, migrate, withUserContext } from '@magnet/db';
@@ -47,7 +41,6 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
   const create = async (name: string, extra: object = {}): Promise<string> => {
-    // A secret that lists no agent is nobody's and clashes with nothing (#45 W8): tick one agent.
     const body = {
       name,
       host: HOST,
@@ -144,7 +137,6 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
     const mine = await create('mine', { pathPrefixes: ['/m'] });
     const racer = await admin.connect();
     try {
-      // The racer's uncommitted row is invisible to the pre-check but holds the host's advisory lock.
       await racer.query('BEGIN');
       await racer.query("SELECT set_config('app.user_id', $1, true)", [user]);
       await racer.query(
@@ -196,8 +188,6 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
         );
         expect(waiting.rowCount).toBeGreaterThan(0);
       });
-    // Holds the first gateway write open, so the first writer keeps its transaction (and the host
-    // lock) while the second one starts; the second must queue instead of reading stale routes.
     const holdFirstWrite = () => {
       let release: () => void = () => undefined;
       const held = new Promise<object>((resolve) => (release = () => resolve({})));
@@ -212,7 +202,6 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
       const release = holdFirstWrite();
       const flag = patch(first, { askEachTime: true });
       await vi.waitFor(() => expect(putHostRoutes).toHaveBeenCalledTimes(1));
-      // respectExistingAuth is not a column of the route trigger: only the new lock can queue it.
       const other = patch(second, { respectExistingAuth: true });
       await lockWaiters();
       release();
@@ -220,7 +209,6 @@ describe.skipIf(databaseUrl === undefined)('PATCH routing (requires DATABASE_URL
       const last = putHostRoutes.mock.calls.at(-1);
       expect(sentRoute(last, 'user.first')?.askEachTime).toBe(true);
       expect(sentRoute(last, 'user.second')?.respectExistingAuth).toBe(true);
-      // The queued writer takes its generation after the first has finished: it is the higher one.
       const generations = putHostRoutes.mock.calls.map(([req]) => (req as Sent).generation);
       expect(generations).toHaveLength(2);
       expect(generations[0]).toBeGreaterThan(0n);

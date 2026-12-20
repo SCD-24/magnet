@@ -7,7 +7,6 @@ import { makeShared } from './sharedComputer-harness';
 
 function renderApp(shared?: ReturnType<typeof makeShared>) {
   const api = makeApi([{ id: 'A1', handle: 'atlas', status: 'active' }]);
-  // The chat reads the agent's reinstall offer through the agent client; it stays pending here.
   const pending = () => new Promise<never>(() => undefined);
   const agentApi = { listPackages: jest.fn(pending) } as unknown as ComputerApi;
   const computer = { api: agentApi, shared, streamUrl: 'ws://x', getToken: () => 'tok' };

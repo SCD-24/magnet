@@ -5,7 +5,6 @@ import { selectTurns, SUMMARY_NOTE, SUMMARY_TAG } from './thread-turns.js';
 const OPEN = `<${SUMMARY_TAG}>`;
 const CLOSE = `</${SUMMARY_TAG}>`;
 
-/** The summary turn of a thread with no other turns, as served for the stored `summary`. */
 async function served(summary: string) {
   const row = { thread_id: 't', cutoff: null, summary, summary_until: new Date(0) };
   const results = [{ rows: [row] }, { rows: [] }];

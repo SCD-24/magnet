@@ -7,12 +7,10 @@ import type { ApprovedCheck, PlanRunRow } from './plan-run-store.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const FULL = 'pnpm test';
 const AFFECTED = 'pnpm test --changed {base}';
 
-/** One stored result of a verify run, `ageH` hours old. */
 interface Row {
   check?: string;
   command?: string;
@@ -26,11 +24,6 @@ interface Row {
   kind?: string;
 }
 
-/*
- * Rows are seeded in committed transactions that take the migration lock first (as the store's
- * owner, the way plan-run.db.test.ts does) and deleted again in afterAll. The history is read as
- * runtime_service, the role of the activity.
- */
 describe.skipIf(!DATABASE_URL)('recentDurations against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -67,7 +60,6 @@ describe.skipIf(!DATABASE_URL)('recentDurations against postgres', () => {
     );
   };
 
-  /** A plan of a fresh repository where `user` approved the check `unit` and `lint`, and `rows`. */
   const seed = (
     user: string,
     agent: string,

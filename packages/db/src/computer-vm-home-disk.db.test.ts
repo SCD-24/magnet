@@ -24,7 +24,6 @@ const SET_SQL = `UPDATE computer.vm SET pinned_node_id = $2, disk_generation = $
 
 const vmId = fixture('HV1');
 
-/** The constraints 0344 owns, sorted as the query returns them. Exactly one of each must exist. */
 const CONSTRAINTS = [
   'vm_disk_generation_nonneg',
   'vm_durable_disk_generation_nonneg',
@@ -35,7 +34,6 @@ const CONSTRAINTS = [
   'vm_pinned_node_id_nonempty',
 ];
 
-/** Seed user A and one shared VM, as computer_service, then stay in that role. */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `hd-${A}`]);

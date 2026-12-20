@@ -24,7 +24,6 @@ const row = (id: string, actor: string | null, target: string | null) => ({
   target_username: target,
 });
 
-/** Starts the service on a pool that records its calls and answers with `rows`. */
 async function withPool(rows: unknown[]) {
   const calls: { sql: string; params: unknown[] }[] = [];
   const fake = {

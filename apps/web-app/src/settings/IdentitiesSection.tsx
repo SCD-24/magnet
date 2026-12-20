@@ -120,11 +120,6 @@ function Listing({ identities }: { identities: Identities }) {
   return <IdentitiesTable items={items} onDefault={makeDefault} onUnlink={unlink} />;
 }
 
-/**
- * Linked channel identities with default selection and unlink.
- * @param props - identities state and actions.
- * @returns the section.
- */
 export function IdentitiesSection({ identities }: { identities: Identities }) {
   return (
     <section

@@ -1,11 +1,3 @@
-/**
- * runtime.user_tool_defaults over real Postgres RLS (pool = a test role inheriting
- * platform_api_tool_defaults, like the deployed service role): one user's choice is never
- * visible to another user and a row forged for another user is refused.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import { DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import type pg from 'pg';

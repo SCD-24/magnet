@@ -4,24 +4,16 @@ import type { ProfilePatch } from '../agentsApi';
 
 export { AGENT_INSTRUCTIONS_MAX, AGENT_TITLE_MAX };
 
-/** Editable profile fields as the user typed them. */
 export interface ProfileDraft {
   title: string;
   description: string;
   instructions: string;
 }
 
-/** Field names of a draft. */
 export type ProfileField = keyof ProfileDraft;
 
-/** Validation message per invalid field. */
 export type ProfileErrors = Partial<Record<'title' | 'instructions', string>>;
 
-/**
- * The draft that shows an agent as it is saved.
- * @param agent - the agent.
- * @returns its title, description and instructions, empty when absent.
- */
 export function draftOf(agent: Agent): ProfileDraft {
   return {
     title: agent.title ?? '',
@@ -30,21 +22,10 @@ export function draftOf(agent: Agent): ProfileDraft {
   };
 }
 
-/**
- * Whether the backend sent instructions; older backends omit them.
- * @param agent - the agent.
- * @returns true when instructions can be shown and edited.
- */
 export function hasInstructions(agent: Agent): boolean {
   return agent.instructions !== undefined;
 }
 
-/**
- * The fields of a draft that differ from the agent. The title and description are compared trimmed.
- * @param draft - what the user typed.
- * @param base - the agent as last saved.
- * @returns the changed fields, ready to send; empty when nothing changed.
- */
 export function changedFields(draft: ProfileDraft, base: Agent): ProfilePatch {
   const saved = draftOf(base);
   const patch: ProfilePatch = {};
@@ -58,12 +39,6 @@ export function changedFields(draft: ProfileDraft, base: Agent): ProfilePatch {
   return patch;
 }
 
-/**
- * Validates a draft against the API's limits.
- * @param draft - what the user typed.
- * @param withInstructions - false for an older backend without instructions (not validated).
- * @returns a message for each invalid field; empty when valid.
- */
 export function validateDraft(draft: ProfileDraft, withInstructions = true): ProfileErrors {
   const errors: ProfileErrors = {};
   const title = draft.title.trim();

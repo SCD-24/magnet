@@ -1,5 +1,3 @@
-//! Unit tests for the public-address filter and resolver (no real DNS).
-
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::IpAddr;
@@ -247,8 +245,6 @@ async fn resolver_lookup_failures_are_not_private() {
 
 #[tokio::test]
 async fn every_resolution_is_rechecked() {
-    // A name that flips from public to private between lookups is refused on
-    // the lookup that returns the private answer: nothing is cached.
     struct Flip(AtomicUsize);
     #[tonic::async_trait]
     impl HostLookup for Flip {

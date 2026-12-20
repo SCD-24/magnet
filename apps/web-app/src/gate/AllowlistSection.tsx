@@ -11,16 +11,13 @@ import { WriteStatus } from './WriteStatus';
 
 const ALL_AGENTS = 'All agents';
 
-/** Props of AllowlistSection. */
 export interface AllowlistSectionProps {
   gate: GateApi;
   entries: AllowEntry[];
   agents: Agent[];
   reload: () => Promise<void>;
-  /** An all-agent add may need a step-up; a one-agent add never does. */
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
-  /** Back from the step-up an all-agent add asked for: the form holds that site again. */
   resumeHost?: string | undefined;
 }
 
@@ -57,7 +54,6 @@ function ScopeField({ agents, value, onChange }: ScopeProps) {
 interface AddFormProps {
   agents: Agent[];
   onAdd: (host: string, agentId: string | undefined) => Promise<boolean>;
-  /** The site the form starts with. */
   initialHost?: string | undefined;
 }
 
@@ -118,12 +114,10 @@ function Entries({ entries, agents, gate, run }: EntriesProps) {
 
 const VERIFY_LABEL = 'Verify to allow this site for all agents';
 
-/** The section's writes; an all-agent add the backend refuses offers the step-up, carrying the site. */
 function useAllowWrite(props: AllowlistSectionProps) {
   const verified = props.resumeHost ? VERIFIED_TEXT : '';
   const { message, run, verify } = useGateWrite(props.reload, props.onUnauthorized, verified);
   const add = (host: string, agentId: string | undefined): Promise<boolean> => {
-    // Only an all-agent add can need the step-up; the site comes back in the form afterwards.
     const toStepUp = (): void =>
       void props.stepUp({ approvalId: '', threadId: '', returnTo: 'settings', allowHost: host });
     const onVerify = agentId ? undefined : toStepUp;
@@ -132,11 +126,6 @@ function useAllowWrite(props: AllowlistSectionProps) {
   return { message, run, verify, add };
 }
 
-/**
- * The exact sites the user allows, for all agents or for one.
- * @param props - client, rows, agents and callbacks.
- * @returns the section.
- */
 export function AllowlistSection(props: AllowlistSectionProps) {
   const { gate, entries, agents, resumeHost } = props;
   const { message, run, verify, add } = useAllowWrite(props);

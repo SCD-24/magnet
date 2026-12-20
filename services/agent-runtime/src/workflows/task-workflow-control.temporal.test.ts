@@ -9,10 +9,8 @@ const NO_CLIENT: ControlHolder = { holder: 'unknown', clientAbsent: true };
 const FAILED_READ: ControlHolder = { holder: 'unknown', clientAbsent: false };
 const USER: ControlHolder = { holder: 'user' };
 const AGENT: ControlHolder = { holder: 'agent' };
-/** Mirrors task-workflow.ts (not exported there). */
 const MAX_STEP_ROUNDS = 32;
 
-/** Timers that fired in a workflow history: each is a wait that ended on its timeout. */
 function timersFired(history: unknown): number {
   const events = (history as { events?: { timerFiredEventAttributes?: unknown }[] }).events;
   return (events ?? []).filter((e) => e.timerFiredEventAttributes != null).length;
@@ -71,7 +69,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow control wait', () => {
       expect(await handle.result()).toEqual({ replyEventId: 'R' });
       expect(h.step.inputs).toHaveLength(2);
       expect(h.step.inputs[1]?.resume).toEqual({ ...STATE, controlWait: 'held' });
-      // One CONTROL_WAIT_MS timer fired: the wait ended on its timeout, not on a signal.
       expect(timersFired(await handle.fetchHistory())).toBe(1);
     },
     SERVER_TIMEOUT_MS,
@@ -128,7 +125,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow control wait', () => {
     'does not count control suspensions toward the step round limit',
     async () => {
       const parks = MAX_STEP_ROUNDS + 3;
-      // Each park reads USER on entry, waits one slice, then reads AGENT.
       h.control.answers = Array.from({ length: parks }, () => [USER, AGENT]).flat();
       h.step.impl = () =>
         Promise.resolve(
@@ -235,8 +231,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow control wait', () => {
             : { kind: 'replied', replyEventId: 'R' },
         );
       };
-      // Before CONTROL_WAIT_REARM_PATCH, control.reset() cleared this hand-back and the wait ran
-      // its full CONTROL_WAIT_MS; the lock read on entering the wait now sees control is back.
       h.control.answers = [AGENT];
       const asked = h.statusSeen('awaiting_approval');
       const handle = await h.start();

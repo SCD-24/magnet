@@ -1,8 +1,3 @@
-/*
- * Agent-to-agent messaging E2E, rejection half: cross-tenant, self-send, unknown and deleted
- * recipients against the real send activity, subscriber, RLS and platform-api history route.
- * Needs DATABASE_URL (skipped otherwise). The Policy Guard is a stub.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
@@ -50,15 +45,8 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
   let send: SendActivity;
   let agents: AgentsClient;
   let ctx: { send: SendActivity; runtime: pg.Pool };
-  // Agent ids treated as removed from the registry (see `agentsView`).
   const deleted = new Set<string>();
 
-  /*
-   * The registry never deletes agents (registry.agent / agent_definition rows are kept, and
-   * handles only move active -> released by the service), so "deleted" is modelled where the
-   * code under test observes it: the registry answers NotFound for the id (getAgent) and for
-   * its handle (resolveHandle), exactly what a removed agent yields through the real client.
-   */
   const agentsView = (base: AgentsClient): AgentsClient => ({
     getAgent: async (r) => {
       if (deleted.has(r.agentId)) throw new ConnectError('agent not found', Code.NotFound);
@@ -112,7 +100,6 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
     async () => {
       const { x, y } = fx.u.agents;
       const { w } = fx.v.agents;
-      // A real thread of U's, so V has something to try to read.
       const seeded = await sendAs(ctx, x, y.handle, 'u-private-thread-text');
       expect(seeded.result.status).toBe('sent');
       const threadId = seeded.result.status === 'sent' ? seeded.result.messageId : '';
@@ -132,7 +119,6 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
       expect(await eventsByType(pools.runtime, fx.v.id, 'agent.message')).toEqual([]);
       expect(await tasksOwnedBy(pools.runtime, fx.v.id, y.id)).toEqual([]);
       expect(await tasksOwnedBy(pools.runtime, fx.u.id, y.id)).toEqual([]);
-      // The permissive guard was never even consulted: the registry layer held on its own.
       expect(guard.callCount).toBe(0);
 
       expect(await platform.getThreadEvents('u', threadId)).toEqual(historyBefore);
@@ -172,7 +158,6 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
       } finally {
         client.release();
       }
-      // 42501 insufficient_privilege: "new row violates row-level security policy".
       expect(code).toBe('42501');
       expect(await snapshot()).toEqual(before);
     },
@@ -184,7 +169,6 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
     async () => {
       const { x } = fx.u.agents;
       const before = await snapshot();
-      // Fixtures are shared by the file's tests (in any order): X may already have sent messages.
       const sentBefore = await agentMessages(pools.runtime, fx.u.id, x.id);
       for (const recipient of [x.handle, `@${x.handle}`, x.handle.toUpperCase()]) {
         const { result } = await sendAs(ctx, x, recipient, 'talking to myself');
@@ -246,8 +230,6 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
       const logger = createLogger('e2e', 'silent');
       const warn = vi.spyOn(logger, 'warn');
       const start = vi.fn(() => Promise.resolve({}));
-      // Scoped to this file's tenants: DB test files run in parallel on one event log, and a fresh
-      // cursor would otherwise drain (and move past) their events too.
       const sub = createAgentMessageSubscriber({
         pool: scopePoolToTenants(pools.runtime, fx.userIds),
         listenClientFactory: () => Promise.reject(new Error('unused')),
@@ -269,14 +251,12 @@ describe.skipIf(!DATABASE_URL)('agent messaging E2E: rejections', () => {
         const cursorAfter = await cursorOf(pools.admin, cursor);
         expect((cursorAfter ?? '') >= eventId).toBe(true);
 
-        // A further drain re-reads at most the lookback window, skips again and changes nothing.
         const fingerprint = await stateFingerprint(pools.runtime, fx.userIds);
         await sub.drain();
         expect(await stateFingerprint(pools.runtime, fx.userIds)).toBe(fingerprint);
         expect(await tasksFromEvent(pools.runtime, fx.u.id, eventId)).toEqual([]);
         expect((await cursorOf(pools.admin, cursor)) ?? '').toBe(cursorAfter);
 
-        // The sent message stays in U's history.
         const history = await platform.getThreadEvents('u', messageId);
         expect(history.events.some((e) => e.text === text)).toBe(true);
       } finally {

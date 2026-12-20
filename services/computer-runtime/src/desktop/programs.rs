@@ -1,7 +1,3 @@
-//! The seam for what the Computer Runtime does to an agent's programs with no action token: its
-//! own stops, asking whether any still runs or how the ended ones ended, and starting again the
-//! programs it recorded before a cold boot.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -15,74 +11,46 @@ use guard_proto::vmdaemon::v1::{
 use super::{deadline, GrpcDesktopDriver, START_PROGRAM_DEADLINE_S};
 use crate::driver::{DriverError, VmSpec};
 
-/// How long one stop of an agent's programs may take. The idle scan waits for it, so a hung daemon
-/// must not hold up the other VMs; a stop past this is retried at the next scan.
 pub const STOP_PROGRAMS_DEADLINE_S: u64 = 60;
-/// How long asking whether an agent has a running program may take, connecting included. The idle
-/// scan waits for it once per idle VM, so it stays far below [`STOP_PROGRAMS_DEADLINE_S`]: the
-/// daemon only lists units, and an answer that does not come costs nothing but a later scan.
 pub const LIST_PROGRAMS_DEADLINE_S: u64 = 5;
 
-/// How long removing a task's scratch folder may take, connecting included. A wake delivers the
-/// queued clears one by one off the wake's own path, and the API waits for one; a clear past this is
-/// kept and delivered at the next wake.
 pub const CLEAR_SCRATCH_DEADLINE_S: u64 = 60;
 
-/// systemd's `Result` of a unit whose main process ended as it should.
 const RESULT_SUCCESS: &str = "success";
-/// The daemon's refusal of a scratch folder it will not remove (a symlink in the way).
 const SCRATCH_REFUSED: &str = "scratch_refused";
 
-/// The daemon's answer to clearing a task's scratch folder.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScratchAnswer {
-    /// The folder is gone, or there was none.
     Cleared,
-    /// The daemon refused the folder (`scratch_refused`): asking again changes nothing.
     Refused,
 }
 
-/// The daemon's answer to the start of one recorded program.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramStarted {
-    /// The program's name.
     pub name: String,
-    /// Why it did not start; `None` when it did.
     pub error: Option<String>,
 }
 
-/// How one of an agent's programs ended, as the daemon's systemd records it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramExit {
-    /// The program's name.
     pub name: String,
-    /// The exit status, or the signal number when it was killed.
     pub exit_status: i32,
-    /// systemd's `Result`: `success`, or why the unit failed.
     pub result: String,
 }
 
-/// The size and modification time of one program's log file, as the daemon read them: file
-/// metadata only, never the content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProgramLogMark {
-    /// Size in bytes.
     pub size: i64,
-    /// Modification time, nanoseconds since the Unix epoch.
     pub mtime_ns: i64,
 }
 
 impl ProgramExit {
-    /// Whether the program exited with status 0 and systemd counts that a success; a kill, a
-    /// non-zero status or a failed unit is not clean.
     #[must_use]
     pub fn clean(&self) -> bool {
         self.exit_status == 0 && self.result == RESULT_SUCCESS
     }
 }
 
-/// The driver's form of the daemon's answer to a scratch clear: `scratch_refused` is its own
-/// answer, any other status an error.
 fn scratch_answer_of(answer: Result<(), tonic::Status>) -> Result<ScratchAnswer, DriverError> {
     match answer {
         Ok(()) => Ok(ScratchAnswer::Cleared),
@@ -100,43 +68,32 @@ fn started_of(r: ProgramStartResult) -> ProgramStarted {
     }
 }
 
-/// Reaches an agent's programs without an action token.
 #[async_trait]
 pub trait ProgramDriver: Send + Sync {
-    /// Stops every program of `agent_id` on `vm`. Idempotent; an agent with none is done.
     async fn stop_programs(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError>;
-    /// Whether `agent_id` has a running program on `vm`; an exited or failed one does not count.
     async fn has_running_programs(&self, vm: &VmSpec, agent_id: &str) -> Result<bool, DriverError>;
-    /// The names of `agent_id`'s running programs on `vm`; an exited or failed one is not named.
     async fn running_program_names(
         &self,
         vm: &VmSpec,
         agent_id: &str,
     ) -> Result<Vec<String>, DriverError>;
-    /// How each of `agent_id`'s programs on `vm` that no longer runs ended.
     async fn exited_programs(
         &self,
         vm: &VmSpec,
         agent_id: &str,
     ) -> Result<Vec<ProgramExit>, DriverError>;
-    /// The log marks of the programs `names` of `agent_id` on `vm`, by name. A program whose log is
-    /// missing, a symlink or unreadable is not in the answer; the daemon's failure is an error.
     async fn program_log_marks(
         &self,
         vm: &VmSpec,
         agent_id: &str,
         names: &[String],
     ) -> Result<BTreeMap<String, ProgramLogMark>, DriverError>;
-    /// Starts each of `programs` (the `start_program` input arguments of one program each) for
-    /// `agent_id` on `vm`, through the daemon's own start; one answer per program, in order.
     async fn start_programs(
         &self,
         vm: &VmSpec,
         agent_id: &str,
         programs: &[Vec<String>],
     ) -> Result<Vec<ProgramStarted>, DriverError>;
-    /// Removes `agent_id`'s scratch folder `~/scratch/<task_id>` on `vm`, within
-    /// [`CLEAR_SCRATCH_DEADLINE_S`]. A daemon without the RPC answers an error (`Unimplemented`).
     async fn clear_task_scratch(
         &self,
         vm: &VmSpec,
@@ -146,8 +103,6 @@ pub trait ProgramDriver: Send + Sync {
 }
 
 impl GrpcDesktopDriver {
-    /// The daemon's `ListAgentPrograms` answer for `agent_id` on `vm`, within
-    /// [`LIST_PROGRAMS_DEADLINE_S`].
     async fn list_programs(
         &self,
         vm: &VmSpec,
@@ -231,7 +186,6 @@ impl ProgramDriver for GrpcDesktopDriver {
             .await
             .ok_or_else(|| DriverError::new("vm-daemon: log marks deadline exceeded"))??;
         let marks = answer.into_inner().marks.into_iter();
-        // Only the names asked for count, so an answer cannot name a program it was not asked about.
         let marks = marks.filter(|m| names.contains(&m.name));
         Ok(marks
             .map(|m| {
@@ -244,8 +198,6 @@ impl ProgramDriver for GrpcDesktopDriver {
             .collect())
     }
 
-    /// Bounded like one `start_program` ([`START_PROGRAM_DEADLINE_S`]): the daemon's work is
-    /// short, but it queues behind a stop of the agent's programs.
     async fn start_programs(
         &self,
         vm: &VmSpec,

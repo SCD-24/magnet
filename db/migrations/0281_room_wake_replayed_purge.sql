@@ -1,21 +1,3 @@
--- Owning component: operational-store (room pause replay progress, and the room purge also
--- removing the room's thread state; additive, idempotent).
--- 1. runtime.room_wake_replayed: one row per wake a user pause held (room.wake_held, 0279) whose
---    replay on resume has finished, whatever it decided (woken, held again by a newer pause,
---    refused, skipped or given up on). A resume that is read again (cursor lookback, retry,
---    restart) replays only the held wakes without a row, so a finished replay never runs again
---    and a crashed one goes on where it stopped. Tenant-scoped like runtime.room (0030): RLS
---    forced, tenant_isolation on user_id. runtime_service (agent-runtime) reads and inserts rows;
---    nothing updates them, and only runtime.purge_room deletes them (ids only, no text).
--- 2. runtime.purge_room, re-created from its newest definition (0051) with every statement kept:
---    it also deletes the room's runtime.thread_state row (title, goal and compaction summary,
---    0273) and its room_wake_replayed rows. It takes the exclusive per-thread state lock first;
---    agent-runtime (thread-compact-record.ts) takes the shared one with the same key and checks
---    that the room still exists before writing a summary, so a compaction running while the room
---    is purged either writes before the delete or writes nothing.
--- Event log rows of the room (room.paused, room.wake_held and the others) stay: the event log is
--- append-only and keeps ids only (0051).
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 CREATE TABLE IF NOT EXISTS runtime.room_wake_replayed (
   user_id public.ulid NOT NULL,
   pause_id public.ulid NOT NULL,
@@ -38,9 +20,6 @@ CREATE POLICY tenant_isolation ON runtime.room_wake_replayed
 
 GRANT SELECT, INSERT ON runtime.room_wake_replayed TO runtime_service;
 
--- runtime.purge_room(room, event) -> 'deleted' | 'not_found' | 'not_archived'. The members go
--- with the room (ON DELETE CASCADE); its agent messages, history turns and thread state (thread
--- id = room id) and its replayed-wake rows are deleted too.
 CREATE OR REPLACE FUNCTION runtime.purge_room(p_room_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER

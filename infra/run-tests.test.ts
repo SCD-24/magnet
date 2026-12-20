@@ -106,7 +106,6 @@ describe('isEntry', () => {
     for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** A real dir holding a.mjs and b.mjs, plus a symlink to that dir. */
   function fixture() {
     const base = mkdtempSync(join(tmpdir(), 'is-entry-'));
     dirs.push(base);

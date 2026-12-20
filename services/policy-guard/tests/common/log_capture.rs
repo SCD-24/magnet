@@ -7,7 +7,6 @@ thread_local! {
     static LOG: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Appends to the current thread's buffer, so parallel tests never see each other's logs.
 #[derive(Clone, Copy)]
 struct ThreadLog;
 
@@ -28,9 +27,6 @@ impl<'a> MakeWriter<'a> for ThreadLog {
     }
 }
 
-/// Installs one process-wide subscriber (a per-test `set_default` can lose events to
-/// callsite-interest caching when other test threads run without a subscriber) and clears
-/// this thread's buffer.
 pub fn start_log_capture() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -44,7 +40,6 @@ pub fn start_log_capture() {
     take_log();
 }
 
-/// Returns and clears this thread's captured log text.
 pub fn take_log() -> String {
     LOG.with(|l| String::from_utf8_lossy(&std::mem::take(&mut *l.borrow_mut())).into_owned())
 }

@@ -5,11 +5,6 @@ import type { Connector, ConnectorInput } from '../executor.js';
 import { headerOf, proxyReason } from './egress-util.js';
 import type { ExpectedFailure } from './egress-util.js';
 
-/**
- * MCP revision sent as `mcp-protocol-version`. 2025-11-25 is the latest revision whose Streamable
- * HTTP transport makes sessions optional (stateless servers) while keeping the Guard's plain
- * JSON-RPC envelope valid; 2026-07-28 would require `_meta` protocol fields inside the signed body.
- */
 export const MCP_PROTOCOL_VERSION = '2025-11-25';
 const REQUEST_HEADERS: Record<string, string> = {
   'content-type': 'application/json',
@@ -25,7 +20,6 @@ const STATUS_FORBIDDEN = 403;
 const STATUS_NOT_FOUND = 404;
 const STATUS_SUCCESS_MIN = 200;
 const STATUS_SUCCESS_MAX = 299;
-/** Statuses a session-only (stateful) server answers a session-less request with. */
 const SESSION_REQUIRED_STATUSES = new Set([STATUS_BAD_REQUEST, STATUS_NOT_FOUND]);
 const TOOLS_LIST = 'tools/list';
 const TOOLS_CALL = 'tools/call';
@@ -36,14 +30,12 @@ interface Envelope {
   id: string | number;
   method: typeof TOOLS_LIST | typeof TOOLS_CALL;
 }
-/** `tools/call` result as returned to the model. */
 export interface McpCallResult {
   isError: boolean;
   text: string;
   droppedParts: number;
   structuredContent?: unknown;
 }
-/** `tools/list` page; a contract with the Guard's introspect handler and the registry. */
 export interface McpListResult {
   tools: { name: string; description: unknown; inputSchema: unknown; annotations: unknown }[];
   nextCursor?: string;
@@ -65,7 +57,6 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** The request's id and method, read for comparison only; the bytes are sent unchanged. */
 function parseEnvelope(body: Uint8Array): Envelope {
   const parsed = parseJson(new TextDecoder().decode(body));
   const ok =
@@ -103,7 +94,6 @@ function statusFailure(res: EgressResponse): ExpectedFailure | undefined {
   return undefined;
 }
 
-/** The `data` payload of each SSE event (multi-line data joined with `\n`). */
 function sseData(text: string): string[] {
   const events: string[] = [];
   let data: string[] = [];
@@ -124,7 +114,6 @@ function asList(v: unknown): unknown[] {
   return v === undefined ? [] : [v];
 }
 
-/** JSON-RPC messages of a JSON or SSE response, or undefined when a JSON body is unparseable. */
 function messagesOf(res: EgressResponse): unknown[] | undefined {
   const text = res.body.toString('utf8');
   const type = (headerOf(res, 'content-type') ?? '').toLowerCase();
@@ -141,10 +130,6 @@ function rpcError(error: JsonObject): ExpectedFailure & { code?: number; message
   };
 }
 
-/**
- * The result of the response whose id equals the request's. A server-to-client request (a message
- * with `method` and `id`) is never answered: the execution token is single-use.
- */
 function pickResult(
   messages: unknown[],
   id: Envelope['id'],
@@ -189,13 +174,6 @@ function mapList(result: JsonObject): McpListResult {
   return typeof next === 'string' && next !== '' ? { tools, nextCursor: next } : { tools };
 }
 
-/**
- * Create the MCP connector for user-registered remote MCP servers (stateless Streamable HTTP).
- * It POSTs the Guard-signed JSON-RPC body unchanged to the destination through the egress proxy,
- * takes the response with the request's id from a JSON or SSE reply, and maps `tools/call` and
- * `tools/list` results. Expected failures are `{error}` results. Never logs bodies or tokens.
- * @returns the connector.
- */
 export function createMcpConnector(): Connector {
   return {
     async execute(input) {

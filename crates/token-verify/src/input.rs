@@ -1,7 +1,3 @@
-//! Mapping of a pinned `computer@1:` tool call to a desktop input for the VM daemon's
-//! `AgentInput`. The computer runtime and the daemon derive the input the same way, so the
-//! daemon can check that an input matches the tool call its action token was minted for.
-
 use std::collections::HashSet;
 use std::ops::RangeInclusive;
 
@@ -26,56 +22,29 @@ pub use crate::input_program::program_name_ok;
 const TOOL_PREFIX: &str = "computer@1:";
 const FILES_TOOL_PREFIX: &str = "files@1:";
 
-/// Smallest `exec` timeout, in seconds.
 pub const EXEC_TIMEOUT_MIN_S: i64 = 1;
-/// Largest `exec` timeout, in seconds.
 pub const EXEC_TIMEOUT_MAX_S: i64 = 600;
-/// Fewest packages one `install_packages` call names.
 pub const INSTALL_PACKAGES_MIN: usize = 1;
-/// Most packages one `install_packages` call names.
 pub const INSTALL_PACKAGES_MAX: usize = 10;
-/// Fewest characters a `wait_for` text has.
 pub const WAIT_TEXT_MIN_CHARS: usize = 1;
-/// Most characters a `wait_for` text has.
 pub const WAIT_TEXT_MAX_CHARS: usize = 200;
-/// Shortest `wait_for` timeout, in seconds.
 pub const WAIT_TIMEOUT_MIN_S: i64 = 1;
-/// Longest `wait_for` timeout, in seconds.
 pub const WAIT_TIMEOUT_MAX_S: i64 = 30;
-/// `wait_for` timeout when the call names none, in seconds.
 pub const WAIT_TIMEOUT_DEFAULT_S: i64 = 10;
-/// Fewest wheel notches of one `scroll`; also its default.
 pub const SCROLL_AMOUNT_MIN: i64 = 1;
-/// Most wheel notches of one `scroll`.
 pub const SCROLL_AMOUNT_MAX: i64 = 20;
-/// Longest `set_value` value, in bytes.
 pub const SET_VALUE_MAX_BYTES: usize = 4_096;
-/// Shortest package name, in bytes: one leading character and at least one more.
 const PACKAGE_NAME_MIN: usize = 2;
-/// Longest package name, in bytes.
 pub(crate) const PACKAGE_NAME_MAX: usize = 63;
 
-/// Most characters of a program name.
 pub const PROGRAM_NAME_MAX_CHARS: usize = 32;
-/// Fewest characters a `start_program` command has.
 pub const PROGRAM_COMMAND_MIN_CHARS: usize = 1;
-/// Most characters a `start_program` command has.
 pub const PROGRAM_COMMAND_MAX_CHARS: usize = 4_096;
-/// Fewest lines of one `program_logs`.
 pub const PROGRAM_LOG_LINES_MIN: i64 = 1;
-/// Most lines of one `program_logs`.
 pub const PROGRAM_LOG_LINES_MAX: i64 = 1_000;
-/// Lines of one `program_logs` when the call names none.
 pub const PROGRAM_LOG_LINES_DEFAULT: i64 = 200;
-/// Fewest minutes of a keep-awake time (`start_program`'s `keep_awake_minutes`,
-/// `keep_program_awake`'s `minutes`).
 pub const KEEP_AWAKE_MINUTES_MIN: i64 = 1;
-/// Most minutes of a keep-awake time the codec accepts: one week. This is only the shape check;
-/// the Computer Runtime enforces the deployment's own, tighter limits.
 pub const KEEP_AWAKE_MINUTES_CODEC_MAX: i64 = 10_080;
-/// The only inputs allowed while the user holds control or the desktop is broken or absent. They
-/// never touch the display, and an agent must always be able to see and stop its own programs. One
-/// definition, because the VM daemon, the Computer Runtime and the Policy Guard must all agree.
 pub const CONTROL_FREE_KINDS: [&str; 7] = [
     "list_programs",
     "program_logs",
@@ -86,15 +55,9 @@ pub const CONTROL_FREE_KINDS: [&str; 7] = [
     "cancel_wake",
 ];
 
-/// One input action for the VM daemon's `AgentInput`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
-    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `exec_root`, `install`, `ui_tree`, `screenshot`,
-    /// `wait_for`, `set_value`, `start_program`, `list_programs`, `program_logs`,
-    /// `stop_program`, `keep_program_awake`, `wake_when`, `list_wakes`, `cancel_wake`, `run_job` or `read_page`; or, for a
-    /// `files@1` call on a `~/` path, one of [`HOME_FILE_KINDS`].
     pub kind: &'static str,
-    /// The kind's arguments, as the daemon expects them.
     pub args: Vec<String>,
 }
 
@@ -106,7 +69,6 @@ fn text(args: &Value, key: &str) -> Option<String> {
     }
 }
 
-/// `exec` and `exec_root` need a non-empty string command and an integer timeout within the allowed range.
 fn exec_args_valid(args: &Value) -> bool {
     let command_ok = args
         .get("command")
@@ -119,7 +81,6 @@ fn exec_args_valid(args: &Value) -> bool {
     command_ok && timeout_ok
 }
 
-/// A `click` carries `x` and `y` together, both integers, or neither.
 fn click_keys(args: &Value) -> Option<&'static [&'static str]> {
     let is_int = |k: &str| args.get(k).and_then(Value::as_i64).is_some();
     match (args.get("x"), args.get("y")) {
@@ -129,13 +90,10 @@ fn click_keys(args: &Value) -> Option<&'static [&'static str]> {
     }
 }
 
-/// An optional argument that is present but not valid.
 pub(crate) struct Invalid;
 
-/// Maps a tool's arguments to the daemon's input arguments; `None` when they are invalid.
 type ArgsOf = fn(&Value) -> Option<Vec<String>>;
 
-/// `x` and `y` of `args`: `Ok(None)` when both are absent, `Err` unless both are integers.
 fn point(args: &Value) -> Result<Option<(i64, i64)>, Invalid> {
     match (args.get("x"), args.get("y")) {
         (None, None) => Ok(None),
@@ -147,7 +105,6 @@ fn point(args: &Value) -> Result<Option<(i64, i64)>, Invalid> {
     }
 }
 
-/// The optional integer `key` of `args`: `Ok(None)` when absent, `Err` outside `range`.
 pub(crate) fn optional_int(
     args: &Value,
     key: &str,
@@ -163,7 +120,6 @@ pub(crate) fn optional_int(
     }
 }
 
-/// `scroll` is `[direction]` alone, else `[direction, amount]` plus `x y` when given.
 fn scroll_args(arguments: &Value) -> Option<Vec<String>> {
     let direction = text(arguments, "direction")?;
     let amount = optional_int(arguments, "amount", SCROLL_AMOUNT_MIN..=SCROLL_AMOUNT_MAX).ok()?;
@@ -182,7 +138,6 @@ fn scroll_args(arguments: &Value) -> Option<Vec<String>> {
     Some(args)
 }
 
-/// `wait_for` is always `[text, timeout_s, gone]`, with the defaults filled in.
 fn wait_for_args(arguments: &Value) -> Option<Vec<String>> {
     let obj = arguments.as_object()?;
     let text = obj
@@ -206,8 +161,6 @@ fn wait_for_args(arguments: &Value) -> Option<Vec<String>> {
     })
 }
 
-/// `set_value` is `[x, y, value]`: integer coordinates and a string of at most
-/// [`SET_VALUE_MAX_BYTES`] without NUL.
 fn set_value_args(arguments: &Value) -> Option<Vec<String>> {
     let (x, y) = point(arguments).ok()??;
     let value = arguments
@@ -217,14 +170,11 @@ fn set_value_args(arguments: &Value) -> Option<Vec<String>> {
     (arguments.as_object()?.len() == 3).then(|| vec![x.to_string(), y.to_string(), value.into()])
 }
 
-/// Whether `kind` is exactly one of [`CONTROL_FREE_KINDS`]; never a prefix or substring match.
 #[must_use]
 pub fn is_control_free(kind: &str) -> bool {
     CONTROL_FREE_KINDS.contains(&kind)
 }
 
-/// The input kind and argument mapping of a tool whose arguments are more than a fixed key
-/// list; `None` for any other tool.
 fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
     match name {
         "exec" => Some(("exec", exec_args)),
@@ -245,8 +195,6 @@ fn shaped(name: &str) -> Option<(&'static str, ArgsOf)> {
     }
 }
 
-/// `packages` in `install_packages` is an array of 1 to 10 unique names, each matching
-/// `^[a-z0-9][a-z0-9+.-]{1,62}$`; the names come back in order.
 fn install_args(arguments: &Value) -> Option<Vec<String>> {
     if arguments.as_object()?.len() != 1 {
         return None;
@@ -263,7 +211,6 @@ fn install_args(arguments: &Value) -> Option<Vec<String>> {
     (unique.len() == packages.len()).then_some(packages)
 }
 
-/// Whether `name` matches `^[a-z0-9][a-z0-9+.-]{1,62}$`.
 fn package_name_ok(name: &str) -> bool {
     let bytes = name.as_bytes();
     let alnum = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
@@ -274,8 +221,6 @@ fn package_name_ok(name: &str) -> bool {
             .all(|b| alnum(b) || matches!(b, b'+' | b'.' | b'-'))
 }
 
-/// Maps a pinned tool reference and its arguments to a desktop input. `None` for anything this
-/// runtime cannot perform; the daemon validates the values again before touching the host.
 #[must_use]
 pub fn input_of(tool_ref: &str, arguments: &Value) -> Option<Input> {
     if let Some(action) = tool_ref.strip_prefix(FILES_TOOL_PREFIX) {

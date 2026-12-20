@@ -1,9 +1,3 @@
-//! `files@1:write` through the public `FileActions` executor: whatever path a (tainted) call names,
-//! the only rows it can create live under `agents/<agent_id>/` or, with a leading `/`, under
-//! `rooms/<room_id>/` of a room the agent is a member of (never the shared root, another agent's
-//! folder or `uploads/`). The Guard does not read the path
-//! (`policy-guard/tests/handoff_lift_followups.rs`), so this executor is the layer that confines it.
-
 use std::sync::Arc;
 
 use computer_runtime::clock::FakeClock;

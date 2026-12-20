@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# VM driver spike (#182): prepare a KVM host for scripts/spike/vm-bench.sh.
-# Rootless: needs read/write /dev/kvm, qemu-system-x86_64, curl, python3 and e2fsprogs.
-# Everything lands under $MAGNET_VM_DIR (default ~/magnet-vm). Installs no system packages.
 set -euo pipefail
 D=${MAGNET_VM_DIR:-$HOME/magnet-vm}
 FC_VER=v1.17.0
@@ -100,7 +97,7 @@ rm -f img/home.ext4; truncate -s 256M img/home.ext4; "$MKFS" -q -F img/home.ext4
 
 log "== smoke boots (1 GiB guest, 180 s timeout each)"
 CMDLINE="console=ttyS0 reboot=k panic=1 root=/dev/vda rw init=/sbin/magnet-init"
-smoke() { # name logfile pid
+smoke() {
   local i=0; while [ $i -lt 900 ]; do
     grep -qE 'MAGNET_READY|Kernel panic' "$2" 2>/dev/null && break; kill -0 "$3" 2>/dev/null || break; sleep 0.2; i=$((i+1)); done
   local r; r=$(grep -oE 'MAGNET_READY(_FAIL)?|Kernel panic|MARKERS_[A-Z]+|HOME_MOUNT[A-Z_]*' "$2" | sort -u | tr '\n' ' ' || true)

@@ -1,17 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 
-/** Which banner shows: the user drives, drives elsewhere, is asked to, is warned, or failed to hand back. */
 export type BannerKind = 'driving' | 'elsewhere' | 'requested' | 'warning' | 'failed';
 
-/** Props of ControlBanner. */
 export interface ControlBannerProps {
-  /** The banner to show; null leaves only the (empty) live region. */
   kind: BannerKind | null;
-  /** The agent's handle with its leading @. */
   handle: string;
-  /** Epoch ms at which control returns to the agent; counted down in the warning. */
   warningUntil: number;
-  /** A take over or hand back is in flight. */
   pending: boolean;
   onTakeOver: () => void;
   onHandBack: () => void;
@@ -26,7 +20,6 @@ function secondsUntil(until: number): number {
   return Math.max(0, Math.ceil((until - Date.now()) / MS_PER_SECOND));
 }
 
-/** Seconds left until `until`, re-read every second. */
 function useSecondsLeft(until: number): number {
   const [seconds, setSeconds] = useState(() => secondsUntil(until));
   useEffect(() => {
@@ -42,7 +35,6 @@ interface ButtonProps {
   onClick: () => void;
   primary?: boolean;
   busy?: boolean;
-  /** Identifies the button for focus moves. */
   action: string;
 }
 
@@ -61,7 +53,6 @@ function BannerButton({ label, onClick, primary, busy, action }: ButtonProps) {
   );
 }
 
-/** The warning text. The countdown is hidden from the live region, which says the start once. */
 function Warning({ handle, until }: { handle: string; until: number }) {
   const seconds = useSecondsLeft(until);
   const announced = useMemo(() => secondsUntil(until), [until]);
@@ -122,7 +113,6 @@ function HandBack({ pending, primary, onClick }: HandBackProps) {
   );
 }
 
-/** The leading action of the two-button banners. */
 function FirstAction(props: ActionProps) {
   if (props.kind === 'warning') {
     return <BannerButton action="stay" label="Stay in control" primary onClick={props.onStay} />;
@@ -138,7 +128,6 @@ function FirstAction(props: ActionProps) {
   );
 }
 
-/** The single-button banners: retry a failed hand back, or answer the agent's request. */
 function SoleAction(props: ActionProps) {
   const { pending } = props;
   if (props.kind === 'failed') {
@@ -170,13 +159,6 @@ function Actions(props: ActionProps) {
   );
 }
 
-/**
- * The always-visible state of the input lock above the live view: the user is in control (here or
- * in another tab), the agent asks for control, or the idle timeout is about to hand control back.
- * The wrapper is a polite status region that stays mounted, so each change is announced once.
- * @param props - the banner to show, the agent's handle and the actions.
- * @returns the status region with the banner inside.
- */
 export function ControlBanner(props: ControlBannerProps) {
   const { kind, handle, warningUntil } = props;
   return (

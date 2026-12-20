@@ -11,7 +11,6 @@ use computer_runtime::shared::{
 use super::*;
 
 impl Env {
-    /// Seeds `path` of `user` pointing at `object_key`, as the platform API's upload does.
     pub(super) async fn file_row(&self, user: &str, path: &str, object_key: &str) {
         let mut tx = scoped(&self.admin, "computer_service", user).await;
         sqlx::query(
@@ -111,7 +110,6 @@ async fn per_row_objects_are_still_discarded_when_unused() {
     assert_eq!(removed.discard, Some(gone));
 }
 
-/// Object keys `user` released, oldest first (read as `computer_service`, which writes them).
 async fn released(e: &Env, user: &str) -> Vec<String> {
     let mut tx = scoped(&e.admin, "computer_service", user).await;
     let keys: Vec<String> = sqlx::query_scalar(
@@ -143,14 +141,12 @@ async fn an_overwrite_and_a_delete_record_a_release_even_for_kept_objects() {
         .await
         .unwrap();
     assert_eq!(released(&e, &user).await, vec![old.clone()]);
-    // Writing the same key again drops nothing.
     e.store
         .write(&who, &overwrite("agents/a/w.md", fresh))
         .await
         .unwrap();
     assert_eq!(released(&e, &user).await, vec![old.clone()]);
 
-    // A refused delete records nothing; a delete releases the content-addressed key too.
     e.store
         .remove(&who, "agents/a/r.md", Some(7))
         .await
@@ -164,8 +160,6 @@ async fn an_overwrite_and_a_delete_record_a_release_even_for_kept_objects() {
     assert_eq!(got, both);
 }
 
-/// `MemObjects` whose deletes can be made to fail, and that says its bucket was never versioned,
-/// so the sweep runs against it.
 struct Flaky {
     inner: Arc<MemObjects>,
     fail_delete: AtomicBool,
@@ -199,8 +193,6 @@ impl ObjectStore for Flaky {
     }
 }
 
-/// The real store, but listing only one user: the tests share a database and run in parallel, so
-/// a sweep must not pick up another test's aged rows.
 struct OnlyUser<'a>(&'a PgStore, &'a str);
 
 #[async_trait::async_trait]
@@ -227,7 +219,6 @@ impl ReleaseStore for OnlyUser<'_> {
     }
 }
 
-/// Moves every release row of `user` `secs` into the past, as if that much time had gone by.
 async fn age(e: &Env, user: &str, secs: i64) {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     sqlx::query(
@@ -243,9 +234,6 @@ async fn age(e: &Env, user: &str, secs: i64) {
     tx.commit().await.unwrap();
 }
 
-/// R10 of #1430, the files tool when its inline discard fails: the old per-row object stays in
-/// the bucket and its release row is all that brings it back. Still there at the window minus a
-/// minute, gone at the window plus a minute. `remove` picks a delete over an overwrite.
 async fn failed_inline_discard_is_swept_after_the_window(remove: bool) {
     let Some(e) = env().await else { return };
     let (user, agents) = seed(&e.admin, 1).await;

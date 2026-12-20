@@ -19,7 +19,6 @@ import {
   type Matrix,
 } from './slab';
 
-/** The size the marks are judged at, CSS px, and the least clear gap round them there. */
 const JUDGED_PX = 32;
 const MIN_GAP_PX = 1;
 const MIN_GAP = MIN_GAP_PX * (MARK_SIZE / JUDGED_PX);
@@ -27,14 +26,11 @@ const SEEDS = [1, 0x9e3779b1, 123456789];
 const FRAME_S = 1 / 30;
 const SPAN_S = 12;
 const HALF = 2;
-/** The left edges of the two eyes (AgentMark.tsx EYES), mark units. */
 const EYE_LEFT = [73, 105];
-/** Points sampled along a bar's centre line. */
 const BAR_SAMPLES = 5;
 const ROUND_TO = 100;
 const IDENTITY: Matrix = [1, 0, 0, 1, 0, 0];
 
-/** Every frame of a state the clock can show, and its still pose. */
 function* framesOf(state: AgentMarkState): Generator<Pose> {
   yield statePose({ state, time: 0, stateAge: 0, seed: 1, reducedMotion: true });
   for (const seed of SEEDS)
@@ -42,7 +38,6 @@ function* framesOf(state: AgentMarkState): Generator<Pose> {
       yield statePose({ state, time: t, stateAge: t, seed, reducedMotion: false });
 }
 
-/** One step of an SVG transform list as a matrix: translate, scale or rotate. */
 function stepMatrix(name: string, args: number[]): Matrix {
   const [a = 0, b = 0, c = 0] = args;
   if (name === 'translate') return [1, 0, 0, 1, a, b];
@@ -52,7 +47,6 @@ function stepMatrix(name: string, args: number[]): Matrix {
   return mul([1, 0, 0, 1, b, c], mul(rot, [1, 0, 0, 1, -b, -c]));
 }
 
-/** An SVG transform list, as marksFrame writes it, as one matrix. */
 function parseTransform(list: string): Matrix {
   return [...list.matchAll(/(\w+)\(([^)]*)\)/g)].reduce<Matrix>(
     (m, [, name = '', args = '']) => mul(m, stepMatrix(name, args.trim().split(/\s+/).map(Number))),
@@ -60,10 +54,8 @@ function parseTransform(list: string): Matrix {
   );
 }
 
-/** A round part of a mark on screen: its centre and its radius, outline included. */
 type Disc = { c: Point; r: number };
 
-/** Each part of the two marks at rest, as discs along it, before the frame's transforms. */
 const PARTS: Record<'dots' | 'bang', Disc[][]> = {
   dots: DOTS.x.map((x) => [{ c: [x, DOTS.y], r: DOTS.r }]),
   bang: [
@@ -76,7 +68,6 @@ const PARTS: Record<'dots' | 'bang', Disc[][]> = {
   ],
 };
 
-/** Every place a mark's parts reach while it plays, as discs on screen; the outline scales with them. */
 function markDiscs(mark: 'dots' | 'bang'): Disc[] {
   const seen = new Map<string, Disc>();
   const frames = [marksFrame({ dots: 1, bang: 1 }, 0, true)];
@@ -95,7 +86,6 @@ function markDiscs(mark: 'dots' | 'bang'): Disc[] {
   return [...seen.values()];
 }
 
-/** Distance from a point to a segment. */
 function toSegment(p: Point, a: Point, b: Point): number {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   const k = Math.max(
@@ -106,17 +96,14 @@ function toSegment(p: Point, a: Point, b: Point): number {
 }
 
 const PAD = OUTLINE_WIDTH / HALF;
-/** Points per half circle of the arch's edges. */
 const ARC_STEPS = 24;
 
-/** Points along the arch's edge at radius r, from its left end over the top to its right. */
 const arcEdge = (r: number): Point[] =>
   Array.from({ length: ARC_STEPS + 1 }, (_, i): Point => {
     const a = Math.PI + (Math.PI * i) / ARC_STEPS;
     return [ARCH.cx + r * Math.cos(a), ARCH.cy + r * Math.sin(a)];
   });
 
-/** The horseshoe's ink, arch and legs, as one closed outline, mark units. */
 function horseshoe(): Point[] {
   const [outer, inner] = [ARCH.r + ARCH.width / HALF, ARCH.r - ARCH.width / HALF];
   return [
@@ -129,7 +116,6 @@ function horseshoe(): Point[] {
   ];
 }
 
-/** A rect pushed out by its outline, as a closed outline. */
 function box(x0: number, y0: number, width: number, height: number): Point[] {
   const [x1, y1] = [x0 + width + PAD, y0 + height + PAD];
   return [
@@ -140,19 +126,15 @@ function box(x0: number, y0: number, width: number, height: number): Point[] {
   ];
 }
 
-/** Both pole tips, outline included, mark units. */
 const TIP_BOXES = [TIPS.left, TIPS.right].map((x) => box(x, TIPS.y, TIPS.width, TIPS.height));
 
-/** One eye's pill as its box, outline included, mark units, on the face. */
 function eyeBox(left: number, pose: Pose, squint: number): Point[] {
   const e = eyeFrame(pose, squint);
   return box(left + e.dx, e.y + e.dy, EYE.width, e.height);
 }
 
-/** The matrix from the plane at depth z of a pose to the screen. */
 const screenAt = (pose: Pose, z: number) => mul(rootMatrix(pose), planeMatrix(viewBasis(pose), z));
 
-/** The shapes a mark must stay clear of in a pose, on screen: the horseshoe, tips and eyes. */
 function obstacles(pose: Pose): Point[][] {
   const at = (z: number) => screenAt(pose, z);
   const body = raiseDepths().flatMap((z) =>
@@ -165,7 +147,6 @@ function obstacles(pose: Pose): Point[][] {
   return [...body, ...eyes];
 }
 
-/** Whether a point lies inside a closed outline (even-odd). */
 function inside([x, y]: Point, shape: Point[]): boolean {
   let hit = false;
   shape.forEach(([x0, y0], i) => {
@@ -175,7 +156,6 @@ function inside([x, y]: Point, shape: Point[]): boolean {
   return hit;
 }
 
-/** The clear gap from a disc to a shape: negative when it overlaps or sits inside it. */
 function gap({ c, r }: Disc, shape: Point[]): number {
   const edge = Math.min(
     ...shape.map((a, i) => toSegment(c, a, shape[(i + 1) % shape.length] as Point)),

@@ -1,10 +1,3 @@
-/**
- * Routines end to end on real Postgres (issue #188), part 2: concurrency. Concurrent cron ticks
- * and event drains fire a routine exactly once, the per-routine and per-user run caps hold under
- * concurrent fires, and parallel creates cannot exceed the per-user routine limit.
- *
- * Needs a migrated Postgres at DATABASE_URL; skipped without it. See `routines-e2e-harness.ts`.
- */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eventBody, scheduleBody, startE2E } from './routines-e2e-harness.js';
 import type { E2E, Fixtures } from './routines-e2e-harness.js';
@@ -74,7 +67,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (concurrency and caps)', () 
       expect(await h.events(f.u.id, 'trigger.fired')).toHaveLength(1);
       const skipped = await h.events(f.u.id, SKIPPED);
       expect(skipped.map((e) => e.payload['reason'])).toEqual(Array(4).fill('overlap'));
-      // One skip per matched event, never two for the same one.
       const matched = skipped.map((e) => e.payload['matchedEventId']);
       expect(new Set(matched).size).toBe(4);
       const fired = (await h.events(f.u.id, 'trigger.fired'))[0]?.payload['matchedEventId'];
@@ -105,7 +97,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (concurrency and caps)', () 
       expect(await reasons(f.u.id)).toEqual(Array(3).fill('cap_routine'));
       expect(h.startsOf(f.u.id)).toHaveLength(cap);
 
-      // Runs age out of the rolling 24h window: the routine fires again.
       const later = new Date(Date.now() + 25 * HOUR);
       h.at(later.toISOString());
       await h.event(f.u.id, 'ext.ping', { later: true });
@@ -131,7 +122,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (concurrency and caps)', () 
       h.at(fireAt.toISOString());
       await parallel(4, () => h.tick({ userRoutineMaxRunsPerDay: 3 }));
 
-      // 2 seeded + exactly 1 new = the cap; the other three routines were skipped by cap_user.
       const tasks = await h.tasks(f.u.id);
       expect(tasks).toHaveLength(3);
       expect(tasks.filter((t) => t.status === 'queued')).toHaveLength(1);
@@ -174,7 +164,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (concurrency and caps)', () 
       expect((await count()).rows[0]?.n).toBe(ROUTINE_LIMIT);
       expect((await post(f.u.x, 9)).status).toBe(409);
 
-      // Limits are per user: V is unaffected, and an event routine counts like any other.
       const vRes = await h.call('POST', `/v1/agents/${f.v.w}/routines`, f.v, eventBody());
       expect(vRes.status).toBe(201);
       expect((await count()).rows[0]?.n).toBe(ROUTINE_LIMIT);

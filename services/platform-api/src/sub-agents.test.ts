@@ -105,7 +105,6 @@ describe('sub-agents route', () => {
     const list = calls.find(([sql]) => sql.includes('FROM runtime.sub_agent'));
     expect(list?.[0]).toContain('ORDER BY created_at, id LIMIT $2');
     expect(list?.[1]).toEqual([TASK, SUB_AGENTS_LIST_MAX + 1]);
-    // The brief and the raw answer stay out of the API.
     expect(list?.[0]).not.toContain('brief');
   });
 

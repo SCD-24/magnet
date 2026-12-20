@@ -1,17 +1,8 @@
-//! Retention sweep: deletes execution tokens and room-chain scopes expired more than
-//! [`TOKEN_RETENTION`] ago, and moves approvals left pending past expiry to `expired`.
-//!
-//! Execution tokens are verified statelessly (signature and `exp`), so a stored row is never read
-//! back; a room-chain scope past retention reads the same as no scope (neither lifts an ASK).
-//! Runs once at startup, then every [`SWEEP_INTERVAL`]; each run changes at most
-//! [`SWEEP_BATCH`] rows per kind, and the next run picks up the rest.
-
 use tokio::time::MissedTickBehavior;
 
 use crate::config::{SWEEP_BATCH, SWEEP_INTERVAL, SWEEP_USER_BATCH, TOKEN_RETENTION};
 use crate::store::{Store, SweepCounts};
 
-/// What is left of the per-run batch after `done`.
 fn remaining(done: SweepCounts) -> SweepCounts {
     SweepCounts {
         tokens: SWEEP_BATCH.saturating_sub(done.tokens),
@@ -20,8 +11,6 @@ fn remaining(done: SweepCounts) -> SweepCounts {
     }
 }
 
-/// Runs one sweep over every user with something to sweep, each in its own tenant transaction.
-/// Returns the rows changed per kind.
 pub async fn sweep_once(store: &Store) -> Result<SweepCounts, sqlx::Error> {
     let users = store.sweep_users(TOKEN_RETENTION, SWEEP_USER_BATCH).await?;
     let mut done = SweepCounts::default();
@@ -35,13 +24,10 @@ pub async fn sweep_once(store: &Store) -> Result<SweepCounts, sqlx::Error> {
     Ok(done)
 }
 
-/// Runs [`sweep_once`] at once, then every [`SWEEP_INTERVAL`], forever. A failed sweep is logged
-/// and retried on the next tick.
 pub async fn run_sweep_loop(store: Store) {
     let mut ticker = tokio::time::interval(SWEEP_INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
     loop {
-        // The first tick completes at once: the startup sweep.
         ticker.tick().await;
         match sweep_once(&store).await {
             Ok(c) => tracing::info!(

@@ -1,7 +1,3 @@
-//! Tests that no agent-controlled code runs in a workspace unit and that a finish never deletes
-//! unmerged work: the fixed `PATH`, the config probe and its overrides before every checkout
-//! and status, the three conditions of a removal, and the one spelling of a repository.
-
 use super::end::STATUS;
 use super::filters::overrides;
 use super::target::repo_rel;
@@ -11,14 +7,10 @@ use super::tests::{
 use super::{WorkspaceError, UNIT_PATH};
 
 const REFUSED: WorkspaceError = WorkspaceError::Refused;
-/// The note line devflow ends a cut answer with.
 const NOTE: &str = "3 items left out; full output: /home/u/.devflow/repo-0123abcd/logs/git.txt\n";
 
-/// One finish that keeps: HEAD's answer (exit, text), the branch's commit, the status; then the
-/// `head_sha` answered and how many units ran.
 type KeptCase<'a> = ((i32, &'a str), &'a str, &'a str, &'a str, usize);
 
-/// A probe answer naming `keys`, in devflow's output form: one newline after the last NUL.
 fn answer(keys: &[&str]) -> String {
     let entries = keys.iter().map(|key| format!("{key}\nvalue\0"));
     format!(
@@ -27,7 +19,6 @@ fn answer(keys: &[&str]) -> String {
     )
 }
 
-/// The arguments that make the filter `name` harmless, as they stand in a command line.
 fn neutral(name: &str) -> String {
     format!(
         "-c filter.{name}.clean=cat -c filter.{name}.smudge=cat -c filter.{name}.process= -c \
@@ -39,7 +30,6 @@ fn status_line() -> String {
     STATUS.join(" ")
 }
 
-/// A fixture whose workspace exists, with HEAD on its branch and the branch at the base.
 fn at_base() -> Fixture {
     let f = Fixture::with_workspace();
     f.reply(1, 0, &format!("{BRANCH_REF}\n"));
@@ -47,7 +37,6 @@ fn at_base() -> Fixture {
     f
 }
 
-/// A prepare whose probe (unit 3) answers `stdout` with exit `status`; what it said and ran.
 async fn prepare_probed(status: i32, stdout: &str) -> (Result<(), WorkspaceError>, Vec<String>) {
     let f = Fixture::new();
     f.reply(2, 0, &format!("{SHA}\n"));
@@ -142,7 +131,6 @@ async fn a_filter_name_outside_the_form_or_a_merge_driver_is_refused_and_nothing
 
 #[tokio::test]
 async fn a_cut_probe_answer_is_refused() {
-    // The host's cap: what is left ends in NUL and reads well, so only the flag refuses it.
     let over_the_cap = "a.b\n123\0".repeat(8193);
     assert!(overrides(&over_the_cap.as_bytes()[..64 * 1024], false).is_ok());
     let cut_by_devflow = format!("filter.big.clean\nvalue\0{NOTE}");
@@ -163,7 +151,6 @@ fn a_probe_answer_reads_the_same_with_and_without_devflow_s_newline() {
     let read = overrides(with.as_bytes(), false).unwrap();
     assert_eq!(overrides(without.as_bytes(), false), Ok(read.clone()));
     assert_eq!(read.join(" "), format!("{NO_FILTERS} {}", neutral("big")));
-    // Exactly one newline is devflow's: a second one is not.
     assert_eq!(
         overrides(format!("{with}\n").as_bytes(), false),
         Err(REFUSED)
@@ -177,7 +164,6 @@ async fn a_failed_probe_ends_the_call_and_nothing_runs_after_it() {
         let (said, ran) = prepare_probed(status, "").await;
         assert_eq!((said, ran.len()), (Err(error), 3), "{status}");
     }
-    // The probe before the status (unit 3), then the one before the removal (unit 5).
     for unit in [3, 5] {
         let f = at_base();
         f.reply(unit, 1, "");
@@ -191,7 +177,6 @@ async fn a_failed_probe_ends_the_call_and_nothing_runs_after_it() {
 #[tokio::test]
 async fn finish_removes_a_clean_worktree_on_its_branch_at_the_base_then_its_branch() {
     let f = at_base();
-    // A filter only the worktree's own config names: the probe of the workspace folder sees it.
     f.reply(5, 0, &answer(&["filter.wt.clean"]));
     assert_eq!(f.finish("~/repo").await, GONE);
     let (dir, repo) = (f.dir(), f.repo());
@@ -219,11 +204,8 @@ async fn finish_keeps_a_worktree_unless_all_three_conditions_hold() {
     let on_branch = format!("{BRANCH_REF}\n");
     let (base, ahead) = (format!("{SHA}\n"), format!("{OTHER_SHA}\n"));
     let cases: [KeptCase; 7] = [
-        // (a) HEAD detached with commits of its own: the branch's commit is the answer.
         ((1, ""), &base, "", SHA, 2),
-        // (b) a commit on the branch, then `checkout --detach <base>`: the case that lost work.
         ((1, ""), &ahead, "", OTHER_SHA, 2),
-        // (c) HEAD on another branch, or on something with the short name.
         ((0, "refs/heads/main\n"), &base, "", SHA, 2),
         ((0, "sub/01bx5zzkbkactav9wevgemmvrz\n"), &base, "", SHA, 2),
         (
@@ -233,9 +215,7 @@ async fn finish_keeps_a_worktree_unless_all_three_conditions_hold() {
             SHA,
             2,
         ),
-        // The branch moved while HEAD is on it.
         ((0, &on_branch), &ahead, "", OTHER_SHA, 2),
-        // (e) a dirty folder.
         ((0, &on_branch), &base, "?? new\n", SHA, 4),
     ];
     for ((exit, head), branch, status, answer, units) in cases {
@@ -252,25 +232,21 @@ async fn finish_keeps_a_worktree_unless_all_three_conditions_hold() {
 
 #[tokio::test]
 async fn finish_treats_a_git_that_fails_as_a_condition_that_does_not_hold() {
-    // The status fails: kept.
     let f = at_base();
     f.reply(4, 1, "");
     assert_eq!(f.finish("~/repo").await, Ok(kept(SHA)));
     assert_eq!(f.ran().len(), 4);
-    // The branch is gone: kept with the folder's HEAD.
     let f = Fixture::with_workspace();
     f.reply(1, 0, &format!("{BRANCH_REF}\n"));
     f.reply(2, 1, "");
     f.reply(3, 0, &format!("{OTHER_SHA}\n"));
     assert_eq!(f.finish("~/repo").await, Ok(kept(OTHER_SHA)));
     assert_eq!(f.ran()[2..], [git(&f.dir(), "rev-parse HEAD")]);
-    // A commit arrived before the compare-and-swap: the branch stays and is the answer.
     let f = at_base();
     f.reply(7, 1, "");
     f.reply(8, 0, &format!("{OTHER_SHA}\n"));
     assert_eq!(f.finish("~/repo").await, Ok(kept(OTHER_SHA)));
     assert_eq!(f.ran().len(), 8);
-    // A timeout is a timeout, whichever command it hits.
     for unit in [1, 2, 4] {
         let f = at_base();
         f.script(unit, None, "");
@@ -287,12 +263,10 @@ async fn finish_of_a_missing_folder_keeps_a_branch_that_has_commits() {
             &format!("rev-parse --verify {BRANCH_REF}^{{commit}}"),
         )
     };
-    // (f) the branch is ahead: its commits stay in sight.
     let f = Fixture::new();
     f.reply(1, 0, &format!("{OTHER_SHA}\n"));
     assert_eq!(f.finish("~/repo").await, Ok(kept(OTHER_SHA)));
     assert_eq!(f.ran(), [asked(&f)]);
-    // The branch is at the base: it is deleted by compare-and-swap.
     let f = Fixture::new();
     f.reply(1, 0, &format!("{SHA}\n"));
     assert_eq!(f.finish("~/repo").await, GONE);
@@ -301,7 +275,6 @@ async fn finish_of_a_missing_folder_keeps_a_branch_that_has_commits() {
         &format!("update-ref --no-deref -d {BRANCH_REF} {SHA}"),
     );
     assert_eq!(f.ran(), [asked(&f), delete]);
-    // No branch: already ended, nothing is deleted.
     let f = Fixture::new();
     assert_eq!(f.finish("~/repo").await, GONE);
     assert_eq!(f.ran(), [asked(&f)]);
@@ -321,14 +294,11 @@ async fn no_command_names_the_short_branch_as_a_revision_or_forces_a_removal() {
     let ran = f.ran();
     assert_eq!((ended, ran.len()), (GONE, 12), "{ran:?}");
     let add = format!(" worktree add -b {BRANCH} ");
-    // The git commands; the two others read and write the marker.
     let ran: Vec<&String> = ran.iter().filter(|l| l.contains(" git -- ")).collect();
     assert_eq!(ran.len(), 10);
     for line in &ran {
-        // (g) a tag named `sub/<id>` cannot be meant: only `worktree add -b` has the short name.
         let short = line.replace(BRANCH_REF, "").replace(&add, "");
         assert!(!short.contains(BRANCH), "{line}");
-        // (h)
         for word in ["branch -D", "branch -d", "--force"] {
             assert!(!line.contains(word), "{line}");
         }
@@ -350,8 +320,6 @@ async fn no_command_names_the_short_branch_as_a_revision_or_forces_a_removal() {
     }
 }
 
-/// The shared cases of the one repo rule: each has `repo`, `ok`, `why` and, where the rule refuses
-/// and the daemon still accepts, `daemon_ok`.
 const SPAWN_REPO_VECTORS: &str =
     include_str!("../../../../packages/runtime-contracts/src/spawn-repo.vectors.json");
 

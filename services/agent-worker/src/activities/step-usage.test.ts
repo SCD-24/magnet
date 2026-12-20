@@ -45,7 +45,6 @@ function suspended(res: StepResult): StepState {
   return res.state;
 }
 
-/** The step.model_call payload persisted by a harness run. */
 function modelCall(h: ReturnType<typeof harness>): Record<string, unknown> {
   const ev = h.queries.find(
     (q) => q.sql.includes('INSERT INTO event_log.event') && q.params[3] !== 'tool.started',
@@ -298,7 +297,6 @@ describe('runAgentStep usage across suspension', () => {
     const h1 = harness([{ ...useRes('echo'), ...priced(300n) }], [ask('ap1')]);
     const state = suspended(await h1.acts.runAgentStep(base));
     const snapshot = structuredClone(state);
-    // Both reruns share one fixed clock, so their call logs (and `at`) compare equal.
     const clock = { now: () => 0 };
     const h2 = harness([{ ...textRes('x'), ...priced(1n) }], [allow('ok')], undefined, clock);
     await h2.acts.runAgentStep({ ...base, resume: state });

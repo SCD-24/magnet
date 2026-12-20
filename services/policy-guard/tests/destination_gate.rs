@@ -1,5 +1,3 @@
-//! Destination gate through the public handlers: modes, what passes, grants and unattended runs.
-//! The stage order itself is in `eval/gate.rs`; decision scope and cards in `destination_cards.rs`.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -23,7 +21,6 @@ use sqlx::postgres::PgPoolOptions;
 use tonic::Code;
 use tracing_subscriber::fmt::MakeWriter;
 
-/// A tool call ctx waiting for the judge.
 fn ctx(args: &serde_json::Value) -> EvalCtx<'_> {
     EvalCtx {
         agent_id: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
@@ -47,7 +44,6 @@ fn ctx(args: &serde_json::Value) -> EvalCtx<'_> {
     }
 }
 
-/// A store on a closed pool: any query fails at once.
 async fn closed_store() -> Store {
     let pool = PgPoolOptions::new()
         .connect_lazy("postgres://unused@127.0.0.1:1/none")
@@ -86,7 +82,6 @@ async fn off_makes_no_store_or_registry_call_while_enforce_on_the_same_store_fai
     assert_eq!(shadow, waiting, "a failed lookup in shadow changes nothing");
 }
 
-/// The decision a new host gets, with the judge's input, in `mode`.
 async fn run_in_mode(
     mode: GateMode,
 ) -> Option<(Vec<(i32, String, String, bool)>, Vec<usize>, usize)> {

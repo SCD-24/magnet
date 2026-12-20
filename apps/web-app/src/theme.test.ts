@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 const css = readFileSync(join(__dirname, 'theme.css'), 'utf8');
 
-/** Custom properties in a declaration block, comments removed. */
 function customProps(block: string): Record<string, string> {
   const props: Record<string, string> = {};
   const stripped = block.replace(/\/\*[\s\S]*?\*\//g, '');

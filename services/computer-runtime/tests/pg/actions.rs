@@ -1,5 +1,3 @@
-//! Computer actions against Postgres: decisions are executed once and every refusal is audited.
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -20,8 +18,6 @@ use crate::common::actions::{signed_request, Call};
 use crate::common::pg::{env, read_events, seed, ulid, vms_undisturbed, Env};
 use crate::common::{scoped, IMAGE};
 
-/// Seeds an `outcome` decision for `user`'s `agent` with the Action Hash of a click, decided
-/// `age` seconds before the test clock; returns the request that executes it.
 pub(crate) async fn seed_decision(
     e: &Env,
     user: &str,
@@ -40,7 +36,6 @@ pub(crate) async fn seed_decision(
         "",
         &serde_json::json!({ "button": "1" }),
     );
-    // Decisions are written by the policy engine, whose table owner is the only role that may.
     let mut tx = scoped(&e.admin, "policy_owner", user).await;
     sqlx::query(
         "INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash, \
@@ -75,7 +70,6 @@ pub(crate) async fn seed_decision(
     })
 }
 
-/// A value-free outcome summary of a successful click.
 pub(crate) fn summary() -> serde_json::Value {
     serde_json::json!({
         "call_shape": { "program": "computer@1:click", "subcommand": null,
@@ -90,8 +84,6 @@ pub(crate) fn click() -> computer_runtime::execute::Input {
     input_of("computer@1:click", &serde_json::json!({ "button": "1" })).unwrap()
 }
 
-/// `(type, reason)` of the action audit events of `agent`, with the payload checked to carry no
-/// arguments.
 pub(crate) async fn action_events(
     pool: &PgPool,
     user: &str,
@@ -114,7 +106,6 @@ pub(crate) async fn action_events(
         .collect()
 }
 
-/// `(task_id, payload)` of the `tool.outcome` events of `agent`.
 pub(crate) async fn outcome_events(
     pool: &PgPool,
     user: &str,
@@ -130,7 +121,6 @@ pub(crate) async fn outcome_events(
     .await
 }
 
-/// Status of the execution of `decision`, read as `computer_service` scoped to `user`.
 pub(crate) async fn execution_status(pool: &PgPool, user: &str, decision: &str) -> Option<String> {
     let mut tx = scoped(pool, "computer_service", user).await;
     let status = sqlx::query_scalar(
@@ -157,7 +147,6 @@ async fn an_allow_decision_executes_once_and_replays_are_answered_from_the_recor
             .as_deref(),
         Some("executed")
     );
-    // Asked again, even under an expired token: answered, not run, nothing appended.
     e.clock.advance(3600);
     let expired = ActionRequest {
         token_expired: true,
@@ -179,8 +168,6 @@ async fn an_allow_decision_executes_once_and_replays_are_answered_from_the_recor
         action_events(&e.admin, &user, &agent).await,
         [("computer.action_executed".to_string(), None)]
     );
-    // The executed event came with exactly one tool.outcome under the request's task, and the
-    // payload names the call's shape but holds no argument value.
     let outcomes = outcome_events(&e.admin, &user, &agent).await;
     assert_eq!(outcomes.len(), 1);
     let (task, payload) = &outcomes[0];
@@ -251,13 +238,9 @@ async fn a_claimed_decision_still_in_flight_is_used_not_expired_once_its_token_e
     );
 }
 
-/// An action store whose `finish` holds the winner until the test lets it go: the decision stays
-/// in flight (claimed, running) for as long as the test wants.
 struct HeldFinish {
     inner: PgStore,
-    /// Notified when the winner reaches `finish`, its input done and its claim open.
     at_finish: Arc<Notify>,
-    /// Lets `finish` go on; a permit stored before the winner waits is not lost.
     go: Arc<Notify>,
 }
 
@@ -306,10 +289,6 @@ impl ActionStore for HeldFinish {
     }
 }
 
-/// A lock store that reports each finished `get`. A click that only joins reads the lock once
-/// (`held`), as the last store read before it claims the decision, so a report from it means that
-/// call is about to claim. The call that wins the claim reads it a second time, when it brings
-/// up the desktop (`resync`).
 struct ReportedGets {
     inner: PgStore,
     reported: mpsc::UnboundedSender<()>,
@@ -350,12 +329,6 @@ impl LockStore for ReportedGets {
     }
 }
 
-/// The winner is held in `finish` (decision claimed, running) until every other call has read
-/// the lock, the last read before its claim (the winner's own two reads are drained first, so
-/// each report counted afterwards is a joiner's); the single-threaded runtime then runs each of them
-/// on to its wait for the winner (nothing between that read and the wait does I/O) before the
-/// winner is released. So every other call must answer `Joined`: one that claimed late would be
-/// `Replayed`, and fails the test.
 #[tokio::test]
 async fn concurrent_executions_of_one_decision_have_one_winner_and_the_others_join_it() {
     const JOINERS: usize = 5;
@@ -401,7 +374,6 @@ async fn concurrent_executions_of_one_decision_have_one_winner_and_the_others_jo
     at_finish.notified().await;
     while gets.try_recv().is_ok() {}
     let joiners: Vec<_> = (0..JOINERS).map(|_| spawn_call()).collect();
-    // The winner's reads were drained above: one report per joiner.
     for _ in 0..JOINERS {
         gets.recv().await.expect("lock reads are reported");
     }
@@ -416,7 +388,6 @@ async fn concurrent_executions_of_one_decision_have_one_winner_and_the_others_jo
         assert_eq!(joiner.await.unwrap().unwrap(), Outcome::Joined(out.clone()));
     }
     assert_eq!(desktops.inputs().len(), 1, "the click ran once");
-    // Only the winner is audited: joins append nothing.
     assert_eq!(
         action_events(&e.admin, &user, &agent).await,
         [("computer.action_executed".to_string(), None)]
@@ -512,7 +483,6 @@ async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_de
     let Ok(Claim::Run(id)) = e.store.claim(&req, false, now).await.unwrap() else {
         panic!("expected a run");
     };
-    // Claimed but not finished: nothing to replay yet.
     assert_eq!(e.store.executed(&req).await.unwrap(), None);
     e.store
         .finish(&req, &id, true, None, &summary(), now)
@@ -520,12 +490,10 @@ async fn the_executed_lookup_reads_only_a_finished_execution_of_the_users_own_de
         .unwrap();
     let summary = e.store.executed(&req).await.unwrap().unwrap();
     assert!(summary.contains("computer@1:click"));
-    // Another user cannot see the decision or its execution.
     let mut theirs = req.clone();
     theirs.user_id = other;
     theirs.agent_id = other_agent;
     assert_eq!(e.store.executed(&theirs).await.unwrap(), None);
-    // The lookup appends nothing: only the executed event and outcome of the finish above.
     assert_eq!(
         action_events(&e.admin, &user, &agent).await,
         [("computer.action_executed".to_string(), None)]

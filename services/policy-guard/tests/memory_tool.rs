@@ -1,8 +1,3 @@
-//! The worker-executed `memory` tool end to end (DB-gated on `DATABASE_URL`; the risk registry and
-//! the judge are fakes): the guard decides and records, skips the judge, mints no token and
-//! dispatches nothing; a sub-agent reaches it only inside its ceiling; in enforce a search that
-//! names more than memory and skills labels the task; and an agent that holds `memory` is never
-//! research-only, so a fetch to a host the user has not allowed asks.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -22,10 +17,8 @@ use serde_json::json;
 const MEMORY_DESTINATION: &str = "internal:memory";
 const SEARCH_REF: &str = "memory@1:search";
 const HARD_RULES: &str = "hard_rules";
-/// Stage and reason of a search that skipped the judge.
 const MEMORY_SEARCH: (Outcome, &str, &str) = (Outcome::Allow, "grant", "memory_search");
 
-/// A `memory@1:search` of `seed`'s task over `sources` (argument keys in sorted order).
 fn search_request(seed: &Seed, sources: &[&str]) -> ActionRequest {
     let mut req = seed.request();
     req.tool_ref = SEARCH_REF.into();
@@ -40,7 +33,6 @@ fn grant_memory(h: &Harness) {
     h.principals.extra_grants.lock().unwrap().push(grant);
 }
 
-/// A harness (both gates off) and a lead's task; the agents hold `memory` when `granted`.
 async fn setup(granted: bool) -> Option<(Harness, Seed)> {
     let pool = connect().await?;
     let h = Harness::new(Store::from_pool(pool.clone()));
@@ -50,8 +42,6 @@ async fn setup(granted: bool) -> Option<(Harness, Seed)> {
     Some((h, Seed::new(pool).await))
 }
 
-/// Proposes a search over `sources` with the registry reporting a read, as the tool's definition
-/// does.
 async fn search(h: &Harness, seed: &Seed, sources: &[&str]) -> ActionOutcome {
     h.risk.read.store(true, SeqCst);
     let req = search_request(seed, sources);
@@ -59,7 +49,6 @@ async fn search(h: &Harness, seed: &Seed, sources: &[&str]) -> ActionOutcome {
     propose_action(&h.deps, &caller, req).await.unwrap()
 }
 
-/// Proposes the default connector send as a write-irreversible action.
 async fn irreversible_send(f: &Fixture) -> ActionOutcome {
     f.h.risk.read.store(false, SeqCst);
     f.h.risk.irreversible.store(true, SeqCst);
@@ -76,7 +65,6 @@ fn blocked(reason: &str) -> (Outcome, &str, &str) {
     (Outcome::Block, HARD_RULES, reason)
 }
 
-/// The task's stored taint, read as the seeding role.
 async fn stored_taint(seed: &Seed) -> Vec<String> {
     let mut tx = seed.tx().await;
     let (labels,): (Vec<String>,) =
@@ -147,7 +135,6 @@ async fn in_enforce_only_a_search_beyond_memory_and_skills_labels_the_task() {
     let out = search(&f.h, &f.seed, &["history"]).await;
     assert_eq!(verdict(&out), MEMORY_SEARCH);
     assert_eq!(stored_taint(&f.seed).await, ["web"]);
-    // The task is labelled now: a write-irreversible action needs approval.
     let asked = irreversible_send(&f).await;
     assert_eq!(verdict(&asked), (Outcome::Ask, "taint", "tainted_input"));
     assert_ne!(asked.approval_id, "");
@@ -185,7 +172,6 @@ async fn an_agent_holding_memory_is_not_research_only_so_a_new_host_asks_after_a
     let out = search(&f.h, &f.seed, &["history"]).await;
     assert_eq!(verdict(&out), MEMORY_SEARCH);
     assert_eq!(stored_taint(&f.seed).await, ["web"]);
-    // The host has no allowlist entry and no run grant: the fetch asks, it is not let through.
     assert_gate_ask(&f.propose(f.fetch()).await);
     let mut unattended = f.fetch();
     unattended.unattended = true;
@@ -194,8 +180,6 @@ async fn an_agent_holding_memory_is_not_research_only_so_a_new_host_asks_after_a
         verdict(&out),
         (Outcome::Block, STAGE_GATE, REASON_UNATTENDED)
     );
-    // Without `memory` the agent holds only public tools: the same fetch passes as research-only,
-    // so the ASK above came from holding `memory`.
     f.seed.remove_grant("memory").await;
     assert_allow(&f.propose(f.fetch()).await);
     f.seed.cleanup_grants().await;

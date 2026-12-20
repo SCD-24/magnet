@@ -26,7 +26,6 @@ import { formatFindings, lintDescription } from './lint.js';
 import type { ToolRiskLogger } from './tool-risk.js';
 import { parseAndValidate } from './tool-schema.js';
 
-/** Callers: platform-api for user RPCs, oauth-broker for revocation. */
 const USER_CALLERS = [spiffeId('platform-api')];
 const REVOKE_CALLERS = [spiffeId('oauth-broker')];
 
@@ -34,14 +33,12 @@ const USER_KINDS: readonly string[] = ['http', 'code', 'prompt'];
 const DEFAULT_PAGE_SIZE = 50;
 const MAX_PAGE_SIZE = 100;
 
-/** No executor exists for kind 'code' yet; such tools are rejected before any write. */
 function unsupportedKind(): ConnectError {
   return new ConnectError('tool_kind_unsupported', Code.FailedPrecondition);
 }
 
 type ToolVersionInit = MessageInitShape<typeof ToolVersionSchema>;
 
-/** String values of the schema's optional `action_descriptions` map. */
 function actionDescriptions(schema: Record<string, unknown>): string[] {
   const raw = schema.action_descriptions;
   const legacy = typeof raw !== 'object' || raw === null ? [] : Object.values(raw);
@@ -80,7 +77,6 @@ async function fetchVersion(
   return res.rows[0] as ToolVersionRow;
 }
 
-/** New versions are approved on insert; red-team is not required. */
 async function insertVersion(
   client: pg.PoolClient,
   v: { toolId: string; version: number; userId: string; description: string },
@@ -135,7 +131,6 @@ function createRegisterTool(pool: pg.Pool, logger: ToolRiskLogger) {
   };
 }
 
-/** A revoked latest version blocks publishing, so RevokeConnectionTools cannot be undone. */
 async function assertNotRevoked(c: pg.PoolClient, toolId: string): Promise<void> {
   const res = await c.query<{ status: string }>(
     'SELECT status FROM tools.tool_version WHERE tool_id = $1 ORDER BY version DESC LIMIT 1',
@@ -151,7 +146,6 @@ async function publish(
   req: Req<PublishToolVersionRequest>,
   schema: Record<string, unknown>,
 ): Promise<ToolVersionRow> {
-  // Row lock serialises concurrent publishes; only the owner's own tools are publishable.
   const owned = await c.query<{ next: number; kind: string }>(
     `SELECT kind, COALESCE((SELECT max(version) FROM tools.tool_version WHERE tool_id = $1), 0) + 1 AS next
      FROM tools.tool WHERE id = $1 AND owner_id = $2 FOR UPDATE`,
@@ -204,7 +198,6 @@ function pageSizeOf(requested: number): number {
   return requested === 0 ? DEFAULT_PAGE_SIZE : Math.min(requested, MAX_PAGE_SIZE);
 }
 
-/** Latest version of each visible tool (catalogue + own), keyset-paged on tool id. */
 async function listPage(
   pool: pg.Pool,
   req: Req<ListToolsRequest>,
@@ -267,13 +260,6 @@ function createRevokeConnectionTools(pool: pg.Pool, logger: ToolRiskLogger) {
   };
 }
 
-/**
- * Build the tool-registration half of the ToolAdmin service.
- * @param pool - pg pool; every query runs under RLS for the acting user.
- * @param logger - structured logger.
- * @returns handlers for RegisterTool, PublishToolVersion, GetTool, ListTools,
- *   and RevokeConnectionTools.
- */
 export function createToolsAdmin(pool: pg.Pool, logger: ToolRiskLogger) {
   return {
     registerTool: createRegisterTool(pool, logger),

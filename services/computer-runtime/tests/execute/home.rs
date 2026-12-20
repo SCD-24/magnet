@@ -1,7 +1,3 @@
-//! Home inputs (`files@1` on a `~/` path) need no desktop; during a hold home reads run and home
-//! changes are refused; a VM off the target image refuses them before the claim; and the audit
-//! names the files tool and the action.
-
 use super::*;
 use common::actions::{run_tool, Env};
 use computer_runtime::desktop::AgentOutput;
@@ -10,7 +6,6 @@ use serde_json::{json, Value};
 
 const READ: &str = "files@1:read";
 const WRITE: &str = "files@1:write";
-/// The image version a deploy moved the target to, after the VM booted from `common::IMAGE`.
 const TARGET: &str = "img-2";
 
 fn read_args() -> Value {
@@ -26,7 +21,6 @@ async fn take_over(e: &Env<Fixture>) {
     c.apply(USER, AGENT, Action::TakeOver, None).await.unwrap();
 }
 
-/// The `tool.outcome` payload of the last audit.
 fn last_audit(e: &Env<Fixture>) -> Value {
     let events = e.actions.events();
     let outcome = events

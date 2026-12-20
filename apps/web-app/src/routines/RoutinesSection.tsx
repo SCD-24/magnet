@@ -8,26 +8,20 @@ import { RoutineRow } from './RoutineRow';
 import { RoutinesToolSwitch } from './RoutinesToolSwitch';
 import { useRoutines, type RoutinesModel } from './useRoutines';
 
-/** Which dialog is open: none, a new routine, or an edit of an existing one. */
 type DialogState = null | 'new' | RoutineJson;
 
-/** Props of RoutinesSection. */
 export interface RoutinesSectionProps {
   api: RoutinesApi;
   agent: Agent;
   onUnauthorized: () => void;
-  /** Opens a run's conversation; without it runs link to `?thread=<id>`. */
   onOpenThread?: (threadId: string) => void;
-  /** Live stream; the list and run histories refresh when the agent's routines fire. */
   stream?: StreamFactory;
-  /** Tool allowlist calls; without it there is no switch for the agent's routines tool. */
   tools?: Pick<Api, 'getAgentTools' | 'putAgentTools'>;
 }
 
 interface BodyProps extends RoutinesSectionProps {
   headingRef: RefObject<HTMLHeadingElement | null>;
   onEdit: (routine: RoutineJson) => void;
-  /** Whether the agent has the routines tool; undefined until known. */
   toolOn?: boolean;
 }
 
@@ -101,7 +95,6 @@ interface DialogHostProps extends RoutinesSectionProps {
 
 function DialogHost({ dialog, model, onClose, ...rest }: DialogHostProps) {
   if (!dialog) return null;
-  // Rendered on the body so the agent panel's Escape handler sees another modal is open.
   return createPortal(
     <RoutineDialog
       api={rest.api}
@@ -174,11 +167,6 @@ function Loaded(props: RoutinesSectionProps) {
   );
 }
 
-/**
- * Routines of one agent: schedule, next run, pause/resume, run history, create, edit and delete.
- * @param props - routines client, the agent and handlers.
- * @returns the section.
- */
 export function RoutinesSection(props: RoutinesSectionProps) {
   return <Loaded key={props.agent.id} {...props} />;
 }

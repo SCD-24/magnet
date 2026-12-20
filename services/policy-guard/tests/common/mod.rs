@@ -1,4 +1,3 @@
-//! Shared fakes and database seeding for the integration tests.
 #![allow(dead_code)]
 
 pub mod dev;
@@ -35,22 +34,14 @@ use policy_guard::token::{Keyring, LoadedKey, SharedKeyring};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 
-/// Tool used by the default request.
 pub const TOOL_REF: &str = "mail@1:send";
-/// Tool ref of agent messages.
 pub const MESSAGE_TOOL_REF: &str = "magnet.send_agent_message";
-/// Destination of the default request; `FakeRisk` binds MCP tools to it.
 pub const REQUEST_DESTINATION: &str = "https://api.example.com/v1/send";
-/// Credential handle of the default request; `FakeRisk` binds MCP tools to it.
 pub const REQUEST_CREDENTIAL: &str = "h1";
-/// SHA-256 (hex) of the message text used by `message_request`.
 pub const MESSAGE_TEXT_SHA256: &str =
     "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824";
-/// Definition version pinned on seeded tasks.
 pub const DEF_VERSION: i32 = 3;
 
-/// The actions a fake grant lists: a grant without an action list covers none (#830), so the fakes
-/// list every action the integration tests propose.
 pub fn every_test_actions() -> Vec<String> {
     [
         "click",
@@ -89,16 +80,12 @@ pub fn every_test_actions() -> Vec<String> {
     .to_vec()
 }
 
-/// Fake Agent Registry.
 pub struct FakePrincipals {
     pub grant_mode: Mutex<GrantMode>,
     pub outage: Mutex<bool>,
-    /// Extra per-tool grants returned besides the `mail` grant.
     pub extra_grants: Mutex<Vec<(String, GrantMode)>>,
     pub list_grants_calls: AtomicUsize,
-    /// Agent ids answered with `NotFound` (other users' or nonexistent agents).
     pub not_owned: Mutex<HashSet<String>>,
-    /// Agent ids whose principal lookup fails with `Unavailable`.
     pub outage_for: Mutex<HashSet<String>>,
 }
 
@@ -147,8 +134,6 @@ impl Principals for FakePrincipals {
     }
 }
 
-/// Principals whose grants are the real `policy."grant"` rows of the agent, shaped like the
-/// Agent Registry's `ListGrants` (`tool_id`, `mode`, `limits` as JSON, `null` when absent).
 pub struct DbPrincipals {
     pub pool: PgPool,
 }
@@ -199,7 +184,6 @@ impl Principals for DbPrincipals {
                         _ => GrantMode::Deny,
                     } as i32,
                     limits_json: limits.into_bytes(),
-                    // As the registry answers: the list and a presence flag, NULL = legacy.
                     has_actions: actions.is_some(),
                     actions: actions.unwrap_or_default(),
                 })
@@ -208,37 +192,25 @@ impl Principals for DbPrincipals {
     }
 }
 
-/// Fake tool registry; reports a read tool when `read` is set.
 #[derive(Default)]
 pub struct FakeRisk {
     pub read: AtomicBool,
-    /// Report `write_irreversible` instead of `write_reversible`.
     pub irreversible: AtomicBool,
-    /// Report `spend` instead of `write_reversible`.
     pub spend: AtomicBool,
-    /// Refs answered with `NOT_FOUND`.
     pub unknown: Mutex<HashSet<String>>,
-    /// Refs answered with `FAILED_PRECONDITION` `connection_needs_reconnect` by the batch lookup.
     pub needs_reconnect: Mutex<HashSet<String>>,
-    /// Refs answered with `FAILED_PRECONDITION` `tool_paused` by the batch lookup.
     pub paused: Mutex<HashSet<String>>,
     pub outage: AtomicBool,
-    /// Error answered by the single lookup instead of the tool's info.
     pub single_failure: Mutex<Option<ClientError>>,
-    /// Allowed domains reported for `web_fetch` (which binds its destination to `url`).
     pub fetch_domains: Mutex<Vec<String>>,
-    /// Report the catalogue's `internal:computer` domain for `computer` instead of the generic one.
     pub computer_internal: AtomicBool,
-    /// Report MCP tools (`mcp_` refs) with an empty server-side `mcp_tool` name.
     pub mcp_unnamed: AtomicBool,
     pub single_calls: AtomicUsize,
     pub batch_calls: AtomicUsize,
-    /// Registry roles in shipping code of `mcp_` tools.
     pub dev_roles: dev::DevRoles,
 }
 
 impl FakeRisk {
-    /// The batch lookup's answer for `tool_ref`: `NOT_FOUND`, a precondition failure, or the info.
     fn batch_answer(&self, tool_ref: &str) -> RiskResult {
         let precondition = if self.needs_reconnect.lock().unwrap().contains(tool_ref) {
             Some("connection_needs_reconnect")
@@ -360,13 +332,10 @@ impl ToolRisk for FakeRisk {
     }
 }
 
-/// Fake executor counting dispatches.
 #[derive(Default)]
 pub struct FakeExec {
     pub calls: AtomicUsize,
-    /// Last request received.
     pub last: Mutex<Option<ExecuteRequest>>,
-    /// Failure answered instead of a result.
     pub fail: Mutex<Option<ClientError>>,
 }
 
@@ -382,17 +351,12 @@ impl Executor for FakeExec {
     }
 }
 
-/// Fake judge that allows unless `down` is set.
 #[derive(Default)]
 pub struct FakeJudge {
     pub down: AtomicBool,
-    /// The verdict to answer instead of allow.
     pub verdict: Mutex<Option<JudgeVerdict>>,
-    /// The reason to answer beside the verdict.
     pub reason: Mutex<String>,
-    /// Number of judge calls received.
     pub calls: AtomicUsize,
-    /// Last request received.
     pub last: Mutex<Option<JudgeRequest>>,
 }
 
@@ -409,7 +373,6 @@ impl IntentJudge for FakeJudge {
     }
 }
 
-/// Fake `IdP`: token `bad` is invalid; `<sub>` or `<sub>:stepup` yields that subject.
 pub struct FakeOidc;
 
 #[async_trait]
@@ -432,13 +395,10 @@ impl TokenVerifier for FakeOidc {
     }
 }
 
-/// Fake user directory keyed by subject.
 #[derive(Default)]
 pub struct FakeUsers {
     pub users: Mutex<std::collections::HashMap<String, (String, String)>>,
-    /// When set, `account_status` reports the registry unavailable.
     pub down: AtomicBool,
-    /// How many times `account_status` was called.
     pub status_calls: AtomicUsize,
 }
 
@@ -464,7 +424,6 @@ impl UserDirectory for FakeUsers {
             .ok_or(ClientError::NotFound)
     }
 
-    /// Like the registry: an unlinked user reads as `pending`.
     async fn account_status(&self, user_id: &str) -> Result<String, ClientError> {
         self.status_calls.fetch_add(1, Ordering::SeqCst);
         if self.down.load(Ordering::SeqCst) {
@@ -476,7 +435,6 @@ impl UserDirectory for FakeUsers {
     }
 }
 
-/// Fake Temporal recording `(task_id, approval_id, approved)` signals.
 #[derive(Default)]
 pub struct FakeSignals {
     pub sent: Mutex<Vec<(String, String, bool)>>,
@@ -502,7 +460,6 @@ impl WorkflowSignals for FakeSignals {
     }
 }
 
-/// Deps plus handles on the fakes.
 pub struct Harness {
     pub deps: Deps,
     pub principals: Arc<FakePrincipals>,
@@ -574,7 +531,6 @@ impl Harness {
     }
 }
 
-/// A seeded user/agent/task in the database.
 pub struct Seed {
     pub pool: PgPool,
     pub user: String,
@@ -586,17 +542,10 @@ fn ulid() -> String {
     ulid::Ulid::generate().to_string()
 }
 
-/// Login the Guard runs as in production; the pool `connect` returns logs in as it.
 pub const GUARD_LOGIN: &str = "magnet_policy_guard";
-/// Environment variable holding `GUARD_LOGIN`'s password.
 const GUARD_PASSWORD_VAR: &str = "POLICY_GUARD_DB_PASSWORD";
-/// Role seeding runs as: the migrator, which may write the other services' tables.
 const SEED_ROLE: &str = "magnet";
 
-/// Connects to `DATABASE_URL`'s database as `GUARD_LOGIN` (password `POLICY_GUARD_DB_PASSWORD`),
-/// so the code under test has only the Guard's own grants; `None` (with a note) when unset.
-/// Panics instead when `REQUIRE_INTEGRATION_SERVICES=1`, so CI never skips silently.
-/// Refuses non-`_test` databases: `service_kit::test_db::database_url` panics on them.
 pub async fn connect() -> Option<PgPool> {
     let Some(url) = service_kit::test_db::database_url() else {
         assert!(
@@ -616,7 +565,6 @@ pub async fn connect() -> Option<PgPool> {
     Some(pool)
 }
 
-/// `url`'s server and database with `GUARD_LOGIN` and its password from the environment.
 fn guard_options(url: &str) -> PgConnectOptions {
     let password = std::env::var(GUARD_PASSWORD_VAR).unwrap_or_else(|_| {
         panic!("{GUARD_PASSWORD_VAR} must be set: the DB tests log in as {GUARD_LOGIN}")
@@ -627,15 +575,12 @@ fn guard_options(url: &str) -> PgConnectOptions {
         .password(&password)
 }
 
-/// Pool options whose every connection runs `SET ROLE role` and refuses a role that bypasses RLS.
 fn pinned_pool(max: u32, role: String) -> PgPoolOptions {
     PgPoolOptions::new()
         .max_connections(max)
         .after_connect(move |conn, _meta| {
             let role = role.clone();
             Box::pin(async move {
-                // Row-level security is bypassed by superusers and BYPASSRLS roles, so
-                // pin every connection to the unprivileged application role.
                 sqlx::query(sqlx::AssertSqlSafe(format!("SET ROLE \"{role}\"")))
                     .execute(&mut *conn)
                     .await?;
@@ -654,8 +599,6 @@ fn pinned_pool(max: u32, role: String) -> PgPoolOptions {
         })
 }
 
-/// A one-connection pool on `DATABASE_URL` as `SEED_ROLE`, for seeding the other services' rows
-/// the Guard's own login may not write. A pool per call: a pool is bound to the test's runtime.
 async fn seed_pool() -> PgPool {
     let url = service_kit::test_db::database_url().expect("DATABASE_URL must be set to seed");
     pinned_pool(1, SEED_ROLE.into())
@@ -664,8 +607,6 @@ async fn seed_pool() -> PgPool {
         .unwrap()
 }
 
-/// Asks the server which database `pool` is connected to and panics unless it is a `_test` one.
-/// Runs right after the pool is created, before any other query.
 async fn assert_test_db(pool: &PgPool) {
     let (db,): (String,) = sqlx::query_as("SELECT current_database()")
         .fetch_one(pool)
@@ -674,8 +615,6 @@ async fn assert_test_db(pool: &PgPool) {
     service_kit::test_db::assert_test_database(&db);
 }
 
-/// Role the code under test runs as: `GUARD_TEST_DB_ROLE`, default `GUARD_LOGIN`.
-/// Must be a plain identifier because it is interpolated into `SET ROLE`.
 fn test_role() -> String {
     let role = std::env::var("GUARD_TEST_DB_ROLE").unwrap_or_else(|_| GUARD_LOGIN.into());
     let mut chars = role.chars();
@@ -691,7 +630,6 @@ fn test_role() -> String {
 }
 
 impl Seed {
-    /// Seeds a task with unique ids.
     pub async fn new(pool: PgPool) -> Self {
         let s = Self {
             pool,
@@ -703,7 +641,6 @@ impl Seed {
         s
     }
 
-    /// Another agent and task of the same user.
     pub async fn sibling(&self) -> Self {
         let s = Self {
             pool: self.pool.clone(),
@@ -731,7 +668,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// A tenant-scoped transaction as `SEED_ROLE`, not on `self.pool` (the Guard's login).
     pub async fn tx(&self) -> sqlx::Transaction<'static, sqlx::Postgres> {
         let mut tx = seed_pool().await.begin().await.unwrap();
         sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -742,7 +678,6 @@ impl Seed {
         tx
     }
 
-    /// Runs one tenant-scoped statement.
     pub async fn exec(&self, sql: impl sqlx::SqlSafeStr, bind: &str) {
         let mut tx = self.tx().await;
         sqlx::query(sql).bind(bind).execute(&mut *tx).await.unwrap();
@@ -769,7 +704,6 @@ impl Seed {
         .await;
     }
 
-    /// A user-scope `ask` rule matching every action.
     pub async fn add_rule(&self, mode: &str, always_ask: bool) {
         let mut tx = self.tx().await;
         sqlx::query(
@@ -796,7 +730,6 @@ impl Seed {
         .await;
     }
 
-    /// Rows of `table` visible to this user (tenant-scoped).
     pub async fn count_rows(&self, table: &'static str) -> i64 {
         let mut tx = self.tx().await;
         let (n,): (i64,) =
@@ -808,7 +741,6 @@ impl Seed {
         n
     }
 
-    /// Payloads of this task's `event_type` events, oldest first (tenant-scoped).
     pub async fn task_events(&self, event_type: &str) -> Vec<serde_json::Value> {
         let mut tx = self.tx().await;
         let rows: Vec<(serde_json::Value,)> = sqlx::query_as(
@@ -824,7 +756,6 @@ impl Seed {
         rows.into_iter().map(|(p,)| p).collect()
     }
 
-    /// `(source, trust)` of this task's `event_type` events.
     pub async fn task_event_origins(&self, event_type: &str) -> Vec<(String, String)> {
         let mut tx = self.tx().await;
         let rows: Vec<(String, String)> = sqlx::query_as(
@@ -839,7 +770,6 @@ impl Seed {
         rows
     }
 
-    /// Removes seeded rows (the append-only event log cannot be cleaned).
     pub async fn cleanup(&self) {
         for table in [
             "policy.policy_decision",
@@ -859,8 +789,6 @@ impl Seed {
         }
     }
 
-    /// An `allow` grant of `tool_id` for this agent, as the Agent Registry's sync writes it, listing
-    /// every action the tests propose (a NULL list covers no action since #830).
     pub async fn add_grant(&self, tool_id: &str) {
         let mut tx = self.tx().await;
         sqlx::query(
@@ -877,7 +805,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// Sets the `actions` list of this agent's grant of `tool_id` (NULL when `None`: legacy).
     pub async fn set_grant_actions(&self, tool_id: &str, actions: Option<&[&str]>) {
         let list: Option<Vec<String>> =
             actions.map(|a| a.iter().map(|s| (*s).to_string()).collect());
@@ -894,7 +821,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// Deletes this agent's grant of `tool_id`.
     pub async fn remove_grant(&self, tool_id: &str) {
         let mut tx = self.tx().await;
         sqlx::query("DELETE FROM policy.\"grant\" WHERE agent_id = $1::text AND tool_id = $2")
@@ -906,7 +832,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// Removes every grant of this user (the tenant-scoped cleanup of `add_grant`).
     pub async fn cleanup_grants(&self) {
         let mut tx = self.tx().await;
         sqlx::query("DELETE FROM policy.\"grant\"")
@@ -916,8 +841,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// The default agent-scope always-ask rule for `files@*:delete`, exactly as the registry
-    /// sync writes it with the agent's `files` grant.
     pub async fn add_default_files_delete_rule(&self) {
         let mut tx = self.tx().await;
         sqlx::query(
@@ -934,7 +857,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// Switches this seed's task to proactive mode.
     pub async fn make_proactive(&self) {
         self.exec(
             "UPDATE runtime.task SET mode = 'proactive' WHERE id = $1::text",
@@ -943,7 +865,6 @@ impl Seed {
         .await;
     }
 
-    /// A tool-scope rule on `tool_id`.
     pub async fn add_tool_rule(&self, mode: &str, tool_id: &str) {
         let mut tx = self.tx().await;
         sqlx::query(
@@ -960,7 +881,6 @@ impl Seed {
         tx.commit().await.unwrap();
     }
 
-    /// A `TOOL_CALL` request for the `computer` tool with a fresh request id.
     pub fn computer_request(&self) -> ActionRequest {
         let mut req = self.request();
         req.tool_ref = "computer@1:click".into();
@@ -968,7 +888,6 @@ impl Seed {
         req
     }
 
-    /// `cleanup`, plus the Computer Runtime's execution rows.
     pub async fn cleanup_with_executions(&self) {
         let mut tx = self.tx().await;
         sqlx::query("DELETE FROM computer.action_execution")
@@ -979,7 +898,6 @@ impl Seed {
         self.cleanup().await;
     }
 
-    /// A `MESSAGE` request to `agent:<recipient_id>` carrying only the text hash.
     pub fn message_request(&self, recipient_id: &str) -> ActionRequest {
         let arguments = format!(
             r#"{{"in_reply_to":null,"priority":"normal","recipient_agent_id":"{recipient_id}","text_sha256":"{MESSAGE_TEXT_SHA256}"}}"#
@@ -994,7 +912,6 @@ impl Seed {
         }
     }
 
-    /// A `TOOL_CALL` request for this task with a fresh request id.
     pub fn request(&self) -> ActionRequest {
         ActionRequest {
             request_id: ulid(),
@@ -1015,10 +932,8 @@ impl Seed {
     }
 }
 
-/// Parks the agent's computer input lock in `state` (`user` hands the desktop to the user).
 pub async fn set_control_lock(seed: &Seed, state: &str) {
     let mut tx = seed.tx().await;
-    // The lock's RLS check requires the agent to be a registry agent of this user.
     for sql in [
         "INSERT INTO registry.\"user\" (id, username) VALUES ($1::public.ulid, $1) \
          ON CONFLICT DO NOTHING",
@@ -1047,7 +962,6 @@ pub async fn set_control_lock(seed: &Seed, state: &str) {
     tx.commit().await.unwrap();
 }
 
-/// A store whose pool never connects (for tests that must not reach the database).
 pub fn lazy_store() -> Store {
     let pool = PgPoolOptions::new()
         .connect_lazy("postgres://unused@127.0.0.1:1/none")
@@ -1055,7 +969,6 @@ pub fn lazy_store() -> Store {
     Store::from_pool(pool)
 }
 
-/// A fresh ULID.
 pub fn new_id() -> String {
     ulid()
 }

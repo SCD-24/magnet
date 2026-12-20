@@ -30,14 +30,12 @@ const PURGE_SQL = 'SELECT runtime.purge_agent_plans($1) AS n';
 
 type Row = Record<string, unknown>;
 
-/** Sets the tenant and switches the transaction `c` to `role`. */
 async function as(c: pg.Client, role: string, user: string): Promise<void> {
   await asTenant(c, user);
   await c.query('RESET ROLE');
   await c.query(`SET LOCAL ROLE ${role}`);
 }
 
-/** The INSERT statement and parameters for `row` into runtime.`table`. */
 function insertSql(table: string, row: Row): [string, unknown[]] {
   const cols = Object.keys(row);
   const params = cols.map((_, i) => `$${i + 1}`).join(', ');
@@ -47,13 +45,11 @@ function insertSql(table: string, row: Row): [string, unknown[]] {
   ];
 }
 
-/** Inserts `row` into runtime.`table`. */
 async function insert(c: pg.Client, table: string, row: Row): Promise<void> {
   const [sql, params] = insertSql(table, row);
   await c.query(sql, params);
 }
 
-/** Expects the insert of `row` into runtime.`table` to fail with `code`. */
 async function expectInsertRefused(
   c: pg.Client,
   table: string,
@@ -64,7 +60,6 @@ async function expectInsertRefused(
   await expectDenied(c, sql, params, code);
 }
 
-/** A plan row for `user`; `extra` overrides or adds columns. */
 function planRow(user: string, extra: Row = {}): Row {
   return {
     id: randomUlid(),
@@ -78,26 +73,22 @@ function planRow(user: string, extra: Row = {}): Row {
   };
 }
 
-/** Inserts a plan for `user` and returns its id. */
 async function addPlan(c: pg.Client, user: string, extra: Row = {}): Promise<string> {
   const row = planRow(user, extra);
   await insert(c, 'plan', row);
   return row['id'] as string;
 }
 
-/** A plan_task row of `plan` with id `id`. */
 function taskRow(user: string, plan: string, id = 't1', extra: Row = {}): Row {
   const base = { plan_id: plan, id, user_id: user, wave: 1, position: 0, title: 'T' };
   return { ...base, brief: 'B', done_when: 'D', ...extra };
 }
 
-/** A plan_review row of `plan`. */
 function reviewRow(user: string, plan: string, extra: Row = {}): Row {
   const base = { id: randomUlid(), plan_id: plan, user_id: user };
   return { ...base, commit_sha: SHA, base_sha: BASE_SHA, ...extra };
 }
 
-/** Child rows of every kind for `plan`, keyed by table, in insert order. */
 function childRows(user: string, plan: string): [string, Row][] {
   const review = reviewRow(user, plan);
   return [
@@ -111,13 +102,11 @@ function childRows(user: string, plan: string): [string, Row][] {
   ];
 }
 
-/** A plan_check row of `plan`. */
 function checkRow(user: string, plan: string): Row {
   const base = { id: randomUlid(), plan_id: plan, user_id: user, scope: 'plan' };
   return { ...base, commit_sha: SHA, command: 'pnpm test', exit_code: 0, source: 'self' };
 }
 
-/** A plan_finding row of `review` in `plan`. */
 function findingRow(user: string, plan: string, review: string): Row {
   return {
     id: randomUlid(),
@@ -129,7 +118,6 @@ function findingRow(user: string, plan: string, review: string): Row {
   };
 }
 
-/** Row counts of `table` for `plan`. */
 async function countOf(c: pg.Client, table: string, plan: string): Promise<number> {
   const res = await c.query<{ n: number }>(
     `SELECT count(*)::int AS n FROM runtime.${table} WHERE plan_id = $1`,
@@ -138,7 +126,6 @@ async function countOf(c: pg.Client, table: string, plan: string): Promise<numbe
   return res.rows[0]?.n ?? -1;
 }
 
-/** Count of `sql` rows (a `SELECT count(*)::int AS n` query). */
 async function count(c: pg.Client, sql: string, params: unknown[]): Promise<number> {
   return (await c.query<{ n: number }>(sql, params)).rows[0]?.n ?? -1;
 }

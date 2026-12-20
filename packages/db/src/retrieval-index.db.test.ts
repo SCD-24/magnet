@@ -50,7 +50,6 @@ interface ChunkOptions {
   path?: string | null;
 }
 
-/** Parameters of CHUNK_SQL for one chunk of `user`. */
 function chunk(user: string, opts: ChunkOptions = {}): unknown[] {
   return [
     randomUlid(),
@@ -65,7 +64,6 @@ function chunk(user: string, opts: ChunkOptions = {}): unknown[] {
   ];
 }
 
-/** Runs `fn` in a rolled-back transaction that takes the migration lock before anything else. */
 function tx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);
@@ -73,14 +71,12 @@ function tx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   });
 }
 
-/** Sets the tenant and switches the transaction to `role`. */
 async function asRole(c: pg.Client, role: string, user: string): Promise<void> {
   await asTenant(c, user);
   await c.query('RESET ROLE');
   await c.query(`SET LOCAL ROLE ${role}`);
 }
 
-/** One row in each of the four tables, owned by `user`. */
 async function seedAll(c: pg.Client, user: string): Promise<void> {
   await c.query(CHUNK_SQL, chunk(user));
   await c.query(QUEUE_SQL, [user, randomUlid()]);
@@ -88,7 +84,6 @@ async function seedAll(c: pg.Client, user: string): Promise<void> {
   await c.query(SETTING_SQL, [user]);
 }
 
-/** Rows of each table visible to the current role and tenant. */
 async function counts(c: pg.Client): Promise<number[]> {
   const out: number[] = [];
   for (const table of TABLES) {
@@ -98,7 +93,6 @@ async function counts(c: pg.Client): Promise<number[]> {
   return out;
 }
 
-/** Columns, policies, indexes, grants and function of the retrieval store, as comparable rows. */
 async function catalog(c: pg.Client): Promise<unknown[]> {
   const queries = [
     `SELECT table_name, column_name, data_type, is_nullable, column_default
@@ -147,7 +141,6 @@ describe.skipIf(!dbUrl)('0186_retrieval_index (integration)', () => {
       for (const table of TABLES) {
         expect((await c.query(`DELETE FROM memory.${table}`)).rowCount, table).toBe(0);
       }
-      // B's context cannot write a row carrying A's user_id (WITH CHECK).
       const denied: [string, unknown[]][] = [
         [CHUNK_SQL, chunk(A)],
         [QUEUE_SQL, [A, randomUlid()]],

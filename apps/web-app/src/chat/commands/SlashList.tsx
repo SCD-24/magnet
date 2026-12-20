@@ -34,7 +34,6 @@ function Option({ command, index, selected, onPick }: OptionProps) {
   );
 }
 
-/** Keeps the highlighted option visible while the arrow keys move through a long list. */
 function useActiveInView(open: boolean, active: number): void {
   useEffect(() => {
     if (!open) return;
@@ -42,11 +41,6 @@ function useActiveInView(open: boolean, active: number): void {
   }, [open, active]);
 }
 
-/**
- * The listbox of commands above the composer box: name, argument hint, aliases and one line.
- * @param props - the control from useSlashPopup and what picking an option does.
- * @returns the list, or nothing while closed.
- */
 export function SlashList({
   control,
   onPick,

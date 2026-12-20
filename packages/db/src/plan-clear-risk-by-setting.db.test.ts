@@ -30,40 +30,34 @@ interface Cleared {
   approval_required: boolean;
 }
 
-/** Runs one statement as the Platform API's plan role under U and returns its `r`. */
 async function api<T>(c: pg.Client, sql: string, params: unknown[]): Promise<T> {
   await asRole(c, API_ROLE, U);
   return (await c.query<{ r: T }>(sql, params)).rows[0]!.r;
 }
 
-/** Writes the settings `set` of a new agent as the user and returns the agent. */
 async function agentWith(c: pg.Client, set: PlanArgs): Promise<string> {
   const agent = randomUlid();
   if (Object.keys(set).length > 0) await api(c, PUT_SQL, ['agent', agent, JSON.stringify(set)]);
   return agent;
 }
 
-/** Creates a plan (two tasks) of `agent` and returns it. */
 async function create(c: pg.Client, agent: string, extra: PlanArgs): Promise<Plan> {
   const task = await seedTask(c, U, agent);
   const res = await callPlan(c, U, 'create', task, createArgs(extra));
   return { task, id: res.plan.id };
 }
 
-/** Approves the current version of `plan` as the user. */
 async function approve(c: pg.Client, plan: Plan): Promise<void> {
   const v = await api<string>(c, VERSION_SQL, [plan.id]);
   await api(c, APPROVE_SQL, [plan.id, v]);
 }
 
-/** Clears `flags` of the current version of `plan`; returns the answer and the row after it. */
 async function clear(c: pg.Client, plan: Plan, flags: string[]) {
   const v = await api<string>(c, VERSION_SQL, [plan.id]);
   const res = await api<Cleared>(c, CLEAR_SQL, [plan.id, flags, v]);
   return { res, row: await readPlan(c, U, plan.id) };
 }
 
-/** Starts t1 of `plan` as its lead; the start refuses a plan that waits for approval. */
 function startT1(c: pg.Client, plan: Plan): Promise<unknown> {
   return callPlan(c, U, 'task_set', plan.task, { plan: plan.id, op: 'start', ids: ['t1'] });
 }

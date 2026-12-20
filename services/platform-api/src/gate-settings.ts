@@ -10,10 +10,8 @@ import { BUNDLE_TEMPLATES } from './gate-templates.js';
 import { listOutbound, type GateOutboundDeps } from './gate-outbound.js';
 import { dispatchPrApproval, isPrApprovalRoute } from './pr-approval.js';
 
-/** Dependencies of the gate settings routes. */
 export interface GateSettingsDeps extends GateOutboundDeps {
   pool: pg.Pool;
-  /** Policy Guard client; absent in dev, the routes then answer 502. */
   guard?: Client<typeof PolicyGuard> | undefined;
 }
 
@@ -28,7 +26,6 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const HTTP_BAD_GATEWAY = 502;
-/** Room for the largest bundle: 200 hosts of 253 characters. */
 const MAX_BODY_BYTES = 65_536;
 const MAX_HOST_CHARS = 253;
 const MAX_BUNDLE_HOSTS = 200;
@@ -72,7 +69,6 @@ interface TaskRunRow {
   status: string;
 }
 
-/** One authenticated call to a gate route. */
 interface Call {
   guard: Guard;
   userOidcToken: string;
@@ -84,7 +80,6 @@ function say(res: ServerResponse, status: number, code: string): void {
   sendError(res, status, code, code.replace(/_/g, ' '));
 }
 
-/** The guard's reason is a fixed machine code, so it is safe to hand on as ours. */
 export function failure(err: unknown): [number, string] {
   if (!(err instanceof ConnectError)) return [HTTP_BAD_GATEWAY, 'guard_unavailable'];
   const reason = err.rawMessage;
@@ -97,7 +92,6 @@ export function failure(err: unknown): [number, string] {
   return reason === 'step_up_required' ? [HTTP_FORBIDDEN, reason] : [HTTP_CONFLICT, reason];
 }
 
-/** Answers the guard's result as JSON, or its failure. */
 async function relay(res: ServerResponse, call: () => Promise<object>): Promise<void> {
   try {
     sendJson(res, HTTP_OK, await call());
@@ -107,7 +101,6 @@ async function relay(res: ServerResponse, call: () => Promise<object>): Promise<
   }
 }
 
-/** [relay] for a call whose success has nothing to say. */
 async function relayEmpty(res: ServerResponse, call: () => Promise<unknown>): Promise<void> {
   try {
     await call();
@@ -118,7 +111,6 @@ async function relayEmpty(res: ServerResponse, call: () => Promise<unknown>): Pr
   }
 }
 
-/** The body parsed by `schema`; undefined after answering 400 or 413. */
 async function bodyOf<T>(c: Call, schema: z.ZodType<T>): Promise<T | undefined> {
   let raw: unknown;
   try {
@@ -135,7 +127,6 @@ async function bodyOf<T>(c: Call, schema: z.ZodType<T>): Promise<T | undefined> 
   return undefined;
 }
 
-/** The path's id when it fits `format`; undefined after answering 400. */
 function idOf(c: Call, match: RegExpExecArray, format: RegExp): string | undefined {
   const id = match[1] ?? '';
   if (format.test(id)) return id;
@@ -167,7 +158,6 @@ async function putSkipAll(c: Call): Promise<void> {
 
 type AgentSwitchReq = { userOidcToken: string; agentId: string; enabled: boolean };
 
-/** Sets one agent's switch through `set`, under the same id, body and error rules for each. */
 async function putAgentSwitch(
   c: Call,
   match: RegExpExecArray,
@@ -238,7 +228,6 @@ async function postBundle(c: Call): Promise<void> {
   return relay(c.res, async () => bundleJson(await guard.addDestinationBundle(req)));
 }
 
-/** Adds the template's bundle for the caller, off; a bundle of that name already there is returned. */
 async function postBundleFromTemplate(c: Call): Promise<void> {
   const body = await bodyOf(c, templateBody);
   if (body === undefined) return;
@@ -291,7 +280,6 @@ async function postGrants(c: Call): Promise<void> {
   });
 }
 
-/** The run of a task, read under the caller's row-level security; it needs no guard. */
 async function getTaskRun(
   deps: GateSettingsDeps,
   userId: string,
@@ -342,11 +330,6 @@ const isOutbound = (method: string | undefined, path: string): boolean =>
 const isTaskRun = (method: string | undefined, path: string): boolean =>
   method === 'GET' && TASK_RUN_PATH.test(path);
 
-/**
- * Whether a request is one of the gate settings routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isGateRoute(method: string | undefined, path: string): boolean {
   return (
     isOutbound(method, path) ||
@@ -356,18 +339,6 @@ export function isGateRoute(method: string | undefined, path: string): boolean {
   );
 }
 
-/**
- * Route `/v1/gate/*`: the Guard's gate mode and switches, the allowlist and bundles, and the
- * pre-flight's run grants. Each is relayed with the caller's bearer token, which the Guard validates
- * itself; `/outbound` and a task's run are the caller's own reads. Errors keep the Guard's reason:
- * 400, 401, 403 (`step_up_required`), 404, 409, and 502 `guard_unavailable`.
- * @param deps - guard, registry clients and pool.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when the request is not a gate route.
- */
 export function dispatchGate(
   deps: GateSettingsDeps,
   userId: string,

@@ -10,7 +10,6 @@ import { createBrainAdminHandlers } from './brain-admin.js';
 const BAD_USER = 'not-a-ulid';
 const MEMORY = '01HXXXXXXXXXXXXXXXXXXXXXXX';
 
-/** A pool that fails the test if validation lets a request through to the database. */
 const pool = {
   connect: () => {
     throw new Error('database must not be reached');

@@ -2,10 +2,8 @@ import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } 
 import { isUnauthorized } from '../api';
 import type { RoutineRunJson, RoutinesApi } from '../routinesApi';
 
-/** Runs fetched per page. */
 export const RUNS_PAGE_SIZE = 20;
 
-/** What useRoutineRuns returns. */
 export interface RunsModel {
   phase: 'loading' | 'ready' | 'error';
   runs: RoutineRunJson[];
@@ -21,12 +19,10 @@ type RunsClient = Pick<RoutinesApi, 'listRoutineRuns'>;
 
 const INITIAL: State = { phase: 'loading', runs: [], nextAfter: null, loadingMore: false };
 
-/** The state while a page loads; a ready list keeps its runs on a reload of page 1. */
 function pending(s: State, more: boolean): State {
   return { ...s, phase: more || s.phase === 'ready' ? s.phase : 'loading', loadingMore: more };
 }
 
-/** Fetches one page (the first without `after`) and merges it into the state. */
 function loadPage(
   api: RunsClient,
   routineId: string,
@@ -50,14 +46,6 @@ function loadPage(
   );
 }
 
-/**
- * Loads the first page of a routine's runs on mount and the following pages on demand.
- * @param api - routines client.
- * @param routineId - routine whose runs are shown.
- * @param onUnauthorized - called when the session ended.
- * @param runsKey - when it changes the first page is fetched again, keeping the shown runs.
- * @returns the runs state and actions.
- */
 export function useRoutineRuns(
   api: RunsClient,
   routineId: string,
@@ -69,7 +57,6 @@ export function useRoutineRuns(
     (after?: string) => loadPage(api, routineId, after, setState, onUnauthorized),
     [api, routineId, onUnauthorized],
   );
-  // A new runsKey fetches page 1 again; `phase` stays 'ready', so the shown runs stay.
   useEffect(() => load(), [load, runsKey]);
   const resume = state.runs.length > 0 ? (state.nextAfter ?? undefined) : undefined;
   return {

@@ -1,5 +1,3 @@
-//! Unit tests of the transparent-egress route and rules, under [`FakeHost`].
-
 use crate::fakedns::{POOL_LEN, POOL_NET};
 use crate::host::{FakeHost, LimitedReply};
 use crate::netsetup::{apply, POOL_CIDR, REDIRECT_PORT};
@@ -9,7 +7,6 @@ const LO_UP: &str = "ip link set lo up";
 const ROUTE: &str = "ip route replace local 198.18.0.0/15 dev lo src 127.0.0.1";
 const SYSCTL: &str = "sysctl -w net.ipv4.conf.lo.accept_local=1";
 
-/// A reply exiting with `status`.
 fn exit(status: i32) -> LimitedReply {
     LimitedReply {
         status,
@@ -17,7 +14,6 @@ fn exit(status: i32) -> LimitedReply {
     }
 }
 
-/// A host on which no rule is present yet: every `-C` check exits 1.
 fn bare_host() -> FakeHost {
     let host = FakeHost::new();
     host.reply_limited("iptables -t nat -C", exit(1));

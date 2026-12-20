@@ -10,32 +10,21 @@ import type pg from 'pg';
 import { rejected } from './agent-message-guard.js';
 import { loadRoom } from './room-routing.js';
 
-/** Error prefix of a room send addressed to (or sent by) an agent that is not in the room. */
 export const NOT_A_MEMBER = 'not_a_member';
 
-/** Registry lookup surface used to resolve handles. */
 export interface HandleResolver {
   resolveHandle(req: { userId: string; handle: string }): Promise<{ id: string }>;
 }
 
-/** What a planned send writes: one message per target, all in `roomId` when it is set. */
 export interface SendPlan {
-  /** Recipients with the request id that is their Guard request id and idempotency key. */
   targets: { id: string; requestId: string }[];
   roomId: string | null;
 }
 
-/** Handles are stored lower-case without the `@` the model may include. */
 function normalizeHandle(raw: string): string {
   return (raw.startsWith('@') ? raw.slice(1) : raw).toLowerCase();
 }
 
-/**
- * Recipient id for a handle; undefined when it names no agent of this user.
- * @param agents - registry handle resolution (owner-scoped).
- * @param userId - the sender's owner.
- * @param raw - the handle as the model wrote it.
- */
 export async function resolveRecipient(
   agents: HandleResolver,
   userId: string,
@@ -62,7 +51,6 @@ const BITS_PER_CHAR = 5;
 const BYTE_BITS = 8;
 const CHAR_MASK = 31;
 
-/** Crockford base32 of the first 80 bits of `bytes`: the 16 random characters of a ULID. */
 function randomPart(bytes: Uint8Array): string {
   let acc = 0;
   let bits = 0;
@@ -79,13 +67,6 @@ function randomPart(bytes: Uint8Array): string {
   return out;
 }
 
-/**
- * The request id of one recipient of a room send: the parent's timestamp with a random part
- * derived from the parent and the recipient, so a retry or an approval resume reproduces it and
- * each recipient has its own Guard decision and idempotency key.
- * @param parent - the send's request id (a ULID).
- * @param recipientId - the recipient agent id.
- */
 export function deriveRequestId(parent: string, recipientId: string): string {
   const digest = createHash('sha256')
     .update(`magnet/room-fanout/v1\0${parent}\0${recipientId}`)
@@ -93,7 +74,6 @@ export function deriveRequestId(parent: string, recipientId: string): string {
   return parent.slice(0, ULID_TIME_CHARS) + randomPart(digest);
 }
 
-/** The direct plan: one recipient, the send's own request id; or why it is refused. */
 export async function planDirect(
   agents: HandleResolver,
   input: SendAgentMessageInput,
@@ -105,22 +85,13 @@ export async function planDirect(
   return { targets: [{ id: recipientId, requestId: input.requestId }], roomId: null };
 }
 
-// The thread of a task is the thread of the event that started it (message.received or
-// agent.message), and a room IS a thread.
 const SELECT_TASK_THREAD = `SELECT e.payload->>'threadId' AS thread_id
   FROM runtime.task t JOIN event_log.event e ON e.id = t.source_event_id
   WHERE t.id = $1 AND t.owner_agent_id = $2`;
 
-/** Why a send from a room task is refused: rooms hand off by @mention, not by message. */
 export const NOT_IN_ROOMS =
   'send_agent_message is not available in rooms; hand off by @mentioning a room member in your reply';
 
-/**
- * The refusal for a send made from a room task; undefined for a 1:1 task. Nothing is written and
- * nobody is woken.
- * @param pool - runtime pool.
- * @param input - the send.
- */
 export async function refuseInRoom(
   pool: pg.Pool,
   input: SendAgentMessageInput,

@@ -193,7 +193,6 @@ for (const width of [800, 1024]) {
     await expect(hiddenList(page)).toBeVisible();
     const fits = await rail(page).evaluate((nav) => {
       const bounds = nav.getBoundingClientRect();
-      // Visually-hidden labels are clipped to 1px; what they contain is not on screen.
       const els = Array.from(nav.querySelectorAll('.rail-hidden, .rail-hidden *')).filter(
         (el) => !el.closest('.rail-item-text, .rail-hidden-text'),
       );

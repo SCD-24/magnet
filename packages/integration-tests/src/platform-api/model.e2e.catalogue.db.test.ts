@@ -1,8 +1,3 @@
-/**
- * Model selection end to end on real Postgres, degraded provider catalogue: a cold catalogue that
- * cannot be read answers 503 (retry) instead of the permanent-looking 400 model_not_available, and
- * the agent read still succeeds with effective_model null. Same stack as model.e2e.db.test.ts.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ulid } from 'ulid';
 import { startE2E } from './model-e2e-harness.js';
@@ -76,7 +71,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection with a degraded cata
       e2e.provider.setCatalogue('openrouter', [{ id: 'vendor/custom' }]);
       expect((await putModel(user, 'openrouter', 'vendor/custom')).status).toBe(200);
 
-      // Reconnecting with a new key gives a cold gateway cache; the catalogue is now down.
       await connect(user, 'openrouter');
       e2e.provider.setCatalogue('openrouter', 503);
       e2e.provider.requests.length = 0;

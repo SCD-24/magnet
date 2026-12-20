@@ -1,8 +1,3 @@
-//! `ListAgentApprovals`: one page of the calling user's approvals for an agent.
-//!
-//! The tenant comes only from the OIDC token the guard validates itself; row-level security
-//! confines the query to that user.
-
 use guard_proto::guard::v1::{
     AgentApproval, ListAgentApprovalsRequest, ListAgentApprovalsResponse,
 };
@@ -15,15 +10,10 @@ use super::convertible::not_convertible_reason;
 use super::Deps;
 use crate::store::AgentApprovalRow;
 
-/// Page size used when the request leaves it unset.
 const DEFAULT_PAGE_SIZE: i32 = 50;
-/// Largest page size served.
 const MAX_PAGE_SIZE: i32 = 200;
-/// Statuses an approval can have.
 const STATUSES: [&str; 5] = ["pending", "approved", "denied", "expired", "consumed"];
-/// Microseconds per second.
 const MICROS: i64 = 1_000_000;
-/// Nanoseconds per microsecond.
 const NANOS_PER_MICRO: i64 = 1_000;
 
 fn page_size(raw: i32) -> Result<i64, Status> {
@@ -68,13 +58,11 @@ fn to_pb(r: AgentApprovalRow) -> AgentApproval {
         status: r.status,
         expires_at: r.expires_micros.map(timestamp),
         decided_at: r.decided_micros.map(timestamp),
-        // NULL stays absent: unknown, never an empty list that reads as clean.
         origin_json: r.origin.map(|v| v.to_string()),
         destination_gate: r.destination_gate,
     }
 }
 
-/// Lists one page of the user's approvals for `req.agent_id`, oldest first.
 pub async fn handle(
     d: &Deps,
     req: ListAgentApprovalsRequest,

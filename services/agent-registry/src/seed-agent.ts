@@ -17,11 +17,9 @@ const USERNAME_PATTERN = /^[a-z0-9-]+$/;
 const SUFFIX_PATTERN = /^[a-z0-9-]+$/;
 const USAGE =
   'usage: seed:agent --username <u> --suffix <s> [--instructions <text>] [--model provider:model]';
-/** Model used when --model is not given (`provider:model`; shared with the automatic first agent). */
 export const DEFAULT_MODEL_ARG = `${DEFAULT_MODEL.provider}:${DEFAULT_MODEL.id}`;
 const SEED_FLAGS = ['--username', '--suffix', '--instructions', '--model'];
 
-/** Parsed seed arguments. */
 export interface SeedArgs {
   username: string;
   suffix: string;
@@ -29,12 +27,6 @@ export interface SeedArgs {
   model: { provider: string; id: string };
 }
 
-/**
- * Split `provider:model` on the first ':'.
- * @param value - model argument.
- * @returns provider and model id.
- * @throws Error when either side is empty.
- */
 export function parseModelArg(value: string): { provider: string; id: string } {
   const at = value.indexOf(':');
   const provider = at < 0 ? '' : value.slice(0, at);
@@ -43,31 +35,16 @@ export function parseModelArg(value: string): { provider: string; id: string } {
   return { provider, id };
 }
 
-/**
- * Build the schema-valid agent definition spec for a seeded agent.
- * @param handle - agent handle (used as name).
- * @param args - validated seed arguments.
- * @returns the validated spec.
- * @throws ConnectError InvalidArgument when the spec violates the schema.
- */
 export function buildSeedSpec(handle: string, args: SeedArgs): AgentSpec {
   return validateSpec(
     buildDefaultAgentSpec({ name: handle, instructions: args.instructions, model: args.model }),
   );
 }
 
-/** Each flag is followed by exactly one value. */
 const ARG_STRIDE = 2;
 const FLAG_PREFIX = '--';
-/** argv[0] is node, argv[1] the script; user arguments follow. */
 const ARGV_USER_START = 2;
 
-/**
- * Parse and validate seed-agent CLI arguments.
- * @param argv - arguments after the script name.
- * @returns validated arguments.
- * @throws Error on missing, unknown or malformed arguments.
- */
 export function parseSeedArgs(argv: string[]): SeedArgs {
   const values = new Map<string, string>();
   for (let i = 0; i < argv.length; i += ARG_STRIDE) {
@@ -89,12 +66,6 @@ export function parseSeedArgs(argv: string[]): SeedArgs {
   return { username, suffix, instructions, model };
 }
 
-/**
- * Look up a user id by username. registry."user" is FORCE RLS keyed on app.user_id;
- * the only username-agnostic path is the registry_owner identity_link policy, so the
- * lookup runs under SET LOCAL ROLE registry_owner (the connecting role must be
- * allowed to SET ROLE, e.g. the migrator).
- */
 async function findUserId(pool: pg.Pool, username: string): Promise<string> {
   const client = await pool.connect();
   try {
@@ -116,12 +87,6 @@ async function findUserId(pool: pg.Pool, username: string): Promise<string> {
   }
 }
 
-/**
- * Seed one active coordinator agent for an existing user in a single transaction.
- * @param pool - pg pool (role must be able to SET ROLE registry_owner).
- * @param args - validated arguments.
- * @returns the new agent id and handle.
- */
 export async function seedAgent(
   pool: pg.Pool,
   args: SeedArgs,

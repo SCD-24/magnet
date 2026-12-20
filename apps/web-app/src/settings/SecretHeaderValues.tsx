@@ -10,10 +10,6 @@ interface Loaded {
 
 const NOT_LOADED: Loaded = { values: null, failed: false };
 
-/**
- * The non-secret values of a set secret, read again whenever the list brings a new row, as it
- * does after a save. A late answer for an earlier row is dropped.
- */
 function usePublicValues({ row, secrets, control }: RowProps): Loaded {
   const [loaded, setLoaded] = useState(NOT_LOADED);
   const wanted = row.status === 'set' && row.injections.some((entry) => !entry.secret);
@@ -38,7 +34,6 @@ function usePublicValues({ row, secrets, control }: RowProps): Loaded {
   return wanted ? loaded : NOT_LOADED;
 }
 
-/** What to show for a header that is not secret. */
 function publicText(name: string, set: boolean, { values, failed }: Loaded): string {
   if (!set) return 'Not set';
   if (failed) return 'Unavailable';
@@ -46,12 +41,6 @@ function publicText(name: string, set: boolean, { values, failed }: Loaded): str
   return values.find((entry) => entry.name === name)?.value ?? 'Not set';
 }
 
-/**
- * The headers of a `headers` secret with their non-secret values. A secret value is never shown,
- * whatever the answer holds.
- * @param props - the row, the secrets client and the section's control.
- * @returns the list, and a fixed message when the values could not be read.
- */
 export function SecretHeaderValues(props: RowProps) {
   const { row } = props;
   const loaded = usePublicValues(props);

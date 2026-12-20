@@ -1,6 +1,3 @@
-//! Tests of `run_job`: its arguments, its unit, the cap it shares with programs, and how a job is
-//! told from a program afterwards.
-
 use std::os::unix::fs::MetadataExt;
 
 use serde_json::json;
@@ -31,7 +28,6 @@ fn job_args() -> Vec<String> {
     strings(&["build", "make", "30", "", ""])
 }
 
-/// A line of `systemctl list-units --all --plain --no-legend` for a job unit.
 fn job_line(name: &str, active: &str, sub: &str) -> String {
     let unit = program_unit_name(ID, RANDOM, name);
     format!("{unit}.service loaded {active} {sub} job {name}\n")
@@ -345,7 +341,6 @@ async fn an_exited_job_line_is_a_finished_program_and_only_the_job_is_marked_in_
     let units = [
         unit_line(ID, RANDOM, "web", "active", "running"),
         job_line("build", "active", "exited"),
-        // A program cannot pass for a job by its name.
         unit_line(ID, RANDOM, "job", "active", "running"),
     ];
     host.reply(LIST, 0, &units.concat());

@@ -1,14 +1,3 @@
--- Owning component: operational-store (built-in skill keys; additive, idempotent).
--- 'dev-frontend-design' becomes the seventeenth built-in skill key: the named constraint
--- runtime.user_skills.user_skills_builtin_keys (0175) is replaced with the sixteen keys of 0175 plus
--- 'dev-frontend-design'. BUILTIN_SKILL_KEYS in packages/api-contract/src/skills.ts must match it.
--- 'dev-frontend-design' was a valid custom key before, so a user's key is renamed first, by the rules
--- of 0175: when a builtin=false row of runtime.user_skills holds it, or rows of skill_version,
--- skill_proposal or skill_setting hold it with no user_skills row (the history of a deleted custom
--- skill). runtime.agent_skill_optouts is not touched: 0185 dropped it. The new key is <key>-custom,
--- else <key>-custom-2, -3, ...: the first one that user has in none of the four tables. The mapping is built first, then applied to the
--- dependent tables and to user_skills last. FORCE RLS is lifted only for the rename and restored in
--- this same transaction. A rerun is a no-op.
 DROP TABLE IF EXISTS pg_temp.skill_key_rename;
 CREATE TEMP TABLE skill_key_rename (
   user_id public.ulid NOT NULL,

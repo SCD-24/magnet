@@ -1,6 +1,3 @@
-//! `CheckDevEgress`, `CheckSystemDevEgress` and `CheckPush`: the egress proxy's questions about a
-//! gated agent and a system caller, with a registry fake that lists one code host on example.org
-//! names (DB-gated on `DATABASE_URL`, except the fail-closed and caller checks).
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -29,7 +26,6 @@ use tonic::{Code, Status};
 
 const GIT_HOST: &str = "git.example.org";
 const API_HOST: &str = "api.example.org";
-/// A plan's host that no code host lists, and that plan's key.
 const PLAN_HOST: &str = "code.example.net";
 const PLAN_KEY: &str = "code.example.net/team/app";
 const KEY: &str = "git.example.org/team/app";
@@ -40,7 +36,6 @@ const FEATURE: &str = "refs/heads/feature-x";
 const UNAVAILABLE: (Code, &str) = (Code::Unavailable, "dev_gate_unavailable");
 const NOWHERE: &str = "postgres://unused@127.0.0.1:1/none";
 
-/// Registry fake listing one code host; `down` fails `ListCodeHosts`.
 #[derive(Default)]
 struct Registry {
     down: AtomicBool,
@@ -72,7 +67,6 @@ impl ToolRisk for Registry {
     }
 }
 
-/// A gate fixture whose registry is a fresh `Registry`.
 async fn fx() -> Option<(Fixture, Arc<Registry>)> {
     let mut f = Fixture::new(GateMode::Enforce).await?;
     let registry = Arc::new(Registry::default());
@@ -93,13 +87,11 @@ fn egress(user: &str, agent: &str, host: &str) -> CheckDevEgressRequest {
     }
 }
 
-/// The mode of a connection of the fixture's agent to `host`.
 async fn mode(f: &Fixture, host: &str) -> Result<DevEgressMode, Status> {
     let req = egress(&f.seed.user, &f.seed.agent, host);
     check_dev_egress(&f.h.deps, req).await.map(|r| r.mode())
 }
 
-/// Asserts the mode of a connection of the fixture's agent to `host`.
 async fn assert_mode(f: &Fixture, host: &str, want: DevEgressMode) {
     assert_eq!(mode(f, host).await.unwrap(), want, "{host}");
 }
@@ -109,7 +101,6 @@ fn system(user: &str, host: &str) -> CheckSystemDevEgressRequest {
     CheckSystemDevEgressRequest { user_id, host }
 }
 
-/// The mode of a system caller of the fixture's user connecting to `host`.
 async fn system_mode(f: &Fixture, host: &str) -> DevEgressMode {
     let out = check_system_dev_egress(&f.h.deps, system(&f.seed.user, host)).await;
     out.unwrap().mode()
@@ -133,7 +124,6 @@ fn push_request(user: &str, agent: &str, path: &str, updates: Vec<RefUpdate>) ->
     }
 }
 
-/// The refusal reason of `agent`'s push of `updates` to `path`; empty when allowed.
 async fn push_at(f: &Fixture, agent: &str, path: &str, updates: Vec<RefUpdate>) -> String {
     let req = push_request(&f.seed.user, agent, path, updates);
     let out = check_push(&f.h.deps, req).await.unwrap();
@@ -141,12 +131,10 @@ async fn push_at(f: &Fixture, agent: &str, path: &str, updates: Vec<RefUpdate>) 
     out.reason
 }
 
-/// The refusal reason of `agent`'s push of `name` to `new_sha` on `KEY`; empty when allowed.
 async fn push(f: &Fixture, agent: &str, name: &str, new_sha: &str) -> String {
     push_at(f, agent, PATH, vec![update(name, new_sha)]).await
 }
 
-/// `(agent_id, repo_key, ref, new_sha)` of the user's observed pushes, which are then removed.
 async fn observed(f: &Fixture) -> Vec<(String, String, String, String)> {
     let mut tx = f.seed.pool.begin().await.unwrap();
     let set = sqlx::query("SELECT set_config('app.user_id', $1, true)").bind(&f.seed.user);
@@ -161,7 +149,6 @@ async fn observed(f: &Fixture) -> Vec<(String, String, String, String)> {
     rows
 }
 
-/// A plan of `seed`'s agent in `status` on `key` with `(branch, base)`; returns its id.
 async fn plan(seed: &Seed, status: &str, key: &str, (branch, base): (&str, &str)) -> String {
     let id = new_id();
     let mut tx = seed.tx().await;
@@ -204,7 +191,6 @@ async fn a_gated_agent_gets_the_mode_of_its_host_whatever_lifts_the_gate_and_oth
     for (host, want) in cases {
         assert_mode(&f, host, want).await;
     }
-    // No allowlist row, switch or held input lock lifts a dev mode.
     f.allowlist(API_HOST).await;
     f.skip_all_on().await;
     f.agent_skip_all_on().await;
@@ -235,7 +221,6 @@ async fn a_system_caller_gets_the_code_and_plan_host_modes_once_any_agent_of_the
     for (host, want) in cases {
         assert_eq!(system_mode(&f, host).await, want, "{host}");
     }
-    // No allowlist row or switch lifts a dev mode.
     f.allowlist(GIT_HOST).await;
     f.allowlist("93.184.216.34").await;
     f.skip_all_on().await;
@@ -273,7 +258,6 @@ async fn the_users_own_require_gate_setting_alone_refuses_a_system_caller_an_ip_
 
 #[tokio::test]
 async fn a_system_caller_of_an_unknown_user_gets_the_code_host_modes_alone_and_no_ip_literal() {
-    // A closed pool refuses every read: the answers below read no store.
     let pool = PgPoolOptions::new().connect_lazy(NOWHERE).unwrap();
     pool.close().await;
     let mut h = Harness::new(Store::from_pool(pool));
@@ -308,7 +292,6 @@ async fn a_registry_outage_answers_the_cached_hosts_and_without_them_fails_close
     let req = push_request(&g.seed.user, &g.seed.agent, PATH, refs);
     let err = check_push(&g.h.deps, req).await.unwrap_err();
     assert_eq!(code(&err), UNAVAILABLE);
-    // A facts read with no answer is an error, never "not gated".
     let empty = f.h.deps.store.dev_agent_gate("", &f.seed.agent).await;
     assert!(empty.is_err());
     f.seed.cleanup_dev().await;
@@ -337,7 +320,6 @@ async fn each_allowed_update_is_recorded_a_refusal_records_none_and_ready_takes_
     let refused = push_at(&f, &agent, PATH, second).await;
     assert_eq!(refused, "push_ref_not_allowed");
     assert_eq!(observed(&f).await.len(), 0);
-    // A ready_to_ship plan's branch takes only its gate's commit.
     let id = plan(&f.seed, "ready_to_ship", LIB_KEY, ("feature-x", "main")).await;
     f.seed.set_gate(&id, "passed", COMMIT_A, false).await;
     let off = vec![update(FEATURE, COMMIT_B)];
@@ -420,7 +402,6 @@ async fn two_agents_on_one_repository_each_push_only_their_own_branch() {
 
 #[tokio::test]
 async fn an_unreadable_store_fails_both_questions_closed_and_bad_input_is_refused() {
-    // A closed pool refuses every read at once.
     let pool = PgPoolOptions::new().connect_lazy(NOWHERE).unwrap();
     pool.close().await;
     let h = Harness::new(Store::from_pool(pool));
@@ -451,7 +432,6 @@ fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
 }
 
-/// Both questions asked by the workload `uri`, with their status codes.
 async fn asked_by(ca: &TestCa, port: u16, uri: &str, agent: &str) -> [(Code, String); 2] {
     let endpoint = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
         .unwrap()

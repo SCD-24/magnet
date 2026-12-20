@@ -16,7 +16,6 @@ const DEDUPE_TTL_MS = DEDUPE_TTL_MINUTES * MS_PER_MINUTE;
 const DEDUPE_MAX_EVENTS = 10_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
-/** Options of the SMS adapter. */
 export interface SmsOptions {
   authToken: string;
   accountSid: string;
@@ -26,11 +25,6 @@ export interface SmsOptions {
   now?: () => number;
 }
 
-/**
- * Split text into chunks of at most {@link MAX_SMS_CHARS} characters.
- * @param text - message text.
- * @param size - maximum chunk length.
- */
 export function splitSms(text: string, size = MAX_SMS_CHARS): string[] {
   const chunks: string[] = [];
   let current = '';
@@ -98,10 +92,6 @@ function parseSms(f: Record<string, string>, seen: TtlSet): ParsedWebhook {
   return { type: 'message', ...base, text, display: from, address: from };
 }
 
-/**
- * Create the SMS (Twilio) adapter.
- * @param opts - Twilio credentials, sender number, public base URL and injectable fetch.
- */
 export function createSmsAdapter(opts: SmsOptions): ChannelAdapter {
   const doFetch = opts.fetchFn ?? fetch;
   const seen = new TtlSet(DEDUPE_TTL_MS, DEDUPE_MAX_EVENTS, opts.now ?? Date.now);

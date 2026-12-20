@@ -1,18 +1,7 @@
-/**
- * The `tally` trial project: a small CLI that counts lines and words of text files. A tree is a
- * plain object of relative path -> file text. Every file is fixed text, so output is deterministic.
- */
-
-/** The path `devflow ci-lint` reads first (WORKFLOWS_DIR, crates/devflow/src/ci_lint.rs). */
 export const CI_WORKFLOW_PATH = '.github/workflows/tests.yml';
 
 const join = (lines) => `${lines.join('\n')}\n`;
 
-/**
- * The `top_entries` body: the seeded off-by-one drops one entry.
- * @param {boolean} seededBug - whether to keep the off-by-one.
- * @returns {string} the python expression returned by `top_entries`.
- */
 function topExpression(seededBug) {
   return seededBug ? 'entries[: n - 1]' : 'entries[:n]';
 }
@@ -53,16 +42,10 @@ const CORE_TAIL = [
   '    return sum(entry[2] for entry in entries)',
 ];
 
-/**
- * Text of tally/core.py.
- * @param {boolean} seededBug - whether `top_entries` keeps the off-by-one.
- * @returns {string} file text.
- */
 function coreSource(seededBug) {
   return join([...CORE_HEAD, `    return ${topExpression(seededBug)}`, ...CORE_TAIL]);
 }
 
-/** Text of tally/cli.py. */
 const CLI_SOURCE = join([
   '"""Command line of tally."""',
   'import argparse',
@@ -95,7 +78,6 @@ const CLI_SOURCE = join([
   '    sys.exit(main())',
 ]);
 
-/** Text of tests/test_core.py (holds the one test the seeded bug fails). */
 const CORE_TEST = join([
   'import unittest',
   '',
@@ -123,10 +105,6 @@ const CORE_TEST = join([
   '    unittest.main()',
 ]);
 
-/**
- * Text of tests/test_words.py (repeats the name and body of one core test).
- * @returns {string} file text.
- */
 function wordsTest() {
   return join([
     'import unittest',
@@ -147,7 +125,6 @@ function wordsTest() {
   ]);
 }
 
-/** Text of tests/test_cli.py. */
 const CLI_TEST = join([
   'import io',
   'import os',
@@ -209,11 +186,6 @@ const CHANGELOG = join([
   '- First release: line and word counts, `--top`.',
 ]);
 
-/**
- * Text of the one CI workflow: one job that runs the tests twice, with no cache, concurrency,
- * path filter or timeout.
- * @returns {string} file text.
- */
 function workflow() {
   return join([
     'name: tests',
@@ -232,11 +204,6 @@ function workflow() {
   ]);
 }
 
-/**
- * Build the tally project tree.
- * @param {{seededBug: boolean}} options - `seededBug` keeps the `--top N` off-by-one in core.py.
- * @returns {Record<string, string>} path -> file text.
- */
 export function baseProject({ seededBug }) {
   return {
     'README.md': README,

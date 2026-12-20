@@ -71,20 +71,16 @@ case "$store" in
   *) echo "reapply-erasures: only --store keycloak, uids and postgres are built; Vault, MinIO and computer-runtime-state are still re-erased by hand (deploy/backup/README.md)." >&2; usage ;;
 esac
 realm=${KC_REALM:-magnet}
-# The realm name goes into a URL path: plain realm-name characters only, never '.' or '..'.
 if [ "$store" = keycloak ]; then
   [[ "$realm" =~ ^[A-Za-z0-9._-]{1,64}$ ]] && [ "$realm" != . ] && [ "$realm" != .. ] || die "KC_REALM '$realm' is not a plain realm name"
 fi
 
 pending=$root/deploy/rendered/erasure-pending
 reapplied=$root/deploy/rendered/erasure-reapplied
-# A file this script trusts (the marker, erasure-uids): a regular file (not a symlink), readable, owned by root or the user
-# running the script, not writable by group or others. $2 is appended to the "does not exist" message.
 check_private_file() {
   local f=$1 hint=${2-} st fowner fmode
   [ ! -L "$f" ] && [ -f "$f" ] || die "$f does not exist (or is not a regular file)$hint"
   [ -r "$f" ] || die "cannot read $f"
-  # Same owner and mode rule as the ledger in restore.sh: a file another local user could edit could hide an entry.
   st=$(stat -c '%u %a' "$f" 2> /dev/null || stat -f '%u %Lp' "$f" 2> /dev/null) || die "cannot stat $f"
   fowner=${st%% *}
   fmode=${st##* }
@@ -98,8 +94,6 @@ bad=$(printf '%s\n' "$entries" | grep -Evc '^[0-9]{8}T[0-9]{6}Z [0-9a-f]{64}( [0
 [ "$bad" -eq 0 ] || die "$pending has $bad malformed line(s)"
 hashes=$(printf '%s\n' "$entries" | awk '{print $2}' | sort -u)
 
-# sha256 of the id text as 64 lower-case hex characters. Returns 1 (prints nothing) when no hash tool works or its
-# answer is not a hash: an empty "hash" would match nothing and let a run look clean while the erased user is still there.
 sha256_of() {
   local h
   if command -v sha256sum > /dev/null 2>&1; then h=$(printf '%s' "$1" | sha256sum 2> /dev/null | cut -d' ' -f1) || return 1
@@ -108,13 +102,9 @@ sha256_of() {
   [[ "$h" =~ ^[0-9a-f]{64}$ ]] || return 1
   printf '%s\n' "$h"
 }
-# Known-answer check before anything else is asked of Keycloak: sha256("abc").
 [ "$(sha256_of abc || true)" = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad ] || die "no working sha256 tool (sha256sum or shasum): nothing was deleted or recorded"
 compose_cmd() { (cd "$root" && docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml "$@"); }
 
-# --store uids: resolve the marker's hashes to Magnet user ids (nothing is deleted, nothing is noted as re-erased).
-# The SQL is a constant: no marker value, argument or environment variable reaches it. The hash is made in SQL,
-# the comparison with the marker here, as for Keycloak.
 if [ "$store" = uids ]; then
   uidsfile=$root/deploy/rendered/erasure-uids
   PG_SQL='SELECT id, encode(sha256(convert_to(oidc_subject, '"'UTF8'"')), '"'hex'"') FROM registry."user" WHERE oidc_subject IS NOT NULL ORDER BY id;'

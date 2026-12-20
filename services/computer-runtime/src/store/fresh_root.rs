@@ -1,13 +1,6 @@
-//! The one rule for `computer.vm.fresh_root_next` that every state change applies, in the same
-//! write (both stores call it from `VmStore::transition`).
-
 use crate::lifecycle::REASON_VMM_LOST;
 use crate::machine::{Transition, VmState};
 
-/// What a state change to `to` for `reason` writes to `fresh_root_next`: `Some(true)` when it
-/// fails the VM for any reason but `vmm_lost` (a disk that may have caused the failure is not
-/// trusted), `Some(false)` when a cold boot settles RUNNING (`started`), and `None` (kept as it
-/// is) otherwise, so a failed boot leaves the flag set.
 #[must_use]
 pub(crate) fn fresh_root_after(to: VmState, reason: &str) -> Option<bool> {
     match to {
@@ -17,17 +10,11 @@ pub(crate) fn fresh_root_after(to: VmState, reason: &str) -> Option<bool> {
     }
 }
 
-/// Whether a state change to `to` for `reason` is a cold boot settling RUNNING (`started`): the
-/// only change that can clear `fresh_root_next` or `root_tainted`.
 #[must_use]
 pub(crate) fn starts_cold(to: VmState, reason: &str) -> bool {
     to == VmState::Running && reason == Transition::Started.as_str()
 }
 
-/// Whether a state change clears `computer.vm.root_tainted` (#900): only a cold boot that settles
-/// RUNNING and whose boot asked for a fresh system disk (`fresh_root_next` as it was *before*
-/// this change; a Reset always sets it). A wake, resume, restore, a failure, or a boot that kept
-/// its disk never clears it.
 #[must_use]
 pub(crate) fn clears_root_taint(to: VmState, reason: &str, fresh_root_next: bool) -> bool {
     starts_cold(to, reason) && fresh_root_next

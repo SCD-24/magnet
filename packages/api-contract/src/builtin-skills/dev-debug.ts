@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** When to use it, and the rule to reproduce and name the cause first. */
 const FIND: readonly string[] = [
   'Use this when a check fails, a bug is reported, or a behaviour nobody can explain. The ' +
     'tool actions it uses are files__read, files__write, files__edit, files__grep, ' +
@@ -26,7 +25,6 @@ const FIND: readonly string[] = [
     'you do not know yet. Keep looking.',
 ];
 
-/** How to narrow, fix and prove. */
 const FIX: readonly string[] = [
   '5. Narrow it.',
   '   - On a clean tree, `devflow git -- log` shows what changed and when. `devflow git -- ' +
@@ -64,7 +62,6 @@ const FIX: readonly string[] = [
     'Do not mark it done because it passed once, and do not hide it with a retry.',
 ];
 
-/** What the result holds. */
 const REPORT: readonly string[] = [
   '11. Put this in your result:',
   '   - the failure as you saw it: the command and the exit code;',
@@ -79,7 +76,6 @@ const REPORT: readonly string[] = [
   '- Say what you proved and what you only suspect.',
 ];
 
-/** dev-debug: reproduce, find the cause, fix it with a test. */
 export const DEV_DEBUG: DevSkill = {
   key: 'dev-debug',
   name: 'dev-debug',

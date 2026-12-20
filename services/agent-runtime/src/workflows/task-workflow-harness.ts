@@ -1,7 +1,3 @@
-/*
- * Temporal test harness for task-workflow.test.ts: a time-skipping environment with recording
- * activities. Test-only (excluded from the build).
- */
 import { fileURLToPath } from 'node:url';
 import {
   temporalClientDataConverter,
@@ -24,12 +20,6 @@ import type { ThreadTurnActivities } from '../thread-turn.js';
 import { timeSkippingOptions } from '../__fixtures__/temporal.js';
 import type { ControlHolder } from './control-wait.js';
 
-/*
- * Needs a Temporal test server (binary download), so it only runs when
- * TEMPORAL_TEST_SERVER is set (CI sets it). @temporalio/testing is imported
- * dynamically. Each startHarness() call creates (and close() tears down) its own
- * time-skipping environment.
- */
 const TESTING_MODULE = '@temporalio/testing';
 const WORKER_MODULE = '@temporalio/worker';
 const CLIENT_MODULE = '@temporalio/client';
@@ -44,7 +34,6 @@ const input = {
   userText: 'hello',
 };
 
-/** An origin channel: a task run with it delivers its reply (loadReplyText, then deliverNotify). */
 export const CHANNEL = { kind: 'slack', conversationRef: 'C1', externalUserId: 'X1' };
 
 interface StepControl {
@@ -64,16 +53,11 @@ interface SendControl {
   inputs: SendAgentMessageInput[];
 }
 
-/** The mustWaitForTurn activity: `impl` answers (default false = go); `inputs` records each check. */
 interface TurnControl {
   impl: () => Promise<boolean>;
   inputs: { userId: string; taskId: string }[];
 }
 
-/**
- * The readControlHolder activity: answers `answers` in order, repeating the last (default: no
- * client); `reads` counts calls.
- */
 interface HolderControl {
   answers: ControlHolder[];
   reads: number;
@@ -93,30 +77,22 @@ interface Handle {
 
 export interface Harness {
   step: StepControl;
-  /** Extra RunContext fields buildContext returns (self/teammates); empty = an old context. */
   roster: Pick<RunContext, 'self' | 'teammates'>;
   send: SendControl;
   turn: TurnControl;
   control: HolderControl;
   expiry: ExpiryControl;
-  /** Resolves once setTaskStatus records `status` (from now on). */
   statusSeen(status: string): Promise<void>;
-  /** Hold setTaskStatus(`status`) after it records, until the returned release is called. */
   holdStatus(status: string): () => void;
-  /** setTaskStatus(status) records, then rejects with the mapped error; none by default. */
   failStatus: Map<string, Error>;
-  /** The end the step committed, as recordTaskCancelled finds it under the lock; none by default. */
   committed: { end?: TaskCancelOutcome };
-  /** recordTaskCancelled rejects (retryably) while `remaining` > 0, counting down; 0 by default. */
   cancelFailures: { remaining: number };
   start(unattended?: boolean, extra?: object): Promise<Handle>;
   calls: string[];
   events: { type: string; payload: unknown }[];
   run(failStep: boolean, unattended?: boolean, extra?: object): Promise<unknown>;
-  /** Replay `workflowId`'s history (encryption binds to the id); rejects on non-determinism. */
   replay(history: unknown, workflowId?: string): Promise<void>;
   serverNow(): Promise<number>;
-  /** Signal a workflow through a client WITHOUT the codec: what policy-guard sends (plain json/plain). */
   signalPlain(workflowId: string, name: string, arg: unknown): Promise<void>;
   close(): Promise<void>;
 }
@@ -148,17 +124,15 @@ function recordingActivities(
   return {
     ...expiryActivities(expiry),
     ...scratchHarnessActivities,
-    // Recorded apart from `calls` so the existing call-order assertions stay unchanged.
     mustWaitForTurn: (i) => {
       turn.inputs.push(i);
       return turn.impl();
     },
-    // Recorded so a test with a channel can see whether the reply was delivered.
     loadReplyText: () => {
       calls.push('loadReplyText');
       return Promise.resolve('reply');
     },
-    threadArchived: () => Promise.resolve(false), // the thread is live
+    threadArchived: () => Promise.resolve(false),
     deliverNotify: () => {
       calls.push('deliverNotify');
       return Promise.resolve({ delivered: true });
@@ -172,14 +146,11 @@ function recordingActivities(
       calls.push(`status:${i.status}`);
       return onStatus(i.status);
     },
-    // Recorded apart from `calls` so the existing call-order assertions stay unchanged.
     readControlHolder: () => {
       control.reads += 1;
       const answer = control.answers.length > 1 ? control.answers.shift() : control.answers[0];
       return Promise.resolve(answer ?? NO_CLIENT);
     },
-    // Mirrors the database guard: a task whose step committed its end, or that already reached a
-    // final status, is left as it is.
     recordTaskCancelled: (i) => {
       if (cancelFailures.remaining > 0) {
         cancelFailures.remaining -= 1;
@@ -192,7 +163,6 @@ function recordingActivities(
       events.push({ type: 'task.cancelled', payload: i.payload });
       return Promise.resolve({ kind: 'cancelled' });
     },
-    // The answer text comes from the stored option labels; here it just echoes the chosen ids.
     describeQuestionAnswer: (i) => {
       calls.push('describeQuestionAnswer');
       return Promise.resolve({ content: 'choice:' + i.optionIds.join(','), isError: false });
@@ -216,30 +186,20 @@ function recordingActivities(
   };
 }
 
-/** Harness options. */
 export interface HarnessOptions {
-  /** Run a worker on the agent-worker queue; false simulates agent-worker being down. */
   withWorker?: boolean;
-  /** false bundles the workflow without the turn wait: the shape in-flight histories have. */
   turnWait?: boolean;
-  /** TEMPORAL_PAYLOAD_KEY for the client and the workers: the payload encryption of #906. */
   payloadKey?: string;
 }
 
 const TURN_WAIT_REQUEST = './turn-wait.js';
-/** Stand-in for turn-wait.ts in a pre-turn-wait bundle: no patch marker, no activity. */
 const NO_TURN_WAIT = 'var ({ waitForTurn: function () { return Promise.resolve(); } })';
 const CANCEL_RETRY_REQUEST = './task-cancel-retry.js';
-/** Stand-in for task-cancel-retry.ts: the same unbounded retry, with millisecond backoff. */
 const FAST_CANCEL_RETRY =
   "var ({ CANCEL_RECORD_INITIAL_INTERVAL: '10ms', CANCEL_RECORD_MAXIMUM_INTERVAL: '10ms' })";
 
 type ExternalCallback = (err?: Error, result?: string) => void;
 
-/**
- * Bundler options that swap in fast cancel-record retries and, when `turnWait` is false, replace
- * the turn wait with a no-op module.
- */
 function bundlerOptionsFor(turnWait: boolean): object {
   const stand = ({ request }: { request?: string }, callback: ExternalCallback): void => {
     if (request === CANCEL_RETRY_REQUEST) callback(undefined, FAST_CANCEL_RETRY);

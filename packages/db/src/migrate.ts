@@ -7,7 +7,6 @@ import { z } from 'zod';
 
 const configSchema = z.object({ DATABASE_URL: z.string().url() });
 
-/** Directory holding the ordered SQL migrations. */
 export const migrationsDir = resolve(
   dirname(fileURLToPath(import.meta.url)),
   '../../../db/migrations',
@@ -26,7 +25,6 @@ async function applyOne(client: pg.Client, name: string): Promise<void> {
   }
 }
 
-/** Advisory-lock key serializing concurrent migrators (tests, service startups). */
 export const MIGRATION_LOCK_KEY = 7_421_001;
 
 async function run(client: pg.Client): Promise<string[]> {
@@ -56,11 +54,6 @@ async function applyPending(client: pg.Client): Promise<string[]> {
   return applied;
 }
 
-/**
- * Apply pending migrations in lexical order, one transaction each.
- * @param target - a connected pg client, or a database URL to connect with.
- * @returns filenames applied by this call.
- */
 export async function migrate(target: pg.Client | string): Promise<string[]> {
   if (typeof target !== 'string') {
     return run(target);

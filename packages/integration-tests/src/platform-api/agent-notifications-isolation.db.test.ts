@@ -1,11 +1,3 @@
-/**
- * Cross-user isolation and optimistic concurrency of GET/PUT /v1/agents/{id}/notifications
- * against real Postgres RLS.
- *
- * Needs a Postgres migrated through 0023 (`DATABASE_URL`); skipped cleanly without it. It runs
- * in the DB CI job. platform-api routes are wired to the real agent-registry handlers, so a
- * dropped `tenant_isolation` policy or a broken version check fails here.
- */
 import { createClient } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
 import { withUserContext } from '@magnet/db';
@@ -72,7 +64,6 @@ describe.skipIf(!hasDb)(
     const read = async (res: Response): Promise<Notifications> =>
       (await res.json()) as Notifications;
 
-    /** Every notification-prefs row stored for A's agent, read as A. */
     const rowsA = (): Promise<unknown[]> =>
       withUserContext(pool, USER_A, async (c) => {
         const r = await c.query(
@@ -85,8 +76,6 @@ describe.skipIf(!hasDb)(
     beforeAll(async () => {
       vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
       pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-      // Pin every connection to the non-bypass service role so RLS binds even when the
-      // migrator role used by CI is a superuser.
       pool.on('connect', (c) => {
         void c.query('SET ROLE registry_service');
       });
@@ -126,7 +115,6 @@ describe.skipIf(!hasDb)(
           ]),
         );
       }
-      // No cleanup: agent_definition rows are undeletable (0011); ids are unique per run.
       const created = await admin.createAgent({
         userId: USER_A,
         handle: `@t${ulid().slice(-HANDLE_SUFFIX_LEN).toLowerCase()}`,

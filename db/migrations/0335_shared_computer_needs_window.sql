@@ -1,28 +1,3 @@
--- Owning component: operational-store (computer schema read for the secrets tool and the Settings secrets page; idempotent).
--- Refs #45 and #24. One rule for every shared computer: an agent-ticked secret is never attached
--- directly on the user's shared computer, whether or not root is on there. Other agents' processes
--- run on it, so the agent line proves nothing, and the secret works only while a secret window is
--- open (`exec` with `with_secret`, or `secrets send`). Root, or root used since the system disk was
--- last replaced, now decides only whether the warning "another agent with root here can use this
--- while it is open" is shown. An agent with its own (isolated) computer is unchanged: nothing else
--- runs there, so its secrets are attached.
--- The Guard's PLACED_SQL (services/policy-guard/src/store/placement.rs) is the reference; the shared
--- cases in services/policy-guard/testdata/attached-secrets-vectors.json pin both it and these two
--- functions. Both are replaced here with the same signature, SECURITY DEFINER, search_path, owner and
--- grants as 0328 and 0332, so nothing is granted or revoked and a second run changes nothing:
---   computer.agent_secrets_attachable(p_agent)  now true only for an agent whose settings say isolated
---                                               (0328: also true on a calm shared computer); false with
---                                               no tenant set (fail closed).
---   computer.secrets_placement()                unchanged. It still returns the root facts (`root_now`,
---                                               `root_before`) for the warning, `shared_vm` and
---                                               `isolated_agents`; the web tier now reads them as
---                                               warning-only, never as the reason a secret is withheld.
---                                               It is replaced only so this migration owns the comment
---                                               of the rule and the two functions cannot drift apart.
--- The agent-isolated test reads computer.agent_settings only (no computer.vm): the Guard reads the VM
--- kind, and an agent's settings say `isolated` exactly when the Computer Runtime gives it its own VM.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
-
 CREATE OR REPLACE FUNCTION computer.agent_secrets_attachable(p_agent public.ulid)
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER

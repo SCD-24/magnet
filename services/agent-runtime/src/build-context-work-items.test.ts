@@ -23,12 +23,10 @@ const payload = (n: number, over: Record<string, unknown> = {}) => ({
 
 interface Setup {
   events?: { occurred_at: Date; payload: unknown }[];
-  /** Roles by item id; an item not listed has no role for the agent. */
   roles?: Record<string, string>;
   failTransitions?: boolean;
 }
 
-/** A pool that answers the three reads of the block and records the statements and parameters. */
 function poolFor(setup: Setup) {
   const seen: { sql: string; params: unknown[] }[] = [];
   const query = vi.fn((sql: string, params: unknown[] = []) => {

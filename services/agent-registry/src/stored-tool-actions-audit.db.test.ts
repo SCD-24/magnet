@@ -17,17 +17,10 @@ const check = (file: string): string =>
 const TOOL_ACTIONS = check('stored-tool-actions.sql');
 const FIRST_PARTY_ACTIONS = check('stored-first-party-actions.sql');
 
-/**
- * #861: the audit of stored allowlist entries for user and MCP tools, and that the first-party
- * audit of #841 leaves them alone. As in first-party-actions-audit.db.test.ts, the queries run as
- * the owner of the agents under test (row-level security applies), which checks the SQL itself,
- * not what a real database holds.
- */
 describe.skipIf(!hasDb)('stored user and MCP tool actions audit (requires DATABASE_URL)', () => {
   const user = unique();
   const other = unique();
   const { run, create } = grantHelpers(pool, user);
-  // Ids as tool-mcp-registry makes them: a ULID for a user tool, mcp_<server>_<name> for MCP.
   const userTool = unique();
   const mcpServer = unique();
   const mcpTool = `mcp_${mcpServer}_search`;
@@ -60,7 +53,6 @@ describe.skipIf(!hasDb)('stored user and MCP tool actions audit (requires DATABA
       );
     });
   };
-  /** Stores a version the way an older release did, bypassing the registry's checks. */
   const storeVersion = async (agentId: string, version: number, tools: object[]): Promise<void> => {
     await run(user, (c) =>
       c.query(
@@ -141,8 +133,6 @@ describe.skipIf(!hasDb)('stored user and MCP tool actions audit (requires DATABA
       { tool_id: userTool, version: 1, actions: ['readfile'] },
       { tool_id: mcpTool, version: 1, actions: ['readfile'] },
     ]);
-    // A user or MCP action named like a removed first-party one is that tool's own name: the
-    // grant and the tool_ref scope it by tool id, so only its own tool version decides.
     expect((await audit(TOOL_ACTIONS, id)).map((r) => [r['tool_id'], r['problem']])).toEqual(
       [
         [userTool, 'unknown_action'],

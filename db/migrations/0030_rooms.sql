@@ -1,6 +1,3 @@
--- Owning component: operational-store (group rooms; additive, idempotent).
--- A room IS a thread: room.id doubles as the thread_id on runtime.agent_message, so thread
--- history, stream and message paths work unchanged. Only the owner is a human member (v1).
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_rooms') THEN
@@ -26,7 +23,6 @@ CREATE TABLE IF NOT EXISTS runtime.room (
 );
 CREATE INDEX IF NOT EXISTS room_user_idx ON runtime.room (user_id, id DESC);
 
--- (room_id, user_id) -> room(id, user_id) keeps a member row in its room's tenant.
 CREATE TABLE IF NOT EXISTS runtime.room_member (
   room_id public.ulid NOT NULL,
   user_id public.ulid NOT NULL,
@@ -67,8 +63,6 @@ CREATE POLICY tenant_isolation ON runtime.room_member
       SELECT id FROM registry.agent WHERE owner_id = current_setting('app.user_id', true))
   );
 
--- Limit: at most 8 agent members per room. The room row is locked first so concurrent
--- inserts into one room serialise and cannot both squeeze past the cap.
 CREATE OR REPLACE FUNCTION runtime.room_member_limit() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -84,8 +78,6 @@ DROP TRIGGER IF EXISTS room_member_limit ON runtime.room_member;
 CREATE TRIGGER room_member_limit BEFORE INSERT ON runtime.room_member
   FOR EACH ROW EXECUTE FUNCTION runtime.room_member_limit();
 
--- Lead must be a member. Deferred so a room and its members can be created in one
--- transaction (room first, then members), checked at commit.
 CREATE OR REPLACE FUNCTION runtime.room_lead_is_member() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -109,7 +101,6 @@ CREATE CONSTRAINT TRIGGER room_lead_is_member
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION runtime.room_lead_is_member();
 
--- ...and the lead cannot be removed from the room while still lead.
 CREATE OR REPLACE FUNCTION runtime.room_member_keeps_lead() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
@@ -132,8 +123,6 @@ CREATE CONSTRAINT TRIGGER room_member_keeps_lead
   DEFERRABLE INITIALLY DEFERRED
   FOR EACH ROW EXECUTE FUNCTION runtime.room_member_keeps_lead();
 
--- Grants. The WITH CHECKs above read registry.agent as the invoking role. Members are
--- immutable apart from wake; runtime_service only reads (fan-out).
 GRANT USAGE ON SCHEMA runtime TO platform_api_rooms;
 GRANT USAGE ON SCHEMA registry TO platform_api_rooms, runtime_service;
 GRANT SELECT (id, owner_id) ON registry.agent TO platform_api_rooms, runtime_service;
@@ -142,7 +131,6 @@ GRANT SELECT, INSERT, DELETE ON runtime.room, runtime.room_member TO platform_ap
 GRANT UPDATE (title, lead_agent_id, archived_at, version) ON runtime.room TO platform_api_rooms;
 GRANT UPDATE (wake) ON runtime.room_member TO platform_api_rooms;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

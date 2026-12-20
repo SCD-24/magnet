@@ -11,10 +11,6 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { fakeUpstream, freePort, request } from './proxy-harness.mjs';
 
-// deploy/proxy/Caddyfile (#1020, S3): the bundled reverse proxy publishes an allow-list of routes.
-// The static checks always run. The routing tests start a real Caddy (CADDY_BIN, else `caddy` on the
-// PATH) on plain http:// site blocks in front of four fake upstreams that echo what they received. They
-// prove the Caddyfile's routing and header rules. They do not prove Docker wiring, TLS or Keycloak.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CADDYFILE = join(root, 'deploy/proxy/Caddyfile');
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
@@ -64,8 +60,6 @@ describe('deploy/proxy files (static)', () => {
   test('compose overlay publishes only 80 and 443 and sets the Keycloak proxy headers', () => {
     const overlay = parse(read('deploy/compose/proxy.yml'));
     assert.deepEqual(overlay.services.proxy.ports, ['80:80', '443:443']);
-    // proxy-guard (#1042), signup-guard (#1056) and erasure-guard (#179) are one-shot gates the proxy waits on; they
-    // publish nothing, so the proxy stays the only service with a port.
     assert.deepEqual(Object.keys(overlay.services).sort(), [
       'erasure-guard',
       'keycloak',
@@ -253,7 +247,6 @@ suite('deploy/proxy/Caddyfile routing (real Caddy, fake upstreams)', () => {
         assert.equal(r.json, undefined);
       });
 
-    // D2: encoded slashes, dots and dot segments in the raw path are refused before any route.
     const BYPASS = [
       '/realms/magnet%2F..%2Fmaster/protocol/openid-connect/auth',
       '/realms/magnet%2f..%2fmaster/',
@@ -309,15 +302,12 @@ suite('deploy/proxy/Caddyfile routing (real Caddy, fake upstreams)', () => {
       `x.api.${DOMAIN}`,
     ])
       test(`Host ${host} reaches no upstream`, async () => {
-        // Caddy answers a Host that matches no site with an empty response; the point is that no
-        // fake upstream saw the request.
         const r = await request(port, host, '/v1/me');
         assert.equal(r.json, undefined);
         assert.equal(r.body, '');
       });
   });
 
-  // D3: the proxy sets X-Forwarded-* from the real connection and drops what a client sent.
   describe('forwarded headers', () => {
     const FORGED = {
       'x-forwarded-for': '203.0.113.9, 198.51.100.1',

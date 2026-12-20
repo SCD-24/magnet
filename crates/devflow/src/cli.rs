@@ -1,5 +1,3 @@
-//! Hand-written argument parsing, the command table and dispatch.
-
 use std::path::PathBuf;
 
 use crate::out::{self, Fail, Page, Spill};
@@ -9,7 +7,6 @@ use crate::{
     worktrees,
 };
 
-/// Every command of the contract, one per line.
 pub const COMMANDS: &[&str] = &[
     "doctor",
     "map",
@@ -28,26 +25,18 @@ pub const COMMANDS: &[&str] = &[
     "changes",
 ];
 
-/// Commands that accept `--machine`.
 const MACHINE_COMMANDS: &[&str] = &["script", "changes", "secrets"];
 
-/// Commands that also run on a bare repository named by `--repo`.
 const BARE_COMMANDS: &[&str] = &["changes", "secrets"];
 
-/// What every command receives besides its own arguments.
 #[derive(Debug)]
 pub struct Ctx {
-    /// The repo from `--repo`, or the git root of the current folder.
     pub repo: Repo,
-    /// `--json` was given.
     pub json: bool,
-    /// `--machine` was given: one object with the whole `data`, no cap.
     pub machine: bool,
-    /// `--limit` and `--offset`.
     pub page: Page,
 }
 
-/// The command line split into the common flags and the command's own arguments.
 #[derive(Debug, Default)]
 struct Parsed {
     command: Option<String>,
@@ -59,7 +48,6 @@ struct Parsed {
     rest: Vec<String>,
 }
 
-/// Runs devflow on the arguments after the program name; returns the exit code.
 #[must_use]
 pub fn run(args: &[String]) -> i32 {
     match execute(args) {
@@ -149,8 +137,6 @@ fn dispatch(name: &str, ctx: &Ctx, args: &[String]) -> Result<out::Report, Fail>
     }
 }
 
-/// Takes the common flags anywhere before `--`; everything else, in order, is the
-/// command's own (the first bare word is the command name).
 fn parse(args: &[String]) -> Result<Parsed, Fail> {
     let mut parsed = Parsed::default();
     let mut rest = args.iter();

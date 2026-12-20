@@ -1,7 +1,3 @@
-/**
- * Tests for prune-branches.mjs with fakes only: no network, no git remote.
- * Run with: node --test scripts/prune-branches.test.mjs
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -36,7 +32,6 @@ const openPull = (number, ref, headSha) => ({
   head: { ref, sha: headSha },
 });
 
-/** Classify with a fixed set of ancestor tips. */
 const classify = (heads, pulls, ancestors = []) =>
   classifyBranches({
     heads,
@@ -175,12 +170,6 @@ test('fetchAllPulls throws on an HTTP error', async () => {
   await assert.rejects(() => fetchAllPulls({ fetchFn, repo: 'a/b' }), /HTTP 403/);
 });
 
-/**
- * A fake world: a remote with branches, PRs, and a git that records every call.
- * @param {{ branches: { branch: string, sha: string }[], pulls: object[], ancestors?: string[],
- *   refuse?: string[], missing?: string[], restoreFails?: boolean }} world - the fixture.
- * @returns {{ calls: string[][], events: string[], logs: string[], deps: object }} fakes.
- */
 function fakeWorld({
   branches,
   pulls,

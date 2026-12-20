@@ -1,7 +1,3 @@
-//! Erasing a user's computers: every VM of the user, isolated and shared, in every state, goes
-//! through the normal destroy; the cold tier down deletes nothing; a retry finishes; no other
-//! user's VM is touched.
-
 use crate::common::{isolated, shared, Fixture, AGENT, T0, USER};
 use computer_runtime::lifecycle::{ErasedComputers, ERASURE_NOT_RUNNING};
 use computer_runtime::machine::{DeleteReason, VmState};
@@ -14,7 +10,6 @@ const AGENT_D: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB5";
 const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB6";
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB7";
 
-/// A fixture whose store knows the agents of `USER` and of `OTHER_USER`.
 fn fixture() -> Fixture {
     let f = Fixture::strict();
     for agent in [AGENT, AGENT_B, AGENT_C, AGENT_D] {
@@ -24,14 +19,10 @@ fn fixture() -> Fixture {
     f
 }
 
-/// `USER`'s erasure request starts running. Done after the VMs exist: a running erasure refuses
-/// creating one.
 fn start_erasure(f: &Fixture) {
     f.store.set_erasure_running(USER, true);
 }
 
-/// Every state a VM can sleep in: the shared VM RUNNING, then one isolated VM each PAUSED,
-/// HIBERNATED, ARCHIVED and FAILED. Returns the ids.
 async fn every_state(f: &Fixture) -> Vec<String> {
     let lc = &f.lifecycle;
     let running = lc.ensure_running(&shared(USER)).await.unwrap();
@@ -76,7 +67,6 @@ async fn every_state(f: &Fixture) -> Vec<String> {
     ids
 }
 
-/// The ids of `user`'s rows, sorted.
 fn ids_of(f: &Fixture, user: &str) -> Vec<String> {
     let mut ids: Vec<String> = f
         .store
@@ -94,7 +84,6 @@ fn sorted(mut v: Vec<String>) -> Vec<String> {
     v
 }
 
-/// Ids the driver was asked to destroy, sorted.
 fn destroyed_ids(f: &Fixture) -> Vec<String> {
     sorted(
         f.driver
@@ -175,8 +164,6 @@ async fn running_it_twice_destroys_each_vm_once() {
     assert_eq!(f.store.deleted_events().len(), 5);
 }
 
-/// The negative test of the tenant bound: erasing `USER` destroys, deletes and records nothing of
-/// `OTHER_USER`, whose rows and driver state stay as they were.
 #[tokio::test]
 async fn erasing_one_user_leaves_every_vm_of_another_user() {
     let f = fixture();
@@ -191,8 +178,6 @@ async fn erasing_one_user_leaves_every_vm_of_another_user() {
         .ensure_running(&isolated(OTHER_USER, OTHER_AGENT))
         .await
         .unwrap();
-    // Both users have a running erasure request, so this proves the user id is the only selector,
-    // not that the other user was refused.
     f.store.set_erasure_running(OTHER_USER, true);
     let other_before = row_of_user(&f, OTHER_USER);
     let other_ids = sorted(vec![other_shared.id.clone(), other_own.id.clone()]);
@@ -215,8 +200,6 @@ async fn erasing_one_user_leaves_every_vm_of_another_user() {
         .iter()
         .all(|e| e.user_id == USER && !other_ids.contains(&e.vm_id)));
 
-    // And the other way round: erasing the other user leaves nothing of USER's (already gone) and
-    // takes exactly the other user's two.
     let erased = f.lifecycle.erase_user_computers(OTHER_USER).await.unwrap();
     assert_eq!((erased.destroyed, erased.remaining), (2, 0));
     assert_eq!(f.store.rows(), vec![]);
@@ -236,7 +219,6 @@ async fn an_unavailable_cold_tier_deletes_nothing_and_a_retry_finishes() {
         (err.code(), err.message()),
         (Code::Unavailable, "cold_tier_unavailable")
     );
-    // It stops at the first VM: the destroy checks the tier before it removes anything.
     assert_eq!(f.driver.count("destroy") - destroys_before, 1);
     assert_eq!(f.store.deleted_events(), vec![]);
     let mut rows_after = f.store.rows();
@@ -306,7 +288,6 @@ async fn a_user_with_no_running_erasure_request_is_refused_and_nothing_is_destro
     let destroys_before = f.driver.count("destroy");
     let rows_before = f.store.rows();
 
-    // No request at all, and a request that is only another user's.
     f.store.set_erasure_running(USER, false);
     for _ in 0..2 {
         let err = f.lifecycle.erase_user_computers(USER).await.unwrap_err();
@@ -320,7 +301,6 @@ async fn a_user_with_no_running_erasure_request_is_refused_and_nothing_is_destro
     assert_eq!(f.store.rows(), rows_before);
     assert_eq!(f.store.deleted_events(), vec![]);
 
-    // Once the worker's request runs, the same call erases.
     f.store.set_erasure_running(USER, true);
     let erased = f.lifecycle.erase_user_computers(USER).await.unwrap();
     assert_eq!((erased.destroyed, erased.remaining), (ids.len(), 0));

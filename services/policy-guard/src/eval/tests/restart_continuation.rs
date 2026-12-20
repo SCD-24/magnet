@@ -1,16 +1,11 @@
-//! Restart continuations: a `computer-runtime:restart` task starting again a program the runtime
-//! recorded.
-
 use super::desktop_programs::{call_with, desktop_args};
 use super::*;
 use crate::eval::hard::{RESTART_CAP, RESTART_WINDOW_S};
 use crate::eval::switches::GateSwitches;
 use crate::store::{RecordedProgram, TaskPrincipal};
 
-/// Decision time of every continuation here, in epoch seconds.
 const NOW: i64 = 1_800_000_000;
 
-/// The continuation task the Computer Runtime creates after a restart, owned by `AGENT`.
 fn continuation() -> TaskPrincipal {
     TaskPrincipal {
         user_id: "USER".into(),
@@ -28,7 +23,6 @@ fn continuation() -> TaskPrincipal {
     }
 }
 
-/// `AGENT`'s recorded background program `app` running `xterm`.
 fn recorded() -> RecordedProgram {
     RecordedProgram {
         user_id: "USER".into(),
@@ -46,7 +40,6 @@ fn background_args() -> Value {
     json!({"name": "app", "command": "xterm"})
 }
 
-/// The unattended start of `args` by `tp`'s task with `found` as the store's answer, after `edit`.
 fn restart(
     args: &Value,
     tp: &TaskPrincipal,
@@ -84,7 +77,6 @@ fn a_restart_continuation_starts_its_recorded_program_again_with_an_audited_reas
     assert_eq!(d, allow, "only the desktop ask lifted");
 }
 
-/// `AGENT`'s recorded desktop program `app` running `xterm`.
 fn desktop_recorded() -> RecordedProgram {
     RecordedProgram {
         desktop: true,
@@ -93,7 +85,6 @@ fn desktop_recorded() -> RecordedProgram {
     }
 }
 
-/// Low risk, so the unattended block is out of the way and the desktop built-in shows.
 fn low_risk(c: &mut EvalCtx<'_>) {
     c.risk = RiskClass::WriteReversible;
 }
@@ -187,8 +178,6 @@ fn only_a_non_proactive_computer_v1_start_program_qualifies() {
     assert_eq!(d, Decision::block("mode", "proactive_write_blocked"));
 }
 
-/// Unlike a skip-all, a continuation satisfies no user-written always-ask rule: it lifts only the
-/// unattended block and the built-in desktop ask, so a rule the user wrote still asks.
 #[test]
 fn a_restart_continuation_lifts_only_the_unattended_block_and_the_builtin_desktop_ask() {
     let tp = continuation();
@@ -197,7 +186,6 @@ fn a_restart_continuation_lifts_only_the_unattended_block_and_the_builtin_deskto
     let mut always = rule(RuleMode::Allow, Scope::User, None);
     always.always_ask = true;
     let always = [always];
-    // The edit closure takes any lifetime, so the taint it sets must be 'static.
     let taint: &'static [String] = vec!["web".to_string()].leak();
     let tainted = |c: &mut EvalCtx<'_>| c.taint = taint;
     for (args, row) in [
@@ -262,9 +250,6 @@ fn a_program_at_its_restart_cap_is_not_lifted_until_its_window_ends() {
     }
 }
 
-/// The reason is renamed only where the lift let the start through: an approved desktop start the
-/// built-in ask would not have stopped keeps its own allow reason; an unattended high-risk one,
-/// otherwise blocked, is named a continuation even under an allow rule.
 #[test]
 fn a_continuation_names_only_the_allows_its_lift_made() {
     let (tp, row) = (continuation(), desktop_recorded());

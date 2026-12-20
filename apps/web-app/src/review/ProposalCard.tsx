@@ -6,14 +6,10 @@ import { lineDiff, type DiffLine } from './lineDiff';
 import type { ProposalEdits, ProposalItem, ReviewApi } from './reviewApi';
 import { screenSkillText } from './skillScreen';
 
-/** Shown when the skill was saved again after the agent drafted the proposal. */
 export const BASE_CHANGED_TEXT = 'The skill changed since this was drafted';
-/** The flag of a proposal drafted after the agent read outside content (not a block). */
 export const OUTSIDE_CONTENT_TEXT = 'The agent had read outside content in this task';
-/** Shown when a decision fails for any other reason. */
 export const DECIDE_FAILED_TEXT = 'Could not save your decision. Try again.';
 
-/** The inline message of each 409 refusal, by server error code. */
 export const CONFLICT_TEXTS: Readonly<Record<string, string>> = {
   base_changed: BASE_CHANGED_TEXT,
   key_taken: 'A skill with this name exists now, so this one cannot be added.',
@@ -28,17 +24,13 @@ const KIND_LABELS: Readonly<Record<HighlightKind, string>> = {
   command: 'Command',
 };
 
-/** What the user decided. */
 export type Decision = 'accepted' | 'rejected';
 
-/** Props of ProposalCard. */
 export interface ProposalCardProps {
   proposal: ProposalItem;
   api: Pick<ReviewApi, 'accept' | 'reject' | 'get'>;
   onUnauthorized: () => void;
-  /** Called with the decided proposal once Accept or Reject went through. */
   onDecided: (proposal: ProposalItem, decision: Decision) => void;
-  /** Opens the drafting agent's chat; without it the agent's name is plain text. */
   onOpenAgent?: (agentId: string) => void;
 }
 
@@ -47,7 +39,6 @@ function errorText(error: unknown): string {
   return (conflict && CONFLICT_TEXTS[error.reason]) || DECIDE_FAILED_TEXT;
 }
 
-/** What a decision needs to report its outcome on the card. */
 interface DecideContext {
   latest: MutableRefObject<ProposalCardProps>;
   id: string;
@@ -56,7 +47,6 @@ interface DecideContext {
   setProposal: (proposal: ProposalItem) => void;
 }
 
-/** Shows why a decision failed; after `base_changed` the card reloads with the new diff. */
 async function showFailure(error: unknown, ctx: DecideContext): Promise<void> {
   if (isUnauthorized(error)) {
     return ctx.latest.current.onUnauthorized();
@@ -66,7 +56,6 @@ async function showFailure(error: unknown, ctx: DecideContext): Promise<void> {
   if (changed) ctx.setProposal(await ctx.latest.current.api.get(ctx.id));
 }
 
-/** Runs `call`, then reports the decided proposal or shows why it failed. */
 function decider(ctx: DecideContext) {
   return (decision: Decision, call: () => Promise<ProposalItem>) => async (): Promise<void> => {
     ctx.setBusy(true);
@@ -80,7 +69,6 @@ function decider(ctx: DecideContext) {
   };
 }
 
-/** The card's proposal (reloaded after `base_changed`), the edited text, and the decisions. */
 function useProposalCard(props: ProposalCardProps) {
   const [proposal, setProposal] = useState(props.proposal);
   const [draft, setDraft] = useState(props.proposal.instructions);
@@ -96,7 +84,6 @@ function useProposalCard(props: ProposalCardProps) {
   return { proposal, draft, setDraft, busy, message, accept, reject };
 }
 
-/** The drafting agent's name, as a link to its chat when it can be opened. */
 function AgentName({ proposal, onOpenAgent }: Pick<ProposalCardProps, 'proposal' | 'onOpenAgent'>) {
   const name = proposal.agent_name ?? proposal.agent_id;
   if (!onOpenAgent) return <>{name}</>;
@@ -133,7 +120,6 @@ function DiffRow({ line }: { line: DiffLine }) {
   return <span>{`  ${line.text}\n`}</span>;
 }
 
-/** The line diff of the skill's current instructions against the edited text. */
 function Diff({ before, after }: { before: string; after: string }) {
   return (
     <figure className="review-diff">
@@ -147,7 +133,6 @@ function Diff({ before, after }: { before: string; after: string }) {
   );
 }
 
-/** The spans of `text`, each kind and text once. */
 function uniqueSpans(text: string): HighlightSpan[] {
   const seen = new Set<string>();
   return findHighlights(text).filter((span) => {
@@ -158,7 +143,6 @@ function uniqueSpans(text: string): HighlightSpan[] {
   });
 }
 
-/** The addresses and commands in the text, marked. */
 function Highlights({ text, id }: { text: string; id: string }) {
   const spans = uniqueSpans(text);
   if (spans.length === 0) return null;
@@ -181,7 +165,6 @@ function Highlights({ text, id }: { text: string; id: string }) {
   );
 }
 
-/** The unsafe habits the screen found, shown above the actions. */
 function Warnings({ text, id }: { text: string; id: string }) {
   const warnings = screenSkillText(text);
   if (warnings.length === 0) return null;
@@ -243,13 +226,6 @@ function Actions({ card }: { card: CardState }) {
   );
 }
 
-/**
- * Card of one pending proposal: the editable proposed text, the diff of a change, the drafting
- * agent and task, the outside-content flag, the addresses and commands, the screen's warnings,
- * and Accept (with the edited text only when it changed) and Reject.
- * @param props - the proposal, the client and the decision callbacks.
- * @returns the card.
- */
 export function ProposalCard(props: ProposalCardProps) {
   const card = useProposalCard(props);
   const { proposal } = card;
@@ -276,7 +252,6 @@ export function ProposalCard(props: ProposalCardProps) {
   );
 }
 
-/** The skill's name with what the proposal does, and its description. */
 function Title({ proposal, id }: { proposal: ProposalItem; id: string }) {
   return (
     <>

@@ -1,5 +1,3 @@
-//! Tests of the `secrets@1:send` checks, which need no database.
-
 use serde_json::json;
 
 use super::*;
@@ -107,7 +105,6 @@ fn the_call_must_agree_with_its_own_arguments() {
 
 #[test]
 fn only_plain_https_on_the_default_port_is_sent() {
-    // Well formed, but not HTTPS on 443: a specific reason, so the model can fix the call.
     for url in [
         "http://api.example.com/v1",
         "http://api.example.com:443/v1",
@@ -117,7 +114,6 @@ fn only_plain_https_on_the_default_port_is_sent() {
         let got = check_call(&call(url, ""), Some(args(url))).unwrap_err();
         assert_eq!(got.reason, REASON_HTTPS_ONLY, "{url}");
     }
-    // Not a URL the Guard can read at all stays the generic reason.
     for url in [
         "ftp://api.example.com/v1",
         "api.example.com/v1",
@@ -171,7 +167,6 @@ fn only_an_attached_agent_may_send_and_a_secret_with_no_agents_is_nobodys() {
 
 #[test]
 fn another_agents_secret_never_says_anything_about_its_host() {
-    // The agent is not attached: the host mismatch must not show, or it would learn the host.
     let a = args("https://elsewhere.example.org/x");
     let c = call("https://elsewhere.example.org/x", "");
     let s = secret("api.example.com", &["/v1"], &[OTHER]);
@@ -194,7 +189,6 @@ fn the_url_must_be_on_the_secrets_host() {
             "{url}"
         );
     }
-    // Case and the root dot do not change the host.
     for url in ["https://API.Example.com./v1", "https://api.example.com/v1"] {
         let (a, c) = (args(url), call(url, ""));
         assert!(check_secret(&c, &a, Some(&s)).is_none(), "{url}");

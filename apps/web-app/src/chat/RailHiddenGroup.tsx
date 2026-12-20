@@ -2,10 +2,8 @@ import { useId, useRef, useState, type ReactNode, type RefObject } from 'react';
 import type { Agent } from '../api';
 import { formatHandle } from './handle';
 
-/** Label of the collapsed group of hidden agents; the count follows in parentheses. */
 export const HIDDEN_LABEL = 'Hidden';
 
-/** Moves focus to a neighbouring hidden row, else to the selected row, before a row leaves. */
 function focusNeighbour(root: HTMLElement | null, id: string): void {
   const rows = Array.from(root?.querySelectorAll<HTMLElement>('.rail-item[data-agent-id]') ?? []);
   const at = rows.findIndex((row) => row.dataset.agentId === id);
@@ -20,7 +18,6 @@ interface HiddenActionsProps {
   onArchive?: () => void;
 }
 
-/** Show in sidebar and Archive of one hidden row; both are at least 44px tall. */
 function HiddenActions({ agent, onShow, onArchive }: HiddenActionsProps) {
   const handle = <span className="visually-hidden"> {formatHandle(agent.handle)}</span>;
   return (
@@ -37,16 +34,12 @@ function HiddenActions({ agent, onShow, onArchive }: HiddenActionsProps) {
   );
 }
 
-/** Props of HiddenGroup. */
 export interface HiddenGroupProps {
   hiddenAgents?: Agent[];
   onUnhide?: (id: string) => void;
   onArchive?: (id: string) => void;
-  /** Hands focus to a row once it has re-rendered in the main list. */
   restoreFocus: (id: string | null, main?: boolean) => void;
-  /** The selected agent; the group opens when it is one of the hidden agents. */
   selectedId?: string;
-  /** Draws the selectable row of one hidden agent. */
   renderRow: (agent: Agent) => ReactNode;
 }
 
@@ -112,7 +105,6 @@ interface ToggleProps {
   onToggle: () => void;
 }
 
-/** The disclosure button; its accessible text stays 'Hidden (N)'. */
 function HiddenToggle({ count, open, listId, onToggle }: ToggleProps) {
   return (
     <button
@@ -131,17 +123,11 @@ function HiddenToggle({ count, open, listId, onToggle }: ToggleProps) {
   );
 }
 
-/**
- * The collapsed 'Hidden (N)' group: a disclosure button, and rows with their two actions.
- * @param props - the hidden agents, the row actions and the row renderer.
- * @returns the group, or nothing when no agent is hidden.
- */
 export function HiddenGroup(props: HiddenGroupProps) {
   const { hiddenAgents, selectedId } = props;
   const selectedHidden = !!hiddenAgents?.some((a) => a.id === selectedId);
   const [open, setOpen] = useState(selectedHidden);
   const [seenId, setSeenId] = useState(selectedId);
-  // Adjusting state during render avoids a frame with the group still collapsed.
   if (selectedId !== seenId) {
     setSeenId(selectedId);
     if (selectedHidden) setOpen(true);

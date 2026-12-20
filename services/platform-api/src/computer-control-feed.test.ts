@@ -7,7 +7,6 @@ import { CONTROL_CHANGED_EVENT, createPgControlFeed } from './computer-control-f
 import type { ControlSignal } from './computer-control-feed.js';
 import { INPUT_CHANNEL } from './computer-view-store.js';
 
-/** The rows the event read returns; each test sets them. */
 const readRow = vi.hoisted(() => vi.fn());
 const query = vi.hoisted(() =>
   vi.fn(async (sql: string, params: unknown[]) => {
@@ -38,7 +37,6 @@ class FakeClient extends EventEmitter {
   };
 }
 
-/** Every collaborator is an already-resolved promise, so one macrotask turn drains the chain. */
 const settle = (): Promise<void> => new Promise((r) => setImmediate(r));
 const logger = createLogger('test', 'silent');
 

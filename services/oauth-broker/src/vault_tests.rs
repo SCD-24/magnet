@@ -11,14 +11,12 @@ use super::*;
 const SECRET: &str = "sk-live-do-not-leak";
 const REFRESH: &str = "refresh-token-do-not-leak";
 
-/// One call seen by [`FakeRefreshStore`].
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum RefreshCall {
     Put(String, String, RefreshRecord),
     Delete(String, String),
 }
 
-/// Records every write; lists `stored`; never wins a check-and-set (see [`MemVault`]).
 #[derive(Default)]
 pub(crate) struct FakeRefreshStore {
     pub(crate) calls: Mutex<Vec<RefreshCall>>,
@@ -63,12 +61,10 @@ impl RefreshStore for FakeRefreshStore {
     }
 }
 
-/// The (user id, connection id) key of [`Kv`].
 pub(crate) fn key(uid: &str, conn: &str) -> (String, String) {
     (uid.into(), conn.into())
 }
 
-/// What a [`MemVault`] holds: credentials, and refresh records with their KV v2 version.
 #[derive(Default)]
 pub(crate) struct Kv {
     pub(crate) creds: BTreeMap<(String, String), ApiKeyRecord>,
@@ -77,24 +73,19 @@ pub(crate) struct Kv {
 }
 
 impl Kv {
-    /// A KV v2 write: version 1 for a new key, else the next version.
     pub(crate) fn put_refresh(&mut self, uid: &str, conn: &str, record: RefreshRecord) {
         let version = self.refresh.get(&key(uid, conn)).map_or(0, |e| e.1);
         self.refresh.insert(key(uid, conn), (record, version + 1));
     }
 
-    /// Revoke in the broker's order: the refresh state first, then the credential.
     pub(crate) fn revoke(&mut self, uid: &str, conn: &str) {
         self.refresh.remove(&key(uid, conn));
         self.creds.remove(&key(uid, conn));
     }
 }
 
-/// Runs once on the vault state, standing in for a concurrent RPC.
 pub(crate) type Hook = Box<dyn FnOnce(&mut Kv) + Send>;
 
-/// An in-memory Vault with KV v2 versions and check-and-set. Its calls are numbered from 0;
-/// `hook` `(n, f)` runs `f` just before call `n`.
 #[derive(Default)]
 pub(crate) struct MemVault {
     pub(crate) kv: Mutex<Kv>,
@@ -102,7 +93,6 @@ pub(crate) struct MemVault {
 }
 
 impl MemVault {
-    /// The state for the next call, after the hook set for that call.
     fn call(&self) -> MutexGuard<'_, Kv> {
         let mut kv = self.kv.lock().unwrap();
         let mut hook = self.hook.lock().unwrap();
@@ -179,18 +169,14 @@ impl RefreshStore for MemVault {
     }
 }
 
-/// One request seen by the fake Vault: method, path, token header, body.
 type Seen = Arc<Mutex<Vec<(Method, String, String, String)>>>;
 
-/// Answer of the fake Vault for a request path.
 type Answer = Arc<dyn Fn(&str) -> (StatusCode, String) + Send + Sync>;
 
-/// A local fake Vault that records every request and answers `status`.
 async fn fake_vault(status: StatusCode) -> (VaultStore, Seen) {
     fake_vault_answering(Arc::new(move |_| (status, String::new()))).await
 }
 
-/// A local fake Vault that records every request and answers `answer(path)`.
 async fn fake_vault_answering(answer: Answer) -> (VaultStore, Seen) {
     let seen: Seen = Arc::default();
     let log = seen.clone();
@@ -330,7 +316,6 @@ async fn delete_refresh_removes_every_version_of_the_refresh_record() {
     assert_eq!(seen[0].1, "/v1/secret/metadata/users/u1/oauth/conn.c1");
 }
 
-/// A Vault with users `u1` (one record, one unsafe key) and `u2` (no oauth folder).
 fn listing(path: &str) -> (StatusCode, String) {
     let keys = |k: &str| (StatusCode::OK, format!(r#"{{"data":{{"keys":{k}}}}}"#));
     match path {
@@ -370,7 +355,6 @@ async fn list_refresh_scopes_each_record_to_the_user_of_its_path() {
     assert_eq!(down.list_refresh().await, Err(VaultError::Unavailable));
 }
 
-/// Users `u1` (`c1`, `c2`, `c3`; the read of `c2` fails), `u2` (list fails), `u3` (`c4`).
 fn partly_failing(path: &str) -> (StatusCode, String) {
     let keys = |k: &str| (StatusCode::OK, format!(r#"{{"data":{{"keys":{k}}}}}"#));
     let read = |user: &str, conn: &str| {

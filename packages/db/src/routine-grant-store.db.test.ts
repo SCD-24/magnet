@@ -46,7 +46,6 @@ const specOf = (agentId: string, prompt: string): Promise<string> =>
 
 const asStore = (c: pg.Client): pg.PoolClient => c as unknown as pg.PoolClient;
 
-/** Seed user A with a routine and user B with one, then enter A as platform_api_routines. */
 async function seed(c: pg.Client): Promise<pg.PoolClient> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `rg-${A}`]);
@@ -135,7 +134,6 @@ describe.skipIf(!dbUrl)('routine grant store (integration, Refs #860)', () => {
       expect(await codeOf(issueRoutineGrant(store, issue({ specHash: stale })))).toBe(
         'spec_changed',
       );
-      // The same prompt under another agent or kind is another spec.
       const otherAgent = await specOf(a2, PROMPT);
       expect(await codeOf(issueRoutineGrant(store, issue({ specHash: otherAgent })))).toBe(
         'spec_changed',
@@ -194,7 +192,6 @@ describe.skipIf(!dbUrl)('routine grant store (integration, Refs #860)', () => {
       await inTx(async (c) => {
         const store = await seed(c);
         await issueRoutineGrant(store, issue({ ttlS: 60 }));
-        // Move the grant two minutes into the past as the table owner (the app role cannot).
         await c.query('RESET ROLE');
         await c.query(
           'UPDATE scheduling.routine_grant SET created_at = created_at - 120, expires_at = expires_at - 120 WHERE routine_id = $1',

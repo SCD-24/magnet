@@ -57,16 +57,12 @@ describe.skipIf(!dbUrl)('runtime work-item store access (0260, integration)', ()
       await insert(c, 'work_item_access', accessRow(B, theirs));
       await asRole(c, 'runtime_owner', A);
       const own = await addItem(c, A);
-      // User A's own user_id with user B's item: the composite foreign key finds no (item, A) pair.
-      // A fresh agent_id: B's row already holds (theirs, OTHER) and the primary key would answer first.
       const probe = accessRow(A, theirs, { agent_id: randomUlid() });
       await expectInsertRefused(c, 'work_item_access', probe, PG_FK_VIOLATION);
       await expectInsertRefused(c, 'work_item_fact', factRow(A, theirs), PG_FK_VIOLATION);
-      // User B's user_id from A's context: row-level security refuses it.
       const denied = PG_INSUFFICIENT_PRIVILEGE;
       await expectInsertRefused(c, 'work_item_access', accessRow(B, theirs), denied);
       await expectInsertRefused(c, 'work_item_fact', factRow(B, theirs), denied);
-      // The same rows against A's own item are fine, and nothing was written to B's item.
       await insert(c, 'work_item_access', accessRow(A, own));
       await insert(c, 'work_item_fact', factRow(A, own));
       await asRole(c, 'runtime_owner', B);
@@ -94,7 +90,6 @@ describe.skipIf(!dbUrl)('runtime work-item store access (0260, integration)', ()
       expect(upd.rowCount).toBe(0);
       const del = await c.query('DELETE FROM runtime.work_item WHERE id = $1', [item]);
       expect(del.rowCount).toBe(0);
-      // B cannot write a row of A, nor a child row under A's item.
       await expectInsertRefused(c, 'work_item', itemRow(A), '42501');
       await expectInsertRefused(
         c,
@@ -133,7 +128,6 @@ describe.skipIf(!dbUrl)('runtime work-item store access (0260, integration)', ()
           PG_INSUFFICIENT_PRIVILEGE,
         );
       }
-      // No privilege of any kind on the three tables is recorded for any role but the owner.
       await c.query('RESET ROLE');
       const acl = await c.query<{ grantee: string }>(
         `SELECT DISTINCT a.grantee::regrole::text AS grantee
@@ -160,12 +154,10 @@ describe.skipIf(!dbUrl)('runtime work-item store access (0260, integration)', ()
             AND p.proname ~ 'work_item'
           ORDER BY 1`,
       );
-      // 0261 and 0262 add the worker functions (ADR 0003 WP2); nothing else, no helper, no snapshot.
       const workerFns = ['create', 'fact', 'handoff', 'list', 'show', 'state', 'update'];
       expect(fns.rows).toEqual(workerFns.map((n) => ({ proname: 'work_item_' + n })));
       const login = await c.query("SELECT 1 FROM pg_roles WHERE rolname = 'magnet_agent_worker'");
       if (login.rowCount === 0) {
-        // The migration grants the role only where the dev login exists (a bare CI database has none).
         ctx.skip('magnet_agent_worker is absent: membership of agent_worker_work_item not checked');
       }
       const member = await c.query(

@@ -37,12 +37,10 @@ const ev = (type: string, s: number, more: Partial<Ev> = {}): Ev => ({
 });
 
 interface FakeDb {
-  /** Owner of every event; a task of another user is invisible to the caller. */
   owner: string;
   finished: boolean;
   ahead: boolean;
   events: Record<string, Ev[]>;
-  /** Unanswered question.asked rows by task id. */
   questions: Record<string, { occurred_at: Date; expires_at: string | null }[]>;
   queried: string[][];
 }

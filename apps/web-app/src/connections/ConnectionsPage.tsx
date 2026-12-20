@@ -17,16 +17,13 @@ import { assignLocation, EnableWriteDialog, useStartListed, type Redirect } from
 import { STEP_LABELS } from './useConnectorForm';
 
 const DESCRIPTION = 'Remote tool servers your agents can use.';
-/** The longer help under the description, shown under Learn more. */
 const LEARN_MORE =
   'Connect an app, or add a custom connector and review its tools, then grant it to agents.';
 const LOAD_FAILED = 'Could not load your connections.';
 
-/** Props of ConnectionsPage. */
 export interface ConnectionsPageProps {
   api: ConnectionsApi;
   onUnauthorized: () => void;
-  /** Sends the browser to a provider's sign-in; defaults to `window.location.assign`. */
   redirect?: Redirect;
 }
 
@@ -40,13 +37,11 @@ type ListState =
       listed: ListedConnectorItem[];
     };
 
-/** A remove that stopped part-way: which connection, and the failure body. */
 interface RemoveFailure {
   name: string;
   failure: DisconnectFailureBody;
 }
 
-/** The caller's connections and connectors, with reload (keeps the list) and retry (from scratch). */
 function useConnectionsData(api: ConnectionsApi, onUnauthorized: () => void) {
   const [state, setState] = useState<ListState>({ phase: 'loading' });
   const [version, setVersion] = useState(0);
@@ -59,7 +54,6 @@ function useConnectionsData(api: ConnectionsApi, onUnauthorized: () => void) {
   return { state, reload, retry };
 }
 
-/** Loads the lists on mount and on each new `version`; an expired session signs out. */
 function useLoad(
   api: ConnectionsApi,
   version: number,
@@ -86,7 +80,6 @@ function useLoad(
   }, [api, version, setState]);
 }
 
-/** Tab ids of the Connections page. */
 type ConnectionsTab = 'connected' | 'custom';
 
 const TABS: ReadonlyArray<{ id: ConnectionsTab; label: string }> = [
@@ -128,18 +121,12 @@ function Body({ state, retry, onAdd, ...actions }: BodyProps) {
   );
 }
 
-/**
- * The text of a remove that stopped part-way: the step that failed and the steps already done.
- * @param removal - the connection and the failure body.
- * @returns a sentence safe to show.
- */
 export function removeFailureText({ name, failure }: RemoveFailure): string {
   const stopped = `Removing ${name} stopped: could not ${STEP_LABELS[failure.failed_step]}.`;
   const done = failure.completed_steps.map((step) => STEP_LABELS[step]);
   return done.length === 0 ? stopped : `${stopped} Already done: ${done.join(', ')}.`;
 }
 
-/** Remove target, partial-failure notice and the delete that records a part-way stop. */
 function useRemove(api: ConnectionsApi) {
   const [target, setTarget] = useState<ConnectionItem | null>(null);
   const [failure, setFailure] = useState<RemoveFailure | null>(null);
@@ -149,7 +136,6 @@ function useRemove(api: ConnectionsApi) {
       await api.deleteConnection(item.id);
     } catch (error) {
       const body = disconnectFailureOf(error);
-      // A part-way stop closes the dialog and is shown on the page with its steps.
       if (!body) throw error;
       setFailure({ name: item.name, failure: body });
     }
@@ -229,7 +215,6 @@ function Slots(props: DialogsProps) {
   );
 }
 
-/** The failure line of a remove or a sign-in start; empty when all is well. */
 function StatusLine({
   failure,
   startError,
@@ -244,15 +229,7 @@ function StatusLine({
   );
 }
 
-/** The settings page frame; Add connector is the one primary action. */
-function Frame({
-  onAdd,
-  children,
-}: {
-  /** Omitted while the lists are not ready, which hides the header button. */
-  onAdd?: () => void;
-  children: ReactNode;
-}) {
+function Frame({ onAdd, children }: { onAdd?: () => void; children: ReactNode }) {
   return (
     <SettingsPage
       width="list"
@@ -272,7 +249,6 @@ function Frame({
   );
 }
 
-/** Which add, turn-on-writing and review dialogs are open. */
 function useOpenDialogs() {
   const [adding, setAdding] = useState(false);
   const [writing, setWriting] = useState<ConnectionItem | null>(null);
@@ -280,13 +256,6 @@ function useOpenDialogs() {
   return { adding, setAdding, writing, setWriting, reviewing, setReviewing };
 }
 
-/**
- * Full-page Connections view: the caller's connections, the listed apps (connect, reconnect, turn
- * on writing) and custom connectors, adding a custom connector, and removing a connection after
- * confirmation.
- * @param props - the connections client, the expiry callback, the back handler and the redirect.
- * @returns the page.
- */
 export function ConnectionsPage(props: ConnectionsPageProps) {
   const { api, onUnauthorized, redirect = assignLocation } = props;
   const { state, reload, retry } = useConnectionsData(api, onUnauthorized);

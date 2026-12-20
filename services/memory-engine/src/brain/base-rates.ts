@@ -1,10 +1,8 @@
-/** Base rates per call kind over a recent window. Pure arithmetic; no I/O. */
 import { ladder, levelOf } from './keys.js';
 import type { CallShape, KeyLevel } from './keys.js';
 import { BASE_RATE_WINDOW_DAYS, DEFAULT_THRESHOLDS, MS_PER_DAY } from './thresholds.js';
 import type { Thresholds } from './thresholds.js';
 
-/** One recorded tool call result, as the brain reads it from a tool.outcome event. */
 export interface OutcomeRecord {
   readonly callShape: CallShape;
   readonly status: 'ok' | 'error' | 'blocked';
@@ -13,7 +11,6 @@ export interface OutcomeRecord {
   readonly resultBytes?: number | undefined;
 }
 
-/** Base rate of one call kind; mirrors a brain.base_rate row without the user. */
 export interface BaseRate {
   readonly keyLevel: KeyLevel;
   readonly key: string;
@@ -74,14 +71,6 @@ function toRate(key: string, acc: Acc, windowStart: Date): BaseRate {
   return { keyLevel, key, windowStart, observations, successes, durationMsP50, resultBytesP50 };
 }
 
-/**
- * Base rates per call kind over the last 90 days. Each outcome counts at every level of its key
- * ladder. Kinds with fewer than 3 observations are left out (cold start).
- * @param outcomes - recorded outcomes, any order.
- * @param now - the reference time; outcomes after it are ignored.
- * @param t - the user's thresholds (default: the starting values).
- * @returns base rates keyed by call-kind key.
- */
 export function baseRates(
   outcomes: readonly OutcomeRecord[],
   now: Date,

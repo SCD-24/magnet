@@ -38,8 +38,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
-  // A fresh tenant and cursor per test: events are appended before the first drain, which the
-  // cursor seeded at now still reads (the lookback window), except where a test backdates one.
   let userId = '';
   let [alice, bob, outsider] = ['', '', ''];
   let itemId = '';
@@ -67,7 +65,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
          VALUES ($1, $2, $3, 'waiting', $4, $5, $6)`,
         [itemId, userId, SECRET_TITLE, alice, bob, originThread],
       );
-      // The task binds the revision the recipient was shown (the snapshot's), not the event's.
       await c.query(
         'UPDATE runtime.work_item SET waiting_on_agent_id = $2, rev = 2 WHERE id = $1',
         [itemId, bob],
@@ -83,7 +80,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     await admin.end();
   });
 
-  /** A task of `agent` that stands for the acting round; returns its id. */
   async function actorTask(agent: string): Promise<string> {
     const id = ulid();
     await withUserContext(admin, userId, (c) =>
@@ -127,7 +123,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       return r.rows;
     });
 
-  // runtime.task has FORCE ROW LEVEL SECURITY: without the tenant context the UPDATE sees no row.
   const complete = (eventId: string): Promise<unknown> =>
     withUserContext(admin, userId, (c) =>
       c.query(`UPDATE runtime.task SET status = 'completed' WHERE source_event_id = $1`, [eventId]),
@@ -152,7 +147,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       return r.rows.map((row) => row.payload);
     });
 
-  /** The facts on the item, as the item's reader sees them. */
   const factsOf = (): Promise<
     { claim: string; source: string; observer_agent_id: string; tainted: boolean }[]
   > =>
@@ -178,11 +172,8 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
     over: {
       guard?: GuardClient;
       budget?: () => WorkItemBudgetVerdict;
-      /** Run the real budget and notice (the runtime's wiring) with these caps instead of `budget`. */
       limits?: WorkItemWakeLimits;
-      /** The directory's handle for an agent id (undefined: none set); default: `alice` for all. */
       handleOf?: (agentId: string) => string | undefined;
-      /** The tool ids of an agent's active definition (undefined: the lookup reports no tools); default: undefined. */
       toolsOf?: (agentId: string) => string[] | undefined;
     } = {},
   ) {
@@ -247,14 +238,12 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
         work_item_id: itemId,
         work_item_rev: 2,
       });
-      // No item text on the task row: readers of runtime.task must not see agent-written text.
       expect(JSON.stringify(task)).not.toContain('Ship the fix');
       expect(h.proposals).toHaveLength(1);
       expect(h.proposals[0]?.destination).toBe(`agent:${bob}`);
       const [input] = h.inputs;
       expect(input?.userText).toContain('&lt;b&gt;now&lt;/b&gt;');
       expect(input?.userText).toContain('Your role on it: assigner.');
-      // The state block names agents by the directory's handle, not by id.
       expect(input?.userText).toMatch(/\nowner: @alice\n/);
       expect(input?.userText).not.toContain(`owner: ${alice}`);
       expect(input?.taint).toBeUndefined();
@@ -375,7 +364,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
           workItemId: itemId,
           senderAgentId: alice,
         });
-        // Ids only: nothing of the item or the agent's definition is in the record.
         expect(JSON.stringify(note)).not.toContain('memory');
       },
       TIMEOUT_MS,
@@ -397,7 +385,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
           },
         ]);
         expect(await itemVersion()).toEqual(before);
-        // A replay of the event adds no second fact.
         await handleWorkItemTransition(
           { ...h.deps, newId: ulid, budget: h.budget },
           await eventRow(eventId),
@@ -504,7 +491,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       const second = await appendTransition({ rev: 3 });
       await h.sub.drain();
       expect(await tasksOf(second)).toEqual([]);
-      // Not silent: the skipped wake is recorded for the recipient and names the item.
       const [note, ...rest] = await droppedOf(second);
       expect(rest).toEqual([]);
       expect(note).toMatchObject({
@@ -514,7 +500,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
         senderAgentId: alice,
       });
       expect(await droppedOf(first)).toEqual([]);
-      // A replay of the same event does not record it twice.
       await handleWorkItemTransition(
         { ...h.deps, newId: ulid, budget: h.budget },
         await eventRow(second),
@@ -546,15 +531,12 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
           tainted: false,
         },
       ]);
-      // A fact moves nothing: same rev, same updated_at, still untainted.
       expect(await itemVersion()).toEqual(before);
-      // A replay of the event adds no second fact.
       await handleWorkItemTransition(
         { ...h.deps, newId: ulid, budget: h.budget },
         await eventRow(second),
       );
       expect(await factsOf()).toHaveLength(1);
-      // The first, woken, transition left none.
       expect(await droppedOf(first)).toEqual([]);
     },
     TIMEOUT_MS,
@@ -622,7 +604,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       );
       expect(outside.rows).toEqual([{ ok: false }]);
       expect(await factsOf()).toEqual([]);
-      // An agent that is no party to the item (a live agent of the user with no part in it) is refused.
       const outsider = ulid();
       await withUserContext(admin, userId, (c) =>
         c.query(`INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`, [
@@ -665,7 +646,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
   it(
     'a coalesced wake is recorded once per event and recipient: two recipients give two records, a replay adds none',
     async () => {
-      // The outsider acts, so the owner (alice) and the waiting agent (bob) are both recipients.
       const both = { actorAgentId: outsider, recipientAgentIds: [alice, bob] };
       const first = await appendTransition(both);
       const h = harness();
@@ -677,7 +657,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       const recorded = async () =>
         (await droppedOf(second)).map((p) => p['recipientAgentId']).sort();
       expect(await recorded()).toEqual([alice, bob].sort());
-      // A replay of the event, by hand and by the subscriber's own drain, adds no record.
       const replay = { ...h.deps, newId: ulid, budget: h.budget };
       await handleWorkItemTransition(replay, await eventRow(second));
       await handleWorkItemTransition(replay, await eventRow(second));
@@ -700,7 +679,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       await h.sub.drain();
       for (const id of forged) expect(await tasksOf(id)).toEqual([]);
       expect(h.proposals).toEqual([]);
-      // The same event from the pinned source is woken, so the cases above were refused for their origin.
       const genuine = await appendTransition({ rev: 5 });
       await h.sub.drain();
       expect(await tasksOf(genuine)).toHaveLength(1);
@@ -711,8 +689,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
   it(
     'a brand-new cursor starts at now: an event logged before the first start is not woken, one after is',
     async () => {
-      // Older than the cursor lookback (CURSOR_LOOKBACK_MS), so the first read cannot reach it.
-      // Not the monotonic factory: it would raise an older seed time to the last id it made.
       const before = await appendTransition({}, ulidAt(Date.now() - 10 * CURSOR_LOOKBACK_MS));
       const h = harness();
       await h.sub.drain();
@@ -758,7 +734,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
         const [task] = await tasksOf(eventId);
         expect(task, `round ${String(round)} woke ${recipient}`).toBeDefined();
         woken.push(task as TaskRow);
-        // The woken agent finishes its turn before the next transition.
         await complete(eventId);
         expect(await droppedOf(eventId)).toEqual([]);
         [actor, recipient] = [recipient, actor];
@@ -776,7 +751,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       wakeWindowHours: 24,
     };
 
-    /** A second item owned by alice that bob is the assigner of, so bob can be woken for it. */
     async function otherItem(): Promise<string> {
       const id = ulid();
       await withUserContext(admin, userId, (c) =>
@@ -816,8 +790,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
         const second = await otherItem();
         const a = await appendTransition();
         const b = await appendTransition({ itemId: second });
-        // Both wakes pass the early budget check and wait at the Guard before either inserts: only
-        // the check on the insert's own transaction can then keep the cap at one.
         let arrived = 0;
         let release: () => void = () => {};
         const barrier = new Promise<void>((resolve) => (release = resolve));
@@ -829,7 +801,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
             return outcome(Outcome.ALLOW);
           },
         };
-        // One handler call per event, side by side: a drain would handle both in turn.
         const h = harness({ guard, limits: OWNER_ROOM_LIMITS });
         const rows = await Promise.all([a, b].map(eventRow));
         const routing = {

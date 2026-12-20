@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# External acceptance checks of a Magnet install behind the bundled proxy (#1020, S4; list from the
-# infosec S4 design check, issuecomment-7204580407). Run it from ANOTHER host, not the server:
-#
-#   deploy/acceptance.sh --domain magnet.example.com
-#
-# Exit 0 only when every check passes. Needs bash and curl. The port check uses bash's /dev/tcp.
-# Test hooks (scripts/install.test.mjs): MAGNET_ACCEPT_SCHEME (default https), MAGNET_ACCEPT_CONNECT_TO
-# (host:port, passed to curl --connect-to for every name), MAGNET_ACCEPT_SKIP_PORTS=1.
-#
-# Not checked here, do by hand: that a forged X-Forwarded-For is not the address in the Keycloak login
-# event (needs the admin console), and that the login page renders with its CSS (needs a browser).
 set -uo pipefail
 
 domain=""
@@ -30,7 +19,6 @@ trap 'rm -f "$tmp"' EXIT
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1" >&2; fails=$((fails + 1)); }
 
-# curl_to <host> <curl args...>: --path-as-is keeps %2f and dot segments exactly as written.
 curl_to() {
   local host="$1"; shift
   local opts=(-sS --max-time 20 --path-as-is)
@@ -39,13 +27,13 @@ curl_to() {
   fi
   curl "${opts[@]}" "$@"
 }
-code() { # host path [curl args...] -> http status
+code() {
   local host="$1" path="$2"; shift 2
   curl_to "$host" -o /dev/null -w '%{http_code}' "$@" "$scheme://$host$path" 2>/dev/null || true
 }
 body() { local host="$1" path="$2"; shift 2; curl_to "$host" "$@" "$scheme://$host$path" 2>/dev/null || true; }
 
-expect_code() { # label host path "allowed codes (space separated)" [curl args]
+expect_code() {
   local label="$1" host="$2" path="$3" allowed="$4"; shift 4
   local c; c="$(code "$host" "$path" "$@")"
   case " $allowed " in *" $c "*) pass "$label -> $c" ;; *) fail "$label -> $c (expected $allowed)" ;; esac
@@ -61,14 +49,13 @@ expect_code "web /callback" "$web" /callback "200"
 expect_code "api /healthz" "$api" /healthz "200"
 expect_code "events /v1/messages (401 is fine)" "$events" /v1/messages "200 401 405"
 expect_code "keycloak discovery" "$auth" "$realm/.well-known/openid-configuration" "200"
-expect_code "keycloak /resources/ asset" "$auth" /resources/ "200 301 302 403 404" # a real asset path needs a browser; this only proves the route exists
+expect_code "keycloak /resources/ asset" "$auth" /resources/ "200 301 302 403 404"
 
 issuer="$(body "$auth" "$realm/.well-known/openid-configuration" | sed -n 's/.*"issuer" *: *"\([^"]*\)".*/\1/p' | head -n 1)"
 if [ "$issuer" = "$scheme://$auth$realm" ]; then pass "discovery issuer is $issuer"; else fail "discovery issuer is '$issuer', expected $scheme://$auth$realm"; fi
 
 ws="$(curl_to "$api" -o /dev/null -w '%{http_code}' -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
   -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' "$scheme://$api/v1/stream" 2>/dev/null || true)"
-# curl reports 101, then waits for a close; a timeout after the 101 still prints it.
 case "$ws" in 101) pass "api WebSocket upgrade on /v1/stream -> 101" ;; *) fail "api WebSocket upgrade on /v1/stream -> '$ws' (expected 101)" ;; esac
 
 echo "== must never be Keycloak content"

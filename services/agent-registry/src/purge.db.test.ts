@@ -18,7 +18,6 @@ const spec = {
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres (migration 0051).
 describe.skipIf(!hasDb)('purgeAgentTx (requires DATABASE_URL)', () => {
   const user = unique();
   const other = unique();
@@ -48,7 +47,6 @@ describe.skipIf(!hasDb)('purgeAgentTx (requires DATABASE_URL)', () => {
         c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [u, u]),
       );
     }
-    // The first agent created becomes the user's default agent.
     await mk();
   });
 
@@ -67,7 +65,6 @@ describe.skipIf(!hasDb)('purgeAgentTx (requires DATABASE_URL)', () => {
     expect(await count('SELECT count(*) AS n FROM registry.handle WHERE agent_id = $1', id)).toBe(
       0,
     );
-    // The agent.deleted event is read back in packages/db migrations.test.ts (the registry role cannot read event_log).
     const reclaimed = unique();
     await run(other, async (c) => {
       await c.query('INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, $3)', [

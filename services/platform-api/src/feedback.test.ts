@@ -10,7 +10,6 @@ const USER_A = ulid();
 const THREAD = ulid();
 const WAIT_SECONDS = 120;
 
-/** Stand-in for the database: records inserted parameters; `wait` answers the limit query. */
 const inserted: unknown[][] = [];
 let wait: number | undefined;
 const fakeClient = {

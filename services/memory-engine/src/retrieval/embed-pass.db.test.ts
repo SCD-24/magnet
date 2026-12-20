@@ -1,10 +1,3 @@
-/**
- * embedPending over real Postgres RLS, on a pool running as memory_engine_writer (the deployed
- * login inherits it). The pass opens its own transactions, so rows are committed; every test
- * transaction takes the migration lock first, and each case deletes its users' rows in a finally
- * block. Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies);
- * skipped cleanly without it.
- */
 import { EMBED_BATCH } from '@magnet/api-contract/retrieval';
 import { createPool, migrate } from '@magnet/db';
 import { createLogger } from '@magnet/service-kit';
@@ -16,7 +9,6 @@ import type { EmbedModel, EmbedResult, Embedder } from './embed-client.js';
 import { embedPending } from './embed-pass.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const WRITER = 'memory_engine_writer';
 const DEPLOYMENT = 'openrouter:vendor/embed:v1';
@@ -52,7 +44,6 @@ interface FakeOptions {
   during?: (call: Call) => Promise<void>;
 }
 
-/** A fake embedder: records each call; the vector of a text is [length, 1, 0]. */
 function fakeEmbedder(options: FakeOptions = {}) {
   const calls: Call[] = [];
   const embedder: Embedder = {
@@ -82,7 +73,6 @@ describe.skipIf(databaseUrl === undefined)('embedPending (requires DATABASE_URL)
     await admin.end();
   });
 
-  /** Begins a transaction as WRITER for `user`, after taking the migration lock. */
   async function begin(c: pg.PoolClient, user: string): Promise<void> {
     await c.query('BEGIN');
     await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
@@ -90,7 +80,6 @@ describe.skipIf(databaseUrl === undefined)('embedPending (requires DATABASE_URL)
     await c.query(`SET LOCAL ROLE ${WRITER}`);
   }
 
-  /** Runs `fn` as WRITER for `user` in a committed transaction that took the migration lock first. */
   async function tx<T>(user: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> {
     const c = await admin.connect();
     try {
@@ -106,7 +95,6 @@ describe.skipIf(databaseUrl === undefined)('embedPending (requires DATABASE_URL)
     }
   }
 
-  /** Runs `fn` with fresh users and deletes their rows afterwards, whatever happens. */
   async function withUsers(n: number, fn: (users: string[]) => Promise<void>): Promise<void> {
     const users = Array.from({ length: n }, () => ulid());
     try {
@@ -122,7 +110,6 @@ describe.skipIf(databaseUrl === undefined)('embedPending (requires DATABASE_URL)
     }
   }
 
-  /** Sets the user's embedding mode ('custom' names CUSTOM). */
   const setMode = (user: string, mode: 'default' | 'off' | 'custom') =>
     tx(user, (c) =>
       c.query(SETTING_SQL, [
@@ -132,7 +119,6 @@ describe.skipIf(databaseUrl === undefined)('embedPending (requires DATABASE_URL)
       ]),
     );
 
-  /** Seeds an indexed user with `n` chunks: chunk i is `<tag>-<i>`, newer for a higher i. */
   async function seed(user: string, n: number, tag = 'text'): Promise<string[]> {
     const ids = Array.from({ length: n }, () => ulid());
     await tx(user, async (c) => {

@@ -2,7 +2,6 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Credential, CredentialStore } from './vault.js';
 
-/** How long a started OAuth flow stays valid. */
 export const PENDING_TTL_MS = 600_000;
 const RANDOM_BYTES = 32;
 const MS_PER_SECOND = 1_000;
@@ -16,7 +15,6 @@ const SCOPES: Record<string, string> = {
   openai: 'openid profile email offline_access',
 };
 
-/** OAuth settings for one provider. */
 interface ProviderOAuth {
   clientId: string;
   authorizeUrl: string;
@@ -24,7 +22,6 @@ interface ProviderOAuth {
   redirectUri: string;
 }
 
-/** The slice of gateway config used for subscription OAuth. */
 export interface OAuthConfig {
   CLAUDE_SUBSCRIPTION_AVAILABLE: boolean;
   ANTHROPIC_OAUTH_CLIENT_ID: string;
@@ -37,7 +34,6 @@ export interface OAuthConfig {
   OPENAI_OAUTH_REDIRECT_URI: string;
 }
 
-/** Options for {@link createSubscriptionOAuth}. */
 export interface SubscriptionOAuthOptions {
   store: CredentialStore;
   config: OAuthConfig;
@@ -46,7 +42,6 @@ export interface SubscriptionOAuthOptions {
   random?: (bytes: number) => Buffer;
 }
 
-/** Subscription OAuth (PKCE) flows. Never logs tokens, codes or verifiers. */
 export interface SubscriptionOAuth {
   start(userId: string, provider: string): Promise<string>;
   complete(userId: string, provider: string, code: string): Promise<Credential>;
@@ -94,12 +89,6 @@ function enabledConfig(cfg: OAuthConfig, provider: string): ProviderOAuth {
   return pc;
 }
 
-/**
- * Providers whose subscription sign-in is available: a non-empty OAuth client id, and for
- * anthropic also `CLAUDE_SUBSCRIPTION_AVAILABLE`.
- * @param cfg - the OAuth slice of gateway config.
- * @returns the available provider names.
- */
 export function subscriptionProviderNames(cfg: OAuthConfig): Array<'anthropic' | 'openai'> {
   const out: Array<'anthropic' | 'openai'> = [];
   if (cfg.CLAUDE_SUBSCRIPTION_AVAILABLE && cfg.ANTHROPIC_OAUTH_CLIENT_ID !== '') {
@@ -125,7 +114,6 @@ function authorizeUrl(pc: ProviderOAuth, provider: string, state: string, challe
   return url.toString();
 }
 
-/** Extract `{code, state}` from the pasted value (see provider formats). */
 function parseCode(provider: string, raw: string): { code: string; state?: string } {
   const text = raw.trim();
   if (provider === 'anthropic') {
@@ -161,7 +149,6 @@ function openaiIdentity(idToken: string | undefined): { accountId?: string; emai
   return out;
 }
 
-/** POST the token request. No answer (a refused redirect, a network failure) is `provider_unavailable`, like a 5xx. */
 async function sendToken(
   doFetch: typeof fetch,
   provider: string,
@@ -178,11 +165,9 @@ async function sendToken(
         Accept: 'application/json',
       },
       body: json ? JSON.stringify(body) : new URLSearchParams(body).toString(),
-      // The body carries the authorization code or refresh token (307/308 would resend it): refuse.
       redirect: 'error',
     });
   } catch {
-    // Never the raw fetch error: it names the host and is not a categorised failure.
     throw fail(Code.Unavailable, 'provider_unavailable');
   }
 }
@@ -292,15 +277,10 @@ async function exchangeRefresh(
   }
 }
 
-/** The stored subscription part, whatever the connection's auth mode. */
 async function storedSubscription(ctx: Ctx, userId: string, provider: string) {
   return (await ctx.store.getConnection(userId, provider))?.subscription;
 }
 
-/**
- * Re-read the stored subscription bypassing the cache. Returns undefined when it is still the
- * one this refresh used; otherwise the active replacement, or throws when none is usable.
- */
 async function supersededBy(
   ctx: Ctx,
   userId: string,
@@ -330,15 +310,6 @@ async function refreshFlow(ctx: Ctx, userId: string, provider: string): Promise<
   return next;
 }
 
-/**
- * Mark the stored subscription needs_reauth after the provider rejected its token right after a
- * successful refresh (a revoked token). The store checks the token inside its atomic update and
- * leaves a subscription alone that no longer holds the rejected token (a newer sign-in).
- * @param store - the credential store.
- * @param userId - owner (validated ULID).
- * @param provider - the provider.
- * @param rejected - the subscription whose token the provider rejected.
- */
 export async function markNeedsReauth(
   store: CredentialStore,
   userId: string,
@@ -348,11 +319,6 @@ export async function markNeedsReauth(
   await store.markNeedsReauth(userId, provider, rejected.accessToken);
 }
 
-/**
- * Create the subscription OAuth service.
- * @param opts - credential store, OAuth config and optional fetch/clock/random.
- * @returns start / complete / refresh operations.
- */
 export function createSubscriptionOAuth(opts: SubscriptionOAuthOptions): SubscriptionOAuth {
   const ctx: Ctx = {
     store: opts.store,

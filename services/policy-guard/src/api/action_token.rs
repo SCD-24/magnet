@@ -1,5 +1,3 @@
-//! The action token returned with every ALLOW of a runtime-executed tool.
-
 use exec_token::{ActionClaims, AUDIENCE_AGENT_COMPUTER};
 use guard_proto::guard::v1::{ActionKind, ActionOutcome, Outcome as PbOutcome};
 use tonic::Status;
@@ -11,15 +9,10 @@ use crate::eval::is_runtime_executed;
 use crate::token;
 
 impl Call<'_> {
-    /// True when an ALLOW of this request must carry an action token: a computer or files
-    /// tool call, which the Computer Runtime executes on the strength of that token.
     pub(super) fn needs_action_token(&self) -> bool {
         self.req.kind == ActionKind::ToolCall as i32 && is_runtime_executed(&self.req.tool_ref)
     }
 
-    /// Adds the action token to `out` when it is an ALLOW that needs one. The token lives from
-    /// `decided_at` for the computer decision TTL, so every replay of the same decision gets the
-    /// same expiry and never extends the ALLOW.
     pub(super) fn with_action_token(
         &self,
         mut out: ActionOutcome,

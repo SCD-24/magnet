@@ -1,5 +1,3 @@
-//! Header sanitising, credential injection and upstream forwarding.
-
 use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
@@ -30,29 +28,17 @@ mod scrub;
 #[cfg(test)]
 mod scrub_tests;
 
-/// Response header naming the URL that produced the response after redirects.
 pub const FINAL_URL_HEADER: &str = "x-magnet-final-url";
 
-/// Upstream HTTP clients and per-request limits.
 pub struct Egress {
-    /// Client whose resolver refuses non-public addresses.
     pub public: reqwest::Client,
-    /// Client for explicitly allowlisted private destinations.
     pub private: reqwest::Client,
-    /// Exact `host:port` entries allowed to be private.
     pub private_allowlist: HashSet<String>,
-    /// Largest response body relayed; `None` means no cap.
     pub max_response_bytes: Option<u64>,
-    /// Total budget for one `forward` call: every followed redirect hop and
-    /// the relayed body together. With `body_idle` set it bounds only connect,
-    /// redirects and response headers.
     pub total_timeout: Duration,
-    /// When set, the relayed body has no total deadline; it ends in a body
-    /// error if no chunk arrives within this time.
     pub body_idle: Option<Duration>,
 }
 
-/// The total deadline expired while relaying a response body.
 #[derive(Debug)]
 struct BodyTimeout;
 
@@ -64,7 +50,6 @@ impl fmt::Display for BodyTimeout {
 
 impl Error for BodyTimeout {}
 
-/// A streamed response body crossed the configured cap.
 #[derive(Debug)]
 struct ResponseTooLarge;
 
@@ -76,7 +61,6 @@ impl fmt::Display for ResponseTooLarge {
 
 impl Error for ResponseTooLarge {}
 
-/// A [`BodyMeter`] refused a chunk: the caller's byte budget is spent.
 #[derive(Debug)]
 struct BudgetSpent;
 
@@ -88,16 +72,11 @@ impl fmt::Display for BudgetSpent {
 
 impl Error for BudgetSpent {}
 
-/// Sees the length of every relayed body chunk; returning false ends the
-/// body in a body error. Dropped with the body (or with a refusal).
 pub type BodyMeter = Box<dyn FnMut(u64) -> bool + Send>;
 
-/// Boxed error type for response bodies.
 pub type BoxError = Box<dyn std::error::Error + Send + Sync>;
-/// Response body type produced by the proxy.
 pub type ProxyBody = UnsyncBoxBody<Bytes, BoxError>;
 
-/// Hop-by-hop headers never forwarded in either direction.
 pub(crate) const HOP_BY_HOP: [&str; 8] = [
     "connection",
     "keep-alive",
@@ -108,7 +87,6 @@ pub(crate) const HOP_BY_HOP: [&str; 8] = [
     "transfer-encoding",
     "upgrade",
 ];
-/// Request headers that are replaced or must never reach upstream.
 pub(crate) const STRIPPED: [&str; 5] = [
     "authorization",
     "proxy-authorization",
@@ -117,8 +95,6 @@ pub(crate) const STRIPPED: [&str; 5] = [
     "content-length",
 ];
 
-/// A JSON `{"reason": ...}` response; also carries the reason as a
-/// [`ReasonCode`] extension for the decision log.
 #[must_use]
 pub fn json_reason(status: StatusCode, reason: &'static str) -> Response<ProxyBody> {
     let body = serde_json::json!({ "reason": reason }).to_string();
@@ -138,7 +114,6 @@ fn full(bytes: Bytes) -> ProxyBody {
         .boxed_unsync()
 }
 
-/// Header names nominated by `Connection` header values (lower-cased).
 pub(crate) fn connection_nominated(headers: &HeaderMap) -> Vec<String> {
     headers
         .get_all(http::header::CONNECTION)
@@ -163,7 +138,6 @@ pub(crate) fn strip_request_headers(headers: &mut HeaderMap, strip_cookie: bool)
     }
 }
 
-/// True if the body is in a content coding, so a secret in it would not show.
 fn is_encoded(resp: &reqwest::Response) -> bool {
     let coded = |v: &HeaderValue| !v.as_bytes().eq_ignore_ascii_case(b"identity");
     resp.headers()
@@ -172,9 +146,6 @@ fn is_encoded(resp: &reqwest::Response) -> bool {
         .any(coded)
 }
 
-/// `built` as the matcher the relay uses; a matcher that could not be built is a refusal
-/// (502 `response_scrub_unsupported`), never "nothing to scrub": the body would go out unscrubbed
-/// and the response-header check would be skipped.
 fn matcher_or_refusal(
     built: Result<Option<Arc<Matcher>>, MatcherUnavailable>,
 ) -> Result<Option<Arc<Matcher>>, Box<Response<ProxyBody>>> {
@@ -197,7 +168,6 @@ fn relay_headers(
         let hop = HOP_BY_HOP.contains(&name.as_str())
             || name.as_str() == FINAL_URL_HEADER
             || nominated.iter().any(|n| n == name.as_str());
-        // A scrubbed body changes length: the old `Content-Length` would be a lie.
         let stale = scrubbing && name == http::header::CONTENT_LENGTH;
         if !hop && !stale && !matcher.is_some_and(|m| leaks(value, m)) {
             headers.append(name.clone(), value.clone());
@@ -206,16 +176,6 @@ fn relay_headers(
     headers
 }
 
-/// Relays `resp`, enforcing the size cap. A `Content-Length` over the cap is
-/// refused before any body is sent; a streamed body that crosses the cap ends
-/// in a body error (the client sees an aborted transfer, never a clean end).
-/// A body still streaming at `deadline` ends the same way; with `idle` set the
-/// deadline does not apply and a body that delivers no chunk for `idle` ends
-/// that way instead. A chunk `meter` refuses ends it the same way too.
-///
-/// With `scrub_body` every occurrence of a secret in the body is replaced by a
-/// fixed marker (see [`scrub`]); a body in a content coding the proxy cannot
-/// read is refused, never relayed unscrubbed.
 pub(crate) fn relay(
     resp: reqwest::Response,
     secrets: &[&str],
@@ -231,8 +191,6 @@ pub(crate) fn relay(
     {
         return json_reason(StatusCode::BAD_GATEWAY, "response_too_large");
     }
-    // The derived and encoded forms (`Bearer x` -> `x`, decoded Basic, `%2B`, ...) are built
-    // once per set of secrets and serve both the response-header check and the body scrubber.
     let matcher = match matcher_or_refusal(Matcher::for_secrets(secrets)) {
         Ok(matcher) => matcher,
         Err(refusal) => return *refusal,
@@ -288,7 +246,6 @@ pub(crate) fn relay(
     out
 }
 
-/// One request to send upstream (the original or a followed redirect).
 struct Hop {
     method: Method,
     url: reqwest::Url,
@@ -334,8 +291,6 @@ async fn send_hop(
     }
 }
 
-/// True if `to` is the same origin as `from`, or the `http` → `https`
-/// upgrade of it on the default ports (80 → 443).
 pub(crate) fn follow_allowed(from: &reqwest::Url, to: &reqwest::Url) -> bool {
     let same_host = match (from.host_str(), to.host_str()) {
         (Some(a), Some(b)) => a.eq_ignore_ascii_case(b),
@@ -348,7 +303,6 @@ pub(crate) fn follow_allowed(from: &reqwest::Url, to: &reqwest::Url) -> bool {
     same_host && (same_origin || upgrade)
 }
 
-/// Method and body for the redirected request.
 fn redirect_method(status: u16, method: &Method) -> (Method, bool) {
     let read_only = *method == Method::GET || *method == Method::HEAD;
     match status {
@@ -359,7 +313,6 @@ fn redirect_method(status: u16, method: &Method) -> (Method, bool) {
     }
 }
 
-/// The request to send for a followable redirect, if `resp` is one.
 fn next_hop(hop: &Hop, resp: &reqwest::Response) -> Option<Hop> {
     let status = resp.status().as_u16();
     if !matches!(status, 301 | 302 | 303 | 307 | 308) {
@@ -388,18 +341,6 @@ fn next_hop(hop: &Hop, resp: &reqwest::Response) -> Option<Hop> {
     })
 }
 
-/// Forwards the request upstream, optionally injecting every header of `record`.
-///
-/// Caller-supplied `Authorization`, `Proxy-Authorization`, the execution
-/// token, hop-by-hop headers and headers nominated by `Connection` are always
-/// removed first (also `Cookie` when `strip_cookie`). With a `record`, response
-/// headers containing any secret value of it are dropped and the secret values
-/// in the body are replaced by a marker.
-///
-/// One deadline, `egress.total_timeout` from the call, covers all followed
-/// redirect hops and the relayed body; each step gets only the remaining time.
-/// When `egress.body_idle` is set the body is instead bounded only by that
-/// idle time between chunks. `meter`, when set, sees every relayed chunk.
 pub async fn forward(
     egress: &Egress,
     parts: Parts,
@@ -416,7 +357,6 @@ pub async fn forward(
         if inject_record(&mut headers, record).is_err() {
             return json_reason(StatusCode::BAD_GATEWAY, "credential_unavailable");
         }
-        // The body is scrubbed on the way back, which needs it unencoded.
         headers.insert(
             http::header::ACCEPT_ENCODING,
             HeaderValue::from_static("identity"),

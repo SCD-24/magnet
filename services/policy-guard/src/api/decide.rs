@@ -1,5 +1,3 @@
-//! Gathering facts from dependencies and running the pure evaluation.
-
 use std::collections::HashMap;
 
 use guard_proto::guard::v1::{
@@ -31,43 +29,30 @@ use crate::eval::{
 use crate::store::RecordedProgram;
 use crate::token::unix_now;
 
-/// Stage name for failures of a dependency lookup.
 const STAGE_DEPENDENCY: &str = "dependency";
-/// Longest argument summary sent to the judge, in bytes, marker included.
 pub(crate) const JUDGE_SUMMARY_MAX: usize = 2000;
-/// Longest task goal sent to the judge, in bytes, marker included.
 pub(crate) const JUDGE_GOAL_MAX: usize = 2000;
 
-/// The marker that ends a cut judge input; it says how many bytes were omitted.
 fn truncation_marker(omitted: usize) -> String {
     format!("\n…[truncated, {omitted} bytes omitted]")
 }
 
-/// The task goal sent to the judge; a missing goal is the empty string. Over [`JUDGE_GOAL_MAX`]
-/// bytes it is cut at a character boundary and ends with the same marker as the action summary,
-/// so the judge knows the goal continues. The result is never longer than the max.
 pub(crate) fn judge_goal(goal: Option<&str>) -> String {
     let goal = goal.unwrap_or_default();
     if goal.len() <= JUDGE_GOAL_MAX {
         return goal.to_string();
     }
-    // The marker for the full length is the longest one possible (most digits).
     let room = JUDGE_GOAL_MAX.saturating_sub(truncation_marker(goal.len()).len());
     let keep = goal.floor_char_boundary(room);
     let mut cut = goal[..keep].to_string();
     cut.push_str(&truncation_marker(goal.len() - keep));
     cut
 }
-/// The action summary sent to the judge: `"{tool_ref} -> {destination}\nargs: {args}"`. Over
-/// [`JUDGE_SUMMARY_MAX`] bytes it is cut at a character boundary and ends with a marker that says
-/// how many bytes were omitted, so the judge knows the end of the arguments is missing and never
-/// takes a harmless-looking prefix for the whole action. The result is never longer than the max.
 pub(crate) fn judge_summary(tool_ref: &str, destination: &str, args: &str) -> (String, bool) {
     let mut summary = format!("{tool_ref} -> {destination}\nargs: {args}");
     if summary.len() <= JUDGE_SUMMARY_MAX {
         return (summary, false);
     }
-    // The marker for the full length is the longest one possible (most digits).
     let room = JUDGE_SUMMARY_MAX.saturating_sub(truncation_marker(summary.len()).len());
     let keep = summary.floor_char_boundary(room);
     let omitted = summary.len() - keep;
@@ -76,37 +61,24 @@ pub(crate) fn judge_summary(tool_ref: &str, destination: &str, args: &str) -> (S
     (summary, true)
 }
 
-/// The judge's verdict, narrowed when it saw only part of the action: an ALLOW on a truncated
-/// summary becomes ASK whatever the judge model answered. ASK, BLOCK and the rest are unchanged.
 pub(crate) fn narrow_if_truncated(result: JudgeResult, truncated: bool) -> JudgeResult {
     match result {
         JudgeResult::Allow if truncated => JudgeResult::Ask,
         other => other,
     }
 }
-/// Most redirects a token may allow for a credential-less wildcard tool.
 const MAX_WILDCARD_REDIRECTS: u32 = 3;
-/// Agent status that may act.
 const STATUS_ACTIVE: &str = "active";
-/// Reason of a block on a tool whose connection needs a reconnect (the registry's precondition).
 const CONNECTION_NEEDS_RECONNECT: &str = "connection_needs_reconnect";
-/// Reason of a block on a tool that has only paused versions (the registry's precondition).
 const TOOL_PAUSED: &str = "tool_paused";
-/// Registry preconditions that block the action; each is also the block's reason.
 const BLOCKING_PRECONDITIONS: [&str; 2] = [CONNECTION_NEEDS_RECONNECT, TOOL_PAUSED];
 
-/// An evaluated decision plus the risk class it was made under.
 pub(super) struct Evaluated {
     pub decision: Decision,
     pub risk: Option<RiskClass>,
-    /// Redirect budget for the token (`rd` claim); set only for credential-less wildcard tools.
     pub redirects: Option<u8>,
-    /// Server-side name of an MCP tool, whose JSON-RPC body the guard builds; `None` otherwise.
     pub mcp_tool: Option<String>,
-    /// The pull-request marks of a call with a role in shipping code; `None` for any other call.
     pub pr: Option<PrMark>,
-    /// The judge's own reason for an ASK or BLOCK it answered; recorded only in the decision event
-    /// of a decision made at the judge stage, never in the decision's reason or any answer.
     pub judge_reason: Option<String>,
 }
 
@@ -115,15 +87,10 @@ enum Early {
     Fail(Status),
 }
 
-/// Lookups made once per batch and shared by its actions.
 pub(super) struct Prefetched {
-    /// The agent principal (or why it could not be resolved).
     pub principal: Result<AgentPrincipal, ClientError>,
-    /// The agent's grants (or why they could not be listed).
     pub grants: Result<Vec<PbGrant>, ClientError>,
-    /// Risk lookups by `tool_ref`.
     pub risks: HashMap<String, Result<ToolRiskInfo, LookupError>>,
-    /// The account status of the task's owner (or why it could not be read).
     pub account_status: Result<String, ClientError>,
 }
 
@@ -157,12 +124,10 @@ fn risk_of(r: PbRisk) -> Option<RiskClass> {
     }
 }
 
-/// Whether a registry precondition failure with `message` blocks the action.
 fn is_blocking_precondition(message: &str) -> bool {
     BLOCKING_PRECONDITIONS.contains(&message)
 }
 
-/// Whether a registry lookup failed on a precondition that blocks the action.
 fn blocking_lookup(e: &LookupError) -> bool {
     e.code == tonic::Code::FailedPrecondition as i32 && is_blocking_precondition(&e.message)
 }
@@ -176,15 +141,10 @@ fn grant_of(g: &PbGrant) -> Grant {
     Grant {
         mode,
         limits: serde_json::from_slice(&g.limits_json).unwrap_or(Value::Null),
-        // A proto3 repeated field cannot tell an absent list (legacy) from an empty one.
         actions: g.has_actions.then(|| g.actions.clone()),
     }
 }
 
-/// The grant of the tool `tool_id`. Only an exact match counts: a grant with an empty `tool_id`
-/// (a NULL in `policy."grant"`, which the registry never writes) matches no tool, so it can never
-/// authorise a tool it does not name, whatever its `actions` say. A tool without a grant is
-/// blocked as `no_grant`.
 pub(super) fn grant_for_tool(grants: &[PbGrant], tool_id: &str) -> Option<Grant> {
     grants
         .iter()
@@ -192,15 +152,12 @@ pub(super) fn grant_for_tool(grants: &[PbGrant], tool_id: &str) -> Option<Grant>
         .map(grant_of)
 }
 
-/// The grant of `tool_ref`'s tool. A ref that does not parse ([`eval::parse_tool_ref`]) names no
-/// tool and matches no grant, so the call is blocked as `no_grant`.
 pub(super) fn pick_grant(grants: &[PbGrant], tool_ref: &str) -> Option<Grant> {
     let (tool_id, _, _) = eval::parse_tool_ref(tool_ref)?;
     grant_for_tool(grants, tool_id)
 }
 
 impl Call<'_> {
-    /// Evaluates the proposal, consulting dependencies; `approved` marks a satisfied approval.
     pub(super) async fn decide(&self, approved: bool) -> Result<Evaluated, Status> {
         let stop = match route(self.req.kind, self.sub.is_some(), self.pre.is_none()) {
             Route::Tool => None,
@@ -240,8 +197,6 @@ impl Call<'_> {
                         });
                     }
                 };
-                // `exec` with `with_secret`: the hard checks come before the judge, the window
-                // opens only once every stage has allowed the command.
                 let plan = self.exec_secret_gate(&facts, approved).await?;
                 let risk = facts.risk;
                 if let ExecSecret::Block(decision) = &plan {
@@ -255,7 +210,6 @@ impl Call<'_> {
                     });
                 }
                 let ev = self.run(facts, approved).await?;
-                // A send of an "ask me each time" secret asks the user for this very call.
                 let ev = if asks_each_time { ask_instead(ev) } else { ev };
                 self.open_exec_window(ev, plan).await
             }
@@ -263,8 +217,6 @@ impl Call<'_> {
         }
     }
 
-    /// A sub-agent's call: within its ceiling and the parent's current grants, and the desktop
-    /// hold for mouse and keyboard actions. `Some` is a BLOCK.
     async fn sub_agent_gate(&self, facts: &Facts) -> Result<Option<Decision>, Status> {
         let Some(sub) = &self.sub else {
             return Ok(None);
@@ -291,9 +243,6 @@ impl Call<'_> {
         }
     }
 
-    /// Evaluates the creation of a sub-agent; only hashes of the brief and name reach the Guard.
-    /// Room work spawns too, under the room grant rule of [`spawn::check_spawn`]: a task that runs
-    /// in a room or one delegated out of a room never grants the rooms, delegate or message tool.
     async fn spawn_decision(&self, approved: bool) -> Result<Evaluated, Early> {
         let grants = self.principal_and_grants().await?;
         let inputs = self.spawn_inputs().await.map_err(Early::Fail)?;
@@ -305,7 +254,6 @@ impl Call<'_> {
         Ok(self.agent_evaluated(lift_hand_off(&ctx, switches, evaluate)))
     }
 
-    /// Turns an early stop of an evaluation into its outcome.
     fn settle(r: Result<Evaluated, Early>) -> Result<Evaluated, Status> {
         match r {
             Ok(ev) => Ok(ev),
@@ -321,7 +269,6 @@ impl Call<'_> {
         }
     }
 
-    /// Evaluates a message to another agent; text never reaches the guard, only its hash.
     async fn message_decision(&self, approved: bool) -> Result<Evaluated, Early> {
         self.check_principal().await?;
         let recipient = self.recipient().await?;
@@ -335,8 +282,6 @@ impl Call<'_> {
         Ok(self.agent_evaluated(lift_hand_off(&ctx, switches, evaluate)))
     }
 
-    /// Evaluates a delegation to another agent; the task text never reaches the guard, only its
-    /// hash. The sender's principal supplies its allowed targets, the task its depth.
     async fn delegate_decision(&self, approved: bool) -> Result<Evaluated, Early> {
         let sender = self.check_principal().await?;
         let recipient = self.recipient().await?;
@@ -356,8 +301,6 @@ impl Call<'_> {
         Ok(self.agent_evaluated(lift_hand_off(&ctx, switches, evaluate)))
     }
 
-    /// The sending agent's switches, under which a skip-all lets the hand-off through as approved
-    /// ([`lift_hand_off`]); an approved hand-off has nothing to lift and reads none.
     async fn hand_off_switches(&self, approved: bool) -> GateSwitches {
         if approved {
             return GateSwitches::default();
@@ -381,7 +324,6 @@ impl Call<'_> {
         rules.map_err(|e| Early::Fail(store_err(&e)))
     }
 
-    /// The `agent:<id>` destination, checked against the user's agents.
     async fn recipient(&self) -> Result<Recipient<'_>, Early> {
         let Some(id) = parse_agent_destination(&self.req.destination).filter(|id| is_ulid(id))
         else {
@@ -398,7 +340,6 @@ impl Call<'_> {
         }
     }
 
-    /// The evaluation context of an agent-to-agent action: no grant, no judge, reversible write.
     fn agent_ctx<'a>(
         &'a self,
         tool_ref: &'a str,
@@ -435,13 +376,6 @@ impl Call<'_> {
         }
     }
 
-    /// The wake-target rule of `computer@1:list_wakes` and `computer@1:cancel_wake`: an `agent_id`
-    /// naming another agent is a BLOCK `wake_target_not_allowed` unless the caller may delegate to
-    /// that agent in this task ([`eval::room_delegate::may_delegate_to`]). The answer depends only
-    /// on the caller, the named id and the task's room facts, never on whether any wake exists; a
-    /// delegatable id that is not one of the user's agents is refused with the same reason, and
-    /// is looked up only after the rule passed, so no existence oracle opens. `None` for every other action and for the caller's own wakes. The caller must
-    /// be active as for a delegation; a failed principal or store read fails the proposal.
     pub(super) async fn wake_gate(&self) -> Result<Option<Decision>, Status> {
         let is_call = self.req.kind == guard_proto::guard::v1::ActionKind::ToolCall as i32;
         if !is_call || !wake::is_wake_target_ref(&self.req.tool_ref) {
@@ -467,9 +401,6 @@ impl Call<'_> {
         let Some(target) = target else {
             return Ok(Some(refused()));
         };
-        // A delegatable target must also be one of the user's agents, as a delegation's recipient
-        // must. Looked up only once the caller may name it, so the lookup reveals nothing about an
-        // id the caller may not name.
         let lookup = GetAgentPrincipalRequest {
             user_id: self.tp.user_id.clone(),
             agent_id: target.to_string(),
@@ -481,7 +412,6 @@ impl Call<'_> {
         }
     }
 
-    /// The sending agent must exist and be active; returns its principal.
     async fn check_principal(&self) -> Result<AgentPrincipal, Early> {
         let req = GetAgentPrincipalRequest {
             user_id: self.tp.user_id.clone(),
@@ -514,7 +444,6 @@ impl Call<'_> {
             };
             p.grants.clone()
         };
-        // Both read-only lookups run together; the principal's checks still come first.
         let (principal, grants) = tokio::join!(principal, grants);
         if dep(principal, "principal_not_found")?.status != STATUS_ACTIVE {
             return Err(Early::Done(Decision::block("agent", "agent_not_active")));
@@ -546,8 +475,6 @@ impl Call<'_> {
     }
 
     async fn facts(&self) -> Result<Facts, Early> {
-        // The three lookups are read-only and independent, so they run together; their results
-        // are checked in this order: principal, grants, then the tool's risk.
         let (grants, info) = tokio::join!(self.principal_and_grants(), self.tool_info());
         let (grants, info) = (grants?, info?);
         let risk = risk_of(info.risk_class())
@@ -631,9 +558,6 @@ impl Call<'_> {
         })
     }
 
-    /// The program the runtime recorded under this unattended `start_program`'s name and command,
-    /// read only for a restart continuation's task. A store error is logged and finds none, so the
-    /// unattended block stands.
     async fn recorded_program(&self) -> Option<RecordedProgram> {
         let candidate = (self.req.unattended || self.tp.unattended())
             && self.req.tool_ref == eval::START_PROGRAM_TOOL_REF
@@ -650,7 +574,6 @@ impl Call<'_> {
         })
     }
 
-    /// The judge's answer, and its reason when it asked or blocked and gave one.
     pub(super) async fn judge(&self) -> (JudgeResult, Option<String>) {
         let (summary, truncated) = judge_summary(
             &self.req.tool_ref,
@@ -687,8 +610,6 @@ impl Call<'_> {
 mod tests {
     use super::*;
 
-    /// #889: a short summary is passed as is; a long one is cut to the max, ends with a marker
-    /// that names the omitted bytes, and the marker is counted in the max.
     #[test]
     fn a_long_judge_summary_ends_with_a_truncation_marker() {
         let (short, short_cut) = judge_summary("mail@1:send", "a@b.c", "{}");
@@ -712,7 +633,6 @@ mod tests {
         assert_eq!(marker, format!("…[truncated, {omitted} bytes omitted]"));
     }
 
-    /// #889: a judge ALLOW on a truncated summary is ASK; nothing else changes.
     #[test]
     fn a_judge_allow_on_a_truncated_summary_becomes_ask() {
         assert_eq!(
@@ -734,8 +654,6 @@ mod tests {
         }
     }
 
-    /// #889: exactly the max is not truncated; one byte more is; a multi-byte character on the
-    /// cut is dropped whole.
     #[test]
     fn the_judge_summary_cut_is_at_the_limit_and_on_a_character_boundary() {
         let prefix = "t -> d\nargs: ".len();
@@ -762,8 +680,6 @@ mod tests {
         }
     }
 
-    /// #804: an exact grant of a tool and a row with an empty tool id for the same tool: the exact
-    /// one decides, whichever order they come in, and the empty row matches no other tool.
     #[test]
     fn an_exact_grant_wins_over_a_wildcard_grant_for_the_same_tool() {
         let exact = pb_grant("files", Some(&["read"]));
@@ -778,17 +694,13 @@ mod tests {
                 !g.covers_action("write"),
                 "the wildcard must not widen the exact grant"
             );
-            // Another tool has no exact grant, and the empty row matches no tool.
             assert!(pick_grant(&grants, "web_fetch@1:fetch").is_none());
         }
-        // An exact grant with an empty list covers nothing, wildcard or not.
         let none = pb_grant("files", Some(&[]));
         let g = pick_grant(&[wildcard, none], "files@1:read").expect("a grant");
         assert!(!g.covers_action("read"));
     }
 
-    /// #804: a row with an empty tool id and a non-empty action list (a privileged write the
-    /// registry never makes) must not authorise any tool.
     #[test]
     fn a_wildcard_row_with_actions_grants_no_tool() {
         let grants = [pb_grant("", Some(&["read"]))];
@@ -796,8 +708,6 @@ mod tests {
         assert!(pick_grant(&grants, "web_fetch@1:read").is_none());
     }
 
-    /// #804: a ref that is not `tool@version:action` names no tool and finds no grant, even with a
-    /// row with an empty tool id present (the one that used to match the empty id of `@1:read`).
     #[test]
     fn an_unparsable_ref_finds_no_grant_and_a_valid_one_still_picks_the_exact_grant() {
         let exact = pb_grant("x", Some(&["read"]));
@@ -823,7 +733,6 @@ mod tests {
         let g = pick_grant(&grants, "x@1:read").expect("the exact grant");
         assert!(g.covers_action("read"));
         assert!(pick_grant(&grants, "y@1:read").is_none());
-        // By tool id (a spawn's request): the empty id still matches nothing.
         assert!(grant_for_tool(&grants, "").is_none());
         assert!(grant_for_tool(&grants, "x").is_some());
     }
@@ -851,11 +760,9 @@ mod tests {
         assert!(cut.starts_with('日'));
         let marker = format!("\n…[truncated, {} bytes omitted]", wide.len() - kept(&cut));
         assert!(cut.ends_with(&marker), "{cut:?}");
-        // The cut never splits a character: the kept part is whole 3-byte characters.
         assert_eq!(kept(&cut) % 3, 0);
     }
 
-    /// Bytes of the goal kept in a cut result: everything before the marker.
     fn kept(cut: &str) -> usize {
         cut.rfind("\n…[truncated, ").expect("a marker")
     }

@@ -1,6 +1,3 @@
-//! Tests of `trust.rs`: the VM CA is installed below a temp root through a fake host, and only
-//! a single valid PEM certificate is.
-
 use std::path::{Path, PathBuf};
 
 use super::{
@@ -28,7 +25,6 @@ fn stage_extra(root: &Path, content: &str) {
     std::fs::write(source, content).unwrap();
 }
 
-/// The `index`-th extra certificate file below `root`.
 fn extra(root: &Path, index: usize) -> PathBuf {
     let dir = "usr/local/share/ca-certificates";
     root.join(format!("{dir}/magnet-extra-ca-{index}.crt"))

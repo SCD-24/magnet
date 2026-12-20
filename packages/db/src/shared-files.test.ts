@@ -36,7 +36,6 @@ const existing = (version: number, path = 'docs/a.txt'): Row => ({
   updated_at: new Date(0),
 });
 
-/** Scripted pool: transaction control and set_config succeed; `handler` answers the rest. */
 function scriptedPool(handler: Handler): {
   pool: pg.Pool;
   log: { sql: string; params: unknown[] }[];
@@ -304,8 +303,6 @@ describe('deleteSharedFile', () => {
     expect(store.delete).toHaveBeenCalledWith(`${A}/old`);
   });
 
-  // #1430: the two kinds of object are treated differently today. This test pins that difference
-  // (and the documented section of docs/architecture/agent-computer.md) until retention is unified.
   it('removes the object of a web upload but keeps a content-addressed VM object', async () => {
     const webKey = `${A}/01HZWEBUPLOAD0000000000000`;
     const vmKey = `shared/${A}/${agent}/${'ab'.repeat(32)}`;

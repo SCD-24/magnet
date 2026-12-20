@@ -22,15 +22,12 @@ const helm = (
   }
 ).services;
 
-/** channel-gateway's internal mTLS listener port in the manifest (the source of both targets). */
 function manifestInternalPort(): number | undefined {
   return manifest.services.find((s) => s.name === 'channel-gateway')?.ports?.internal;
 }
 
-/** Port of a URL, as a number. */
 const portOf = (url: string | undefined): number => Number(new URL(url ?? '').port);
 
-/** The scheme agent-registry's gRPC listener speaks: https only with its GRPC_TLS_* cert. */
 const registryScheme = (env: Env | undefined): string =>
   env?.GRPC_TLS_CERT === undefined || env.GRPC_TLS_CERT === '' ? 'http:' : 'https:';
 

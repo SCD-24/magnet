@@ -1,13 +1,3 @@
-/**
- * Accepting and rejecting agent skill proposals over real Postgres RLS, as platform_api_skills
- * (filings as agent_worker_skills through runtime.file_skill_proposal): an accepted new skill is
- * scoped to its agent and versioned as `agent_proposal`, a stale update is refused with nothing
- * written, a reject frees a slot of the per-agent cap, widening reaches every agent, and another
- * user's proposal is unknown.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import { createHash } from 'node:crypto';
 import {
   createPool,
@@ -31,7 +21,6 @@ const databaseUrl = process.env.DATABASE_URL;
 const PENDING_CAP = 3;
 const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
 
-/** A pool whose connections act as `role`. */
 function poolAs(role: string): pg.Pool {
   const pool = createPool(databaseUrl ?? '');
   pool.on('connect', (c) => void c.query(`SET ROLE ${role}`));

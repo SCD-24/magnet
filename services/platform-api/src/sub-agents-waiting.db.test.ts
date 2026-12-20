@@ -7,7 +7,6 @@ const USER_A = ulid();
 const USER_B = ulid();
 const databaseUrl = process.env.DATABASE_URL;
 const pool = createPool(databaseUrl ?? 'postgres://unused@localhost/unused');
-// Read as platform_api_reader, as the stream hub does in production; `pool` seeds as the migrator.
 const readerPool = createPool(databaseUrl ?? 'postgres://unused@localhost/unused');
 readerPool.on('connect', (c) => void c.query('SET ROLE platform_api_reader'));
 
@@ -21,7 +20,6 @@ const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
    depth, name, brief, tools_ceiling, status)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'helper', 'b', '["files.read"]', 'running')`;
 
-/** A runtime.sub_agent row of `userId`; returns its id. */
 async function subAgent(
   userId: string,
   s: { parent: string; root: string; child: string; parentSubAgentId?: string },
@@ -37,7 +35,6 @@ const INSERT_TASK = `INSERT INTO runtime.task
   (id, owner_agent_id, parent_task_id, status, user_id, mode, delegation_depth)
   VALUES ($1, $2, $3, 'running', $4, 'normal', $5)`;
 
-/** A runtime.task row of `userId` made by delegate_task under `parent` (no sub_agent row). */
 async function delegated(userId: string, id: string, parent: string | null): Promise<void> {
   const depth = parent === null ? 0 : 1;
   await withUserContext(pool, userId, (c) =>

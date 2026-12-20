@@ -1,11 +1,3 @@
-/**
- * The room lead rule over real Postgres RLS: a room with 2 or more agents gets a lead at creation,
- * keeps it on PATCH, gets one when an added member makes a leadless room reach 2 agents, and
- * passes it to the earliest-joined remaining member when the lead leaves.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
- * the DB CI job.
- */
 import { withUserContext } from '@magnet/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRoomsHarness } from './rooms-harness.js';
@@ -24,9 +16,7 @@ interface RoomJson {
 }
 
 describe.skipIf(databaseUrl === undefined)('room lead (requires DATABASE_URL)', () => {
-  /** A's default agent names no agent, so no member is the default. */
   let h: RoomsHarness;
-  /** A's default agent is agentA2. */
   let d: RoomsHarness;
 
   beforeAll(async () => {
@@ -44,7 +34,6 @@ describe.skipIf(databaseUrl === undefined)('room lead (requires DATABASE_URL)', 
   };
   const get = async (on: RoomsHarness, id: string): Promise<RoomJson> =>
     (await (await on.call('GET', `/v1/rooms/${id}`, 'a')).json()) as RoomJson;
-  /** A 2+ agent room without a lead, as rooms made before the lead rule were (legacy). */
   const legacyLeadless = async (on: RoomsHarness, agentIds: string[]): Promise<RoomJson> => {
     const room = await create(on, { agent_ids: agentIds });
     await withUserContext(on.admin, on.userA, (c) =>
@@ -115,7 +104,6 @@ describe.skipIf(databaseUrl === undefined)('room lead (requires DATABASE_URL)', 
     await h.call('PUT', `/v1/rooms/${legacy.id}/members/${third}`, 'a', { wake: 'all' });
     const filled = await get(h, legacy.id);
     expect(filled.version).toBe(legacy.version + 1);
-    // The two founders joined together; the tie on joined_at breaks on agent id.
     expect(filled.lead_agent_id).toBe([h.agentA, h.agentA2].sort()[0]);
   });
 

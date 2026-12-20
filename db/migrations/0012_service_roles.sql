@@ -1,6 +1,3 @@
--- Owning component: operational-store (per-service least-privilege roles; additive).
--- Existing guard grants (0010) are left untouched. Tenant writes still need
--- app.user_id because every tenant_isolation policy continues to apply.
 DO $$
 DECLARE
   r text;
@@ -29,53 +26,41 @@ GRANT USAGE ON SCHEMA history TO agent_worker_writer, memory_engine_reader;
 GRANT USAGE ON SCHEMA memory TO memory_engine_reader;
 GRANT USAGE ON SCHEMA runtime TO runtime_service;
 GRANT USAGE ON SCHEMA registry TO registry_service;
--- Agent Registry's Principals RPC (used by Policy Guard) reads grants.
 GRANT USAGE ON SCHEMA policy TO registry_service;
 GRANT SELECT ON policy."grant" TO registry_service;
--- Platform API's task board reads tasks (tenant_isolation still applies).
 GRANT USAGE ON SCHEMA runtime TO platform_api_reader;
 GRANT SELECT ON runtime.task TO platform_api_reader;
 
--- event-log: writers may only append; readers may only read.
 GRANT INSERT ON event_log.event TO event_ingestion_writer, agent_worker_writer, runtime_service;
 GRANT SELECT ON event_log.event TO platform_api_reader, runtime_service;
 
--- Agent Worker may emit only model-call summaries and replies.
 DROP POLICY IF EXISTS agent_worker_insert_types ON event_log.event;
 CREATE POLICY agent_worker_insert_types ON event_log.event
   AS RESTRICTIVE FOR INSERT TO agent_worker_writer
   WITH CHECK (type IN ('step.model_call', 'agent.reply') AND trust = 'untrusted');
 
--- Runtime may emit only task lifecycle events.
 DROP POLICY IF EXISTS runtime_insert_types ON event_log.event;
 CREATE POLICY runtime_insert_types ON event_log.event
   AS RESTRICTIVE FOR INSERT TO runtime_service
   WITH CHECK (type LIKE 'task.%' AND trust = 'system');
 
--- Runtime's subscriber reads the stream across tenants.
 DROP POLICY IF EXISTS runtime_subscriber_read ON event_log.event;
 CREATE POLICY runtime_subscriber_read ON event_log.event
   FOR SELECT TO runtime_service USING (true);
 
--- history (Agent Worker writes turns; Memory Engine reads them).
 GRANT INSERT, SELECT ON history.interaction_turn TO agent_worker_writer;
 GRANT SELECT ON history.interaction_turn TO memory_engine_reader;
 GRANT SELECT ON memory.memory_item TO memory_engine_reader;
 
--- runtime (subscription_cursor grants live in 0013, which creates the table).
 GRANT SELECT, INSERT, UPDATE ON runtime.task TO runtime_service;
 
--- registry (EXECUTE on registry functions is granted in 0014).
 GRANT SELECT, INSERT, UPDATE ON registry.agent, registry.agent_definition, registry."user"
   TO registry_service;
--- AgentAdmin: handles (expired reservations are deleted on claim), deployments, evals
--- (0011_registry_lifecycle) and agent requests.
 GRANT SELECT, INSERT, UPDATE, DELETE ON registry.handle TO registry_service;
 GRANT SELECT, INSERT ON registry.deployment TO registry_service;
 GRANT SELECT, INSERT, UPDATE ON registry.definition_eval, registry.agent_request
   TO registry_service;
 
--- Dev service roles inherit the NOLOGIN roles, only where they exist.
 DO $$
 DECLARE
   pair text[];

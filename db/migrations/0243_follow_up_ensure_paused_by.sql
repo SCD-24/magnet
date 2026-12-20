@@ -1,18 +1,5 @@
--- Owning component: operational-store (the pull request follow-up routine; additive, idempotent).
--- Refs #987, #544. scheduling.plan_follow_up_ensure (0212) switched on any off plan routine whose end
--- time is ahead, so a re-ship of the plan by an unattended run switched back on a follow-up the
--- user had paused (paused_by = 'user', 0239). The store's assertMayEnable does not run on this path.
--- ensure now switches a routine on only when the user did not pause it (paused_by IS DISTINCT FROM
--- 'user'): a NULL pauser is a routine the plan's own stop function switched off (0205), which a
--- reopened and re-shipped plan must still resume. The same UPDATE clears paused_by, as the store does
--- when it switches a routine on. A user-paused routine stays off and ensure answers false (the
--- ship stands, as for the routine cap). Nothing else changes; only the function is replaced, with
--- the owner and grants of 0212. The four-argument wrapper (0212) calls this function.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- ensure with a cadence -> whether the plan's routine is enabled. NULL plan, agent or label, or
--- days outside 1..30: 'plan_invalid'. p_minutes 15 or 60 gives that cadence, anything else 30.
 CREATE OR REPLACE FUNCTION scheduling.plan_follow_up_ensure(
   p_plan_id public.ulid, p_agent_id public.ulid, p_label text, p_days integer, p_minutes integer)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER

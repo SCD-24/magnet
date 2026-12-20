@@ -1,6 +1,3 @@
-//! Unit tests for the keep-awake shapes: `keep_awake_minutes` on `start_program` and the
-//! `keep_program_awake` action.
-
 use serde_json::{json, Value};
 
 use crate::input::{
@@ -8,13 +5,11 @@ use crate::input::{
     KEEP_AWAKE_MINUTES_MIN, PROGRAM_NAME_MAX_CHARS,
 };
 
-// Takes the arguments by value so each case reads as one literal.
 #[allow(clippy::needless_pass_by_value)]
 fn program_input(action: &str, args: Value) -> Option<Input> {
     input_of(&format!("computer@1:{action}"), &args)
 }
 
-/// Out-of-range and non-integer minutes, shared by both shapes.
 fn bad_minutes() -> [Value; 6] {
     [
         json!(0),

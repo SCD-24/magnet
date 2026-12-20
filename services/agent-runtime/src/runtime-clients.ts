@@ -17,31 +17,22 @@ import type { Config } from './config.js';
 import { spireEntriesFromConfig } from './spire-entries.js';
 import type { SpireEntries } from './spire-entries.js';
 
-/** Config narrowed to the keys the runtime needs. */
 export type RuntimeConfig = Config & {
   DATABASE_URL: string;
   REGISTRY_URL: string;
   MEMORY_ENGINE_URL: string;
 };
 
-/** Test seam: replaces a client the runtime would otherwise build from its configuration. */
 export interface RuntimeOverrides {
-  /** Policy Guard stand-in; with it send_agent_message is on although GUARD_URL is unset. */
   guard?: GuardClient;
 }
 
-/** The RUNTIME_TLS_* files, when all three are set (config.ts enforces all or none for tools). */
 function tlsFiles(config: Config): { cert: string; key: string; ca: string } | undefined {
   const { RUNTIME_TLS_CERT: cert, RUNTIME_TLS_KEY: key, RUNTIME_TLS_CA: ca } = config;
   if (cert === undefined || key === undefined || ca === undefined) return undefined;
   return { cert, key, ca };
 }
 
-/**
- * Read the RUNTIME_TLS_* files.
- * @param config - runtime configuration.
- * @throws when the RUNTIME_TLS_* trio is not set.
- */
 export function tlsMaterial(config: Config) {
   const files = tlsFiles(config);
   if (files === undefined) {
@@ -54,11 +45,6 @@ export function tlsMaterial(config: Config) {
   };
 }
 
-/**
- * mTLS material when the URL is https:// (plaintext for http://, as Compose uses); throws if the trio is unset.
- * @param config - runtime configuration.
- * @param url - the peer's base URL.
- */
 export function peerTls(
   config: Config,
   url: string,
@@ -66,12 +52,6 @@ export function peerTls(
   return url.startsWith('https://') ? { tls: tlsMaterial(config) } : {};
 }
 
-/**
- * Tool catalog client over mTLS as the agent-runtime workload.
- * @param config - runtime configuration.
- * @param logger - service logger.
- * @returns the ToolCatalog client, or undefined (agents get no catalog tools) when not configured.
- */
 function toolCatalogClient(config: RuntimeConfig, logger: Logger) {
   if (config.TOOL_REGISTRY_URL === undefined || tlsFiles(config) === undefined) {
     const missing = [
@@ -90,7 +70,6 @@ function toolCatalogClient(config: RuntimeConfig, logger: Logger) {
   });
 }
 
-/** Guard client over mTLS as the agent-runtime workload; absent when GUARD_URL is unset. */
 function guardClient(config: RuntimeConfig, logger: Logger) {
   if (config.GUARD_URL === undefined) {
     logger.warn(
@@ -102,11 +81,6 @@ function guardClient(config: RuntimeConfig, logger: Logger) {
   return createGrpcClient(PolicyGuard, { baseUrl: config.GUARD_URL, tls: tlsMaterial(config) });
 }
 
-/**
- * Model gateway ProviderConnections client (HasCredentials for the web-search key); mTLS when the
- * URL is https:// and the RUNTIME_TLS_* trio is set. Absent when MODEL_GATEWAY_URL is unset (web_search is then not offered).
- * Exported for tests.
- */
 export function providerConnectionsClient(config: RuntimeConfig) {
   if (config.MODEL_GATEWAY_URL === undefined) return undefined;
   const tls =
@@ -119,12 +93,6 @@ export function providerConnectionsClient(config: RuntimeConfig) {
   });
 }
 
-/**
- * Model gateway ModelGateway client (RouteModel for a spawned sub-agent's model); mTLS when the
- * URL is https:// and the RUNTIME_TLS_* trio is set. Absent when MODEL_GATEWAY_URL is unset
- * (every sub-agent then runs on its parent's model). Exported for tests.
- * @param config - runtime configuration.
- */
 export function modelGatewayClient(config: RuntimeConfig) {
   if (config.MODEL_GATEWAY_URL === undefined) return undefined;
   const tls =
@@ -137,13 +105,6 @@ export function modelGatewayClient(config: RuntimeConfig) {
   });
 }
 
-/**
- * computer-runtime client (GetComputerSettings for the agent's placement, ClearTaskScratch for an
- * ended task); mTLS when the URL is https:// and the RUNTIME_TLS_* trio is set. Absent when
- * COMPUTER_URL is unset or the trio is missing for an https URL (the placement is then reported as
- * unknown and no scratch folder is cleared).
- * Exported for tests.
- */
 export function computerClient(config: RuntimeConfig) {
   const url = config.COMPUTER_URL;
   if (url === undefined) return undefined;
@@ -155,10 +116,6 @@ export function computerClient(config: RuntimeConfig) {
 const withAt = (handle: string): string =>
   handle === '' || handle.startsWith('@') ? handle : `@${handle}`;
 
-/**
- * Registry Agents client whose ResolveHandle accepts the bare handle that message mentions and
- * `send_agent_message` carry: the registry stores handles `@`-prefixed, so a bare one never matched.
- */
 function agentsClient(config: RuntimeConfig): Client<typeof Agents> {
   const client = createGrpcClient(Agents, {
     baseUrl: config.REGISTRY_URL,
@@ -169,7 +126,6 @@ function agentsClient(config: RuntimeConfig): Client<typeof Agents> {
   return { ...client, resolveHandle };
 }
 
-/** The clients grpcClients builds. */
 export interface GrpcClients {
   agents: ReturnType<typeof agentsClient>;
   memory: ReturnType<typeof createGrpcClient<typeof MemoryContext>>;
@@ -182,12 +138,6 @@ export interface GrpcClients {
   spire: SpireEntries;
 }
 
-/**
- * Every gRPC client the runtime activities and subscribers use.
- * @param config - runtime configuration.
- * @param logger - service logger.
- * @param overrides - test seam: clients to use instead of the configured ones.
- */
 export function grpcClients(
   config: RuntimeConfig,
   logger: Logger,

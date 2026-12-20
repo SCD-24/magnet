@@ -34,7 +34,6 @@ describe('workflow-bound payloads: AAD magnet/v1|namespace|workflowId (#946 step
       activityId: 'a1',
       isLocal: false,
     };
-    // An activity retried or rescheduled gets another activityId or isLocal: they must not matter.
     expect(workflowAad(activity)).toEqual(
       workflowAad({ ...activity, activityId: 'a2', isLocal: true }),
     );

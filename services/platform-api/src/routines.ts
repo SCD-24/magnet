@@ -18,13 +18,9 @@ import { fail, invalidBody, invalidField, readBody, send } from './rooms-http.js
 import type { Outcome } from './rooms-http.js';
 import { readRuns } from './routine-runs.js';
 
-/** Path of the per-agent routines collection; capture 1 is the agent id (GET list, POST create). */
 export const AGENT_ROUTINES_PATH = /^\/v1\/agents\/([^/]+)\/routines$/;
-/** Path of one routine; capture 1 is the routine id (PATCH update, DELETE). */
 export const ROUTINE_PATH = /^\/v1\/routines\/([^/]+)$/;
-/** Path of one routine's run history; capture 1 is the routine id (GET). */
 export const ROUTINE_RUNS_PATH = /^\/v1\/routines\/([^/]+)\/runs$/;
-/** Dependencies of the routines endpoints. */
 export interface RoutinesDeps {
   pool: pg.Pool;
 }
@@ -35,20 +31,13 @@ const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-/** Prompt up to 16384 characters, each up to 4 bytes of UTF-8, plus the other fields. */
 const MAX_BODY_BYTES = 80_000;
 
-/** Update body: the contract's editable fields plus the optional version the caller last saw. */
 const updateBody = UpdateRoutine.extend({
   expected_version: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
 });
 type Update = z.infer<typeof updateBody>;
 
-/**
- * Whether a request is one of the routines routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isRoutineRoute(method: string | undefined, path: string): boolean {
   if (AGENT_ROUTINES_PATH.test(path)) return method === 'GET' || method === 'POST';
   if (ROUTINE_RUNS_PATH.test(path)) return method === 'GET';
@@ -59,7 +48,6 @@ const routineNotFound = (): Outcome => fail(HTTP_NOT_FOUND, 'not_found', 'routin
 const invalidId = (what: string): Outcome =>
   fail(HTTP_BAD_REQUEST, 'invalid_id', `invalid ${what} id`);
 
-/** Map a store failure to the API's error body; anything else is rethrown. */
 function storeFailure(err: unknown): Outcome {
   if (!(err instanceof RoutineStoreError)) throw err;
   const { code, message, detail } = err;
@@ -79,11 +67,6 @@ async function guarded(run: () => Promise<Outcome>): Promise<Outcome> {
   }
 }
 
-/**
- * The routine as the API returns it: the stored routine plus its `spec_hash` (agent, kind, event
- * filter and prompt, the hash a grant is bound to), so a client can send the hash it showed the
- * user when it issues a grant and can tell when a grant no longer matches.
- */
 async function withSpecHash(routine: RoutineJson): Promise<RoutineJson & { spec_hash: string }> {
   return { ...routine, spec_hash: await routineSpecHash(routine) };
 }
@@ -125,7 +108,6 @@ async function listRuns(
   });
 }
 
-/** Validate a create body for the agent in the path (the body's agent_id is optional). */
 function parseCreate(agentId: string, raw: unknown): Outcome | { value: CreateRoutine } {
   const bodyAgent = (raw as { agent_id?: unknown } | null)?.agent_id;
   if (bodyAgent !== undefined && bodyAgent !== agentId) {
@@ -174,7 +156,6 @@ async function create(
   return guarded(() => withUserContext(deps.pool, userId, (c) => insert(c, userId, value)));
 }
 
-/** Convert the API's snake_case patch to the store's, leaving absent fields absent. */
 function toStorePatch(patch: Update): RoutinePatch {
   const { event_filter: eventFilter, delivery_room_id: deliveryRoomId, ...rest } = patch;
   const withFilter = eventFilter === undefined ? rest : { ...rest, eventFilter };
@@ -214,17 +195,6 @@ async function remove(deps: RoutinesDeps, userId: string, routineId: string): Pr
   );
 }
 
-/**
- * Handle the routines routes: GET and POST /v1/agents/:id/routines, PATCH and DELETE
- * /v1/routines/:id, GET /v1/routines/:id/runs. Every query runs under the caller's tenant
- * context, so another user's agent or routine is indistinguishable from a missing one (404).
- * @param deps - database pool.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param q - query parameters.
- * @param res - response.
- */
 export async function handleRoutines(
   deps: RoutinesDeps,
   userId: string,

@@ -42,7 +42,6 @@ describe('schema hash and ids (no DB)', () => {
     const ids = [a, b].map((t) => mcpToolId('SRV', t.name, slugs));
     expect(new Set(ids).size).toBe(2);
     for (const id of ids) expect(id).toMatch(/^mcp_SRV_files_read_[0-9a-f]{8}$/);
-    // stable across runs and across the order the server lists its tools in
     expect(toolSlugs([b.name, a.name])).toEqual(slugs);
     expect(mcpToolId('SRV', a.name, slugs)).toBe('mcp_SRV_files_read_601e4eb6');
     const target = { id: 'SRV', userId: 'U', prefix: 'p', slugs };
@@ -59,7 +58,6 @@ describe('schema hash and ids (no DB)', () => {
       { ...search, name: 'files_read' },
     ];
     const slugs = toolSlugs(tools.map((t) => t.name));
-    // `files_read` needs no sanitizing, so it keeps its id; only the changed name is suffixed
     expect(mcpToolId('SRV', 'files_read', slugs)).toBe('mcp_SRV_files_read');
     expect(mcpToolId('SRV', 'files.read', slugs)).toMatch(/^mcp_SRV_files_read_[0-9a-f]{8}$/);
     expect(mcpToolId('SRV', 'post:msg @x y', toolSlugs(['post:msg @x y']))).toBe(
@@ -71,8 +69,6 @@ describe('schema hash and ids (no DB)', () => {
   });
 
   it('never gives a user or MCP tool a first-party id (#861)', () => {
-    // A user tool id is a newUlid(), an MCP tool id starts with mcp_. api-contract checks the
-    // first-party ids against these same two shapes; a change here must change that test too.
     const userToolId = newUlid();
     expect(userToolId).toMatch(/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/);
     for (const name of ['files', 'web_fetch', ...FIRST_PARTY_TOOL_IDS]) {

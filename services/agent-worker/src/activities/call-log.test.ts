@@ -13,10 +13,6 @@ import { addStepUsage, addUsage, emptyUsage, fromStepUsage, toStepUsage } from '
 
 const START_MS = 1_760_000_000_000;
 const STEP_MS = 2_000;
-/**
- * Temporal's default warning threshold for one payload (512 KiB). A step's usage, call log
- * included, travels in heartbeat details and in a suspended step's state, both Temporal payloads.
- */
 const TEMPORAL_PAYLOAD_WARN_BYTES = 512 * 1024;
 
 function entry(round: number): StepCallLogEntry {

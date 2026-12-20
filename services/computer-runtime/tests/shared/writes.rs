@@ -85,8 +85,6 @@ async fn commit_replace_move_and_delete_keep_versions_and_audit_every_change() {
             ev("shared_file.written"),
         ]
     );
-    // Rejected calls left no event behind; the feed shows the survivor, then the moved-away
-    // and the deleted path as tombstones.
     assert_eq!(
         feed(&svc, &c, "").await,
         [
@@ -142,7 +140,6 @@ async fn only_agents_with_a_desktop_on_a_shared_vm_may_write() {
     let c = caller(&e).await;
     let svc = service(&e, 1, 1_000);
 
-    // Another user's VM id, a VM of this user without the agent's desktop, an isolated VM.
     let stranger = caller(&e).await;
     let wrong_vm = Caller {
         vm_id: stranger.vm_id.clone(),
@@ -188,7 +185,6 @@ async fn only_agents_with_a_desktop_on_a_shared_vm_may_write() {
     assert!(svc.put(&c, "a", &sha(1), 1, "", None).await.is_ok());
 }
 
-/// Creates room `room` of `c`'s user, archived when `archived`, with `c`'s agent as a member.
 async fn room_with_agent(e: &Env, c: &Caller, room: &str, archived: bool) {
     let mut tx = e.admin.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -255,7 +251,6 @@ async fn enforce_holds_sync_writes_to_the_own_folder_and_member_rooms_and_off_ke
         assert_eq!(enforce.delete(&c, bad, None).await.map(drop), refused);
     }
 
-    // Off (an operator setting) still takes the root and the other agent's folder.
     let off = service(&e, 1, 1_000).with_write_scope(SyncWriteScope::Off);
     off.put(&c, &other, &sha(2), 1, "", None).await.unwrap();
     off.commit(&c, &other, &sha(2), 1, "", None).await.unwrap();
@@ -274,11 +269,9 @@ async fn a_path_written_again_after_a_delete_or_move_never_reuses_a_version() {
         async move { svc.commit(c, path, &sha(n), 1, "", Some(expected)).await }
     };
 
-    // The VM knows data.csv at version 1; the user deletes it and uploads a new one.
     push("data.csv", 1, 0).await.unwrap();
     svc.delete(&c, "data.csv", Some(1)).await.unwrap();
     assert_eq!(push("data.csv", 2, 0).await.unwrap().version, 2);
-    // The VM's stale push, delete and move are refused instead of replacing the new file.
     assert_eq!(
         push("data.csv", 3, 1).await.unwrap_err(),
         SharedError::VersionConflict
@@ -294,7 +287,6 @@ async fn a_path_written_again_after_a_delete_or_move_never_reuses_a_version() {
         SharedError::VersionConflict
     );
 
-    // A file moved onto a deleted path continues that path's versions.
     svc.delete(&c, "data.csv", Some(2)).await.unwrap();
     push("new.csv", 4, 0).await.unwrap();
     let moved = svc
@@ -308,8 +300,6 @@ async fn a_path_written_again_after_a_delete_or_move_never_reuses_a_version() {
     );
 }
 
-/// Object keys `user` released so far, sorted (read as `platform_api_files`, which may also
-/// write them).
 pub(super) async fn released(e: &Env, user: &str) -> Vec<String> {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     let keys: Vec<String> = sqlx::query_scalar(
@@ -345,7 +335,6 @@ async fn an_overwrite_commit_and_a_delete_record_a_release_in_their_own_transact
         released(&e, &c.user_id).await.is_empty(),
         "the same bytes again keep the same key"
     );
-    // A refused overwrite rolls its release back with the rest.
     svc.commit(&c, "a.txt", &sha(2), 10, "", Some(1))
         .await
         .unwrap_err();

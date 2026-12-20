@@ -27,7 +27,6 @@ const MIRROR_FUNCTIONS = [
   'dev_setting_mirror_row',
   'dev_setting_mirror_put',
 ];
-/** What the catalog still holds of the three tables, the six mirror functions and the trigger. */
 const LEFT_SQL = `SELECT
   (SELECT count(*)::int FROM unnest(ARRAY['runtime.dev_agent_setting', 'runtime.repo_setting',
     'runtime.dev_user_setting']) t WHERE to_regclass(t) IS NOT NULL) AS tables,
@@ -38,7 +37,6 @@ const LEFT_SQL = `SELECT
 const GONE = { tables: 0, functions: 0, triggers: 0 };
 const STORE_SQL = `SELECT scope, scope_id, key, value, updated_at FROM runtime.dev_setting
   WHERE user_id = $1 ORDER BY scope, scope_id, key`;
-/** The definitions 0218 replaces; a second apply must leave them as the first left them. */
 const DEFS_SQL = `SELECT p.proname, pg_get_functiondef(p.oid) AS def, p.proacl::text AS acl,
     pg_get_userbyid(p.proowner) AS owner
   FROM pg_proc p WHERE p.pronamespace = 'runtime'::regnamespace AND p.proname IN
@@ -48,12 +46,10 @@ const NOTICE = /^0218: dropping runtime\.dev_agent_setting \((\d+) rows\)/;
 
 type Row = Record<string, unknown>;
 
-/** The tables, mirror functions and store triggers the catalog holds. */
 async function left(c: pg.Client): Promise<unknown> {
   return (await c.query(LEFT_SQL, [MIRROR_FUNCTIONS])).rows[0];
 }
 
-/** Applies 0218 as the migrator, with no app.user_id; returns its NOTICE. */
 async function drop(c: pg.Client): Promise<string> {
   await c.query('RESET ROLE');
   await asTenant(c, NO_TENANT);
@@ -70,13 +66,11 @@ async function drop(c: pg.Client): Promise<string> {
   return notes.find((m) => NOTICE.test(m)) ?? '';
 }
 
-/** Calls `sql` (one jsonb result named r) as platform_api_plans in tenant A. */
 async function call(c: pg.Client, sql: string, params: unknown[]): Promise<Row> {
   await asRole(c, USER_ROLE, A);
   return (await c.query<{ r: Row }>(`SELECT ${sql} AS r`, params)).rows[0]!.r;
 }
 
-/** Sets require_gate, no_checks and follow_up_days of A through the three write functions. */
 async function writeThree(c: pg.Client): Promise<void> {
   await call(c, 'runtime.dev_agent_setting_set($1, true, NULL)', [AGENT]);
   await call(c, 'runtime.repo_setting_set($1, true)', [REPO_KEY]);
@@ -148,9 +142,5 @@ describe.skipIf(!dbUrl)('drop of the old dev settings tables (0218, integration)
       const at = MIGRATION.indexOf('SET LOCAL lock_timeout');
       expect(at).toBeLessThan(MIGRATION.indexOf('LOCK TABLE'));
       expect(at).toBeLessThan(MIGRATION.indexOf('ALTER TABLE'));
-      const header = MIGRATION.replace(/\n-- /g, ' ');
-      expect(header).toContain(
-        'On a lock timeout or a deadlock error nothing has changed; run the migration again.',
-      );
     }));
 });

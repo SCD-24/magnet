@@ -1,8 +1,3 @@
-//! `devflow changes <base>..<head>`: the changed files of a range, the ones that
-//! define what the checks are, the skip markers added, and a hash of the lockfiles
-//! and toolchain files at the head. The lists below are data, like the manifest
-//! table in `map.rs`; nothing is read from the repository to extend them.
-
 use std::fs;
 use std::path::Path;
 
@@ -17,25 +12,18 @@ use crate::out::{Fail, Report};
 use crate::search::is_test_path;
 use crate::secrets::added_lines;
 
-/// Version of the lists in this file; raised whenever one of them changes.
 pub const CHANGES_LISTS_VERSION: u32 = 2;
 
-/// Most changed files listed.
 const CHANGED_MAX: usize = 2000;
 
-/// Most skip markers listed.
 const MARKERS_MAX: usize = 200;
 
-/// Text of the exit-2 failure for a repository whose history can be rewritten.
 pub const REFUSED: &str = "refused: grafts or a shallow repository";
 
-/// Environment of every git run of `changes` and `secrets`.
 const STRICT_ENV: &[(&str, &str)] = &[("GIT_NO_REPLACE_OBJECTS", "1"), ("GIT_ATTR_NOSYSTEM", "1")];
 
-/// Config of every git run of `changes` and `secrets`, before the subcommand.
 const STRICT_CONFIG: &[&str] = &["-c", "core.attributesFile=/dev/null"];
 
-/// Flags of every diff `changes` runs.
 const DIFF_FLAGS: &[&str] = &[
     "--no-ext-diff",
     "--no-textconv",
@@ -44,7 +32,6 @@ const DIFF_FLAGS: &[&str] = &[
     "--no-color",
 ];
 
-/// File names that define the checks, besides the manifests.
 const CHECK_NAMES: &[&str] = &[
     ".gitattributes",
     "Makefile",
@@ -63,7 +50,6 @@ const CHECK_NAMES: &[&str] = &[
     "build.gradle.kts",
 ];
 
-/// File name starts that define the checks.
 const CHECK_PREFIXES: &[&str] = &[
     "jest.config.",
     "vitest.config.",
@@ -78,16 +64,12 @@ const CHECK_PREFIXES: &[&str] = &[
     "deno.json",
 ];
 
-/// File name ends that define the checks.
 const CHECK_SUFFIXES: &[&str] = &[".mk"];
 
-/// Paths (at the root or below any folder) that define the checks.
 const CHECK_PATHS: &[&str] = &[".cargo/config", ".cargo/config.toml"];
 
-/// Folders (at the root or below any folder) whose files define the checks.
 const CHECK_DIRS: &[&str] = &[".yarn/releases/"];
 
-/// Patterns of an added line that skips, narrows or defers tests.
 const SKIP_MARKERS: &[&str] = &[
     r"\.skip\(",
     r"\bxit\(",
@@ -108,7 +90,6 @@ const SKIP_MARKERS: &[&str] = &[
     r"\bskipIf\b",
 ];
 
-/// File names of lockfiles and toolchain files that go into `depsHash`.
 const LOCKFILES: &[&str] = &[
     "package-lock.json",
     "pnpm-lock.yaml",
@@ -130,17 +111,12 @@ const LOCKFILES: &[&str] = &[
     ".tool-versions",
 ];
 
-/// One changed file of the range.
 struct Change {
-    /// `A`, `M` or `D`.
     status: String,
-    /// Path in the repository.
     path: String,
-    /// The file defines what the checks are.
     check: bool,
 }
 
-/// `devflow changes <base>..<head>`.
 pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let root = &ctx.repo.root;
     let (range, head) = parse_range(args)?;
@@ -151,13 +127,11 @@ pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     Ok(report(range, &changes, &markers, &deps))
 }
 
-/// Git through the wrapper with the extra hardening of `changes` and `secrets`.
 pub fn strict_git(root: &Path, args: &[&str]) -> Result<GitOutput, Fail> {
     let all: Vec<&str> = STRICT_CONFIG.iter().chain(args).copied().collect();
     git::run_env(root, STRICT_ENV, &all)
 }
 
-/// Fails with [`REFUSED`] when the repository is shallow or has a non-empty grafts file.
 pub fn refuse_unsafe(root: &Path) -> Result<(), Fail> {
     let shallow = strict_stdout(root, &["rev-parse", "--is-shallow-repository"])?;
     let grafts = strict_stdout(root, &["rev-parse", "--git-path", "info/grafts"])?;
@@ -168,7 +142,6 @@ pub fn refuse_unsafe(root: &Path) -> Result<(), Fail> {
     Ok(())
 }
 
-/// The stdout of a strict git run; a usage error naming the subcommand when it fails.
 fn strict_stdout(root: &Path, args: &[&str]) -> Result<String, Fail> {
     let output = strict_git(root, args)?;
     if output.success() {
@@ -178,7 +151,6 @@ fn strict_stdout(root: &Path, args: &[&str]) -> Result<String, Fail> {
     Err(Fail::usage(format!("git {sub} failed: {}", output.stderr)))
 }
 
-/// The one `<base>..<head>` argument, both full object ids; returns it and the head.
 fn parse_range(args: &[String]) -> Result<(&str, &str), Fail> {
     let usage = || Fail::usage("usage: devflow changes <base>..<head> (full object ids)");
     let [range] = args else {
@@ -194,7 +166,6 @@ fn is_object_id(text: &str) -> bool {
     matches!(text.len(), 40 | 64) && text.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-/// Every changed file of the range, in git's order; a type change counts as `M`.
 fn changed(root: &Path, range: &str) -> Result<Vec<Change>, Fail> {
     let mut args = vec!["diff", "--name-status", "-z"];
     args.extend_from_slice(DIFF_FLAGS);
@@ -213,7 +184,6 @@ fn changed(root: &Path, range: &str) -> Result<Vec<Change>, Fail> {
     Ok(found)
 }
 
-/// True when the file defines what the checks are, or is a deleted test file.
 fn is_check_file(path: &str, status: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     let under = |part: &str| path.starts_with(part) || path.contains(&format!("/{part}"));
@@ -229,7 +199,6 @@ fn is_check_file(path: &str, status: &str) -> bool {
         || (status == "D" && is_test_path(path))
 }
 
-/// `path:line` of the added lines that match a skip marker, at most [`MARKERS_MAX`].
 fn skip_markers(root: &Path, range: &str) -> Result<Vec<String>, Fail> {
     let mut args = vec!["-c", "core.quotepath=off", "diff", "--unified=0", "--text"];
     args.extend_from_slice(DIFF_FLAGS);
@@ -250,7 +219,6 @@ fn is_lockfile(name: &str) -> bool {
             && name.rsplit_once('.').is_some_and(|(_, e)| e == "txt"))
 }
 
-/// sha256 hex over `path NUL blob-id LF` of every lockfile at `head`, in path order.
 fn deps_hash(root: &Path, head: &str) -> Result<String, Fail> {
     let text = strict_stdout(root, &["ls-tree", "-r", "-z", "--full-tree", head])?;
     let mut entries: Vec<(&str, &str)> = text

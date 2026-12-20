@@ -20,7 +20,6 @@ const ITEM: PlanListItem = {
   updated_at: '2026-11-17T10:00:00Z',
 };
 
-/** The plan detail the api answers for a listed plan. */
 function detail(item: PlanListItem): PlanDetail {
   return {
     ...item,

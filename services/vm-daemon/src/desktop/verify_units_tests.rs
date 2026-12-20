@@ -1,7 +1,3 @@
-//! Tests of what a verify run is made of: the validation of its request, the command lines of
-//! its units and the wrapper script, which runs for real under `/bin/sh`; and of what a daemon
-//! start clears.
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::process::Command;
@@ -21,14 +17,12 @@ use crate::transport::Transport;
 
 const UPLOAD_PACK: &str =
     "--upload-pack=git -c safe.directory=* -c uploadpack.allowAnySHA1InWant=true upload-pack";
-/// The properties every verify unit starts with, before its `RuntimeMaxSec`.
 const COMMON: &str = "NoNewPrivileges=yes|PrivateDevices=yes|ProtectSystem=strict|\
     ProtectKernelTunables=yes|ProtectControlGroups=yes|RestrictSUIDSGID=yes|UMask=0077|\
     PrivateTmp=yes|ProtectHome=tmpfs|RestrictAddressFamilies=AF_UNIX|\
     InaccessiblePaths=-/etc/magnet -/var/lib/magnet -/etc/shadow|\
     Environment=GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null";
 
-/// What `StartVerify` answers to `request(0)` after `change`.
 fn refused(change: impl FnOnce(&mut StartVerifyRequest)) -> DesktopError {
     let mut req = request(0);
     change(&mut req);
@@ -39,7 +33,6 @@ pub(super) fn places() -> Places {
     Places::new("/home", ID, "k1", SHA, RUN)
 }
 
-/// The values of the unit's `--property` flags, in order.
 pub(super) fn props(cmd: &Cmd) -> Vec<String> {
     let flags = cmd.args.iter().zip(cmd.args.iter().skip(1));
     let end = cmd.args.iter().position(|a| a == "--").unwrap();
@@ -47,21 +40,17 @@ pub(super) fn props(cmd: &Cmd) -> Vec<String> {
     props.map(|(_, value)| value.clone()).collect()
 }
 
-/// What the unit executes: everything after `--`.
 pub(super) fn argv(cmd: &Cmd) -> Vec<String> {
     let end = cmd.args.iter().position(|a| a == "--").unwrap();
     cmd.args[end + 1..].to_vec()
 }
 
-/// [`COMMON`] and the `RuntimeMaxSec` of a unit that may run `runtime_s` seconds; the setup
-/// may open IP sockets.
 fn common_props(runtime_s: u32) -> Vec<String> {
     let mut props: Vec<String> = COMMON.split('|').map(String::from).collect();
     props.push(format!("RuntimeMaxSec={runtime_s}"));
     props
 }
 
-/// [`common_props`] of the setup, whose families add IP.
 fn setup_common_props(runtime_s: u32) -> Vec<String> {
     let ip = "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6";
     let swap = |p: String| {
@@ -204,9 +193,7 @@ fn a_check_is_offline_with_read_only_deps_and_stores_and_the_setup_is_in_the_nam
         &format!("ReadWritePaths={writable}"),
         &env,
     ]);
-    // The unit may outlive the command's 90 s by the daemon's 10 s and the backstop's 5 s.
     assert_eq!(props(&unit), [common_props(105), own].concat());
-    // The command is one positional argument of the fixed script; systemd gets `$` doubled.
     let wrapper = TAIL_WRAPPER.replace('$', "$$");
     let run = ["/bin/sh", "-c", &wrapper, "verify", "echo $$HOME", "90"];
     assert_eq!(argv(&unit), strings(&run));
@@ -236,7 +223,6 @@ fn a_check_is_offline_with_read_only_deps_and_stores_and_the_setup_is_in_the_nam
     assert!(!unit.line().contains("/home/agent-"), "{}", unit.line());
 }
 
-/// Runs [`TAIL_WRAPPER`] on `script` with a limit of `limit_s` seconds, for real.
 fn wrapped(script: &str, limit_s: &str) -> (Option<i32>, String) {
     let args = ["-c", TAIL_WRAPPER, "verify", script, limit_s];
     let out = Command::new("/bin/sh").args(args).output().unwrap();
@@ -251,12 +237,10 @@ fn the_wrapper_keeps_the_exit_status_and_the_last_200_lines() {
     assert_eq!((lines.len(), lines[0], lines[199]), (200, "102", "last"));
 }
 
-// The one test that waits: the script's own limit of 1 s has to pass, on the real clock.
 #[test]
 fn the_wrapper_ends_a_command_at_its_limit_and_still_prints_its_output() {
     let started = Instant::now();
     let (code, output) = wrapped("echo partial; sleep 30", "1");
-    // What the daemon reports as timed out: the limit passed on its own clock.
     assert!(started.elapsed() >= Duration::from_secs(1));
     assert_eq!((code, output.as_str()), (Some(124), "partial\n"));
 }
@@ -278,7 +262,6 @@ async fn a_repository_that_is_not_the_agent_s_own_directory_is_refused() {
         assert_eq!(err, refused, "{rel}");
     }
     assert_eq!(f.host.lines(), NO_LINES);
-    // The uid the folder is checked against is the owner of the home, as the host reports it.
     f.host.reply("stat -c %u", 1, "");
     let spec = DesktopManager::verify_spec(request(0)).unwrap();
     let err = f.manager.start_verify(spec).await.unwrap_err();
@@ -304,7 +287,6 @@ async fn a_daemon_start_stops_leftover_units_and_clears_what_a_dead_daemon_left(
         fs::create_dir_all(root.join(name(n))).unwrap();
     }
     fs::create_dir_all(root.join("other")).unwrap();
-    // Two run folders of one agent; a symlinked agent folder and a symlinked `runs` are skipped.
     let base = format!("{}/.magnet-verify", f.manager.cfg.home_root);
     for dir in [format!("{ID}/runs/a"), format!("{ID}/runs/b"), "x".into()] {
         fs::create_dir_all(format!("{base}/{dir}")).unwrap();
@@ -312,7 +294,6 @@ async fn a_daemon_start_stops_leftover_units_and_clears_what_a_dead_daemon_left(
     symlink(format!("{base}/{ID}"), format!("{base}/link")).unwrap();
     symlink(format!("{base}/{ID}/runs"), format!("{base}/x/runs")).unwrap();
     let stop = "systemctl stop magnet-verify-*.service".to_string();
-    // Folders that are not the daemon's own (root's) are not listed at all.
     f.manager.verify.owner = f.uid + 1;
     f.manager.stop_leftover_verify_units().await;
     assert_eq!(f.host.lines(), std::slice::from_ref(&stop));

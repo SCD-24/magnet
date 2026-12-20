@@ -1,30 +1,17 @@
-//! The object store holding file bytes, and its S3/MinIO implementation.
-
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
 
 use super::listing::ListPage;
 use crate::presign::{Presigner, S3Config};
 
-/// The versioning state of the bucket, as `GetBucketVersioning` reports it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BucketVersioning {
-    /// Versioning was never enabled: the answer carries no `Status`. A `DeleteObject` removes the
-    /// bytes.
     Unversioned,
-    /// `Status` is `Enabled`: a `DeleteObject` only adds a delete marker and the bytes stay.
     Enabled,
-    /// `Status` is `Suspended`: versions written while it was enabled may still exist.
     Suspended,
 }
 
 impl BucketVersioning {
-    /// Reads the body of a `GetBucketVersioning` answer. Fails closed: `None` unless the body is
-    /// a `VersioningConfiguration` document (an optional XML declaration, then the root element
-    /// with any namespace prefix). Only such a document without a `Status` child counts as
-    /// never versioned; an empty body, an HTML page, an `Error` or a `ListBucketResult` is `None`,
-    /// as is a `Status` other than `Enabled` or `Suspended`, an unterminated or repeated `Status`
-    /// element, or a `Status` this reader does not recognise.
     #[must_use]
     pub fn parse(xml: &str) -> Option<Self> {
         let mut doc = xml.trim_start_matches('\u{feff}').trim();
@@ -43,7 +30,6 @@ impl BucketVersioning {
         };
         let start_tag_end = rest.find('>')?;
         let body = if rest[..start_tag_end].ends_with('/') {
-            // `<VersioningConfiguration .../>`: nothing may follow it.
             if rest.len() > start_tag_end + 1 {
                 return None;
             }
@@ -54,7 +40,6 @@ impl BucketVersioning {
         };
         let open = format!("<{prefix}Status>");
         let Some((_, after)) = body.split_once(&open) else {
-            // No `Status` child; any other mention of one is a form this reader cannot trust.
             return if body.contains("Status") {
                 None
             } else {
@@ -73,21 +58,13 @@ impl BucketVersioning {
     }
 }
 
-/// The object store holding file bytes.
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
-    /// Presigned PUT URL for `key`, valid [`EXPIRES_SECS`](crate::presign::EXPIRES_SECS) from
-    /// `now`, that accepts only a body of `size_bytes` bytes whose SHA-256 is `sha256` (sent as
-    /// `Content-Length` and `x-amz-content-sha256`). Fails on a malformed hash or length.
     fn put_url(&self, key: &str, sha256: &str, size_bytes: i64, now: i64)
         -> Result<String, String>;
-    /// Presigned GET URL for `key`.
     fn get_url(&self, key: &str, now: i64) -> String;
-    /// Size of the object at `key`, `None` when it does not exist.
     async fn size(&self, key: &str, now: i64) -> Result<Option<i64>, String>;
 
-    /// Stores `bytes` at `key` from this process (over an internal presigned URL signed for their
-    /// hash and length).
     async fn put_object(
         &self,
         _key: &str,
@@ -98,8 +75,6 @@ pub trait ObjectStore: Send + Sync {
         Err("put_object is not supported".to_string())
     }
 
-    /// The object at `key`, `None` when it does not exist; an object larger than `max_bytes`
-    /// is an error.
     async fn get_object(
         &self,
         _key: &str,
@@ -109,30 +84,20 @@ pub trait ObjectStore: Send + Sync {
         Err("get_object is not supported".to_string())
     }
 
-    /// Removes the object at `key`; removing an absent object succeeds.
     async fn delete_object(&self, _key: &str, _now: i64) -> Result<(), String> {
         Err("delete_object is not supported".to_string())
     }
 
-    /// [`delete_object`](Self::delete_object) that says whether a failure was a clear refusal.
-    /// The default cannot tell, so every failure is [`DeleteFailure::Unclear`], the safe reading.
     async fn try_delete_object(&self, key: &str, now: i64) -> Result<(), DeleteFailure> {
         self.delete_object(key, now)
             .await
             .map_err(DeleteFailure::Unclear)
     }
 
-    /// The bucket's versioning state (`s3:GetBucketVersioning`). The retention sweep runs only
-    /// while it is [`BucketVersioning::Unversioned`], because a delete on a versioned bucket
-    /// leaves the bytes behind. The error text carries no bucket name, key or path.
     async fn bucket_versioning(&self, _now: i64) -> Result<BucketVersioning, String> {
         Err("bucket_versioning is not supported".to_string())
     }
 
-    /// One `ListObjectsV2` page: up to `max_keys` objects in key order after `start_after`
-    /// (`None`: from the first). The orphan backfill (#1430, R6) lists the whole bucket this way,
-    /// the last key of a page being the `start_after` of the next. The page is parsed fail-closed
-    /// ([`ListPage::parse`]) and the error text carries no bucket, key or URL.
     async fn list_objects(
         &self,
         _start_after: Option<&str>,
@@ -143,19 +108,13 @@ pub trait ObjectStore: Send + Sync {
     }
 }
 
-/// How a delete that failed ended, for the sweep (#1450).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DeleteFailure {
-    /// The store answered and refused (a 4xx other than 408 and 429): it did not delete the
-    /// object and has nothing in flight.
     Refused(String),
-    /// No clear answer (timeout, reset connection, 5xx, 408, 429): the store may have carried the
-    /// DELETE out, or may still do so.
     Unclear(String),
 }
 
 impl DeleteFailure {
-    /// The reason, without the URL.
     #[must_use]
     pub fn message(&self) -> &str {
         match self {
@@ -164,27 +123,19 @@ impl DeleteFailure {
     }
 }
 
-/// S3/MinIO reached over HTTP; URLs for VMs are signed for the public endpoint.
 pub struct S3Objects {
     client: reqwest::Client,
     internal: Presigner,
     public: Presigner,
-    /// The configured bucket: a listing answer must name it.
     bucket: String,
 }
 
-/// Longest wait for the object store on a HEAD probe.
 const PROBE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-/// Largest `GetBucketVersioning` answer read; the real one is under 200 bytes.
 const VERSIONING_MAX_BYTES: usize = 16 * 1024;
-/// Largest `ListObjectsV2` page read: 1000 keys of at most 512 bytes (the table's CHECK) with
-/// their `LastModified`, `ETag`, `Size` and `StorageClass`, entity-escaped, fit in a fraction of it.
 const LIST_MAX_BYTES: usize = 4 * 1024 * 1024;
-/// Longest wait for the object store on a server-side upload, download or delete.
 const OBJECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 impl S3Objects {
-    /// `None` when an endpoint is malformed.
     #[must_use]
     pub fn new(cfg: &S3Config) -> Option<Self> {
         let make = |endpoint: &str| {
@@ -203,8 +154,6 @@ impl S3Objects {
         };
         let client = service_kit::http_client::builder()
             .timeout(PROBE_TIMEOUT)
-            // Every request is presigned for one URL; a redirect would send the answer of
-            // another host through the parser, or the signature to it.
             .redirect(reqwest::redirect::Policy::none())
             .build()
             .ok()?;
@@ -266,7 +215,6 @@ impl ObjectStore for S3Objects {
             .internal
             .put_url(key, &sha256, size_bytes, now)
             .map_err(|e| e.to_string())?;
-        // Set explicitly: reqwest omits `Content-Length` for an empty body, but it is signed.
         let res = self
             .client
             .put(url)
@@ -380,9 +328,6 @@ impl ObjectStore for S3Objects {
     }
 }
 
-/// What a delete's HTTP status means. A 2xx or a 404 is done. A 4xx other than 408 and 429 is a
-/// clear refusal. Anything else (5xx, 408, 429, a status that is not an answer to a DELETE) leaves
-/// it unclear whether the store acted on the request.
 fn classify_delete(status: reqwest::StatusCode) -> Result<(), DeleteFailure> {
     if status.is_success() || status == reqwest::StatusCode::NOT_FOUND {
         return Ok(());
@@ -405,7 +350,6 @@ mod tests {
 
     use super::*;
 
-    /// Answers one request with 200 and returns its head (lowercased) and body.
     async fn capture_one(listener: TcpListener) -> (String, Vec<u8>) {
         let (mut sock, _) = listener.accept().await.unwrap();
         let mut buf = Vec::new();
@@ -464,8 +408,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_request_never_puts_the_presigned_url_in_the_error() {
-        // Nothing listens on port 1: every call fails to connect, and reqwest's error would
-        // carry the request URL (with its signature) unless it is stripped.
         let objects = S3Objects::new(&S3Config {
             endpoint: "http://127.0.0.1:1".into(),
             public_endpoint: None,
@@ -537,7 +479,6 @@ mod tests {
         }
     }
 
-    /// Answers one request with `status` and `body`, and returns the request head (lowercased).
     async fn answer_one(listener: TcpListener, status: &str, body: &str) -> String {
         let (mut sock, _) = listener.accept().await.unwrap();
         let mut buf = vec![0u8; 8192];

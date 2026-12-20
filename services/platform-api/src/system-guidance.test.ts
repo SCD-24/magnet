@@ -24,7 +24,6 @@ const USER_A = ulid();
 const USER_B = ulid();
 const FIRST = SYSTEM_GUIDANCE_SECTIONS[0]?.key ?? '';
 
-/** In-memory stand-in for runtime.user_system_guidance, keyed `user\0key`, answering the three statements the routes run. */
 const rows = new Map<string, string>();
 let userId = '';
 const fakeClient = {
@@ -152,7 +151,6 @@ describe('system guidance sections', () => {
     expect(text).toMatch(/drafts and intermediate files to the scratch folder of your task/);
     expect(text).toMatch(/only finished work in shared folders/);
     expect(text).toMatch(/your own folder, or in a room the room folder/);
-    // the environment block names the folders: this text also reaches agents without them
     expect(text).not.toMatch(/\/shared\/|~\/scratch|\/rooms\//);
     expect(text).not.toMatch(/\b(delete|remove)\b/i);
   });

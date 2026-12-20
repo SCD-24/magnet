@@ -1,7 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, signIn } from './support/a11y';
 
-/** Handle of the fixture agent served by the mock API. */
 const ROW_NAME = '@triage-bot';
 const DESKTOP = { width: 1280, height: 800 };
 const ROW_HEIGHT = '52px';
@@ -19,7 +18,6 @@ const row = (page: Page): Locator => rail(page).getByRole('button', { name: ROW_
 const trigger = (page: Page): Locator =>
   page.getByRole('button', { name: 'Account menu for e2e-user' });
 
-/** Reads computed style properties of the first match. */
 async function styles(locator: Locator, props: string[]): Promise<Record<string, string>> {
   return locator.evaluate((el, names) => {
     const computed = getComputedStyle(el);
@@ -27,7 +25,6 @@ async function styles(locator: Locator, props: string[]): Promise<Record<string,
   }, props);
 }
 
-/** Resolves a colour token to the computed rgb() the browser reports for a background. */
 async function token(page: Page, name: string): Promise<string> {
   return page.evaluate((variable) => {
     const probe = document.createElement('span');

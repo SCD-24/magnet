@@ -1,6 +1,3 @@
-//! A server in memory that refuses every path outside `agents/<writer>/` as the Computer
-//! Runtime's write scope does.
-
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Mutex;
 
@@ -16,7 +13,6 @@ use super::super::super::{sha_hex, ObjectStore, SharedApi, SyncError};
 
 #[derive(Default)]
 struct State {
-    /// path -> (version, feed sequence, bytes)
     files: BTreeMap<String, (i32, u64, Vec<u8>)>,
     objects: HashMap<String, Vec<u8>>,
     seq: u64,

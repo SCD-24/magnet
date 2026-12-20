@@ -90,7 +90,6 @@ describe('POST /v1/secrets', () => {
 
   it('answers 409 for a taken name, a taken host and the name of a revoked secret', async () => {
     seed(USER, { name: 'github', host: 'other.example.com', status: 'revoked' });
-    // The host clash needs a shared agent: a secret that lists none is nobody's (#45 W8).
     seed(USER, { name: 'x', host: 'api.github.com', agent_ids: [AGENT_A] });
     const mine = { ...CREATE, agentIds: [AGENT_A] };
     for (const body of [mine, { ...mine, name: 'fresh' }, { ...mine, host: 'ok.example.com' }]) {

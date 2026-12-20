@@ -28,7 +28,6 @@ const tools = [planTool('review'), planTool('show'), spawnTool];
 
 const use = (id: string, name: string): ToolUseBlock => ({ type: 'tool_use', id, name, input: {} });
 
-/** A budget whose probe passes, or fails as an exhausted budget. */
 function budget(exhausted: boolean): StepBudget & { check: ReturnType<typeof vi.fn> } {
   const failure = ApplicationFailure.nonRetryable('over', AGENT_BUDGET_EXCEEDED);
   const check = exhausted
@@ -37,7 +36,6 @@ function budget(exhausted: boolean): StepBudget & { check: ReturnType<typeof vi.
   return { check, settle: vi.fn() };
 }
 
-/** The spawn refusal a round of `names` gets under the budget. */
 async function refusalFor(names: string[], exhausted: boolean): Promise<string | undefined> {
   const ctx = { tools, spawnRefusal: 'stale' } as unknown as ToolContext;
   await checkSpawnBudget(

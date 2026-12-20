@@ -28,57 +28,26 @@ import { ensureUserRequest } from './stream-auth.js';
 import type { TokenIdentity } from './stream-auth.js';
 import { upstreamStatus } from './upstream-errors.js';
 
-/** Path that accepts the desktop stream WebSocket upgrade. */
 export const COMPUTER_STREAM_PATH = '/v1/computer/stream';
-/**
- * Interval at which a viewer's desktop, agent and input lock are re-checked when lock changes are
- * not pushed (no database URL for the control feed).
- */
 export const COMPUTER_POLL_INTERVAL_MS = 3000;
-/** Safety re-check interval while lock changes are pushed to the stream by the control feed. */
 export const COMPUTER_SAFETY_POLL_INTERVAL_MS = 15_000;
 
-/** Dependencies of {@link createComputerStream}. */
 export interface ComputerStreamDeps {
   verifier: Verifier;
   userDirectory: Client<typeof UserDirectory>;
   agents: Client<typeof Agents>;
-  /** Computer Runtime client; absent when COMPUTER_URL is unset (upgrades answer 503). */
   computer?: Client<typeof Computer> | undefined;
-  /**
-   * Policy Guard client that mints the control tokens the holder's stream relays to the VM daemon;
-   * without it no token is sent, so the daemon drops viewer input (fail closed).
-   */
   guard?: Client<typeof PolicyGuard> | undefined;
-  /** HMAC key of view tickets; absent when COMPUTER_TICKET_SECRET is unset (upgrades answer 503). */
   ticketSecret?: string | undefined;
-  /**
-   * Pool holding the shared live-view state: redeemed tickets and open viewers (issue #195).
-   */
   pool?: pg.Pool | undefined;
-  /**
-   * Live-view state shared by every replica; defaults to Postgres over `pool`. Without either,
-   * upgrades answer 503.
-   */
   store?: LiveViewStore | undefined;
-  /** Override of {@link VIEW_HEARTBEAT_MS}, how often a viewer refreshes its session (tests). */
   heartbeatMs?: number | undefined;
   logger: ReturnType<typeof createLogger>;
-  /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
-  /**
-   * Source of pushed input-lock and input-holder changes; defaults to the Postgres LISTEN/NOTIFY
-   * feed over `pool` when `databaseUrl` or `listenClientFactory` is given. Without any, the
-   * periodic re-check at {@link COMPUTER_POLL_INTERVAL_MS} is the only gate.
-   */
   controlFeed?: ControlFeed | undefined;
-  /** Connection string of the dedicated LISTEN client behind the default control feed. */
   databaseUrl?: string | undefined;
-  /** Builds the dedicated LISTEN client of the default control feed (tests). */
   listenClientFactory?: (() => pg.Client) | undefined;
-  /** Override of the periodic re-check interval (tests). */
   pollIntervalMs?: number | undefined;
-  /** Override of the per-desktop viewer cap (tests). */
   maxViewers?: number | undefined;
 }
 
@@ -86,7 +55,6 @@ const BASE = 'http://localhost';
 const MAX_FRAME_BYTES = 1_048_576;
 const MS_PER_SECOND = 1000;
 const CLOSE_GOING_AWAY = 1001;
-/** Close code of an open viewer whose account is no longer approved; the reason is the code. */
 const CLOSE_FORBIDDEN = 4403;
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_FORBIDDEN = 403;
@@ -95,10 +63,8 @@ const HTTP_INTERNAL = 500;
 const HTTP_UNAVAILABLE = 503;
 const noop = (): void => undefined;
 
-/** An admitted viewer plus the identity its account is re-checked with. */
 type Viewer = Admitted & { identity: TokenIdentity };
 
-/** A request refused before the upgrade, with the HTTP status and code to answer. */
 class Rejection extends Error {
   constructor(
     readonly status: number,
@@ -108,7 +74,6 @@ class Rejection extends Error {
   }
 }
 
-/** An upstream failure: 503 (with Retry-After) when it is unavailable, else 502. */
 const upstream = (err: unknown, code: string): Rejection =>
   new Rejection(upstreamStatus(err), code);
 
@@ -118,13 +83,10 @@ class ComputerStreamHub implements Stream {
     maxPayload: MAX_FRAME_BYTES,
     handleProtocols: pickProtocol,
   });
-  /** Viewers connected to THIS instance, kept only to close them on shutdown. */
   private readonly local = new Set<Session>();
-  /** Registrations and removals in flight, awaited on shutdown. */
   private readonly pending = new Set<Promise<unknown>>();
   private readonly store: LiveViewStore | undefined;
   private readonly feed: ControlFeed | undefined;
-  /** Closes the viewers of accounts that stopped being approved. */
   private readonly watch: AccountWatch;
   private closing = false;
 
@@ -171,7 +133,6 @@ class ComputerStreamHub implements Stream {
     }
   }
 
-  /** Every check a viewer must pass before the upgrade; consumes the ticket last. */
   private async admit(req: IncomingMessage): Promise<Viewer> {
     const { computer, ticketSecret: secret } = this.deps;
     if (computer === undefined || secret === undefined || this.store === undefined) {
@@ -234,10 +195,6 @@ class ComputerStreamHub implements Stream {
     return st.lock;
   }
 
-  /**
-   * Redeem the ticket in the shared store: exactly one redemption wins across all replicas, any
-   * other (or an expired one) is refused as used. Fails closed when the store is unreachable.
-   */
   private async consume(store: LiveViewStore, claims: TicketClaims): Promise<void> {
     const nowSeconds = Math.floor(this.now() / MS_PER_SECOND);
     const redeemed = await store
@@ -257,10 +214,6 @@ class ComputerStreamHub implements Stream {
     this.track(this.register(ws, adm));
   }
 
-  /**
-   * Register the viewer in the shared store unless the desktop already has the maximum number of
-   * live viewers across all replicas, then start relaying.
-   */
   private async register(ws: WebSocket, adm: Viewer): Promise<void> {
     const { u: userId, a: agentId } = adm.claims;
     const id = adm.claims.s ?? ulid();
@@ -313,7 +266,6 @@ class ComputerStreamHub implements Stream {
     };
   }
 
-  /** Start relaying; the viewer's account is re-checked while it stays open. */
   private relay(ws: WebSocket, adm: Viewer, id: string): void {
     const ctx = this.sessionCtx();
     if (ctx === undefined) {
@@ -332,7 +284,6 @@ class ComputerStreamHub implements Stream {
     session.start();
   }
 
-  /** Delete a viewer's shared row; on failure the row lapses once its heartbeat stops. */
   private forget(userId: string, sessionId: string): void {
     const { store } = this;
     if (store === undefined) return;
@@ -363,13 +314,6 @@ class ComputerStreamHub implements Stream {
   }
 }
 
-/**
- * Create the `GET /v1/computer/stream` WebSocket gateway. A viewer presents its own bearer
- * (Authorization header or `bearer.<token>` subprotocol) plus a single-use view ticket; the
- * gateway then relays the agent's RFB stream through Computer.OpenStream and drops the viewer's
- * input messages unless the user holds the input lock.
- * @param deps - verifier, registry and Computer Runtime clients, ticket secret and logger.
- */
 export function createComputerStream(deps: ComputerStreamDeps): Stream {
   const hub = new ComputerStreamHub(deps);
   return { onUpgrade: hub.onUpgrade, close: () => hub.close() };

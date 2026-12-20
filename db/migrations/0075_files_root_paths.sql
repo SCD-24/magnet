@@ -1,13 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- `files` read and list accept a path starting with '/', which reaches the user's shared root
--- (for example '/report.pdf'); paths without '/' stay in the agent's own folder. write and delete
--- stay own-folder only and reject '/'. The tool and action descriptions tell the model this. The
--- row then equals the `files` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. As 0073 does for `computer`, the immutability
--- trigger is lifted only for this update and restored in the same transaction (one transaction per
--- migration file). Risk classes are unchanged. As in 0066 and 0073, the migrator is subject to
--- FORCE ROW LEVEL SECURITY, so FORCE is lifted for the update, with the system user id set, and
--- restored below.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

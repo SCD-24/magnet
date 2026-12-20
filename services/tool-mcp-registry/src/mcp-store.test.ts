@@ -4,7 +4,6 @@ import type { Pinned } from './mcp-store.js';
 
 const CREDENTIAL_HANDLE = 'cred-1';
 
-/** The row as Postgres hands it back: JSON.stringify drops an undefined inputSchema key. */
 function stored(pinned: Pinned): unknown {
   return JSON.parse(JSON.stringify(pinned));
 }

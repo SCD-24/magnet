@@ -21,16 +21,12 @@ import {
 import { dispatchMeSettings, isToolDefaultsRoute } from './tool-defaults.js';
 import { parseBody as validate } from './validation.js';
 
-/** Path of the template list (GET) and of adding a custom template (POST). */
 export const AGENT_TEMPLATES_PATH = '/v1/me/agent-templates';
 
-/** Path of resetting every built-in template to its default (POST). */
 export const AGENT_TEMPLATES_RESET_PATH = '/v1/me/agent-templates:reset';
 
-/** Path of one template (PUT, DELETE); capture 1 is the template key. */
 export const AGENT_TEMPLATE_PATH = /^\/v1\/me\/agent-templates\/([^/]+)$/;
 
-/** Dependencies of the agent template routes. */
 export interface AgentTemplatesDeps {
   pool: pg.Pool;
 }
@@ -40,28 +36,19 @@ const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-/** Longest JSON encoding of one character: a six-byte `\uXXXX` escape. */
 const UTF8_MAX_BYTES = 6;
-/** Room for the JSON braces, the keys and escapes' overhead. */
 const ENVELOPE_BYTES = 256;
-/** Bytes of a JSON body holding the longest texts. */
 const MAX_BODY_BYTES =
   (AGENT_TEMPLATE_TITLE_MAX + AGENT_TEMPLATE_DESCRIPTION_MAX + AGENT_TEMPLATE_INSTRUCTIONS_MAX) *
     UTF8_MAX_BYTES +
   ENVELOPE_BYTES;
 
-/**
- * Whether a request is one of the agent template routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isAgentTemplatesRoute(method: string | undefined, path: string): boolean {
   if (path === AGENT_TEMPLATES_PATH) return method === 'GET' || method === 'POST';
   if (path === AGENT_TEMPLATES_RESET_PATH) return method === 'POST';
   return (method === 'PUT' || method === 'DELETE') && AGENT_TEMPLATE_PATH.test(path);
 }
 
-/** The validated body, or undefined after answering 400 (naming the bad fields) / 413. */
 async function parseJson(
   req: IncomingMessage,
   res: ServerResponse,
@@ -137,22 +124,6 @@ async function resetAll(deps: AgentTemplatesDeps, userId: string, res: ServerRes
   noContent(res);
 }
 
-/**
- * Handle the agent template routes: `GET /v1/me/agent-templates` (built-ins with the caller's
- * overrides applied, then custom templates), `POST /v1/me/agent-templates` (add a custom one; 409
- * at the limit), `PUT /v1/me/agent-templates/:key` (override a built-in or edit a custom one),
- * `DELETE /v1/me/agent-templates/:key` (reset a built-in, idempotent; remove a custom one) and
- * `POST /v1/me/agent-templates:reset` (reset every built-in; custom ones stay). Rows are per user
- * under row-level security; existing agents are never touched. POST and PUT store the optional
- * `setupKey` (none: a built-in uses its own setup, a custom template General); every template is
- * returned with its effective `setupKey`.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when no template route matches.
- */
 export function dispatchAgentTemplates(
   deps: AgentTemplatesDeps,
   userId: string,
@@ -172,25 +143,10 @@ export function dispatchAgentTemplates(
   return deleteTemplate(deps, userId, key, res);
 }
 
-/**
- * Whether a request is an agent template or tool default route (system guidance is matched by
- * the feature route matcher).
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isMeRoute(method: string | undefined, path: string): boolean {
   return isAgentTemplatesRoute(method, path) || isToolDefaultsRoute(method, path);
 }
 
-/**
- * The `/v1/me` settings routes: agent templates, then system guidance and tool defaults.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when none matches.
- */
 export function dispatchMe(
   deps: AgentTemplatesDeps,
   userId: string,

@@ -1,6 +1,3 @@
--- Owning component: operational-store (routines contract; additive, idempotent).
--- A routine is a user-defined, named prompt an agent runs on a cron schedule or when a
--- matching event arrives. Platform API manages routines; the scheduler reads them.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_routines') THEN
@@ -44,25 +41,21 @@ CREATE POLICY tenant_isolation ON scheduling.routine
     AND agent_id IN (
       SELECT id FROM registry.agent WHERE owner_id = current_setting('app.user_id', true))
   );
--- The scheduler scans every tenant's routines without app.user_id.
 DROP POLICY IF EXISTS scheduler_read ON scheduling.routine;
 CREATE POLICY scheduler_read ON scheduling.routine
   FOR SELECT TO scheduler_service USING (true);
 
--- Links from fired work back to the routine that produced it.
 ALTER TABLE scheduling."trigger" ADD COLUMN IF NOT EXISTS routine_id public.ulid;
 ALTER TABLE runtime.task ADD COLUMN IF NOT EXISTS routine_id public.ulid;
 CREATE INDEX IF NOT EXISTS task_routine_idx
   ON runtime.task (user_id, routine_id, id DESC) WHERE routine_id IS NOT NULL;
 
--- Grants. The WITH CHECK above reads registry.agent as the invoking role.
 GRANT USAGE ON SCHEMA scheduling TO platform_api_reader, platform_api_routines, scheduler_service;
 GRANT USAGE ON SCHEMA registry TO platform_api_routines;
 GRANT SELECT (id, owner_id) ON registry.agent TO platform_api_routines;
 GRANT SELECT ON scheduling.routine TO platform_api_reader, scheduler_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON scheduling.routine TO platform_api_routines;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

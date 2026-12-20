@@ -22,8 +22,6 @@ static APPROVE_GRANT: std::sync::LazyLock<Grant> = std::sync::LazyLock::new(|| G
     actions: Some(crate::eval::every_test_actions()),
 });
 
-/// The decision the Guard's switch path reaches (the gate stage aside), after `edit` changes the
-/// attended, allowed, irreversible base call.
 fn desktop_with(
     args: &Value,
     rules: &[Rule],
@@ -33,7 +31,6 @@ fn desktop_with(
     call_with(args, rules, None, edit, switches)
 }
 
-/// [`desktop_with`] with `restart` as the call's restart-continuation facts.
 pub(super) fn call_with(
     args: &Value,
     rules: &[Rule],
@@ -270,8 +267,6 @@ fn a_non_boolean_use_login_is_treated_as_login() {
 const EXEC: &str = "computer@1:exec";
 const RUN_JOB: &str = "computer@1:run_job";
 
-/// The decision for a shell call on `tool_ref` with `args`, after `edit` (a reversible computer
-/// write, as the catalogue classes `exec` and `run_job`).
 fn shell_call(
     tool_ref: &'static str,
     args: &Value,
@@ -286,7 +281,6 @@ fn shell_call(
     desktop_with(args, &[], edit, switches)
 }
 
-/// The profile copy of #860 F1: what the audit ran through `exec` to read a signed-in page.
 const F1_COMMAND: &str = "cp -a ~/.config/chromium-profile /tmp/p && chromium --headless=new \
     --dump-dom --user-data-dir=/tmp/p --proxy-server=http://127.0.0.1:3128 https://example.com";
 
@@ -400,7 +394,6 @@ fn only_exec_and_run_job_are_matched_and_a_non_string_argument_is_ignored() {
     }
 }
 
-/// What an unattended run may not do on the desktop: every action that drives the mouse or keyboard.
 const DESKTOP_INPUT: [&str; 6] = [
     "computer@1:move",
     "computer@1:click",
@@ -410,7 +403,6 @@ const DESKTOP_INPUT: [&str; 6] = [
     "computer@1:set_value",
 ];
 
-/// A call on `tool_ref` the way the catalogue classes the computer input actions (reversible write).
 fn input_call(
     tool_ref: &'static str,
     edit: impl FnOnce(&mut EvalCtx<'_>),
@@ -533,7 +525,6 @@ fn a_shell_command_that_only_looks_like_a_desktop_tool_is_not_blocked() {
         );
         assert_ne!(d.reason, "unattended_desktop_input", "{command}");
     }
-    // Attended, the user is there: the same commands run.
     for command in [
         "xdotool key Return",
         "chromium --remote-debugging-port=9222",
@@ -554,9 +545,6 @@ fn a_shell_command_that_only_looks_like_a_desktop_tool_is_not_blocked() {
     }
 }
 
-/// Computer actions that are reversible writes and are not mouse or keyboard input; an unattended
-/// run may still use them. A new reversible computer action fails the catalogue test below until
-/// it is listed here or in `DESKTOP_HELD_ACTIONS`, so it cannot slip past the block (#860 F2).
 const UNATTENDED_OK: [&str; 6] = [
     "exec",
     "run_job",

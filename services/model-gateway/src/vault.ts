@@ -10,29 +10,19 @@ import type { HostRoute, UserSecretStore } from './vault-hosts.js';
 import { createPresenceCache, isLive } from './vault-presence.js';
 import type { KvMeta } from './vault-presence.js';
 
-/** How long a fetched credential is cached. */
 export const CACHE_TTL_MS = 300_000;
-/** How long a "not connected" lookup is cached; a connect made on another replica is visible within this. */
 export const NEGATIVE_CACHE_TTL_MS = 30_000;
 export { PRESENCE_CACHE_TTL_MS } from './vault-presence.js';
-/** Characters of a handle key kept as the non-secret hint. */
 const HANDLE_HINT_LENGTH = 4;
-/** Header the egress proxy sets per handle (services/egress-proxy credentials). */
 const HANDLE_HEADERS: Record<CredentialHandle, string> = { 'web-search': 'X-Subscription-Token' };
-/** Max cached (user, provider) entries, hits and misses together; the oldest entry is evicted beyond this. */
 export const CACHE_MAX_ENTRIES = 1_000;
 
 const HTTP_OK_MIN = 200;
 const HTTP_OK_MAX = 299;
 const HTTP_NOT_FOUND = 404;
 const MOUNT = 'secret';
-/** Max time one Vault call may take before it fails (treated as Vault unavailable). */
 export const VAULT_TIMEOUT_MS = 5_000;
 
-/**
- * Thrown when the Vault secret is genuinely missing: a KV v2 404 with no route errors
- * (absent, deleted or destroyed secret), or a secret without the expected fields.
- */
 export class VaultKeyNotFoundError extends Error {
   constructor(message: string) {
     super(message);
@@ -40,7 +30,6 @@ export class VaultKeyNotFoundError extends Error {
   }
 }
 
-/** A stored provider credential. */
 export type Credential =
   | { kind: 'api_key'; apiKey: string; keyHint: string; connectedAt: number }
   | {
@@ -54,14 +43,12 @@ export type Credential =
       status: 'active' | 'needs_reauth';
     };
 
-/** A pending OAuth (PKCE) flow. */
 export interface PendingFlow {
   verifier: string;
   state: string;
   expiresAt: number;
 }
 
-/** Options for {@link createCredentialStore}. */
 export interface CredentialStoreOptions {
   addr: string;
   token: string;
@@ -69,52 +56,34 @@ export interface CredentialStoreOptions {
   now?: () => number;
 }
 
-/** Options for {@link CredentialStore.get}. */
 export interface GetOptions {
-  /** Accept a cached "not connected" miss (at most NEGATIVE_CACHE_TTL_MS old). Default: read Vault. */
   allowCachedMiss?: boolean;
 }
 
-/** Non-secret facts about a stored handle credential. */
 export interface HandleInfo {
   keyHint: string;
   connectedAt: number;
 }
 
-/** Per-user credential store backed by Vault KV v2. */
 export interface CredentialStore extends ReauthMarker {
-  /**
-   * Read a credential. A cached credential is always served; a cached "not connected" miss is
-   * served only when `allowCachedMiss` is set, otherwise the lookup reads Vault so an outage or a
-   * credential written out of band is never masked by a stale miss.
-   */
   get(userId: string, provider: string, opts?: GetOptions): Promise<Credential | undefined>;
-  /** Read the whole stored connection (both parts and the mode); cached like `get`. */
   getConnection(u: string, p: string, opts?: GetOptions): Promise<ConnectionDocument | undefined>;
-  /** Store `cred` as its kind's part; the other part and the mode are kept (re-read from Vault). */
   put(userId: string, provider: string, cred: Credential): Promise<void>;
-  /** Change only the mode; AuthModeUnavailableError when the document or that part is missing. */
   setAuthMode(userId: string, provider: string, authMode: AuthMode): Promise<void>;
   delete(userId: string, provider: string): Promise<void>;
-  /** Drop the cache entry so the next read refetches (call on provider 401). */
   invalidate(userId: string, provider: string): void;
   getPending(userId: string, provider: string): Promise<PendingFlow | undefined>;
   putPending(userId: string, provider: string, flow: PendingFlow): Promise<void>;
   deletePending(userId: string, provider: string): Promise<void>;
-  /** Write `users/<uid>/creds/<handle>` as `{header, value}` (egress-proxy format); never under llm/. */
   putHandle(userId: string, handle: string, apiKey: string): Promise<void>;
-  /** Non-secret info (key hint, connect time) for a stored handle credential. */
   getHandleInfo(userId: string, handle: string): Promise<HandleInfo | undefined>;
-  /** Remove every version and the metadata of a handle credential and drop its presence cache. */
   deleteHandle(userId: string, handle: string): Promise<void>;
-  /** Whether a live current version exists; reads KV metadata only, cached PRESENCE_CACHE_TTL_MS. */
   hasHandle(userId: string, handle: string): Promise<boolean>;
 }
 
 export type { HostRoute, UserSecretStore };
 export type GatewayStore = CredentialStore & UserSecretStore;
 
-/** Validate ids before any path is built. */
 function checkIds(userId: string, provider: string): Provider {
   if (!isUserId(userId)) throw new Error('invalid user id');
   if (!isStoredProvider(provider)) throw new Error('invalid provider');
@@ -131,11 +100,6 @@ function checkHandle(userId: string, handle: string): CredentialHandle {
 const secretPath = (userId: string, provider: string, dir: string): string =>
   `users/${userId}/${dir}/${provider}`;
 
-/**
- * True when a 404 is KV v2's "secret not found" rather than a misroute. A missing secret
- * replies with an empty `errors` list (or deleted-version metadata); an unknown mount or
- * route replies with a non-empty `errors` list such as "no handler for route".
- */
 async function isSecretNotFound(res: Response): Promise<boolean> {
   const body = (await res.json().catch(() => undefined)) as { errors?: unknown } | undefined;
   if (body === undefined || body === null || typeof body !== 'object') return false;
@@ -145,7 +109,6 @@ async function isSecretNotFound(res: Response): Promise<boolean> {
 
 const isOk = (res: Response): boolean => res.status >= HTTP_OK_MIN && res.status <= HTTP_OK_MAX;
 
-/** The per-call deadline, and the caller's own signal when there is one: either ends the call. */
 function withDeadline(cancel: AbortSignal | undefined): AbortSignal {
   const deadline = AbortSignal.timeout(VAULT_TIMEOUT_MS);
   return cancel === undefined ? deadline : AbortSignal.any([deadline, cancel]);
@@ -163,7 +126,6 @@ function makeCall(opts: CredentialStoreOptions): Call {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: withDeadline(cancel),
-      // The token goes in a header: never follow a redirect to another host (#819, infosec I2).
       redirect: 'error',
     });
 }
@@ -194,7 +156,6 @@ function toPending(data: Record<string, unknown> | undefined): PendingFlow | und
   return { verifier: data.verifier, state: data.state, expiresAt: data.expiresAt };
 }
 
-/** A cached lookup: the document, or `cred: undefined` for a cached "not connected". */
 interface CacheEntry {
   cred: ConnectionDocument | undefined;
 }
@@ -205,7 +166,6 @@ interface Cache {
   drop(key: string): void;
 }
 
-/** Bounded TTL cache of credentials and misses; evicts the oldest entry beyond CACHE_MAX_ENTRIES. */
 function createCache(now: () => number): Cache {
   const map = new Map<string, { cred: ConnectionDocument | undefined; expires: number }>();
   return {
@@ -247,7 +207,6 @@ function pendingApi(call: Call): PendingApi {
   };
 }
 
-/** Store-wide generation, bumped on every invalidate/put/delete so an in-flight read cannot repopulate the cache after any mutation. */
 function createGenerations(): { gen: () => number; bump: () => void } {
   let n = 0;
   return { gen: () => n, bump: () => void (n += 1) };
@@ -260,20 +219,16 @@ function cachedGet(call: Call, cache: Cache, { gen }: Generations): CredApi['get
     const path = llmPath(userId, provider);
     const key = cacheKey(userId, provider);
     const hit = cache.read(key);
-    // A cached miss is trusted only by callers that opt in: otherwise it could hide a Vault outage
-    // (fail closed) or a credential written elsewhere (e.g. a subscription needing re-auth).
     if (hit !== undefined && (hit.cred !== undefined || opts?.allowCachedMiss === true)) {
       return hit.cred;
     }
     const before = gen();
-    // readSecret throws on route-404s and Vault errors, so only genuine misses reach the cache.
     const cred = toDocument(await readSecret(call, path));
     if (gen() === before) cache.write(key, cred);
     return cred;
   };
 }
 
-/** Run a Vault write between generation bumps; `drop` runs even if it fails (it may have applied). */
 async function mutate<T>(bump: () => void, write: () => Promise<T>, drop: () => void): Promise<T> {
   bump();
   try {
@@ -322,7 +277,6 @@ async function readHandleInfo(call: Call, path: string): Promise<HandleInfo | un
   return { keyHint: value.slice(-HANDLE_HINT_LENGTH), connectedAt };
 }
 
-/** Presence from KV metadata only: the secret data is never read for a presence check. */
 async function readPresence(call: Call, path: string, nowMs: number): Promise<boolean> {
   const res = await call('metadata', path, 'GET');
   if (res.status === HTTP_NOT_FOUND && (await isSecretNotFound(res))) return false;
@@ -330,7 +284,6 @@ async function readPresence(call: Call, path: string, nowMs: number): Promise<bo
   return isLive((await res.json().catch(() => undefined)) as KvMeta | undefined, nowMs);
 }
 
-/** Validated [secret path, cache key, handle] for a user's handle credential. */
 function handleRef(u: string, handle: string): [string, string, CredentialHandle] {
   const h = checkHandle(u, handle);
   return [secretPath(u, h, 'creds'), cacheKey(u, h), h];
@@ -363,11 +316,6 @@ type HandleApi = Pick<
   'putHandle' | 'getHandleInfo' | 'deleteHandle' | 'hasHandle'
 >;
 
-/**
- * Create a per-user Vault KV v2 credential store with a bounded read cache.
- * @param opts - Vault address, token and optional fetch/clock.
- * @returns the credential store.
- */
 export function createCredentialStore(opts: CredentialStoreOptions): GatewayStore {
   const call = makeCall(opts);
   const now = opts.now ?? Date.now;

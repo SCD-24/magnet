@@ -1,6 +1,3 @@
-//! Who is on the other end of a connection, and the one `egress.decision`
-//! line each of its requests produces.
-
 use std::sync::Arc;
 
 use http::{Method, Request, Response};
@@ -15,29 +12,17 @@ use crate::vm::gate::Who;
 use crate::vm::policy::{HTTPS_PORT, HTTP_PORT};
 use crate::vm::preamble::VmHead;
 
-/// Who is on the other end of a connection.
 #[derive(Clone, Debug)]
 pub enum Caller {
-    /// A service on the 4212 listener.
     Service,
-    /// A guest VM; `vm_id` comes from its preamble and is attribution only.
     Vm {
-        /// Guest VM id.
         vm_id: String,
-        /// The VM's owner, from a version 2 preamble; `None` means no injection.
         user_id: Option<String>,
-        /// Agent ULID from a `MAGNET-AGENT` line; never the `system` marker.
         agent_id: Option<String>,
-        /// True for the `MAGNET-AGENT system` marker (root system traffic).
         system: bool,
-        /// True when the agent line ends in `nocred`: served by the registries
-        /// path, with no credential and no Guard check.
         nocred: bool,
-        /// Whether routes attached only to `agent_id` may be used; see [`Who::attached_secrets`].
         attached_secrets: bool,
-        /// Whether root can act as a sibling on the shared VM; see [`Who::shared_root`].
         shared_root: bool,
-        /// Why the Guard could not answer for the named agent; see [`Who::placement_failure`].
         placement_failure: Option<&'static str>,
     },
 }
@@ -57,7 +42,6 @@ impl From<VmHead> for Caller {
     }
 }
 
-/// Method, host and port of a request target (absolute or authority form).
 fn target_of(req: &Request<Incoming>) -> (String, String, u16) {
     let uri = req.uri();
     let default = if uri.scheme_str() == Some("https") || req.method() == Method::CONNECT {
@@ -73,7 +57,6 @@ fn target_of(req: &Request<Incoming>) -> (String, String, u16) {
     )
 }
 
-/// Serves one request and logs exactly one `egress.decision` line for it.
 pub(super) async fn logged(
     state: Arc<ProxyState>,
     caller: Caller,

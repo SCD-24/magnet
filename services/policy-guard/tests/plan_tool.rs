@@ -1,7 +1,3 @@
-//! The worker-executed `plan` tool end to end (DB-gated on `DATABASE_URL`; the risk registry and
-//! the judge are fakes): the guard decides and records, skips the judge, mints no token and
-//! dispatches nothing; a show labels the task in enforce and a tainted plan write never asks; a
-//! sub-agent, with a real `runtime.sub_agent` row, reaches only its own plan and task.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -18,13 +14,10 @@ use serde_json::{json, Value};
 
 const PLAN_DESTINATION: &str = "internal:plan";
 const HARD_RULES: &str = "hard_rules";
-/// The plan task the seeded sub-agent was started for.
 const OWN_TASK: &str = "T1";
-/// Stage and reason of a plan read and of a plan write that skipped the judge.
 const PLAN_READ: (&str, &str) = ("grant", "plan_read");
 const PLAN_WRITE: (&str, &str) = ("grant", "plan_write");
 
-/// A `TOOL_CALL` of `seed`'s task for the plan action `tool_ref` with `args` (keys in sorted order).
 fn plan_request(seed: &Seed, tool_ref: &str, args: &Value) -> ActionRequest {
     let mut req = seed.request();
     req.tool_ref = tool_ref.into();
@@ -39,7 +32,6 @@ fn grant_plan(h: &Harness) {
     h.principals.extra_grants.lock().unwrap().push(grant);
 }
 
-/// A harness (both gates off) whose agents hold an allow grant for `plan`, and a lead's task.
 async fn setup() -> Option<(Harness, Seed)> {
     let pool = connect().await?;
     let h = Harness::new(Store::from_pool(pool.clone()));
@@ -47,8 +39,6 @@ async fn setup() -> Option<(Harness, Seed)> {
     Some((h, Seed::new(pool).await))
 }
 
-/// Proposes `req` with the registry reporting `show` as a read and every other action as a
-/// reversible write, as the plan tool's definition does.
 async fn propose(h: &Harness, req: ActionRequest) -> ActionOutcome {
     h.risk.read.store(req.tool_ref == "plan@1:show", SeqCst);
     let caller = req.agent_id.clone();
@@ -71,7 +61,6 @@ fn blocked(reason: &str) -> (Outcome, &str, &str) {
     (Outcome::Block, HARD_RULES, reason)
 }
 
-/// The task's stored taint, read as the seeding role.
 async fn stored_taint(seed: &Seed) -> Vec<String> {
     let mut tx = seed.tx().await;
     let (labels,): (Vec<String>,) =
@@ -132,7 +121,6 @@ async fn in_enforce_a_show_labels_the_task_and_a_note_does_not() {
     let out = call(&f.h, &f.seed, "plan@1:show", &plan).await;
     assert_eq!(verdict(&out), allowed(PLAN_READ));
     assert_eq!(stored_taint(&f.seed).await, ["web"]);
-    // The task is tainted now: a plan write still never asks.
     let out = call(&f.h, &f.seed, "plan@1:update", &plan).await;
     assert_eq!(verdict(&out), allowed(PLAN_WRITE));
     assert_eq!(f.judge_calls(), 0);

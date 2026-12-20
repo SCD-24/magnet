@@ -29,7 +29,6 @@ async function openLaunchRoom(page: Page) {
   return push;
 }
 
-/** Records an event in the room thread's history, as the Platform would have. */
 async function seedRoomEvent(request: APIRequestContext, event: object): Promise<void> {
   const response = await request.post(`${MOCK_URL}/v1/__mock/rooms/${LAUNCH_ID}/events`, {
     data: { event },
@@ -38,14 +37,12 @@ async function seedRoomEvent(request: APIRequestContext, event: object): Promise
   expect(response.ok()).toBe(true);
 }
 
-/** Types a composer line and sends it; the trailing space closes the command and mention popups. */
 async function sendLine(page: Page, text: string): Promise<void> {
   const box = page.getByRole('textbox', { name: 'Message' });
   await box.fill(`${text} `);
   await box.press('Enter');
 }
 
-/** Runs /pause, confirms it with the keyboard and answers the pause id the Platform returned. */
 async function pauseRoom(page: Page): Promise<string> {
   await sendLine(page, '/pause');
   const card = page.getByRole('group', { name: 'Pause Launch plan?' });
@@ -73,7 +70,6 @@ test('/pause holds a message until /resume, then the agent answers it', async ({
   await expect(note).toHaveText(PAUSED_NOTE);
   await sendLine(page, '/pause');
   await expect(page.getByRole('group', { name: 'This room is already paused' })).toBeVisible();
-  // The message is recorded, but the paused room wakes nobody: the runtime holds the wake.
   const text = 'please review @second-bot';
   await sendLine(page, text);
   push({ id: 'e2e-held-msg', type: 'message.received', payload: { threadId: LAUNCH_ID, text } });
@@ -92,7 +88,6 @@ test('/pause holds a message until /resume, then the agent answers it', async ({
   push({ id: 'e2e-pause-resumed', type: 'room.pause_resumed', payload: resumed });
   await expect(room.getByText('Resumed', { exact: true })).toBeVisible();
   await expect(room.getByRole('button', { name: 'Continue' })).toHaveCount(0);
-  // The replay wakes the held agent: it works, then answers the held message.
   const task = { taskId: 'e2e-replay', threadId: LAUNCH_ID };
   push({
     id: 'e2e-replay-created',

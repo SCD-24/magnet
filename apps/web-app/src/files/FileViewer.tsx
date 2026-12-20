@@ -13,16 +13,12 @@ import { useFileView, type FileView, type FileViewState } from './useFileView';
 
 const MISSING = 'This file no longer exists.';
 
-/** Props of FileViewer. */
 export interface FileViewerProps {
   api: SharedFilesApi;
   path: string;
-  /** Agents, for "changed by". */
   agents: readonly Agent[];
-  /** Back to the list. */
   onBack: () => void;
   onUnauthorized: () => void;
-  /** Called after a save, so the list can refresh. */
   onSaved: () => void;
 }
 
@@ -34,7 +30,6 @@ function rowOf(view: FileView): SharedFile | undefined {
   return view.phase === 'ready' || view.phase === 'too-large' ? view.row : undefined;
 }
 
-/** Size, last change and who made it. */
 function Facts({ row, agents }: { row: SharedFile; agents: readonly Agent[] }) {
   return (
     <dl className="file-view-facts">
@@ -52,7 +47,6 @@ function Facts({ row, agents }: { row: SharedFile; agents: readonly Agent[] }) {
   );
 }
 
-/** Edit, or the reason the file is read-only, in its place. */
 function EditControl({ view, editor }: { view: FileView; editor: FileEditorState }) {
   if (view.phase !== 'ready' && view.phase !== 'too-large') return null;
   if (editor.editing) return null;
@@ -74,7 +68,6 @@ interface ModelProps {
   downloadError?: string;
 }
 
-/** Title row: Back to files, the name, Download and Edit. */
 function ViewerHeader({ input, file, editor, download }: ModelProps) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
@@ -96,7 +89,6 @@ function ViewerHeader({ input, file, editor, download }: ModelProps) {
   );
 }
 
-/** The editor, or the preview of the loaded file. */
 function Body({ input, file, editor, download }: ModelProps) {
   const { view } = file;
   const name = nameOf(input.path);
@@ -112,7 +104,6 @@ function Body({ input, file, editor, download }: ModelProps) {
   return <FilePreview view={view} name={name} onDownload={download} />;
 }
 
-/** The loaded file, its edit state and the download action. */
 function useViewer(props: FileViewerProps): ModelProps {
   const { api, path, onUnauthorized, onSaved } = props;
   const file = useFileView(api, path, onUnauthorized);
@@ -128,12 +119,6 @@ function useViewer(props: FileViewerProps): ModelProps {
   return { input: props, file, editor, download, downloadError: downloader.error };
 }
 
-/**
- * One shared file on its own page: a header with Back to files, the name, size, last change, who
- * made it and Download, then the preview by type; text files can be edited and saved.
- * @param props - client, path, agents and callbacks.
- * @returns the page.
- */
 export function FileViewer(props: FileViewerProps) {
   const model = useViewer(props);
   const { file, editor } = model;

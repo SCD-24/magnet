@@ -1,6 +1,3 @@
-//! Vault store tests against a fake local Vault, and the record pin on the
-//! service path.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -20,8 +17,6 @@ use crate::test_util::{
 };
 use crate::vm::route_select::Route;
 
-/// The agent of the guest connections and the one the tests' routes are attached to.
-/// The service-path token's agent (`sub`) is also listed.
 pub(crate) const TEST_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 
 const SECRET_JSON: &str = r#"{"data":{"data":{"header":"Authorization","value":"Bearer s3"}}}"#;
@@ -51,7 +46,6 @@ fn vault_reply(req: &str) -> String {
     }
 }
 
-/// Header names no stored record may inject, in assorted spellings.
 const BLOCKED_HEADERS: [&str; 17] = [
     "host",
     "content-length",
@@ -72,8 +66,6 @@ const BLOCKED_HEADERS: [&str; 17] = [
     "PrOxY-Custom",
 ];
 
-/// A [`VaultStore`] whose records are pinned to `host` and inject `header`, or
-/// without one the header their uid spells. Its host index answers `user.gh`.
 pub(crate) async fn header_store(header: Option<&str>, host: &str) -> VaultStore {
     let (header, host) = (header.map(str::to_owned), host.to_owned());
     let (addr, _log) = fake_server(move |req| {
@@ -175,7 +167,6 @@ async fn record_carries_its_pinned_host() {
 async fn host_index_lookup_table() {
     let (store, log) = store().await;
     let found = store.host_routes("u1", "git.test").await.unwrap();
-    // A legacy `{handle}` entry lists no agent: nobody may use it (#45 W8).
     let handles: Vec<_> = found
         .iter()
         .map(|r| (r.handle.as_str(), r.agents.len()))
@@ -220,10 +211,8 @@ fn debug_output_hides_secrets() {
     assert!(!format!("{record:?}").contains("s3"));
 }
 
-/// A running service listener whose store holds `user.gh` pinned to `host`.
 async fn service_harness(host: Option<&str>) -> Harness {
     let store = FakeStore::new("unused.test", "user.gh", SECRET, host);
-    // The secret is routed on the host the token names, attached to the token's agent.
     let route = Route {
         handle: "user.gh".into(),
         prefixes: vec![],
@@ -240,7 +229,6 @@ async fn service_harness(host: Option<&str>) -> Harness {
     service_over(store).await
 }
 
-/// A running service listener over `store`.
 async fn service_over(store: impl CredentialStore + 'static) -> Harness {
     let (upstream, log) = fake_server(default_reply).await;
     let sk = SigningKey::generate("k1");
@@ -306,8 +294,6 @@ async fn vault_refuses_every_blocked_header_and_allows_the_rest() {
     }
 }
 
-/// A token-bearing GET through the service path with `handle`'s record
-/// injecting `header`: (status, response, upstream requests).
 async fn service_get(header: &str, handle: &str) -> (u16, String, Vec<String>) {
     let h = service_over(header_store(Some(header), "127.0.0.1").await).await;
     let token = h.token_with("p3", "u1", 1, |c| c.cred = handle.into());
@@ -335,17 +321,12 @@ async fn service_path_injects_a_header_that_is_not_blocked() {
     assert!(up[0].contains("x-api-key: bearer sekret"), "{up:?}");
 }
 
-/// Fake store for proxy tests: one record and a host index, counting reads of each.
-/// A host in `routes` answers those routes; every handle they name resolves to
-/// `Bearer fake-<handle>` (the `handle` record keeps `value`).
 pub(crate) struct FakeStore {
     pub(crate) index: Mutex<HashMap<String, Result<Option<String>, CredError>>>,
     pub(crate) routes: Mutex<HashMap<String, Vec<Route>>>,
     pub(crate) handle: &'static str,
     pub(crate) record_host: Option<String>,
     pub(crate) record_header: &'static str,
-    /// Agents of the default route the legacy index entry stands for here; empty is what a real
-    /// legacy entry means (nobody, #45 W8).
     pub(crate) index_agents: Vec<String>,
     pub(crate) value: &'static str,
     pub(crate) index_reads: AtomicUsize,
@@ -353,8 +334,6 @@ pub(crate) struct FakeStore {
 }
 
 impl FakeStore {
-    /// The `handle` record holds `value` with `host` pin; the index maps
-    /// `indexed_host` to it.
     pub(crate) fn new(
         indexed_host: &str,
         handle: &'static str,
@@ -385,7 +364,6 @@ impl FakeStore {
     }
 }
 
-/// The store's legacy `{handle}` index, answered through the trait's default `host_routes`.
 struct Legacy<'a>(&'a FakeStore);
 
 #[tonic::async_trait]
@@ -439,7 +417,6 @@ impl CredentialStore for FakeStore {
     }
 }
 
-/// A route of `handle` on the test host, attached to `agents` (empty: no agent).
 fn host_route(handle: &str, agents: &[&str]) -> Route {
     Route {
         handle: handle.into(),
@@ -451,8 +428,6 @@ fn host_route(handle: &str, agents: &[&str]) -> Route {
     }
 }
 
-/// The status of a service-path GET from agent `sub` with `cred`, over a store with `routes` on
-/// `127.0.0.1` and records for every handle they name (and for `conn.c1`); with the upstream log.
 async fn attached_get(routes: Vec<Route>, sub: &str, cred: &str) -> (u16, String, usize) {
     let store = FakeStore::new("unused.test", "conn.c1", SECRET, Some("127.0.0.1"));
     store
@@ -477,13 +452,11 @@ async fn a_user_secret_goes_only_to_an_agent_it_is_attached_to() {
     assert_eq!((status, sent), (200, 1), "{text}");
     let (status, text, sent) = attached_get(attached(), "agent-b", "user.gh").await;
     assert_eq!((status, sent), (403, 0), "{text}");
-    // The Guard's code for the same condition.
     assert!(
         text.contains(r#"{"reason":"secret_not_attached_to_you"}"#),
         "{text}"
     );
     assert!(!text.contains("sekret"), "{text}");
-    // Empty list: no agent (#45 W8), whoever asks.
     let none = || vec![host_route("user.gh", &[])];
     for agent in ["agent-a", "agent-b"] {
         let (status, text, sent) = attached_get(none(), agent, "user.gh").await;
@@ -500,7 +473,6 @@ async fn a_user_secret_with_no_route_on_the_host_fails_closed() {
     let other = vec![host_route("user.other", &[])];
     let (status, text, sent) = attached_get(other, "agent-a", "user.gh").await;
     assert_eq!((status, sent), (403, 0), "{text}");
-    // No route is index drift, told apart from "not attached".
     assert!(
         text.contains(r#"{"reason":"credential_not_owned"}"#),
         "{text}"
@@ -509,7 +481,6 @@ async fn a_user_secret_with_no_route_on_the_host_fails_closed() {
     assert_eq!((status, sent), (403, 0), "{text}");
 }
 
-/// A route of `user.gh` on the test host with path prefixes `prefixes`, for the token's agent.
 fn prefixed_route(prefixes: &[&str]) -> Route {
     Route {
         prefixes: prefixes.iter().map(ToString::to_string).collect(),
@@ -517,7 +488,6 @@ fn prefixed_route(prefixes: &[&str]) -> Route {
     }
 }
 
-/// As [`attached_get`], for a token whose destination path is `path`.
 async fn prefixed_get(routes: Vec<Route>, path: &str) -> (u16, String, usize) {
     let store = FakeStore::new("unused.test", "conn.c1", SECRET, Some("127.0.0.1"));
     store
@@ -550,14 +520,12 @@ async fn a_user_secret_is_not_injected_outside_its_path_prefixes() {
         );
         assert!(!text.contains("sekret"), "{text}");
     }
-    // No prefixes: the whole host, as before.
     let (status, text, sent) = prefixed_get(vec![prefixed_route(&[])], "/v1/other").await;
     assert_eq!((status, sent), (200, 1), "{text}");
 }
 
 #[tokio::test]
 async fn handles_that_are_not_user_secrets_skip_the_attachment_check() {
-    // `conn.` handles and the Guard's own tokens never had routes.
     let none: Vec<Route> = vec![];
     let (status, text, sent) = attached_get(none.clone(), "agent-a", "conn.c1").await;
     assert_eq!((status, sent), (200, 1), "{text}");
@@ -565,7 +533,6 @@ async fn handles_that_are_not_user_secrets_skip_the_attachment_check() {
     let routed = vec![host_route("user.gh", &["agent-a"])];
     let (status, text, sent) = attached_get(routed.clone(), system, "conn.c1").await;
     assert_eq!((status, sent), (200, 1), "{text}");
-    // The Guard's own tokens (all-zero subject, MCP introspection) are not agent calls.
     let (status, text, sent) = attached_get(routed, system, "user.gh").await;
     assert_eq!((status, sent), (200, 1), "{text}");
 }

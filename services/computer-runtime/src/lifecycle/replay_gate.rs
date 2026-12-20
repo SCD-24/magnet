@@ -1,7 +1,3 @@
-//! Which VMs' program replays are due, which run, and which a newer cold boot superseded: one
-//! replay runs per VM at a time ([`super::Lifecycle::replay_programs`]); and how long a replay
-//! waits for its VM's package reinstall first.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -12,25 +8,17 @@ use tokio::time::{timeout, Instant};
 use super::Lifecycle;
 use crate::store::VmRow;
 
-/// Longest a replay waits for its VM's package check and the automatic reinstall it started
-/// before it starts the programs anyway, as long as an action waits by default.
 pub(super) const REPLAY_PACKAGES_WAIT: Duration = Duration::from_mins(5);
-/// A package-gate deadline past any replay wait (thirty years): the replay stops waiting first,
-/// so the gate never gives its hold up for the actions that wait on it.
 const PAST_THE_WAIT: Duration = Duration::from_hours(30 * 365 * 24);
 
-/// The VMs whose replay is due and those whose replay runs.
 #[derive(Debug, Clone, Default)]
 pub(super) struct ReplayGate(Arc<Mutex<Replays>>);
 
 #[derive(Debug, Default)]
 struct Replays {
     due: HashSet<String>,
-    /// Closed once its replay ended.
     running: HashMap<String, watch::Receiver<()>>,
-    /// The row of a cold boot that settled while the replay of its VM ran; that replay runs it next.
     queued: HashMap<String, VmRow>,
-    /// VMs whose running replay a cold boot is settling under.
     interrupted: HashSet<String>,
 }
 
@@ -46,13 +34,10 @@ impl ReplayGate {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Marks `vm_id`'s programs due to replay.
     pub(super) fn mark_due(&self, vm_id: &str) {
         self.lock().due.insert(vm_id.to_owned());
     }
 
-    /// Takes `vm`'s due mark; the sender to drop once its replay ends. `None` when none was due,
-    /// or when a replay of `vm` already runs: that one then replays `vm` next.
     pub(super) fn take(&self, vm: &VmRow) -> Option<watch::Sender<()>> {
         let mut replays = self.lock();
         if !replays.due.remove(&vm.id) {
@@ -68,7 +53,6 @@ impl ReplayGate {
         Some(done)
     }
 
-    /// Notes that a cold boot of `vm_id` is settling, so a replay running for it stops.
     pub(super) fn interrupt(&self, vm_id: &str) {
         let mut replays = self.lock();
         if replays.runs(vm_id) {
@@ -76,13 +60,11 @@ impl ReplayGate {
         }
     }
 
-    /// Whether a newer cold boot of `vm_id` settles or waits while its replay runs.
     pub(super) fn superseded(&self, vm_id: &str) -> bool {
         let replays = self.lock();
         replays.queued.contains_key(vm_id) || replays.interrupted.contains(vm_id)
     }
 
-    /// The row of the cold boot that waits for the replay of `vm_id`; `None` ends that replay.
     pub(super) fn next(&self, vm_id: &str) -> Option<VmRow> {
         let mut replays = self.lock();
         replays.interrupted.remove(vm_id);
@@ -93,16 +75,12 @@ impl ReplayGate {
         next
     }
 
-    /// The receiver that closes once the replay of `vm_id` in flight ends, if one runs.
     pub(super) fn running(&self, vm_id: &str) -> Option<watch::Receiver<()>> {
         self.lock().running.get(vm_id).cloned()
     }
 }
 
 impl Lifecycle {
-    /// Waits, up to [`REPLAY_PACKAGES_WAIT`], for the package check of `vm_id` and the automatic
-    /// reinstall it started, so replayed programs find the packages back; at once when none is in
-    /// flight. A wait that runs out is logged and leaves the hold to the actions waiting on it.
     pub(super) async fn replay_packages_settled(&self, vm_id: &str) {
         if !self.offering.pending(vm_id) {
             return;
@@ -147,15 +125,10 @@ mod tests {
     const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC0";
     const START: i64 = 1_000_000;
     const WEB: &str = "python3 -m http.server";
-    /// An automatic reinstall that takes a minute (virtual time).
     const REINSTALL: Duration = Duration::from_secs(60);
-    /// A reinstall far longer than the replay waits (virtual time).
     const HOUR: Duration = Duration::from_secs(3600);
-    /// Longer than a bring-up and a quick check take (virtual time).
     const QUICK: Duration = Duration::from_secs(5);
-    /// The line a replay logs when it stops waiting for the reinstall.
     const GAVE_UP: &str = "package reinstall still running: programs replayed anyway";
-    /// The line a replay logs when it waited for a pending reinstall.
     const WAITED: &str = "replay waited for package reinstall";
 
     struct Fx {
@@ -165,7 +138,6 @@ mod tests {
         vm_programs: Arc<MemVmPrograms>,
     }
 
-    /// A lifecycle with automatic reinstalls on and nothing approved yet.
     async fn fixture() -> Fx {
         let store = Arc::new(MemStore::new());
         store.add_agent(USER, AGENT);
@@ -194,8 +166,6 @@ mod tests {
     }
 
     impl Fx {
-        /// The agent's VM, booted once, with a recorded `web` program; `approved` then approved,
-        /// so the next cold boot finds it missing.
         async fn booted(&self, approved: &[String]) -> VmKey {
             let key = self.lc.place(USER, AGENT).await.unwrap().key;
             let vm = self.lc.ensure_running(&key).await.unwrap();
@@ -206,7 +176,6 @@ mod tests {
             key
         }
 
-        /// Resets the VM of `key`; the row and how long its replay took after the reset.
         async fn reset(&self, key: &VmKey) -> (VmRow, Duration) {
             let vm = self.lc.reset(key).await.unwrap();
             let began = Instant::now();
@@ -220,7 +189,6 @@ mod tests {
         }
     }
 
-    /// A recorded `web` program of the agent on `vm`.
     fn program(vm: &VmRow) -> VmProgram {
         VmProgram {
             vm_id: vm.id.clone(),
@@ -304,8 +272,6 @@ mod tests {
         assert!(!logged.has(WAITED), "{:?}", logged.0.lock().unwrap());
     }
 
-    /// Asserts that exactly one wait line for `vm_id` was logged, that it waited at least
-    /// `at_least`, and whether it timed out.
     fn assert_waited(logged: &Logged, vm_id: &str, at_least: Duration, timed_out: bool) {
         let waits = logged.named(WAITED);
         assert_eq!(waits.len(), 1, "{waits:?}");
@@ -322,8 +288,6 @@ mod tests {
         assert!(waited >= at_least.as_millis(), "waited {waited}ms");
     }
 
-    /// One event logged while it is the default subscriber: its message and its fields as
-    /// their debug text.
     #[derive(Debug, Clone, Default)]
     struct Line {
         message: String,
@@ -350,7 +314,6 @@ mod tests {
         }
     }
 
-    /// Every event logged while it is the default subscriber.
     #[derive(Clone, Default)]
     struct Logged(Arc<Mutex<Vec<Line>>>);
 

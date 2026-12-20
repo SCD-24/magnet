@@ -22,7 +22,6 @@ describe('Composer long text pastes', () => {
   const CHIP = 'pasted-text-20250102-030405.txt';
   const long = 'p'.repeat(1000);
 
-  /** Pastes text; true when the textarea was left to insert it. */
   function paste(text: string): boolean {
     const clipboardData = { types: ['text/plain'], files: [], getData: () => text };
     return fireEvent.paste(area(), { clipboardData });

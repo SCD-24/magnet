@@ -4,7 +4,6 @@ import { formatHandle } from '../chat/handle';
 import type { AgentPin } from './knowledgeApi';
 import { usePins, type Pins, type PinsApi } from './usePins';
 
-/** Props of PinsSection. */
 export interface PinsSectionProps {
   api: PinsApi;
   agent: Agent;
@@ -111,7 +110,6 @@ interface TextFieldProps {
   value: string;
   disabled: boolean;
   onChange: (value: string) => void;
-  /** Renders a text area instead of a single line. */
   multiline?: boolean;
 }
 
@@ -168,13 +166,6 @@ function PinList({ list, pins }: { list: AgentPin[]; pins: Pins }) {
   );
 }
 
-/**
- * Pinned documents of the agent: the list with its size meter, a trust switch, refresh and remove
- * per pin, and two ways to add one. Pin titles are shown as plain text. Renders nothing while the
- * pins load and when the deployment has no pinned knowledge.
- * @param props - the pin calls, the agent and the unauthorized handler.
- * @returns the section, or nothing.
- */
 export function PinsSection({ api, agent, onUnauthorized }: PinsSectionProps) {
   const pins = usePins(api, agent.id, onUnauthorized);
   if (!pins.pins) return null;

@@ -1,7 +1,3 @@
-//! Tests of the verify runs on a `FakeHost`: no unit is started and nothing leaves the temp dir.
-//! The validation, the builders, the wrapper script and the daemon start are tested in
-//! `verify_units_tests.rs`.
-
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::sync::Arc;
@@ -24,7 +20,6 @@ pub(super) const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const NETNS: &str = "NetworkNamespacePath=/run/netns/magnet-reg-01arz3ndektsv4rrffq69g5faw";
 pub(super) const NO_LINES: [&str; 0] = [];
 
-/// The `n`th run id, as a request carries it.
 pub(super) fn run_id(n: usize) -> String {
     format!("01BX5ZZKBKACTAV9WEVGEMMV{n:02}")
 }
@@ -72,7 +67,6 @@ pub(super) fn invalid(message: &str) -> DesktopError {
     DesktopError::InvalidArgument(message.into())
 }
 
-/// The command line of the unit of `step` of the first run, up to its name.
 pub(super) fn unit_line(step: &str) -> String {
     format!("systemd-run --unit=magnet-verify-{RUN}-{step}")
 }
@@ -87,7 +81,6 @@ pub(super) fn reply(status: i32, stdout: &str, hangs: bool) -> LimitedReply {
     }
 }
 
-/// A `FakeHost` whose unit of one step takes `delay` of the paused clock to end.
 struct SlowHost {
     fake: Arc<FakeHost>,
     slow: String,
@@ -113,8 +106,6 @@ impl Host for SlowHost {
     }
 }
 
-/// A manager over a temp dir holding the home root (with the agent's folder `proj`) and the
-/// status root, and the uid that owns what the test creates.
 pub(super) struct Fixture {
     pub(super) host: Arc<FakeHost>,
     pub(super) manager: DesktopManager,
@@ -127,13 +118,11 @@ pub(super) fn fixture(transport: Transport) -> Fixture {
     slow_fixture(transport, "no step", Duration::ZERO)
 }
 
-/// A fixture where the unit of `step` takes `delay`.
 fn slow_fixture(transport: Transport, step: &str, delay: Duration) -> Fixture {
     let slow = unit_line(step);
     host_fixture(transport, |fake| Arc::new(SlowHost { fake, slow, delay }))
 }
 
-/// A fixture whose manager runs its commands on the host `wrap` makes of the fake one.
 pub(super) fn host_fixture(
     transport: Transport,
     wrap: impl FnOnce(Arc<FakeHost>) -> Arc<dyn Host>,
@@ -161,14 +150,12 @@ pub(super) fn host_fixture(
 }
 
 impl Fixture {
-    /// `start_verify` past the home's owner (a temp dir is not an agent's) and the namespace.
     fn start(&self, req: StartVerifyRequest) -> Option<VerifyState> {
         let spec = DesktopManager::verify_spec(req).unwrap();
         let repo = self.manager.agent_repo(&spec, self.uid).unwrap();
         self.manager.enqueue(spec, repo, vec![NETNS.to_string()])
     }
 
-    /// Lets the worker finish every accepted run that waits for nothing.
     pub(super) async fn settle(&self) {
         while self.manager.verify.shared.lock().active.is_some() {
             tokio::task::yield_now().await;
@@ -179,7 +166,6 @@ impl Fixture {
         self.manager.get_verify(&run_id(n)).await.unwrap()
     }
 
-    /// The step of every verify unit started so far, in order.
     pub(super) fn steps(&self) -> Vec<String> {
         let prefix = format!("--unit=magnet-verify-{RUN}-");
         let calls = self.host.calls().into_iter();
@@ -221,12 +207,10 @@ async fn a_run_builds_the_tree_then_runs_the_setup_and_every_check_once() {
     assert!(lines[6].contains(NETNS), "{}", lines[6]);
     let removed = format!("rm -rf --one-file-system -- {}", p.run);
     assert_eq!(lines[9..], [removed]);
-    // The daemon's own deadline is past a command's limit, which the unit enforces itself.
     let limits = f.host.limits();
     let deadlines: Vec<u64> = limits.iter().map(|l| l.timeout.as_secs()).collect();
     assert_eq!(deadlines, [120, 120, 120, 310, 70, 100]);
 
-    // The final status left the memory: this is what status.json holds.
     assert!(f.manager.verify.shared.lock().runs.is_empty());
     let status = f.get(0).await;
     assert_eq!(status.state(), VerifyState::Done);
@@ -318,7 +302,6 @@ async fn a_check_that_takes_its_limit_is_timed_out_and_keeps_its_output() {
     );
     let test = &status.results[1];
     assert!(lint.ran && test.ran && !test.timed_out, "{status:?}");
-    // The unit ended by itself, so the daemon stopped nothing.
     let stops = |l: &String| l.starts_with("systemctl stop");
     assert!(!f.host.lines().iter().any(stops), "{:?}", f.host.lines());
 }
@@ -341,7 +324,6 @@ async fn a_stopped_run_is_done_and_runs_nothing_more() {
         assert!(status.results.iter().all(|r| !r.ran), "{status:?}");
     }
     assert_eq!(f.steps(), NO_LINES);
-    // An unknown or finished run is left alone.
     f.manager.stop_verify(&run_id(0)).await.unwrap();
     f.manager.stop_verify(&run_id(7)).await.unwrap();
     let stops = |l: &&String| l.starts_with("systemctl stop");

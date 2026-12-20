@@ -1,8 +1,3 @@
-//! `devflow ci-lint`: CI workflow settings that cost time.
-//!
-//! Workflow files are read as text with a small line-based reading of YAML: only
-//! indentation, `key:` headers and command values are understood.
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 
@@ -20,10 +15,8 @@ const CIRCLE_FILE: &str = ".circleci/config.yml";
 const JOBS_KEY: &str = "jobs:";
 const TEST_WORD: &str = "test";
 
-/// Keys whose value (or indented block) is shell commands.
 const COMMAND_KEYS: &[&str] = &["run", "command", "script", "before_script", "after_script"];
 
-/// A whole-file setting: finding when none of the tokens appears.
 struct Setting {
     rule: &'static str,
     tokens: &'static [&'static str],
@@ -59,27 +52,23 @@ const SETTINGS: &[Setting] = &[
     },
 ];
 
-/// Tokens that bound a job's run time.
 const TIMEOUT_TOKENS: &[&str] = &["timeout-minutes:", "timeout:", "no_output_timeout:"];
 
 const NO_TIMEOUT_WHY: &str = "a hung test holds a runner until the platform default limit";
 const DUPLICATE_WHY: &str = "the same work is paid for twice on every run";
 
-/// One non-blank, non-comment line of a workflow file.
 struct Line {
     no: usize,
     indent: usize,
     text: String,
 }
 
-/// A job: its header line and the lines it owns (`start..end` into the lines).
 struct Job {
     name: String,
     start: usize,
     end: usize,
 }
 
-/// One thing that costs time, at a file and line.
 struct Finding {
     file: String,
     line: usize,
@@ -87,7 +76,6 @@ struct Finding {
     why: String,
 }
 
-/// `devflow ci-lint`.
 pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     if !args.is_empty() {
         return Err(Fail::usage(USAGE));
@@ -171,7 +159,6 @@ fn parse(text: &str) -> Vec<Line> {
     lines
 }
 
-/// Whole-file settings; each finding sits on the `jobs:` line, else the first line.
 fn settings(file: &str, lines: &[Line]) -> Vec<Finding> {
     let anchor = lines
         .iter()
@@ -200,7 +187,6 @@ fn is_header(line: &Line) -> bool {
     line.text.ends_with(':') && !line.text.starts_with("- ")
 }
 
-/// Jobs sit one level under a top-level `jobs:`, or at the top level when there is none.
 fn jobs(lines: &[Line]) -> Vec<Job> {
     let section = lines
         .iter()
@@ -230,7 +216,6 @@ fn job_end(lines: &[Line], at: usize) -> usize {
         .unwrap_or(lines.len())
 }
 
-/// The shell commands of one job as (file line, whitespace-collapsed command).
 fn commands(lines: &[Line], job: &Job) -> Vec<(usize, String)> {
     let mut found = Vec::new();
     for at in job.start + 1..job.end {
@@ -254,7 +239,6 @@ fn commands(lines: &[Line], job: &Job) -> Vec<(usize, String)> {
     found
 }
 
-/// The lines indented deeper than the header at `at`, before `end`.
 fn block(lines: &[Line], at: usize, end: usize) -> Vec<(usize, String)> {
     lines[at + 1..end]
         .iter()
@@ -267,7 +251,6 @@ fn collapse(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// A command already run by an earlier job is reported on the later job's line.
 fn duplicates(file: &str, lines: &[Line], jobs: &[Job]) -> Vec<Finding> {
     let mut first: HashMap<String, &str> = HashMap::new();
     let mut found = Vec::new();

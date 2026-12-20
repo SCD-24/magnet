@@ -1,6 +1,3 @@
-//! The computer-settings RPCs of the `Computer` service: reading and saving an agent's settings,
-//! `RestartToApply`, `Reset` and `Sleep`. Saving and restarting answer only the Platform API.
-
 use guard_proto::computer::v1::{
     ComputerSettings, GetComputerSettingsRequest, ResetRequest, ResetResponse,
     RestartToApplyRequest, RestartToApplyResponse, SleepRequest, SleepResponse,
@@ -42,8 +39,6 @@ fn settings_of(view: &SettingsView) -> ComputerSettings {
 }
 
 impl ComputerService {
-    /// `GetComputerSettings`. Only the Platform API gets `programs_running`: it asks the daemon
-    /// and may drop an idle owner row, which no other caller's read may do or wait for.
     pub(super) async fn get_settings_of(
         &self,
         request: Request<GetComputerSettingsRequest>,
@@ -59,8 +54,6 @@ impl ComputerService {
         Ok(Response::new(settings_of(&view.await?)))
     }
 
-    /// `UpdateComputerSettings`. Once the save committed it answers the saved settings, without
-    /// `programs_running` (the GET has it): the daemon is never dialed here.
     pub(super) async fn update_settings_of(
         &self,
         request: Request<UpdateComputerSettingsRequest>,
@@ -94,7 +87,6 @@ impl ComputerService {
         Ok(Response::new(settings_of(&view.await)))
     }
 
-    /// `RestartToApply`.
     pub(super) async fn restart_to_apply_of(
         &self,
         request: Request<RestartToApplyRequest>,
@@ -118,7 +110,6 @@ impl ComputerService {
         }))
     }
 
-    /// `Reset`.
     pub(super) async fn reset_of(
         &self,
         request: Request<ResetRequest>,
@@ -135,7 +126,6 @@ impl ComputerService {
         }))
     }
 
-    /// `Sleep`.
     pub(super) async fn sleep_of(
         &self,
         request: Request<SleepRequest>,

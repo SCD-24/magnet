@@ -1,7 +1,3 @@
-//! Loading the user's gate switches and applying them to a tool call. Only enforce mode reads them,
-//! so off and shadow make no new query. A failed read counts as off: the action asks as it would
-//! with every switch off, and nothing is lifted on an unknown.
-
 use tonic::Status;
 
 use super::gate_facts::{gate_verdict, load_facts};
@@ -13,7 +9,6 @@ use crate::eval::pr::DevInfo;
 use crate::eval::switches::{self, mark_lifted, GateSwitches};
 use crate::eval::{self, Decision, EvalCtx, Stage};
 
-/// The switches of `agent_id`, or the read's failure. Off and shadow answer off without a query.
 pub async fn try_load_gate_switches(
     d: &Deps,
     user_id: &str,
@@ -31,7 +26,6 @@ pub async fn try_load_gate_switches(
     })
 }
 
-/// [`try_load_gate_switches`], with a failed read as off.
 pub async fn load_gate_switches(d: &Deps, user_id: &str, agent_id: &str) -> GateSwitches {
     let read = try_load_gate_switches(d, user_id, agent_id).await;
     read.unwrap_or_else(|e| {
@@ -41,9 +35,6 @@ pub async fn load_gate_switches(d: &Deps, user_id: &str, agent_id: &str) -> Gate
 }
 
 impl Call<'_> {
-    /// The tool call's decision from the stages on. A call with a role in shipping code also runs
-    /// the pull-request stage, and the stricter answer wins ([`Call::pr_staged`]); any other call
-    /// gets the [`Call::pipeline_decision`] alone.
     pub(super) async fn staged_decision(
         &self,
         ctx: &EvalCtx<'_>,
@@ -58,11 +49,6 @@ impl Call<'_> {
         }
     }
 
-    /// The tool call's decision from the stages on: the rule stages, the gate, the judge and taint.
-    /// An approved action has nothing left to lift, so it reads nothing. Under a skip-all the
-    /// call counts approved ([`switches::skip_all_decision`]); else only the override lifts the
-    /// gate.
-    /// The judge's reason for an ASK or BLOCK comes back beside the decision.
     pub(super) async fn pipeline_decision(
         &self,
         ctx: &EvalCtx<'_>,
@@ -89,8 +75,6 @@ impl Call<'_> {
         Ok((self.lift_for_approved_host(ctx, marked).await?, reason))
     }
 
-    /// The decision under a skip-all: the judge is asked once, only when the approved call waits
-    /// for it, and the gate is read without effect, only for the audit reason.
     async fn skip_all_decision(
         &self,
         ctx: &EvalCtx<'_>,
@@ -110,8 +94,6 @@ impl Call<'_> {
         Ok((decision, reason))
     }
 
-    /// Lifts a tainted write's ASK when its host is on the allowlist or granted for the run. It
-    /// reads those facts itself, because a switch or a rule ALLOW may have skipped the gate.
     async fn lift_for_approved_host(
         &self,
         ctx: &EvalCtx<'_>,
@@ -125,8 +107,6 @@ impl Call<'_> {
         Ok(eval::lift_approved_host(mode, ctx, &facts, decision))
     }
 
-    /// Applies the gate, or under the override only asks whether it would have stopped the action,
-    /// which is what the audit reason records. A lifted gate appends no refusal event.
     async fn gate_or_lift(
         &self,
         ctx: &EvalCtx<'_>,

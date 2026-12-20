@@ -1,83 +1,35 @@
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 
-/** How long a viewer session counts toward the cap after its last heartbeat. */
 export const VIEW_SESSION_LIVE_MS = 30_000;
-/** How often a connected viewer refreshes its session row. */
 export const VIEW_HEARTBEAT_MS = 10_000;
-/** A redeemed-ticket row is kept this long past the ticket's expiry, to absorb clock skew. */
 export const TICKET_PRUNE_GRACE_SECONDS = 120;
-/** Session rows unseen for this many live windows are deleted when a viewer opens. */
 const STALE_WINDOWS = 10;
 
-/**
- * The live-view state that every Platform API replica must share: which single-use tickets have
- * been redeemed and which viewers are connected to each desktop (issue #195).
- */
 export interface LiveViewStore {
-  /**
-   * Atomically redeem a ticket.
-   * @param userId - ticket owner (tenant).
-   * @param nonce - the ticket's nonce.
-   * @param expSeconds - the ticket's expiry, epoch seconds.
-   * @param nowSeconds - current time, epoch seconds.
-   * @returns true for the one caller that redeemed it; false when it was already redeemed or has expired.
-   */
   redeemTicket(
     userId: string,
     nonce: string,
     expSeconds: number,
     nowSeconds: number,
   ): Promise<boolean>;
-  /**
-   * Register a viewer unless the desktop already has `max` live viewers (across all replicas).
-   * Idempotent for a session id that is already registered.
-   * @returns true when the viewer is registered, false when the cap is reached.
-   */
   openSession(userId: string, agentId: string, sessionId: string, max: number): Promise<boolean>;
-  /** Refresh a viewer's `last_seen_at`; false when its row is gone. */
   touchSession(userId: string, sessionId: string): Promise<boolean>;
-  /** Remove a viewer's row. */
   closeSession(userId: string, sessionId: string): Promise<void>;
-  /**
-   * Record which viewer took the input lock and tell every replica ({@link INPUT_CHANNEL}).
-   * @param viewerId - the viewer (session) that took over; omitted marks every viewer of the
-   *   agent as holding it (clients that do not name their tab).
-   */
   claimInput(userId: string, agentId: string, viewerId: string | undefined): Promise<void>;
-  /** Clear the input holder of an agent's viewers (the lock went back) and tell every replica. */
   releaseInput(userId: string, agentId: string): Promise<void>;
-  /** Whether this viewer is the one that took the input lock. */
   holdsInput(userId: string, sessionId: string): Promise<boolean>;
-  /**
-   * Make a newly opened viewer the input holder when no live viewer of the agent holds it (the
-   * holder's stream dropped and reconnected while the user still has the lock).
-   * @returns whether the viewer now holds input.
-   */
   adoptInput(userId: string, agentId: string, sessionId: string): Promise<boolean>;
-  /**
-   * Record that the owner explicitly took over the agent's desktop: the grant lives for
-   * {@link CONTROL_GRANT_SECONDS} unless the input holder's stream renews it.
-   */
   openGrant(userId: string, agentId: string): Promise<void>;
-  /**
-   * Extend an unexpired grant by {@link CONTROL_GRANT_SECONDS}; a lapsed or ended one stays lapsed.
-   * @returns whether a live grant was extended (only then may a control token be minted).
-   */
   renewGrant(userId: string, agentId: string): Promise<boolean>;
-  /** Delete the agent's grant (hand back). */
   endGrant(userId: string, agentId: string): Promise<void>;
 }
 
-/** Lifetime of a take-over grant from its last renewal: the 60 s viewer-gone grace plus one renewal interval. */
 export const CONTROL_GRANT_SECONDS = 80;
 
-/** Postgres NOTIFY channel announcing that the input holder of a desktop changed. */
 export const INPUT_CHANNEL = 'computer_input';
 
-/** Options of {@link createPgLiveViewStore}. */
 export interface PgLiveViewStoreOptions {
-  /** Override of {@link VIEW_SESSION_LIVE_MS} (tests). */
   liveMs?: number | undefined;
 }
 
@@ -140,10 +92,8 @@ const redeem = (pool: pg.Pool, a: Redemption): Promise<boolean> =>
     return r.rowCount === 1;
   });
 
-/** Count the live viewers (other than this one) under a per-desktop lock, then register. */
 const open = (pool: pg.Pool, liveSeconds: number, a: Opening): Promise<boolean> =>
   withUserContext(pool, a.userId, async (c) => {
-    // Serialises concurrent opens of one desktop across replicas until this tx commits.
     await c.query(LOCK_SQL, [a.agentId]);
     await c.query(PRUNE_SESSIONS_SQL, [a.agentId, liveSeconds * STALE_WINDOWS]);
     const r = await c.query<{ live: number }>(COUNT_SQL, [a.agentId, liveSeconds, a.sessionId]);
@@ -152,7 +102,6 @@ const open = (pool: pg.Pool, liveSeconds: number, a: Opening): Promise<boolean> 
     return true;
   });
 
-/** Run an input-holder statement and announce the change in the same transaction. */
 const changeInput = (
   pool: pg.Pool,
   ids: { userId: string; agentId: string },
@@ -167,7 +116,6 @@ const changeInput = (
 
 type InputOps = Pick<LiveViewStore, 'claimInput' | 'releaseInput' | 'holdsInput' | 'adoptInput'>;
 
-/** The input-holder operations of the Postgres store. */
 function inputOps(pool: pg.Pool, liveSeconds: number): InputOps {
   const run = (userId: string, sql: string, params: unknown[]): Promise<number | null> =>
     withUserContext(pool, userId, async (c) => (await c.query(sql, params)).rowCount);
@@ -191,7 +139,6 @@ function inputOps(pool: pg.Pool, liveSeconds: number): InputOps {
 
 type GrantOps = Pick<LiveViewStore, 'openGrant' | 'renewGrant' | 'endGrant'>;
 
-/** The take-over grant operations of the Postgres store. */
 function grantOps(pool: pg.Pool): GrantOps {
   const run = (userId: string, sql: string, params: unknown[]): Promise<number | null> =>
     withUserContext(pool, userId, async (c) => (await c.query(sql, params)).rowCount);
@@ -206,13 +153,6 @@ function grantOps(pool: pg.Pool): GrantOps {
   };
 }
 
-/**
- * A {@link LiveViewStore} in Postgres, so replicas of Platform API share it. Every statement runs
- * in a tenant transaction (`app.user_id`), so row-level security applies.
- * @param pool - pool whose role may write `computer.view_*` and `computer.control_grant`
- *   (platform_api_computer).
- * @param options - overrides for tests.
- */
 export function createPgLiveViewStore(
   pool: pg.Pool,
   options: PgLiveViewStoreOptions = {},

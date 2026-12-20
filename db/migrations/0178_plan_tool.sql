@@ -1,16 +1,3 @@
--- Owning component: operational-store (schemas tools, runtime, policy and registry; additive, idempotent).
--- Adds `plan` as the ninth first-party tool (organise a code change in a repository: the goal,
--- tasks in waves, checks, review and shipping). It is a setup-only tool: seeded and grantable, but
--- no new-agent default, so existing agents get no grant and nothing is backfilled.
--- 1. Seeds `plan` as a global catalogue row and approved version 1, as 0088 does for `rooms`. The
---    row must equal the `plan` entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts.
--- 2. Widens the user_tool_defaults tool_id CHECK, the first-party grant and default-rule policies
---    and registry.purge_agent to name 'plan'. Each is copied from its latest definition (0088,
---    0101, 0112) with only the tool list changed.
-
--- 1. Seed. As 0088: the system user id is set and FORCE is lifted for the seed, then restored in
---    this same transaction.
 ALTER TABLE tools.tool NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
@@ -88,13 +75,10 @@ ALTER TABLE tools.tool FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. user_tool_defaults CHECK, as 0088 section 3.
 ALTER TABLE runtime.user_tool_defaults DROP CONSTRAINT IF EXISTS user_tool_defaults_tool_id_check;
 ALTER TABLE runtime.user_tool_defaults ADD CONSTRAINT user_tool_defaults_tool_id_check
   CHECK (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan'));
 
--- Grant policies, as 0112 (insert) and 0088 (delete) with 'plan' in the first-party list. ALTER
--- POLICY keeps the names and RESTRICTIVE kind.
 ALTER POLICY registry_first_party_insert ON policy."grant"
   WITH CHECK (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan')
     OR policy.registry_tool_visible(tool_id, user_id))
@@ -104,7 +88,6 @@ ALTER POLICY registry_first_party_delete ON policy."grant"
   USING (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan')
     OR policy.registry_tool_visible(tool_id, user_id)));
 
--- Default-rule policies and purge, as 0101 with 'plan' in the first-party list.
 ALTER POLICY registry_default_rule_insert ON policy.policy_rule
   WITH CHECK (scope = 'agent' AND scope_ref IS NOT NULL
     AND created_from_approval_id IS NULL AND expires_at IS NULL

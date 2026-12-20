@@ -1,27 +1,8 @@
--- Owning component: operational-store (agent-runtime's results of a check run; additive, idempotent).
--- The only doors from agent-runtime to a requested run: it starts it, fails it, or finishes a
--- resolve run with the scripts it resolved in the VM. Script text is repository-controlled data,
--- so every proposal filed here is tainted.
--- 1. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 2. runtime.plan_run_start, runtime.plan_run_fail and runtime.plan_checks_finish, SECURITY
---    DEFINER, EXECUTE only for runtime_service.
--- Every function is SET search_path = pg_catalog, runtime, public, pg_temp (pg_temp last) and
--- names every table, type and function of schemas runtime and public schema-qualified; built-in
--- functions and operators resolve in pg_catalog, which comes first.
--- The caller is never an argument: the user is app.user_id, and a run that is not that user's is
--- 'plan_run_unknown'. A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one
--- code.
--- Lock order: the repository's advisory lock 'repo_checks:<user>:<repo_key>' (finish only), the
--- runtime.plan row FOR UPDATE, the verify_run row FOR UPDATE, then check and proposal rows.
-
--- 1. Helpers. The sha256 of a script text, as hex.
 CREATE OR REPLACE FUNCTION runtime.plan_sha256(p text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT encode(sha256(convert_to(p, 'UTF8')), 'hex')
 $$;
 
--- The run p_run_id of the caller's user, locked in the order above; 'plan_run_unknown' without a
--- user or for a run of another user. p_advisory takes the repository's advisory lock first.
 CREATE OR REPLACE FUNCTION runtime.plan_run_lock(p_run_id public.ulid, p_advisory boolean)
 RETURNS runtime.verify_run LANGUAGE plpgsql
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -46,10 +27,6 @@ BEGIN
   RETURN v_run;
 END $$;
 
--- Whether p_resolved is an array of {id, script_text, script_sha256}, no other key, a script of at
--- most 16384 characters whose sha256 is the one sent (or, for a script the runtime could not
--- resolve, an empty script_text and an empty script_sha256), the ids distinct and exactly those of
--- the checks in p_args (the bare array a resolve run holds, 0193).
 CREATE OR REPLACE FUNCTION runtime.plan_resolved_ok(p_args jsonb, p_resolved jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT CASE WHEN jsonb_typeof(p_resolved) = 'array' AND jsonb_typeof(p_args) = 'array' THEN
@@ -67,8 +44,6 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, pu
   ELSE false END
 $$;
 
--- 2. plan_run_start -> {state, commit, started_at}: agent-runtime took a requested run and checked
--- out p_commit. A second start of a running run changes nothing and answers the stored commit.
 CREATE OR REPLACE FUNCTION runtime.plan_run_start(p_run_id public.ulid, p_commit text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -86,8 +61,6 @@ BEGIN
     'started_at', v_run.started_at);
 END $$;
 
--- plan_run_fail: a requested or running run becomes failed or lost with the error (cut to 100
--- characters); a finished run is left alone. No task and no attempt changes.
 CREATE OR REPLACE FUNCTION runtime.plan_run_fail(p_run_id public.ulid, p_state text, p_error text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -98,16 +71,6 @@ BEGIN
   WHERE r.id = v_run.id AND r.user_id = v_run.user_id AND r.state IN ('requested', 'running');
 END $$;
 
--- plan_checks_finish -> {proposed, pending, approved, rejected, script_unresolved} (check ids, in
--- the order of the run's args): a running resolve run gets the resolved scripts of its checks. A
--- check whose script_sha256 is the empty string could not be resolved (its script_text is then
--- empty too; an empty hash with a text is 'plan_invalid'): it is listed in script_unresolved,
--- never proposed, classified or bound to a hash, and nothing is written for it. A check whose
--- approval hash is that of the approved check of its id is approved; one whose hash was rejected
--- or is pending stays so; any other is filed as a pending proposal, 'plan_cap' when the
--- repository already holds 32. A check whose hash is held by an approved check or a proposal of
--- another check id (or by an earlier check of the run) is 'plan_invalid': a hash covers no id.
--- The run passes.
 CREATE OR REPLACE FUNCTION runtime.plan_checks_finish(p_run_id public.ulid, p_resolved jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -174,7 +137,6 @@ BEGIN
   RETURN v_out;
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN
@@ -186,8 +148,6 @@ BEGIN
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC', f);
   END LOOP;
 END $$;
--- runtime.repo_check_hash (0192) was left owned by the migrating role, so runtime_owner, which
--- runs the functions here, could not call it; it gets the owner of every other helper.
 ALTER FUNCTION runtime.repo_check_hash(text, text, text, text, text, integer) OWNER TO runtime_owner;
 GRANT EXECUTE ON FUNCTION runtime.plan_run_start(public.ulid, text) TO runtime_service;
 GRANT EXECUTE ON FUNCTION runtime.plan_run_fail(public.ulid, text, text) TO runtime_service;

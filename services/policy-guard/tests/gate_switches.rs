@@ -1,6 +1,3 @@
-//! `SetAgentOverride`, `SetSkipAll` and `GetGateSwitches`: Platform API only, the user from the
-//! relayed OIDC token, step-up to turn skip-all on, audit rows, and grants cleared on turning off.
-//! `GetGateMode` is the one read here that is not the Platform API's: agent SVIDs only, no user.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -37,7 +34,6 @@ fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
 }
 
-/// Serves the guard over mTLS and returns its port.
 async fn serve(ca: &TestCa, h: Harness) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -58,8 +54,6 @@ async fn client_as(ca: &TestCa, port: u16, uri: &str) -> PolicyGuardClient<Chann
     PolicyGuardClient::new(endpoint.connect().await.unwrap())
 }
 
-/// The refusal of each switch and settings RPC for `uri`, all of which carry a token the fake `IdP` calls
-/// invalid, so a caller let through is answered `invalid_token` instead.
 async fn refusals(ca: &TestCa, port: u16, uri: &str) -> Vec<Status> {
     let mut client = client_as(ca, port, uri).await;
     let token = "bad".to_string();
@@ -148,7 +142,6 @@ async fn only_agent_svids_may_read_the_gate_mode() {
     }
 }
 
-/// The refusal of each RPC, called directly, for `token`.
 async fn refusals_of_token(h: &Harness, token: &str) -> [Status; 4] {
     let user_oidc_token = token.to_string();
     let skip = SetSkipAllRequest {

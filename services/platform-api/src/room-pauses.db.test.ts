@@ -1,13 +1,3 @@
-/**
- * Room pauses over real Postgres RLS. A hop_limit pause resume: the held agents are resumed once,
- * concurrent and repeat calls record one event, members who left are skipped, and other users'
- * rooms and unknown pauses are 404. A user pause: pausing is idempotent (also for two concurrent
- * calls), an archived room is a 409, the room detail carries the pause in force, and its resume
- * names the agents the runtime held (room.wake_held) once.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
- * the DB CI job.
- */
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -41,12 +31,10 @@ describe.skipIf(databaseUrl === undefined)('room pause resume (requires DATABASE
     await h.close();
   });
 
-  /** A room of user A's two agents. */
   const newRoom = async (): Promise<string> => {
     const body = { title: 'Team', agent_ids: [h.agentA, h.agentA2] };
     return ((await (await h.call('POST', '/v1/rooms', 'a', body)).json()) as { id: string }).id;
   };
-  /** A room of user A's two agents, and a hop_limit drop the way the runtime writes it. */
   const pausedRoom = async (): Promise<{ roomId: string; correlationId: string }> => {
     const roomId = await newRoom();
     const correlationId = ulid();
@@ -162,7 +150,6 @@ describe.skipIf(databaseUrl === undefined)('room pause resume (requires DATABASE
           active_pause: unknown;
         }
       ).active_pause;
-    /** A wake the runtime held for `agentId` under the pause, the way agent-runtime writes it. */
     const wakeHeld = (roomId: string, pauseId: string, agentId: string): Promise<unknown> =>
       withUserContext(h.admin, h.userA, (c) =>
         c.query(

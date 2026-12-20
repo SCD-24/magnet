@@ -46,7 +46,6 @@ describe('magnet umbrella chart (static checks)', () => {
     const helpers = read('templates/_helpers.tpl');
     expect(helpers).toContain('"helm.sh/hook": {{ default "pre-install,pre-upgrade" .events }}');
     expect(helpers).toContain('"weight" -20 "policy" "before-hook-creation,hook-succeeded"');
-    // Owner: ESO garbage-collects the DSN Secrets together with the deleted hook ExternalSecret.
     expect(helpers).toContain('creationPolicy: Owner');
     const bootstrap = read('templates/hooks/db-bootstrap-job.yaml');
     expect(bootstrap).toContain('"weight" -10 "policy" "before-hook-creation,hook-succeeded"');
@@ -112,15 +111,12 @@ describe('magnet umbrella chart (static checks)', () => {
   it('builds release-scoped names in one helper within the 63-char budget', () => {
     const helpers = read('templates/_helpers.tpl');
     expect(helpers).toContain('define "magnet.releaseScopedName"');
-    // Budget read from the helper: release part + "-" + suffix must fit 63 for the longest allowed suffix
-    // and for "uninstall-cleanup" (45 release chars + 18 = 63).
     const budget = /trunc \(int \(sub (\d+) \(len \.suffix\)\)\)/.exec(helpers);
     const maxSuffix = /gt \(len \.suffix\) (\d+)/.exec(helpers);
     expect(budget, 'truncation budget').not.toBeNull();
     expect(maxSuffix, 'suffix limit').not.toBeNull();
     expect(Number(budget?.[1]) + 1).toBe(63);
     expect(Number(budget?.[1]) - Number(maxSuffix?.[1])).toBeGreaterThanOrEqual(20);
-    // Trailing '-' and '.' are stripped so a truncated dotted release name stays a valid DNS name.
     expect(helpers).toContain('regexReplaceAll "[-.]+$"');
     const bad = [/\.Release\.Name \}\}-/, /printf "%s-[^"]*" \$?\.Release\.Name/];
     for (const file of templateFiles().filter((f) => !f.endsWith('_helpers.tpl'))) {
@@ -239,7 +235,6 @@ describe('magnet umbrella chart (static checks)', () => {
         expect(values.services?.[name]?.env?.NODE_ENV, `${rel} ${name}`).toBe('production');
       }
     }
-    // Neither the base values nor the kind overlay is a production install.
     for (const rel of ['values.yaml', 'ci/kind-values.yaml']) {
       const values = parse(read(rel)) as HelmValues;
       for (const [name, svc] of Object.entries(values.services ?? {})) {
@@ -275,7 +270,6 @@ describe('magnet umbrella chart (static checks)', () => {
     expect(compose.services['policy-guard']?.environment?.GATE_MODE).toBe('enforce');
   });
 
-  // Rendered env of one service after `-f overlay`: maps merge per key, empty values are dropped.
   const renderedEnv = (overlay: string, name: string): Record<string, string> => {
     const base = parse(read('values.yaml')) as HelmValues;
     const over = parse(read(overlay)) as HelmValues;
@@ -284,8 +278,6 @@ describe('magnet umbrella chart (static checks)', () => {
   };
 
   it('points agent-worker at the in-cluster https model-gateway in kind, with its TLS files', () => {
-    // Without MODEL_GATEWAY_URL /healthz answers 503 (#258); config.ts refuses MODEL_GATEWAY_TLS_*
-    // unless MODEL_GATEWAY_URL is https://.
     const env = renderedEnv('ci/kind-values.yaml', 'agent-worker');
     expect(env['MODEL_GATEWAY_URL']).toBe('https://model-gateway:4102');
     for (const key of ['MODEL_GATEWAY_TLS_CERT', 'MODEL_GATEWAY_TLS_KEY', 'MODEL_GATEWAY_TLS_CA']) {
@@ -330,7 +322,6 @@ describe('magnet umbrella chart (static checks)', () => {
     ]) {
       expect(notes).toContain(name);
     }
-    // The chart sets none itself, and the start-up script writes only under /tmp, which every pod mounts as an emptyDir.
     expect(read('values.yaml')).not.toMatch(/web-app:[\s\S]*?env:\s*\n\s+VITE_/);
     expect(read('templates/deployment.yaml')).toMatch(/- name: tmp\n\s+mountPath: \/tmp/);
   });

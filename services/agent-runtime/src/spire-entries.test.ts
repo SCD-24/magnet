@@ -67,7 +67,6 @@ describe('ensureAgentEntry', () => {
   it('recreates the entry on a later ensure after the server lost it', async () => {
     const t = fakeClient();
     await t.spire.ensureAgentEntry(AGENT);
-    // The SPIRE datastore is reset here: the entry is gone, so the next ensure must create it again.
     await t.spire.ensureAgentEntry(AGENT);
     expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(2);
   });
@@ -82,7 +81,6 @@ describe('ensureAgentEntry', () => {
     expect(t.client.batchCreateEntry).toHaveBeenCalledTimes(2);
   });
 
-  /** A create call held open until `settle` is called. */
   function heldCreate(t: ReturnType<typeof fakeClient>) {
     const held: { settle: (failure?: Error) => void } = { settle: () => undefined };
     t.client.batchCreateEntry.mockImplementationOnce(

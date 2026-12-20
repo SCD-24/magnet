@@ -24,7 +24,6 @@ const ITEM =
 const EVENTS = "SELECT id FROM event_log.event WHERE type = 'work_item.transitioned'";
 const FACTS = 'SELECT id FROM runtime.work_item_fact WHERE item_id = $1';
 
-/** One valid call of each worker function on `item`, so only the caller can make it fail. */
 function callsOn(item: string): { fn: WorkFn; args: WorkArgs }[] {
   return [
     { fn: 'create', args: { title: 'x' } },
@@ -59,9 +58,7 @@ describe.skipIf(!dbUrl)('work-item functions: forged callers (0261, 0262, integr
       const before = await ownerRows(c, ITEM, [id]);
       const theirs = await taskOf(c, OWNER, { user: OTHER_USER });
       for (const call of callsOn(id)) {
-        // A task of another user, called under this user.
         await expectWorkRefused(c, { ...call, taskId: theirs }, 'work_item_task_unknown');
-        // This user's task, called under another user and under none.
         await expectWorkRefused(c, { ...call, taskId: task }, 'work_item_task_unknown', {
           user: OTHER_USER,
         });
@@ -91,7 +88,6 @@ describe.skipIf(!dbUrl)('work-item functions: forged callers (0261, 0262, integr
   });
 });
 
-/** The functions of 0262 and who may execute each (besides the owner, runtime_owner). */
 const GRANTS_0262: Record<string, { definer: boolean; roles: string[] }> = {
   work_edge_ok: { definer: false, roles: [] },
   work_may_move: { definer: false, roles: [] },
@@ -134,7 +130,6 @@ describe.skipIf(!dbUrl)('work-item functions: EXECUTE on the 0262 functions (int
         expect(f.definer, f.name).toBe(want?.definer);
         expect(f.roles, f.name).toEqual(want?.roles);
         if (f.definer) {
-          // A definer pins its search_path; pg_temp last for the runtime ones.
           expect(
             f.config?.some((s) => s.startsWith('search_path=')),
             f.name,
@@ -151,9 +146,7 @@ describe.skipIf(!dbUrl)('work-item functions: EXECUTE on the 0262 functions (int
           WHERE p.pronamespace = 'runtime'::regnamespace AND p.proname LIKE 'work\\_%'
             AND p.proname <> 'work_ref_ok' AND has_function_privilege('public', p.oid, 'EXECUTE')`,
       );
-      // work_ref_ok (0260) is the pure CHECK helper of the item table and stays callable.
       expect(res.rows).toEqual([]);
-      // A function added later must be given its own grant test: this list is the whole family.
       const all = await c.query<{ name: string }>(
         `SELECT DISTINCT p.proname AS name FROM pg_proc p
           WHERE p.pronamespace = 'runtime'::regnamespace AND p.proname LIKE 'work\\_%'

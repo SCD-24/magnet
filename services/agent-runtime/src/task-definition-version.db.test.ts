@@ -14,7 +14,6 @@ const TIMEOUT_MS = 30_000;
 const ACTIVE_VERSION = 7;
 const NEWER_ACTIVE_VERSION = 8;
 
-/** A routed task is pinned to its owner's active definition version (#350): the Policy Guard blocks any proposal of a task without one. */
 describe.skipIf(!DATABASE_URL)('routed tasks pin the agent definition version (postgres)', () => {
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));

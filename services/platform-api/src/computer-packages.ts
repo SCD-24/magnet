@@ -17,13 +17,9 @@ import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
-/** Path of an agent's computer packages (GET); capture 1 is the agent id. */
 export const COMPUTER_PACKAGES_PATH = /^\/v1\/agents\/([^/]+)\/computer\/packages$/;
-/** Path of an agent's package offer (POST); capture 1 is the agent id, 2 the offer id. */
 export const PACKAGE_OFFER_PATH = /^\/v1\/agents\/([^/]+)\/computer\/packages\/offers\/([^/]+)$/;
-/** Path of one approved package (DELETE); capture 1 is the agent id, 2 the package name. */
 export const PACKAGE_PATH = /^\/v1\/agents\/([^/]+)\/computer\/packages\/([^/]+)$/;
-/** Path of the per-user package settings (PUT); capture 1 is the agent id. */
 export const PACKAGE_SETTINGS_PATH = /^\/v1\/agents\/([^/]+)\/computer\/package-settings$/;
 
 const HTTP_OK = 200;
@@ -35,19 +31,12 @@ const HTTP_CONFLICT = 409;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 16_384;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-/** Regex capture group of the offer id in {@link PACKAGE_OFFER_PATH}. */
 const OFFER_GROUP = 2;
-/** Regex capture group of the package name in {@link PACKAGE_PATH}. */
 const NAME_GROUP = 2;
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
 type Ids = { userId: string; agentId: string };
 
-/**
- * Whether a request is one of the computer package routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isComputerPackagesRoute(method: string | undefined, path: string): boolean {
   if (COMPUTER_PACKAGES_PATH.test(path)) return method === 'GET';
   if (PACKAGE_OFFER_PATH.test(path)) return method === 'POST';
@@ -55,7 +44,6 @@ export function isComputerPackagesRoute(method: string | undefined, path: string
   return PACKAGE_PATH.test(path) && method === 'DELETE';
 }
 
-/** The runtime's offer as the REST contract has it; an unknown status reads as pending. */
 function toOffer(o: {
   id: string;
   packages: string[];
@@ -69,18 +57,12 @@ function toOffer(o: {
   return { ...o, status, failed };
 }
 
-/** The runtime's install source as the REST contract names it: a local `.deb` is `local`, all else `apt`. */
 function sourceOf(source: string): 'apt' | 'local' {
   return source === 'deb' ? 'local' : 'apt';
 }
 
 type RuntimePackages = Awaited<ReturnType<Client<typeof Computer>['listPackages']>>;
 
-/**
- * Answer 200 with the runtime's package list as the REST contract has it.
- * @param res - response.
- * @param r - the runtime's ListPackages answer.
- */
 export function sendPackages(res: ServerResponse, r: RuntimePackages): void {
   const approved = r.approved.map((a) => ({
     name: a.name,
@@ -100,12 +82,6 @@ async function list(computer: Client<typeof Computer>, ids: Ids, res: ServerResp
   sendPackages(res, await computer.listPackages(ids, RPC));
 }
 
-/**
- * Validate an offer answer, send it through `call` and answer 202 with the runtime's status.
- * @param req - request carrying the JSON body.
- * @param res - response; receives the 202, 400 or 413.
- * @param call - sends the validated answer to the runtime.
- */
 export async function answerWith(
   req: IncomingMessage,
   res: ServerResponse,
@@ -122,13 +98,6 @@ export async function answerWith(
   sendJson(res, HTTP_ACCEPTED, { status });
 }
 
-/**
- * Handle a package-settings PUT: save the per-user auto-reinstall switch and answer it.
- * @param computer - Computer Runtime client.
- * @param userId - authenticated caller.
- * @param req - request carrying the JSON body.
- * @param res - response.
- */
 export async function saveSettings(
   computer: Client<typeof Computer>,
   userId: string,
@@ -144,13 +113,6 @@ export async function saveSettings(
   sendJson(res, HTTP_OK, body);
 }
 
-/**
- * Forget one approved package of the user; 204, or 400 `invalid_name` for a bad name.
- * @param computer - Computer Runtime client.
- * @param userId - authenticated caller.
- * @param name - decoded package name from the path.
- * @param res - response.
- */
 export async function forget(
   computer: Client<typeof Computer>,
   userId: string,
@@ -164,11 +126,6 @@ export async function forget(
   res.writeHead(HTTP_NO_CONTENT).end();
 }
 
-/**
- * Answer a runtime failure: NOT_FOUND, an offer no longer pending, or a bad argument.
- * @param err - what the package RPC threw.
- * @param res - response.
- */
 export function failPackages(err: unknown, res: ServerResponse): void {
   const code = err instanceof ConnectError ? err.code : undefined;
   if (code === Code.NotFound) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
@@ -181,7 +138,6 @@ export function failPackages(err: unknown, res: ServerResponse): void {
   sendUpstreamError(res, err, 'computer_unavailable');
 }
 
-/** The agent id captured by whichever package route matches `path`; empty when none does. */
 function agentIdOf(path: string): string {
   const m =
     COMPUTER_PACKAGES_PATH.exec(path) ??
@@ -191,10 +147,6 @@ function agentIdOf(path: string): string {
   return m?.[1] ?? '';
 }
 
-/**
- * Decode a path segment; an undecodable one stays raw and fails the name check.
- * @param segment - raw path segment.
- */
 export function decode(segment: string): string {
   try {
     return decodeURIComponent(segment);
@@ -223,19 +175,6 @@ async function run(
   return list(computer, ids, res);
 }
 
-/**
- * Handle the computer package routes: `GET .../computer/packages` (approved packages and the open
- * offer), `POST .../packages/offers/:offerId` (answer an offer; 202, 404, 409 `offer_not_pending`,
- * 400 `invalid_body`) and `DELETE .../packages/:name` (forget one; 204, 404, 400) and
- * `PUT .../computer/package-settings` (set the per-user auto-reinstall switch; 200, 400
- * `invalid_body`). Only the
- * agent's owner is served; anyone else gets the usual 404.
- * @param deps - registry and Computer Runtime clients.
- * @param userId - authenticated caller.
- * @param path - request path.
- * @param req - request (the offer answer reads its body).
- * @param res - response.
- */
 export async function handleComputerPackages(
   deps: ComputerDeps,
   userId: string,

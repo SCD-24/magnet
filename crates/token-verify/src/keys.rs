@@ -1,6 +1,3 @@
-//! Shared execution-token key set and the `KeyDistribution` gRPC service that updates it.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 use std::collections::HashSet;
@@ -19,53 +16,32 @@ struct Current {
     published: ProtoKeySet,
 }
 
-/// Current key set shared between the gRPC publisher and token verification.
-///
-/// Starts empty, which means "no valid keys" and fails closed.
 #[derive(Default)]
 pub struct KeyState {
     inner: RwLock<Current>,
 }
 
 impl KeyState {
-    /// Creates an empty (fail-closed) state.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Cheap snapshot of the current key set.
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     #[must_use]
     pub fn snapshot(&self) -> Arc<KeySet> {
         self.inner.read().expect("key lock").verify.clone()
     }
 
-    /// The accepted keys (expired ones already dropped) with the request's `signed_key_set` exactly
-    /// as received, for relaying unchanged to another holder.
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     #[must_use]
     pub fn published(&self) -> ProtoKeySet {
         self.inner.read().expect("key lock").published.clone()
     }
 
-    /// True when no valid key is held.
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.inner.read().expect("key lock").verify.is_empty()
     }
 
-    /// Atomically replaces the whole key set.
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     pub fn replace(&self, set: KeySet, published: ProtoKeySet) {
         *self.inner.write().expect("key lock") = Current {
             verify: Arc::new(set),
@@ -74,14 +50,12 @@ impl KeyState {
     }
 }
 
-/// `KeyDistribution` implementation backed by a [`KeyState`].
 pub struct KeyPublisher {
     state: Arc<KeyState>,
     allowed_workload: &'static str,
 }
 
 impl KeyPublisher {
-    /// Creates a publisher updating `state`, accepting only the peer workload `allowed_workload`.
     #[must_use]
     pub fn new(state: Arc<KeyState>, allowed_workload: &'static str) -> Self {
         Self {
@@ -106,7 +80,6 @@ fn ts_secs(ts: Option<&prost_types::Timestamp>, what: &str) -> Result<Option<u64
     }
 }
 
-/// Validates one key; `Ok(false)` means valid but expired (dropped).
 fn add_key(
     set: &mut KeySet,
     seen: &mut HashSet<String>,

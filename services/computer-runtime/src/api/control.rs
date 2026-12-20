@@ -1,5 +1,3 @@
-//! The control handlers of the `Computer` service.
-
 use guard_proto::computer::v1::{
     AcquireControlRequest, ControlResponse, GetControlRequest, ReleaseControlRequest,
     RequestControlRequest,
@@ -9,7 +7,6 @@ use tonic::{Request, Response, Status};
 use super::{authorize, ids, lock_of, ComputerService};
 use crate::control::{Action, LockRow};
 
-/// The wire form of a control lock row.
 fn control_response(row: &LockRow) -> ControlResponse {
     ControlResponse {
         agent_id: row.agent_id.clone(),
@@ -19,13 +16,11 @@ fn control_response(row: &LockRow) -> ControlResponse {
     }
 }
 
-/// A request's `expected_version` as the optional version check (0 or less: no check).
 fn expected(v: i32) -> Option<i32> {
     (v > 0).then_some(v)
 }
 
 impl ComputerService {
-    /// Handles `GetControl`.
     pub(super) async fn get_control_of(
         &self,
         request: Request<GetControlRequest>,
@@ -37,7 +32,6 @@ impl ComputerService {
         Ok(Response::new(control_response(&row)))
     }
 
-    /// Handles `AcquireControl`.
     pub(super) async fn acquire_control_of(
         &self,
         request: Request<AcquireControlRequest>,
@@ -58,7 +52,6 @@ impl ComputerService {
         Ok(Response::new(control_response(&row)))
     }
 
-    /// Handles `ReleaseControl`.
     pub(super) async fn release_control_of(
         &self,
         request: Request<ReleaseControlRequest>,
@@ -79,7 +72,6 @@ impl ComputerService {
         Ok(Response::new(control_response(&row)))
     }
 
-    /// Handles `RequestControl`.
     pub(super) async fn request_control_of(
         &self,
         request: Request<RequestControlRequest>,

@@ -45,30 +45,16 @@ import { computerWorkspaces } from './workspace-client.js';
 export { providerConnectionsClient, runtimeSubscribers, SUBSCRIBERS };
 export type { RuntimeConfig, RuntimeOverrides };
 
-/** Handle to stop the running runtime. */
 export interface RuntimeHandle {
   close(): Promise<void>;
 }
 
-/**
- * Keys without which the runtime cannot route messages or run tasks. The tool catalog, Policy
- * Guard and channel delivery (TOOL_REGISTRY_URL, GUARD_URL, RUNTIME_TLS_*) are optional outside
- * production and each turns its own feature off when unset; config.ts requires them in production.
- */
 export const CORE_RUNTIME_KEYS = ['DATABASE_URL', 'REGISTRY_URL', 'MEMORY_ENGINE_URL'] as const;
 
-/**
- * Names (never values) of the unset core keys; empty when the runtime can start.
- * @param config - parsed configuration.
- */
 export function missingRuntimeKeys(config: Config): string[] {
   return CORE_RUNTIME_KEYS.filter((key) => config[key] === undefined);
 }
 
-/**
- * Whether every core runtime dependency is configured.
- * @param config - parsed configuration.
- */
 export function isRuntimeConfigured(config: Config): config is RuntimeConfig {
   return missingRuntimeKeys(config).length === 0;
 }
@@ -79,7 +65,6 @@ async function listenClient(url: string): Promise<pg.Client> {
   return client;
 }
 
-/** The converter hook that counts plaintext payloads (#946 step 2). */
 const observe = (logger: Logger) => ({ observe: { logger, service: 'agent-runtime' } });
 
 async function startWorker(
@@ -134,7 +119,6 @@ function digestSignaler(temporal: Client): NonNullable<DeliveryDeps['signalDiges
   };
 }
 
-/** Delivery dependencies; the channel gateway/registry clients exist only when configured. */
 function deliveryDeps(config: RuntimeConfig, pool: pg.Pool, temporal: Client, logger: Logger) {
   const { CHANNEL_GATEWAY_NOTIFY_URL: url, REGISTRY_MTLS_URL: registry, WEB_APP_URL: web } = config;
   const missing = missingDeliveryKeys(config);
@@ -157,7 +141,6 @@ function deliveryDeps(config: RuntimeConfig, pool: pg.Pool, temporal: Client, lo
   } satisfies DeliveryDeps;
 }
 
-/** Counts agent-worker pollers through Temporal's DescribeTaskQueue. */
 function pollerProbe(temporal: Client, namespace: string): PollerProbe {
   return async (queue) => {
     const res = await temporal.workflowService.describeTaskQueue({
@@ -169,18 +152,12 @@ function pollerProbe(temporal: Client, namespace: string): PollerProbe {
   };
 }
 
-/** Sub-agent working folders: only with a Computer Runtime client and NATIVE_DEVELOPMENT on. */
 function workspaceDeps(clients: ReturnType<typeof grpcClients>, config: RuntimeConfig) {
   const { computer } = clients;
   if (computer === undefined || !nativeDevelopment(config)) return {};
   return { workspaces: computerWorkspaces(computer) };
 }
 
-/**
- * The plan-run client, its budget and the running activity's context (heartbeats and
- * cancellation; read only inside the activity): only with a Computer Runtime client and
- * NATIVE_DEVELOPMENT on.
- */
 function planRunDeps(clients: ReturnType<typeof grpcClients>, config: RuntimeConfig) {
   const { computer } = clients;
   if (computer === undefined || !nativeDevelopment(config)) return {};
@@ -191,12 +168,10 @@ function planRunDeps(clients: ReturnType<typeof grpcClients>, config: RuntimeCon
   };
 }
 
-/** The dependencies that exist only while NATIVE_DEVELOPMENT is on. */
 function nativeDevelopmentDeps(clients: ReturnType<typeof grpcClients>, config: RuntimeConfig) {
   return { ...workspaceDeps(clients, config), ...planRunDeps(clients, config) };
 }
 
-/** Runtime activities; the tool catalog and guard are passed only when configured. */
 function runtimeActivities(
   clients: ReturnType<typeof grpcClients>,
   pool: pg.Pool,
@@ -223,13 +198,6 @@ function runtimeActivities(
   });
 }
 
-/**
- * The runtime's gRPC clients, built after its gRPC peer URL settings pass `checkPeerUrls`
- * (http:// warns, and is refused when NODE_ENV is production).
- * @param config - runtime configuration.
- * @param logger - service logger.
- * @param overrides - test seam: clients to use instead of the configured ones.
- */
 function checkedClients(config: RuntimeConfig, logger: Logger, overrides: RuntimeOverrides) {
   checkPeerUrls(
     {
@@ -247,7 +215,6 @@ function checkedClients(config: RuntimeConfig, logger: Logger, overrides: Runtim
   return grpcClients(config, logger, overrides);
 }
 
-/** Start the timers: the poller watch on agent-worker's queue (logs only), the done-item purge and the stuck-task reconciler (log mode by default). */
 function startTimers(p: {
   temporal: Client;
   config: RuntimeConfig;
@@ -298,17 +265,14 @@ function handleOf(parts: Parts): RuntimeHandle {
   };
 }
 
-/** Computer tools are offered only with a Computer Runtime that drives real VMs. */
 function computerEnabled(config: RuntimeConfig): boolean {
   return config.COMPUTER_URL !== undefined && config.COMPUTER_VMS_AVAILABLE;
 }
 
-/** Files tools need the Computer Runtime but no VMs: they work on the agent's shared folder. */
 function filesEnabled(config: RuntimeConfig): boolean {
   return config.COMPUTER_URL !== undefined;
 }
 
-/** Which runtime-executed tool families this deployment offers. */
 function toolFamilies(config: RuntimeConfig): {
   computerConfigured: boolean;
   filesConfigured: boolean;
@@ -331,7 +295,6 @@ function allActivities(p: {
   };
 }
 
-/** What the subscribers are built from; the guard is passed only when configured. */
 function subscriberDeps(p: Parameters<typeof allActivities>[0]) {
   const { config, clients, pool, logger, limits, temporal } = p;
   const listenClientFactory = (): Promise<pg.Client> => listenClient(config.DATABASE_URL);
@@ -344,13 +307,6 @@ function subscriberDeps(p: Parameters<typeof allActivities>[0]) {
   };
 }
 
-/**
- * Start the Temporal worker and the message.received and agent.message subscribers.
- * @param config - configuration with all runtime keys set.
- * @param logger - service logger.
- * @param overrides - test seam: clients to use instead of the configured ones.
- * @returns a handle that stops subscriber, worker, and pool.
- */
 export async function startRuntime(
   config: RuntimeConfig,
   logger: Logger,

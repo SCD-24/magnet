@@ -22,7 +22,6 @@ const LINE =
 
 type Query = (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
 
-/** A pool whose flag read answers `asked` (or throws), and whose child replied when `replied`. */
 function setup(asked: boolean | Error, replied = true) {
   const query = vi.fn<Query>((text) => {
     if (text.includes('wrap_up_requested_at')) {

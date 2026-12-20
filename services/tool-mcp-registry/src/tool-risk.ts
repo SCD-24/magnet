@@ -15,28 +15,13 @@ import { z } from 'zod';
 import { buildCodeHosts, devRoleFields } from './dev-role.js';
 import type { DevRoleContext } from './dev-role.js';
 
-/**
- * Row shape in tools.tool_version (db/migrations/0003_tools.sql):
- *  - risk_classes: JSON object mapping action name ->
- *    'read' | 'write-reversible' | 'write-irreversible' | 'spend'.
- *  - allowed_domains has no column; it lives in the `schema` jsonb under the
- *    top-level key `allowed_domains` (array of strings, optional).
- *  - tool_version.version is an int; the tool_ref version is its decimal form.
- * RLS: rows with user_id NULL (global) and the caller's own rows are visible.
- */
-
-/** Minimal logger surface used here. */
 export interface ToolRiskLogger {
   info(obj: object, msg?: string): void;
 }
 
-/** A real user id: a ULID that is not the reserved system id. */
 const userIdSchema = userUlid;
 const MAX_VERSION_DIGITS = 10;
 const MAX_INT4 = 2147483647;
-// The same language as policy-guard's `parse_tool_ref` (#804): no '@' or ':' in the tool id or the
-// action, and U+0085 counts as white space (Rust's `char::is_whitespace` does, JS `\s` does not).
-// The shared cases are in api-contract `tool-ref.vectors.json`.
 const REF_RE = new RegExp(
   `^(?<toolId>[^@:\\s\\u0085]+)@(?<version>[1-9][0-9]{0,${MAX_VERSION_DIGITS - 1}}):(?<action>[^@:\\s\\u0085]+)$`,
 );
@@ -57,19 +42,12 @@ const RISK_BY_NAME: ReadonlyMap<string, RiskClass> = new Map([
   ['spend', RiskClass.SPEND],
 ]);
 
-/** A parsed tool reference. */
 export interface ParsedToolRef {
   toolId: string;
   version: string;
   action: string;
 }
 
-/**
- * Parse '<tool_id>@<version>:<action>' strictly: tool_id and action have no '@', ':' or
- * whitespace (U+0085 included), version is a decimal int4 (1..2147483647).
- * @param ref - raw tool_ref.
- * @throws ConnectError InvalidArgument when malformed.
- */
 export function parseToolRef(ref: string): ParsedToolRef {
   const g = REF_RE.exec(ref)?.groups;
   if (g === undefined || Number(g.version) > MAX_INT4) {
@@ -93,9 +71,6 @@ interface VersionRow {
 
 const VERSION_COLUMNS =
   "v.schema, v.risk_classes, t.kind, v.status, v.version, EXISTS (SELECT 1 FROM tools.tool_version p WHERE p.tool_id = rq.tool_id AND p.status = 'paused') AS has_paused, s.url AS mcp_url, s.status AS mcp_status, s.credential_handle AS mcp_credential_handle, oc.status AS connection_status";
-// `rq` is the requested version. An mcp tool floats to its latest approved version (paused versions
-// are never approved); every other kind, and an mcp tool with none approved, keeps the requested one.
-// A tool's connection: its own oauth_connection_id, else the `conn.<id>` handle of its MCP server.
 const VERSION_JOINS =
   'LEFT JOIN tools.tool t ON t.id = rq.tool_id ' +
   'JOIN tools.tool_version v ON v.tool_id = rq.tool_id AND v.version = COALESCE(' +
@@ -131,12 +106,10 @@ function riskOf(row: VersionRow, action: string): RiskClass {
   const name = own ? classes.data[action] : undefined;
   if (name === undefined) throw new ConnectError('unknown action', Code.NotFound);
   const risk = RISK_BY_NAME.get(name);
-  // A registered action whose class string is not a known risk class is corrupt data.
   if (risk === undefined) throw new ConnectError('invalid_risk_class', Code.FailedPrecondition);
   return risk;
 }
 
-/** Connection fields for an mcp tool; fails closed unless its server is active and well-formed. */
 function mcpConnection(row: VersionRow): Pick<
   RiskInfo,
   'mcpTool' | 'fixedDestination' | 'credentialHandle' | 'allowedDomains'
@@ -159,7 +132,6 @@ function mcpConnection(row: VersionRow): Pick<
   };
 }
 
-/** Fails closed unless the resolved version may run: supported kind, not paused, approved, connected. */
 function requireRunnable(row: VersionRow): void {
   if (row.kind === 'code') {
     throw new ConnectError('tool_kind_unsupported', Code.FailedPrecondition);
@@ -221,18 +193,6 @@ function destinationOf(
   };
 }
 
-/**
- * Build the GetToolRisk handler over a pool.
- * Versions whose status is not 'approved' fail with FAILED_PRECONDITION 'tool_version_not_approved'.
- * Tools of kind 'code' fail with FAILED_PRECONDITION 'tool_kind_unsupported'.
- * Tools of kind 'mcp' resolve only while their server is active (else NOT_FOUND), and a ref floats to
- * the tool's latest approved version; when none is approved but a version is paused the call fails with
- * FAILED_PRECONDITION 'tool_paused'.
- * A tool whose connection is needs_reconnect fails with FAILED_PRECONDITION 'connection_needs_reconnect'.
- * @param pool - pg pool; queries run under RLS for the request's user_id.
- * @param logger - structured logger.
- * @param dev - the catalogue; a tool of a catalogue endpoint also answers its role in shipping code.
- */
 export function createGetToolRisk(
   pool: pg.Pool,
   logger: ToolRiskLogger,
@@ -267,7 +227,6 @@ interface BatchRow extends VersionRow {
   idx: number;
 }
 
-/** One query over all parseable refs; returns rows keyed by the ref's index in `refs`. */
 async function findVersions(
   pool: pg.Pool,
   userId: string,
@@ -306,13 +265,6 @@ function lookupResult(
   }
 }
 
-/**
- * Build the GetToolRisks handler: resolves up to 64 refs with one SQL query and
- * returns one result per ref, in request order; each ref succeeds or fails independently.
- * @param pool - pg pool; queries run under RLS for the request's user_id.
- * @param logger - structured logger.
- * @param dev - the catalogue, as for createGetToolRisk.
- */
 export function createGetToolRisks(
   pool: pg.Pool,
   logger: ToolRiskLogger,
@@ -334,13 +286,6 @@ export function createGetToolRisks(
   };
 }
 
-/**
- * Register the ToolRisk service on a Connect router.
- * @param router - router from startGrpcServer.
- * @param pool - pg pool.
- * @param logger - structured logger.
- * @param dev - the catalogue; without it no tool has a role and ListCodeHosts is empty.
- */
 export function registerToolRisk(
   router: ConnectRouter,
   pool: pg.Pool,

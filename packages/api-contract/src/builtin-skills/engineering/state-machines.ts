@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The state machines engineering skill. */
 export const STATE_MACHINES: EngineeringSkill = {
   key: 'state-machines',
   name: 'state-machines',

@@ -11,10 +11,6 @@ import type { RoutingDeps, TaskSeed } from './routing.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * #1214 R2: a chat archived after a subscriber's early check and before the task insert still gets
- * no task. The check runs on the insert's own transaction, as runtime_service under RLS.
- */
 describe.skipIf(!DATABASE_URL)('task insert and an archived thread (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });

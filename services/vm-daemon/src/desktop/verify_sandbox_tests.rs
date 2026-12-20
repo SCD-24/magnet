@@ -1,6 +1,3 @@
-//! One test per verify unit: the address families it may open and the paths it may not read;
-//! and the folders the units of two runs and two commits get.
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::time::{Duration, SystemTime};
@@ -18,7 +15,6 @@ use crate::transport::Transport;
 const LOCAL: &str = "RestrictAddressFamilies=AF_UNIX";
 const HIDDEN: &str = "InaccessiblePaths=-/etc/magnet -/var/lib/magnet -/etc/shadow";
 
-/// Asserts that `unit` opens exactly the `families` and hides the daemon's paths.
 fn sandboxed(unit: &Cmd, families: &str) {
     let props = props(unit);
     let restricted: Vec<&String> = props
@@ -147,7 +143,6 @@ fn two_runs_have_their_own_home_and_tmp_and_two_commits_their_own_caches() {
             "{name}"
         );
     }
-    // Only the shared stores are the same for two commits of one cache key.
     for name in ["npm_config_cache", "npm_config_store_dir"] {
         assert_eq!(var(&env(&one), name), var(&env(&next), name), "{name}");
     }
@@ -168,7 +163,6 @@ async fn a_run_start_removes_all_but_three_other_commit_folders() {
             .set_modified(now - age)
             .unwrap();
     }
-    // The current commit is kept whatever its age; a symlink and a file are never listed.
     fs::create_dir_all(format!("{agent}/k1/c-{SHA}")).unwrap();
     fs::File::open(format!("{agent}/k1/c-{SHA}"))
         .unwrap()

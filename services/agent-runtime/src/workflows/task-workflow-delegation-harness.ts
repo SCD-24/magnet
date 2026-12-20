@@ -1,8 +1,3 @@
-/*
- * Temporal test harness for task-workflow-delegation.temporal.test.ts: a time-skipping
- * environment whose agent-runtime worker also serves the delegation activities, so delegated
- * child task workflows run on the same workers. Test-only (excluded from the build).
- */
 import { fileURLToPath } from 'node:url';
 import type {
   CollectDelegationResultInput,
@@ -36,7 +31,6 @@ import { scratchHarnessActivities } from './task-scratch-harness.js';
 const TESTING_MODULE = '@temporalio/testing';
 const WORKER_MODULE = '@temporalio/worker';
 
-/** A replaceable activity implementation plus the inputs it was called with. */
 export interface Stub<I, O> {
   impl: (i: I) => Promise<O>;
   inputs: I[];
@@ -53,29 +47,17 @@ export interface DelegationHarness {
   step: Stub<RunAgentStepInput, unknown>;
   prepare: Stub<PrepareDelegationInput, PrepareDelegationResult>;
   collect: Stub<CollectDelegationResultInput, CollectDelegationResultResult>;
-  /** prepareSubAgent; rejects every spawn until a test replaces `impl`. */
   prepareSub: Stub<PrepareSubAgentInput, PrepareSubAgentResult>;
-  /** collectSubAgentResult; an error result until a test replaces `impl`. */
   collectSub: Stub<CollectSubAgentResultInput, CollectSubAgentResultResult>;
-  /** endSubAgents; `inputs` holds every call, in order. */
   endSub: Stub<EndSubAgentsInput, void>;
-  /** prepareSubAgentWorkspace; a failed folder until a test replaces `impl`. */
   prepareWorkspace: Stub<PrepareSubAgentWorkspaceInput, PrepareSubAgentWorkspaceResult>;
-  /** mergeSubAgentWorkspaces; no lines until a test replaces `impl`. */
   mergeWorkspaces: Stub<MergeSubAgentWorkspacesInput, MergeSubAgentWorkspacesResult>;
-  /** requestWrapUp; `inputs` holds every call, in order. Not requested until a test replaces `impl`. */
   wrapUp: Stub<RequestWrapUpInput, RequestWrapUpResult>;
-  /** runPlanRun; `inputs` counts every attempt. Fails until a test replaces `impl`. */
   planRun: Stub<RunPlanRunInput, RunPlanRunResult>;
-  /** failPlanRun; `inputs` holds every call, in order. */
   failPlan: Stub<FailPlanRunInput, void>;
-  /** `<taskId>:status:<status>` per setTaskStatus call, in order. */
   statuses: string[];
-  /** Payload of every recordTaskCancelled call, in order. */
   cancelled: TaskCancelRecord['payload'][];
-  /** Resolves once the task records the status (now or later). */
   statusReached(taskId: string, status: string): Promise<void>;
-  /** Start the coordinator task 'T' (owner 'A', thread 'TH') under a fresh workflow id. */
   start(): Promise<Handle>;
   handleOf(workflowId: string): Handle;
   close(): Promise<void>;
@@ -136,7 +118,6 @@ type ActivityStubs = Pick<
   | 'failPlan'
 >;
 
-/** The activity stubs with their defaults: delegation unset, sub-agents refused, cleanup a no-op. */
 function activityStubs(): ActivityStubs {
   const rejected = (): Promise<never> => Promise.reject(new Error('unset'));
   return {
@@ -215,10 +196,6 @@ async function startWorkers(env: any, queues: Record<string, object>): Promise<W
   return Promise.all(Object.entries(queues).map(create));
 }
 
-/**
- * Start a time-skipping environment with agent-runtime and agent-worker workers.
- * @returns the harness; call close() in teardown.
- */
 export async function startDelegationHarness(): Promise<DelegationHarness> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const testing: any = await import(TESTING_MODULE);

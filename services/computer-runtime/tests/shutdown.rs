@@ -1,6 +1,3 @@
-//! The process shutdown wiring: loops stop first, then the held VMs hibernate, then the servers
-//! are released. No OS signal is involved: the trigger is a oneshot.
-
 mod common;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,17 +12,14 @@ use computer_runtime::machine::VmState;
 use computer_runtime::shutdown::{shutdown_on, stop_servers};
 use tokio::sync::{oneshot, watch};
 
-/// The deadline handed to the hibernate step.
 const AMPLE: Duration = Duration::from_mins(2);
 
-/// What the world looked like when the hibernate step reached the driver.
 #[derive(Debug, PartialEq, Eq)]
 struct Seen {
     loop_stopped: bool,
     servers_released: bool,
 }
 
-/// Delegates to the fake driver; on `hibernate` records [`Seen`].
 struct Witness {
     inner: FakeDriver,
     loop_stopped: Arc<AtomicBool>,
@@ -77,7 +71,6 @@ impl VmDriver for Witness {
     }
 }
 
-/// Sets its flag when dropped, which is when an aborted task's future is dropped.
 struct DropFlag(Arc<AtomicBool>);
 
 impl Drop for DropFlag {

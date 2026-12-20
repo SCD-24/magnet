@@ -34,7 +34,6 @@ type ProfileResult = {
   changed: boolean;
 };
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('updateAgentProfile (requires DATABASE_URL)', () => {
   const user = unique();
   const run = <T>(fn: (c: pg.PoolClient) => Promise<T>, as: string = user): Promise<T> =>
@@ -147,7 +146,4 @@ describe.skipIf(!hasDb)('updateAgentProfile (requires DATABASE_URL)', () => {
     const ok = await update(id, { name: 'n'.repeat(NAME_MAX) });
     expect(ok.changed).toBe(true);
   });
-
-  // Cross-tenant denial needs the non-superuser service role (RLS); see
-  // services/platform-api/src/agent-model-isolation.test.ts.
 });

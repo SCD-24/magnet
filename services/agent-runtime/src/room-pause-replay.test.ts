@@ -25,13 +25,8 @@ import type { FakeOpts } from './room-pause-resume-harness.js';
 const LATER = '01ARZ3NDEKTSV4RRFFQ69G5FC4';
 const GONE = '01ARZ3NDEKTSV4RRFFQ69G5FC5';
 
-/** A later loop-guard resume in the subscriber's batch, after the user pause's resume. */
 const LATER_ROW = { ...RESUME_ROW, id: LATER };
 
-/**
- * The user's pause held the chain Continue RESUME (A and B); its resume and LATER are then read
- * by the held-wake subscriber, with the registry answering A's version as `versionOfA`.
- */
 async function pausedThenResumed(versionOfA: () => Promise<string>, opts: FakeOpts = {}) {
   const f = fakeDeps([USER_RESUME_ROW, LATER_ROW], opts);
   f.pause.active = true;
@@ -57,7 +52,6 @@ describe('replaying a user pause: a wake that can never run', () => {
     const f = await pausedThenResumed(() => Promise.resolve(''));
     await f.sub.drain();
     await f.sub.drain();
-    // B is woken once by the replay and once by LATER; A by neither, and nothing is stuck.
     expect([...f.tasks.keys()].sort()).toEqual([`${RESUME}:${B}`, `${LATER}:${B}`]);
     expect(f.alerts.record).toHaveBeenCalledWith(
       EVENT_ABANDONED_ALERT,
@@ -104,7 +98,6 @@ describe('replaying a user pause: a wake that can never run', () => {
     const f = await pausedThenResumed(flaky);
     await f.sub.drain();
     expect(f.tasks.has(`${RESUME}:${A}`)).toBe(false);
-    // The resume failed: LATER, behind it, waits for the retry.
     expect(f.tasks.has(`${LATER}:${B}`)).toBe(false);
     await f.sub.drain();
     expect([...f.tasks.keys()].filter((k) => k.endsWith(A)).sort()).toEqual([
@@ -119,7 +112,6 @@ describe('replaying a user pause: a wake that can never run', () => {
 describe('replaying a user pause: each held wake once', () => {
   it('wakes only the agents the pause held, not one the source would wake now', async () => {
     const f = fakeDeps([USER_RESUME_ROW]);
-    // RESUME names A and B, but only A's wake was held.
     f.pause.holds.push(heldBy(RESUME, A));
     const sub = createHeldWakeApprovalSubscriber(f.deps);
     await sub.drain();
@@ -134,7 +126,6 @@ describe('replaying a user pause: each held wake once', () => {
     f.pause.holds.push(heldBy(RESUME, A), heldBy(RESUME, B));
     await createHeldWakeApprovalSubscriber(f.deps).drain();
     expect([...f.tasks.keys()]).toEqual([`${RESUME}:${B}`]);
-    // A joins again; a new process (nothing kept in memory) reads the resume again, twice.
     opts.members = [SENDER, A, B];
     const restarted = createHeldWakeApprovalSubscriber(f.deps);
     await restarted.drain();
@@ -150,14 +141,12 @@ describe('replaying a user pause: each held wake once', () => {
 describe('replaying a user pause: a Guard that keeps failing', () => {
   const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '', result: new Uint8Array() };
   const down = new ConnectError('down', Code.Unavailable);
-  // The backoff retry a failed drain schedules never fires: each drain here is explicit.
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => {
     vi.clearAllTimers();
     vi.useRealTimers();
   });
 
-  /** RESUME and RESUME_2 held for A and B; the Guard fails every proposal of `failing` sources. */
   function stuckOn(failing: string[]) {
     const bad = new Set(failing.flatMap((s) => [A, B].map((id) => deriveRequestId(s, id))));
     const proposals: MessageProposal[] = [];
@@ -187,7 +176,6 @@ describe('replaying a user pause: a Guard that keeps failing', () => {
 
   it('gives up on that source only, alerted per agent even when a note exists, and replays the rest', async () => {
     const f = stuckOn([RESUME]);
-    // An older note for A on RESUME, which a guard_unavailable note would be deduplicated against.
     f.notes.push({ reason: 'taint_held', messageId: RESUME, recipientAgentId: A });
     await f.sub.drain();
     await f.sub.drain();

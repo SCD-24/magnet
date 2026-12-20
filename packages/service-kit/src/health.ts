@@ -10,31 +10,19 @@ const HTTP_UNAVAILABLE = 503;
 const HEALTH_PATH = '/healthz';
 const DEFAULT_HOST = '0.0.0.0';
 
-/** Options for {@link startHealthServer}. */
 export interface HealthServerOptions {
   service: string;
   port: number;
   host?: string;
   logger: Logger;
-  /**
-   * Why the service cannot do its job, or undefined when it can. While it returns a reason,
-   * GET /healthz answers 503 `{status: 'not_ready', service, reason}` so orchestrators and
-   * `docker compose ps` show the service unhealthy instead of silently healthy.
-   */
   notReady?: () => string | undefined;
 }
 
-/** Handle to a running health server. */
 export interface HealthServer {
   port: number;
   close(): Promise<void>;
 }
 
-/**
- * Start an HTTP server answering GET /healthz.
- * @param options - service name, port (0 for ephemeral), host and logger.
- * @returns the bound port and a close function.
- */
 export function startHealthServer(options: HealthServerOptions): Promise<HealthServer> {
   const { service, port, host = DEFAULT_HOST, logger, notReady } = options;
   const server = createServer(handler(service, notReady));

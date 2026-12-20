@@ -34,27 +34,18 @@ import {
 } from './skills-store.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-/** Path of the skill list (GET) and of adding a custom skill (POST). */
 export const SKILLS_PATH = '/v1/me/skills';
-/** Path of resetting every built-in skill to its default (POST). */
 export const SKILLS_RESET_PATH = '/v1/me/skills:reset';
-/** Path of one skill (PUT, DELETE); capture 1 is the skill key. */
 export const SKILL_PATH = /^\/v1\/me\/skills\/([^/]+)$/;
-/** Path of an agent's skills (GET); capture 1 is the agent id. */
 export const AGENT_SKILLS_PATH = /^\/v1\/agents\/([^/]+)\/skills$/;
-/** Path of one skill of an agent (PUT); captures: agent id, skill key. */
 export const AGENT_SKILL_PATH = /^\/v1\/agents\/([^/]+)\/skills\/([^/]+)$/;
 
-/** Dependencies of the skill routes. */
 export interface SkillsDeps {
   pool: pg.Pool;
-  /** Registry Agents client, used to confirm the caller owns the agent. */
   agents: Client<typeof Agents>;
-  /** NATIVE_DEVELOPMENT; while off, the dev and engineering pattern skill keys are hidden. */
   nativeDevelopment?: boolean | undefined;
 }
 
-/** An agent as the registry answers it. */
 type RegistryAgent = Awaited<ReturnType<Client<typeof Agents>['getAgent']>>;
 
 const HTTP_OK = 200;
@@ -64,17 +55,13 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
-/** Longest JSON encoding of one character: a six-byte `\uXXXX` escape. */
 const UTF8_MAX_BYTES = 6;
-/** Room for the JSON braces, the keys and escapes' overhead. */
 const ENVELOPE_BYTES = 256;
-/** Bytes of a JSON body holding the longest texts. */
 const MAX_BODY_BYTES =
   (SKILL_NAME_MAX + SKILL_DESCRIPTION_MAX + SKILL_INSTRUCTIONS_MAX) * UTF8_MAX_BYTES +
   ENVELOPE_BYTES;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/** One request to a skill route. */
 interface Ctx {
   deps: SkillsDeps;
   userId: string;
@@ -82,11 +69,6 @@ interface Ctx {
   res: ServerResponse;
 }
 
-/**
- * Whether a request is one of the skill routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isSkillsRoute(method: string | undefined, path: string): boolean {
   if (path === SKILLS_PATH) return method === 'GET' || method === 'POST';
   if (path === SKILLS_RESET_PATH) return method === 'POST';
@@ -95,7 +77,6 @@ export function isSkillsRoute(method: string | undefined, path: string): boolean
   return AGENT_SKILL_PATH.test(path) && method === 'PUT';
 }
 
-/** The validated body, or undefined after answering 400 (naming the bad fields) / 413. */
 async function parseBody<T>(c: Ctx, schema: z.ZodType<T>): Promise<T | undefined> {
   let raw: unknown;
   try {
@@ -122,7 +103,6 @@ function inUser<T>(c: Ctx, fn: (client: pg.PoolClient) => Promise<T>): Promise<T
   return withUserContext(c.deps.pool, c.userId, fn);
 }
 
-/** The scope fields of a custom skill scoped to an agent. */
 interface Scope {
   scope_agent_id: string;
   scope_agent_name: string | null;
@@ -131,7 +111,6 @@ interface Scope {
 const SCOPED_SQL = `SELECT key, scope_agent_id FROM runtime.user_skills
   WHERE user_id = $1 AND builtin = false AND scope_agent_id IS NOT NULL`;
 
-/** The name of an agent the registry knows for the caller; null when it is gone or unnamed. */
 async function scopeAgentName(c: Ctx, agentId: string): Promise<string | null> {
   try {
     const agent = await c.deps.agents.getAgent({
@@ -141,15 +120,10 @@ async function scopeAgentName(c: Ctx, agentId: string): Promise<string | null> {
     });
     return agent.name !== '' ? agent.name : null;
   } catch {
-    // The name is optional: a missing agent or a registry failure leaves it null.
     return null;
   }
 }
 
-/**
- * The scope fields of every custom skill scoped to an agent, by skill key. Unscoped skills are
- * left out.
- */
 async function scopesByKey(c: Ctx): Promise<Map<string, Scope>> {
   const res = await inUser(c, (client) =>
     client.query<{ key: string; scope_agent_id: string | null }>(SCOPED_SQL, [c.userId]),
@@ -166,7 +140,6 @@ async function scopesByKey(c: Ctx): Promise<Map<string, Scope>> {
   );
 }
 
-/** The skills with their scope fields added where the skill is scoped to an agent. */
 function withScope<T extends { key: string }>(
   skills: T[],
   scopes: Map<string, Scope>,
@@ -226,7 +199,6 @@ async function resetAll(c: Ctx): Promise<void> {
   c.res.writeHead(HTTP_NO_CONTENT).end();
 }
 
-/** The caller's agent; undefined after answering 404 (or the upstream failure) when not theirs. */
 async function ownAgent(c: Ctx, agentId: string): Promise<RegistryAgent | undefined> {
   if (!ULID.test(agentId)) {
     sendError(c.res, HTTP_BAD_REQUEST, 'invalid_id', 'invalid agent id');
@@ -244,19 +216,12 @@ async function ownAgent(c: Ctx, agentId: string): Promise<RegistryAgent | undefi
   }
 }
 
-/** The requirement keys an agent's grants hold: `<tool_id>:<action>` of each granted action. */
 function grantedOf(agent: RegistryAgent): Set<string> {
   return new Set(
     agent.tools.flatMap((t) => t.actions.map((a) => skillRequirementKey(t.toolId, a))),
   );
 }
 
-/**
- * Every visible skill of the agent with `source` and `missing`. `missing` lists the requirements
- * not in the agent's grants (its spec grants); runtime availability gates (the computer off, no
- * search key) are not reflected, so a skill with no `missing` can still be unusable on a turn
- * where a gate hides its tool.
- */
 async function listAgentSkills(c: Ctx, agentId: string): Promise<void> {
   const agent = await ownAgent(c, agentId);
   if (agent === undefined) return;
@@ -278,34 +243,12 @@ async function putAgentSkill(c: Ctx, agentId: string, key: string): Promise<void
   sendJson(c.res, HTTP_OK, saved);
 }
 
-/** Route `/v1/agents/:id/skills` and `/v1/agents/:id/skills/:key`. */
 function dispatchAgent(c: Ctx, path: string): Promise<void> {
   const [, agentId, key] = AGENT_SKILL_PATH.exec(path) ?? [];
   if (agentId !== undefined) return putAgentSkill(c, agentId, key ?? '');
   return listAgentSkills(c, AGENT_SKILLS_PATH.exec(path)?.[1] ?? '');
 }
 
-/**
- * Handle the skill routes: `GET /v1/me/skills` (built-ins with the caller's overrides applied,
- * then custom skills), `POST /v1/me/skills` (add a custom skill keyed by its name; 409 when the
- * name is taken or at the limit), `PUT /v1/me/skills/:key` (override a built-in or edit a custom
- * one), `DELETE /v1/me/skills/:key` (reset a built-in, idempotent; remove a custom one),
- * `POST /v1/me/skills:reset` (reset every built-in; custom ones stay), `GET /v1/agents/:id/skills`
- * (every skill with whether it is enabled for the agent, who decided that (`source`) and the
- * requirements missing from the agent's grants (`missing`); runtime availability gates are not
- * reflected) and `PUT /v1/agents/:id/skills/:key` (`{enabled}`: switch it on or off for that
- * agent; a value equal to the user's default removes the agent's setting (`source` 'default'),
- * any other is stored as the user's (`source` 'user'); the answer carries no `missing`, only
- * `GET /v1/agents/:id/skills` does). Only the agent's owner is served. While NATIVE_DEVELOPMENT is
- * off, a development-workflow or engineering pattern key is left out of every list and answers 404
- * `unknown_skill`, and `:reset` leaves its override in place.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when no skill route matches.
- */
 export function dispatchSkills(
   deps: SkillsDeps,
   userId: string,
@@ -322,27 +265,12 @@ export function dispatchSkills(
   return req.method === 'PUT' ? putSkill(c, key) : removeSkill(c, key);
 }
 
-/**
- * Whether a request is a `/v1/me` settings route (agent templates, tool defaults), a skill route
- * or a skill default route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isUserSettingsRoute(method: string | undefined, path: string): boolean {
   return (
     isMeRoute(method, path) || isSkillsRoute(method, path) || isSkillDefaultsRoute(method, path)
   );
 }
 
-/**
- * The `/v1/me` settings routes, then the skill routes, then the skill default routes.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when none matches.
- */
 export function dispatchUserSettings(
   deps: SkillsDeps,
   userId: string,

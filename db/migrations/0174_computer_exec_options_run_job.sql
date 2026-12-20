@@ -1,13 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- The computer tool's exec takes optional cwd (a folder in the home, starting with '~/'), safe (no
--- network on a throwaway copy of cwd) and net ('registries': install dependencies from the public
--- package registries), and a new action run_job starts one bounded background command; its risk
--- class is write-reversible.
--- As 0173: the row then equals the `computer` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. No agent definition is changed (no backfill):
--- an agent gets run_job only when its grant lists it. FORCE is lifted for the update, with the
--- system user id set, and the immutability trigger only for the update; both are restored below
--- (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

@@ -1,7 +1,3 @@
-/**
- * Shared helpers of the shared-folder end-to-end suites (issue #190): constants, request
- * helpers and direct database / bucket probes over a started {@link S3Harness}.
- */
 import { createHash } from 'node:crypto';
 import http from 'node:http';
 import { Readable } from 'node:stream';
@@ -72,14 +68,11 @@ export interface Raw {
   text: string;
 }
 
-/** Hex SHA-256 of a body. */
 export const sha256 = (body: Buffer | string): string =>
   createHash('sha256').update(body).digest('hex');
-/** Resolve after `ms` milliseconds. */
 export const sleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Request as user a or b with a bearer token (path as given to fetch). */
 export const call = (
   x: S3Harness,
   as: 'a' | 'b',
@@ -90,19 +83,14 @@ export const call = (
   fetch(`${x.base}${path}`, {
     method,
     headers: { authorization: `Bearer good-${as}`, ...init.headers },
-    // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); the body type of Node fetch RequestInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and that BufferSource align.
     ...(init.body === undefined ? {} : { body: init.body as RequestInit['body'] }),
   });
-/** PUT a file as user a. */
 export const put = (x: S3Harness, path: string, body: string | Buffer, headers = {}) =>
   call(x, 'a', 'PUT', `/v1/shared-files/${path}`, { body, headers });
-/** Parse a response body as JSON. */
 export const json = async <T>(res: Response): Promise<T> => (await res.json()) as T;
-/** The `code` of a JSON error response. */
 export const code = async (res: Response): Promise<string> =>
   (await json<{ code: string }>(res)).code;
 
-/** Collect a response into status, headers and text. */
 const collect = (res: http.IncomingMessage, resolve: (r: Raw) => void): void => {
   const chunks: Buffer[] = [];
   res.on('data', (c: Buffer) => chunks.push(c));
@@ -115,7 +103,6 @@ const collect = (res: http.IncomingMessage, resolve: (r: Raw) => void): void => 
   );
 };
 
-/** Request with the path exactly as written (fetch would collapse `..`). */
 export const raw = (
   x: S3Harness,
   method: string,
@@ -133,7 +120,6 @@ export const raw = (
     else req.end(opts.body);
   });
 
-/** Rows of a tenant's folder, read through RLS. */
 export const rows = (x: S3Harness, user: string, like = '%'): Promise<FileRow[]> =>
   withUserContext(x.admin, user, async (c) => {
     const res = await c.query<FileRow>(
@@ -143,13 +129,11 @@ export const rows = (x: S3Harness, user: string, like = '%'): Promise<FileRow[]>
     );
     return res.rows;
   });
-/** The one row at `path`; throws when absent. */
 export const rowOf = async (x: S3Harness, user: string, path: string): Promise<FileRow> => {
   const [row] = await rows(x, user, path);
   if (!row) throw new Error(`no row for ${path}`);
   return row;
 };
-/** The tenant's shared_file.* events that name `path`, oldest first. */
 export const eventsFor = (x: S3Harness, user: string, path: string): Promise<EventRow[]> =>
   withUserContext(x.admin, user, async (c) => {
     const res = await c.query<EventRow>(
@@ -161,16 +145,13 @@ export const eventsFor = (x: S3Harness, user: string, path: string): Promise<Eve
     );
     return res.rows;
   });
-/** Remove everything a user has, through the API, so the next test starts empty. */
 export const wipe = async (x: S3Harness): Promise<void> => {
   for (const row of await rows(x, x.userA)) {
     await call(x, 'a', 'DELETE', `/v1/shared-files/${row.path}`);
   }
 };
-/** HEAD one object as the bucket's root user; returns the HTTP status. */
 export const head = async (x: S3Harness, key: string): Promise<number> =>
   (await x.object('HEAD', key)).status;
-/** Poll until `predicate` holds or the stream deadline passes. */
 export const waitFor = async (predicate: () => boolean, what: string): Promise<void> => {
   const started = Date.now();
   const pollMs = 20;
@@ -180,13 +161,11 @@ export const waitFor = async (predicate: () => boolean, what: string): Promise<v
   }
 };
 
-/** Number of the given object keys still present in the bucket. */
 export const live = async (x: S3Harness, keys: string[]): Promise<number> => {
   const statuses = await Promise.all(keys.map((k) => head(x, k)));
   return statuses.filter((s) => s === HTTP.ok).length;
 };
 
-/** `bytes` of generated data in 1 MiB chunks, with the running sha256 of what was produced. */
 export const generated = (bytes: number): { stream: Readable; digest: () => string } => {
   const hash = createHash('sha256');
   const block = Buffer.alloc(MIB, 'z');
@@ -203,7 +182,6 @@ export const generated = (bytes: number): { stream: Readable; digest: () => stri
   return { stream, digest: () => hash.copy().digest('hex') };
 };
 
-/** Under REQUIRE_INTEGRATION_SERVICES=1 a missing service fails the suite instead of skipping it. */
 export function failWhenServicesRequiredButMissing(): void {
   if (configured || !integrationRequired()) return;
   describe('shared folder end to end (services required)', () => {
@@ -215,7 +193,6 @@ export function failWhenServicesRequiredButMissing(): void {
   });
 }
 
-/** A Computer Runtime client that records every call and fails it: the folder must not need the VM. */
 export function computerStub(): {
   computer: Client<typeof Computer>;
   calls: ReturnType<typeof vi.fn>;
@@ -235,7 +212,6 @@ export function computerStub(): {
   return { computer, calls };
 }
 
-/** Two harnesses on real Postgres + MinIO: `h` with a generous quota, `q` with a 1000 B one. */
 export async function startPair(
   computer?: Client<typeof Computer>,
 ): Promise<{ h: S3Harness; q: S3Harness }> {
@@ -248,7 +224,6 @@ export async function startPair(
   return { h, q };
 }
 
-/** Empty the tenants' folders, clear injected faults and record uploaded keys into `puts`. */
 export async function resetPair(pair: S3Harness[], puts: string[]): Promise<void> {
   puts.length = 0;
   for (const x of pair) {

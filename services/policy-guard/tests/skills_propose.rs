@@ -1,5 +1,3 @@
-//! `skills@1:propose` attended-task check through `ProposeAction` and `ProposeActions` (DB-gated
-//! on `DATABASE_URL`, fake clients).
 mod common;
 
 use common::{connect, new_id, Harness, Seed};
@@ -23,7 +21,6 @@ async fn setup() -> Option<(Seed, Harness)> {
     Some((seed, h))
 }
 
-/// Origin of the seeded task: who started it, the routine behind it, hops and delegations.
 async fn set_task(
     seed: &Seed,
     requested_by: Option<&str>,
@@ -75,7 +72,6 @@ fn refused(o: &ActionOutcome) -> bool {
     o.outcome() == Outcome::Block && o.reason == REASON
 }
 
-/// `(stage, reason)` of the persisted decisions of `request_id`.
 async fn records(seed: &Seed, request_id: &str) -> Vec<(String, String)> {
     let mut tx = seed.tx().await;
     let rows = sqlx::query_as(

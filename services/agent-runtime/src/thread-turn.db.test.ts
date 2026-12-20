@@ -32,7 +32,6 @@ describe.skipIf(!DATABASE_URL)('mustWaitForTurn against postgres', () => {
   const acts = threadTurnActivities({ pool: runtime });
   const userId = ulid();
 
-  /** A task row plus the task.created event routing.ts writes for it. */
   const seedTask = (seed: Seed): Promise<string> => {
     const id = seed.id ?? ulid();
     return withUserContext(runtime, userId, async (c) => {
@@ -61,7 +60,6 @@ describe.skipIf(!DATABASE_URL)('mustWaitForTurn against postgres', () => {
     });
   };
 
-  /** An earlier task `earlier` (overriding the same-agent same-thread running user task) and a later user task T. */
   const waitsWith = async (earlier: Partial<Seed>, later: Partial<Seed> = {}): Promise<boolean> => {
     const base = { agentId: ulid(), threadId: ulid() };
     await seedTask({ ...base, ...earlier });

@@ -12,7 +12,6 @@ import type { GuardClient, GuardClientOptions, ProposeInput } from '../guard/cli
 import { createSpireSvidSource, spireAdminTransport } from '../guard/spire-svids.js';
 import type { SvidSource } from '../guard/spire-svids.js';
 
-/** Flags that must be supplied, mapped to their ProposeInput field. */
 const REQUIRED_FLAGS = {
   task: 'taskId',
   agent: 'agentId',
@@ -22,10 +21,8 @@ const REQUIRED_FLAGS = {
   credential: 'credentialHandle',
   args: 'arguments',
 } as const;
-/** Required flags that may be empty: first-party tools (computer@, files@) carry no credential. */
 const MAY_BE_EMPTY: readonly string[] = ['credential'];
 
-/** Parse the --args JSON value, naming the flag on failure. */
 function parseJsonArgs(raw: string): unknown {
   try {
     return JSON.parse(raw);
@@ -34,7 +31,6 @@ function parseJsonArgs(raw: string): unknown {
   }
 }
 
-/** Parse argv into string flags, enforcing the required ones. */
 function readFlags(argv: string[]): Record<string, string | undefined> {
   const names = [...Object.keys(REQUIRED_FLAGS), 'request-id'];
   const options = Object.fromEntries(names.map((n) => [n, { type: 'string' as const }]));
@@ -47,13 +43,6 @@ function readFlags(argv: string[]): Record<string, string | undefined> {
   return values as Record<string, string | undefined>;
 }
 
-/**
- * Parse dev CLI argv into a Guard proposal.
- * @param argv - arguments after the script name.
- * @param newId - request id generator used when --request-id is absent.
- * @returns the parsed proposal.
- * @throws Error naming the missing or invalid flag.
- */
 export function parseProposeArgs(argv: string[], newId: () => string = ulid): ProposeInput {
   const values = readFlags(argv);
   const str = (flag: string): string => values[flag] as string;
@@ -69,7 +58,6 @@ export function parseProposeArgs(argv: string[], newId: () => string = ulid): Pr
   };
 }
 
-/** Build the Guard client options from config, reading TLS files. */
 function clientOptions(
   config: Config,
   readFile: (path: string) => Buffer,
@@ -91,27 +79,17 @@ function clientOptions(
   };
 }
 
-/** The Guard client of each agent, plus the cleanup of what it holds open. */
 export interface ProposeClient {
   guardFor(agentId: string): GuardClient;
   close(): void;
 }
 
-/** Test seams of {@link proposeClient}. */
 export interface ProposeClientDeps {
   readFile?: (path: string) => Buffer;
-  /** Builds the SVID source for the spire-agent admin socket. */
   svidSource?: (socket: string) => SvidSource;
   create?: (options: GuardClientOptions) => GuardClient;
 }
 
-/**
- * The Guard client the worker would use: with SPIRE_AGENT_ADMIN_SOCKET set, it presents the
- * agent's SPIRE SVID (as agent-worker does); otherwise the static GUARD_TLS_CERT/KEY files.
- * @param config - worker configuration.
- * @param deps - test seams.
- * @returns per-agent Guard clients.
- */
 export function proposeClient(config: Config, deps: ProposeClientDeps = {}): ProposeClient {
   const readFile = deps.readFile ?? ((path: string) => readFileSync(path));
   const make = deps.create ?? createGuardClient;
@@ -130,7 +108,6 @@ export function proposeClient(config: Config, deps: ProposeClientDeps = {}): Pro
   return { guardFor, close: () => svids.close() };
 }
 
-/** Format an outcome for display; the result is labelled untrusted. */
 export function formatOutcome(out: ActionOutcome): string {
   return [
     `outcome: ${Outcome[out.outcome] ?? out.outcome}`,
@@ -141,10 +118,8 @@ export function formatOutcome(out: ActionOutcome): string {
   ].join('\n');
 }
 
-/** argv entries before the CLI flags: node binary and script path. */
 const ARGV_PREFIX = 2;
 
-/** Propose one action to the Guard and print the outcome. */
 export async function main(argv: string[] = process.argv.slice(ARGV_PREFIX)): Promise<void> {
   const input = parseProposeArgs(argv);
   const client = proposeClient(loadConfig(configSchema));

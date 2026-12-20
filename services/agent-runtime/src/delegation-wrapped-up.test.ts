@@ -15,7 +15,6 @@ const base: CollectDelegationResultInput = {
 };
 const reply = { taskId: CHILD, threadId: MESSAGE, agentId: WORKER, text: 'half done' };
 
-/** A fake pool for a completed child: its reply, the delegation row, a fresh write, and the flag read. */
 function collector(asked: boolean | Error, replyPayload: unknown = reply, noReply = false) {
   const calls: { text: string; params: unknown[] }[] = [];
   const query = vi.fn((text: string, params: unknown[] = []) => {

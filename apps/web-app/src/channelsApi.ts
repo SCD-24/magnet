@@ -17,11 +17,6 @@ function prefsUrl(base: string, agentId: string): string {
   return `${base}/agents/${encodeURIComponent(agentId)}/notification-prefs`;
 }
 
-/**
- * Creates the channel-identity and notification-preference calls.
- * @param config - base URLs and token getter.
- * @returns the channels part of the API client.
- */
 export function channelsApi(config: ApiConfig): ChannelsApi {
   const base = `${config.apiUrl}/v1`;
   const identity = (id: string): string => identityUrl(base, id);

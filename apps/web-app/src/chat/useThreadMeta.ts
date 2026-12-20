@@ -4,22 +4,16 @@ import type { Api } from '../api';
 import type { Turn } from './chatTypes';
 import { FORKED_REASON, forkedTurns, readForkParents } from './forkedHistory';
 
-/** Shown in place of a fork's inherited messages when they could not be read. */
 export const FORKED_FAILED_TEXT = "Forked from an earlier chat. Its messages couldn't be loaded.";
 
-/** A thread's stored state and, for a fork, the parent's messages it starts from. */
 export interface ThreadMeta {
-  /** The stored state; undefined until read, or when there is no thread client. */
   state?: ThreadState;
-  /** Takes the state a command saved or read. */
   setState: (state: ThreadState) => void;
-  /** A fork's inherited turns (header first); empty for any other thread. */
   forked: Turn[];
 }
 
 const NO_TURNS: Turn[] = [];
 
-/** Reads the thread's state once its id is known; a failed read leaves it unknown. */
 function useStoredState(api: Api, threadId: string | undefined) {
   const [stored, setStored] = useState<ThreadState>();
   useEffect(() => {
@@ -46,7 +40,6 @@ function failedTurns(): Turn[] {
   ];
 }
 
-/** Loads the parents' messages of a fork; nothing for a thread that is not one. */
 function useForkedTurns(api: Api, state: ThreadState | undefined): Turn[] {
   const [loaded, setLoaded] = useState<{ key: string; turns: Turn[] }>();
   const parentId = state?.parent_thread_id ?? null;
@@ -69,12 +62,6 @@ function useForkedTurns(api: Api, state: ThreadState | undefined): Turn[] {
   return loaded && loaded.key === key ? loaded.turns : NO_TURNS;
 }
 
-/**
- * The open thread's stored state (title, archive, goal, fork point) and a fork's inherited turns.
- * @param api - backend client; without its thread client nothing is read.
- * @param threadId - the open thread; undefined while it is looked up.
- * @returns the state, its setter for commands, and the inherited turns.
- */
 export function useThreadMeta(api: Api, threadId: string | undefined): ThreadMeta {
   const { state, setStored } = useStoredState(api, threadId);
   const forked = useForkedTurns(api, state);

@@ -28,27 +28,17 @@ import type { ChatViewProps } from './ChatView';
 import type { AgentPanelSection, useAgentPanel } from './useAgentPanel';
 import type { useSelection } from './useSelection';
 
-/** The connections client of the agent panel. */
 export interface PanelConnections {
-  /** Without it the Connections section is not shown. */
   connections?: ConnectionsApi;
 }
 
-/** Props of ChatPanel. */
 export interface ChatPanelProps extends ChatViewProps {
   agent: Agent;
   selection: Pick<ReturnType<typeof useSelection>, 'agent' | 'openAgentChat'>;
   panel: ReturnType<typeof useAgentPanel>;
-  /** Archive, unarchive and delete; without it the Overview has no Danger zone. */
   lifecycle?: AgentLifecycle;
 }
 
-/**
- * Wraps `action` so `close` runs first.
- * @param close - runs first.
- * @param action - the wrapped action.
- * @returns the wrapper; undefined when there is no action.
- */
 export function thenClose(close: () => unknown, action?: () => void): (() => void) | undefined {
   const run = (): void => {
     close();
@@ -57,11 +47,8 @@ export function thenClose(close: () => unknown, action?: () => void): (() => voi
   return action && run;
 }
 
-function noopSaved(): void {
-  // Without a session owner the saved agent is only shown by the section itself.
-}
+function noopSaved(): void {}
 
-/** Routines of the agent; a run's conversation opens in the agent's chat. */
 function AgentRoutines({ api, stream, selection, onUnauthorized }: ChatPanelProps) {
   const { agent, openAgentChat } = selection;
   const onOpenThread = (threadId: string): void =>
@@ -78,7 +65,6 @@ function AgentRoutines({ api, stream, selection, onUnauthorized }: ChatPanelProp
   );
 }
 
-/** Profile of the agent; a saved profile goes back to the session. */
 function AgentProfile({ agent, api, onAgentSaved, onUnauthorized }: ChatPanelProps) {
   return (
     <ProfileSection
@@ -90,10 +76,6 @@ function AgentProfile({ agent, api, onAgentSaved, onUnauthorized }: ChatPanelPro
   );
 }
 
-/**
- * A focus target for a panel section whose own heading has none, so the panel (and the slash
- * commands) can open on it.
- */
 function SectionAnchor({ section, children }: { section: AgentPanelSection; children: ReactNode }) {
   return (
     <div data-panel-section={section} tabIndex={-1}>
@@ -102,7 +84,6 @@ function SectionAnchor({ section, children }: { section: AgentPanelSection; chil
   );
 }
 
-/** Who the agent may delegate tasks to, chosen among the user's other agents. */
 function AgentDelegates({ agent, agents, api, onUnauthorized }: ChatPanelProps) {
   return (
     <SectionAnchor section="delegates">
@@ -117,10 +98,8 @@ function AgentDelegates({ agent, agents, api, onUnauthorized }: ChatPanelProps) 
   );
 }
 
-/** Panel props with the setup revision, bumped after each setup change so sections reload. */
 type RevisedProps = ChatPanelProps & { revision: number };
 
-/** The agent's setup; keyed by agent so switching agents starts fresh. */
 function AgentSetup({
   agent,
   api,
@@ -138,7 +117,6 @@ function AgentSetup({
   );
 }
 
-/** Per-agent skill switches; keyed by agent and setup revision, so either change starts fresh. */
 function AgentSkills({ agent, api, onUnauthorized, revision }: RevisedProps) {
   return (
     <AgentSkillsSection
@@ -150,7 +128,6 @@ function AgentSkills({ agent, api, onUnauthorized, revision }: RevisedProps) {
   );
 }
 
-/** Connections of the agent, when the session has a connections client. */
 function AgentConnections({ agent, api, connections, onUnauthorized, revision }: RevisedProps) {
   if (!connections) return null;
   return (
@@ -164,10 +141,6 @@ function AgentConnections({ agent, api, connections, onUnauthorized, revision }:
   );
 }
 
-/**
- * Setup, Skills and Connections. The setup revision is bumped after each setup change and keys
- * the sibling sections, which load on mount, so they read the agent again.
- */
 function SetupAndSkills(props: ChatPanelProps) {
   const [revision, setRevision] = useState(0);
   return (
@@ -179,14 +152,12 @@ function SetupAndSkills(props: ChatPanelProps) {
   );
 }
 
-/** Pinned knowledge of the agent; keyed so it cannot share a key with its sibling sections. */
 function AgentPinned({ agent, api, onUnauthorized }: ChatPanelProps) {
   return (
     <PinsSection key={`pins:${agent.id}`} api={api} agent={agent} onUnauthorized={onUnauthorized} />
   );
 }
 
-/** Make default agent (or the default note), when the session can change agents. */
 function AgentDefault({ agent, lifecycle }: ChatPanelProps) {
   if (!lifecycle) return null;
   return (
@@ -198,7 +169,6 @@ function AgentDefault({ agent, lifecycle }: ChatPanelProps) {
   );
 }
 
-/** Archive, Unarchive and Delete of the agent, when the session can change agents. */
 function AgentDangerZone({ agent, lifecycle }: ChatPanelProps) {
   if (!lifecycle) return null;
   return (
@@ -213,7 +183,6 @@ function AgentDangerZone({ agent, lifecycle }: ChatPanelProps) {
   );
 }
 
-/** The effective model and the web search notice, which both link to Settings. */
 function ModelStatus(props: ChatPanelProps) {
   const { agent, api, onUnauthorized, onOpenSettings } = props;
   return (
@@ -234,7 +203,6 @@ function ModelStatus(props: ChatPanelProps) {
   );
 }
 
-/** The agent's outside reach and its own skip-all switch; a step-up back to it reopens the question. */
 function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   return (
     <SectionAnchor section="permissions">
@@ -256,7 +224,6 @@ function AgentGate({ agent, stepUp, resume, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** How the agent reaches the user: Notifications, then whether it may ask questions. */
 function AgentReachYou({ agent, api, onUnauthorized }: ChatPanelProps) {
   return (
     <>
@@ -271,7 +238,6 @@ function AgentReachYou({ agent, api, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** The Development section of one agent, remounted when the agent changes. */
 function AgentDevelopment(props: ChatPanelProps) {
   const { agent, stepUp, onUnauthorized } = props;
   return (
@@ -284,7 +250,6 @@ function AgentDevelopment(props: ChatPanelProps) {
   );
 }
 
-/** 30-day usage and spend limits; the limits are keyed by agent so an open editor starts fresh. */
 function AgentSpend({ agent, api, stream, onUnauthorized }: ChatPanelProps) {
   return (
     <>
@@ -300,7 +265,6 @@ function AgentSpend({ agent, api, stream, onUnauthorized }: ChatPanelProps) {
   );
 }
 
-/** Overview tab: Profile, effective model, web search notice, Model, delegation targets, 30-day usage, spend limits, Notifications, Questions, Setup, Skills, Connections, Pinned knowledge and Danger zone. */
 function OverviewTab(props: ChatPanelProps) {
   const { agent, api, onUnauthorized, onAgentChanged } = props;
   return (
@@ -346,7 +310,6 @@ function ComputerTab(props: ChatPanelProps) {
   );
 }
 
-/** The Plans tab and whether a plan waits on the user; no tab while the agent has no plans. */
 function usePlansSlot(props: ChatPanelProps) {
   const { api, agent, stream, selection, onUnauthorized, stepUp } = props;
   const { plans, needs } = usePlans({ api, agentId: agent.id, stream, onUnauthorized });
@@ -367,7 +330,6 @@ function usePlansSlot(props: ChatPanelProps) {
   return { plans: tab, plansNeedYou: needs > 0 };
 }
 
-/** The open agent panel: Overview (Model, Usage, Notifications), Routines, Computer, and Plans when the agent has plans. */
 export function ChatPanel(props: ChatPanelProps) {
   const { panel, agent } = props;
   const plans = usePlansSlot(props);

@@ -1,11 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { OTHER, lastRequest, okReply, req, setup } from './generate.test.helpers.js';
 
-/**
- * #16: the OpenAI `prompt_cache_key` is the request's `prefixHash`. After the prompt split `system`
- * is the shared base, so agents with the same tools and base share the key, and a profile edit
- * (which only moves `context`) never changes it.
- */
 const TOOL = 'platform.v1.ToolSpec' as const;
 
 describe('Generate prefix hash', () => {

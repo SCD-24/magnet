@@ -3,7 +3,6 @@ import { MOCK_URL } from './support/visual';
 
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -15,7 +14,6 @@ async function seedAgents(request: APIRequestContext, agents: 'none' | 'one'): P
   expect(response.ok()).toBe(true);
 }
 
-/** Opens the app as a signed-in account that has no agents. */
 async function openEmptyAccount(page: Page, request: APIRequestContext): Promise<void> {
   await seedAgents(request, 'none');
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);

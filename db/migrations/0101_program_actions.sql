@@ -1,27 +1,3 @@
--- Owning component: operational-store (schemas tools, registry, policy; in-place update of one
--- seeded row, policy and purge widening, one index and two backfills, all idempotent).
--- `computer` gains `start_program` (write-irreversible), `list_programs` and `program_logs`
--- (read) and `stop_program` (write-reversible). start_program is irreversible on purpose: a
--- reversible computer write skips the judge and is exempt from the taint ask in the Guard.
--- 1. As 0091: the `computer` row then equals the `computer` entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts. FORCE is lifted for the update, with the
---    system user id set, and the immutability trigger only for the update; both are restored
---    below (one transaction per migration file).
--- 2. As 0083: the registry_service policies and the purge function admit the default always-ask
---    rule of conditions {"tool_ref":"computer@*:start_program"}, beside the two delete rules, so
---    starting a program asks the user unless the user relaxes the rule per agent.
--- 3. As 0072: one such default rule per (user, agent), so the Agent Registry can seed it with
---    ON CONFLICT DO NOTHING. Duplicates of exactly this shape are removed first.
--- 4. As 0091: tools reach an agent through its definition's spec.tools and definitions are
---    immutable, so every agent, archived ones included, whose active definition lists `computer`
---    version 1 with `exec` but without `start_program` gets a new definition version at
---    max(version) + 1: the active spec with the four actions appended to that entry and every
---    other key kept. An agent whose computer entry has no `exec` stays as it is. risky is true;
---    a registry.deployment row records it and active_definition_version moves to it. Tasks pin
---    their own definition version, so a running task keeps the version it started on.
--- 5. Every agent that already holds a `computer` grant gets the default always-ask rule, as a
---    new agent does from the Agent Registry, so an existing agent also asks before it starts a
---    program. A rule that already exists is kept.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 
@@ -53,8 +29,6 @@ $$;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. Policies as 0088 and purge as 0100, with the start_program rule added to the admitted default
---    rules.
 ALTER POLICY registry_default_rule_insert ON policy.policy_rule
   WITH CHECK (scope = 'agent' AND scope_ref IS NOT NULL
     AND created_from_approval_id IS NULL AND expires_at IS NULL
@@ -125,7 +99,6 @@ ALTER FUNCTION registry.purge_agent(public.ulid, public.ulid) OWNER TO registry_
 REVOKE ALL ON FUNCTION registry.purge_agent(public.ulid, public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION registry.purge_agent(public.ulid, public.ulid) TO registry_service;
 
--- 3. One default start_program rule per (user, agent).
 ALTER TABLE policy.policy_rule NO FORCE ROW LEVEL SECURITY;
 DELETE FROM policy.policy_rule r
 USING (
@@ -144,7 +117,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS policy_rule_default_computer_start_program_key
     AND created_from_approval_id IS NULL AND expires_at IS NULL
     AND conditions = '{"tool_ref":"computer@*:start_program"}'::jsonb;
 
--- 4. Backfill of spec.tools.
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text
 LANGUAGE plpgsql VOLATILE
 AS $$
@@ -164,7 +136,6 @@ BEGIN
 END
 $$;
 
--- True for the spec.tools entry this migration extends.
 CREATE OR REPLACE FUNCTION pg_temp.lacks_programs(entry jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$
@@ -223,7 +194,6 @@ ALTER TABLE registry.deployment FORCE ROW LEVEL SECURITY;
 ALTER TABLE registry.agent_definition FORCE ROW LEVEL SECURITY;
 ALTER TABLE registry.agent FORCE ROW LEVEL SECURITY;
 
--- 5. Default always-ask rule for every agent that holds a computer grant.
 ALTER TABLE policy."grant" NO FORCE ROW LEVEL SECURITY;
 INSERT INTO policy.policy_rule (id, user_id, scope, scope_ref, conditions, mode, always_ask)
 SELECT pg_temp.backfill_ulid(), g.user_id, 'agent', g.agent_id, '{"tool_ref":"computer@*:start_program"}'::jsonb, 'ask', true

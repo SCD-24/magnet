@@ -29,7 +29,6 @@ describe('resyncTick shutdown bound', () => {
     const written = await resyncTick(pool, grpc, logger, 50, () => true);
 
     expect(written).toBe(0);
-    // Only the initial queuedHosts() read connects; no per-host transactions run.
     expect(connect).toHaveBeenCalledTimes(1);
     expect(grpc.putHostRoutes).not.toHaveBeenCalled();
   });

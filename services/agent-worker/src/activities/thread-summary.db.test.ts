@@ -8,7 +8,6 @@ import { textRes } from './step-harness.js';
 
 const dbUrl = process.env['DATABASE_URL'] ?? '';
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!process.env['DATABASE_URL'])('summariseThread (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
   const worker = new pg.Pool({ connectionString: dbUrl });
@@ -20,7 +19,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('summariseThread (integration)', (
     await admin.end();
   });
 
-  /** A user and agent with a pinned model; a thread forked from a parent, with an older summary. */
   async function seed() {
     const [userId, agentId, threadId, parent] = [ulid(), ulid(), ulid(), ulid()];
     const turn = (thread: string, second: number, content: string, by = agentId) => [

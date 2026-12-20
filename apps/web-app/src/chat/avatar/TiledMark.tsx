@@ -1,9 +1,3 @@
-/**
- * The product mark (logo-mark.svg, the wordmark, the favicon and the app icons): the magnet on its
- * deep indigo tile, drawn as a thick slab turned like a resting AgentMark. Only the generated brand
- * files draw it (avatar/brandSvg.tsx); the agent avatars have no tile. It shares the avatar's
- * projection, resting pose, horseshoe and eyes, and adds the tile and its side.
- */
 import { ARCH_D, EYES, sideShade } from '../AgentMark';
 import { applyMatrix, convexHull, pathOf, type Point } from './outline';
 import { MARK_WHITE } from './OverlayShapes';
@@ -19,7 +13,6 @@ import {
   viewBasis,
 } from './slab';
 
-/** The three colours of a tiled mark. */
 export interface TiledPalette {
   tile: string;
   arch: string;
@@ -29,19 +22,10 @@ export interface TiledPalette {
 const HALF = 2;
 const QUARTER = Math.PI / HALF;
 const CENTER = MARK_SIZE / HALF;
-/** Share of the viewBox the tile is drawn at, about the centre: just room for the slab's side. */
 const TILE_FIT = 0.9;
-/** The tile's corner radius (the brand mark's). */
 const TILE_RX = 44;
-/** Points per quarter circle of a corner; at a 44-unit radius a chord strays under 0.1 unit. */
 const CORNER_STEPS = 12;
 
-/**
- * Points round a rounded square with its top left corner at the origin.
- * @param size - side length.
- * @param r - corner radius.
- * @returns the points, CORNER_STEPS + 1 per corner.
- */
 function roundedSquare(size: number, r: number): Point[] {
   const lo = r;
   const hi = size - r;
@@ -60,9 +44,7 @@ function roundedSquare(size: number, r: number): Point[] {
 }
 
 const VIEW = viewBasis(basePose());
-/** The resting frame's copies and eyes, as the avatar has them. */
 const REST = slabFrame(basePose());
-/** The resting pose has no lift, roll or squash, so the root is the fit alone. */
 const ROOT = toTransform([
   TILE_FIT,
   0,
@@ -71,9 +53,7 @@ const ROOT = toTransform([
   CENTER * (1 - TILE_FIT),
   CENTER * (1 - TILE_FIT),
 ]);
-/** The tile's front face, on the plane the eyes sit on. */
 const TILE = toTransform(planeMatrix(VIEW, FACE_Z));
-/** The hull of the tile's front and back faces: the solid side once the front is painted over it. */
 const SIDE = pathOf(
   convexHull(
     [FACE_Z, -FACE_Z].flatMap((z) =>
@@ -82,11 +62,6 @@ const SIDE = pathOf(
   ),
 );
 
-/**
- * The still product mark: the tile with its side, then the horseshoe's two copies and the eyes.
- * @param props - the colours.
- * @returns the mark's group.
- */
 export function TiledMark({ palette }: { palette: TiledPalette }) {
   const last = REST.raised.length - 1;
   return (
@@ -104,7 +79,6 @@ export function TiledMark({ palette }: { palette: TiledPalette }) {
   );
 }
 
-/** The tile: its silhouette as one solid side in the side shade, the front face over it. */
 function Tile({ palette }: { palette: TiledPalette }) {
   return (
     <>
@@ -122,7 +96,6 @@ function Tile({ palette }: { palette: TiledPalette }) {
   );
 }
 
-/** One copy of the horseshoe and tips: the front one in the palette, the base in side shades. */
 function TiledCopy({ palette, front }: { palette: TiledPalette; front: boolean }) {
   const tag = front ? 'true' : undefined;
   const tips = front ? palette.tips : sideShade(palette.tips);
@@ -156,7 +129,6 @@ function TiledTips({ fill, front }: { fill: string; front: 'true' | undefined })
   ));
 }
 
-/** The two pill eyes, white, on the tile's front plane. */
 function TiledEyes() {
   return [EYES.left, EYES.right].map((x, i) => (
     <g key={x} data-layer="eye" transform={REST.eyes[i]}>

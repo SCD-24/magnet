@@ -1,6 +1,3 @@
-//! The stored `runtime.task.unattended` fact: a task flagged unattended with no routine is held to
-//! the unattended destination rule, an unflagged one is not, and the restart-continuation exception
-//! still lifts the unattended block (DB-gated on `DATABASE_URL`).
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -52,7 +49,6 @@ async fn a_task_stored_attended_with_no_routine_is_unchanged() {
     f.seed.cleanup().await;
 }
 
-/// `start_program` of the recorded `app`, at the risk and unattended flag the Guard derives.
 fn start<'a>(
     args: &'a serde_json::Value,
     unattended: bool,

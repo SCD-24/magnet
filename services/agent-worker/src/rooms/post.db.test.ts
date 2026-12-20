@@ -60,7 +60,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     await Promise.all([worker.end(), admin.end()]);
   });
 
-  /** A fresh tenant with member agent `a`, agent `b`, a solo thread and task, and helpers. */
   async function seed() {
     const [userId, a, b, taskId, soloThread] = [ulid(), ulid(), ulid(), ulid(), ulid()] as const;
     const inTenant = <T>(fn: (c: pg.PoolClient) => Promise<T>) =>
@@ -154,13 +153,11 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
   it('gives event ids the current time, so event cursors never skip a post', async () => {
     const s = await seed();
     const room = await s.room([s.a]);
-    // The request id carries a far-future time; the event id must still take the current one.
     const before = Date.now();
     const res = await s.post(room, { requestId: '7ZZZZZZZZZ' + ulid().slice(10) });
     const after = Date.now();
     if (!res.ok) throw new Error(res.text);
     const { message_id: id } = res.result as { message_id: string };
-    // Exact milliseconds, not a prefix: a prefix compare flips when a 1 s boundary falls in the call.
     expect(decodeTime(id)).toBeGreaterThanOrEqual(before);
     expect(decodeTime(id)).toBeLessThanOrEqual(after);
   });
@@ -261,7 +258,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     expect(await s.events()).toHaveLength(1);
     expect(await s.turns(room)).toHaveLength(1);
     expect(await s.post(room)).toMatchObject({ ok: true });
-    // At the cap, the retry of a post already written still succeeds.
     expect(await s.post(room, { requestId })).toEqual(first);
     expect(await s.post(room)).toMatchObject({ ok: false });
   });
@@ -300,7 +296,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     const solo = replies.find((r) => r.id === replyId);
     expect(solo?.payload).toMatchObject({ threadId: s.soloThread, text: 'done' });
     expect(solo?.payload).not.toHaveProperty('via');
-    // The reply's own turn did not take a post's cap slot.
     expect(await s.post(room)).toMatchObject({ ok: true });
   });
 

@@ -1,18 +1,10 @@
 import { FirstPartyToolSwitch, type FirstPartyToolSwitchProps } from './FirstPartyToolSwitch';
 
-/** Props of QuestionsSection. */
 export type QuestionsSectionProps = Pick<
   FirstPartyToolSwitchProps,
   'api' | 'agentId' | 'onUnauthorized'
 >;
 
-/**
- * Overview section with one switch that lets the agent ask the user questions (the `ask_user`
- * tool). Off by default; it is not given to existing agents. The switch appears once the agent's
- * tools are read; the heading and help line are always there.
- * @param props - backend, agent and unauthorized handler.
- * @returns the section.
- */
 export function QuestionsSection(props: QuestionsSectionProps) {
   return (
     <section className="settings-section" aria-labelledby="questions-heading">

@@ -61,11 +61,6 @@ function Buttons({ actions, titleId, onDismiss }: ButtonsProps) {
   );
 }
 
-/**
- * A command's local, dismissible output in the thread, announced politely.
- * @param props - the card, what removes it, and whether the card is its own live region.
- * @returns the card.
- */
 export function CommandNotice({
   notice,
   onDismiss,
@@ -73,7 +68,6 @@ export function CommandNotice({
 }: {
   notice: NoticeCard;
   onDismiss: () => void;
-  /** False when an always-present live region outside the card announces it instead. */
   announce?: boolean;
 }) {
   const titleId = useId();

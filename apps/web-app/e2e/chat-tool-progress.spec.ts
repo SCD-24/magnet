@@ -15,7 +15,6 @@ const PATH_TARGET: ToolTarget = { kind: 'path', value: 'notes/plan.md' };
 const COMMAND_TARGET: ToolTarget = { kind: 'command', value: 'npm test' };
 const LONG_TARGET: ToolTarget = { kind: 'path', value: 'x'.repeat(LONG_VALUE_LENGTH) };
 
-/** The tool.started of the task's nth call, carrying a target of a tool that takes its kind. */
 function startedWith(task: string, n: number, target: ToolTarget) {
   const [started] = toolCallEvents(task, n);
   const tool =
@@ -25,14 +24,12 @@ function startedWith(task: string, n: number, target: ToolTarget) {
   return { ...started, payload: { ...started.payload, ...tool, target } };
 }
 
-/** Pushes three running calls: a path, a long unbroken value and one without a target. */
 async function pushTargetCalls(push: PushEvent, task: string, first: ToolTarget): Promise<void> {
   await push(startedWith(task, 1, first));
   await push(startedWith(task, TWO, LONG_TARGET));
   await push(toolCallEvents(task, THREE)[0]);
 }
 
-/** The line's toggle and the detail it controls, checked to start collapsed. */
 async function collapsedLine(line: Locator, label: string) {
   const toggle = line.getByRole('button', { name: `${label} — running` });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -53,7 +50,6 @@ async function expectCollapsed(toggle: Locator, detail: Locator): Promise<void> 
   await expect(detail).toBeHidden();
 }
 
-/** The detail wraps its text: nothing scrolls sideways and it ends inside the container. */
 async function expectContained(detail: Locator, container: Locator): Promise<void> {
   const size = await detail.evaluate((element) => ({
     overflow: element.scrollWidth - element.clientWidth,
@@ -64,7 +60,6 @@ async function expectContained(detail: Locator, container: Locator): Promise<voi
   expect(size.right).toBeLessThanOrEqual((box?.x ?? 0) + (box?.width ?? 0));
 }
 
-/** The long value opens inside the container, and the line without a target has no button. */
 async function expectLongAndPlainLines(lines: Locator, container: Locator): Promise<void> {
   const long = await collapsedLine(lines.nth(1), 'File read');
   await long.toggle.click();

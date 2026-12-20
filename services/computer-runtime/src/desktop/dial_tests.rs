@@ -1,6 +1,3 @@
-//! Tests of `dial.rs`: the vsock dialer against a stand-in muxer bridging to a local mTLS
-//! daemon, and the URL dialer's template.
-
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -31,20 +28,12 @@ use crate::driver::firecracker::layout::VmLayout;
 use crate::driver::firecracker::transport::VsockDialer;
 use crate::machine::VmKind;
 
-/// The VM under test.
 const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
-/// The runtime's own identity.
 const RUNTIME_URI: &str = "spiffe://magnet.local/computer-runtime";
-/// The daemon's identity.
 const DAEMON_URI: &str = "spiffe://magnet.local/vm-daemon";
-/// The only workload the stub daemon lets publish keys; the runtime is not it.
 const GUARD_WORKLOAD: &str = "/policy-guard";
-/// A server name no test certificate carries.
 const OTHER_NAME: &str = "not-the-daemon";
-/// How the dialer's error starts when the TLS handshake with the daemon fails (tonic's
-/// transport error; any cause `dial.rs` appends follows it).
 const TRANSPORT_REFUSED: &str = "driver error: vm-daemon: transport error";
-/// What the stand-in muxer answers to `CONNECT`.
 const OK_REPLY: &[u8] = b"OK 1\n";
 
 fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {
@@ -64,7 +53,6 @@ fn vm() -> VmSpec {
     }
 }
 
-/// A Firecracker configuration whose state dir is `state_dir`.
 fn fc_config(state_dir: &Path) -> FirecrackerConfig {
     let mut env = base_env();
     env.insert(
@@ -74,15 +62,12 @@ fn fc_config(state_dir: &Path) -> FirecrackerConfig {
     parse(&env).unwrap()
 }
 
-/// The stub daemon's `Desktop`: records each `AgentInput`, answering [`OBSERVED`], and each
-/// workspace and verify request, answering from `work`; no more.
 #[derive(Clone, Default)]
 struct StubDesktop {
     inputs: Arc<Mutex<Vec<AgentInputRequest>>>,
     work: Arc<Mutex<StubWork>>,
 }
 
-/// One workspace or verify request the stub daemon got.
 #[derive(Debug, Clone, PartialEq)]
 enum WorkRequest {
     Prepare(pb::PrepareWorkspaceRequest),
@@ -96,26 +81,21 @@ enum WorkRequest {
     ClearScratch(pb::ClearTaskScratchRequest),
 }
 
-/// How the stub daemon answers workspace and verify calls, and what it got.
 #[derive(Default)]
 struct StubWork {
     prepared: pb::PrepareWorkspaceResponse,
     finished: pb::FinishWorkspaceResponse,
-    /// What a merge answers; unimplemented while unset.
     merged: Option<pb::MergeWorkspacesResponse>,
     started: pb::StartVerifyResponse,
     status: pb::GetVerifyResponse,
     facts: pb::RepoFactsResponse,
     cleared: pb::ClearTaskScratchResponse,
-    /// Refuses every call with this code and message, while set.
     refusal: Option<(Code, String)>,
-    /// Never answers, while set.
     stall: bool,
     requests: Vec<WorkRequest>,
 }
 
 impl StubDesktop {
-    /// Records `request`, then stalls, refuses, or answers what `pick` takes from `work`.
     async fn work<T>(
         &self,
         request: WorkRequest,
@@ -137,9 +117,7 @@ impl StubDesktop {
     }
 }
 
-/// What the stub daemon answers every input: an observation.
 const OBSERVED: &[u8] = br#"{"changed":true,"focused":{"role":"entry","name":"Qty"}}"#;
-/// The media type of [`OBSERVED`].
 const OBSERVED_TYPE: &str = "application/json";
 
 #[async_trait::async_trait]
@@ -323,8 +301,6 @@ impl Desktop for StubDesktop {
     }
 }
 
-/// The stub daemon: `KeyDistribution` over mTLS, answering the runtime `PERMISSION_DENIED`
-/// (a handled call, so it proves the request arrived with the client certificate); `desktop`.
 async fn serve_daemon(
     ca: &TestCa,
     desktop: StubDesktop,
@@ -349,9 +325,6 @@ async fn serve_daemon(
     (addr, stop, handle)
 }
 
-/// A stand-in for Firecracker's vsock muxer at `uds` that bridges each accepted connection to
-/// the TCP listener at `target` after answering its `CONNECT` line. Records the lines. The
-/// first `refused` connections are closed unanswered, as while the guest daemon is not up.
 fn bridge_mux(
     uds: &Path,
     target: SocketAddr,
@@ -393,8 +366,6 @@ async fn bridge(mut stream: UnixStream, log: Arc<Mutex<Vec<String>>>, target: So
     let _ = tokio::io::copy_bidirectional(&mut stream, &mut tcp).await;
 }
 
-/// The daemon, a muxer bridging to it, and the Firecracker config whose layout names the
-/// muxer's socket.
 struct Rig {
     cfg: FirecrackerConfig,
     ca: TestCa,
@@ -411,7 +382,6 @@ impl Rig {
         Self::refusing(0).await
     }
 
-    /// A rig whose muxer closes the first `refused` connections unanswered.
     async fn refusing(refused: usize) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let cfg = fc_config(dir.path());
@@ -460,8 +430,6 @@ async fn the_vsock_dialer_reaches_the_daemon_through_the_vsock_socket_with_mtls(
     rig.stop().await;
 }
 
-/// Asserts that `dialer` fails in the TLS handshake with the rig's daemon: the muxer bridged
-/// one `CONNECT` (the vsock path worked) and the dialer reports the transport failure.
 async fn assert_handshake_refused(rig: &Rig, dialer: VsockDialer) {
     let err = dialer.connect(&vm()).await.unwrap_err();
     assert!(err.to_string().starts_with(TRANSPORT_REFUSED), "{err}");
@@ -492,17 +460,10 @@ async fn the_vsock_dialer_refuses_a_daemon_from_an_untrusted_ca() {
     rig.stop().await;
 }
 
-/// A readiness cap short enough for a test that waits it out. A refused probe (dial, TLS 1.3
-/// handshake, the daemon's alert on the first call) takes about 2-3 ms on localhost in a debug
-/// build, so this still lets the probe be refused many times over before the cap.
 const SHORT_READY_CAP: Duration = Duration::from_millis(50);
-/// A readiness cap no passing test comes near.
 const LONG_READY_CAP: Duration = Duration::from_secs(10);
-/// The pause between probes in tests, so a retry costs no noticeable real time.
 const TEST_READY_RETRY: Duration = Duration::from_millis(1);
 
-/// A desktop driver reaching the rig's daemon with the client identity `tls`, probing every
-/// [`TEST_READY_RETRY`] for at most `cap`.
 fn ready_driver(rig: &Rig, tls: MtlsConfig, cap: Duration) -> GrpcDesktopDriver {
     let dialer = VsockDialer::new(tls, TEST_DNS_NAME.to_string(), rig.cfg.clone());
     let mut driver = GrpcDesktopDriver::with_dialer(Arc::new(dialer), Arc::new(KeyState::new()))
@@ -511,8 +472,6 @@ fn ready_driver(rig: &Rig, tls: MtlsConfig, cap: Duration) -> GrpcDesktopDriver 
     driver
 }
 
-/// The daemon is not up for the first dial: `ready` dials again and succeeds once a call
-/// completes over mTLS (the stub's `UNIMPLEMENTED` answer counts).
 #[tokio::test]
 async fn ready_retries_until_the_daemon_answers_over_mtls() {
     let rig = Rig::refusing(1).await;
@@ -524,8 +483,6 @@ async fn ready_retries_until_the_daemon_answers_over_mtls() {
     rig.stop().await;
 }
 
-/// A client certificate the daemon does not trust: the dial completes on the client side, but
-/// no call does, so `ready` fails at its cap.
 #[tokio::test]
 async fn ready_fails_at_its_cap_when_the_daemon_refuses_the_client_certificate() {
     let rig = Rig::start().await;
@@ -542,7 +499,6 @@ async fn ready_fails_at_its_cap_when_the_daemon_refuses_the_client_certificate()
     rig.stop().await;
 }
 
-/// An input of `kind` with `args`, as the runtime hands it to the driver.
 fn input(kind: &str, args: &[&str]) -> AgentInput {
     AgentInput {
         agent_id: "01ARZ3NDEKTSV4RRFFQ69G5FAW".into(),
@@ -576,13 +532,10 @@ async fn new_input_kinds_reach_the_daemon_unchanged_and_its_observation_comes_ba
     rig.stop().await;
 }
 
-/// Whether `driver` has noted that VM `vm_id`'s daemon has no `SetClock`.
 fn noted_unsupported(driver: &GrpcDesktopDriver, vm_id: &str) -> bool {
     driver.clock_unsupported.lock().unwrap().contains(vm_id)
 }
 
-/// A daemon that predates `SetClock` answers UNIMPLEMENTED: the driver reports it as
-/// unsupported rather than as an error, noted once per VM until the VM is forgotten.
 #[tokio::test]
 async fn set_clock_against_a_daemon_without_it_is_unsupported() {
     let rig = Rig::start().await;
@@ -603,8 +556,6 @@ async fn set_clock_against_a_daemon_without_it_is_unsupported() {
     rig.stop().await;
 }
 
-/// A daemon that predates `PostRestore` answers UNIMPLEMENTED: the driver reports it as
-/// unsupported (so the lifecycle falls back to `SetClock`), noted once per VM until forgotten.
 #[tokio::test]
 async fn post_restore_against_a_daemon_without_it_is_unsupported() {
     let rig = Rig::start().await;

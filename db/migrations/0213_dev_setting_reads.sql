@@ -1,29 +1,3 @@
--- Owning component: operational-store (what the worker and the Guard may read of the development
--- settings; additive, idempotent).
--- Every setting is read from runtime.dev_setting (0207) only through its typed helpers: the
--- agent's row, else the user's row, else the default; a row whose value does not fit its key reads
--- as the default, so a malformed row never answers with a looser value than the default.
--- 1. runtime.plan_context(task, args) -> {settings, tainted}: the settings the worker plans by
---    (review_mode, plan_approval, verify_attempts, wave_width, force_with_lease, job_minutes_max,
---    rerun_failed, test_first, question_style, map_in_repo, check_budget, affected_tests), each
---    resolved for the user and the agent of the calling task (a sub-agent's task reads its parent
---    agent's settings). It never refuses for a plan: no setting depends on one, so the plan named
---    in args is not looked up (plan_load records a link, and this function writes nothing and
---    locks nothing). An unknown task is refused with plan_task_unknown, as every plan function.
---    EXECUTE for agent_worker_plan only.
--- 2. policy.dev_registry_hosts(): the user's registry_hosts (user-only key), the string elements
---    that are lower-case host names, at most 20; a malformed value yields no host.
--- 3. policy.dev_job_minutes_max(agent): the cap on a job's minutes, 1..120, 120 when nothing valid
---    is stored. NULL with no user; the Guard treats that as an error, never as "no cap".
--- 4. policy.dev_agent_attended(agent): true only when one of the agent's own open tasks has a run
---    AND no open task of the agent, its sub-agents' tasks included, is unattended. False for no
---    user, a text that is not a ULID, and no such task.
--- The user is never an argument: every function takes it from app.user_id and filters every table
--- by it. Every function is SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, so
--- no temporary object a caller creates can shadow a name inside a SECURITY DEFINER body, and every
--- table, type and function is named schema-qualified anyway. This migration adds functions only
--- and locks no table.
-
 CREATE OR REPLACE FUNCTION runtime.plan_context(p_task_id public.ulid, p_args jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$

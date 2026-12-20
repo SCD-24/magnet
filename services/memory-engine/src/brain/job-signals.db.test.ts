@@ -3,7 +3,6 @@ import { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { ulid } from 'ulid';
 import { afterAll, describe, expect, it } from 'vitest';
-// Payloads come from the producers' schemas; approval.decided mirrors policy-guard api/approval.rs.
 import { taskFeedbackPayloadSchema } from '../../../../packages/runtime-contracts/src/task-feedback.js';
 import { toolOutcomePayloadSchema } from '../../../../packages/runtime-contracts/src/tool-outcome.js';
 import { unique } from '../context-harness.js';

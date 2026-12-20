@@ -24,7 +24,6 @@ const TASK_SQL = `INSERT INTO runtime.task
   (id, owner_agent_id, user_id, mode, delegation_depth, requested_by, routine_id, goal_author)
   VALUES ($1, $2, $3, 'normal', 0, 'scheduler', $4, $5)`;
 
-/** goal_author task_principal reports for a task, read as policy_owner. */
 async function principalGoalAuthor(c: pg.Client, taskId: string): Promise<string | null> {
   await c.query("SELECT set_config('app.user_id', '', true)");
   await c.query('SET LOCAL ROLE policy_owner');
@@ -61,7 +60,6 @@ describe.skipIf(!dbUrl)('goal author on trigger and task (0226, integration)', (
       await c.query('RESET ROLE');
       expect(await principalGoalAuthor(c, fixture('T1'))).toBe('user');
       expect(await principalGoalAuthor(c, fixture('T2'))).toBe(agentAuthor);
-      // A task written before the column existed has no value: the Guard reads it as untrusted.
       expect(await principalGoalAuthor(c, fixture('T3'))).toBeNull();
     });
   });

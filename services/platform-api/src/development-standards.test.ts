@@ -21,10 +21,8 @@ const PUT_SQL = 'SELECT runtime.dev_setting_put($1, $2, $3::jsonb, $4::jsonb) AS
 const DECIDE_SQL = 'SELECT runtime.repo_standard_decide($1, $2, $3)';
 const DOC = { coding: { max_file_lines: 400 }, testing: { tests_with_change: true } };
 
-/** A refusal as the pg driver raises it for RAISE EXCEPTION. */
 const refusal = (message: string) => Object.assign(new Error(message), { code: 'P0001' });
 
-/** A pool whose standards row holds `stored` (no row when undefined); decide answers `decide`. */
 function store(stored?: unknown, decide?: Error) {
   return fakePool({
     handler: (sql) => {
@@ -37,7 +35,6 @@ function store(stored?: unknown, decide?: Error) {
   });
 }
 
-/** Deps whose registry owns the agent, or answers NotFound for it (`owned` false). */
 function deps(p: ReturnType<typeof fakePool>, owned = true, flag = true): DevelopmentDeps {
   const getAgent = owned
     ? vi.fn(() => Promise.resolve({}))
@@ -54,7 +51,6 @@ function request(method: string, url: string, body: unknown) {
   return Object.assign(Readable.from(raw), { method, url }) as unknown as IncomingMessage;
 }
 
-/** What the response was sent as. */
 function sentOf(res: { writeHead: ReturnType<typeof vi.fn>; end: ReturnType<typeof vi.fn> }) {
   const sent = res.end.mock.calls[0]?.[0];
   return {
@@ -63,7 +59,6 @@ function sentOf(res: { writeHead: ReturnType<typeof vi.fn>; end: ReturnType<type
   };
 }
 
-/** Sends one request through dispatchDevelopment. */
 async function call(d: DevelopmentDeps, method: string, url: string, body?: unknown) {
   const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
   const req = request(method, url, body);
@@ -71,7 +66,6 @@ async function call(d: DevelopmentDeps, method: string, url: string, body?: unkn
   return sentOf(res);
 }
 
-/** Sends one request through dispatchStandardsDecide; `detail` answers the fresh plan detail. */
 async function decide(d: DevelopmentDeps, body: unknown, detail = vi.fn(() => Promise.resolve())) {
   const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
   const req = request('POST', DECIDE_URL, body);

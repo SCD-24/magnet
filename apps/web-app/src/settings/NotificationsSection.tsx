@@ -4,7 +4,6 @@ import { formatHandle } from '../chat/handle';
 import { batchChoices, batchLabel, timeZones, type PrefsErrors, type PrefsForm } from './prefs';
 import { usePrefsEditor, type PrefsEditor } from './usePrefsEditor';
 
-/** Props of NotificationsSection. */
 export interface NotificationsSectionProps {
   api: Api;
   agent: Agent;
@@ -15,7 +14,6 @@ interface FieldsProps {
   form: PrefsForm;
   errors: PrefsErrors;
   edit: PrefsEditor['edit'];
-  /** True while a save is in flight; fields are disabled. */
   busy: boolean;
 }
 
@@ -167,12 +165,6 @@ function PrefsEditorForm({ api, agentId, onUnauthorized }: EditorProps) {
   );
 }
 
-/**
- * Notification settings of one agent: quiet hours, time zone and batching. The editor is keyed by
- * agent, so switching agents shows the loading state and then that agent's own values.
- * @param props - backend, the agent and unauthorized handler.
- * @returns the section.
- */
 export function NotificationsSection({ api, agent, onUnauthorized }: NotificationsSectionProps) {
   return (
     <section className="settings-section" aria-labelledby="notifications-heading">

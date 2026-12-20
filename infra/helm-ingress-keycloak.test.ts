@@ -5,10 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #930: the public ingress must not route the Keycloak admin console, the admin REST API or the
- * master realm. Only the magnet realm and the static assets its login pages load are published.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -16,7 +12,6 @@ const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 
 const SAAS = [
@@ -28,7 +23,6 @@ const SAAS = [
   'global.requireDigest=false',
 ];
 const EXPOSE = ['--set', 'ingress.keycloak.exposeAdmin=true'];
-// Production services need an https OIDC issuer (#905) when the in-cluster Keycloak is off.
 const EXTERNAL_KC = [
   '--set',
   'keycloak.enabled=false',
@@ -65,7 +59,6 @@ function ingress(...args: string[]): Ingress {
   return doc;
 }
 
-/** The backend an ingress controller picks for a request path: the longest matching Prefix (whole segments). */
 function backendFor(ing: Ingress, host: string, requestPath: string): string | undefined {
   const paths = ing.spec?.rules?.find((r) => r.host === host)?.http.paths ?? [];
   const matches = paths.filter((p) => {
@@ -132,8 +125,6 @@ describe('Keycloak is not published beyond the magnet realm (#930)', () => {
   });
 
   it('keeps the Traefik settings the allow-list relies on in the tofu cluster module', () => {
-    // The test below models whole-segment Prefix matching; Traefik only does that with strictPrefixMatching, and
-    // %2F must be refused so /auth/realms/magnet%2f..%2fmaster never reaches Keycloak.
     const cluster = read('infra/tofu/modules/cluster/main.tf');
     const traefik = /resource "helm_release" "traefik" \{[\s\S]*?\n\}\n/.exec(cluster)?.[0] ?? '';
     const setting = (name: string): string | undefined =>

@@ -1,39 +1,24 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { formatRelative } from './relativeTime';
 
-/** One answer the agent offers. */
 export interface QuestionOption {
   id: string;
   label: string;
-  /** One line of help next to the label; absent for none. */
   description?: string;
 }
 
-/**
- * Phase of a question card. 'expired' is known (the stream said so); 'closed' is what a 404 on
- * answering tells: the question is unknown, not the user's, or past its deadline, so the card
- * cannot say why.
- */
 export type QuestionPhase = 'idle' | 'submitting' | 'answered' | 'expired' | 'closed' | 'error';
 
-/** Props of {@link QuestionCard}. */
 export interface QuestionCardProps {
-  /** Stable id of the question, used for the element id. */
   id: string;
-  /** Handle of the agent asking, e.g. "@atlas". */
   handle: string;
   question: string;
   options: QuestionOption[];
-  /** True when the user may pick several options; absent reads as one. */
   multiple?: boolean;
   phase: QuestionPhase;
-  /** Ids of the options chosen, shown once the card is answered. */
   answeredIds?: string[];
-  /** Fixed sentence shown as an alert when phase is 'error'. */
   error?: string;
-  /** ISO time the question closes; absent or unreadable shows no deadline line. */
   expiresAt?: string;
-  /** Current time in ms, for the deadline line; defaults to the clock. */
   now?: number;
   onAnswer: (optionIds: string[]) => void;
 }
@@ -43,16 +28,10 @@ const EXPIRED_TEXT = 'This question expired. It can no longer be answered.';
 const CLOSED_TEXT = 'This question is closed. It can no longer be answered.';
 const PAST_DEADLINE_TEXT = 'Expiry time passed. Your answer may not be accepted.';
 
-/**
- * DOM id of a question card, used to focus it from a deep link.
- * @param id - the question id.
- * @returns the element id.
- */
 export function questionDomId(id: string): string {
   return 'question-' + id;
 }
 
-/** Whether the card has stopped taking answers: answered, expired or closed. */
 function isSettled(phase: QuestionPhase): boolean {
   return phase === 'answered' || phase === 'expired' || phase === 'closed';
 }
@@ -134,7 +113,6 @@ interface SendProps {
 
 const MS_PER_MINUTE = 60000;
 
-/** The clock for the deadline line: the given time when fixed, else the real time, refreshed each minute. */
 function useNow(fixed?: number): number {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -161,10 +139,6 @@ interface DeadlineProps {
   fixed?: number;
 }
 
-/**
- * The deadline line of an open question. The server decides when a question closes, so a deadline
- * that has passed on this clock only warns: the controls stay usable until the server says no.
- */
 function Deadline({
   expiresAt,
   ...rest
@@ -174,7 +148,6 @@ function Deadline({
   return <DeadlineLine {...rest} expiresAt={expiresAt} at={at} />;
 }
 
-/** Whether a deadline can be read, so a line is shown for it. */
 function hasDeadline(expiresAt?: string): boolean {
   return expiresAt !== undefined && !Number.isNaN(Date.parse(expiresAt));
 }
@@ -219,10 +192,6 @@ function settledText(props: QuestionCardProps): string {
   return answeredText(props.options, props.answeredIds ?? []);
 }
 
-/**
- * The status line is always in the page, empty until the card settles, so that its text changes
- * inside an existing live region: one inserted together with its text is often not announced.
- */
 function Body(props: QuestionCardProps & { labelId: string }) {
   const settled = isSettled(props.phase);
   const text = settledText(props);
@@ -240,10 +209,6 @@ function Body(props: QuestionCardProps & { labelId: string }) {
   );
 }
 
-/**
- * The card title. A settled card names whose question it is and what happened to it, so cards
- * read out of the thread by title still tell apart ("@atlas's question was answered").
- */
 function titleOf(phase: QuestionPhase, handle: string): string {
   const owner = handle + "'s question";
   if (phase === 'answered') return owner + ' was answered';
@@ -259,20 +224,10 @@ function Question({ id, text }: { id: string; text: string }) {
   );
 }
 
-/**
- * When the card settles (answered or expired), its focused controls are removed. Move focus to the
- * card so a keyboard user keeps their place. After the user's own send (phase was 'submitting') a
- * focus that fell to the page counts as lost; for a change that came from the server, focus must
- * have been inside the card, so a reader elsewhere in the thread is not pulled away. A card that
- * mounts already settled never takes focus.
- * @param phase - the phase now.
- * @returns the ref to put on the card element.
- */
 function useFocusOnSettled(phase: QuestionPhase) {
   const card = useRef<HTMLElement>(null);
   const before = useRef(phase);
   const inside = useRef(false);
-  // The render that changes the phase still sees the old DOM, so this reads where focus was.
   inside.current = card.current?.contains(document.activeElement) ?? false;
   useEffect(() => {
     const [was, sent] = [isSettled(before.current), before.current === 'submitting'];
@@ -283,12 +238,6 @@ function useFocusOnSettled(phase: QuestionPhase) {
   return card;
 }
 
-/**
- * A question from an agent with options to pick from. Presentational: the caller owns the phase
- * and sends the answer. Pending, sending, answered and error states are all shown here.
- * @param props - the question, its options, the phase and the answer callback.
- * @returns the card as a list item.
- */
 export function QuestionCard(props: QuestionCardProps) {
   const { id, handle, question } = props;
   const answered = isSettled(props.phase);

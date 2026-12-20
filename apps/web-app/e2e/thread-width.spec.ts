@@ -7,7 +7,6 @@ const DESKTOP_VIEWPORTS = [
   { width: 1600, height: 900 },
 ];
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
-/** Sub-pixel rounding allowance between the composer box and the thread column edges. */
 const EDGE_TOLERANCE_PX = 2;
 
 interface Edges {
@@ -15,7 +14,6 @@ interface Edges {
   right: number;
 }
 
-/** Left and right edges of the widest turn in the thread. */
 function widestTurn(page: Page): Promise<Edges> {
   return page.locator('.turn').evaluateAll((turns) => {
     const boxes = turns.map((turn) => turn.getBoundingClientRect());
@@ -30,7 +28,6 @@ async function composerBox(page: Page): Promise<Edges> {
   return { left: box.x, right: box.x + box.width };
 }
 
-/** Opens the app on the fixture thread with its whole history rendered. */
 async function openFullThread(page: Page, request: Parameters<typeof openApp>[1]): Promise<void> {
   const push = await openApp(page, request, { thread: 'full' });
   const threadId = await sendMessage(page, 'Run the checks and email ops when they pass.');

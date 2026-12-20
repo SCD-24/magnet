@@ -19,16 +19,12 @@ const MAX_TIMER_MS = 2_147_483_647;
 const CLOSE_UNSUPPORTED = 1003;
 const CLOSE_PROTOCOL = 1002;
 const noop = (): void => undefined;
-/** How often the input holder renews its take-over grant and fetches a fresh control token. */
 export const CONTROL_RENEW_MS = 20_000;
 
-/** A viewer that passed every check. */
 export interface Admitted {
   claims: TicketClaims;
   lock: ControlLock;
-  /** Epoch seconds at which the viewer's access token expires. */
   tokenExpiresAt: number | undefined;
-  /** The viewer's raw access token, relayed to Policy Guard for control tokens. Never log it. */
   bearer: string;
 }
 
@@ -46,10 +42,8 @@ function closeCodeOf(err: unknown): number {
   return ComputerStreamClose.upstreamFailed;
 }
 
-/** A desktop status read: the status, or what the read threw. */
 type StatusRead = { st: DesktopStatus } | { err: unknown };
 
-/** The close code for a failed status read: sleeping when the runtime has no such VM, else none. */
 function closeOnStatusError(err: unknown): number | undefined {
   if (err instanceof ConnectError && err.code === Code.NotFound) {
     return ComputerStreamClose.vmSleeping;
@@ -57,29 +51,23 @@ function closeOnStatusError(err: unknown): number | undefined {
   return undefined;
 }
 
-/** What a session needs from the hub. */
 export interface SessionCtx {
   computer: Client<typeof Computer>;
   agents: Client<typeof Agents>;
-  /** The shared live-view state, for the heartbeat. */
   store: LiveViewStore;
   logger: ReturnType<typeof createLogger>;
   now: () => number;
   pollMs: number;
   heartbeatMs: number;
   maxViewers: number;
-  /** Pushes lock and input-holder changes; without it only the periodic re-check sees them. */
   feed?: ControlFeed | undefined;
-  /** Mints the control tokens the VM daemon needs for viewer input; without it none is sent. */
   guard?: Client<typeof PolicyGuard> | undefined;
 }
 
-/** Whether a lock state is a user hold (a hold in its viewer-gone grace still counts). */
 function userHolds(lock: ControlLock): boolean {
   return lock === ControlLock.USER || lock === ControlLock.HANDOFF_PENDING;
 }
 
-/** One viewer: relays frames from the desktop and filtered input back, and watches its health. */
 export class Session {
   private readonly queue = new AsyncQueue<Upstream>();
   private readonly abort = new AbortController();
@@ -87,25 +75,20 @@ export class Session {
   private readonly timers: NodeJS.Timeout[] = [];
   private lock: ControlLock;
   private polling = false;
-  /** Whether this viewer is the one that took the input lock. */
   private holder = false;
-  /** Bumped by every pushed drop, so a lock read begun earlier cannot undo it. */
   private generation = 0;
   private refreshing = false;
   private stale = false;
   private ended = false;
   private unsubscribe: (() => void) | undefined;
-  /** The grant renewal timer, set while this viewer may type and its grant has not lapsed. */
   private renewal: NodeJS.Timeout | undefined;
   private renewing = false;
-  /** Whether this session already warned that it may type but cannot mint control tokens. */
   private warnedUnconfigured = false;
 
   constructor(
     private readonly ws: WebSocket,
     private readonly ctx: SessionCtx,
     private readonly adm: Admitted,
-    /** This viewer's id in `computer.view_session`. */
     readonly id: string,
     private readonly onEnd: () => void,
   ) {
@@ -161,15 +144,10 @@ export class Session {
     if (out.length > 0) this.queue.push({ data: out });
   }
 
-  /** Input goes through only while the user holds the lock AND this viewer is the one that took it. */
   private mayType(): boolean {
     return this.holder && userHolds(this.lock);
   }
 
-  /**
-   * A pushed change: a lock that left the user is applied before anything is read, so input
-   * stops at once; the rest is read back from the runtime and the shared holder record.
-   */
   private onSignal(signal: ControlSignal): void {
     if (this.ended) return;
     if (signal.to !== undefined && signal.to !== 'user' && signal.to !== 'handoff_pending') {
@@ -181,7 +159,6 @@ export class Session {
     void this.refreshControl(false);
   }
 
-  /** Re-read the lock and the holder; reads that overlap are folded into one more pass. */
   private async refreshControl(adopt: boolean): Promise<void> {
     if (this.refreshing) {
       this.stale = true;
@@ -220,7 +197,6 @@ export class Session {
     }
   }
 
-  /** Whether this viewer holds input; a new viewer takes it when the previous holder is gone. */
   private async readHolder(adopt: boolean): Promise<boolean> {
     const { u: userId, a: agentId } = this.adm.claims;
     const { store } = this.ctx;
@@ -228,11 +204,6 @@ export class Session {
     return store.holdsInput(userId, this.id);
   }
 
-  /**
-   * Renew the take-over grant while this viewer may type: at once when it becomes the holder, then
-   * every {@link CONTROL_RENEW_MS}. Stops when it may no longer type. Without a guard client no
-   * token can be minted, so the daemon drops the input; that is warned once per session.
-   */
   private syncGrant(): void {
     if (this.ended) return;
     if (!this.mayType()) return this.stopRenewal();
@@ -256,11 +227,6 @@ export class Session {
     this.renewal = undefined;
   }
 
-  /**
-   * Extend the grant and, only if it was still live, send a fresh control token upstream. A
-   * lapsed grant stops the renewal: only a new take over opens one again. Failures keep the
-   * stream open; the next renewal retries.
-   */
   private async renew(): Promise<void> {
     if (this.renewing) return;
     this.renewing = true;
@@ -295,7 +261,6 @@ export class Session {
       if (minted !== undefined && !this.ended)
         this.queue.push({ controlToken: minted.controlToken });
     } catch (err) {
-      // The code only: neither the bearer nor any token belongs in the log.
       const code = err instanceof ConnectError ? Code[err.code] : 'internal';
       logger.warn({ event: 'computer_stream.control_token_failed', code }, 'control token failed');
     }
@@ -303,7 +268,6 @@ export class Session {
 
   private async pump(): Promise<void> {
     try {
-      // No deadline: a live view stream is open-ended and ends by abort or the VM sleeping.
       const frames = this.ctx.computer.openStream(this.queue, { signal: this.abort.signal });
       for await (const frame of frames) {
         if (this.ws.readyState === WebSocket.OPEN) this.ws.send(frame.data);
@@ -311,7 +275,6 @@ export class Session {
       this.close(ComputerStreamClose.vmSleeping, 'desktop stopped');
     } catch (err) {
       if (this.ended) return;
-      // The code only: neither the bearer nor any token belongs in the log.
       const code = err instanceof ConnectError ? Code[err.code] : 'internal';
       this.ctx.logger.warn(
         { event: 'computer_stream.upstream_failed', code },
@@ -321,11 +284,6 @@ export class Session {
     }
   }
 
-  /**
-   * Refresh this viewer's shared session row so other replicas keep counting it. A row that
-   * vanished (the store was unreachable for longer than the live window) is registered again,
-   * unless the desktop filled up meanwhile. A store failure is retried on the next beat.
-   */
   private async beat(): Promise<void> {
     const { store, logger } = this.ctx;
     const { u: userId, a: agentId } = this.adm.claims;
@@ -350,12 +308,9 @@ export class Session {
     }
   }
 
-  /** A close code when the agent is gone or the VM no longer runs this desktop; refreshes the lock. */
   private async verdict(): Promise<number | undefined> {
     const { u: userId, a: agentId } = this.adm.claims;
     const seen = this.generation;
-    // Both reads run together, but the ownership verdict is applied first: a viewer who no longer
-    // owns the agent gets the same close as before, and nothing derived from the status read.
     const [owned, status] = await Promise.all([
       checkOwnership(this.ctx.agents, userId, agentId),
       getDesktopStatus(this.ctx.computer, userId, agentId).then(
@@ -367,7 +322,6 @@ export class Session {
     return this.applyStatus(status, seen);
   }
 
-  /** A close code for a status read of a desktop the viewer owns; otherwise refreshes the lock. */
   private async applyStatus(read: StatusRead, seen: number): Promise<number | undefined> {
     if ('err' in read) return closeOnStatusError(read.err);
     try {

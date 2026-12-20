@@ -2,7 +2,6 @@ import type { RenewResult } from './auth';
 
 const HTTP_UNAUTHORIZED = 401;
 
-/** Minimal auth config needed to send and silently retry a 401 request once. */
 export interface AuthedFetchConfig {
   getToken: () => string | null;
   renew?: (() => Promise<RenewResult>) | undefined;
@@ -30,14 +29,6 @@ async function isStepUp401(res: Response): Promise<boolean> {
   return parsed?.code === 'step_up_required';
 }
 
-/**
- * Fetches with a bearer token; when the token is absent or the server returns a non-step-up 401
- * and `config.renew` is provided, silently renews once and retries the request.
- * @param config - token getter and optional silent-renew callback.
- * @param url - absolute request URL.
- * @param init - request init without Authorization.
- * @returns the fetch response, or null when no token could be obtained.
- */
 export async function authedFetch(
   config: AuthedFetchConfig,
   url: string,

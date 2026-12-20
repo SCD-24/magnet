@@ -1,10 +1,7 @@
-//! The DNS wire format of the stub: parsing a query and building its reply.
-
 use std::net::Ipv4Addr;
 
 use super::{hostname_byte, normalize_name, AllocError, FakeDns, MAX_LABEL_LEN};
 
-/// TTL of every A record the stub answers with, in seconds.
 pub const ANSWER_TTL: u32 = 60;
 
 const HEADER_LEN: usize = 12;
@@ -16,56 +13,32 @@ const OPCODE_MASK: u16 = 0x7800;
 const FLAG_AA: u16 = 0x0400;
 const FLAG_RD: u16 = 0x0100;
 const FLAG_RA: u16 = 0x0080;
-/// Response code: no error.
 pub const NOERROR: u16 = 0;
-/// Response code: the query could not be parsed.
 pub const FORMERR: u16 = 1;
-/// Response code: no address could be handed out.
 pub const SERVFAIL: u16 = 2;
-/// Response code: the name has nothing to proxy.
 pub const NXDOMAIN: u16 = 3;
-/// Response code: the opcode is not a standard query.
 pub const NOTIMP: u16 = 4;
 
-/// A parsed standard query.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Query {
-    /// Transaction id.
     pub id: u16,
-    /// Header flags of the query.
     pub flags: u16,
-    /// The name lowercased, dot-joined; `None` when a label holds a non-hostname byte.
     pub name: Option<String>,
-    /// Query type.
     pub qtype: u16,
-    /// Query class.
     pub qclass: u16,
-    /// Offset just past the question section.
     pub question_end: usize,
 }
 
-/// Why a packet got no answer to its question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reject {
-    /// Not answered at all (too short for a header, or a response).
     Drop,
-    /// Answered with a bare header carrying `rcode`.
-    Error {
-        /// Transaction id.
-        id: u16,
-        /// Header flags of the query.
-        flags: u16,
-        /// Response code.
-        rcode: u16,
-    },
+    Error { id: u16, flags: u16, rcode: u16 },
 }
 
 fn be16(p: &[u8], at: usize) -> Option<u16> {
     p.get(at..at + 2).map(|b| u16::from_be_bytes([b[0], b[1]]))
 }
 
-/// Parses a query with exactly one question. Compression pointers are refused: a query has
-/// nothing to point back to.
 pub fn parse_query(p: &[u8]) -> Result<Query, Reject> {
     let (Some(id), Some(flags)) = (be16(p, 0), be16(p, 2)) else {
         return Err(Reject::Drop);
@@ -91,13 +64,11 @@ pub fn parse_query(p: &[u8]) -> Result<Query, Reject> {
     })
 }
 
-/// The question after the header: its name, type, class and the offset after it.
 fn read_question(p: &[u8]) -> Option<(Option<String>, u16, u16, usize)> {
     let (name, end) = read_name(p, HEADER_LEN)?;
     Some((name, be16(p, end)?, be16(p, end + 2)?, end + 4))
 }
 
-/// The name starting at `at` and the offset after it; `None` when it is malformed.
 fn read_name(p: &[u8], mut at: usize) -> Option<(Option<String>, usize)> {
     let mut labels: Vec<&[u8]> = Vec::new();
     let mut wire_len = 1;
@@ -125,7 +96,6 @@ fn join_labels(labels: &[&[u8]]) -> Option<String> {
     String::from_utf8(lowered.join(&b'.')).ok()
 }
 
-/// The reply to `packet`, or `None` when it gets none. Never sends anything anywhere.
 #[must_use]
 pub fn answer(map: &FakeDns, packet: &[u8]) -> Option<Vec<u8>> {
     match parse_query(packet) {
@@ -159,7 +129,6 @@ fn answer_query(map: &FakeDns, q: &Query, question: &[u8]) -> Vec<u8> {
     out
 }
 
-/// An A record for the question's name (a pointer to offset 12) with [`ANSWER_TTL`].
 fn push_a_record(out: &mut Vec<u8>, ip: Ipv4Addr) {
     out.extend_from_slice(&[0xC0, 0x0C, 0, 1, 0, 1]);
     out.extend_from_slice(&ANSWER_TTL.to_be_bytes());

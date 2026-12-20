@@ -8,21 +8,16 @@ import { useGate } from './GateContext';
 import { PrApprovalSection } from './PrApprovalSection';
 import { SkipAllSection } from './SkipAllSection';
 
-/** Props of GateSettings. */
 export interface GateSettingsProps {
   api: Api;
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
-  /** Back from a step-up that skip-all asked for. */
   resumeSkipAll?: boolean;
-  /** Back from a step-up an all-agent allowlist add or a bundle asked for. */
   resumeDestinations?: DestinationsResume | undefined;
 }
 
-/** What the allowlist and bundles resume from after a step-up redirect. */
 export type DestinationsResume = Pick<StepUpState, 'allowHost' | 'bundleId'>;
 
-/** The allowlist and bundles, read together: allowing a bundle changes the allowlist. */
 function useDestinations(gate: GateApi) {
   const [entries, setEntries] = useState<AllowEntry[]>([]);
   const [bundles, setBundles] = useState<Bundle[]>([]);
@@ -61,13 +56,6 @@ function Destinations(props: GateSettingsProps & { gate: GateApi }) {
   );
 }
 
-/**
- * The gate's settings: no gate section while off, the allowlist and bundles in shadow so a person can
- * prepare before flipping, and skip-all too in enforce.
- * @param props - backend, step-up trigger and unauthorized handler.
- * The pull-request approval choices show in every mode, while the deployment serves them.
- * @returns the sections for the current mode.
- */
 export function GateSettings(props: GateSettingsProps) {
   const { status, gate } = useGate();
   if (!gate) return null;

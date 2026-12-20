@@ -1,8 +1,6 @@
 import { Fragment, type ReactNode } from 'react';
 
-/** Props of MessageText. */
 export interface MessageTextProps {
-  /** Plain message text; backtick `code` and ``` fences are the only markup. */
   text: string;
 }
 
@@ -48,12 +46,6 @@ function trimAround(segments: Segment[], index: number): string {
   return value;
 }
 
-/**
- * Renders message text, turning `inline code` and ``` fenced blocks into code elements.
- * Everything else stays plain text (never HTML), with line breaks preserved.
- * @param props - the text.
- * @returns the rendered body.
- */
 export function MessageText({ text }: MessageTextProps) {
   const segments = splitFences(text);
   return (

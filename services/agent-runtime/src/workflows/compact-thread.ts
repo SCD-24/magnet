@@ -10,24 +10,16 @@ const MS_PER_SECOND = 1000;
 const SECONDS_PER_MINUTE = 60;
 const IDLE_CHECK_SECONDS = 5;
 const IDLE_WAIT_CAP_MINUTES = 15;
-/** Longest one summarise call may run: one model call over the thread's older turns. */
 const SUMMARISE_MAX_MINUTES = 10;
-/** Heartbeat interval budget matching agent-worker's keepAlive pings. */
 const HEARTBEAT_TIMEOUT_SECONDS = 30;
-/** Pause between two checks while a task of the thread is running. */
 export const IDLE_CHECK_INTERVAL_MS = IDLE_CHECK_SECONDS * MS_PER_SECOND;
-/** Longest the compaction waits for the thread's running tasks; after it, it summarises anyway. */
 export const IDLE_WAIT_CAP_MS = IDLE_WAIT_CAP_MINUTES * SECONDS_PER_MINUTE * MS_PER_SECOND;
 
-/** The agent-worker activity that writes the summary. */
 export interface SummariseActivities {
   summariseThread(input: SummariseThreadInput): Promise<SummariseThreadResult>;
 }
 
-/** How a compaction ended. */
 export interface CompactThreadResult {
-  /** compacted: summary and event written; unchanged: the stored summary reaches as far; empty:
-   * nothing to summarise; failed: the summary could not be written, the stored one is kept. */
   status: 'compacted' | 'unchanged' | 'empty' | 'failed';
 }
 
@@ -45,7 +37,6 @@ const worker = proxyActivities<SummariseActivities>({
   retry: { maximumAttempts: SUMMARISE_MAX_ATTEMPTS },
 });
 
-/** Wait, on workflow timers, until no task of the thread runs; at most IDLE_WAIT_CAP_MS. */
 async function waitForIdleThread(input: CompactThreadInput): Promise<void> {
   const ids = { userId: input.userId, threadId: input.threadId };
   let waitedMs = 0;
@@ -59,7 +50,6 @@ async function waitForIdleThread(input: CompactThreadInput): Promise<void> {
   }
 }
 
-/** The worker's summary, or undefined (logged) when every attempt failed. */
 async function summarise(input: CompactThreadInput): Promise<SummariseThreadResult | undefined> {
   const { userId, agentId, threadId } = input;
   try {
@@ -71,14 +61,6 @@ async function summarise(input: CompactThreadInput): Promise<SummariseThreadResu
   }
 }
 
-/**
- * Summarise a thread's older turns: wait until none of its tasks runs, have the agent's worker
- * write the summary, then store it and append thread.compacted. An empty thread or a failed
- * summary writes nothing, so the stored summary stays. Started as `compact:<threadId>`; the run
- * always ends, so a later request starts a new one.
- * @param input - the thread, its owner and the summarising agent.
- * @returns how it ended.
- */
 export async function compactThread(input: CompactThreadInput): Promise<CompactThreadResult> {
   await waitForIdleThread(input);
   const result = await summarise(input);

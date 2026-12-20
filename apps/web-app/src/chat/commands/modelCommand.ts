@@ -37,7 +37,6 @@ async function showModels(ctx: CommandContext, { agent }: AgentTarget): Promise<
   notifyPaged(ctx, head, items);
 }
 
-/** Options named by `name`: an exact provider/model wins over a bare model or display name. */
 function matching(models: readonly ModelOption[], name: string): ModelOption[] {
   const wanted = name.toLowerCase();
   const exact = models.filter((m) => idOf(m).toLowerCase() === wanted);
@@ -99,7 +98,6 @@ async function setModel(ctx: CommandContext, target: AgentTarget): Promise<void>
   if (option) await save(ctx, target.agent, option);
 }
 
-/** `/model [name]`: shows the agent's model and the catalogue, or pins the named model. */
 export const modelCommand = agentCommand(
   { name: 'model', argsHint: '[@handle] [name]', description: 'Show or change the model' },
   (ctx, target) =>

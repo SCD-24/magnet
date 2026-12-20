@@ -179,7 +179,6 @@ describe('user secret host index', () => {
     });
 
     it('a late older value write cannot replace a newer value', async () => {
-      // infosec-mag's repro (#122, M1): A's credential POST is held in flight while B rotates it.
       const credPath = `users/${UID}/creds/gh`;
       let release = (): void => undefined;
       const held = new Promise<void>((resolve) => {
@@ -247,7 +246,6 @@ describe('user secret host index', () => {
       const path = `users/${UID}/hosts/${HOST}`;
       const { store, docs, versions, index } = pathVault((at, method) => {
         if (method !== 'POST' || at !== path || versions.get(path) === 2) return;
-        // A newer writer lands between our read and our write.
         docs.set(path, { routes: routed, generation: NEWER });
         versions.set(path, 2);
       });

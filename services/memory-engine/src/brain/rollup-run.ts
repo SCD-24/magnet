@@ -1,8 +1,3 @@
-/**
- * Roll-up step of the offline brain job (see job.ts), after the lessons are written: split roll-ups
- * back out of the keys where they were followed and failed, then write the parents rollUps()
- * yields. Runs in the user's transaction as brain_writer; a re-run over the same rows changes nothing.
- */
 import type pg from 'pg';
 import type { TaskOutcome } from './candidates.js';
 import { writeLesson } from './job-steps.js';
@@ -15,12 +10,10 @@ import type { ServedToScore } from './scoring.js';
 import { BASE_RATE_WINDOW_DAYS, MS_PER_DAY } from './thresholds.js';
 
 const MARKS_SQL = 'SELECT id, rollup, excluded_keys AS "excludedKeys", version FROM brain.lesson';
-// Served rows (mode on) of roll-ups that were followed and failed, inside the outcome window.
 const FAILED_SQL = `SELECT s.id, s.task_id AS "taskId", s.lesson_id AS "lessonId",
     s.served_at AS "servedAt", s.withheld
   FROM brain.served s JOIN brain.lesson l ON l.id = s.lesson_id
   WHERE l.rollup AND s.mode = 'on' AND s.followed AND NOT s.worked AND s.served_at > $1`;
-// Once per key: a key already excluded is left as it is.
 const SPLIT_SQL = `UPDATE brain.lesson
   SET excluded_keys = array_append(excluded_keys, $2::text), version = version + 1
   WHERE id = $1 AND rollup AND NOT ($2::text = ANY(excluded_keys))`;
@@ -40,7 +33,6 @@ function withMarks(lessons: readonly Lesson[], marks: ReadonlyMap<string, MarkRo
   });
 }
 
-/** Append each split-back key to its roll-up; returns how many roll-ups changed. */
 async function splitBack(
   c: pg.PoolClient,
   run: UserRun,
@@ -56,7 +48,6 @@ async function splitBack(
   return changed;
 }
 
-/** Write one parent; a new one is marked as a roll-up in the same transaction. */
 async function writeParent(c: pg.PoolClient, run: UserRun, stored: Stored, l: MarkedLesson) {
   const isNew = !stored.byId.has(l.id);
   const written = await writeLesson(c, run, stored, l);
@@ -64,14 +55,6 @@ async function writeParent(c: pg.PoolClient, run: UserRun, stored: Stored, l: Ma
   return written;
 }
 
-/**
- * Split roll-ups back, then roll up: write each new or grown parent with its evidence.
- * @param c - client inside the user's transaction, as brain_writer.
- * @param run - the user, time, id source and thresholds of the run.
- * @param learnt - the lessons as this run wrote them (tombstones included) and the paused groups.
- * @param outcomes - the outcomes this run learned from.
- * @returns every lesson with its roll-up marks, the parents written by this pass included.
- */
 export async function rollUp(
   c: pg.PoolClient,
   run: UserRun,

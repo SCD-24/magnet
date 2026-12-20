@@ -40,12 +40,6 @@ function parseResults(provider: SearchProvider, body: string): SearchResult[] | 
   }
 }
 
-/**
- * Create the web_search connector for one provider. Only malformed requests throw; upstream
- * failures are successful results (`{error}`).
- * @param provider - the configured search provider.
- * @returns a connector whose result is `{query, results}`.
- */
 export function createWebSearchConnector(provider: SearchProvider): Connector {
   return {
     async execute(input) {

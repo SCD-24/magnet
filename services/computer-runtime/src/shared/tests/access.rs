@@ -1,5 +1,3 @@
-//! Authorization, the change feed and the small pure helpers.
-
 use tonic::Status;
 
 use super::*;
@@ -29,7 +27,6 @@ async fn only_agents_with_an_open_desktop_on_the_users_vm_are_allowed() {
     }
     assert!(call(f.caller.clone()).await.is_ok());
 
-    // An isolated VM without shared_enabled may not write the shared folder.
     let iso = fixture(VmKind::Isolated, Some(1), 100).await;
     let err = iso
         .svc
@@ -45,17 +42,14 @@ async fn an_isolated_vm_follows_the_live_shared_enabled_setting() {
     let put = || f.svc.put(&f.caller, "a", SHA, 1, "", None);
     let commit = || f.svc.commit(&f.caller, "a", SHA, 1, "", None);
 
-    // No settings row: off.
     assert_eq!(put().await.unwrap_err(), SharedError::Denied);
     assert_eq!(commit().await.unwrap_err(), SharedError::Denied);
 
-    // On: put and commit work although the VM row still says false.
     f.set_setting(true, 0).await;
     assert!(!f.vms.rows()[0].shared_enabled);
     assert!(put().await.is_ok());
     assert!(commit().await.is_ok());
 
-    // Off again: the very next call is denied, with no wake in between.
     f.set_setting(false, 1).await;
     assert_eq!(put().await.unwrap_err(), SharedError::Denied);
     assert_eq!(commit().await.unwrap_err(), SharedError::Denied);
@@ -91,7 +85,6 @@ async fn changes_page_with_download_urls_for_the_users_own_keys() {
         updated_by: "platform-api".into(),
         updated_at_micros,
     };
-    // A row written before keys carried the agent keeps its stored key and its URL.
     for r in [
         row("y", format!("shared/{USER}/{SHA}"), 2),
         row("z", "shared/other/x".into(), 3),
@@ -118,7 +111,6 @@ async fn changes_page_with_download_urls_for_the_users_own_keys() {
     assert_eq!(page.expires_at, 1_300);
 }
 
-/// `(path, deleted, url)` of each change in the feed after `cursor`.
 async fn feed(f: &Fixture, cursor: &str) -> Vec<(String, bool, String)> {
     let page = f.svc.changes(&f.caller, cursor, 0).await.unwrap();
     page.files
@@ -216,7 +208,6 @@ async fn cursors_page_in_order_and_a_legacy_cursor_restarts() {
     );
     let end = f.svc.changes(&f.caller, "s3", 0).await.unwrap();
     assert_eq!((end.files.len(), end.next_cursor.as_str()), (0, "s3"));
-    // A cursor from a runtime that ordered by update time lists everything again.
     let legacy = f.svc.changes(&f.caller, "2.z", 0).await.unwrap();
     assert_eq!((legacy.files.len(), legacy.next_cursor.as_str()), (3, "s3"));
 }
@@ -231,7 +222,6 @@ async fn without_an_object_store_every_call_is_unavailable() {
         Arc::new(FakeClock::new(0)),
         1,
     );
-    // Authorization runs first, so an unknown VM is still denied.
     assert_eq!(
         svc.put(&f.caller, "a", SHA, 1, "", None).await.unwrap_err(),
         SharedError::Denied

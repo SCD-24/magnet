@@ -1,14 +1,3 @@
-//! Scrubbing secret values out of a relayed response body (threat model M11).
-//!
-//! The header path drops a response header that holds a secret value; a body
-//! cannot be dropped, so every occurrence of a secret is replaced with
-//! [`MARKER`]. The body streams: a match may straddle two chunks, so the tail
-//! that could still start a match is held back until the next chunk (or the
-//! end of the body) decides it. All patterns are searched in one pass
-//! (Aho-Corasick, leftmost-longest), and their number and total size are budgeted
-//! ([`MAX_PATTERNS`], [`MAX_PATTERN_BYTES`]), so a response costs time linear in its length
-//! whatever the secret looks like.
-
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -23,33 +12,18 @@ use sha2::{Digest, Sha256};
 use super::encoded::{add_encoded, Patterns};
 use super::BoxError;
 
-/// What replaces a secret in a body.
 pub(crate) const MARKER: &[u8] = b"[REDACTED]";
 
-/// Shortest derived form worth scrubbing; shorter ones would redact ordinary text.
 const MIN_DERIVED: usize = 6;
 
-/// Most patterns (plain and encoded) a response is scrubbed for. A plain form is always kept;
-/// encoded spellings are added only while they fit (see [`Patterns`]).
 pub(super) const MAX_PATTERNS: usize = 512;
 
-/// Most bytes of patterns in all; the same rule as [`MAX_PATTERNS`].
 pub(super) const MAX_PATTERN_BYTES: usize = 64 * 1024;
 
-/// How long a built [`Matcher`] is reused. Short, so a revoked or replaced secret does not
-/// outlive it in memory by much.
 const MATCHER_TTL: Duration = Duration::from_secs(60);
 
-/// Most matchers kept at once.
 const MATCHER_CACHE_MAX: usize = 32;
 
-/// Every form of `secrets` a server could echo back, within the budget of [`MAX_PATTERNS`] and
-/// [`MAX_PATTERN_BYTES`]: each header value as injected; for an `Authorization`-style
-/// `<scheme> <credential>` value (`Bearer`, `Token`, `Basic`) the credential alone; for `Basic`
-/// also the decoded `user:password` and the password; and then, as far as the budget lasts, each
-/// of those JSON-escaped (`\/`, `\uXXXX`) or percent-encoded (`%2B`, `%2f`) as a server may echo it.
-/// The plain forms (raw and base64) are never dropped for the budget; the encoded ones are
-/// added uniform spellings first, then combinations, then single changes.
 pub(super) fn patterns(secrets: &[&str]) -> Vec<Vec<u8>> {
     let plain: Vec<Vec<u8>> = secrets
         .iter()
@@ -64,7 +38,6 @@ pub(super) fn patterns(secrets: &[&str]) -> Vec<Vec<u8>> {
     out.into_vec()
 }
 
-/// The value as injected and what is derived from it, each in its plain spelling.
 fn derived(secret: &str) -> Vec<Vec<u8>> {
     let mut out = vec![secret.as_bytes().to_vec()];
     let Some((scheme, rest)) = secret.split_once(' ') else {
@@ -89,22 +62,15 @@ fn derived(secret: &str) -> Vec<Vec<u8>> {
     out
 }
 
-/// What to look for in a response: every pattern of [`patterns`] in one automaton, so a scan costs
-/// the length of the text, not the length times the number of patterns.
 pub(crate) struct Matcher {
     automaton: AhoCorasick,
-    /// Length of the longest pattern.
     window: usize,
 }
 
-/// The automaton for a response could not be built. Never read as "nothing to scrub": the
-/// relay refuses the response (502 `response_scrub_unsupported`) instead of sending it unscrubbed.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct MatcherUnavailable;
 
 impl Matcher {
-    /// A matcher for `patterns` made by `build`; `Ok(None)` when there are none, and
-    /// `Err` when `build` fails (fail closed: the caller must not treat it as "nothing to scrub").
     pub(super) fn from_patterns_with(
         patterns: &[Vec<u8>],
         build: impl FnOnce(&[Vec<u8>]) -> Option<AhoCorasick>,
@@ -116,7 +82,6 @@ impl Matcher {
         Ok(Some(Self { automaton, window }))
     }
 
-    /// The real build: a contiguous NFA keeps the memory near the size of the patterns; a DFA would not.
     pub(super) fn build_automaton(patterns: &[Vec<u8>]) -> Option<AhoCorasick> {
         AhoCorasick::builder()
             .match_kind(MatchKind::LeftmostLongest)
@@ -126,14 +91,10 @@ impl Matcher {
             .ok()
     }
 
-    /// A matcher for `secrets`, built now; `Ok(None)` when there is nothing to scrub.
     pub(super) fn build(secrets: &[&str]) -> Result<Option<Self>, MatcherUnavailable> {
         Self::from_patterns_with(&patterns(secrets), Self::build_automaton)
     }
 
-    /// A matcher for `secrets`, reused while the same secrets come back within [`MATCHER_TTL`]:
-    /// building one is the expensive part and the secrets of a credential do not change per request.
-    /// `Ok(None)` when there is nothing to scrub; `Err` when the matcher cannot be built.
     pub(crate) fn for_secrets(secrets: &[&str]) -> Result<Option<Arc<Self>>, MatcherUnavailable> {
         static CACHE: Mutex<Cache> = Mutex::new(BTreeMap::new());
         cached(&CACHE, Instant::now(), cache_key(secrets), || {
@@ -141,16 +102,11 @@ impl Matcher {
         })
     }
 
-    /// True if `text` holds any pattern.
     pub(super) fn is_match(&self, text: &[u8]) -> bool {
         self.automaton.is_match(text)
     }
 }
 
-/// The matcher in `cache` under `key`, or the one `build` makes (stored when there is one).
-/// Every call, hit or miss, first drops the entries older than [`MATCHER_TTL`] at `now`, so a
-/// replaced or revoked secret's patterns do not stay in memory on a proxy that sees no misses.
-/// The sweep is bounded by [`MATCHER_CACHE_MAX`].
 pub(super) fn cached(
     cache: &Mutex<Cache>,
     now: Instant,
@@ -165,7 +121,6 @@ pub(super) fn cached(
             return Ok(Some(matcher.clone()));
         }
     }
-    // Built outside the lock: two requests may both build one, which only costs time.
     let Some(matcher) = build()?.map(Arc::new) else {
         return Ok(None);
     };
@@ -177,11 +132,8 @@ pub(super) fn cached(
     Ok(Some(matcher))
 }
 
-/// Built matchers by the digest of their secrets, with when each was built.
 pub(super) type Cache = BTreeMap<[u8; 32], (Instant, Arc<Matcher>)>;
 
-/// What identifies a set of secrets in the cache: a digest, so the secrets themselves are not
-/// kept as keys.
 fn cache_key(secrets: &[&str]) -> [u8; 32] {
     let mut hash = Sha256::new();
     for s in secrets {
@@ -191,15 +143,12 @@ fn cache_key(secrets: &[&str]) -> [u8; 32] {
     hash.finalize().into()
 }
 
-/// Replaces secrets in a byte stream, chunk by chunk.
 pub(crate) struct BodyScrubber {
     matcher: Arc<Matcher>,
-    /// Tail of the input not yet decided: shorter than 1.5 windows.
     held: Vec<u8>,
 }
 
 impl BodyScrubber {
-    /// A scrubber for `secrets`; `None` when there is nothing to scrub.
     #[cfg(test)]
     pub(crate) fn new(secrets: &[&str]) -> Option<Self> {
         Matcher::build(secrets)
@@ -208,7 +157,6 @@ impl BodyScrubber {
             .map(|m| Self::with(Arc::new(m)))
     }
 
-    /// A scrubber that looks for what `matcher` holds.
     pub(crate) fn with(matcher: Arc<Matcher>) -> Self {
         Self {
             matcher,
@@ -216,10 +164,7 @@ impl BodyScrubber {
         }
     }
 
-    /// Scrubs `input`, deciding every position that has a full window ahead; returns the
-    /// output and how many input bytes it decided.
     fn scan(&self, input: &[u8], last: bool) -> (Vec<u8>, usize) {
-        // Positions below `decided` cannot start a match that is still incomplete.
         let decided = if last {
             input.len()
         } else {
@@ -240,9 +185,6 @@ impl BodyScrubber {
         (out, used)
     }
 
-    /// Takes the next chunk; returns what is now safe to send. A scan is only worth its cost
-    /// once half a window of new bytes is in: a body sent in tiny chunks must not make every
-    /// chunk rescan the whole held tail.
     pub(crate) fn push(&mut self, chunk: &[u8]) -> Vec<u8> {
         self.held.extend_from_slice(chunk);
         let window = self.matcher.window;
@@ -255,15 +197,12 @@ impl BodyScrubber {
         out
     }
 
-    /// Ends the body; returns the held tail, scrubbed.
     pub(crate) fn finish(&mut self) -> Vec<u8> {
         let input = std::mem::take(&mut self.held);
         self.scan(&input, true).0
     }
 }
 
-/// `source` with every chunk scrubbed. A body error ends the stream at once:
-/// the held tail is dropped, never sent unscrubbed.
 pub(crate) fn scrub_stream<S>(
     source: S,
     scrubber: BodyScrubber,

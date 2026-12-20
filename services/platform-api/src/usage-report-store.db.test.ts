@@ -1,15 +1,3 @@
-/**
- * The usage report day claim over a real Postgres (#977 F2b, migration 0248; infosec L1 on #1104).
- *
- * Two claims that straddle UTC midnight insert different `day` values, so the unique key does not
- * stop them, and under READ COMMITTED neither sees the other's uncommitted row in the 20-hour
- * check. `claimUsageReportDay` takes a transaction advisory lock first. The race is staged with
- * two sessions: the first claims "yesterday" and stays open, the second claims "today" and must
- * wait for it, then see its row and claim nothing. A control run without the lock shows the race
- * is real, so the test cannot pass for the wrong reason.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it.
- */
 import { createPool, migrate } from '@magnet/db';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -19,7 +7,6 @@ const databaseUrl = process.env.DATABASE_URL;
 const ROLE_SQL = 'SET LOCAL ROLE platform_api_usage_report';
 const TODAY_EXPR = "(now() AT TIME ZONE 'UTC')::date";
 const YESTERDAY_EXPR = "((now() AT TIME ZONE 'UTC')::date - 1)";
-/** The production claim, with the day it claims replaced (the other side of midnight). */
 const claimFor = (dayExpr: string): string => {
   expect(CLAIM_SQL).toContain(TODAY_EXPR);
   return CLAIM_SQL.replace(TODAY_EXPR, dayExpr);
@@ -29,7 +16,6 @@ describe.skipIf(databaseUrl === undefined)('usage report day claim (requires DAT
   let admin: pg.Pool;
   let api: pg.Pool;
 
-  /** A session inside an open transaction as the report role. */
   const open = async (): Promise<pg.Client> => {
     const c = new pg.Client({ connectionString: databaseUrl });
     await c.connect();
@@ -52,14 +38,12 @@ describe.skipIf(databaseUrl === undefined)('usage report day claim (requires DAT
     await admin.end();
   });
 
-  /** Two overlapping claims, "yesterday" first, then "today"; returns the rows each got. */
   async function straddleMidnight(withLock: boolean): Promise<{ first: number; second: number }> {
     const a = await open();
     const b = await open();
     try {
       if (withLock) await a.query(CLAIM_LOCK_SQL);
       const first = await a.query(claimFor(YESTERDAY_EXPR));
-      // b starts while a is uncommitted. With the lock it waits here until a commits.
       const second = (async () => {
         if (withLock) await b.query(CLAIM_LOCK_SQL);
         return b.query(claimFor(TODAY_EXPR));

@@ -1,6 +1,3 @@
-//! `GetComputerSettings` over a real mTLS gRPC channel: only the Platform API gets the
-//! daemon-backed `programs_running`; any other caller's read neither dials the daemon nor writes.
-//! `UpdateComputerSettings` never dials the daemon, and a committed save always answers.
 mod common;
 
 use common::grpc::{ensure, serve_actions, update, AGENT2};
@@ -12,7 +9,6 @@ const ASKED: &str = "has_running_programs";
 
 type ActionsEnv = common::grpc::Env<common::actions::Env<common::Fixture>>;
 
-/// How many times the daemon was asked about programs.
 fn asked(e: &ActionsEnv) -> usize {
     let calls = e.fixture.desktops.calls();
     calls.iter().filter(|c| c.op == ASKED).count()
@@ -57,8 +53,6 @@ async fn only_the_platform_api_has_the_daemon_asked_about_programs() {
     assert_eq!(asked(&env), 1);
 }
 
-/// A save that committed answers the saved settings: the daemon is not asked (the GET says whether
-/// programs run), and a view that cannot be read leaves out what it would add.
 #[tokio::test]
 async fn a_committed_save_answers_its_settings_without_the_daemon_or_the_view() {
     let env = serve_actions(None).await;
@@ -94,7 +88,6 @@ async fn a_committed_save_answers_its_settings_without_the_daemon_or_the_view() 
     assert!(!saved.programs_running);
 }
 
-/// `root_enabled` is off by default, saved per agent, and a save that omits it clears it.
 #[tokio::test]
 async fn root_enabled_round_trips_per_agent_and_a_save_replaces_it() {
     let env = serve_actions(None).await;

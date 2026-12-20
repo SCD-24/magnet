@@ -59,7 +59,6 @@ test('saving a new title updates the panel and keeps the model save working', as
   await expect(section.getByText('Profile saved')).toBeVisible();
   await expect(panel.locator('.agent-panel-title')).toHaveText(NEW_TITLE);
   await expect(section.getByRole('button', { name: 'Edit profile' })).toBeFocused();
-  // the saved profile bumped the version, so the model picker must not conflict
   await panel.getByRole('combobox', { name: 'Model' }).click();
   await page.getByRole('option', { name: /^Claude Sonnet 4/ }).click();
   await panel.getByRole('button', { name: 'Save model' }).click();
@@ -176,7 +175,6 @@ for (const modifier of ['Control', 'Meta']) {
 test('the Profile saved live region stays mounted and gets its text on save', async ({ page }) => {
   const panel = await openPanel(page);
   const section = profile(panel);
-  // the conflict and unsaved-edits line is a second status region in edit mode
   const status = section.locator('p.profile-status[role="status"]');
   await expect(status).toBeEmpty();
   const node = await status.elementHandle();
@@ -227,7 +225,6 @@ test.describe('mobile sheet (390x844)', () => {
     return sheet;
   }
 
-  /** Whether the locator's box lies fully inside the viewport. */
   async function inViewport(page: Page, target: Locator): Promise<boolean> {
     const box = await target.boundingBox();
     const view = page.viewportSize();
@@ -249,7 +246,6 @@ test.describe('mobile sheet (390x844)', () => {
     const save = section.getByRole('button', { name: 'Save profile' });
     const cancel = section.getByRole('button', { name: 'Cancel' });
 
-    // the instructions field is capped and scrolls on its own
     const scrolls = await instructions.evaluate((el) => el.scrollHeight > el.clientHeight);
     expect(scrolls).toBe(true);
     await instructions.evaluate((el) => {
@@ -258,7 +254,6 @@ test.describe('mobile sheet (390x844)', () => {
     expect(await inViewport(page, save)).toBe(true);
     expect(await inViewport(page, cancel)).toBe(true);
 
-    // on a short screen (on-screen keyboard open) the footer stays pinned while the body scrolls
     await page.setViewportSize({ width: MOBILE_VIEWPORT.width, height: SHORT_HEIGHT });
     const body = sheet.locator('.agent-panel-body');
     for (const top of [0, 100]) {

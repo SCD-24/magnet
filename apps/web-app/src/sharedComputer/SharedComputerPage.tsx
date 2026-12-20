@@ -10,12 +10,9 @@ const INTRO =
   'The computer all your agents share, unless an agent has its own. Opening this page does not wake it.';
 const LOAD_FAILED = "Couldn't load the computer.";
 
-/** Props of SharedComputerPage. */
 export interface SharedComputerPageProps {
-  /** The user-level computer client; no call takes an agent id. */
   api: SharedComputerApi;
   onUnauthorized: () => void;
-  /** Opens the Shared files page; the link is shown when given. */
   onOpenSharedFiles?: () => void;
 }
 
@@ -55,14 +52,6 @@ function Sections(props: SharedComputerPageProps & { state: SharedComputerState 
   return <Ready {...props} />;
 }
 
-/**
- * Full-page Computer view: the one computer all the user's agents share. In order: the status card
- * with restart and, set apart, reset of the system disk (only once it exists); the agents using it
- * (only when there are any); the approved packages; and a link to Shared files. The status data
- * carries no size or uptime, so none is shown. It uses only the user-level API, never an agent id.
- * @param props - the user-level client, the expiry callback, the back handler and the files link.
- * @returns the page.
- */
 export function SharedComputerPage(props: SharedComputerPageProps) {
   const state = useSharedComputer(props.api, props.onUnauthorized);
   return (

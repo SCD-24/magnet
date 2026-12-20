@@ -1,21 +1,7 @@
-//! The one reader of a tool ref (`tool_id@version:action`, for example `computer@1:click`).
-//!
-//! Every place that needs the tool id or the action of a ref goes through [`parse_tool_ref`], so
-//! no two of them can read the same string as different tools. A ref that does not parse is never
-//! guessed at: callers treat it as naming no tool, so it matches no grant and the call is blocked.
-
-/// Whether `c` is a space character, as the registry's `\s` sees it (`REF_RE` in
-/// `tool-mcp-registry/src/tool-risk.ts`): Unicode white space and the byte-order mark.
 fn is_space(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
-/// `(tool_id, version, action)` of a tool ref, or `None` when it is not one.
-///
-/// The rule is `^[^@:\s]+@[1-9][0-9]*:[^\s:@]+$`, the language of the registry's `REF_RE`
-/// (which also caps the version at int4): exactly one `@` and one `:`, no white space, a non-empty
-/// tool id and action, and a version that is a positive integer without leading zeros. The cases
-/// both sides share are in api-contract `tool-ref.vectors.json`.
 #[must_use]
 pub fn parse_tool_ref(tool_ref: &str) -> Option<(&str, &str, &str)> {
     let (tool_id, rest) = tool_ref.split_once('@')?;
@@ -32,8 +18,6 @@ pub fn parse_tool_ref(tool_ref: &str) -> Option<(&str, &str, &str)> {
 mod tests {
     use super::parse_tool_ref;
 
-    /// The cases the registry's `parseToolRef` reads too (#804): `guard` is what this parser must
-    /// return, or null when the string is not a ref.
     const VECTORS: &str =
         include_str!("../../../../packages/api-contract/src/tool-ref.vectors.json");
 

@@ -6,11 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 
-/**
- * #946 step 5: one chart value (temporalPayload.strict) is the rollback for the three decoding services, and an
- * optional PrometheusRule fires on plaintext decoded (strict off) and on refused payloads (strict on).
- * Render tests only: nothing here ran against Prometheus or a live Temporal.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const KIND = ['-f', join(chart, 'ci/kind-values.yaml')];
@@ -20,7 +15,6 @@ const STRICT = 'TEMPORAL_PAYLOAD_STRICT';
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 const runIf = helmAvailable || helmRequired;
 
@@ -53,7 +47,6 @@ function helm(...args: string[]): { status: number | null; docs: Doc[]; stderr: 
   return { status: res.status, docs, stderr: res.stderr };
 }
 
-/** Every STRICT env entry of a service's Deployment (0 or 1 entries expected). */
 const strictOf = (docs: Doc[], svc: string): (string | undefined)[] =>
   (
     docs.find((d) => d.kind === 'Deployment' && d.metadata?.name === svc)?.spec?.template?.spec
@@ -119,9 +112,6 @@ describe.skipIf(!runIf)('temporalPayload.strict: one value, three services (#946
   });
 
   it('refuses the chart value when all decoders keep a leftover env false (--reuse-values)', () => {
-    // A release installed before step 5 carried these three entries as values; --reuse-values keeps them.
-    // A values file, because Helm applies -f before --set: Helm 3 deletes the key on `--set ...=null`, Helm 4 keeps a
-    // literal null that the chart treats as unset (both render the same).
     const dir = mkdtempSync(join(tmpdir(), 'legacy-strict-'));
     const file = join(dir, 'legacy.yaml');
     const lines = DECODERS.map((svc) => `  ${svc}:\n    env:\n      ${STRICT}: 'false'`);
@@ -134,7 +124,6 @@ describe.skipIf(!runIf)('temporalPayload.strict: one value, three services (#946
     );
     expect(res.stderr).toContain(`--set services.<name>.env.${STRICT}=null`);
     expect(res.stderr).toContain('--reset-then-reuse-values');
-    // The same entries are harmless while strict is off, and removing them fixes the flip.
     expect(helm(...legacy).status).toBe(0);
     const cleared = DECODERS.flatMap((svc) => ['--set', `services.${svc}.env.${STRICT}=null`]);
     const fixed = helm('--set', 'temporalPayload.strict=true', ...legacy, ...cleared);
@@ -146,7 +135,6 @@ describe.skipIf(!runIf)('temporalPayload.strict: one value, three services (#946
     const dir = mkdtempSync(join(tmpdir(), 'null-strict-'));
     const file = join(dir, 'null.yaml');
     writeFileSync(file, `services:\n  agent-worker:\n    env:\n      ${STRICT}: null\n`);
-    // Through a values file, so the null reaches the chart whichever Helm deletes it on --set.
     const on = helm('--set', 'temporalPayload.strict=true', '-f', file);
     expect(on.status, on.stderr).toBe(0);
     for (const svc of DECODERS) expect(strictOf(on.docs, svc), svc).toEqual(['true']);
@@ -164,7 +152,6 @@ describe.skipIf(!runIf)('temporalPayload.strict: one value, three services (#946
     );
     expect(res.status, res.stderr).toBe(0);
     expect(strictOf(res.docs, 'agent-worker')).toEqual(['false']);
-    // Disabled services do not count: with the other two off, the pinned decoder is the only enabled one.
     const lone = helm(
       '--set',
       'temporalPayload.strict=true',

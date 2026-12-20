@@ -33,7 +33,6 @@ struct Env {
     n: Mutex<u32>,
 }
 
-/// A control service over an in-memory lock store in which `USER` owns `AGENT`.
 fn control() -> Arc<Control> {
     let locks = Arc::new(MemLockStore::new());
     locks.add_agent(USER, AGENT);
@@ -74,7 +73,6 @@ fn env() -> Env {
 }
 
 impl Env {
-    /// A request whose decision allows exactly `tool` with `args`.
     fn request(&self, tool: &str, args: &Value) -> ActionRequest {
         let mut n = self.n.lock().unwrap();
         *n += 1;

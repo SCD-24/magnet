@@ -16,7 +16,6 @@ const CLOSE_TAG = '</untrusted_tool_output>';
 
 const bytes = (v: unknown): Uint8Array => new TextEncoder().encode(JSON.stringify(v));
 
-/** The text between the untrusted delimiters, asserting both are present. */
 function body(content: string | undefined): string {
   expect(content?.startsWith(OPEN_TAG)).toBe(true);
   const end = content?.indexOf(CLOSE_TAG) ?? -1;

@@ -1,7 +1,6 @@
 import { forwardRef } from 'react';
 import type { Crumb } from './folders';
 
-/** Props of Breadcrumbs. */
 export interface BreadcrumbsProps {
   crumbs: readonly Crumb[];
   onOpen: (path: string) => void;
@@ -31,12 +30,6 @@ const CrumbItem = forwardRef<HTMLSpanElement, ItemProps>(function CrumbItem(
   );
 });
 
-/**
- * Folder trail: earlier folders are buttons, the current one is plain text that can take focus
- * after the folder changes.
- * @param props - the crumbs and the navigate callback.
- * @returns the navigation landmark.
- */
 export const Breadcrumbs = forwardRef<HTMLSpanElement, BreadcrumbsProps>(function Breadcrumbs(
   { crumbs, onOpen },
   currentRef,

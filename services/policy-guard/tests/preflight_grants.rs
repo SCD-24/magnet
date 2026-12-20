@@ -1,5 +1,3 @@
-//! `GrantRunDestinations`: the pre-flight's run grants. One agent, one run, exact hosts, enforce
-//! only, and a grant never carries a high-risk action past its approval and step-up.
 #![allow(clippy::result_large_err)]
 mod common;
 

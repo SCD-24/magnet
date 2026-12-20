@@ -15,7 +15,6 @@ const CLAIM = `INSERT INTO runtime.usage_report_log (day, outcome)
   WHERE NOT EXISTS (SELECT 1 FROM runtime.usage_report_log WHERE started_at > now() - interval '20 hours')
   ON CONFLICT (day) DO NOTHING RETURNING id`;
 
-/** Run `fn` as the usage report role, then go back to the session role. */
 async function asReportRole<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   await c.query(ROLE);
   try {
@@ -25,7 +24,6 @@ async function asReportRole<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Remove today's rows so a claim in a test does not depend on what other files left. */
 async function clearLog(c: pg.Client): Promise<void> {
   await c.query('DELETE FROM runtime.usage_report_log');
 }
@@ -86,7 +84,6 @@ describe.skipIf(!dbUrl)('usage report role and log (0248) (integration)', () => 
           WHERE r.rolname = 'platform_api_usage_report' AND m.rolname = 'magnet_platform_api'`,
       );
       expect(member.rows).toEqual([{ inherit_option: false, set_option: true }]);
-      // No INHERIT: the login alone holds no privilege; it must SET ROLE inside a transaction.
       const priv = await c.query<Record<string, boolean>>(
         `SELECT has_function_privilege('magnet_platform_api', 'registry.count_accounts()', 'EXECUTE') AS fn,
                 has_table_privilege('magnet_platform_api', 'runtime.usage_report_log', 'SELECT') AS tbl,
@@ -125,7 +122,6 @@ describe.skipIf(!dbUrl)('usage report role and log (0248) (integration)', () => 
           [],
           PG_UNIQUE_VIOLATION,
         );
-        // A row started an hour ago blocks the claim of the next day: the 20-hour guard.
         await c.query(
           "INSERT INTO runtime.usage_report_log (day, outcome, started_at) VALUES ('2030-01-02', 'ok', now() - interval '1 hour')",
         );
@@ -146,7 +142,6 @@ describe.skipIf(!dbUrl)('usage report role and log (0248) (integration)', () => 
     const [a, b] = await Promise.all([open(), open()]);
     try {
       const first = await a.query(CLAIM);
-      // The second claim waits on the first one's unique key until it commits, then does nothing.
       const second = b.query(CLAIM);
       await a.query('COMMIT');
       expect(first.rows).toHaveLength(1);

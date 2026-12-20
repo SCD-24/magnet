@@ -2,33 +2,23 @@ import { useState } from 'react';
 import type { RepoCheckView } from '@magnet/api-contract/plan-view';
 import type { usePlanChecks } from './usePlans';
 
-/** Shown instead of a script for a command that names none. */
 export const UNBOUND_TEXT =
   'This command names no script, so nothing is bound: you approve the command text only.';
-/** Shown under the no-checks switch. */
 export const NO_CHECKS_NOTE = 'Plans for it can then ship without a check run.';
 
 type Actions = ReturnType<typeof usePlanChecks>;
 
-/** What {@link PlanChecksApproved} calls: the hook's actions and whether one runs. */
 export type ApprovedActions = Pick<
   Actions,
   'busy' | 'setEnabled' | 'setPaths' | 'remove' | 'setNoChecks'
 >;
 
-/** Props of {@link PlanChecksApproved}. */
 export interface PlanChecksApprovedProps {
   approved: RepoCheckView[];
   noChecks: boolean;
   actions: ApprovedActions;
 }
 
-/**
- * The script a command runs as plain text in a scrollable block, or the sentence that it names
- * none.
- * @param props - the script text and whether the command is bound to a script.
- * @returns the script or the unbound sentence.
- */
 export function ScriptBlock({
   script,
 }: {
@@ -43,7 +33,6 @@ export function ScriptBlock({
   );
 }
 
-/** A small button; `label` is its accessible name. */
 function Action(props: { label: string; text: string; disabled?: boolean; onClick: () => void }) {
   return (
     <button
@@ -58,7 +47,6 @@ function Action(props: { label: string; text: string; disabled?: boolean; onClic
   );
 }
 
-/** The non-empty trimmed lines of the paths text. */
 function parsePaths(text: string): string[] {
   return text
     .split('\n')
@@ -66,24 +54,16 @@ function parsePaths(text: string): string[] {
     .filter(Boolean);
 }
 
-/**
- * The editable draft of the paths text. It takes the server's paths when they change, unless the
- * user has edited the draft.
- * @param fromServer - the paths of the check as one newline-joined string.
- * @returns the draft text and its setter.
- */
 function usePathsDraft(fromServer: string) {
   const [text, setText] = useState(fromServer);
   const [seen, setSeen] = useState(fromServer);
   if (seen !== fromServer) {
-    // The server changed the paths: take them unless the user has edited the draft.
     setSeen(fromServer);
     if (text === seen) setText(fromServer);
   }
   return { text, setText };
 }
 
-/** The paths of a check, one per line, with a save button. */
 function PathsEditor(props: { check: RepoCheckView; busy: boolean; onSave: Actions['setPaths'] }) {
   const { check } = props;
   const { text, setText } = usePathsDraft(check.paths.join('\n'));
@@ -110,7 +90,6 @@ function PathsEditor(props: { check: RepoCheckView; busy: boolean; onSave: Actio
   );
 }
 
-/** The Remove button; a click asks for a confirmation before the check is removed. */
 function RemoveButton(props: { id: string; busy: boolean; onRemove: Actions['remove'] }) {
   const [asking, setAsking] = useState(false);
   const { id } = props;
@@ -137,7 +116,6 @@ function RemoveButton(props: { id: string; busy: boolean; onRemove: Actions['rem
   );
 }
 
-/** One switch with a visible On or Off word. */
 function CheckSwitch(props: {
   checked: boolean;
   label: string;
@@ -159,7 +137,6 @@ function CheckSwitch(props: {
   );
 }
 
-/** The script and paths of one check in an expander. */
 function CheckDetails({ check, actions }: { check: RepoCheckView; actions: ApprovedActions }) {
   return (
     <details>
@@ -170,7 +147,6 @@ function CheckDetails({ check, actions }: { check: RepoCheckView; actions: Appro
   );
 }
 
-/** One approved check: its row with the switch, Remove and the script and paths expander. */
 function CheckRow({ check, actions }: { check: RepoCheckView; actions: ApprovedActions }) {
   return (
     <tr>
@@ -197,7 +173,6 @@ function CheckRow({ check, actions }: { check: RepoCheckView; actions: ApprovedA
 
 const COLUMNS = ['Tier', 'Id', 'Command', 'Enabled', 'Actions'];
 
-/** The header row of the approved checks table. */
 function TableHead() {
   return (
     <thead>
@@ -212,7 +187,6 @@ function TableHead() {
   );
 }
 
-/** The approved checks as a table. */
 function ApprovedTable({
   approved,
   actions,
@@ -233,12 +207,6 @@ function ApprovedTable({
   );
 }
 
-/**
- * The approved checks of the repository with a switch, a Remove button with a confirm step and a
- * script and paths expander each, and the switch that says the repository has no checks.
- * @param props - the approved checks, the no-checks setting and the actions.
- * @returns the approved checks section.
- */
 export function PlanChecksApproved({ approved, noChecks, actions }: PlanChecksApprovedProps) {
   return (
     <section className="plan-section" aria-label="Approved checks">

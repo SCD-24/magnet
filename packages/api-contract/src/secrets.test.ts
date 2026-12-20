@@ -11,7 +11,6 @@ const MAX_LABEL_LENGTH = 63;
 const MAX_HOST_LENGTH = 128;
 const HOST_TAIL = '.c';
 
-/** A valid DNS host of exactly `total` characters, so only its length can make it invalid. */
 const hostOfLength = (total: number): string =>
   `${'a'.repeat(MAX_LABEL_LENGTH)}.${'b'.repeat(total - MAX_LABEL_LENGTH - HOST_TAIL.length - 1)}${HOST_TAIL}`;
 

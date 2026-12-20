@@ -102,7 +102,6 @@ describe('optionalDeps devPlaintextRegistryAdmin', () => {
 
 const FIXTURES = new URL('../../../packages/service-kit/src/__fixtures__/', import.meta.url);
 const fixture = (name: string): string => fileURLToPath(new URL(name, FIXTURES));
-/** The service-kit test server certificate stands in for the platform-api workload SVID. */
 const workloadTls = {
   GUARD_URL: 'https://policy-guard.test:4201',
   GUARD_TLS_CERT: fixture('test-server.crt'),
@@ -111,7 +110,6 @@ const workloadTls = {
 };
 const HTTP_FORBIDDEN = 403;
 
-/** Listen on `port` (0 = any free one) on all interfaces, as startHttpServer does. */
 function listen(port = 0): Promise<Server> {
   return new Promise((resolve, reject) => {
     const s = createServer();
@@ -121,7 +119,6 @@ function listen(port = 0): Promise<Server> {
 }
 const closeServer = (s: Server) => new Promise<void>((resolve) => s.close(() => resolve()));
 
-/** A port that was free a moment ago. */
 async function freePort(): Promise<number> {
   const s = await listen();
   const { port } = s.address() as { port: number };
@@ -129,7 +126,6 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-/** True when nothing listens on `port` (it can be bound again). */
 async function portFree(port: number): Promise<boolean> {
   const s = await listen(port).catch(() => undefined);
   if (s === undefined) return false;
@@ -137,7 +133,6 @@ async function portFree(port: number): Promise<boolean> {
   return true;
 }
 
-/** POST an empty body to the internal listener over mTLS as the fixture workload `allowed`. */
 function postInternal(port: number): Promise<{ status: number; body: unknown }> {
   return new Promise((resolve, reject) => {
     const req = request(
@@ -178,7 +173,6 @@ describe('internal listener', () => {
     const config = configWith(internalPort, workloadTls);
     const handle = await startFull(config, logger, { ...full, ...optionalDeps(config) });
     try {
-      // Only agent-worker is admitted, so another workload is refused by the handler itself.
       expect(await postInternal(internalPort)).toEqual({
         status: HTTP_FORBIDDEN,
         body: { ok: false, text: 'caller_not_allowed: caller not allowed' },

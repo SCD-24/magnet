@@ -3,7 +3,6 @@ import { EmbedHttpError, embedCompat, parseEmbeddings } from './embed-compat.js'
 
 const AUTH = { kind: 'api_key', apiKey: 'sk-test' } as const;
 
-/** The answer shape an embeddings endpoint returns. */
 const answer = (items: { index: number; embedding: number[] }[], promptTokens = 5) => ({
   object: 'list',
   data: items.map((i) => ({ object: 'embedding', ...i })),

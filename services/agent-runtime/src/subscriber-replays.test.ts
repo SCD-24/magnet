@@ -95,7 +95,6 @@ describe('subscriber replays of incomplete events', () => {
   const owners = (start: ReturnType<typeof vi.fn>): string[] =>
     start.mock.calls.map((c) => (c[1] as { args: [ChannelTaskInput] }).args[0].ownerAgentId);
 
-  // Each registry answer is NotFound on the first pass and resolves on the second.
   it.each([
     ['a NotFound @mention', { mentions: ['a', 'b'] }, { handles: ['b'] }, ['h-a'], 'h-b'],
     ['no target (default agent NotFound)', {}, { defaultAgent: true }, [], 'default'],
@@ -109,7 +108,6 @@ describe('subscriber replays of incomplete events', () => {
     expect(owners(t.start)).toContain(later);
   });
 
-  // In a room: a member @mention NotFound, then found; archived (wakes nobody), then not; x joins.
   it.each([
     ['a NotFound member @mention', ['b'], false, ['lead'], 'h-b'],
     ['a message that woke nobody', [], true, [], 'lead'],

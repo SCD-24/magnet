@@ -1,24 +1,3 @@
--- Owning component: operational-store (schema registry; local-mode first administrator, additive, idempotent).
--- Refs #45 (Phase 1, slice 2: the first account of a local install is its administrator).
--- Admin-ness is derived per call from a verified email in MAGNET_ADMIN_EMAILS and never stored (0136, 0251).
--- A local install has no mail server, so nobody can have a verified email and the first user would wait for an
--- approval nobody can give. This migration adds ONE durable claim, taken once, for the first account of the
--- install. It changes nothing for an install that does not switch the rule on (MAGNET_FIRST_USER_ADMIN, set by
--- `install.sh local` only; Agent Registry honours it for a loopback http issuer only), so a domain install
--- never reads or writes the claim.
--- 1. registry.first_admin_claim: at most one row (the primary key is the constant `true`), the user who holds
---    the claim. user_id has no foreign key on purpose, as erasure_request (0310): erasing the first user must
---    not free the claim for a later sign-up. FORCE RLS with an owner-only policy, as account_status (0136).
--- 2. registry.claim_first_admin(p_user): under one advisory lock, if a claim exists it answers whether p_user
---    holds it; otherwise it takes the claim for p_user ONLY while p_user is the only row of registry."user"
---    (any other account, whatever its status, means this is not the first account) and approves it when it is
---    pending. A rejected, suspended or erased-pending account never takes the claim. Returns true for the holder. Fails closed: two first
---    sign-ups at the same instant both see the other and neither claims (the operator then uses the
---    MAGNET_ADMIN_EMAILS steps of docs/development.md).
--- 3. registry.is_first_admin(p_user): read-only, whether p_user holds the claim.
--- Both are SECURITY DEFINER as registry_owner (registry."user" is FORCE RLS), EXECUTE for registry_service only.
--- Locks: CREATE TABLE on a new table; CREATE OR REPLACE FUNCTION locks no table.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS registry.first_admin_claim (

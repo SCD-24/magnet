@@ -1,14 +1,3 @@
--- Owning component: operational-store (room pause resume audit event; additive, idempotent).
--- Platform API appends room.pause_resumed (user trust, source platform-api) once per pause.
--- The partial unique index makes a double click or race insert once through
--- INSERT ... ON CONFLICT DO NOTHING. The event log stays append-only (event_no_update_delete).
---
--- The INSERT grant and the RESTRICTIVE policy live on a dedicated role, platform_api_room_events,
--- not on platform_api_rooms: a policy binds every role that inherits its target, and the
--- migrator and test owner inherit platform_api_rooms. Platform-api runs SET LOCAL ROLE
--- platform_api_room_events for the insert only. The grants below are INHERIT FALSE, SET TRUE so
--- nothing inherits the role (same as 0012, 0026 and 0027) and only an explicit SET ROLE gains
--- the INSERT.
 CREATE UNIQUE INDEX IF NOT EXISTS room_pause_resumed_once_idx
   ON event_log.event (user_id, (payload->>'threadId'), (payload->>'correlationId'))
   WHERE type = 'room.pause_resumed';
@@ -28,7 +17,6 @@ BEGIN
 END
 $$;
 
--- No SELECT on event_log.event, so inserts must not use RETURNING.
 GRANT USAGE ON SCHEMA event_log TO platform_api_room_events;
 GRANT INSERT ON event_log.event TO platform_api_room_events;
 DROP POLICY IF EXISTS platform_api_room_events_insert_types ON event_log.event;

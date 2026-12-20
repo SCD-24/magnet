@@ -1,17 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Refs #45 (W7). The secrets tool texts now tell the model the rule of the shared computer: a secret
--- limited to one agent is attached there only to a command run with exec with_secret, or sent with
--- secrets send, and a secret set to "ask me each time" asks the user for every send; every send is
--- refused in an unattended run. A secret set to "ask me each time" is also not attached on the
--- user's own computer without an open window. The tool description, the request, only_this_agent and send descriptions
--- say so. The schema shape and the risk classes are unchanged.
--- As 0323: the row then equals the `secrets` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. `send` also joins DEFAULT_AGENT_TOOLS (owner
--- decision Q7) so an agent can use it without a definition edit. This file does not touch existing
--- agent definitions or grants: an agent saved before this change gets `send` once its definition is
--- next saved (syncFirstPartyGrants), or from a backfill if the owner asks for one. FORCE is lifted
--- for the update, with the system user id set, and the immutability trigger only for the update;
--- both are restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

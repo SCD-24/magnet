@@ -20,10 +20,6 @@ export interface ContextHarness {
   close: () => Promise<void>;
 }
 
-/**
- * Starts a MemoryContext gRPC server over a pool from DATABASE_URL and a client for it.
- * @param deps - the retrieval deps; absent (the default) means the flag is off.
- */
 export async function startContextHarness(deps?: ContextDeps): Promise<ContextHarness> {
   const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
   vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');

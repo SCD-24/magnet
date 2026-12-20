@@ -5,35 +5,25 @@ import type pg from 'pg';
 import { HTTP_NOT_FOUND, HTTP_OK, ULID, fail, invalidId, send } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 
-/** Path of a task status read; capture 1 is the task id. */
 export const TASK_STATUS_PATH = /^\/v1\/tasks\/([^/]+)\/status$/;
 
-/** Dependencies of the task status endpoint. */
 export interface TaskStatusDeps {
   pool: pg.Pool;
 }
 
 const HTTP_TOO_MANY = 429;
 const MS_PER_SECOND = 1000;
-/** Shortest gap between two reads of one task by one user. */
 export const STATUS_MIN_INTERVAL_MS = 2000;
 const LIMITER_MAX_KEYS = 10_000;
 
-/** Same five statuses as UNFINISHED_STATUSES in agent-runtime's thread-turn.ts. */
 const UNFINISHED =
   "('queued', 'running', 'awaiting_approval', 'awaiting_control', 'awaiting_delegations')";
 
-/** Start, last event and whether the task has ended, from the caller's own events of the task. */
 const SUMMARY_SQL = `SELECT min(occurred_at) FILTER (WHERE type = 'task.created') AS started_at,
     max(occurred_at) AS last_at,
     coalesce(bool_or(type IN ('task.completed', 'task.failed', 'task.cancelled')), false) AS finished
   FROM event_log.event WHERE task_id = $1 AND user_id = $2`;
 
-/**
- * The earliest unfinished earlier user task of the same agent in the same thread: the one the asked
- * task waits behind. Same conditions as SELECT_MUST_WAIT in agent-runtime's thread-turn.ts; it
- * sees only the caller's own tasks (row-level security plus the same-thread join).
- */
 const AHEAD_SQL = `SELECT e.id AS ahead_id
   FROM runtime.task t
   JOIN event_log.event te ON te.task_id = t.id AND te.type = 'task.created'
@@ -45,7 +35,6 @@ const AHEAD_SQL = `SELECT e.id AS ahead_id
    AND t.parent_task_id IS NULL AND e.user_id = $2
  ORDER BY e.id LIMIT 1`;
 
-/** Only identifiers, names and statuses are selected: never tool inputs, outputs or model text. */
 const EVENTS_SQL = `SELECT type, occurred_at, payload->>'requestId' AS request_id,
     payload->>'request_id' AS approval_request_id, payload->>'toolRef' AS tool_ref,
     payload->>'action' AS action, payload->>'status' AS status
@@ -54,11 +43,6 @@ const EVENTS_SQL = `SELECT type, occurred_at, payload->>'requestId' AS request_i
     AND type IN ('tool.started', 'tool.outcome', 'approval.requested', 'approval.decided')
   ORDER BY id`;
 
-/**
- * The task's question.asked events that have no question.answered or question.expired of the same
- * question id (payload id, the key of event_user_question_id_idx). Only ids and times are selected,
- * never the question text or options.
- */
 const OPEN_QUESTIONS_SQL = `SELECT a.occurred_at, a.payload->>'expiresAt' AS expires_at
   FROM event_log.event a
   WHERE a.task_id = $1 AND a.user_id = $2 AND a.type = 'question.asked'
@@ -89,7 +73,6 @@ interface EventRow {
   status: string | null;
 }
 
-/** Outcome statuses that are neither a success nor a failure of the step (not run / refused). */
 const NEITHER = new Set(['denied', 'expired', 'cancelled']);
 
 interface Progress {
@@ -112,13 +95,6 @@ function toApproval(asked: Set<string>, started: Map<string, EventRow>): Progres
   return { toolRef: via?.tool_ref ?? '', action: via?.action ?? '' };
 }
 
-/**
- * Fold a task's tool and approval events into its progress: tool.started and tool.outcome pair by
- * request id; the newest started call without an outcome is the current one; an approval.requested
- * without an approval.decided is a pending approval.
- * @param rows - the events in log order.
- * @returns the progress counters and the current call and approval.
- */
 export function foldProgress(rows: EventRow[]): Progress {
   const started = new Map<string, EventRow>();
   const ended = new Set<string>();
@@ -130,7 +106,6 @@ export function foldProgress(rows: EventRow[]): Progress {
     if (row.type === 'tool.started') started.set(id, row);
     else if (row.type === 'tool.outcome') {
       ended.add(id);
-      // An approval that expires writes no decided event; its call's outcome ends it.
       asked.delete(id);
       if (row.status === 'ok') stepsDone += 1;
       else if (!NEITHER.has(row.status ?? '')) stepsFailed += 1;
@@ -146,14 +121,6 @@ export function foldProgress(rows: EventRow[]): Progress {
   };
 }
 
-/**
- * The newest question the task still waits on: asked, with no answered or expired event, and whose
- * `expiresAt` is after `asOfMs`. A question past its expiry without a question.expired event yet
- * (#973) is not waited on, so the status does not claim a wait that can no longer end in an answer.
- * @param rows - the task's unanswered question.asked rows, newest first.
- * @param asOfMs - the time of the read, in epoch milliseconds.
- * @returns the question, or null.
- */
 export function openQuestion(
   rows: QuestionRow[],
   asOfMs: number,
@@ -168,12 +135,6 @@ export function openQuestion(
 
 const limiter = new Map<string, number>();
 
-/**
- * Whether a read of this task by this user is allowed now: at most one per STATUS_MIN_INTERVAL_MS.
- * The state lives in this process only (the read is cheap, so a per-instance limit is enough).
- * @param key - user and task.
- * @param nowMs - the clock.
- */
 export function allowStatusRead(key: string, nowMs: number): boolean {
   const last = limiter.get(key);
   if (last !== undefined && nowMs - last < STATUS_MIN_INTERVAL_MS) return false;
@@ -184,7 +145,6 @@ export function allowStatusRead(key: string, nowMs: number): boolean {
   return true;
 }
 
-/** Forget every rate-limit entry; for tests. */
 export function resetStatusLimiter(): void {
   limiter.clear();
 }
@@ -205,7 +165,6 @@ async function summary(c: pg.PoolClient, taskId: string, userId: string) {
   return row?.started_at ? { ...row, started_at: row.started_at } : undefined;
 }
 
-/** The task a status answer describes: the one ahead while queued, else the asked task. */
 async function subjectOf(c: pg.PoolClient, userId: string, taskId: string, own: Summary) {
   const aheadId = (await c.query<{ ahead_id: string }>(AHEAD_SQL, [taskId, userId])).rows[0]
     ?.ahead_id;
@@ -229,14 +188,12 @@ interface BodyParts {
 }
 
 function statusBody({ asOf, queued, sum, progress, question }: BodyParts): TaskStatusResponse {
-  // A task waiting on a question is stored as awaiting_approval, so it reports that state too.
   const waiting = progress.approval !== null || question != null;
   return {
     asOf,
     state: queued ? 'queued' : waiting ? 'awaiting_approval' : 'running',
     subject: {
       relation: queued ? 'ahead' : 'own',
-      // Only the caller's own tasks of the same thread are ever found, so the ahead task is theirs.
       visible: true,
       startedAt: sum.started_at.toISOString(),
       lastEventAt: sum.last_at ? sum.last_at.toISOString() : null,
@@ -262,27 +219,10 @@ async function read(
   return { status: HTTP_OK, body };
 }
 
-/**
- * Whether a request is the task status route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isTaskStatusRoute(method: string | undefined, path: string): boolean {
   return method === 'GET' && TASK_STATUS_PATH.test(path);
 }
 
-/**
- * Handle GET /v1/tasks/:taskId/status: a read-only progress summary of the caller's task, built
- * from event_log only. While the task waits behind an earlier task of its thread (`queued`) the
- * summary describes that task. Answers 404 for an unknown or another user's task and 429 (with
- * `Retry-After`) when the same task is read more than once per two seconds. Never returns tool
- * inputs, tool outputs or model text.
- * @param deps - database pool.
- * @param userId - authenticated caller.
- * @param path - request path.
- * @param res - response.
- * @param nowMs - the clock, in epoch milliseconds.
- */
 export async function handleTaskStatus(
   deps: TaskStatusDeps,
   userId: string,
@@ -300,14 +240,6 @@ export async function handleTaskStatus(
   send(res, await withUserContext(deps.pool, userId, (c) => read(c, userId, taskId, asOf)));
 }
 
-/**
- * The task status handler for a request, or null when the request is not the route.
- * @param deps - database pool.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 export function dispatchTaskStatus(
   deps: TaskStatusDeps,
   userId: string,

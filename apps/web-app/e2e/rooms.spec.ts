@@ -116,7 +116,6 @@ test('shows a placeholder per woken agent and replaces each on its own reply', a
 });
 
 const CORRELATION = 'e2e-correlation';
-/** The real hop_limit pause copy; the fan-out zero-count and the pause positives share it. */
 const PAUSE_NOTE = /Paused after \d+ agent-to-agent replies so they don't loop\./;
 
 async function seedThreeAgents(request: APIRequestContext): Promise<void> {
@@ -198,12 +197,10 @@ test('a visible @mention handoff chain shows each hop in order, then the exact p
   const hop2c = 'S5 qa answers last';
   await wake(push, 'e2e-s5-lead', AGENT_A_ID);
   await reply(push, 'e2e-s5-lead', AGENT_A_ID, `${hop0} @second-bot @qa-bot`);
-  // Hop 1: both mentioned agents are woken and answer, each handing on to the other.
   await wake(push, 'e2e-s5-b1', AGENT_B_ID);
   await wake(push, 'e2e-s5-c1', AGENT_C_ID);
   await reply(push, 'e2e-s5-b1', AGENT_B_ID, `${hop1b} @qa-bot`);
   await reply(push, 'e2e-s5-c1', AGENT_C_ID, `${hop1c} @second-bot`);
-  // Hop 2: each handed-to agent answers once more.
   await wake(push, 'e2e-s5-c2', AGENT_C_ID);
   await wake(push, 'e2e-s5-b2', AGENT_B_ID);
   await reply(push, 'e2e-s5-c2', AGENT_C_ID, hop2c);
@@ -215,7 +212,6 @@ test('a visible @mention handoff chain shows each hop in order, then the exact p
   expect(Math.max(at(hop1b), at(hop1c))).toBeLessThan(Math.min(at(hop2b), at(hop2c)));
   await expect(page.getByText(PAUSE_NOTE)).toHaveCount(0);
   await expect(page.getByText(/No response from/)).toHaveCount(0);
-  // The server then holds the next handoff: one exact pause note naming who waits.
   await push(hopDropped('e2e-s5-dropped'));
   const note = page.getByRole('listitem').filter({ hasText: PAUSE_NOTE });
   await expect(note).toHaveCount(1);
@@ -225,7 +221,6 @@ test('a visible @mention handoff chain shows each hop in order, then the exact p
   await expect(page.getByText(/No response from/)).toHaveCount(0);
 });
 
-/** Seeds one event into a room thread's history, as the Platform would have recorded it. */
 async function seedRoomEvent(request: APIRequestContext, event: object): Promise<void> {
   const response = await request.post(`${MOCK_URL}/v1/__mock/rooms/${LAUNCH_ID}/events`, {
     data: { event },
@@ -248,7 +243,6 @@ test('Continue resumes a hop-limit pause and it stays resumed after a reload', a
   await page.keyboard.press('Enter');
   await expect(room.getByText('Resumed', { exact: true })).toBeVisible();
   await expect(button).toHaveCount(0);
-  // @qa-bot is not a member of the seeded room, so the resume skipped it.
   await expect(room.getByText('@qa-bot left the room and was skipped.')).toBeVisible();
   await page.reload();
   await roomRow(page, 'Launch plan').click();
@@ -269,7 +263,6 @@ for (const scheme of ['light', 'dark'] as const) {
     await wake(push, 'e2e-chain-b', AGENT_B_ID);
     await reply(push, 'e2e-chain-a', AGENT_A_ID, 'hop one');
     await reply(push, 'e2e-chain-b', AGENT_B_ID, 'hop two');
-    // A held wake creates no task: the server records the drop only.
     await push(hopDropped('e2e-dropped-1'));
     await push(hopDropped('e2e-dropped-2'));
     const note = page.getByRole('listitem').filter({ hasText: PAUSE_NOTE });

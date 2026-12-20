@@ -10,11 +10,6 @@ const TASK_AFTER = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 
 type Spec = { instructions: string; description: string };
 
-/**
- * A registry stand-in with the contract of `updateAgentProfileTx` (agent-registry
- * `definitions.ts`): a profile edit never changes a stored version, it inserts the next one and
- * makes it active. `getAgent` answers the active version, or the pinned one when asked for it.
- */
 function profileRegistry(first: Spec) {
   const versions = new Map<number, Spec>([[1, first]]);
   let active = 1;
@@ -38,7 +33,6 @@ function profileRegistry(first: Spec) {
   return { getAgent, editProfile, versions };
 }
 
-/** A pool whose `runtime.task` read answers the version each task was pinned to. */
 function poolPinning(pins: Map<string, number>) {
   return fakePool({
     handler: (sql, params) => {
@@ -49,13 +43,11 @@ function poolPinning(pins: Map<string, number>) {
   }).pool;
 }
 
-/** Issue #16 P8: "changes apply from its next turn", at the runtime half. */
 describe('a profile edit and the tasks around it', () => {
   const setup = async () => {
     const registry = profileRegistry({ instructions: 'v1 instructions', description: 'd1' });
     const pins = new Map<string, number>();
     const deps = { agents: registry };
-    // A task is pinned to the active version when it is routed.
     pins.set(TASK_BEFORE, (await pinnableVersionOf(deps, USER, AGENT)) as number);
     const acts = createRuntimeActivities({
       ...{ pool: poolPinning(pins), memory, tools },
@@ -80,7 +72,6 @@ describe('a profile edit and the tasks around it', () => {
     const next = await turn(TASK_AFTER);
     expect(next.instructions).toBe('v2 instructions');
     expect(next.definitionVersion).toBe('2');
-    // The task that was running before the edit resumes with the version it was pinned to.
     const resumed = await turn(TASK_BEFORE);
     expect(resumed.instructions).toBe('v1 instructions');
     expect(resumed.definitionVersion).toBe('1');

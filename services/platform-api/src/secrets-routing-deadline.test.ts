@@ -69,7 +69,6 @@ describe('secret writes: PutSecret and DeleteSecret deadline', () => {
     await expectTimeout(await call('DELETE', `/v1/secrets/${set.id}`));
     expect(deleteSecret.mock.calls[0]?.[1]).toEqual({ timeoutMs: SECRET_WRITE_TIMEOUT_MS });
     expect(db.rows[0]).toMatchObject({ status: 'set' });
-    // The retry is not blocked by the failed attempt: the row was rolled back, not left locked.
     expect((await call('DELETE', `/v1/secrets/${set.id}`)).status).toBe(HTTP_NO_CONTENT);
     expect(db.rows[0]).toMatchObject({ status: 'revoked' });
   });

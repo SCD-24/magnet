@@ -1,24 +1,3 @@
--- Owning component: operational-store (what the Policy Guard may read about a branch's dev gate;
--- additive, idempotent).
--- The Guard's role has no read on runtime.dev_agent_setting, runtime.plan or runtime.plan_gate
--- (0177, 0198), so it gets these three answers instead. Each is SECURITY DEFINER, owned by
--- runtime_owner and executable by policy_owner only (as policy.task_sub_agent, 0190).
--- 1. policy.dev_agent_gate(agent): the agent's require_gate and force_with_lease; one row
---    (false, false) without a setting row.
--- 2. policy.dev_branch_gate(agent, repo key, branch, fold case): the newest plan of the user (of
---    any of the user's agents) on that repo key and branch whose status is not 'abandoned', with
---    its gate. `required` is the calling agent's setting OR the setting of the agent of any
---    non-abandoned plan of the user on that key and branch. Without a matching plan: one row with
---    NULL plan fields. A stored 'passed' reads 'stale' unless the plan is ready_to_ship or shipped.
--- 3. policy.dev_any_gate(): whether any agent of the user requires the gate.
--- The user is never an argument: every function takes it from app.user_id and filters every
--- table by it. With no user, the table functions return no row and dev_any_gate returns NULL;
--- the Guard treats that as an error, never as "not required".
--- Every function is SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, so no
--- temporary object a caller creates can shadow a name inside a SECURITY DEFINER body, and every
--- table and type is named schema-qualified anyway; built-ins resolve in pg_catalog, which comes
--- first. Previous-release pods never call these functions, so they keep working.
-
 DROP FUNCTION IF EXISTS policy.dev_agent_gate(text);
 CREATE FUNCTION policy.dev_agent_gate(p_agent_id text)
 RETURNS TABLE (require_gate boolean, force_with_lease boolean)

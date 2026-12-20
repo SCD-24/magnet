@@ -1,16 +1,11 @@
-//! The audit event of a change to the user's pull-request approval choices. It records the stored
-//! values before and after and the user who changed them, never a token or any other secret.
-
 use serde_json::{json, Value};
 
 use super::convert::new_ulid;
 use crate::eval::pr::PrChoice;
 use crate::store::{self, PrApproval, Tx};
 
-/// Event noting a change of the user's pull-request approval choices.
 const EVENT_PR_APPROVAL: &str = "policy.pr_approval_changed";
 
-/// The text of a choice as stored; `Null` when unset.
 fn text(choice: Option<PrChoice>) -> Value {
     match choice {
         None => Value::Null,
@@ -19,7 +14,6 @@ fn text(choice: Option<PrChoice>) -> Value {
     }
 }
 
-/// The payload of the event for a change from `before` to `after` made by `user_id`.
 fn payload(user_id: &str, before: PrApproval, after: PrApproval) -> Value {
     json!({
         "open_pr": {"from": text(before.open_pr), "to": text(after.open_pr)},
@@ -28,7 +22,6 @@ fn payload(user_id: &str, before: PrApproval, after: PrApproval) -> Value {
     })
 }
 
-/// Appends the `policy.pr_approval_changed` event in `tx`, the transaction of the change.
 pub async fn record_change(
     tx: &mut Tx,
     user_id: &str,

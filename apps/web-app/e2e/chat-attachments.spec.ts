@@ -25,7 +25,6 @@ test.afterEach(async ({ request }) => {
   await request.post(`${MOCK_URL}/__mock/reset`);
 });
 
-/** Serves the uploaded png as real image bytes; the mock stores uploads as text. */
 async function serveRealPng(page: Page): Promise<void> {
   await page.route('**/v1/shared-files/uploads/**/*photo.png', (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
@@ -67,7 +66,6 @@ test('a chip downloads with Enter and the page does not navigate', async ({ page
   await expect(page.locator('.chat-header-name')).toBeVisible();
 });
 
-/** Puts text on the clipboard and pastes it into the message box with the keyboard. */
 async function pasteIntoComposer(page: Page, text: string): Promise<void> {
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.evaluate((value) => navigator.clipboard.writeText(value), text);
@@ -75,7 +73,6 @@ async function pasteIntoComposer(page: Page, text: string): Promise<void> {
   await page.keyboard.press('ControlOrMeta+V');
 }
 
-/** Pastes 20k characters, sends them and checks the posted message carries the paste. */
 async function pasteAndSend(page: Page): Promise<void> {
   await page.route('**/v1/messages', (route) =>
     route.fulfill({ status: 202, json: { eventId: 'ev-paste-1' } }),
@@ -140,7 +137,6 @@ for (const [shape, text] of [
     const started = Date.now();
     await page.getByRole('button', { name: /^View Pasted text/ }).click();
     await expect(page.getByRole('dialog', { name: 'Pasted text' })).toBeVisible();
-    // A frame after opening proves the main thread is free again.
     await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => done(null))));
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toHaveCount(0);

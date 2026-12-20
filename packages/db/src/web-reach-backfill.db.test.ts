@@ -21,10 +21,8 @@ const FORCED_SQL = `SELECT relname, relforcerowsecurity AS forced FROM pg_class 
 interface Seed {
   owner?: string;
   status?: string;
-  /** Specs of versions 1..n. */
   specs: unknown[];
   active: number;
-  /** Grants as [tool_id, mode]. */
   grants?: [string, string][];
 }
 
@@ -36,7 +34,6 @@ interface State {
   grants: { tool_id: string; mode: string; user_id: string }[];
 }
 
-/** Seeds one agent of `s.owner` (A by default) with its definitions and grants. */
 async function seed(c: pg.Client, s: Seed): Promise<string> {
   const owner = s.owner ?? A;
   const agent = randomUlid();
@@ -64,7 +61,6 @@ async function seed(c: pg.Client, s: Seed): Promise<string> {
   return agent;
 }
 
-/** Re-applies 0222 under the migration lock; returns its NOTICE. */
 async function apply(c: pg.Client): Promise<string> {
   const notes: string[] = [];
   const on = (n: { message?: string }): void => {
@@ -79,7 +75,6 @@ async function apply(c: pg.Client): Promise<string> {
   return notes.find((m) => NOTICE.test(m)) ?? '';
 }
 
-/** Definitions, active version, deployments and grants of `agent`, read as `owner`. */
 async function state(c: pg.Client, agent: string, owner: string = A): Promise<State> {
   await asTenant(c, owner);
   const q = (sql: string) => c.query(sql, [agent]).then((r) => r.rows);
@@ -102,7 +97,6 @@ async function state(c: pg.Client, agent: string, owner: string = A): Promise<St
   };
 }
 
-/** The one deployment 0222 records for a move from `from` to `to` of an agent of `owner`. */
 const deployment = (from: number, to: number, owner: string = A) => ({
   version: to,
   owner_id: owner,
@@ -112,7 +106,6 @@ const deployment = (from: number, to: number, owner: string = A) => ({
   deployed_by: MARKER,
 });
 
-/** The allow grants of the two new tools for `owner`, in tool_id order. */
 const allows = (owner: string = A) =>
   ['linkedin_jobs', 'resolve_link'].map((tool_id) => ({ tool_id, mode: 'allow', user_id: owner }));
 
@@ -240,9 +233,5 @@ describe.skipIf(!dbUrl)('web-reach tools backfill migration 0222 (integration)',
       expect(code[0]).toBe("SET LOCAL lock_timeout = '5s';");
       expect(code.findIndex((l) => l.startsWith('ALTER TABLE'))).toBeGreaterThan(0);
       expect(code.some((l) => l.includes('LOCK TABLE'))).toBe(false);
-      const header = MIGRATION.replace(/\n-- /g, ' ');
-      expect(header).toContain(
-        'On a lock timeout or a deadlock error nothing has changed; run the migration again.',
-      );
     }));
 });

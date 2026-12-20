@@ -10,10 +10,6 @@ const C = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 const REPLY = '01ARZ3NDEKTSV4RRFFQ69G5FB2';
 const OTHER = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 
-/**
- * An event_log stand-in: answers the once-per-message check from the events inserted so far, and
- * enforces the pause unique index (thread, correlation, reason, message, recipient) for INSERT ... ON CONFLICT.
- */
 function fakeClient() {
   const stored: Record<string, unknown>[] = [];
   const pauseKey = (p: Record<string, unknown>) =>

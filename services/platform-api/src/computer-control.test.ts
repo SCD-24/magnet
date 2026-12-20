@@ -30,7 +30,6 @@ const EXPIRES = 1_700_000_300;
 interface Calls {
   acquire: unknown[];
   release: unknown[];
-  /** Runtime and grant calls in the order they happened. */
   order: string[];
 }
 

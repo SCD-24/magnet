@@ -170,7 +170,6 @@ async function boxOf(target: Locator): Promise<{ x: number; y: number; w: number
   return { x: box?.x ?? 0, y: box?.y ?? 0, w: box?.width ?? 0, h: box?.height ?? 0 };
 }
 
-/** The size block is one column: presets on one row, then each field's label, input and help stacked. */
 async function expectSizeOneColumn(page: Page, computer: Locator): Promise<void> {
   const panel = await boxOf(page.locator('.agent-panel-body'));
   const size = computer.getByRole('group', { name: 'Computer size' });

@@ -1,6 +1,3 @@
-//! `CheckEgress`: egress proxy only, ownership from the Agent Registry, `allow` from a user-wide
-//! or agent allowlist row, a live run grant, or (enforce mode) the user holding the agent's
-//! computer lock with reason `user_control`, and `approval_required` for everything else.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -36,7 +33,6 @@ fn request(user: &str, agent: &str, host: &str) -> CheckEgressRequest {
     }
 }
 
-/// A harness on the real database with a user and an agent of theirs.
 struct Fixture {
     h: Harness,
     seed: Seed,
@@ -100,7 +96,6 @@ impl Fixture {
         tx.commit().await.unwrap();
     }
 
-    /// A task of this agent in `run` with `status`.
     async fn task_in_run(&self, run: &str, status: Option<&str>) {
         let mut tx = self.seed.tx().await;
         sqlx::query(
@@ -391,8 +386,6 @@ async fn the_principal_error_wins_over_host_not_exact_when_both_fail() {
     assert_status(&err, Code::InvalidArgument, "host_not_exact");
 }
 
-/// Longest a refusal the Guard already knows may take while the store is down. The store here keeps
-/// sqlx's default 30 s acquire timeout, so only an answer that never waits for the store passes.
 const PROMPT: Duration = Duration::from_secs(3);
 
 async fn prompt<T>(answer: impl std::future::Future<Output = T>) -> T {
@@ -551,7 +544,6 @@ async fn a_user_control_allow_writes_no_grant_or_allowlist_row() {
     assert_eq!(grant_and_allow_rows(&f.seed).await, before);
 }
 
-/// Row counts of the run grant and allowlist tables, as the user sees them.
 async fn grant_and_allow_rows(seed: &Seed) -> (i64, i64) {
     (
         seed.count_rows("policy.run_grant").await,
@@ -564,7 +556,6 @@ fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
 }
 
-/// Serves the guard over mTLS and returns its port.
 async fn serve(ca: &TestCa, h: Harness) -> u16 {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -585,7 +576,6 @@ async fn client_as(ca: &TestCa, port: u16, uri: &str) -> PolicyGuardClient<Chann
     PolicyGuardClient::new(endpoint.connect().await.unwrap())
 }
 
-// Both proxy RPCs must answer the same refusal.
 async fn call_as(
     ca: &TestCa,
     port: u16,
@@ -607,10 +597,6 @@ async fn call_as(
     checked.map(tonic::Response::into_inner)
 }
 
-/// A store whose database is unreachable, like `common::lazy_store`, but a read gives up at once
-/// instead of after sqlx's 30 s acquire timeout. `checked_key` reads the store alongside the
-/// principal lookup and answers the principal's refusal only once that read ends, so with
-/// `lazy_store` each refused call took 30 s.
 fn fast_failing_store() -> Store {
     let pool = PgPoolOptions::new()
         .acquire_timeout(Duration::from_millis(100))

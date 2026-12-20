@@ -1,19 +1,3 @@
-//! How the daemon reaches and is reached by the platform, from the environment.
-//!
-//! `VM_DAEMON_TRANSPORT` is `tcp` (the default; the container image and its test suite) or
-//! `vsock` (the Firecracker image, which has no network interface):
-//!
-//! - **tcp**: health on `0.0.0.0:<PORT>`, gRPC on `0.0.0.0:<GRPC_PORT>`, the `/shared` sync
-//!   dials `VM_DAEMON_SYNC_URL`, and object-store URLs are fetched directly.
-//! - **vsock**: health on `127.0.0.1:<PORT>` only, gRPC on vsock port 4231, the sync dials host
-//!   vsock port 4241 (`VM_DAEMON_SYNC_URL` is not used), object-store requests go through a
-//!   root-only unix socket relayed to host vsock port 4243, and `127.0.0.1:3128` relays the
-//!   agent desktops' proxy traffic to the Egress Proxy on host vsock port 4212, each connection
-//!   headed by the line naming who connected (see [`crate::peer_uid`]).
-//!
-//! mTLS is the same in both modes. The `start_*` and `serve_*` functions are the binary's
-//! wiring, so `main` stays a short list of them.
-
 use std::fmt;
 use std::future::Future;
 use std::io;
@@ -32,31 +16,21 @@ use crate::shared_disk::{self, DiskMode};
 use crate::sync::{self, HttpObjectStore, SyncConfig};
 use crate::vsock::{self, VsockDial};
 
-/// Environment variable selecting the transport.
 pub const TRANSPORT_ENV: &str = "VM_DAEMON_TRANSPORT";
-/// Loopback port of the Egress Proxy relay; the agent desktops' `HTTP_PROXY` points at it.
 pub const EGRESS_PROXY_PORT: u16 = 3128;
-/// Where the Egress Proxy relay listens: `127.0.0.1:3128`.
 pub const EGRESS_PROXY_ADDR: SocketAddr =
     SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, EGRESS_PROXY_PORT));
-/// Proxy URL of the agent desktops (`HTTP_PROXY`, `HTTPS_PROXY`): the Egress Proxy relay.
 pub const EGRESS_PROXY_URL: &str = "http://127.0.0.1:3128";
-/// Unix socket of the object-store relay (vsock mode); its directory is root-only.
 pub const OBJECT_STORE_SOCKET: &str = "/run/vm-daemon/object-store.sock";
-/// TLS server name of the Computer Runtime when `VM_DAEMON_SYNC_TLS_DOMAIN` is not set.
 pub const DEFAULT_SYNC_TLS_DOMAIN: &str = "computer-runtime";
 
-/// How the daemon talks to the platform.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Transport {
-    /// TCP/IP: the container image.
     #[default]
     Tcp,
-    /// Vsock only: the Firecracker image.
     Vsock,
 }
 
-/// A setting that is present but invalid; the daemon refuses to start on it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ConfigError(pub String);
 
@@ -69,10 +43,6 @@ impl fmt::Display for ConfigError {
 impl std::error::Error for ConfigError {}
 
 impl Transport {
-    /// The transport named by `value` (the value of [`TRANSPORT_ENV`]); unset is `tcp`.
-    ///
-    /// # Errors
-    /// On any value other than `tcp` or `vsock`.
     pub fn parse(value: Option<&str>) -> Result<Self, ConfigError> {
         match value {
             None | Some("tcp") => Ok(Self::Tcp),
@@ -83,10 +53,6 @@ impl Transport {
         }
     }
 
-    /// The transport from the process environment.
-    ///
-    /// # Errors
-    /// As [`Transport::parse`], and when the value is not unicode.
     pub fn from_env() -> Result<Self, ConfigError> {
         match std::env::var(TRANSPORT_ENV) {
             Ok(v) => Self::parse(Some(&v)),
@@ -95,7 +61,6 @@ impl Transport {
         }
     }
 
-    /// Where the health endpoint listens: every interface over TCP, loopback only over vsock.
     #[must_use]
     pub fn health_addr(self, port: u16) -> SocketAddr {
         match self {
@@ -105,32 +70,15 @@ impl Transport {
     }
 }
 
-/// Settings of the `/shared` sync.
 #[derive(Debug, Clone)]
 pub struct SyncSettings {
-    /// The sync's own settings.
     pub config: SyncConfig,
-    /// The transport the runtime and object store are reached over.
     pub transport: Transport,
-    /// `VM_DAEMON_SYNC_URL` (tcp only).
     pub url: Option<String>,
-    /// TLS server name of the Computer Runtime.
     pub tls_domain: String,
 }
 
 impl SyncSettings {
-    /// The sync settings from `env` (a variable lookup), `None` when the sync is off.
-    ///
-    /// Over tcp the sync is on when `VM_DAEMON_SYNC_URL` (gRPC URL of the Computer Runtime) is
-    /// set; over vsock it is on when `VM_DAEMON_USER_ID` and `VM_DAEMON_VM_ID` are set (an
-    /// image booted without them has no sync) and the URL is not used. The sync needs both
-    /// ids, and reads the optional `VM_DAEMON_SYNC_TLS_DOMAIN` (default `computer-runtime`),
-    /// `VM_DAEMON_SYNC_CURSOR` (default `/var/lib/magnet/shared.cursor`) and
-    /// `VM_DAEMON_SYNC_AGENT_ID` (agent used for pulls and unattributed writes).
-    ///
-    /// # Errors
-    /// When the sync is on but `VM_DAEMON_USER_ID` or `VM_DAEMON_VM_ID` is missing: over tcp
-    /// with the URL set, over vsock with exactly one of the two ids set.
     pub fn from_env(
         transport: Transport,
         env: impl Fn(&str) -> Option<String>,
@@ -160,11 +108,6 @@ impl SyncSettings {
         }))
     }
 
-    /// As [`Self::from_env`], with the sync placed for the shared disk `mode`: on the disk when it
-    /// is mounted (`VM_DAEMON_SYNC_CURSOR` still sets the state path), as before in legacy mode.
-    ///
-    /// # Errors
-    /// As [`Self::from_env`], and when the sync is on but the shared disk is unavailable.
     pub fn from_env_on(
         transport: Transport,
         mode: &DiskMode,
@@ -179,7 +122,6 @@ impl SyncSettings {
         Ok(Some(settings))
     }
 
-    /// `VM_DAEMON_USER_ID` and `VM_DAEMON_VM_ID`; `None` over vsock when neither is set.
     fn ids(
         transport: Transport,
         env: impl Fn(&str) -> Option<String>,
@@ -193,11 +135,6 @@ impl SyncSettings {
         }
     }
 
-    /// The lazy mTLS channel to the Computer Runtime: to the URL over tcp, through host vsock
-    /// port 4241 over vsock.
-    ///
-    /// # Errors
-    /// When the URL is not a valid URI or the TLS config is refused.
     pub fn channel(&self, tls: &MtlsConfig) -> Result<Channel, tonic::transport::Error> {
         let tls = tls.client_tls(&self.tls_domain);
         if let (Some(url), Transport::Tcp) = (&self.url, self.transport) {
@@ -208,7 +145,6 @@ impl SyncSettings {
         Ok(vsock::channel(&endpoint, dial))
     }
 
-    /// Where object-store requests go: `None` for direct (tcp), else the relay socket.
     #[must_use]
     pub fn object_socket(&self) -> Option<PathBuf> {
         match self.transport {
@@ -218,17 +154,11 @@ impl SyncSettings {
     }
 }
 
-/// The object store for requests through `socket`, or direct ones when it is `None`.
 #[must_use]
 pub fn object_store(socket: Option<&Path>) -> HttpObjectStore {
     socket.map_or_else(HttpObjectStore::new, HttpObjectStore::over_unix_socket)
 }
 
-/// Serves the gRPC services in `grpc` until `shutdown` resolves: on `0.0.0.0:<grpc_port>` over
-/// tcp, on vsock port 4231 (any context id) over vsock.
-///
-/// # Errors
-/// When the listener cannot be bound or the server fails.
 pub async fn serve_grpc(
     grpc: Router,
     transport: Transport,
@@ -249,12 +179,6 @@ pub async fn serve_grpc(
     Ok(())
 }
 
-/// Starts the Egress Proxy relay, `addr` ([`EGRESS_PROXY_ADDR`] in the daemon) to host vsock
-/// port 4212, until `shutdown` resolves. Every connection is headed by its identity line.
-///
-/// # Errors
-/// When `addr` cannot be bound, naming it. The daemon stops on this: a port another process
-/// holds would make that process every desktop's proxy.
 pub async fn start_egress_relay(
     addr: SocketAddr,
     shutdown: impl Future<Output = ()> + Send + 'static,
@@ -267,9 +191,6 @@ pub async fn start_egress_relay(
     serve_egress(addr, target, shutdown).await
 }
 
-/// Binds `addr` and relays it to `target` until `shutdown` resolves, every connection tracked
-/// by the process-wide [`relay::egress_reset`], which is what `PostRestore` resets: the one
-/// place the egress relay is wired to it.
 pub(crate) async fn serve_egress(
     addr: SocketAddr,
     target: RelayTarget,
@@ -291,9 +212,6 @@ pub(crate) async fn serve_egress(
     Ok(())
 }
 
-/// Starts the `/shared` sync when it is configured, and over vsock its object-store relay
-/// first; each task runs until the future `shutdown` gives it resolves. A bad setting is
-/// logged and the sync stays off, as it does on an unavailable shared disk (`disk`).
 pub fn start_sync<S>(
     tls: &MtlsConfig,
     transport: Transport,
@@ -315,8 +233,6 @@ pub fn start_sync<S>(
     sync::serve(settings.config, channel, store, shutdown());
 }
 
-/// The sync settings and the channel to the Computer Runtime from the process environment;
-/// `None` (logged) when the sync is off or misconfigured.
 fn sync_setup(
     tls: &MtlsConfig,
     transport: Transport,
@@ -349,8 +265,6 @@ fn sync_setup(
     }
 }
 
-/// Starts the object-store relay on the root-only socket `path` (to host vsock port 4243);
-/// `false` (logged) when the socket cannot be bound.
 fn start_object_store_relay(
     path: &Path,
     shutdown: impl Future<Output = ()> + Send + 'static,

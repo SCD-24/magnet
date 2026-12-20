@@ -10,18 +10,15 @@ const SELECT_MEMBERSHIP = `SELECT m.room_id FROM runtime.room_member m
   JOIN runtime.room r ON r.id = m.room_id
   WHERE m.room_id = $1 AND m.agent_id = $2 AND r.archived_at IS NULL`;
 
-/** The dependencies of the routine delivery lookup. */
 export interface RoutineDeliveryDeps {
   pool: pg.Pool;
   logger?: CapLogger;
-  /** Mints the thread id of a chat delivery when the agent has no 1:1 thread yet. */
   newId?: () => string;
 }
 
 type Ids = { userId: string; agentId: string };
 type RoutineRow = { name: string; delivery: string; delivery_room_id: string | null };
 
-/** Where the routine delivers, read in the user's context; undefined when it posts nowhere. */
 function readDelivery(
   deps: RoutineDeliveryDeps,
   ids: Ids,
@@ -49,7 +46,6 @@ function newId(deps: RoutineDeliveryDeps): string {
   return (deps.newId ?? ulid)();
 }
 
-/** Logs a failed delivery lookup; the run goes on without a delivery. */
 function logLookupFailure(logger: CapLogger | undefined, routineId: string, err: unknown): void {
   logger?.warn(
     {
@@ -61,16 +57,6 @@ function logLookupFailure(logger: CapLogger | undefined, routineId: string, err:
   );
 }
 
-/**
- * Where a routine run's result is delivered: `chat` to the user's latest 1:1 thread with the agent
- * (a new thread id when there is none), `room` to the routine's room while the agent is still a
- * member of it. Absent for runs-only delivery, a deleted routine, a room the agent left or that is archived, or a
- * failed lookup (logged; the run goes on).
- * @param deps - pool, optional logger and thread id factory.
- * @param ids - the task's user and agent.
- * @param routineId - the routine the task runs.
- * @returns the routineDelivery field, or nothing to add.
- */
 export async function routineDelivery(
   deps: RoutineDeliveryDeps,
   ids: Ids,

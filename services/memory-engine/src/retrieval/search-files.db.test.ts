@@ -1,9 +1,3 @@
-/**
- * search and callerScope over real Postgres for the `files` source: a search returns only the
- * files the calling agent could read with the files tool. Every test runs in one transaction that
- * takes the migration lock first and is rolled back (inTx of retrieval-harness.ts), as
- * memory-engine's own roles. Skipped without DATABASE_URL.
- */
 import type { RetrievalSource } from '@magnet/api-contract/retrieval';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -29,7 +23,6 @@ const OTHER_SHA = 'b'.repeat(64);
 const TITLE_MAX = 300;
 const ALL: RetrievalSource[] = ['memory', 'history', 'skills', 'files'];
 
-/** One `file` chunk as the indexer stores it (file-source.ts fileDoc, index-write.ts). */
 interface FileChunkSeed {
   path: string;
   sha256?: string;
@@ -44,10 +37,6 @@ const FILE_CHUNK_SQL = `INSERT INTO memory.index_chunk (id, user_id, source, sou
   VALUES ($1, $2, 'file', $3, $4, $5, $6, $7, $8, $9, 'untrusted', $10, 'v1',
     '2026-01-01T00:00:00Z', $11, $12)`;
 
-/**
- * Stores one `file` chunk of `user` (app.user_id must be `user`), scoped from its path as the
- * indexer scopes it, with the title cut to 300 characters; returns its source id (the file id).
- */
 async function seedFileChunk(c: Db, user: string, seed: FileChunkSeed): Promise<string> {
   const sourceId = seed.sourceId ?? unique();
   const s = fileScope(seed.path);
@@ -72,17 +61,12 @@ async function seedFileChunk(c: Db, user: string, seed: FileChunkSeed): Promise<
 const EVENT_SQL = `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, 'message.received', $2, now(), $3, 'web-app', 'user')`;
 
-/** Stores a human message in `thread` carrying `attachments`; returns its event id. */
 async function seedMessage(c: Db, user: string, thread: string, attachments: unknown[]) {
   const id = unique();
   await c.query(EVENT_SQL, [id, JSON.stringify({ threadId: thread, attachments }), user]);
   return id;
 }
 
-/**
- * A task of `agent` started by the message `event`: its source event, or for a sub-agent's child
- * task (`sub`) its correlation id, as a later task of the same conversation carries it.
- */
 async function wokenTask(c: Db, user: string, agent: string, event: string, sub = false) {
   const task = await seedTask(c, user, agent, sub);
   const column = sub ? 'correlation_id' : 'source_event_id';
@@ -92,7 +76,6 @@ async function wokenTask(c: Db, user: string, agent: string, event: string, sub 
   return task;
 }
 
-/** Gives `agent` of `user` a computer settings row (and the registry rows its policy checks). */
 async function seedSettings(c: Db, user: string, agent: string, sharedEnabled: boolean) {
   await c.query(`INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`, [
     agent,
@@ -109,11 +92,6 @@ type Ids = 'user' | 'other' | 'agent' | 'peer' | 'open' | 'closed' | 'thread' | 
 type Tasks = 'task' | 'subTask' | 'openTask' | 'closedTask' | 'otherTask';
 type FilesWorld = Record<Ids | Tasks, string> & { long: string; capped: string };
 
-/**
- * One user with four agents (the caller, a peer, an isolated agent with shared files and one
- * without) and another user whose rows reuse the caller's ids. Every file chunk's content is
- * `harbour <name>`.
- */
 async function seedFilesWorld(c: Db): Promise<FilesWorld> {
   const [user, other, agent, peer, open, closed, thread, elsewhere] = Array.from(
     { length: 8 },
@@ -171,9 +149,7 @@ async function seedFilesWorld(c: Db): Promise<FilesWorld> {
   return { ...ids, task, subTask, openTask, closedTask, otherTask, long, capped };
 }
 
-/** The seeded rows a result holds, by name (content `harbour <name>`), sorted. */
 const names = (hits: Hit[]): string[] => hits.map((h) => h.snippet.split(' ')[1] ?? '').sort();
-/** The same without the chunks of docs/big.txt, of which an equal-rank pair is kept. */
 const single = (hits: Hit[]): string[] => names(hits).filter((n) => !n.startsWith('capped'));
 
 describe.skipIf(!hasDb)(
@@ -187,7 +163,6 @@ describe.skipIf(!hasDb)(
       await pool.end();
     });
 
-    /** Seeds the world, switches to memory-engine's roles and runs `fn` as the first user. */
     const world = (fn: (c: pg.PoolClient, w: FilesWorld) => Promise<void>): Promise<void> =>
       inTx(pool, unique(), async (c) => {
         await createEngineRole(c);
@@ -197,7 +172,6 @@ describe.skipIf(!hasDb)(
         await fn(c, w);
       });
 
-    /** A search by the task `task` in the world's thread, with the scope callerScope reads. */
     const searchAs = async (
       c: Db,
       w: FilesWorld,
@@ -252,7 +226,6 @@ describe.skipIf(!hasDb)(
         const closed = await searchAs(c, w, w.closedTask);
         expect(closed.filter((h) => h.ref.startsWith('docs/'))).toEqual([]);
         expect(names(closed)).toContain('closedFolder');
-        // uploads/ is never part of the shared root, even for a path the indexer scoped as shared.
         expect(names(await searchAs(c, w, w.openTask))).not.toContain('reserved');
       });
     });
@@ -261,7 +234,6 @@ describe.skipIf(!hasDb)(
       await world(async (c, w) => {
         const found = names(await searchAs(c, w, w.task));
         expect(found).toEqual(expect.arrayContaining(['attached', 'long']));
-        // Another thread's attachment, an unattached upload, changed bytes, no sha256 in the entry.
         for (const name of ['away', 'unrelated', 'changed', 'unhashed']) {
           expect(found).not.toContain(name);
         }

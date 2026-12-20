@@ -49,7 +49,6 @@ describe('memory-engine', () => {
 
   it('starts with the flag off and no MODEL_GATEWAY_URL, and Retrieval answers unavailable', async () => {
     vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
-    // No query reaches this database: the loops are off and Retrieval answers before any read.
     const handle = await start({ ...BASE, DATABASE_URL: 'postgres://127.0.0.1:1/unused' });
     try {
       const baseUrl = `http://127.0.0.1:${String(handle.grpcPort)}`;

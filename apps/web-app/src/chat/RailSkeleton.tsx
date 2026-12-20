@@ -3,19 +3,12 @@ import { Skeleton } from '../states/Skeleton';
 import { RAIL_LABEL } from './AgentRail';
 import { RailBrand } from './Wordmark';
 
-/** Props of RailSkeleton. */
 export interface RailSkeletonProps {
-  /** Pinned to the bottom of the rail. */
   footer?: ReactNode;
 }
 
 const ROWS = ['a', 'b', 'c', 'd'];
 
-/**
- * Placeholder agent rail with the same landmark and outer element as AgentRail.
- * @param props - optional footer.
- * @returns the busy rail.
- */
 export function RailSkeleton({ footer }: RailSkeletonProps) {
   return (
     <nav className="rail" aria-label="Agents" aria-busy="true">

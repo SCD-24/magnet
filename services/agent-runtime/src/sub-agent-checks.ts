@@ -21,20 +21,13 @@ import type { ToolRef } from './tool-describe.js';
 
 const INVALID_INPUT = 'invalid spawn_subagent input';
 
-/** The refusal of a plan review in a room: a reviewer is never started there. */
 const NOT_IN_ROOMS = 'spawn_subagent is not available in rooms';
 
-/** The refusal of every spawn whose parent agent has sub-agents switched off. */
 export const SPAWN_DISABLED_TEXT = 'sub-agents are switched off for this agent';
 
-/**
- * The call and the spawning parent, or why the call is refused. A review carries its facts (the
- * review id, the plan id and whether its rows are tainted) on to the insert.
- */
 export type Checked =
   { call: SpawnToolInput; parent: Parent; review?: ReviewFacts } | PrepareSubAgentResult;
 
-/** The parent's effective grants: its agent tools, bounded by its own ceiling when a sub-agent. */
 function effectiveGrants(
   tools: ToolRef[],
   sub: ParentSubAgent | undefined,
@@ -55,7 +48,6 @@ function effectiveGrants(
   return bounded;
 }
 
-/** The refusal of a spawn past the depth limit; undefined within it. */
 function depthRefusal(deps: SubAgentDeps, parent: Parent): string | undefined {
   const limits = deps.limits ?? SUB_AGENT_DEFAULTS;
   if ((parent.sub?.depth ?? 0) + 1 > limits.maxDepth) {
@@ -64,10 +56,6 @@ function depthRefusal(deps: SubAgentDeps, parent: Parent): string | undefined {
   return undefined;
 }
 
-/**
- * Whether the spawn is room work: the parent task was delegated out of a room, or the thread it
- * runs on is a room. Read once here; the room read is skipped for a task delegated out of one.
- */
 async function inRoomOf(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -79,20 +67,10 @@ async function inRoomOf(
   return room !== undefined;
 }
 
-/** The parent agent as the checks read it: its tools and whether it may spawn. */
 type ParentAgent = { tools?: ToolRef[]; spawnDisabled?: boolean };
 
-/** The spawning parent, the skill keys of its agent, its effective grants and whether it is room work. */
 type Spawner = { loaded: ParentSkills; grants: Map<string, Set<string>>; inRoom: boolean };
 
-/**
- * The parent, its agent read once, its grants and its skill keys, or why the spawn is refused: an
- * unknown task, a depth past the limit, a plan review in a room (an ordinary spawn is allowed
- * there), or an agent with sub-agents switched off. Every refusal is answered
- * before any skill is read; the skills are bounded by the grants, computed once here. A plan review
- * (`input.review`, set by the runtime, never read from the model input) is not turned away by the
- * switch here: reviewChecks lets it through only once reviewCall has accepted it.
- */
 async function readSpawner(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -115,10 +93,6 @@ async function readSpawner(
   return { loaded: { parent, skills }, grants, inRoom };
 }
 
-/**
- * Why a granted built-in skill needs tool actions the granted call does not hold; undefined when
- * every granted skill is covered. Custom skills have no requirements.
- */
 function skillRequirementRefusal(call: SpawnToolInput): string | undefined {
   const childGranted = new Set(
     call.tools.flatMap((t) => t.actions.map((a) => skillRequirementKey(t.tool_id, a))),
@@ -135,10 +109,6 @@ function skillRequirementRefusal(call: SpawnToolInput): string | undefined {
   return undefined;
 }
 
-/**
- * Why the call's plan task is refused, or the plan's branch cannot be the base of its worktree;
- * read in its own user transaction, only when named.
- */
 function planRefusal(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -154,7 +124,6 @@ function planRefusal(
   });
 }
 
-/** The refusal of an input that fails validation, naming the first field and what is wrong. */
 function invalidInput(error: ZodError): string {
   const issue = error.issues[0];
   if (issue === undefined) return INVALID_INPUT;
@@ -162,12 +131,6 @@ function invalidInput(error: ZodError): string {
   return `${INVALID_INPUT}: ${where === '' ? '' : `${where}: `}${issue.message}`;
 }
 
-/**
- * The checks of a plan review, in a fixed order: the parent and its placement, then the call the
- * runtime builds for the review (the model input is never parsed), then the grant and skill checks
- * of any spawn. The spawn switch does not apply to a review reviewCall accepted; a reviewCall
- * refusal stands, and a review in a room is refused by its placement.
- */
 async function reviewChecks(deps: SubAgentDeps, input: PrepareSubAgentInput): Promise<Checked> {
   const spawner = await readSpawner(deps, input);
   if ('status' in spawner) return spawner;
@@ -184,10 +147,6 @@ async function reviewChecks(deps: SubAgentDeps, input: PrepareSubAgentInput): Pr
   return { call: granted, parent, review: built.review };
 }
 
-/**
- * Every check before the Guard: the parsed call and the parent, or why it is refused. A plan
- * review (`input.review`) takes its own path, see reviewChecks.
- */
 export async function checks(deps: SubAgentDeps, input: PrepareSubAgentInput): Promise<Checked> {
   if (input.review !== undefined) return reviewChecks(deps, input);
   const parsed = spawnToolInputSchema.safeParse(input.input);
@@ -199,8 +158,6 @@ export async function checks(deps: SubAgentDeps, input: PrepareSubAgentInput): P
   const spawner = await readSpawner(deps, input);
   if ('status' in spawner) return spawner;
   const { loaded, grants } = spawner;
-  // Resolved before the grant checks, so the subset check, the Guard and the stored ceiling all
-  // see one explicit list. Pure, so it does not matter that the plan check follows it.
   const call = withDefaultGrants(request, spawner);
   const plan = await planRefusal(deps, input, call, loaded.parent);
   if (plan !== undefined) return rejected(plan);

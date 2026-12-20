@@ -25,7 +25,6 @@ function opacity(locator: Locator): Promise<string> {
   return locator.evaluate((node) => getComputedStyle(node).opacity);
 }
 
-/** aria-label of the focused element (empty when it has none). */
 function focusedLabel(page: Page): Promise<string> {
   return page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '');
 }
@@ -71,7 +70,6 @@ function renderingTests(): void {
     const bubble = page.locator(AGENT_BUBBLE);
     await expect(bubble.getByRole('link', { name: /Image: diagram/ })).toBeVisible();
     await expect(bubble.locator('img')).toHaveCount(0);
-    // A sentinel image fetched after the render: once it arrives, any earlier fetch would have too.
     await page.evaluate((src) => {
       new Image().src = src;
     }, SENTINEL_IMAGE);

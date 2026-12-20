@@ -4,13 +4,10 @@ import type { Agent, Api } from '../api';
 import { settingsHref } from '../settings/useSettingsRoute';
 import { useLoad } from './useLoad';
 
-/** Props of EffectiveModelSection. */
 export interface EffectiveModelSectionProps {
-  /** `listModels` is optional: it only supplies the model's display name. */
   api: Pick<Api, 'getAgentDetail'> & Partial<Pick<Api, 'listModels'>>;
   agent: Pick<Agent, 'id' | 'model_provider' | 'model_id' | 'version'>;
   onUnauthorized: () => void;
-  /** Opens Settings on the model providers; without it the action is a plain `/settings` link. */
   onOpenSettings?: () => void;
 }
 
@@ -22,20 +19,16 @@ const PROVIDER_NAMES: Record<string, string> = {
 };
 
 const PROVIDERS_HREF = settingsHref('account', 'model-providers');
-/** Id of the Model combobox input in the same Overview tab (see settings/ModelSection). */
 const MODEL_PICKER_ID = 'model-select';
 
-/** Display name of a provider id; an unknown id is shown as is. */
 function providerName(id: string): string {
   return PROVIDER_NAMES[id] ?? id;
 }
 
-/** Provider for warnings: its name, or a generic phrase when nothing was resolved. */
 function providerOrGeneric(model: EffectiveModel): string {
   return model.provider === '' ? 'A model provider' : providerName(model.provider);
 }
 
-/** Warning for a status other than ok, and its action: a settings link, or the model picker. */
 function warning(
   model: EffectiveModel,
 ): { text: string; action?: string; picker?: boolean } | null {
@@ -58,7 +51,6 @@ function warning(
   }
 }
 
-/** Link button to a Settings row; opens the in-app Settings on a plain click when it can. */
 export function ProviderAction({
   label,
   onOpenSettings,
@@ -81,12 +73,10 @@ export function ProviderAction({
   );
 }
 
-/** Focuses the Model combobox of the Overview tab. */
 function focusModelPicker(): void {
   document.getElementById(MODEL_PICKER_ID)?.focus();
 }
 
-/** Display name of the model from the catalogue; the id when it is not listed. */
 function displayName(model: EffectiveModel, catalog: ListModelsResponse | null): string {
   const listed = catalog?.models.find(
     (m) => m.provider === model.provider && m.model === model.model,
@@ -179,7 +169,6 @@ function RetryNotice({ text, retry }: { text: string; retry: () => void }) {
   );
 }
 
-/** The model catalogue for display names; null while loading, when absent or when it failed. */
 function useCatalog(
   api: EffectiveModelSectionProps['api'],
   onUnauthorized: () => void,
@@ -222,12 +211,6 @@ function Unknown({ retry }: { retry: () => void }) {
   );
 }
 
-/**
- * Which model the agent runs on (its own choice or the platform default) and whether it can be
- * used now, with a link to connect or reconnect the provider when it cannot.
- * @param props - backend, the agent, unauthorized handler and optional settings opener.
- * @returns the section.
- */
 export function EffectiveModelSection(props: EffectiveModelSectionProps) {
   return (
     <section

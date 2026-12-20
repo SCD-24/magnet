@@ -21,24 +21,18 @@ import {
 const TEMPLATES_PATH = '/v1/me/agent-templates';
 const RESET_PATH = '/v1/me/agent-templates:reset';
 const TEMPLATE_PATH = /^\/v1\/me\/agent-templates\/([^/]+)$/;
-/** Setup a custom definition carries when its body names none. */
 const DEFAULT_SETUP_KEY = 'general';
 
-/** The user's overrides of built-in definitions, by key. */
 let overrides = new Map<string, AgentTemplateBody>();
-/** The user's own definitions, oldest first. */
 let custom: AgentTemplate[] = [];
-/** Sequence number of the next custom key, so a deleted key is never reused. */
 let nextCustom = 1;
 
-/** Forgets every override and custom definition. */
 export function resetAgentTemplates(): void {
   overrides = new Map();
   custom = [];
   nextCustom = 1;
 }
 
-/** Every definition as GET lists it: built-ins with overrides applied, then custom ones. */
 function listed(): AgentTemplate[] {
   const builtins = BUILTIN_AGENT_TEMPLATES.map((t) => {
     const override = overrides.get(t.key);
@@ -88,7 +82,6 @@ function remove(res: ServerResponse, key: string): void {
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
-/** Whether the user has a definition with this key. */
 function known(key: string): boolean {
   return listed().some((t) => t.key === key);
 }
@@ -101,15 +94,6 @@ function handleOne(req: IncomingMessage, res: ServerResponse, key: string): bool
   return true;
 }
 
-/**
- * Serves the agent definitions like platform-api: GET and POST /v1/me/agent-templates (409
- * `template_limit` at the limit), PUT and DELETE /v1/me/agent-templates/:key (DELETE resets a
- * built-in, removes a custom one) and POST /v1/me/agent-templates:reset (built-ins only).
- * @param req - the request.
- * @param res - the response.
- * @param pathname - request path.
- * @returns true when the route belongs to the agent definitions.
- */
 export function handleAgentTemplates(
   req: IncomingMessage,
   res: ServerResponse,

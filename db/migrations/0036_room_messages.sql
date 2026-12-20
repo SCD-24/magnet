@@ -1,8 +1,3 @@
--- Owning component: operational-store (room agent-to-agent mentions; additive, idempotent).
--- A message an agent sends to other members of a room carries the room id: room_id = thread_id =
--- room.id (a room IS a thread). The sender and the recipient must both be members of that room,
--- so a mention can never reach an agent outside the room even if the runtime's own check is
--- bypassed. Rows without a room_id (direct messages) are unchanged.
 ALTER TABLE runtime.agent_message ADD COLUMN IF NOT EXISTS room_id public.ulid;
 
 ALTER TABLE runtime.agent_message DROP CONSTRAINT IF EXISTS agent_message_room_thread;
@@ -39,6 +34,4 @@ CREATE POLICY tenant_isolation ON runtime.agent_message
     )
   );
 
--- runtime_service already holds table-level SELECT, INSERT (0020) and SELECT on the room tables
--- (0030). Readers get the new envelope column like the other envelope columns.
 GRANT SELECT (room_id) ON runtime.agent_message TO platform_api_reader;

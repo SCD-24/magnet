@@ -21,16 +21,11 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { fakeUpstream, freePort, request } from './proxy-harness.mjs';
 
-// deploy/install.sh, deploy/proxy/proxy-guard.sh and deploy/acceptance.sh (#1020, S4). Docker is never
-// run: install.sh is used with --render-only and --verify, which touch only files. The acceptance script
-// runs against a real Caddy (CADDY_BIN, else `caddy`) in front of fake upstreams. Nothing here proves
-// Docker, TLS, ACME or Keycloak behaviour.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel) => readFileSync(join(root, rel), 'utf8');
 const DOMAIN = 'magnet.example.com';
 
 const tmpDirs = [];
-/** A scratch copy of the files install.sh reads, so tests never touch the repository. */
 function makeRepo() {
   const dir = mkdtempSync(join(tmpdir(), 'magnet-install-'));
   tmpDirs.push(dir);
@@ -131,11 +126,6 @@ describe('install.sh COMPOSE_PROJECT_NAME', () => {
 });
 
 describe('install.sh supported-system check (#1020)', () => {
-  /**
-   * Runs the real install (not --render-only) with a fake os-release and, when given, a fake `uname -m`.
-   * With `failingDocker`, a fake `docker` that always fails is first on PATH, so the run does not depend on
-   * whether the host has a working Docker.
-   */
   function preflight(osRelease, arch, failingDocker = false) {
     const dir = makeRepo();
     const file = join(dir, 'os-release');
@@ -214,8 +204,6 @@ describe('install.sh supported-system check (#1020)', () => {
     assert.throws(() => statSync(join(dir, 'PWNED2')));
   });
 
-  // The list is compared one whole entry at a time: a value that only contains supported entries as text is
-  // refused (a substring match would let these through).
   for (const [id, ver] of [
     ['debian:12 debian', '13'],
     ['debian:13 ubuntu', '22.04'],
@@ -233,7 +221,6 @@ describe('install.sh supported-system check (#1020)', () => {
       assert.doesNotMatch(r.stderr, /docker is not installed|cannot use it/);
     });
 
-  // --verify and --render-realm only read and write files, like --render-only: neither looks at the system.
   for (const [name, osRelease] of [
     ['an unsupported system', 'ID=fedora\nVERSION_ID="40"\n'],
     ['a missing os-release', null],
@@ -402,7 +389,6 @@ describe('install.sh --render-only', () => {
 });
 
 describe('install.sh agent computer size (--agent-*, prompts, RAM-based max)', () => {
-  /** A host of `ramMib` MiB and `cpus` cores (test hooks), optionally answering prompts from `answers`. */
   const sized = (dir, args, { ramMib = 16000, cpus = 8, answers, extra = {} } = {}) => {
     const meminfo = join(dir, 'meminfo');
     writeFileSync(meminfo, `MemTotal:       ${ramMib * 1024} kB\nMemFree: 1 kB\n`);
@@ -452,7 +438,6 @@ describe('install.sh agent computer size (--agent-*, prompts, RAM-based max)', (
     const d = makeRepo();
     const r = sized(d, render, { ramMib: 32000 });
     assert.equal(r.status, 0, r.stderr);
-    // (32000 - 4800) / 2 = 13600
     assert.deepEqual(size(d), { mem: '2048', max: '13600', ws: '100', maxWs: '100', vcpus: '2' });
     assert.match(r.stdout, /2048 MiB of memory, 2 vCPUs and a sparse 100 GiB workspace/);
     assert.doesNotMatch(r.stderr, /Enter keeps/);
@@ -460,10 +445,10 @@ describe('install.sh agent computer size (--agent-*, prompts, RAM-based max)', (
 
   test('the max memory is min(16384, (RAM - 4800) / 2), never below the default memory', () => {
     for (const [ramMib, want] of [
-      [8000, '2048'], // (8000-4800)/2 = 1600, floored at the default 2048
+      [8000, '2048'],
       [16000, '5600'],
-      [64000, '16384'], // 29600 capped at 16384
-      [4000, '2048'], // negative, floored
+      [64000, '16384'],
+      [4000, '2048'],
     ]) {
       const d = makeRepo();
       const r = sized(d, render, { ramMib });
@@ -517,7 +502,6 @@ describe('install.sh agent computer size (--agent-*, prompts, RAM-based max)', (
 
   test('with a terminal it asks for each value without a flag, default in brackets; Enter keeps it', () => {
     const d = makeRepo();
-    // memory: 3072; vCPUs: a wrong answer, then Enter; workspace: Enter; max: Enter
     const r = sized(d, [...render, '--agent-workspace-gib', '50'], {
       ramMib: 16000,
       cpus: 4,
@@ -608,7 +592,7 @@ describe('install.sh --render-realm (after a restore, #1020 S5)', () => {
     const d = makeRepo();
     assert.equal(install(d, '--render-only', '--domain', DOMAIN).status, 0);
     const env = readFileSync(join(d, '.env'), 'utf8');
-    rmSync(join(d, 'deploy/rendered'), { recursive: true }); // backups do not hold it
+    rmSync(join(d, 'deploy/rendered'), { recursive: true });
     const r = install(d, '--render-realm');
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, new RegExp(`rendered .* for `));
@@ -641,7 +625,6 @@ describe('install.sh --render-realm (after a restore, #1020 S5)', () => {
     const r = install(d, '--render-realm');
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /MAGNET_REALM_DIR is '', expected '\.\/deploy\/rendered\/realm'/);
-    // The documented fix: one appended line.
     writeFileSync(p, without + 'MAGNET_REALM_DIR=./deploy/rendered/realm\n', { mode: 0o600 });
     const fixed = install(d, '--render-realm');
     assert.equal(fixed.status, 0, fixed.stderr);
@@ -786,7 +769,6 @@ describe('install.sh --verify (the gate)', () => {
       assert.match(r.stderr, msg);
     });
 
-  // Compose's dotenv accepts these spellings of a key line; --verify must see them as env-gen.sh does (key_line_re).
   for (const [name, line] of [
     ['a plain line', 'MAGNET_FIRST_USER_ADMIN=1'],
     ['an export prefix', 'export MAGNET_FIRST_USER_ADMIN=1'],
@@ -808,7 +790,6 @@ describe('install.sh --verify (the gate)', () => {
 
   test('refuses to pass an empty-value check when the key pattern cannot be read (a failing env_value is not an empty value)', () => {
     const d = fresh();
-    // Redefine key_line_re after env-gen's own, failing only for a key that is checked after the URL checks.
     const p = join(d, 'deploy/env-gen.sh');
     writeFileSync(
       p,
@@ -915,7 +896,6 @@ describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () =
     assert.match(r.stderr, /post-logout/);
   });
 
-  // A line-by-line check passes these: the second value sits on the same line as the good one.
   for (const [name, key, from, to, msg] of [
     [
       'a second post-logout URI on the same line',
@@ -949,7 +929,6 @@ describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () =
       assert.match(r.stderr, msg);
     });
 
-  // A \u escape spells a key name that no grep for the plain name sees; Jackson decodes it (infosec 7209740198).
   for (const [name, from, to] of [
     [
       'a redirectUris key written with a \\u escape',
@@ -985,7 +964,6 @@ describe('deploy/proxy/proxy-guard.sh (the one-shot that gates the proxy)', () =
       [`"https://${DOMAIN}/callback"`, `"https://${DOMAIN}/*"`],
       [`"webOrigins": ["https://${DOMAIN}"]`, '"webOrigins": ["*"]'],
       [`"https://${DOMAIN}/callback"`, '"https://other.example/callback"'],
-      // #1042 L2: another post-logout URI, and a duplicate sign-up key written without a space.
       [
         `"post.logout.redirect.uris": "https://${DOMAIN}"`,
         '"post.logout.redirect.uris": "https://evil.example"',
@@ -1059,7 +1037,6 @@ const hasCaddy = spawnSync(caddyBin, ['version']).status === 0;
 if (!hasCaddy)
   console.warn('WARNING: caddy not installed (set CADDY_BIN), skipping acceptance.sh tests');
 
-/** A fake Keycloak that behaves like the happy path, or like an install with open sign-up. */
 function fakeKeycloak(domain, { openSignup }) {
   const server = http.createServer((req, res) => {
     const url = new URL(req.url, 'http://x');
@@ -1139,7 +1116,6 @@ suite('deploy/acceptance.sh against a real Caddy and fake upstreams', () => {
     caddy?.kill('SIGKILL');
     await Promise.all(servers.splice(0).map((s) => new Promise((r) => s.close(r))));
   };
-  // Async on purpose: the fake upstreams live in this process, so a blocking spawnSync would starve them.
   const accept = (domain = DOM) =>
     new Promise((resolve) => {
       const child = spawn('bash', [join(root, 'deploy/acceptance.sh'), '--domain', domain], {

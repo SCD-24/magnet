@@ -4,7 +4,6 @@ import { ACCESS_TOKEN } from './mock/oidc';
 import { collectPageErrors, signIn } from './support/a11y';
 import { AGENT_HANDLE, MENU_TRIGGER, MOCK_URL } from './support/visual';
 
-/** Agent A is the fixture agent pinned to GPT-4o; agent B is unpinned with its own prefs. */
 const B_HANDLE = 'second-bot';
 const A_ID = AGENT_A_ID;
 const B_ID = AGENT_B_ID;
@@ -50,7 +49,6 @@ function headerBadge(page: Page, model: string): Locator {
   return page.getByRole('button', { name: `Model: ${model}` });
 }
 
-/** Opens the agent panel from the header toggle (agent A is selected first). */
 async function openPanel(page: Page): Promise<void> {
   await signIn(page);
   await page.locator('.chat-header-toggle').click();
@@ -77,7 +75,6 @@ async function expectPrefs(page: Page, handle: string, want: PrefValues): Promis
   await expect(section.getByLabel('Batch notifications every')).toHaveValue(want.batch);
 }
 
-/** Edits A's quiet start and batch window, then clicks Save (does not wait for the result). */
 async function editAndSaveAPrefs(page: Page): Promise<void> {
   const section = region(page, AGENT_HANDLE, 'Notifications');
   await expect(section.getByLabel('From', { exact: true })).toBeEnabled();
@@ -91,7 +88,6 @@ async function writes(request: APIRequestContext): Promise<LoggedWrite[]> {
   return ((await response.json()) as { requests: LoggedWrite[] }).requests;
 }
 
-/** Asserts the mock saw writes for A only: some for A and none, ever, for B. */
 async function expectOnlyAWritten(request: APIRequestContext): Promise<void> {
   const log = await writes(request);
   expect(log.some((entry) => entry.agentId === A_ID)).toBe(true);
@@ -107,7 +103,6 @@ async function post(request: APIRequestContext, path: string, data: object): Pro
   expect(response.ok()).toBe(true);
 }
 
-/** Lets React flush any state update caused by a response that just arrived. */
 async function settle(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const frame = (): Promise<unknown> => new Promise((done) => requestAnimationFrame(done));
@@ -116,7 +111,6 @@ async function settle(page: Page): Promise<void> {
   });
 }
 
-/** Asserts B's model section, header badge and rail badge show B's original, unpinned state. */
 async function expectBModelOriginal(page: Page): Promise<void> {
   await expect(region(page, B_HANDLE, 'Model').getByRole('heading')).toBeVisible();
   await expect(modelSelect(page, B_HANDLE)).toHaveValue(UNPINNED_LABEL);
@@ -130,7 +124,6 @@ interface Snapshot {
   values: string[];
 }
 
-/** Records the notification section's heading and field values on every DOM change. */
 async function watchNotifications(page: Page): Promise<void> {
   await page.evaluate(() => {
     const seen: Snapshot[] = [];

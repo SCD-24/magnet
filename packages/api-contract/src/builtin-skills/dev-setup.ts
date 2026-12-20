@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** When to use it, and the rules that hold for every step. */
 const RULES: readonly string[] = [
   'Use this when a repository is not on your computer yet, or when its tools, dependencies or ' +
     'git identity are missing.',
@@ -17,7 +16,6 @@ const RULES: readonly string[] = [
     'other git call through `devflow git --`, from inside the repository.',
 ];
 
-/** Getting the repository and learning what is missing. */
 const FIND: readonly string[] = [
   '1. Get the repository. Work in a folder under ~/: computer__exec takes a cwd that starts ' +
     'with ~/.',
@@ -53,7 +51,6 @@ const FIND: readonly string[] = [
   '   - Then stop and wait for the answer. A sub-agent puts the list in its result instead.',
 ];
 
-/** Identity, dependencies and long jobs. */
 const INSTALL: readonly string[] = [
   '4. Set the git identity with the values the user gave, through computer__exec with cwd set ' +
     'to the repository and without safe:',
@@ -91,7 +88,6 @@ const INSTALL: readonly string[] = [
     'is still missing, and what you need from the user to finish.',
 ];
 
-/** dev-setup: getting a repository and its tools ready on the agent's computer. */
 export const DEV_SETUP: DevSkill = {
   key: 'dev-setup',
   name: 'dev-setup',

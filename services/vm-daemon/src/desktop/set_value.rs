@@ -1,7 +1,3 @@
-//! `set_value`: sets the accessible at a point through AT-SPI — its `Value` (sliders, spin
-//! buttons), the `Selection` of a child named like the value (combo and list boxes, a native
-//! select), or its `EditableText` — then observes like every input action.
-
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -13,9 +9,7 @@ use crate::error::DesktopError;
 use crate::host::HostError;
 use token_verify::input::SET_VALUE_MAX_BYTES;
 
-/// Wall-clock limit of one `set_value` helper run.
 pub(super) const SET_VALUE_TIMEOUT: Duration = Duration::from_secs(10);
-/// Failures the helper names that are the element's or the value's fault, not the host's.
 const ELEMENT_ERRORS: [&str; 6] = [
     "no_element",
     "unsupported",
@@ -25,14 +19,10 @@ const ELEMENT_ERRORS: [&str; 6] = [
     "rejected",
 ];
 
-/// A validated `set_value`. The value is never logged.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct SetValue {
-    /// Screen x of the element.
     pub x: String,
-    /// Screen y of the element.
     pub y: String,
-    /// The value to set.
     pub value: String,
 }
 
@@ -46,7 +36,6 @@ impl std::fmt::Debug for SetValue {
     }
 }
 
-/// Validates `[x, y, value]` again, never trusting the token.
 pub(super) fn parse(args: &[String]) -> Result<SetValue, DesktopError> {
     match args {
         [x, y, value]
@@ -67,8 +56,6 @@ pub(super) fn parse(args: &[String]) -> Result<SetValue, DesktopError> {
     }
 }
 
-/// The result fields of a helper answer that set the value; a named error when it did not:
-/// `set_value_<reason>` for the element's or value's fault, a host error otherwise.
 fn applied(v: &Value) -> Result<Map<String, Value>, DesktopError> {
     if v["ok"] != Value::Bool(true) {
         let reason = v["error"].as_str().unwrap_or_default();
@@ -93,7 +80,6 @@ fn applied(v: &Value) -> Result<Map<String, Value>, DesktopError> {
 }
 
 impl DesktopManager {
-    /// Sets the value of the element at the point of `s`, then observes the screen.
     pub(super) async fn set_value(
         &self,
         target: (&str, i32),

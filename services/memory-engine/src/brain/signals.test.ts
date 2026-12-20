@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-// Fixtures are parsed through the producers' own payload schemas (runtime-contracts); the
-// approval.decided payload mirrors the json! of policy-guard src/api/approval.rs, which has no TS schema.
 import { controlChangedSchema } from '../../../../packages/runtime-contracts/src/control.js';
 import { taskFailedPayloadSchema } from '../../../../packages/runtime-contracts/src/task-events.js';
 import { taskFeedbackPayloadSchema } from '../../../../packages/runtime-contracts/src/task-feedback.js';
@@ -80,7 +78,6 @@ function control(n: number, from: string, to: string, minutes: number): SignalRo
 }
 
 function action(n: number, taskId: string, shape: CallShape, ok: boolean, minutes: number): Action {
-  // The brain reads only ok, error and blocked rows; a denied or expired call never ran.
   const status: Action['status'] = ok ? 'ok' : 'error';
   const payload = toolOutcomePayloadSchema.parse({
     ...{ taskId, agentId: AGENT, toolRef: shape.tool, action: 'run', requestId: ulidOf(9_000 + n) },

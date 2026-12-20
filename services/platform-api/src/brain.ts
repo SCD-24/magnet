@@ -18,11 +18,8 @@ import { THRESHOLD_ROUTES } from './brain-thresholds.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody as validate } from './validation.js';
 
-/** Dependencies of the brain routes. */
 export interface BrainDeps {
-  /** Registry Agents client, used to confirm the caller owns the agent of a per-agent mode. */
   agents: Client<typeof Agents>;
-  /** memory-engine BrainAdmin client; absent when MEMORY_ENGINE_URL is unset (routes answer 503). */
   brainAdmin?: Client<typeof BrainAdmin> | undefined;
 }
 
@@ -32,10 +29,9 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_UNAVAILABLE = 503;
-/** Room for 1000 characters of lesson text in worst-case JSON escaping, plus the other keys. */
 const MAX_BODY_BYTES = 16_384;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-const DEFAULT_MODE: BrainModeName = 'off'; // brain job default when no setting is stored
+const DEFAULT_MODE: BrainModeName = 'off';
 
 const AGENT_ID = 1;
 const GROUP_KIND = 1;
@@ -93,7 +89,6 @@ function fail(res: ServerResponse, err: unknown): void {
   }
 }
 
-/** Validate a body against a schema; answers 400 / 413 and returns undefined on failure. */
 async function parseBody<T>(c: Ctx, schema: z.ZodType<T>): Promise<T | undefined> {
   const raw = await readJsonOr413(c.req, c.res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
@@ -177,7 +172,6 @@ async function groupAction(c: Ctx): Promise<void> {
   sendJson(c.res, HTTP_OK, { paused: out.paused });
 }
 
-/** The mode stored for `agentId` (undefined: the user default), falling back to the default. */
 function modeOf(settings: ModeSetting[], agentId: string | undefined): BrainModeName {
   const named = (s: ModeSetting): boolean => s.agentId === agentId;
   const found = settings.find(named) ?? settings.find((s) => s.agentId === undefined);
@@ -236,16 +230,10 @@ const ROUTES: readonly Route[] = [
 const findRoute = (method: string | undefined, path: string): Route | undefined =>
   ROUTES.find((r) => r.method === method && r.pattern.test(path));
 
-/**
- * Whether a request is one of the brain routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isBrainRoute(method: string | undefined, path: string): boolean {
   return findRoute(method, path) !== undefined;
 }
 
-/** Answer 400 / 404 / 502 for a bad or foreign agent id (others' agents are NotFound). */
 async function agentAllowed(deps: BrainDeps, c: Ctx): Promise<boolean> {
   const agentId = c.m[AGENT_ID] ?? '';
   if (!ULID.test(agentId)) {
@@ -272,22 +260,6 @@ async function handleBrain(deps: BrainDeps, route: Route, c: Ctx): Promise<void>
   }
 }
 
-/**
- * Route a request to the brain handlers: review, pin, edit and delete the lessons the brain
- * learned, pause or delete a tool / program group, read and set the brain mode (user default or
- * one of the caller's agents), start over and read statistics, all through memory-engine and all
- * scoped to the authenticated caller. 400 for bad paths, queries or bodies, 404 for an unknown
- * lesson or an agent the caller does not own, 409 `version_conflict` for a stale
- * `expected_version`, and 503 `brain_unavailable` when memory-engine is not configured or not
- * reachable. Lesson and group deletes and start-over answer 204; group pause and delete answer
- * 200 with `{paused}`.
- * @param deps - registry agents client and BrainAdmin client.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when the request is not a brain route.
- */
 export function dispatchBrain(
   deps: BrainDeps,
   userId: string,

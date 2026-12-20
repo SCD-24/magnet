@@ -5,7 +5,6 @@ import type { FileEditorState } from './useFileEditor';
 const CHANGED = 'This file changed since you opened it.';
 const KEEP_ID = 'discard-dialog-keep';
 
-/** The notice of a version clash; it stays until the user reloads. */
 function ConflictNotice(props: { onCopy: () => void; onReload: () => void }) {
   return (
     <div className="file-view-conflict" role="alert">
@@ -22,7 +21,6 @@ function ConflictNotice(props: { onCopy: () => void; onReload: () => void }) {
   );
 }
 
-/** Save and Cancel. */
 function EditorButtons({ editor }: { editor: FileEditorState }) {
   return (
     <div className="file-view-actions">
@@ -40,7 +38,6 @@ function EditorButtons({ editor }: { editor: FileEditorState }) {
   );
 }
 
-/** The textarea: monospace, tabs kept, no spellcheck, autocorrect or autocapitalize. */
 function EditorBox({ name, editor }: { name: string; editor: FileEditorState }) {
   const id = useId();
   const box = useRef<HTMLTextAreaElement>(null);
@@ -65,20 +62,12 @@ function EditorBox({ name, editor }: { name: string; editor: FileEditorState }) 
   );
 }
 
-/** Props of FileEditor. */
 export interface FileEditorProps {
   name: string;
   editor: FileEditorState;
-  /** Drops the edits and fetches the latest file. */
   onReload: () => void;
 }
 
-/**
- * Plain-text editor: a monospace textarea with no spellcheck or autocorrect, Save and Cancel, the
- * save error and the version-clash notice.
- * @param props - the file name, the edit state and the reload action.
- * @returns the editor form.
- */
 export function FileEditor({ name, editor, onReload }: FileEditorProps) {
   const submit = (event: FormEvent): void => {
     event.preventDefault();
@@ -98,11 +87,6 @@ export function FileEditor({ name, editor, onReload }: FileEditorProps) {
   );
 }
 
-/**
- * Asks before unsaved changes are thrown away; Keep editing has the initial focus.
- * @param props - what to run on Discard and on Keep editing.
- * @returns the modal.
- */
 export function DiscardDialog(props: { onDiscard: () => void; onKeep: () => void }) {
   return (
     <SettingsModal

@@ -29,7 +29,6 @@ const { url, override, login } = useStreamServer({ a: USER_A, b: USER_B }, () =>
 
 const queries = (l: (typeof listeners)[number] | undefined) =>
   l?.query.mock.calls.map((c) => (c as unknown[])[0]);
-/** The first listener's startup statements, read before clearMocks empties call history per test. */
 let startupQueries: unknown[] | undefined;
 beforeAll(() => {
   startupQueries = queries(listeners[0]);
@@ -181,7 +180,6 @@ describe('stream alive forwarding', () => {
     return frames;
   }
 
-  /** An event_log round trip: frames sent earlier on the same socket have arrived once it shows. */
   async function barrier(...all: [string, Frame[]][]): Promise<void> {
     for (const [user, frames] of all) {
       const id = ulid();

@@ -13,13 +13,6 @@ import {
   randomUlid,
 } from './__fixtures__/db.js';
 
-/**
- * registry.erasure_verify (0346, 0347): the stage 10 count of the user's computer.vm rows, the
- * rewind to before stage 3 via registry.erasure_stage_rank(), the gate-scoped verify_write RLS
- * policy, and the refusals. It never sets db_verified (the other schemas have no count yet), which
- * the tests pin.
- */
-
 const ORDERED_STAGES = [
   'rechecked',
   'secrets_done',
@@ -51,7 +44,6 @@ interface VerifyResult {
 const agentA = fixture('EA');
 const agentB = fixture('EB');
 
-/** Users A and B with one agent each (as the migrator). */
 async function seedUsers(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `ev-${A}`]);
@@ -61,7 +53,6 @@ async function seedUsers(c: pg.Client): Promise<void> {
   await c.query(AGENT_SQL, [agentB, B]);
 }
 
-/** The VMs of a user, as computer-runtime creates them: a shared one, and an isolated one per agent. */
 async function seedVms(c: pg.Client, user: string, agent: string | null): Promise<void> {
   await asTenant(c, user);
   await c.query('SET LOCAL ROLE computer_service');
@@ -70,7 +61,6 @@ async function seedVms(c: pg.Client, user: string, agent: string | null): Promis
   await c.query('RESET ROLE');
 }
 
-/** An erasure request as the worker leaves it; the migrator may write state and stage. */
 async function seedRequest(
   c: pg.Client,
   user: string,
@@ -93,7 +83,6 @@ async function seedRequest(
   return id;
 }
 
-/** Calls registry.erasure_verify as its one grantee, registry_owner, with no tenant context. */
 async function verify(c: pg.Client, requestId: string): Promise<VerifyResult> {
   await c.query("SELECT set_config('app.user_id', '', true)");
   await c.query('SET LOCAL ROLE registry_owner');
@@ -105,7 +94,6 @@ async function verify(c: pg.Client, requestId: string): Promise<VerifyResult> {
   }
 }
 
-/** Runs an UPDATE on registry.erasure_request as registry_owner with no tenant context. */
 async function ownerCrossTenantUpdate(
   c: pg.Client,
   sql: string,
@@ -121,7 +109,6 @@ async function ownerCrossTenantUpdate(
   }
 }
 
-/** The stage of a request, read as the migrator under the user's tenant. */
 async function stageOf(c: pg.Client, user: string, requestId: string): Promise<string | null> {
   await asTenant(c, user);
   const r = await c.query<{ stage: string | null }>(

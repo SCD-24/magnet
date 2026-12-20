@@ -1,7 +1,5 @@
-/** Destination of the `computer` tool: the agent's own desktop VM, served in-platform. */
 export const COMPUTER_DESTINATION = 'internal:computer';
 
-/** One `computer` action: input_schema is a strict object over `properties`; all required except `optional`. */
 function computerAction(
   description: string,
   properties: Record<string, unknown> = {},
@@ -19,59 +17,38 @@ function computerAction(
   };
 }
 
-/** Debian package name accepted by `install_packages`. */
 const PACKAGE_NAME_PATTERN = '^[a-z0-9][a-z0-9+.-]{1,62}$';
-/** Most packages one `install_packages` call may name. */
 const MAX_INSTALL_PACKAGES = 10;
-/** Wheel notches one `scroll` may turn; the daemon's default is the minimum. */
 const SCROLL_AMOUNT_MIN = 1;
 const SCROLL_AMOUNT_MAX = 20;
-/** Characters a `wait_for` text may have. */
 const WAIT_TEXT_MIN_CHARS = 1;
 const WAIT_TEXT_MAX_CHARS = 200;
-/** Seconds a `wait_for` may wait; the daemon's default is 10. */
 const WAIT_TIMEOUT_MIN_S = 1;
 const WAIT_TIMEOUT_MAX_S = 30;
 const WAIT_TIMEOUT_DEFAULT_S = 10;
-/** Longest `set_value` value, in bytes. */
 const SET_VALUE_MAX_BYTES = 4096;
-/** Seconds an `exec` or `exec_root` command may run (token-verify EXEC_TIMEOUT_MIN_S..MAX_S). */
 const EXEC_TIMEOUT_MIN_S = 1;
 const EXEC_TIMEOUT_MAX_S = 600;
-/** Name of a background program: lowercase, digits, `_` and `-`, 1 to 32 characters. */
 const PROGRAM_NAME_PATTERN = '^[a-z0-9][a-z0-9_-]{0,31}$';
-/** Characters a `start_program` command may have. */
 const PROGRAM_COMMAND_MIN_CHARS = 1;
 const PROGRAM_COMMAND_MAX_CHARS = 4096;
-/** Lines `program_logs` may return; the daemon's default is 200. */
 const PROGRAM_LOG_LINES_MIN = 1;
 const PROGRAM_LOG_LINES_MAX = 1000;
 const PROGRAM_LOG_LINES_DEFAULT = 200;
 
-/**
- * Smallest keep-awake minute count the schema accepts: the platform's default floor
- * (DEFAULT_KEEP_AWAKE_MIN_MINUTES in services/computer-runtime/src/config/keep_awake.rs).
- */
 const PROGRAM_KEEP_AWAKE_MINUTES_MIN = 10;
-/** Characters a `wake_when` note may have. */
 const WAKE_NOTE_MIN_CHARS = 1;
 const WAKE_NOTE_MAX_CHARS = 500;
-/** Minutes a `wake_when` may wait; the platform's default is 60 and its maximum 240. */
 const WAKE_TIMEOUT_MINUTES_MIN = 1;
 const WAKE_TIMEOUT_MINUTES_DEFAULT = 60;
 const WAKE_TIMEOUT_MINUTES_PLATFORM_MAX = 240;
-/** An agent id: a 26-character Crockford base32 ULID, as `list_wakes` and `cancel_wake` take it. */
 const AGENT_ID_PATTERN = '^[0-9A-HJKMNP-TV-Z]{26}$';
-/** Minutes a `run_job` may run before it is stopped. */
 const RUN_JOB_MINUTES_MIN = 1;
 const RUN_JOB_MINUTES_DEFAULT = 30;
 const RUN_JOB_MINUTES_MAX = 120;
-/** Most characters one `read_page` call may return; the default matches web_fetch. */
 const READ_PAGE_MAX_CHARS = 8000;
 const READ_PAGE_DEFAULT_CHARS = 6000;
-/** Characters a `~/` home path may have. */
 const HOME_PATH_MAX_CHARS = 1026;
-/** The `timeout_s` argument shared by `exec` and `exec_root`. */
 const EXEC_TIMEOUT_PROPERTY = {
   type: 'integer',
   minimum: EXEC_TIMEOUT_MIN_S,
@@ -79,14 +56,12 @@ const EXEC_TIMEOUT_PROPERTY = {
   description: `Seconds before the command is killed, ${EXEC_TIMEOUT_MIN_S} to ${EXEC_TIMEOUT_MAX_S}: what the command needs plus a margin.`,
 };
 
-/** The `name` argument shared by every action that addresses one program. */
 const PROGRAM_NAME_PROPERTY = {
   type: 'string',
   pattern: PROGRAM_NAME_PATTERN,
   description: 'Name of the program, as given to start_program.',
 };
 
-/** The `cwd` argument shared by `exec` and `run_job`. */
 const HOME_CWD_PROPERTY = {
   type: 'string',
   pattern: '^~/',
@@ -94,7 +69,6 @@ const HOME_CWD_PROPERTY = {
   description: 'A folder in your home to run in, starting with ~/.',
 };
 
-/** The `net` argument shared by `exec` and `run_job`. */
 const NET_REGISTRIES_PROPERTY = {
   type: 'string',
   enum: ['registries'],
@@ -102,12 +76,9 @@ const NET_REGISTRIES_PROPERTY = {
     'Install dependencies from the public package registries with no stored secret. Needs cwd; not with safe.',
 };
 
-/** Name pattern of a secret (the `secrets` tool's `name`); `exec`'s `with_secret` takes one. */
 const SECRET_NAME_PATTERN = '^[a-z0-9-]{1,40}$';
-/** Most minutes a secret window stays open for one `exec` (its command's own timeout bounds it). */
 const WITH_SECRET_MAX_MINUTES = 10;
 
-/** The `with_secret` argument of `exec`. */
 const WITH_SECRET_PROPERTY = {
   type: 'string',
   pattern: SECRET_NAME_PATTERN,

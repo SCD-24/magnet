@@ -63,7 +63,6 @@ describe('useNudgeDismissal', () => {
     const first = renderHook(() => useNudgeDismissal('room', 'ann'));
     const second = renderHook(() => useNudgeDismissal('room', 'ann'));
     act(() => first.result.current.dismiss());
-    // Nothing was stored, so the other place cannot know; it keeps showing until a reload.
     expect(first.result.current.dismissed).toBe(true);
     expect(second.result.current.dismissed).toBe(false);
   });

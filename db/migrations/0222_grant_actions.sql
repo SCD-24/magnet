@@ -1,23 +1,3 @@
--- Owning component: operational-store (schema policy; backfill reads schema registry; idempotent)
--- Refs #804, slice 1a (data plumbing only; the Policy Guard does not read the column yet).
--- The Policy Guard matches a grant by tool only, so a grant of `gh` covers every action of it.
--- The per-action allowlist lives only in registry.agent_definition.spec.tools[].actions. This adds
--- the allowlist to the grant row so the guard can check the action (slice 1b):
--- 1. policy."grant".actions text[]. NULL means "every action" (legacy) and exists only for the
---    length of the rollout: a row written by a registry pod of the previous release stays NULL
---    until the next sync. An empty array means no action. A later slice makes NULL deny.
--- 2. Backfill: for every grant with a tool_id, the union of the actions of the entries
---    naming that tool in the agent's ACTIVE definition (an entry without an actions array counts
---    as no actions, as in the registry's mergeEntries). A grant with no matching entry (a tool
---    that is no longer on the allowlist, an agent without an active definition, the NULL tool_id
---    wildcard) stays NULL, i.e. all actions; slice 1b must decide about those.
--- 3. registry_service: may UPDATE only the actions column (to keep it equal to the allowlist when
---    a definition changes without touching mode or limits), under RESTRICTIVE policies of the
---    same shape as the insert/delete ones, and the insert check bounds the list (no NULL
---    element, at most 100). INSERT already covers the new column through the table-level
---    privilege of 0056; the policy keeps the shape of 0188 otherwise.
--- As in 0064, FORCE RLS is lifted only for the backfill (the migrator has no app.user_id) on the
--- two tables read or written and restored in this same transaction.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE policy."grant" ADD COLUMN IF NOT EXISTS actions text[];

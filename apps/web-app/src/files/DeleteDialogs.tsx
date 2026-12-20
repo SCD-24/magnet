@@ -28,27 +28,21 @@ import { deletePlan } from './selection';
 
 const CANCEL_ID = 'delete-dialog-cancel';
 
-/** Props shared by the delete dialogs. */
 interface CommonProps {
   api: Pick<SharedFilesApi, 'deleteSharedFile' | 'batchDeleteSharedFiles'>;
-  /** Every file of the shared folder. */
   files: readonly SharedFile[];
   onUnauthorized: () => void;
   onClose: () => void;
-  /** Called after a failed delete so the list can refresh. */
   onFailed: () => void;
 }
 
-/** Props of DeleteFileDialog. */
 export interface DeleteFileDialogProps extends CommonProps {
   entry: FileEntry;
   onDone: () => void;
 }
 
-/** Props of DeleteFolderDialog. */
 export interface DeleteFolderDialogProps extends CommonProps {
   entry: FolderEntry;
-  /** Called with the number of files deleted. */
   onDone: (deleted: number) => void;
 }
 
@@ -56,7 +50,6 @@ function parentOf(path: string): string {
   return path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 }
 
-/** Cancel/Close and Delete buttons. */
 function Buttons(props: {
   busy: boolean;
   onClose: () => void;
@@ -83,7 +76,6 @@ function Buttons(props: {
   );
 }
 
-/** Shell of both dialogs. */
 function Shell(props: {
   title: string;
   busy: boolean;
@@ -110,7 +102,6 @@ function Shell(props: {
   );
 }
 
-/** Busy flag, failure text and the submit handler of the file delete. */
 function useFileDelete(props: DeleteFileDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -132,11 +123,6 @@ function useFileDelete(props: DeleteFileDialogProps) {
   return { busy, error, submit };
 }
 
-/**
- * Modal that confirms deleting one file, at the version the list showed.
- * @param props - the row, the file list, the api and callbacks.
- * @returns the modal.
- */
 export function DeleteFileDialog(props: DeleteFileDialogProps) {
   const { entry, files } = props;
   const s = useFileDelete(props);
@@ -158,7 +144,6 @@ export function DeleteFileDialog(props: DeleteFileDialogProps) {
   );
 }
 
-/** Facts about the folder shown above the buttons. */
 function FolderFacts(props: { entry: FolderEntry; files: readonly SharedFile[] }) {
   const { entry } = props;
   const agent = entry.path === AGENTS_FOLDER || entry.path.startsWith(`${AGENTS_FOLDER}/`);
@@ -173,11 +158,6 @@ function FolderFacts(props: { entry: FolderEntry; files: readonly SharedFile[] }
   );
 }
 
-/**
- * Modal that confirms deleting a folder and every file below it, through the batch delete.
- * @param props - the row, the file list, the api and callbacks.
- * @returns the modal.
- */
 export function DeleteFolderDialog(props: DeleteFolderDialogProps) {
   const { entry, files } = props;
   const targets = filesUnder(files, entry.path);
@@ -201,22 +181,12 @@ export function DeleteFolderDialog(props: DeleteFolderDialogProps) {
   );
 }
 
-/** Props of BulkDeleteDialog. */
 export interface BulkDeleteDialogProps extends CommonProps {
-  /** The selected rows. */
   entries: readonly Entry[];
-  /** The folder shown, for the vanish warning. */
   folder: string;
-  /** Called with the number of files deleted. */
   onDone: (deleted: number) => void;
 }
 
-/**
- * Modal that confirms deleting the selected rows, folders expanded to every file below them,
- * through the batch delete; files left behind are listed with the reason.
- * @param props - the selected rows, the file list, the api and callbacks.
- * @returns the modal.
- */
 export function BulkDeleteDialog(props: BulkDeleteDialogProps) {
   const { entries, files } = props;
   const plan = deletePlan(files, entries);

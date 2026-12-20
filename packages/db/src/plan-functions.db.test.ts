@@ -43,7 +43,6 @@ interface Created {
   created: boolean;
 }
 
-/** The link rows of a plan as `task id -> role`. */
 async function links(c: pg.Client, plan: string): Promise<Record<string, string>> {
   const rows = await asOwner<{ task_id: string; role: string }>(
     c,
@@ -54,7 +53,6 @@ async function links(c: pg.Client, plan: string): Promise<Record<string, string>
   return Object.fromEntries(rows.map((row) => [row.task_id, row.role]));
 }
 
-/** Creates a plan from a fresh task of AGENT under U; returns the task and the result. */
 async function create(
   c: pg.Client,
   extra: Record<string, unknown> = {},
@@ -66,7 +64,6 @@ async function create(
   return { task, res };
 }
 
-/** The tainted flags of a plan and of its tasks. */
 async function taints(c: pg.Client, plan: string): Promise<{ plan: unknown; tasks: unknown[] }> {
   const row = await readPlan(c, U, plan);
   const tasks = await readPlanTasks(c, U, plan);
@@ -209,7 +206,6 @@ describe.skipIf(!dbUrl)('plan functions: the caller and create (0179, integratio
       const refuse = (tasks: unknown, code: string): Promise<void> =>
         expectRefused(c, U, { fn: 'create', taskId: task, args: createArgs({ tasks }) }, code);
       await refuse(many, 'plan_cap');
-      // JSON drops an undefined value, so these two lack the key.
       const untitled = taskItem('t1', { title: undefined });
       const keyless = createArgs({ repo_key: undefined });
       const invalid: unknown[] = [

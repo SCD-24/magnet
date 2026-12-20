@@ -1,6 +1,3 @@
-//! Unit tests of the shared disk: verifying, mounting and laying it out, and the gates that keep
-//! the sync off a disk that is not mounted.
-
 use std::io;
 use std::path::Path;
 
@@ -12,13 +9,10 @@ use crate::shared_disk::{
 use crate::sync::{SyncConfig, DEFAULT_CURSOR_PATH};
 
 const DEVICE: &str = "/dev/vdd";
-/// A mountinfo line of the shared disk mounted where the daemon mounts it.
 const MOUNTED: &str =
     "36 25 254:48 / /var/lib/magnet/shared-disk rw,relatime shared:1 - ext4 /dev/vdd rw\n";
-/// A mountinfo with only the system disk.
 const SYSTEM_ONLY: &str = "25 1 254:0 / / rw,relatime shared:1 - ext4 /dev/vda rw\n";
 
-/// A host where `DEVICE` exists and carries the shared disk's label.
 fn labelled_host() -> FakeHost {
     let host = FakeHost::new();
     host.add_path(DEVICE);
@@ -31,7 +25,6 @@ fn table(text: &str) -> impl FnOnce() -> io::Result<String> {
     move || Ok(text)
 }
 
-/// The commands that lay out `files` and `state` on the mounted disk.
 fn layout_lines() -> Vec<String> {
     [
         "chown root:root /var/lib/magnet/shared-disk",

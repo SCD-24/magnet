@@ -1,11 +1,3 @@
-/*
- * A tainted answer to an agent message is held for approval instead of returned
- * (agent-reply-return.ts), against real Postgres (RLS included) and Temporal: A messages @B, B's
- * answer carries taint and the Guard stub ASKs about tainted proposals. Once the approval is
- * granted the held-wake approval subscriber returns the answer to A's thread once and wakes A;
- * a replayed or denied decision returns nothing more. The Policy Guard and the model step are stubs.
- * Needs DATABASE_URL and TEMPORAL_TEST_SERVER (skipped otherwise).
- */
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, afterEach, describe, expect, it } from 'vitest';
@@ -38,14 +30,13 @@ import type { ReturnScenario } from './agent-message-return-harness.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TEST_MS = 60_000;
-const ULID_MIN = '0'.repeat(26); // before every event
-const REPLIES_AT_ANSWER = 2; // A's ask round, then B's answer
+const ULID_MIN = '0'.repeat(26);
+const REPLIES_AT_ANSWER = 2;
 const REPLIES_AT_FOLLOW_UP = 3;
 
 describe.skipIf(!DATABASE_URL || !temporalEnabled)('held answer return approval E2E', () => {
   let pools: E2ePools;
   let t: E2eTemporal;
-  // Only a tainted proposal needs approval: A's untainted ask to B goes through.
   const guard = createUlidApprovalGuard({
     decide: (req) => (req.taint.length > 0 ? 'ask' : 'allow'),
   });
@@ -72,7 +63,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('held answer return approval 
     await pools.close();
   }, SERVER_TIMEOUT_MS);
 
-  /** Run to B's tainted answer (or untainted with `taint` false); A is not yet woken by it. */
   async function runToAnswer(taint: boolean): Promise<{
     run: ReturnScenario;
     userId: string;
@@ -87,13 +77,11 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('held answer return approval 
     return { run, userId: run.s.fx.u.id, a, b, threadId };
   }
 
-  /** The taint_held notes recorded for B's held return. */
   async function heldNotes(userId: string): Promise<Record<string, unknown>[]> {
     const dropped = await eventsByType(pools.runtime, userId, 'agent.message.dropped');
     return dropped.map((e) => e.payload).filter((p) => p['reason'] === 'taint_held');
   }
 
-  /** Record the Guard's decision on an approval, as the Policy Guard does (system trust). */
   async function decide(userId: string, approvalId: string, approved: boolean): Promise<void> {
     const payload = JSON.stringify({ approval_id: approvalId, approved, request_id: ulid() });
     await withUserContext(pools.admin, userId, (c) =>
@@ -106,13 +94,11 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('held answer return approval 
     if (approved) guard.approve(approvalId);
   }
 
-  /** The steps A ran for anything but the kickoff: its wakes by returned answers. */
   const wakesOf = (userId: string, a: AgentFixture): number =>
     t.record.steps.filter(
       (s) => s.userId === userId && s.agentId === a.id && s.userText !== KICKOFF,
     ).length;
 
-  /** The approval id of the single held return. */
   async function approvalOf(userId: string): Promise<string> {
     const [note, ...rest] = await heldNotes(userId);
     expect(rest).toHaveLength(0);
@@ -120,7 +106,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('held answer return approval 
     return String(note?.['approvalId']);
   }
 
-  /** Approve the held return and run until A has been woken by it. */
   async function approveAndWake(
     run: ReturnScenario,
     userId: string,
@@ -157,7 +142,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('held answer return approval 
       const approvalId = await approvalOf(userId);
       expect(guard.asked).toEqual([approvalId]);
       const proposed = guard.calls.filter((c) => c.agentId === b.id);
-      // A lookback re-read may propose again, always under the one request id.
       expect(proposed.length).toBeGreaterThan(0);
       expect(new Set(proposed.map((c) => c.requestId)).size).toBe(1);
       expect(proposed.every((c) => c.taint.join() === TAINT_LABEL)).toBe(true);
@@ -193,7 +177,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('held answer return approval 
       await approveAndWake(run, userId, a);
       const before = await agentMessages(pools.runtime, userId);
 
-      // Rewind the approval cursor so the decision is read and handled a second time.
       await kit.setCursor(run.approvalCursor ?? '', ULID_MIN);
       await run.settle();
 

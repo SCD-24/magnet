@@ -5,11 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #919/#933: the URL the keycloak-realm-security hook Job uses to reach Keycloak (KC_URL) comes from one
- * value, realmSecurity.keycloakUrl, so it can be switched to https once Keycloak serves TLS in the cluster.
- * Renders only; nothing here talks to a Keycloak.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -20,7 +15,6 @@ const helmAvailable =
 const helmRequired = process.env['CI'] === 'true';
 
 const JOB = 'templates/hooks/keycloak-realm-security-job.yaml';
-// keycloak.externalUrl is https: with NODE_ENV=production the chart refuses an http OIDC issuer (#905).
 const SELFHOST = [
   '-f',
   join(chart, 'values-selfhost.yaml'),

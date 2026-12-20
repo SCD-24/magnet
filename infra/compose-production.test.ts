@@ -22,23 +22,10 @@ const tlsTrio = (prefix: string): string[] =>
   ['CERT', 'KEY', 'CA'].map((p) => `${prefix}_TLS_${p}`);
 
 interface Requirement {
-  /** Settings the service refuses to start without under NODE_ENV=production. */
   required: string[];
-  /** Settings that must be https:// under NODE_ENV=production (a plaintext gRPC peer is refused). */
   https: string[];
 }
 
-/**
- * What NODE_ENV=production requires of each Node service the Compose stack runs, mirrored from:
- * platform-api: services/platform-api/src/config.ts:185-195 (REQUIRED_IN_PRODUCTION), main.ts:36-50,
- *   clients.ts:102; event-ingestion: src/config.ts:9-18, 44-60; agent-runtime: src/config.ts:42-52
- *   (RUNTIME_KEYS, PEER_URL_KEYS), 200-212; agent-worker: src/config.ts:128-137, main.ts:313-321;
- *   task-scheduler: src/config.ts:19, 46-52, main.ts:131 and 136; agent-registry: src/main.ts:102;
- *   tool-mcp-registry: src/main.ts:126; channel-gateway: src/main.ts:59-66 (checkPeerUrls).
- * Every gRPC/HTTP server also needs its mTLS trio once MAGNET_INSECURE_DEV_AUTH is off
- * (packages/service-kit/src/grpc.ts:145-147; channel-gateway GATEWAY_TLS_* config.ts:37-39).
- * memory-engine, model-gateway and connector-runner have no production check of their own.
- */
 const REQUIREMENTS: Record<string, Requirement> = {
   'platform-api': {
     required: [
@@ -94,7 +81,6 @@ const envOf = (name: string): Record<string, string> =>
     Object.entries(generated[name]?.environment ?? {}).map(([k, v]) => [k, String(v)]),
   );
 
-/** Variable names a Compose value interpolates from the host `.env` (`${NAME...}`). */
 const hostVars = (value: string): string[] =>
   [...value.matchAll(/\$\{([A-Z0-9_]+)/g)].map((m) => m[1] as string);
 
@@ -147,22 +133,16 @@ interface KeycloakService {
 const keycloak = (
   parse(read('../docker-compose.yml')) as { services: Record<string, KeycloakService> }
 ).services.keycloak as KeycloakService;
-/** The Keycloak argv Compose resolves with the given `--env-file` variables. */
 const keycloakArgs = (vars: Record<string, string>): string[] =>
   interpolate(keycloak.command ?? '', vars).split(/\s+/);
 const readProductionEnv = (): string => read(PRODUCTION_ENV);
 
-/** Node services Compose runs, plus the two Rust services that read NODE_ENV. */
 const modeServices = (): string[] =>
   (parse(read('../deploy/services.yaml')) as { services: ManifestService[] }).services
     .filter((s) => s.deploy.compose === true)
     .filter((s) => s.language === 'node' || ['egress-proxy', 'policy-guard'].includes(s.name))
     .map((s) => s.name);
 
-/**
- * Services that still wire the flag (`${MAGNET_INSECURE_DEV_AUTH:-}`): the four gRPC servers and
- * channel-gateway's internal listener. All serve mTLS in Compose, so the flag is off unless set.
- */
 const DEV_AUTH_SERVICES = [
   'agent-registry',
   'channel-gateway',
@@ -171,7 +151,6 @@ const DEV_AUTH_SERVICES = [
   'model-gateway',
 ];
 
-/** A service's value for `key` as Compose resolves it from the given `--env-file` variables. */
 const resolved = (name: string, key: string, vars: Record<string, string>): string | undefined => {
   const raw = envOf(name)[key];
   return raw === undefined ? undefined : interpolate(raw, vars);
@@ -187,7 +166,6 @@ describe('production mode via deploy/compose/production.env', () => {
   });
 
   it('production.env never sets MAGNET_BIND_ADDR to a non-loopback address (#787)', () => {
-    // Temporal (no auth), its UI and Vault (plain HTTP) are published on MAGNET_BIND_ADDR.
     const bind = parseEnv(readProductionEnv()).MAGNET_BIND_ADDR;
     if (bind !== undefined && bind !== '') {
       expect(['127.0.0.1', 'localhost', '::1', '[::1]']).toContain(bind);
@@ -275,8 +253,6 @@ describe('Keycloak start mode (#819)', () => {
   });
 
   it('passes KC_HOSTNAME through from the host .env without a default', () => {
-    // A `KC_HOSTNAME:` pass-through leaves the variable unset when .env has none, so `start`
-    // fails closed (hostname is mandatory) and start-dev is unaffected.
     expect(Object.keys(keycloak.environment ?? {})).toContain('KC_HOSTNAME');
     expect(keycloak.environment?.KC_HOSTNAME ?? null).toBeNull();
   });

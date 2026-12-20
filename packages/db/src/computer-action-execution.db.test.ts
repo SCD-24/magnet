@@ -31,7 +31,6 @@ const t1 = fixture('T1');
 const r1 = fixture('R1');
 const r2 = fixture('R2');
 
-/** Seed one allow decision for user A and one for user B (as policy_owner). */
 async function seed(c: pg.Client): Promise<void> {
   await c.query('SET LOCAL ROLE policy_owner');
   await asTenant(c, A);

@@ -1,7 +1,3 @@
-//! What the Computer Runtime asks of an agent's program logs without an action token: only their
-//! file metadata (size and modification time), so it can tell whether a program wrote output since
-//! it last looked. The content of a log is never read here and never leaves the VM.
-
 use std::time::Duration;
 
 use super::input::{bad_input, user_name, validate_agent};
@@ -10,8 +6,6 @@ use crate::error::DesktopError;
 use crate::host::{Cmd, HostError, Limits};
 use token_verify::input::program_name_ok;
 
-/// Most names one request may carry: an agent has at most
-/// [`super::MAX_PROGRAMS_PER_AGENT`] programs, so this leaves room.
 pub const LOG_MARKS_MAX_NAMES: usize = 16;
 
 const LOG_MARKS_LIMITS: Limits = Limits {
@@ -20,24 +14,16 @@ const LOG_MARKS_LIMITS: Limits = Limits {
     max_stderr: 1024,
 };
 
-/// Prints `<type>|<size>|<mtime>` of each log path in `"$@"` with `stat` and no `-L`, so a symlink
-/// is reported as itself (`symbolic link`) and never followed at the log's own path; `-` for a path
-/// `stat` cannot read. Runs as the agent. One line per path, in order.
 pub(super) const MARKS_READER: &str =
     r#"for f; do stat -c '%F|%s|%.9Y' -- "$f" 2>/dev/null || echo -; done"#;
 
-/// The size and modification time of one program's log file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProgramLogMark {
-    /// The program's name.
     pub name: String,
-    /// Size in bytes.
     pub size: i64,
-    /// Modification time in nanoseconds since the Unix epoch.
     pub mtime_ns: i64,
 }
 
-/// `seconds.nanoseconds` (as `stat -c %.9Y` prints it) in nanoseconds.
 fn nanos_of(mtime: &str) -> Option<i64> {
     let (secs, frac) = mtime.split_once('.')?;
     let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
@@ -50,7 +36,6 @@ fn nanos_of(mtime: &str) -> Option<i64> {
         .checked_add(frac.parse::<i64>().ok()?)
 }
 
-/// The mark of one `stat` output line; `None` for anything but a regular file.
 pub(super) fn parse_line(name: &str, line: &str) -> Option<ProgramLogMark> {
     let mut parts = line.split('|');
     let (kind, size, mtime) = (parts.next()?, parts.next()?, parts.next()?);
@@ -66,14 +51,6 @@ pub(super) fn parse_line(name: &str, line: &str) -> Option<ProgramLogMark> {
 }
 
 impl DesktopManager {
-    /// The size and modification time of the log of each of the agent's programs in `names`, read
-    /// with the agent's own uid (the one that owns its home, as for `program_logs`) and without
-    /// following a symlink at the log's own path. A program whose log is missing, is not a regular
-    /// file or cannot be read is left out; so is every program when the agent has no home.
-    ///
-    /// # Errors
-    /// On an invalid agent, more than [`LOG_MARKS_MAX_NAMES`] names or an invalid name, when the
-    /// home's owner is not an agent uid, or when `stat` cannot run or does not finish in time.
     pub async fn program_log_marks(
         &self,
         agent_id: &str,

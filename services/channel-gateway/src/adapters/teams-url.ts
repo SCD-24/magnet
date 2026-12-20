@@ -1,15 +1,9 @@
-/** Default allowed Bot Framework service URL hosts (`*.x` matches any subdomain of x). */
 export const DEFAULT_SERVICE_URL_HOSTS: readonly string[] = [
   'smba.trafficmanager.net',
   '*.botframework.com',
   '*.trafficmanager.net',
 ];
 
-/**
- * Whether a Teams activity serviceUrl is https and its host is allow-listed.
- * @param raw - the serviceUrl.
- * @param hosts - allowed hosts or `*.suffix` patterns.
- */
 export function isAllowedServiceUrl(raw: string, hosts: readonly string[]): boolean {
   let url: URL;
   try {
@@ -38,11 +32,6 @@ function normaliseServiceUrl(value: string): string {
   return origin.toLowerCase() + path + suffix;
 }
 
-/**
- * Compare two service URLs: scheme and host case-insensitive, path case-sensitive, trailing slash ignored.
- * @param a - first URL.
- * @param b - second URL.
- */
 export function sameServiceUrl(a: string, b: string): boolean {
   return normaliseServiceUrl(a) === normaliseServiceUrl(b);
 }

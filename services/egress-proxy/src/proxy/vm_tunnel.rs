@@ -1,5 +1,3 @@
-//! One relayed CONNECT tunnel: what it holds, how it ends and its close line.
-
 use std::future::Future;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,8 +14,6 @@ use crate::decision::emit_tunnel_closed;
 use crate::vm::gate::{cut_signal, Watch};
 use crate::vm::quota::{Metered, TunnelMeter, VmSlot};
 
-/// A tunnel's log identity, its slot under the cap, its per-VM slot and, in
-/// `enforce`, the recheck that can cut it.
 pub(super) struct Tunnel {
     pub(super) host: String,
     pub(super) port: u16,
@@ -26,7 +22,6 @@ pub(super) struct Tunnel {
     pub(super) watch: Option<Watch>,
 }
 
-/// `egress.tunnel_closed` cause for a tunnel cut by the per-VM byte budget.
 const BUDGET_CAUSE: &str = "byte_budget";
 
 fn cause_name(meter: &TunnelMeter, cause: PumpCause) -> &'static str {
@@ -78,7 +73,6 @@ async fn relay(
     emit_tunnel_closed(&tunnel.host, tunnel.port, end.up, end.down, ms, cause);
 }
 
-/// Runs the pump to its end; a cut severs the meter, which ends it with its counts.
 async fn until_end_or_cut(
     pumping: impl Future<Output = PumpEnd>,
     watch: Option<Watch>,

@@ -1,12 +1,4 @@
 #!/usr/bin/env node
-// Test double for the `docker` CLI, used by scripts/backup.test.mjs. It models only what
-// deploy/backup/{backup,restore}.sh call: `docker volume inspect|create`, `docker compose ps|stop|start`
-// and `docker run [-i] -v SRC:DST[:ro] ... IMAGE CMD...`.
-//
-// State lives in $FAKE_DOCKER_STATE: volumes/<name>/ are named volumes, calls.log lists every call.
-// A `run` copies each mount into a scratch tree at its container path, runs CMD there with the
-// container paths /backup and /restore rewritten into that tree, and copies writable mounts back.
-// That checks the script logic (what is read, what is written, what is piped), not Docker itself.
 import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -25,7 +17,6 @@ const args = process.argv.slice(2);
 appendFileSync(join(state, 'calls.log'), `${args.join(' ')}\n`);
 
 if (args[0] === 'volume' && args[1] === 'ls') {
-  // deploy/uninstall.sh: `docker volume ls -q` lists every volume, ours and other projects'.
   for (const n of existsSync(join(state, 'volumes')) ? readdirSync(join(state, 'volumes')) : [])
     console.log(n);
   process.exit(0);
@@ -46,12 +37,6 @@ if (args[0] === 'volume') {
   }
 }
 
-// Update and rollback (deploy/update.sh). Behaviour comes from the environment:
-// FAKE_DOCKER_EXIT_<SERVICE> (dashes as underscores, upper case) is the exit code of a one-shot (default 0),
-// FAKE_DOCKER_PULL_RC, FAKE_DOCKER_UP_RC, FAKE_DOCKER_CONFIG_RC (a failing `config` prints a secret on stderr),
-// FAKE_DOCKER_VAULT_HEALTH (default healthy), FAKE_DOCKER_STALE (space-separated one-shots whose container was last
-// started in 2000, as a leftover of an earlier run), FAKE_DOCKER_DOWN (space-separated services that are not
-// running). `up` records the git HEAD of its working directory in up-heads.log.
 if (args[0] === 'inspect') {
   const svc = args[args.length - 1].replace(/^id-/, '');
   const words = (name) => (process.env[name] ?? '').split(/\s+/).filter(Boolean);
@@ -76,7 +61,6 @@ if (args[0] === 'compose' && args[1] === 'up') {
   process.exit(Number(process.env.FAKE_DOCKER_UP_RC ?? 0));
 }
 if (args[0] === 'compose' && args[1] === 'config' && args.includes('--volumes')) {
-  // Names only, like the real one. FAKE_DOCKER_VOLUMES overrides the list (comma separated).
   const all = process.env.FAKE_DOCKER_VOLUMES
     ? process.env.FAKE_DOCKER_VOLUMES.split(',')
     : [
@@ -156,7 +140,7 @@ if (args[0] === 'run') {
       });
     } else break;
   }
-  const cmd = args.slice(i + 1); // args[i] is the image
+  const cmd = args.slice(i + 1);
   const scratch = mkdtempSync(join(tmpdir(), 'fake-docker-'));
   for (const m of mounts) {
     mkdirSync(dirname(join(scratch, m.dst)), { recursive: true });

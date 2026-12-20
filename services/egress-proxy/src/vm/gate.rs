@@ -1,10 +1,3 @@
-//! Enforcing gate: refuses a VM request to a host the Guard does not allow and
-//! raises one approval for it, and cuts live tunnels whose grant ended.
-//!
-//! A connection never waits on a human: every Guard call is bounded by
-//! `CHECK_TIMEOUT` and any failure refuses. Only `enforce` mode reaches the
-//! Guard from here; `off` and `shadow` pass through untouched and are never cut.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -33,26 +26,18 @@ use crate::decision::{
     UNATTENDED_DESTINATION_NOT_ALLOWED,
 };
 
-/// How often a live tunnel is put to the Guard again.
 pub const RECHECK_EVERY: Duration = Duration::from_secs(30);
-/// Failed rechecks in a row that cut a tunnel.
 pub const MAX_FAILED_RECHECKS: u32 = 2;
-/// `egress.tunnel_closed` cause: the Guard asks for approval again.
 pub const CAUSE_GRANT_ENDED: &str = "grant_ended";
-/// `egress.tunnel_closed` cause: the rechecks kept failing.
 pub const CAUSE_GATE_UNAVAILABLE: &str = "gate_unavailable";
 
 const REASON_USER_CONTROL: &str = "user_control";
 const REASON_NOT_ENFORCING: &str = "not_enforcing";
 
-/// What `CheckEgress` answered.
 pub type GuardAnswer = (EgressDecision, EgressAllowReason);
 
-/// The Guard's two egress calls, abstracted so tests need no network.
 #[tonic::async_trait]
 pub trait GateBackend: Send + Sync {
-    /// Asks whether `agent` of `user` may reach `host` on `port` (0 for 80/443,
-    /// see [`guard_port`]) without an approval.
     async fn check(
         &self,
         user: &str,
@@ -60,7 +45,6 @@ pub trait GateBackend: Send + Sync {
         host: &str,
         port: u16,
     ) -> Result<GuardAnswer, Status>;
-    /// Raises the approval card for a refused `host` and `port`.
     async fn raise(
         &self,
         user: &str,
@@ -111,40 +95,25 @@ impl GateBackend for GuardCheck {
     }
 }
 
-/// Who a VM connection says it is, from its preamble and agent line.
 #[derive(Clone, Copy)]
 pub struct Who<'a> {
-    /// The VM's owner.
     pub user: Option<&'a str>,
-    /// Agent ULID; never the `system` marker.
     pub agent: Option<&'a str>,
-    /// True for the `system` marker.
     pub system: bool,
-    /// Whether routes attached only to `agent` may be used. False where root can act as a sibling
-    /// (#900 part 2): `agent` still counts for approvals, but only all-agents routes apply.
     pub attached_secrets: bool,
-    /// Whether root can act as a sibling on the shared VM (log field only; see
-    /// [`VmHead::shared_root`](super::preamble::VmHead::shared_root)).
     pub shared_root: bool,
-    /// Set when an agent was named but the Guard could not answer whether it is placed on the VM:
-    /// why, as a Guard failure is logged. `agent` is then `None`. The gate answers
-    /// `gate_unavailable` (and logs this reason) and the development rules `dev_gate_unavailable`
-    /// where they would ask about the agent, as in a Guard outage, never the no-agent answer.
     pub placement_failure: Option<&'static str>,
 }
 
 impl Who<'_> {
-    /// The agent whose attached routes may be used, if any.
     #[must_use]
     pub fn route_agent(&self) -> Option<&str> {
         self.agent.filter(|_| self.attached_secrets)
     }
 }
 
-/// User, agent, host and [`guard_port`]: keyed as the Guard keys approvals.
 type Key = (String, String, String, u16);
 
-/// What a recheck of a live tunnel found.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Recheck {
     Keep,
@@ -152,12 +121,10 @@ pub(super) enum Recheck {
     Failed,
 }
 
-/// Asks the Guard for each new connection and each live tunnel.
 pub struct EnforceGate {
     backend: Arc<dyn GateBackend>,
     allowed: Mutex<HashMap<Key, Instant>>,
     permits: Semaphore,
-    /// Apart from `permits`: a burst of rechecks must not refuse new connections.
     recheck_permits: Semaphore,
     live: AtomicUsize,
 }
@@ -174,7 +141,6 @@ fn failed<T>(key: &Key, reason: &str) -> Result<T, ReasonCode> {
 }
 
 impl EnforceGate {
-    /// A gate asking `backend`.
     #[must_use]
     pub fn new(backend: Arc<dyn GateBackend>) -> Self {
         Self {
@@ -186,14 +152,12 @@ impl EnforceGate {
         }
     }
 
-    /// Connections being watched right now.
     #[cfg(test)]
     #[must_use]
     pub fn live_tunnels(&self) -> usize {
         self.live.load(Ordering::SeqCst)
     }
 
-    /// [`EnforceGate::admit_at`] for web traffic.
     pub async fn admit(
         self: &Arc<Self>,
         user: &str,
@@ -203,10 +167,6 @@ impl EnforceGate {
         self.admit_at(user, agent, host, HTTPS_PORT).await
     }
 
-    /// Admits a connection to `host:port` and returns its [`Watch`].
-    ///
-    /// # Errors
-    /// The refusal's reason. Bounded: this never waits on a human.
     pub async fn admit_at(
         self: &Arc<Self>,
         user: &str,
@@ -268,8 +228,6 @@ impl EnforceGate {
         }
     }
 
-    /// Asks the Guard fresh, past the cache: reading it would lengthen the time a
-    /// tunnel can outlive its grant. Waits its turn rather than failing on a burst.
     async fn recheck_key(&self, key: &Key) -> Recheck {
         let turn = timeout(CHECK_TIMEOUT, self.recheck_permits.acquire()).await;
         let Ok(Ok(_permit)) = turn else {
@@ -283,7 +241,6 @@ impl EnforceGate {
         }
     }
 
-    /// [`EnforceGate::recheck_key`] for web traffic.
     #[cfg(test)]
     pub(super) async fn recheck(&self, user: &str, agent: &str, host: &str) -> Recheck {
         let key = (user.to_owned(), agent.to_owned(), host.to_owned(), 0);
@@ -300,8 +257,6 @@ impl EnforceGate {
             .is_some_and(|at| at.elapsed() < CACHE_TTL)
     }
 
-    /// Keeps a normal allow; a cache still full after dropping expired entries
-    /// skips the insert rather than growing.
     fn store(&self, key: &Key) {
         let mut cache = self.lock();
         if cache.len() >= MAX_CACHE_ENTRIES {
@@ -313,8 +268,6 @@ impl EnforceGate {
     }
 }
 
-/// One admitted connection under recheck. It is tracked until dropped, which
-/// also stops its recheck: the loop runs only inside [`Watch::until_cut`].
 pub struct Watch {
     gate: Arc<EnforceGate>,
     key: Key,
@@ -327,8 +280,6 @@ impl Drop for Watch {
 }
 
 impl Watch {
-    /// Rechecks every [`RECHECK_EVERY`] and resolves with the cause once the
-    /// connection must be cut.
     pub async fn until_cut(self) -> &'static str {
         let mut failures = 0;
         loop {
@@ -351,7 +302,6 @@ impl Watch {
     }
 }
 
-/// Resolves when `watch` says to cut; with no watch, never.
 pub async fn cut_signal(watch: Option<Watch>) -> &'static str {
     match watch {
         Some(watch) => watch.until_cut().await,
@@ -359,7 +309,6 @@ pub async fn cut_signal(watch: Option<Watch>) -> &'static str {
     }
 }
 
-/// Runs `served` until it ends or `watch` cuts it; a cut drops it, closing its connection.
 pub async fn until_cut(watch: Option<Watch>, served: impl Future<Output = ()>) {
     tokio::select! {
         () = served => {}
@@ -367,7 +316,6 @@ pub async fn until_cut(watch: Option<Watch>, served: impl Future<Output = ()>) {
     }
 }
 
-/// [`enforce_at`] for web traffic.
 pub async fn enforce(
     cfg: &VmConfig,
     who: Who<'_>,
@@ -376,12 +324,6 @@ pub async fn enforce(
     enforce_at(cfg, who, host, HTTPS_PORT).await
 }
 
-/// The gate's answer for one VM request to the normalized `host` on `port`.
-/// `off` and `shadow` always pass web ports with no watch and refuse others, as
-/// does system traffic; only an agent's connection is watched.
-///
-/// # Errors
-/// The refusal's reason.
 pub async fn enforce_at(
     cfg: &VmConfig,
     who: Who<'_>,
@@ -391,12 +333,6 @@ pub async fn enforce_at(
     enforce_at_listed(cfg, who, host, port, false).await
 }
 
-/// [`enforce_at`] for a destination that may be in the VM private allowlist
-/// (`private_listed`): the private pre-check is skipped, every other rule and
-/// the Guard check still apply.
-///
-/// # Errors
-/// The refusal's reason.
 pub async fn enforce_at_listed(
     cfg: &VmConfig,
     who: Who<'_>,
@@ -408,7 +344,6 @@ pub async fn enforce_at_listed(
     if cfg.gate_mode != GateMode::Enforce {
         return Ok(None);
     }
-    // Refused below anyway; asking first would raise a card for a host nobody can reach.
     let private = literal_ip(host).is_some_and(is_blocked_ip) || is_local_name(host);
     if private && !private_listed {
         return Err(DESTINATION_PRIVATE);
@@ -418,7 +353,6 @@ pub async fn enforce_at_listed(
         return listed.then_some(None).ok_or(DESTINATION_NOT_ALLOWED);
     }
     if let Some(reason) = who.placement_failure {
-        // As a Guard outage is logged; the claimed agent was not confirmed, so none is named.
         emit_enforce(GATE_UNAVAILABLE.0, reason, "", host);
         return Err(GATE_UNAVAILABLE);
     }
@@ -429,7 +363,6 @@ pub async fn enforce_at_listed(
     gate.admit_at(user, agent, host, port).await.map(Some)
 }
 
-/// Startup warning: enforcing with no system hosts refuses all package installs.
 pub fn warn_if_no_system_hosts(cfg: &VmConfig) {
     if cfg.gate_mode == GateMode::Enforce && cfg.system_allowlist.is_empty() {
         tracing::warn!(

@@ -29,7 +29,6 @@ interface MockRoom {
 const CREATED_AT = '2026-03-01T09:00:00.000Z';
 const ROOM_PATH = /^\/v1\/rooms\/([^/]+)$/;
 const MEMBER_PATH = /^\/v1\/rooms\/([^/]+)\/members\/([^/]+)$/;
-/** The Platform's cap on agent members of one room. */
 const MAX_MEMBERS = 8;
 const KNOWN_AGENTS: readonly string[] = [AGENT_A_ID, AGENT_B_ID, AGENT_C_ID];
 
@@ -63,7 +62,6 @@ let rooms = seedRooms();
 const LEADLESS_ID = 'e2e-room-leadless';
 const SEED_LEADLESS_PATH = '/v1/__mock/rooms/leadless';
 
-/** A room made before 2+ agent rooms needed a lead: two agents, no lead. */
 const leadlessRoom = (): MockRoom => ({
   id: LEADLESS_ID,
   title: 'Design review',
@@ -74,10 +72,6 @@ const leadlessRoom = (): MockRoom => ({
   members: [member(LEADLESS_ID, AGENT_A_ID), member(LEADLESS_ID, AGENT_B_ID)],
 });
 
-/**
- * Mock only: POST /v1/__mock/rooms/leadless adds the leadless room. It is opt-in so the rail and
- * quick switcher of every other spec (and their visual baselines) keep the two seeded rooms.
- */
 function seedLeadless(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   if (req.method !== 'POST' || url.pathname !== SEED_LEADLESS_PATH) return false;
   if (!rooms.some((room) => room.id === LEADLESS_ID)) rooms.push(leadlessRoom());
@@ -89,7 +83,6 @@ const SOLO_ID = 'e2e-room-solo';
 const SEED_SOLO_PATH = '/v1/__mock/rooms/solo';
 const CLEAR_PATH = '/v1/__mock/rooms/clear';
 
-/** A room with one member: the empty room offers New agent in it. */
 const soloRoom = (): MockRoom => ({
   id: SOLO_ID,
   title: 'Solo',
@@ -100,10 +93,6 @@ const soloRoom = (): MockRoom => ({
   members: [member(SOLO_ID, AGENT_A_ID)],
 });
 
-/**
- * Mock only: POST /v1/__mock/rooms/solo adds a one-member room, and POST /v1/__mock/rooms/clear
- * (204) removes every room. Both are opt-in, like seedLeadless; resetRooms restores the seed.
- */
 function seedSolo(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   if (req.method !== 'POST') return false;
   if (url.pathname === CLEAR_PATH) {
@@ -117,30 +106,18 @@ function seedSolo(req: IncomingMessage, res: ServerResponse, url: URL): boolean 
   return true;
 }
 
-/** History of each room thread (thread id = room id) that a spec seeded, plus resume events. */
 let roomEvents = new Map<string, RoomEvent[]>();
 
-/** Restores the seeded rooms and forgets the room threads' history. */
 export function resetRooms(): void {
   rooms = seedRooms();
   roomEvents = new Map();
   resetRoomPauses();
 }
 
-/**
- * Removes a permanently deleted agent from every room's members; a room it led promotes its
- * earliest-joined remaining member (see leaveRoom).
- * @param agentId - the deleted agent.
- */
 export function dropAgentFromRooms(agentId: string): void {
   for (const room of rooms) leaveRoom(room, agentId, 'agent_deleted');
 }
 
-/**
- * Takes an agent out of a room like the Platform: when it led, the earliest-joined remaining
- * member (by joined_at, then agent id) becomes the lead, or nobody; the version goes up and a
- * room.lead_changed event joins the room thread's history unless no member remains.
- */
 function leaveRoom(room: MockRoom, agentId: string, reason: string): void {
   room.members = room.members.filter((m) => m.agent_id !== agentId);
   if (room.lead_agent_id !== agentId) return;
@@ -293,7 +270,6 @@ function dropMember(res: ServerResponse, room: MockRoom, agentId: string): void 
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
-/** PUT (add or change wake) and DELETE of /v1/rooms/:id/members/:agentId, with the real 409s. */
 async function handleMember(
   req: IncomingMessage,
   res: ServerResponse,
@@ -320,7 +296,6 @@ function historyOf(roomId: string): RoomEvent[] {
   return events;
 }
 
-/** Mock only: appends `{ event }` to a room thread's history (the Platform records it itself). */
 async function seedEvent(req: IncomingMessage, res: ServerResponse, roomId: string) {
   const event = parse(await readBody(req)).event as RoomEvent | undefined;
   if (!event || typeof event.id !== 'string') {
@@ -335,10 +310,6 @@ const pauseStore = {
   history: historyOf,
 };
 
-/**
- * The room pause routes (see handlePauseRoutes), GET of a room thread's history once it has
- * events, and the mock-only POST /v1/__mock/rooms/:id/events that seeds it.
- */
 function handlePauses(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   if (handlePauseRoutes(req.method, url.pathname, res, pauseStore)) return true;
   const ids = (match: RegExpExecArray | null) => match?.slice(1).map(decodeURIComponent);
@@ -350,23 +321,6 @@ function handlePauses(req: IncomingMessage, res: ServerResponse, url: URL): bool
   return Boolean(seed ?? history?.length);
 }
 
-/**
- * Serves the rooms routes: GET/POST /v1/rooms (the GET filters by `agent_id` membership) and
- * GET/PATCH /v1/rooms/:id (the PATCH honours
- * `expected_version` and answers 409 `version_conflict` with the fresh room), and PUT/DELETE
- * /v1/rooms/:id/members/:agentId (409 `member_limit` at 8; removing the lead promotes, adding
- * a member to a leadless room fills the lead as fillLead says; the
- * `room-member` fault makes them fail, or with mode 'conflict' answer one `member_limit`), and the
- * room pause routes (see handlePauses), and the mock-only POST /v1/__mock/rooms/leadless (see
- * seedLeadless), solo and clear (see seedSolo). Like the Platform, a POST of 2+ agents without a lead is
- * led by the default agent when it is one of them, else the first, and a PATCH clearing the lead of
- * a 2+ agent room answers 409 `lead_required`.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @param defaultAgentId - the user's default agent, if any.
- * @returns true when the route belongs to rooms.
- */
 export function handleRooms(
   req: IncomingMessage,
   res: ServerResponse,

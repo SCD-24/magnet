@@ -1,12 +1,3 @@
-//! Re-delivery of approval decision signals that failed after the decision committed.
-//!
-//! The decider signals the task workflow once; if that fails the decision is committed but
-//! `signalled_at` stays NULL. This sweep finds such approvals across all users and signals
-//! them again. The workflow dedupes per approval id, so a repeat signal is harmless.
-//!
-//! Known limit: a decision made seconds before the approval's TTL can still expire before the
-//! next tick, because `policy.unsignalled_approvals` only returns unexpired approvals.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,7 +9,6 @@ use crate::config::{
 use crate::store::{self, ApprovalDetail, UnsignalledApproval};
 use crate::token::next_delay;
 
-/// The approval as `signal` needs it; only the ids are known to the sweep.
 fn detail_of(row: &UnsignalledApproval) -> ApprovalDetail {
     ApprovalDetail {
         id: row.id.clone(),
@@ -33,9 +23,6 @@ fn detail_of(row: &UnsignalledApproval) -> ApprovalDetail {
     }
 }
 
-/// Signals every unconfirmed decided approval once; a delivered one is marked in a transaction
-/// scoped to its own user. Returns how many approvals were found (and attempted), not how many
-/// deliveries succeeded: a failed signal is logged and picked up by the next sweep.
 pub async fn resignal_once(d: &Deps) -> Result<usize, sqlx::Error> {
     let rows = store::unsignalled_approvals(&d.store, RESIGNAL_BATCH).await?;
     for row in &rows {
@@ -48,14 +35,12 @@ pub async fn resignal_once(d: &Deps) -> Result<usize, sqlx::Error> {
     Ok(rows.len())
 }
 
-/// [`resignal_once`] bounded by `limit`; a timeout is a failure.
 async fn resignal_bounded(d: &Deps, limit: Duration) -> Result<usize, sqlx::Error> {
     tokio::time::timeout(limit, resignal_once(d))
         .await
         .unwrap_or_else(|_| Err(sqlx::Error::PoolTimedOut))
 }
 
-/// Sweeps forever on a timer. Failures back off (doubling, capped) but never stop the loop.
 pub async fn run_resignal_loop(deps: Arc<Deps>) {
     let backoff = (RESIGNAL_BACKOFF_MIN, RESIGNAL_BACKOFF_MAX);
     let mut delay: Option<Duration> = None;

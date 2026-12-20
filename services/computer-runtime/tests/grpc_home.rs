@@ -1,6 +1,3 @@
-//! `files@1` calls on `~/` paths over a real mTLS gRPC channel: they run on the agent's VM
-//! (the fake desktop daemon here) and never reach object storage, while every other files call
-//! still does.
 mod common;
 
 use common::actions::{self, Call};
@@ -11,11 +8,9 @@ use guard_proto::computer::v1::{ExecuteComputerActionRequest, ExecuteFileActionR
 use serde_json::{json, Value};
 use tonic::Code;
 
-/// A `~/` read result as the VM daemon answers it.
 const HOME_READ_RESULT: &[u8] =
     br#"{"content":"export const a = 1;\n","sha256":"ab","offset":0,"next_offset":null,"total_chars":20}"#;
 
-/// A files call of `tool` with `arguments` under a fresh decision, stored in `env` when given.
 fn file_call(env: Option<&Env<actions::Env<Fixture>>>, tool: &str, arguments: Value) -> Call {
     let decision_id = ulid::Ulid::generate().to_string();
     if let Some(env) = env {
@@ -33,7 +28,6 @@ fn file_call(env: Option<&Env<actions::Env<Fixture>>>, tool: &str, arguments: Va
     }
 }
 
-/// The file request agent-worker sends for `call`, with `call`'s token.
 fn file_of(call: &Call) -> ExecuteFileActionRequest {
     ExecuteFileActionRequest {
         decision_id: call.decision_id.clone(),
@@ -49,14 +43,12 @@ fn file_of(call: &Call) -> ExecuteFileActionRequest {
     }
 }
 
-/// Runs a files call of `tool` with `arguments` under a fresh decision; its JSON result.
 async fn run_file(env: &Env<actions::Env<Fixture>>, tool: &str, arguments: Value) -> Value {
     let call = file_call(Some(env), tool, arguments);
     let done = env.worker().execute_file_action(file_of(&call)).await;
     serde_json::from_slice(&done.unwrap().into_inner().result).unwrap()
 }
 
-/// The `(kind, args)` of every input the fake desktop daemon carried out.
 fn inputs(env: &Env<actions::Env<Fixture>>) -> Vec<(String, Vec<String>)> {
     let inputs = env.fixture.desktops.inputs().into_iter();
     inputs.map(|i| (i.kind, i.args)).collect()
@@ -105,7 +97,6 @@ async fn a_home_write_reaches_the_daemon_with_the_arguments_in_order() {
     );
 }
 
-/// Runs a files call whose result need not be JSON (the fake daemon answers home writes empty).
 async fn run_file_raw(env: &Env<actions::Env<Fixture>>, tool: &str, arguments: Value) {
     let call = file_call(Some(env), tool, arguments);
     env.worker()
@@ -122,7 +113,6 @@ async fn a_home_path_that_makes_no_valid_home_call_is_refused_and_never_stored()
         run_file(&env, "view", view).await,
         json!({ "error": "attachment_refused" })
     );
-    // `expected_version` other than 0 is no home write, and `~/` is never an object key.
     let write = json!({ "path": "~/a.md", "content": "x", "expected_version": 3 });
     assert_eq!(
         run_file(&env, "write", write).await,

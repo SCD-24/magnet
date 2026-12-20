@@ -1,24 +1,3 @@
--- Owning component: event-log (schema event_log; thread history shows thread.compacted; idempotent).
--- agent-runtime appends thread.compacted (0275) when it has summarised a thread's older turns; the
--- web app shows it as a divider in the thread, so thread history must return it.
--- 1. event_user_thread_compacted_idx: the thread's thread.compacted events, newest first. A new
---    partial index rather than a new type in event_user_thread_idx (0231): that index's predicate
---    must stay identical to the thread arm's type test, and rebuilding it would lock appends for
---    the build over every thread event.
--- 2. event_log.thread_event_ids is re-created from its newest definition (0236) with every arm
---    kept verbatim and one arm added for thread.compacted, by the index above. Owner, policy and
---    EXECUTE grants are as in 0236. thread.compact_requested (the user's request) stays out of
---    history. Only the caller's own events of the thread itself are returned: a forked thread
---    gets nothing of its parent here (the web app pages the parent itself, cut at the fork).
--- Keep the type in step with EVENT_TYPES in packages/runtime-contracts/src/index.ts.
--- Locks: CREATE INDEX (not CONCURRENTLY: the migrator runs every file inside a transaction) takes
--- a SHARE lock on event_log.event until this migration commits, so appends wait for the build;
--- it holds only thread.compacted events, which agent-runtime has only just been allowed to append,
--- so the build is near instant. lock_timeout bounds only the wait for the lock; on a timeout the
--- transaction rolls back and the next migrate run retries the file.
--- Membership: as in 0236, owning the function needs INHERIT and SET on event_log_thread_lookup, so
--- the migrator grants itself both here and revokes that grant at the end.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 CREATE INDEX IF NOT EXISTS event_user_thread_compacted_idx

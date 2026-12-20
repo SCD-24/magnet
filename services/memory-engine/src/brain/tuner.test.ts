@@ -17,7 +17,6 @@ const CLONE_KEY = keyAt(CLONE, 'shape')!;
 const NONE = pausedGroups([]);
 const KNOBS = knobsOf(DEFAULT_THRESHOLDS, []);
 
-/** Counts as tuner-run reads them: followed evidence, and scored before-call rows of mode on. */
 const review = (followed: number, worked: number, beforeCalls = 0, wasted = 0): Review => ({
   followed,
   worked,
@@ -25,7 +24,6 @@ const review = (followed: number, worked: number, beforeCalls = 0, wasted = 0): 
   wasted,
 });
 
-/** A brain.threshold row as tuner-run selects it (floor/ceiling as written from TUNABLE). */
 function row(name: keyof Thresholds, over: Partial<ThresholdRow> = {}): ThresholdRow {
   const band = TUNABLE.find((t) => t.name === name)!;
   return {
@@ -38,10 +36,8 @@ function row(name: keyof Thresholds, over: Partial<ThresholdRow> = {}): Threshol
   };
 }
 
-/** Thresholds as loadThresholds returns them once brain.threshold holds these values. */
 const at = (over: Partial<Thresholds>): Thresholds => ({ ...DEFAULT_THRESHOLDS, ...over });
 
-/** A lesson as the lifecycle builds it: one observed candidate per task, a day apart before T0. */
 function learned(id: string, tasks: number): Lesson {
   const candidates: Candidate[] = Array.from({ length: tasks }, (_, i) => ({
     ...{ tool: 'shell', program: 'git', subcommand: 'clone', shapeKey: CLONE_KEY },
@@ -56,7 +52,6 @@ function learned(id: string, tasks: number): Lesson {
   return absorbCandidates([], candidates, () => id)[0]!;
 }
 
-/** The lesson after a followed serve that failed, as applyScores folds it in. */
 function followedFailed(l: Lesson): Lesson {
   const occurredAt = new Date(T0 - MS_PER_DAY / 2);
   const evidence = { taskId: `USED-${l.id}`, eventId: `F-${l.id}`, occurredAt };

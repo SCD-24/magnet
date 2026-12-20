@@ -17,21 +17,15 @@ import {
 import { parseLimit } from './paging.js';
 import { storePrAnswer } from './pr-answer.js';
 
-/** Dependencies of the approvals endpoints. */
 export interface ApprovalsDeps {
   pool: pg.Pool;
   guard?: Client<typeof PolicyGuard> | undefined;
-  /** Receives a warning for each failed guard call; absent logs nothing. */
   logger?: ReturnType<typeof createLogger> | undefined;
-  /** NATIVE_DEVELOPMENT; without it a decision's prAnswer is ignored. */
   nativeDevelopment?: boolean | undefined;
 }
 
-/** Match for the decision path. */
 export const DECISION_PATH = /^\/v1\/approvals\/([^/]+)\/decision$/;
-/** Match for the per-agent approvals list path. */
 export const AGENT_APPROVALS_PATH = /^\/v1\/agents\/([^/]+)\/approvals$/;
-/** Path of the approvals list. */
 export const APPROVALS_PATH = '/v1/approvals';
 
 const HTTP_OK = 200;
@@ -55,7 +49,6 @@ const CONFLICTS = new Set([
   'host_not_exact',
 ]);
 
-/** Upper bound on an action hash string (hex SHA-256 is 64). */
 const MAX_ACTION_HASH_LEN = 256;
 
 const decisionBody = z.object({
@@ -80,23 +73,14 @@ interface ApprovalRow {
   convertible: boolean | null;
   not_convertible_reason: string | null;
   origin: unknown;
-  /** Absent reads as unmarked. */
   destination_gate?: boolean | undefined;
   run_id: string | null;
-  /** Absent reads as an ordinary approval. */
   sub_agent_id?: string | null | undefined;
   sub_agent_name?: string | null | undefined;
-  /** Absent reads as no pull-request step. */
   pr_stage?: 'open_pr' | 'merge_pr' | null | undefined;
   pr_ask_once?: boolean | undefined;
 }
 
-/**
- * An approval's thread is the one its task was created in. A sub-agent's task (at any depth) runs
- * on a private thread nobody opens, so its approval is listed in the thread of its root task, the
- * chat the user is in. runtime.sub_agent is read under the caller's row-level security. A pending
- * approval of a cancelled task is left out: nothing will ever act on it.
- */
 const LIST_SQL = `SELECT a.id, a.task_id, a.agent_id, e.payload->>'threadId' AS thread_id, a.action,
     a.risk_class, encode(a.action_hash, 'hex') AS action_hash, a.status, a.expires_at, a.decided_at,
     a.convertible, a.not_convertible_reason, a.origin, a.destination_gate, t.run_id,
@@ -127,12 +111,6 @@ function actionOf(r: ApprovalRow): Record<string, unknown> {
   };
 }
 
-/**
- * Shape one policy.approval row for the API. The guard records `convertible` and
- * `notConvertibleReason` when it asks; rows from before that carry NULL and omit both.
- * @param r - the row.
- * @returns the API approval.
- */
 export function toApproval(r: ApprovalRow): Record<string, unknown> {
   return {
     id: r.id,
@@ -162,13 +140,6 @@ function bad(res: ServerResponse, code: string): void {
   sendError(res, HTTP_BAD_REQUEST, code, code.replace(/_/g, ' '));
 }
 
-/**
- * List the caller's approvals (RLS-scoped), filtered by status and optional thread.
- * @param deps - pool.
- * @param userId - tenant ULID.
- * @param q - query string.
- * @param res - response.
- */
 export async function listApprovals(
   deps: ApprovalsDeps,
   userId: string,
@@ -212,16 +183,8 @@ function preconditionFailure(reason: string): Failure {
   return UNAVAILABLE;
 }
 
-/** Which guard call failed, as named in the warning. */
 type GuardOp = 'decide' | 'list_agent' | 'convert';
 
-/**
- * Log one failed guard call with its Connect code and reason; never the token or body.
- * @param logger - service logger; absent logs nothing.
- * @param op - the guard call that failed.
- * @param target - the approval or agent the call concerned.
- * @param err - what the guard client threw.
- */
 function logGuardFailure(
   logger: ApprovalsDeps['logger'],
   op: GuardOp,
@@ -258,10 +221,6 @@ function parseAgentQuery(
 
 type GuardPage = Awaited<ReturnType<Client<typeof PolicyGuard>['listAgentApprovals']>>;
 
-/**
- * Shape a guard page, adding run ids from one task lookup for the whole page. A pending approval
- * of a cancelled task is dropped: nothing will ever act on it.
- */
 async function agentPage(pool: pg.Pool, userId: string, page: GuardPage): Promise<object> {
   const tasks = await pageTasks(
     pool,
@@ -277,15 +236,6 @@ async function agentPage(pool: pg.Pool, userId: string, page: GuardPage): Promis
   };
 }
 
-/**
- * List one page of an agent's approvals via Policy Guard (tenant = the caller's validated token).
- * @param deps - guard client and pool.
- * @param userId - tenant ULID, scoping the run id lookup.
- * @param agentId - agent id from the path.
- * @param req - request (bearer is forwarded to the guard unchanged).
- * @param q - query string: status, pageToken, limit.
- * @param res - response.
- */
 export async function listAgentApprovals(
   deps: ApprovalsDeps,
   userId: string,
@@ -307,11 +257,9 @@ export async function listAgentApprovals(
     const { status: code, code: error } = guardFailure(err);
     return sendError(res, code, error, error.replace(/_/g, ' '));
   }
-  // A database failure is not the guard's: it propagates like listApprovals' and answers 500.
   sendJson(res, HTTP_OK, await agentPage(deps.pool, userId, page));
 }
 
-/** Conversion refusals (not_convertible, not_approved, ...) keep the guard's own reason. */
 function ruleFailure(err: unknown): string {
   if (err instanceof ConnectError && err.code === Code.FailedPrecondition) return err.rawMessage;
   return guardFailure(err).code;
@@ -361,14 +309,6 @@ async function decideAndConvert(
   };
 }
 
-/**
- * Record a user's decision on an approval via Policy Guard; optionally convert to a rule.
- * @param deps - guard client.
- * @param userId - authenticated caller.
- * @param approvalId - approval id from the path.
- * @param req - request (bearer is forwarded to the guard unchanged).
- * @param res - response.
- */
 export async function decideApproval(
   deps: ApprovalsDeps,
   userId: string,

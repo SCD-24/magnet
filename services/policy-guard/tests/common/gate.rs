@@ -1,4 +1,3 @@
-//! The destination gate's test fixture: a harness in one gate mode with a task in a run.
 #![allow(clippy::result_large_err)]
 
 use std::sync::atomic::Ordering;
@@ -30,7 +29,6 @@ pub struct Fixture {
 }
 
 impl Fixture {
-    /// `mode`, an agent whose `mail` grant is private data, and a running task in a run.
     pub async fn new(mode: GateMode) -> Option<Self> {
         let pool = connect().await?;
         let mut h = Harness::new(Store::from_pool(pool.clone()));
@@ -135,12 +133,10 @@ impl Fixture {
         rows.into_iter().filter_map(|r| r.host).collect()
     }
 
-    /// Whether `CheckEgress` lets this fixture's agent reach `host` with no port named.
     pub async fn egress_decision(&self, host: &str) -> EgressDecision {
         self.egress_decision_on(host, 0).await
     }
 
-    /// Whether `CheckEgress` lets this fixture's agent reach `host` on `port`.
     pub async fn egress_decision_on(&self, host: &str, port: u32) -> EgressDecision {
         let req = CheckEgressRequest {
             user_id: self.seed.user.clone(),
@@ -160,7 +156,6 @@ impl Fixture {
         self.raise_on(agent, host, 0).await
     }
 
-    /// `RaiseEgressApproval` for `host` on `port`.
     pub async fn raise_on(
         &self,
         agent: &str,
@@ -176,7 +171,6 @@ impl Fixture {
         raise_egress_approval(&self.h.deps, req).await.unwrap()
     }
 
-    /// A new `queued` task of this agent in `run`; returns its id.
     pub async fn task_in_run(&self, run: &str) -> String {
         let id = new_id();
         let mut tx = self.seed.tx().await;
@@ -195,7 +189,6 @@ impl Fixture {
         id
     }
 
-    /// The host named by the event an unattended refusal appended for this task.
     pub async fn refused_host_event(&self) -> String {
         let mut tx = self.seed.tx().await;
         let (host,): (String,) = sqlx::query_as(
@@ -249,7 +242,6 @@ pub fn assert_allow(out: &ActionOutcome) {
     assert_eq!(out.outcome, Outcome::Allow as i32, "{out:?}");
 }
 
-/// What a decision looks like to the caller, without its generated ids.
 pub fn shape(out: &ActionOutcome) -> (i32, String, String, bool) {
     (
         out.outcome,
@@ -259,7 +251,6 @@ pub fn shape(out: &ActionOutcome) -> (i32, String, String, bool) {
     )
 }
 
-/// A `web_fetch` of the test URL by `seed`'s agent.
 pub fn fetch_of(seed: &Seed) -> ActionRequest {
     let mut req = seed.request();
     req.tool_ref = "web_fetch@1:fetch".into();
@@ -269,7 +260,6 @@ pub fn fetch_of(seed: &Seed) -> ActionRequest {
     req
 }
 
-/// A `files` read by `seed`'s agent: an action with no host.
 pub fn files_read(seed: &Seed) -> ActionRequest {
     let mut req = seed.request();
     req.tool_ref = "files@1:read".into();

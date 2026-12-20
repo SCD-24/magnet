@@ -27,7 +27,6 @@ const outcome = (requestId: string, status: string, toolRef = 'shell@1:run', err
   event('tool.outcome', { agentId: 'A', toolRef, action: 'run', requestId, status, errorClass });
 const HELD = 'not_run:control_held';
 
-/** As the Guard writes them: snake_case payload, the task id on the event row. */
 const approval = (type: string, requestId: string, approved?: boolean): ThreadItem => {
   seq += 1;
   const payload = { approval_id: 'AP1', request_id: requestId, approved };

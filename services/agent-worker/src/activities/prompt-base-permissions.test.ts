@@ -4,10 +4,6 @@ import { tool } from './prompt-golden-fixture.js';
 import { buildGenerateRequest } from './step-request.js';
 import { input as baseInput } from './step-input-fixture.js';
 
-/**
- * #16 QA P3: tools stay scoped per agent. The shared base only ever names the tools the agent is
- * offered, and the request's tool array is exactly the offered tools.
- */
 describe('the shared base and tool permissions', () => {
   const search = tool('web_search', 'search');
   const files = tool('files', 'read');

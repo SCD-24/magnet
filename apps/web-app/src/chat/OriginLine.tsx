@@ -10,7 +10,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 const UNSAFE_CHARS = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu;
 
-/** Origin is untrusted: control and bidi characters must not reorder the text around it. */
 function clean(text: string): string {
   return text.replace(UNSAFE_CHARS, '').trim();
 }
@@ -25,12 +24,6 @@ function readEntry(raw: unknown): ApprovalOrigin | null {
   return entry;
 }
 
-/**
- * Reads the worker-supplied origin defensively, stripping control and bidi characters; it is
- * display data and nothing branches on it.
- * @param raw - the origin field of an approval, of unchecked shape.
- * @returns the readable entries; an empty list for none; null when unknown or unreadable.
- */
 export function readOrigin(raw: unknown): ApprovalOrigin[] | null {
   if (!Array.isArray(raw)) return null;
   if (raw.length === 0) return [];
@@ -53,30 +46,17 @@ function singleOrigin({ host, firstSeen, via }: ApprovalOrigin, now: number): st
   return parts.join(', ');
 }
 
-/**
- * The origin as one sentence, for a known, non-empty origin.
- * @param entries - readable entries.
- * @param now - current time in ms.
- * @returns the sentence.
- */
 export function originText(entries: ApprovalOrigin[], now: number): string {
   if (entries.length === 1) return singleOrigin(entries[0], now);
   return `based on content from ${hostList(entries)}`;
 }
 
-/** Props of OriginLine. */
 export interface OriginLineProps {
   origin: unknown;
   now: number;
-  /** Whether an unknown origin says so; known and empty ones never do. */
   sayUnknown: boolean;
 }
 
-/**
- * Where the content behind an action came from, as plain text.
- * @param props - the raw origin, current time and whether to report an unknown source.
- * @returns the line, or nothing.
- */
 export function OriginLine({ origin, now, sayUnknown }: OriginLineProps) {
   const entries = readOrigin(origin);
   if (entries === null) {

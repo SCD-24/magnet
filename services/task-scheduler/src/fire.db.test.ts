@@ -48,7 +48,6 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
     return row;
   };
 
-  // Tenant-scoped: bare, scheduler_service misses internal types such as task.created (0110).
   type EventRow = { type: string; source: string; trust: string; payload: Record<string, unknown> };
   const events = (userId: string) =>
     withUserContext(pool, userId, async (c) => {
@@ -96,9 +95,7 @@ describe.skipIf(!DATABASE_URL)('fire against postgres', () => {
         requested_by: 'scheduler',
         goal: 'do the thing',
       });
-      // A firing starts its own run, named by its task.
       expect(rows[0]?.run_id).toBe(rows[0]?.id);
-      // A cron fire has no event, so the task starts untainted.
       expect(rows[0]?.inherited_taint).toEqual([]);
       expect(start).toHaveBeenCalledTimes(1);
       const [name, opts] = start.mock.calls[0] as [

@@ -56,11 +56,9 @@ describe('BUILTIN_SETUPS', () => {
   });
 });
 
-/** The built-in setups with a grant list, with that list. */
 const GRANTING = BUILTIN_SETUPS.flatMap((s) =>
   s.tools === 'user-defaults' ? [] : [{ ...s, grants: s.tools }],
 );
-/** The actions a built-in setup grants of one tool. */
 const grantedOf = (key: string, toolId: string) =>
   GRANTING.find((s) => s.key === key)?.grants.find((g) => g.tool_id === toolId)?.actions ?? [];
 
@@ -103,8 +101,6 @@ describe.each(GRANTING)('built-in setup $key', ({ grants, skills }) => {
 });
 
 describe('the action total of an agent on built-in setups', () => {
-  // Applying a setup adds the actions the agent lacks (platform-api `addSetup`). Every built-in
-  // grant is version 1, so the distinct actions of the concatenated grants are that union.
   const base = [...DEFAULT_AGENT_TOOLS, ...OPT_IN_AGENT_TOOLS];
 
   it.each(BUILTIN_SETUPS)('fits with the defaults and opt-ins plus $key', ({ tools }) => {

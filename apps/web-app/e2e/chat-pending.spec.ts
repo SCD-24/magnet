@@ -30,10 +30,6 @@ const STOP = /^Stop @\S+$/;
 const WORKING_STATUS = '.conversation .status';
 const TASK_ID = fixtureId('task', 1);
 
-/**
- * The running task's task.created (Stop is offered only once its id is known); waits until the
- * page applied it, which shows Send now, so a clock run after it starts from the event.
- */
 async function created(page: Page, app: Harness): Promise<void> {
   app.push({
     id: 'created-stop',
@@ -91,7 +87,6 @@ test.describe('thinking and still working', () => {
     await expect(live(page)).toHaveText('Stopped.');
     await expectComposerEnabled(page);
     await expectNoSeriousViolations(page, THREAD_ROOT);
-    // A stalled timer never fires for a cancelled turn.
     await page.clock.runFor(STALLED_MS * TWO);
     await expect(page.locator('.turn-failure')).toHaveCount(0);
     expect(app.posts).toHaveLength(1);

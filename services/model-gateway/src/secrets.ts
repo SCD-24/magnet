@@ -23,11 +23,8 @@ const HEADER_TOKEN_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 // eslint-disable-next-line no-control-regex -- rejecting control characters is the point
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/;
 const ALL_DIGITS_RE = /^[0-9]+$/;
-// Must match the egress proxy handle segment limit (MAX_SEGMENT_LEN in services/egress-proxy/src/credentials.rs):
-// a longer host is stored but can never be injected.
 const MAX_HOST_LENGTH = 128;
 const MAX_VALUE_LENGTH = 8_192;
-// Bounds of a scheme-headers secret; they match the api-contract and the egress proxy.
 const MIN_INJECTIONS = 2;
 const MAX_INJECTIONS = 4;
 const MAX_HEADER_NAME_LENGTH = 128;
@@ -49,7 +46,6 @@ const FORBIDDEN_HEADER_PREFIX = 'proxy-';
 const SCHEMES = ['bearer', 'basic', 'header', 'headers'] as const;
 type Scheme = (typeof SCHEMES)[number];
 
-/** The handle under which a user secret's credential is stored. */
 const HANDLE_PREFIX = 'user.';
 const handleOf = (name: string): string => `${HANDLE_PREFIX}${name}`;
 
@@ -57,7 +53,6 @@ function checkName(name: string): void {
   if (!NAME_RE.test(name)) throw invalidArgument('name must match [a-z0-9-]{1,40}');
 }
 
-/** A lowercase DNS name: no port, wildcard or IP address (an IPv4 literal has a numeric last label). */
 function checkHost(host: string): void {
   const labels = host.split('.');
   const dns =
@@ -78,7 +73,6 @@ function checkScheme(scheme: string): Scheme {
   return scheme as Scheme;
 }
 
-/** A prefix must already be canonical: one that normalizePrefix would change or refuse is refused. */
 function checkPrefix(prefix: string, host: string): void {
   const result = normalizePrefix(prefix, host);
   if (!result.ok || result.prefix !== prefix)
@@ -107,7 +101,6 @@ const fieldsOf = (r: HostRoute): RoutingFields => ({
   unscopedDefault: r.unscoped_default,
 });
 
-/** Validate a host's route list: each route, and no two routes that could both serve one request. */
 function checkRoutes(routes: readonly ProtoRoute[], host: string): HostRoute[] {
   const checked = routes.map((r) => checkRoute(r, host));
   const clash = checked.some((a, i) =>
@@ -117,7 +110,6 @@ function checkRoutes(routes: readonly ProtoRoute[], host: string): HostRoute[] {
   return checked;
 }
 
-/** Routes sent with a delete: the host is unknown here, so they are checked as for a non-folded host. */
 const NO_HOST = '';
 
 interface PutReq {
@@ -132,10 +124,6 @@ interface PutReq {
   routes: readonly ProtoRoute[];
 }
 
-/**
- * Non-empty, bounded and free of control characters, which covers every byte the egress proxy
- * refuses in a header value.
- */
 function checkValue(value: string): void {
   if (value === '' || value.length > MAX_VALUE_LENGTH || CONTROL_CHARS_RE.test(value)) {
     throw invalidArgument('value is empty, too long or contains control characters');
@@ -166,7 +154,6 @@ function checkInjections(injections: readonly ProtoInjection[]): void {
   }
 }
 
-/** Scheme headers carries injections and ignores header and value; the others take one value. */
 function checkValues(scheme: Scheme, req: PutReq): void {
   if (scheme === 'headers') return checkInjections(req.injections);
   if (req.injections.length > 0)
@@ -174,7 +161,6 @@ function checkValues(scheme: Scheme, req: PutReq): void {
   checkValue(req.value);
 }
 
-/** Validate every field, and require header/username/injections only for their scheme. */
 function checkPut(req: PutReq): { scheme: Scheme; routes: HostRoute[] } {
   if (!isUserId(req.userId)) throw invalidArgument('user_id must be a ULID');
   checkName(req.name);
@@ -200,7 +186,6 @@ const entryOf = ({ name, value, secret }: ProtoInjection): InjectionEntry => ({
   secret,
 });
 
-/** Pre-format the headers and values for verbatim injection by the egress proxy. */
 function format(scheme: Scheme, req: PutReq): UserSecretRecord {
   if (scheme === 'headers') return { injections: req.injections.map(entryOf) };
   if (scheme === 'bearer') return { header: 'Authorization', value: `Bearer ${req.value}` };
@@ -209,31 +194,19 @@ function format(scheme: Scheme, req: PutReq): UserSecretRecord {
   return { header: 'Authorization', value: `Basic ${basic}` };
 }
 
-/**
- * Most time all the Vault calls of one write (PutSecret, DeleteSecret, PutHostRoutes) may take
- * together. It is below the 10 s deadline platform-api puts on these calls, so the gateway stops
- * writing before the caller gives up; each single call is also cut at `VAULT_TIMEOUT_MS`.
- */
 export const VAULT_WRITE_BUDGET_MS = 8_000;
 
-/** The write budget, and the caller's own signal (its deadline or a closed request) when there is one. */
 function budgetSignal(caller: AbortSignal | undefined): AbortSignal {
   const budget = AbortSignal.timeout(VAULT_WRITE_BUDGET_MS);
   return caller === undefined ? budget : AbortSignal.any([budget, caller]);
 }
 
-/** The write generation of a request (0: unconditional) with the signal that ends its Vault calls. */
 function guardOf(req: { generation: bigint }, ctx: HandlerContext): WriteGuard {
   if (req.generation > BigInt(Number.MAX_SAFE_INTEGER))
     throw invalidArgument('generation is too large');
   return { generation: Number(req.generation), signal: budgetSignal(ctx.signal) };
 }
 
-/**
- * Run a Vault-touching step; any non-Connect failure becomes Unavailable with a fixed message. A
- * write whose signal fired (budget spent, caller's deadline passed or request gone) becomes
- * DeadlineExceeded instead: the caller then knows the write may have landed in part.
- */
 async function vaultCall<T>(
   deps: GenerateDeps,
   userId: string,
@@ -256,7 +229,6 @@ async function vaultCall<T>(
   }
 }
 
-/** The deps' store as a user-secret store; a store without the methods cannot serve these RPCs. */
 function secretStore({ store }: GenerateDeps): UserSecretStore {
   const { getHostHandle, putUserSecret, deleteUserSecret, putHostRoutes, getPublicValues } = store;
   const missing = !getHostHandle || !putUserSecret || !deleteUserSecret;
@@ -333,14 +305,6 @@ async function getPublicValues(deps: GenerateDeps, req: { userId: string; name: 
   return { values };
 }
 
-/**
- * Build the UserSecrets service: PutSecret, DeleteSecret, PutHostRoutes and GetPublicValues,
- * callable by platform-api only (`MODEL_GATEWAY_CALLERS.userSecrets`, checked before validation or
- * any Vault access). No value is ever logged or placed in an error, and a secret value is never
- * returned.
- * @param deps - store and logger (and optional caller override).
- * @returns the service implementation.
- */
 export function createUserSecrets(deps: GenerateDeps): Impl {
   const allowed = { ...MODEL_GATEWAY_CALLERS, ...deps.callers }.userSecrets;
   return {

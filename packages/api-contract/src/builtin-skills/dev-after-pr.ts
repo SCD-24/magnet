@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** When to use it, what to read first and what is data. */
 const START: readonly string[] = [
   'Use this when a plan is shipped with a pull request and something happened to it: a ' +
     'follow-up run, a message from the user about the pull request, or a red check. The ' +
@@ -18,7 +17,6 @@ const START: readonly string[] = [
   '   - A plan that is not shipped is not this skill: follow dev-workflow.',
 ];
 
-/** Reading the pull request and reporting it. */
 const READ: readonly string[] = [
   '2. Read the pull request. Use the read tools of the code-host connector you hold. Read ' +
     'its state, its check runs, its head commit and its review comments. Do not call the ' +
@@ -37,7 +35,6 @@ const READ: readonly string[] = [
     'needs_user and the question, put the same question in your reply, and stop.',
 ];
 
-/** Fixing, pushing and replying. */
 const FIX: readonly string[] = [
   '5. Fix it. Call plan__state with to: reopen. Add a fix task for each problem with ' +
     'plan__update. Then build, verify, review and ship exactly as dev-workflow says. A ' +
@@ -69,7 +66,6 @@ const FIX: readonly string[] = [
     'what you did not read.',
 ];
 
-/** dev-after-pr: what to do after a pull request is open and something happens to it. */
 export const DEV_AFTER_PR: DevSkill = {
   key: 'dev-after-pr',
   name: 'dev-after-pr',

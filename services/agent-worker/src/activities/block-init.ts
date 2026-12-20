@@ -1,6 +1,5 @@
 import type { ModelBlock } from '@magnet/runtime-contracts';
 
-/** Content block sent to the gateway. */
 export type BlockInit =
   | { block: { case: 'text'; value: string } }
   | { block: { case: 'toolUse'; value: { id: string; name: string; inputJson: string } } }
@@ -21,11 +20,6 @@ export type BlockInit =
       };
     };
 
-/**
- * Convert a model block to the gateway's content block.
- * @param b - the model block.
- * @returns the gateway block; tool-result parts are passed on when present.
- */
 export function toBlockInit(b: ModelBlock): BlockInit {
   if (b.type === 'text') return { block: { case: 'text', value: b.text } };
   if (b.type === 'tool_use') {

@@ -23,7 +23,6 @@ const CUSTOM_SQL = `INSERT INTO runtime.user_skills (user_id, key, builtin, name
 const PROPOSAL_SQL = `INSERT INTO runtime.skill_proposal (id, user_id, agent_id, task_id, key, kind, name,
     description, instructions, from_outside_content)
   VALUES ($1, $2, $3, $4, $5, 'new', 'n', $6, 'i', false)`;
-/** Every CHECK constraint of one table that mentions `description`. */
 const CHECKS_SQL = `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
   WHERE contype = 'c' AND conrelid = $1::regclass
     AND pg_get_constraintdef(oid) LIKE '%description%'
@@ -34,7 +33,6 @@ const TABLES = ['user_skills', 'skill_proposal'] as const;
 
 type Table = (typeof TABLES)[number];
 
-/** The insert of one row of user A with `description`, per table. */
 const INSERTS: Record<Table, (description: string) => [string, unknown[]]> = {
   user_skills: (description) => [CUSTOM_SQL, [A, `k-${randomUlid().toLowerCase()}`, description]],
   skill_proposal: (description) => [
@@ -43,19 +41,16 @@ const INSERTS: Record<Table, (description: string) => [string, unknown[]]> = {
   ],
 };
 
-/** The description CHECK constraints of `runtime.<table>`, as Postgres prints them. */
 async function descriptionChecks(c: pg.Client, table: Table): Promise<unknown[]> {
   const res = await c.query(CHECKS_SQL, [`runtime.${table}`]);
   return res.rows;
 }
 
-/** The seeded skills@1 row. */
 async function skillsRow(c: pg.Client): Promise<unknown> {
   const res = await c.query(SKILLS_ROW_SQL);
   return res.rows[0];
 }
 
-/** The one description CHECK `table` must hold. */
 const expectedCheck = (table: Table) => ({
   conname: `${table}_description_check`,
   def: `CHECK (((char_length(description) >= 1) AND (char_length(description) <= ${MAX})))`,

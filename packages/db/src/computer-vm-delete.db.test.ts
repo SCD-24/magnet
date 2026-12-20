@@ -26,7 +26,6 @@ const EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, 
 const agent = fixture('DA1');
 const vmId = fixture('DV1');
 
-/** Seed user A, one owned agent, its isolated VM and its settings row (as the migrator). */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `cvd-${A}`]);
@@ -74,8 +73,6 @@ describe.skipIf(!dbUrl)('computer.vm delete support (0067, integration)', () => 
   });
 
   it('denies DELETE on both tables to every other role with computer rights', async () => {
-    // Roles granted anything on the computer schema by migrations: platform_api_computer,
-    // platform_api_reader, policy_owner (column SELECT on action_execution only).
     for (const role of ['platform_api_computer', 'platform_api_reader', 'policy_owner']) {
       await inTx(async (c) => {
         await seed(c);

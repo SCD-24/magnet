@@ -1,33 +1,19 @@
-//! `wake_when` wakes (migrations 0154, 0156): one row per wake an agent registered on its VM, a
-//! plain timer or a wait on one of its background programs. A row is pending while `fired_at` is 0;
-//! a cold boot of its VM marks a pending program wake (`restarted_at`), which the sweep then fires
-//! as `vm_restarted` like any due wake. It ends once, either fired (with a `computer.wake_fired`
-//! event appended in the same transaction) or cancelled (no event). The note is agent-written, untrusted text: it is stored, shown to the
-//! agent and its user and put in the event, but never logged.
-
 use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use crate::config::WakeLimits;
 use crate::store::{StoreError, VmRow};
 
-/// Type of the event appended when a wake fires; read by agent-runtime
-/// (`packages/runtime-contracts/src/wake-when.ts`).
 pub const WAKE_FIRED_EVENT: &str = "computer.wake_fired";
-/// The stored `fired_reason` of a cancelled wake, which appends no event.
 pub const CANCELLED_REASON: &str = "cancelled";
 
-/// What a wake waits for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WakeKind {
-    /// Its deadline.
     Timer,
-    /// The exit of a named background program of its agent, or its deadline.
     Program,
 }
 
 impl WakeKind {
-    /// The stored and published form.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -36,7 +22,6 @@ impl WakeKind {
         }
     }
 
-    /// The kind stored as `s`.
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
         match s {
@@ -47,19 +32,14 @@ impl WakeKind {
     }
 }
 
-/// Why a wake fired (see `config::wake` for when each applies).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FiredReason {
-    /// A timer reached its deadline, or a waited-on program exited.
     Condition,
-    /// A program wake's deadline passed before its program exited.
     Timeout,
-    /// The VM of a program wake cold-booted.
     VmRestarted,
 }
 
 impl FiredReason {
-    /// The stored and published form.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -69,7 +49,6 @@ impl FiredReason {
         }
     }
 
-    /// Why a wake of `kind` fires when its deadline passes.
     #[must_use]
     pub fn at_deadline(kind: WakeKind) -> Self {
         match kind {
@@ -79,43 +58,27 @@ impl FiredReason {
     }
 }
 
-/// One wake. Its `Debug` leaves the note out, so logging a row never logs it.
 #[derive(Clone, PartialEq, Eq)]
 pub struct WakeRow {
-    /// The wake's ULID.
     pub id: String,
-    /// The VM it was registered on.
     pub vm_id: String,
-    /// The agent that registered it.
     pub agent_id: String,
-    /// Owning user.
     pub user_id: String,
-    /// The task that registered it.
     pub task_id: String,
-    /// What it waits for.
     pub kind: WakeKind,
-    /// The waited-on program; `Some` exactly for [`WakeKind::Program`].
     pub program_name: Option<String>,
-    /// The agent's note: untrusted, never logged.
     pub note: String,
-    /// When it fires at the latest, in epoch seconds.
     pub deadline_at: i64,
-    /// When it was registered, in epoch seconds.
     pub created_at: i64,
-    /// When a cold boot of its VM ended its program, in epoch seconds; 0 while it has not.
     pub restarted_at: i64,
 }
 
 impl WakeRow {
-    /// Whether a cold boot ended its program, so its program no longer applies.
     #[must_use]
     pub fn restarted(&self) -> bool {
         self.restarted_at > 0
     }
 
-    /// Why it fires at `now` with no program to ask: `vm_restarted` once a cold boot ended its
-    /// program, else as [`FiredReason::at_deadline`] once its deadline passed; `None` while
-    /// neither.
     #[must_use]
     pub fn due_reason(&self, now: i64) -> Option<FiredReason> {
         if self.restarted() {
@@ -127,8 +90,6 @@ impl WakeRow {
 }
 
 impl WakeRow {
-    /// When it became due, in epoch seconds: its deadline, or the cold boot that ended its program
-    /// when that came first.
     #[must_use]
     pub fn due_since(&self) -> i64 {
         if self.restarted() {
@@ -139,30 +100,18 @@ impl WakeRow {
     }
 }
 
-/// The task that holds a due wake back: the wake sweep defers a wake while its agent has a queued
-/// or running task. Facts only; nothing here fires, drops or changes a wake or a task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WakeHold {
-    /// The queued or running task.
     pub task_id: String,
-    /// Its status: `queued` or `running`.
     pub task_status: String,
-    /// When the task was created, in epoch seconds; 0 when unknown.
     pub task_since: i64,
-    /// Seconds since the wake became due.
     pub held_secs: i64,
-    /// Whether `held_secs` reached the maximum hold age ([`WakeLimits::max_hold_secs`]): a flag
-    /// only, the wake stays pending.
     pub stale: bool,
 }
 
-/// A pending wake of a listing, with the hold on it when it is due and a task holds it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldWake {
-    /// The pending wake.
     pub wake: WakeRow,
-    /// `None` while the wake is not due, or no task holds it, or the holding task could not be
-    /// read.
     pub hold: Option<WakeHold>,
 }
 
@@ -179,19 +128,14 @@ impl std::fmt::Debug for WakeRow {
     }
 }
 
-/// A wake that fired: the row, why and when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FiredWake {
-    /// The wake as registered.
     pub wake: WakeRow,
-    /// Why it fired.
     pub reason: FiredReason,
-    /// When it fired, in epoch seconds.
     pub fired_at: i64,
 }
 
 impl FiredWake {
-    /// The `computer.wake_fired` payload, exactly the `wakeFiredSchema` of runtime-contracts.
     #[must_use]
     pub fn payload(&self) -> Value {
         json!({
@@ -207,40 +151,25 @@ impl FiredWake {
     }
 }
 
-/// The scheduling fields of a pending wake, as the cross-tenant sweep listing returns them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PendingWake {
-    /// The wake's ULID.
     pub id: String,
-    /// Owning user.
     pub user_id: String,
-    /// The VM.
     pub vm_id: String,
-    /// The agent.
     pub agent_id: String,
-    /// What it waits for.
     pub kind: WakeKind,
-    /// When it fires at the latest, in epoch seconds.
     pub deadline_at: i64,
 }
 
-/// How a registration went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Registered {
-    /// Stored, pending.
     Stored,
-    /// Refused: the agent has [`WakeLimits::agent_pending`] pending wakes.
     AgentPendingFull,
-    /// Refused: the user has [`WakeLimits::user_pending`] pending wakes.
     UserPendingFull,
 }
 
-/// Persistence of [`WakeRow`]s. Every call but [`WakeStore::list_pending`] is scoped to one user.
 #[async_trait]
 pub trait WakeStore: Send + Sync {
-    /// Stores `row` as pending unless a cap of `limits` refuses it: pending wakes of its agent and
-    /// of its user.
-    /// The counts and the insert are atomic per user.
     async fn register_wake(
         &self,
         row: &WakeRow,
@@ -248,26 +177,18 @@ pub trait WakeStore: Send + Sync {
     ) -> Result<Registered, StoreError> {
         self.register_wake_releasing(row, limits, &[]).await
     }
-    /// [`Self::register_wake`], where the pending wakes `released` names (by id) do not count
-    /// toward the two pending caps: their program has exited, so they only wait for the sweep to
-    /// fire them.
-    /// An id that names no pending wake of the user changes nothing.
     async fn register_wake_releasing(
         &self,
         row: &WakeRow,
         limits: &WakeLimits,
         released: &[String],
     ) -> Result<Registered, StoreError>;
-    /// The user's pending wakes, of `agent_id` only when given, by deadline then id.
     async fn pending_wakes(
         &self,
         user_id: &str,
         agent_id: Option<&str>,
     ) -> Result<Vec<WakeRow>, StoreError>;
-    /// The pending wakes on `vm`, by deadline then id.
     async fn vm_pending_wakes(&self, vm: &VmRow) -> Result<Vec<WakeRow>, StoreError>;
-    /// Cancels the user's pending wake `wake_id` (of `agent_id` only, when given) at `now`, with
-    /// no event; whether it was pending.
     async fn cancel_wake(
         &self,
         user_id: &str,
@@ -275,7 +196,6 @@ pub trait WakeStore: Send + Sync {
         agent_id: Option<&str>,
         now: i64,
     ) -> Result<bool, StoreError>;
-    /// Cancels every pending wake of `agent_id` on VM `vm_id`; how many.
     async fn cancel_agent_wakes(
         &self,
         user_id: &str,
@@ -283,12 +203,7 @@ pub trait WakeStore: Send + Sync {
         agent_id: &str,
         now: i64,
     ) -> Result<u64, StoreError>;
-    /// Cancels every pending wake of the user whose registering task was cancelled (a Stop);
-    /// how many.
     async fn cancel_stopped_task_wakes(&self, user_id: &str, now: i64) -> Result<u64, StoreError>;
-    /// In one transaction: ends the user's wake `wake_id` as fired for `reason` at `now` while it
-    /// is pending, and then appends [`WAKE_FIRED_EVENT`]. Whether it fired; nothing changes on an
-    /// error, and a wake fires at most once.
     async fn fire_wake(
         &self,
         user_id: &str,
@@ -296,12 +211,7 @@ pub trait WakeStore: Send + Sync {
         reason: FiredReason,
         now: i64,
     ) -> Result<bool, StoreError>;
-    /// Marks every pending, unmarked program wake on `vm` as restarted at `now`, firing nothing;
-    /// a no-op once the stored VM's version is no longer `vm.version`, as for
-    /// [`crate::programs::ProgramStore::clear_vm`]. How many it marked.
     async fn mark_restarted_wakes(&self, vm: &VmRow, now: i64) -> Result<u64, StoreError>;
-    /// One page of pending wakes across users, by deadline then id, after
-    /// `(after_deadline, after_id)`.
     async fn list_pending(
         &self,
         after_deadline: i64,

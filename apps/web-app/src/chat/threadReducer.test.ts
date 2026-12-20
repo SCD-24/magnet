@@ -6,14 +6,12 @@ import { initialThreadState, threadReducer, type ThreadState } from './threadRed
 
 const ENDS = new Set(['task.completed', 'task.failed', 'task.cancelled']);
 
-/** What the thread shows: turns (notes included), pending tasks and task extras. */
 const shown = (state: ChatState) => ({
   turns: state.turns,
   pending: state.pending,
   extras: state.extras,
 });
 
-/** Today's full load: every item in order through the conversation reducer. */
 function fullLoad(log: ThreadItem[], threadId: string): ChatState {
   return log.reduce(
     (state, event) => chatWithSubAgents(state, { type: 'event', event, threadId }),
@@ -21,7 +19,6 @@ function fullLoad(log: ThreadItem[], threadId: string): ChatState {
   );
 }
 
-/** The server's openTasks of a latest page starting at `start`: unfinished tasks created before it. */
 function openTasks(log: ThreadItem[], start: number): ApiEvent[] {
   const ended = new Set(log.filter((e) => ENDS.has(e.type)).map((e) => (e as ApiEvent).task_id));
   return log
@@ -30,7 +27,6 @@ function openTasks(log: ThreadItem[], start: number): ApiEvent[] {
     .reverse();
 }
 
-/** The latest page from the last cut, then each older page down to the first item. */
 function loadInPages(log: ThreadItem[], threadId: string, cuts: number[]): ThreadState {
   const bounds = [0, ...cuts, log.length];
   const start = bounds[bounds.length - 2];
@@ -43,7 +39,6 @@ function loadInPages(log: ThreadItem[], threadId: string, cuts: number[]): Threa
   return state;
 }
 
-/** Every single cut, every pair of cuts, and every fixed page size. */
 function splits(length: number): number[][] {
   const points = Array.from({ length: length + 1 }, (_, i) => i);
   const pairs = points.flatMap((a) => points.filter((b) => b >= a).map((b) => [a, b]));

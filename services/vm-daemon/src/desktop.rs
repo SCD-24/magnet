@@ -1,13 +1,3 @@
-//! Per-agent desktops. Each agent gets its own Linux user, a `0700` home with a Chromium
-//! profile, and an Xvfb + x11vnc pair running as that user inside its own systemd slice. VNC is
-//! reachable only through a `0600` unix socket; no TCP port is ever opened.
-//!
-//! Isolation between agents on one VM rests on four things: distinct uids (>= 20000, so never a
-//! system account), `0700` homes and run directories, a per-service mount namespace that hides
-//! every other home (`ProtectHome=tmpfs` + a bind of the agent's own), and `NoNewPrivileges`
-//! with no sudo or setuid helpers in the image. X displays are reachable by every uid through
-//! abstract sockets, so each Xvfb also requires the agent's own cookie ([`XAUTHORITY_FILE`]).
-
 mod capture;
 mod click_guard;
 mod exec;

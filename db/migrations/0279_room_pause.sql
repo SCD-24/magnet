@@ -1,26 +1,3 @@
--- Owning component: operational-store (adds the room.paused and room.wake_held event types of a
--- user-initiated room pause to event_log.event policies; additive, idempotent). Each policy is
--- re-created from its newest definition (0275) with every predicate kept and only the new types
--- added.
--- 1. room_wake_held_once_idx: one room.wake_held per (user, pauseId, sourceEventId, agentId), so a
---    replayed source event is recorded once through INSERT ... ON CONFLICT DO NOTHING.
--- 2. platform_api_room_events_insert_types: Platform API also appends room.paused (user trust,
---    source platform-api). The pause ends with room.pause_resumed (0063), unchanged: its
---    once-per-(user, threadId, correlationId) index covers a user pause, whose correlationId is
---    the room.paused event's id, also when it held no agent.
--- 3. runtime_insert_types: agent-runtime appends room.wake_held (system trust, source
---    agent-runtime).
--- 4. scheduler_subscriber_read: both types are platform-internal, so they join the NOT IN list
---    (keep it in step with EVENT_TYPES in packages/runtime-contracts/src/index.ts).
--- agent-runtime reads both types inside the user's tenant context, where tenant_isolation (0007)
--- already admits them; no subscriber selects them, so runtime_subscriber_read is unchanged.
--- Thread history returns both through the room.% arm of event_log.thread_event_ids (0276).
--- Locks: CREATE INDEX (not CONCURRENTLY: the migrator runs every file inside a transaction) takes
--- a SHARE lock and DROP POLICY / CREATE POLICY an ACCESS EXCLUSIVE lock on event_log.event until
--- this migration commits. The index holds only a type nothing could append before this file, so
--- its build is one scan; lock_timeout bounds the wait for a lock (on a timeout the transaction
--- rolls back and the next migrate run retries the file).
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 CREATE UNIQUE INDEX IF NOT EXISTS room_wake_held_once_idx

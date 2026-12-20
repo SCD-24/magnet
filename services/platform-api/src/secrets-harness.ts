@@ -24,7 +24,6 @@ export const HTTP_UNAVAILABLE = 503;
 export const PG_UNIQUE_VIOLATION = '23505';
 export const USER = ulid();
 export const OTHER = ulid();
-/** Obviously fake; it must never show up in a response or a log line. */
 export const FAKE_VALUE = 'fake-value-do-not-leak-7f3a9c';
 export const CREATE = {
   name: 'github',
@@ -41,10 +40,8 @@ export const ROUTE_GITHUB = { ...ROUTE_OPEN, handle: 'user.github' };
 export const AGENT_A = ulid();
 export const AGENT_B = ulid();
 
-/** In-memory runtime.user_secret that rolls back to its state at BEGIN, as Postgres would. */
 export interface FakeDb {
   rows: UserSecretRow[];
-  /** What `computer.secrets_placement()` answers; none (no row) when unset. */
   placement?:
     | {
         shared_vm: string | null;
@@ -53,7 +50,6 @@ export interface FakeDb {
         isolated_agents: string[];
       }
     | undefined;
-  /** When set, the next INSERT raises it, as the route-guard trigger would on a lost race. */
   raise?: Error | undefined;
 }
 
@@ -87,11 +83,6 @@ export function row(userId: string, over: Partial<UserSecretRow>): UserSecretRow
 
 const answer = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length });
 
-/**
- * INSERT of a pending row: params are user, name, host, scheme, header, username, ... task,
- * prefixes, agents, unscoped default, respect existing auth, injections (JSON). Only the name is
- * unique here: route conflicts are the trigger's, which the routes also check themselves.
- */
 function insertRow(db: FakeDb, p: unknown[]) {
   const [userId = '', name = '', host = '', scheme = '', header = null, username = null] =
     p as string[];
@@ -115,7 +106,6 @@ function insertRow(db: FakeDb, p: unknown[]) {
   return answer([made]);
 }
 
-/** UPDATE of a status: the SQL of each helper tells which transition it is. */
 function updateRow(db: FakeDb, sql: string, p: unknown[]) {
   if (sql.startsWith('UPDATE runtime.user_secret SET updated_at')) return updateRouting(db, sql, p);
   const mine = db.rows.find((r) => r.user_id === p[0] && r.id === p[1]);
@@ -129,7 +119,6 @@ function updateRow(db: FakeDb, sql: string, p: unknown[]) {
   return answer([mine]);
 }
 
-/** UPDATE of the routing columns of a live row: `column = $n` pairs name the params to set. */
 function updateRouting(db: FakeDb, sql: string, p: unknown[]) {
   const mine = db.rows.find((r) => r.user_id === p[0] && r.id === p[1] && r.status !== 'revoked');
   if (mine === undefined) return answer([]);
@@ -142,27 +131,20 @@ function updateRouting(db: FakeDb, sql: string, p: unknown[]) {
   return answer([mine]);
 }
 
-/** DELETE of a revoked row by id: the role's policy lets nothing else go. */
 function deleteRow(db: FakeDb, p: string[]) {
   const gone = db.rows.filter((r) => r.id === p[0] && r.status === 'revoked');
   db.rows = db.rows.filter((r) => !gone.includes(r));
   return answer(gone.map((r) => ({ id: r.id })));
 }
 
-/**
- * The last number of runtime.user_secret_generation_seq: like the sequence, it is not undone by a
- * ROLLBACK, and a clock that steps back does not lower it.
- */
 let lastGeneration = 0n;
 
-/** nextval of the generation sequence, seeded from the clock as the migration seeds it. */
 function nextGeneration() {
   const clock = BigInt(Date.now()) * 1000n;
   lastGeneration = clock > lastGeneration ? clock : lastGeneration + 1n;
   return answer([{ generation: lastGeneration.toString() }]);
 }
 
-/** A pool whose clients answer the user_secret SQL from `db`. */
 export function fakePool(db: FakeDb): pg.Pool {
   const connect = () => {
     let snapshot: UserSecretRow[] = [];
@@ -189,7 +171,6 @@ export function fakePool(db: FakeDb): pg.Pool {
 }
 
 export const db: FakeDb = { rows: [] };
-/** The gateway request a stub receives; only `routes` is read by the tests. */
 type GatewayRequest = { routes: unknown[] } & Record<string, unknown>;
 type GatewayStub = Mock<(req: GatewayRequest, opts?: { timeoutMs?: number }) => Promise<unknown>>;
 export const putSecret: GatewayStub = vi.fn();
@@ -227,7 +208,6 @@ export function start(secrets: Client<typeof UserSecrets> | undefined): Promise<
   });
 }
 
-/** `good-<name>` is a plain login; `good-<name>-stepup` carries a fresh step-up (acr, auth_time). */
 const verifier: Verifier = {
   async verify(input) {
     const stepUp = (input ?? '').endsWith('-stepup');
@@ -253,7 +233,6 @@ export const seed = (userId: string, over: Partial<UserSecretRow> = {}): UserSec
   return made;
 };
 
-/** Register the server and per-test reset hooks of a secrets route suite. */
 export function useSecretsHarness(): void {
   beforeAll(async () => {
     server = await start(userSecrets);

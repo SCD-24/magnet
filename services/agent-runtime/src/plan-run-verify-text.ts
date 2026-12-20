@@ -25,7 +25,6 @@ const NOT_RUN_WAVE = 'not run for this wave (no changed file under its paths); i
 const FELL_BACK = ' (its affected command names another script; the full command ran)';
 const UNMERGED = 'not marked done - its sub-agent branch is not in the verified commit: ';
 
-/** One attempt as the text shows it. */
 export interface Attempt {
   checkId: string;
   attempt: number;
@@ -38,12 +37,10 @@ export interface Attempt {
   outputTail: string;
 }
 
-/** A check's time budget as the text shows it; `limitS` is set when the run's timeout was lowered to it. */
 export interface BudgetNote extends Budget {
   limitS?: number;
 }
 
-/** What a wave verify adds to the text: the checks it skipped, and those that fell back. */
 export interface WaveLines {
   skipped: { id: string; tier: string }[];
   fellBack: ReadonlySet<string>;
@@ -55,13 +52,11 @@ function ok(a: Attempt): boolean {
 
 const seconds = (ms: number) => Math.round(ms / MS_PER_SECOND);
 
-/** The line of a timed-out check: stopped at its lowered budget timeout, or plainly timed out. */
 function timedOutLine(head: string, note?: BudgetNote): string {
   if (note?.limitS === undefined) return `${head}timed out`;
   return `${head}stopped at its time budget (${note.limitS} s; usual ${seconds(note.medianMs)} s)`;
 }
 
-/** The line of a passed check; a pass over its budget (check_budget `warn`) names the budget. */
 function passedLine(head: string, last: Attempt, note?: BudgetNote): string {
   const line = `${head}passed in ${seconds(last.durationMs ?? 0)} s`;
   if (note === undefined || note.limitS !== undefined || !overBudget(last, note)) return line;
@@ -93,7 +88,6 @@ function outputOf(attempts: Attempt[]): string[] {
   ];
 }
 
-/** The per-check lines and the failed checks' output, in tier then id order. */
 function checkLines(
   attempts: Attempt[],
   unresolved: ReadonlySet<string>,
@@ -117,7 +111,6 @@ function checkLines(
   return [...lines, ...skipped, ...groups.flatMap(outputOf)];
 }
 
-/** What a run's result text is built from. */
 export interface Outcome {
   passed: boolean;
   attempts: Attempt[];
@@ -126,13 +119,10 @@ export interface Outcome {
   unmerged: string[];
   escalate: boolean;
   attemptLimit?: number;
-  /** The time budgets this run applied, per check id; unset when none was. */
   notes?: ReadonlyMap<string, BudgetNote>;
-  /** The checks a wave verify skipped or ran in full after their affected command; unset: none. */
   wave?: WaveLines;
 }
 
-/** The result text: built from the store's answer and the results only, framed as untrusted. */
 export function render(run: PlanRunRow, commit: string, o: Outcome): RunPlanRunResult {
   const scope = run.scope === 'wave' ? `wave ${run.wave ?? ''}` : 'plan';
   const lines = [
@@ -153,7 +143,6 @@ export function render(run: PlanRunRow, commit: string, o: Outcome): RunPlanRunR
   return { content, taint: [PLAN_RUN_UNTRUSTED_TAINT] };
 }
 
-/** One stored result in the shape the text shows. */
 export function attemptOf(r: VerifyResultIn): Attempt {
   return {
     ...{ checkId: r.check_id, attempt: r.attempt, tier: r.tier, ran: r.ran, timedOut: r.timed_out },

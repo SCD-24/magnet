@@ -10,7 +10,6 @@ const SHA256 = 'b'.repeat(64);
 const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 
 type Seed = (c: pg.Client, user: string) => Promise<void>;
-/** Inserts one row for `user` into runtime.`table` as the owner of the store. */
 const owned =
   (sql: string, params: (user: string) => unknown[]): Seed =>
   async (c, user) => {
@@ -64,7 +63,6 @@ const RUNTIME_TABLES: { table: string; seed: Seed }[] = [
   },
   {
     table: 'thread_state',
-    // As the session user: the table's WITH CHECK reads registry.agent, which runtime_owner cannot.
     seed: async (c, user) => {
       await c.query('RESET ROLE');
       await asTenant(c, user);
@@ -92,16 +90,11 @@ const RUNTIME_TABLES: { table: string; seed: Seed }[] = [
   },
 ];
 
-/** Creates user `id`. */
 async function addUser(c: pg.Client, id: string): Promise<void> {
   await asTenant(c, id);
   await c.query(USER_SQL, [id, `dp-${id}`]);
 }
 
-/**
- * Counts the rows of `user` in `schema.table` as the owner under `user` (the owner reads every
- * tenant's feedback reports, 0274, so the user is named too).
- */
 async function count(c: pg.Client, user: string, schema: string, table: string): Promise<number> {
   const role = schema === 'policy' ? 'policy_owner' : 'runtime_owner';
   await asRole(c, role, user);
@@ -110,7 +103,6 @@ async function count(c: pg.Client, user: string, schema: string, table: string):
   return res.rows[0]?.n ?? -1;
 }
 
-/** Deletes user `id` as the session user, in tenant `id`. */
 async function deleteUser(c: pg.Client, id: string): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, id);

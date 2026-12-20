@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import ts from 'typescript';
+import { isExcluded } from './no-comments/allowlist.mjs';
 import { strip, violations } from './no-comments/strip.mjs';
 
 const kept = (path, text) => {
@@ -98,6 +99,34 @@ test('rust: only a SAFETY comment directly above unsafe is kept', () => {
   removed('a.rs', '// SAFETY: fine\nfn f() {}\n', 'fn f() {}\n');
 });
 
+test('rust: a SAFETY comment is kept when rustfmt wraps the statement that holds the unsafe block', () => {
+  kept(
+    'a.rs',
+    'fn f() {\n    // SAFETY: the pointer and length describe the tail.\n    let n =\n        unsafe { g(p, len) };\n}\n',
+  );
+  kept(
+    'a.rs',
+    'fn f() {\n    // SAFETY: `path` is a valid NUL-terminated string.\n    let fd =\n        owned(unsafe { g(p) })?;\n}\n',
+  );
+  removed(
+    'a.rs',
+    'fn f() {\n    // SAFETY: stale.\n    let a = 1;\n    let b = unsafe { g() };\n}\n',
+    'fn f() {\n    let a = 1;\n    let b = unsafe { g() };\n}\n',
+  );
+  removed(
+    'a.rs',
+    'fn f() {\n    // SAFETY: stale.\n    if x {\n        unsafe { g() };\n    }\n}\n',
+    'fn f() {\n    if x {\n        unsafe { g() };\n    }\n}\n',
+  );
+});
+
+test('ts: MIT-MAGIC-COOKIE-1 is not a license, a real MIT mention still is', () => {
+  removed('a.sh', '#!/bin/sh\n# Uses MIT-MAGIC-COOKIE-1 for X auth.\nx=1\n', '#!/bin/sh\nx=1\n');
+  removed('a.ts', '// Xauth MIT-MAGIC-COOKIE-1\nconst a = 1;\n', 'const a = 1;\n');
+  kept('a.ts', '// Licensed MIT\nconst a = 1;\n');
+  kept('a.ts', '// SPDX-License-Identifier: MIT\nconst a = 1;\n');
+});
+
 test('rust: a plain comment above a SAFETY comment is removed, the SAFETY comment stays', () => {
   removed(
     'a.rs',
@@ -159,6 +188,31 @@ test('go: line and block comments are removed, directives and strings stay', () 
   removed('a.go', 'package main\n\n// Doc.\nfunc main() {}\n', 'package main\n\nfunc main() {}\n');
   kept('a.go', 'package main\n\nvar a = "http://x"\nvar b = `// raw`\nvar c = \'/\'\n');
   kept('a.go', '//go:build linux\n\npackage main\n');
+});
+
+test('go: only the 3-line attribution block of infra/temporal-server/main.go is kept', () => {
+  const header = [
+    '// Magnet Temporal server: the start-up of go.temporal.io/server v1.32.3 cmd/server/main.go (MIT, Copyright (c)',
+    "// 2025 Temporal Technologies Inc.) with one change: the frontend authorizer and claim mapper are Magnet's",
+    '// (package authz, #946) instead of the ones chosen by the `global.authorization` config block.',
+  ].join('\n');
+  const path = 'infra/temporal-server/main.go';
+  const body = 'package main\n\nimport (\n\t_ "a/mysql" // needed to load mysql plugin\n)\n';
+  const bodyStripped = 'package main\n\nimport (\n\t_ "a/mysql"\n)\n';
+  kept(path, `${header}\n${bodyStripped}`);
+  removed(
+    path,
+    `${header}\n// Keep in step with the pinned version.\n${body}`,
+    `${header}\n${bodyStripped}`,
+  );
+  removed(
+    path,
+    `${header}\n${body}\n// Magnet (#946): note\nfunc f() {}\n`,
+    `${header}\n${bodyStripped}\nfunc f() {}\n`,
+  );
+  kept(path, `${header} extra\n${bodyStripped}`);
+  kept(path, `// stale header (MIT, Copyright (c) X)\n${bodyStripped}`);
+  kept('other/main.go', `${header}\n// Keep in step.\n${bodyStripped}`);
 });
 
 test('unknown extensions and excluded paths are not scanned', () => {
@@ -243,4 +297,94 @@ test('ts: tool-reading comments are kept', () => {
   ]) {
     kept('a.ts', `const a = 1;\n${d}const b = 2;\n`);
   }
+});
+
+test('jsx: braces next to whitespace-only text without a newline keep the children unchanged (N1)', () => {
+  for (const code of [
+    'const x = <p><b/> {/* c */} <i/></p>;\n',
+    'const x = <p><b/>\n  {/* c */} <i/></p>;\n',
+    'const x = <p><b/>{/* c */}<i/></p>;\n',
+    'const x = <p>{x}\n  {/* c */} {y}</p>;\n',
+    'const x = <p>{/* c */} <i/></p>;\n',
+  ]) {
+    assert.equal(jsxChildren(strip('a.tsx', code)), jsxChildren(code), code);
+    assert.deepEqual(violations('a.tsx', strip('a.tsx', code)), [], code);
+  }
+});
+
+test('jsx: braces between tags are still removed when the text around them is only layout', () => {
+  removed(
+    'a.tsx',
+    'const x = <p>\n  <b />{/* c */}\n  <i />\n</p>;\n',
+    'const x = <p>\n  <b />\n  <i />\n</p>;\n',
+  );
+  removed('a.tsx', 'const x = <p><b />{/* c */}</p>;\n', 'const x = <p><b /></p>;\n');
+});
+
+test('shell: a hash right after a process substitution or array assignment is part of the word (N2)', () => {
+  kept('a.sh', 'diff <(ls)#x\n');
+  kept('a.sh', 'cat >(tee f)#x\n');
+  kept('a.sh', 'a=(x y)#z\n');
+  removed('a.sh', 'diff <(ls) # note\n', 'diff <(ls)\n');
+  removed('a.sh', 'a=(x y) # note\n', 'a=(x y)\n');
+  removed('a.sh', 'diff <(ls # inner\n) b\n', 'diff <(ls\n) b\n');
+});
+
+test('jsx: removing a comment container never adds or drops a text child (R2)', () => {
+  for (const code of [
+    'const x = <p><b/>{/* c */}<i/></p>;\n',
+    'const x = <p>{x}{/* c */}{y}</p>;\n',
+    'const x = <p>{/* c */}</p>;\n',
+    'const x = <>{/* c */}</>;\n',
+    'const x = <p>{/* c */}<i/></p>;\n',
+    'const x = <p>{x}{/* c */}</p>;\n',
+    'const x = <p><b>x</b> {/* c */}\n<i>y</i></p>;\n',
+  ]) {
+    const out = strip('a.tsx', code);
+    assert.deepEqual(violations('a.tsx', out), [], code);
+    assert.equal(jsxChildren(out), jsxChildren(code), code);
+  }
+});
+
+test('go: only a line feed is a newline, so other terminators in a comment add no break', () => {
+  for (const terminator of ['\r', '\u2028', '\u2029']) {
+    removed(
+      'a.go',
+      `package m\n\nfunc g() (err error) {\n\treturn /*${terminator}*/ h()\n}\n`,
+      'package m\n\nfunc g() (err error) {\n\treturn h()\n}\n',
+    );
+  }
+  removed(
+    'a.go',
+    'package m\n\nfunc g() (err error) {\n\treturn /*\n*/ h()\n}\n',
+    'package m\n\nfunc g() (err error) {\n\treturn\nh()\n}\n',
+  );
+});
+
+test('ts: every line terminator in a removed comment keeps the statement break (R4)', () => {
+  const emit = (code) =>
+    ts
+      .transpileModule(code, { compilerOptions: { target: 'esnext', removeComments: true } })
+      .outputText.replace(/\s+/g, ' ');
+  for (const code of [
+    'function f(){ return /*\r*/ 1; }\n',
+    'function f(){ return /*\u2028*/ 1; }\n',
+    'function f(){ return /*\u2029*/ 1; }\n',
+    'function f(){ return // c\u2028 1; }\n',
+    'function f(){ return // c\u2029 1; }\n',
+    'function f(){ return // c\r 1; }\n',
+  ]) {
+    const out = strip('a.ts', code);
+    assert.deepEqual(violations('a.ts', out), [], JSON.stringify(code));
+    assert.equal(emit(out), emit(code), JSON.stringify(code));
+  }
+});
+
+test('skill source documents and connector fixtures are data and stay excluded', () => {
+  assert.ok(isExcluded('packages/api-contract/src/builtin-skills/sources/engineering-skills.md'));
+  assert.ok(isExcluded('packages/api-contract/src/builtin-skills/sources/testing-skills.md'));
+  assert.ok(isExcluded('services/connector-runner/src/connectors/fixtures/a.ts'));
+  assert.ok(
+    !isExcluded('packages/api-contract/src/builtin-skills/engineering/caching-strategy.ts'),
+  );
 });

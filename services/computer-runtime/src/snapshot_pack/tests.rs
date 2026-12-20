@@ -1,4 +1,3 @@
-//! Round-trip, tamper, truncation and arbitrary-input tests of the MPK2 pack.
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
@@ -12,7 +11,6 @@ use proptest::prelude::*;
 use super::*;
 
 const PAGE: usize = PAGE_SIZE as usize;
-/// Two pages per frame, so small inputs still span several frames.
 const SMALL_FRAME: u32 = 2 * PAGE_SIZE;
 
 fn owner() -> SnapshotOwner {
@@ -36,12 +34,10 @@ fn page(fill: u8) -> Vec<u8> {
     vec![fill; PAGE]
 }
 
-/// A memory file from per-page fills; `0` is a zero page.
 fn memory(fills: &[u8]) -> Vec<u8> {
     fills.iter().flat_map(|f| page(*f)).collect()
 }
 
-/// A fill that is not compressible to nothing, so frames have real content.
 fn noisy(seed: u8, pages: usize) -> Vec<u8> {
     (0..pages * PAGE)
         .map(|i| seed.wrapping_add((i as u32).wrapping_mul(2_654_435_761) as u8) | 1)
@@ -76,7 +72,6 @@ async fn pack(mem: &[u8]) -> (Vec<u8>, PackSummary) {
     pack_with(mem, &[], SMALL_FRAME).await
 }
 
-/// Reads a whole pack and rebuilds the memory file, asserting the chunk invariants.
 async fn unpack(bytes: &[u8], digest: Digest32) -> Result<Vec<u8>, PackError> {
     let mut r = PackReader::open(bytes, digest, &owner()).await?;
     let mut mem = vec![0u8; to_usize(r.manifest().mem_size)?];
@@ -101,7 +96,6 @@ fn run<F: std::future::Future>(f: F) -> F::Output {
 }
 
 fn arb_memory() -> impl Strategy<Value = Vec<u8>> {
-    // Mostly zero pages, some distinct fills, up to 40 pages.
     proptest::collection::vec(prop_oneof![4 => Just(0u8), 3 => 1u8..=255], 0..40)
         .prop_map(|fills| memory(&fills))
 }
@@ -132,7 +126,6 @@ proptest! {
         major in prop_oneof![Just(2u16), any::<u16>()],
         manifest_len in 0u32..400,
     ) {
-        // A header that matches the expected digest, so the fuzz reaches the manifest parser.
         let manifest: Vec<u8> = tail.iter().copied().take(manifest_len as usize).collect();
         let digest = sha256(&manifest);
         let mut bytes = Vec::new();
@@ -161,8 +154,6 @@ proptest! {
             let (mut bytes, s) = pack_with(&mem, &[("vmstate", b"state-bytes")], SMALL_FRAME).await;
             let i = at.index(bytes.len());
             bytes[i] ^= delta;
-            // Either some typed error, or (only for the minor version and header padding) the
-            // very same memory; never different bytes and never a panic.
             if let Ok(back) = unpack(&bytes, s.manifest_sha256).await {
                 prop_assert_eq!(back, mem);
             }
@@ -186,8 +177,6 @@ async fn empty_and_all_zero_memory_have_no_frames() {
 
 #[tokio::test]
 async fn two_region_layout_round_trips_with_exact_offsets() {
-    // Two guest regions in one memory file, as Firecracker lays them out around the PCI hole:
-    // pages 0..4 and 12..17, with zeroes (not yet touched pages) between and after.
     let mut mem = vec![0u8; 24 * PAGE];
     let (a, b) = (noisy(1, 4), noisy(7, 5));
     mem[..4 * PAGE].copy_from_slice(&a);
@@ -214,7 +203,6 @@ async fn two_region_layout_round_trips_with_exact_offsets() {
     while let Some(c) = r.next_chunk().await.unwrap() {
         seen.push((c.file_offset, c.data.len()));
     }
-    // Frames hold two pages, and a frame spanning the two extents is cut at the gap.
     assert!(seen.iter().all(|(off, len)| {
         let (s, e) = (*off, off + *len as u64);
         (e <= 4 * PAGE as u64) || (s >= 12 * PAGE as u64 && e <= 17 * PAGE as u64)
@@ -235,7 +223,6 @@ async fn state_blobs_come_first_and_are_verified() {
         .await
         .unwrap();
     assert_eq!(&r.state_blob("devices").await.unwrap()[..], b"DEV");
-    // `vmstate` was read past to reach `devices`.
     assert!(matches!(
         r.state_blob("vmstate").await,
         Err(PackError::MissingBlob(_))
@@ -249,7 +236,6 @@ async fn state_blobs_come_first_and_are_verified() {
         got += c.data.len();
     }
     assert_eq!(got, mem.len());
-    // After the data started, blobs are gone.
     assert!(matches!(
         r.state_blob("devices").await,
         Err(PackError::MissingBlob(_))
@@ -270,7 +256,6 @@ async fn flipped_frame_byte_gives_frame_digest_before_that_frames_chunks() {
             .iter()
             .map(|f| f.compressed_len as usize)
             .sum::<usize>();
-    // Flip one byte inside frame 1.
     bytes[data_start + frames[0].compressed_len as usize + 1] ^= 0x40;
     let mut r = PackReader::open(bytes.as_slice(), s.manifest_sha256, &owner())
         .await
@@ -281,7 +266,6 @@ async fn flipped_frame_byte_gives_frame_digest_before_that_frames_chunks() {
         r.next_chunk().await,
         Err(PackError::FrameDigest { index: 1 })
     ));
-    // The reader does not continue after a failure.
     assert!(matches!(r.next_chunk().await, Err(PackError::Poisoned)));
 }
 
@@ -305,7 +289,6 @@ async fn flipped_manifest_or_header_digest_gives_manifest_digest() {
 async fn a_pack_that_hashes_differently_from_the_stored_digest_is_refused() {
     let (bytes, s) = pack(&noisy(2, 3)).await;
     let (other, _) = pack(&noisy(5, 3)).await;
-    // A self-consistent pack from elsewhere, whose digest is not the one Postgres holds.
     let err = PackReader::open(other.as_slice(), s.manifest_sha256, &owner())
         .await
         .unwrap_err();
@@ -385,7 +368,6 @@ async fn bad_magic_and_unsupported_major_are_typed() {
         PackReader::open(v3.as_slice(), s.manifest_sha256, &owner()).await,
         Err(PackError::UnsupportedMajor(3))
     ));
-    // A later minor version is accepted.
     let mut v2_1 = bytes;
     v2_1[6..8].copy_from_slice(&1u16.to_le_bytes());
     assert!(
@@ -427,8 +409,6 @@ async fn lengths_are_bounded_before_anything_is_read_or_allocated() {
             "{manifest_len}/{header_len}: {err:?}"
         );
     }
-    // A manifest as long as the cap, on a stream that has nothing: refused as truncated,
-    // after reading only what arrived.
     let h = header(MANIFEST_MAX, d, 60);
     assert!(matches!(
         PackReader::open(h.as_slice(), d, &owner()).await,
@@ -436,7 +416,6 @@ async fn lengths_are_bounded_before_anything_is_read_or_allocated() {
     ));
 }
 
-/// Builds a manifest, hashes it and opens a reader over it, for tables that break a rule.
 async fn open_with(m: &Manifest) -> Result<(), PackError> {
     let body = encode_manifest(m).unwrap();
     let d = sha256(&body);
@@ -551,7 +530,6 @@ async fn manifest_tables_that_break_a_rule_are_bounds_errors() {
 #[tokio::test]
 async fn a_table_count_larger_than_the_manifest_is_refused_without_allocating() {
     let mut body = encode_manifest(&base_manifest()).unwrap();
-    // Patch the extent count (after page_size, mem_size, five strings and created_at).
     let at = 4
         + 8
         + 2
@@ -576,7 +554,6 @@ async fn a_table_count_larger_than_the_manifest_is_refused_without_allocating() 
 
 #[tokio::test]
 async fn a_frame_that_lies_about_its_size_is_a_decompress_error() {
-    // A frame with a valid digest whose content is not zstd for the declared size.
     let good = zstd::bulk::compress(&page(7), 1).unwrap();
     let mut m = base_manifest();
     m.extents = vec![Extent {
@@ -621,7 +598,6 @@ async fn unaligned_memory_and_existing_spool_are_refused_and_the_spool_is_kept_o
     assert!(write_pack(&mem, &[], &meta(), &spool, Vec::new())
         .await
         .is_err());
-    // The pack did not create it, so it must not delete it.
     assert_eq!(std::fs::read(&spool).unwrap(), b"someone else's file");
 }
 
@@ -657,7 +633,6 @@ async fn a_state_blob_over_the_cap_is_refused_on_write() {
     assert!(matches!(err, PackError::Bounds(_)));
 }
 
-/// MPK1 as the Python spike wrote it: `<4sQQI` header, `<QQ` extents, and one zstd stream.
 fn mpk1_files(mem: &[u8]) -> (Vec<u8>, Vec<u8>) {
     let mut ext: Vec<(u64, u64)> = Vec::new();
     let mut data = Vec::new();
@@ -682,7 +657,6 @@ fn mpk1_files(mem: &[u8]) -> (Vec<u8>, Vec<u8>) {
     (idx, zstd::encode_all(data.as_slice(), -1).unwrap())
 }
 
-/// Test-only MPK1 to MPK2 converter: rebuilds the sparse memory file, then packs it.
 async fn mpk1_to_mpk2(idx: &[u8], zst: &[u8], dir: &Path) -> (Vec<u8>, PackSummary) {
     assert_eq!(&idx[..4], b"MPK1");
     let size = u64::from_le_bytes(idx[12..20].try_into().unwrap());
@@ -721,8 +695,6 @@ async fn spike_fixtures_convert_to_mpk2_and_the_reader_rejects_mpk1() {
     ));
 }
 
-/// The 4 GiB size comparison with the Python tool needs the file and about a minute; run it
-/// by hand with `cargo test -p computer-runtime snapshot_pack -- --ignored`.
 #[tokio::test]
 #[ignore = "4 GiB sparse file; compares sizes with fc_mempack.py by hand"]
 async fn large_sparse_memory_file_packs_to_the_non_zero_bytes_only() {

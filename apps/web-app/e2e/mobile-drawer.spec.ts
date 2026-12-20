@@ -7,7 +7,6 @@ const MOBILE_VIEWPORT = { width: 390, height: 844 };
 const DESKTOP_WIDTH = 1280;
 const HEADER_HEIGHT = 56;
 const TAP_TARGET = 44;
-/** The drawer is 85vw up to 320px. */
 const DRAWER_MAX_WIDTH = 320;
 const TAB_PRESSES = 8;
 const HALF = 2;
@@ -21,7 +20,6 @@ const menuButton = (page: Page): Locator => page.getByRole('button', { name: 'Op
 const drawer = (page: Page): Locator => page.getByRole('dialog', { name: 'Agents' });
 const nav = (page: Page): Locator => page.getByRole('navigation', { name: 'Agents' });
 
-/** Whether the element holding focus is inside the given locator. */
 function focusInside(container: Locator): Promise<boolean> {
   return container.evaluate((node) => node.contains(document.activeElement));
 }
@@ -29,8 +27,6 @@ function focusInside(container: Locator): Promise<boolean> {
 async function openDrawer(page: Page): Promise<void> {
   await menuButton(page).click();
   await expect(drawer(page)).toBeVisible();
-  // The drawer's Escape and Tab handlers and its initial focus are set up in one effect pass after
-  // it renders, so focus inside the drawer means a key press now reaches them.
   await expect.poll(() => focusInside(drawer(page))).toBe(true);
 }
 
@@ -74,7 +70,6 @@ test('opens a modal left drawer with focus on the selected agent', async ({ page
   await openDrawer(page);
   await expect(drawer(page)).toHaveAttribute('aria-modal', 'true');
   await expect(menuButton(page)).toHaveAttribute('aria-expanded', 'true');
-  // The drawer slides in, so wait for it to settle against the left edge.
   await expect.poll(async () => (await drawer(page).boundingBox())?.x).toBe(0);
   const box = await drawer(page).boundingBox();
   expect(box?.width).toBeLessThanOrEqual(DRAWER_MAX_WIDTH);

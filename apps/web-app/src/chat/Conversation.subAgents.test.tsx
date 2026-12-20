@@ -58,12 +58,10 @@ const completed = (taskId: string, extra?: Extra) =>
   event(`D${taskId.slice(-1)}`, 'task.completed', { taskId }, extra);
 const failed = (taskId: string, extra?: Extra) =>
   event(`F${taskId.slice(-1)}`, 'task.failed', { taskId, code: 'provider' }, extra);
-/** The list once the server cancelled what the ended task left running. */
 const SETTLED = TREE.map((s) =>
   s.status === 'running' ? { ...s, status: 'cancelled' as const } : s,
 );
 
-/** A delegation the agent sent while its task ran, and the helper's result: one chain card. */
 const delegation = (id: string, kind: 'delegation' | 'delegation_result'): ThreadItem => ({
   type: 'agent_message',
   id: `01HZX3Q8V0K6M2N4P5R7S9T0M${id}`,
@@ -105,9 +103,7 @@ function setup(history?: ThreadItem[], listed: SubAgentsResponse = { sub_agents:
     </SubAgentsProvider>,
   );
   const emit = (item: ThreadItem): void => act(() => handlers.current?.onEvent(item));
-  /** The task's own alive frame: nothing about sub-agents on it. */
   const alive = (taskId: string): void => act(() => handlers.current?.onAlive?.(taskId));
-  /** The stream repeated a sub-agent's alive frame for this task. */
   const subAgentAlive = (taskId: string): void =>
     act(() => {
       handlers.current?.onAlive?.(taskId);
@@ -266,7 +262,6 @@ describe('sub-agents in a conversation', () => {
     await settle();
     emit(failed(TASK, { sub_agents: 3 }));
     await settle();
-    // The list was asked for before the server cancelled the two still running.
     const card = document.querySelector('li.turn-failure') as HTMLElement;
     expect(within(card).getByRole('button', { name: '3 sub-agents · 2 running' })).toBeVisible();
     const calls = load.mock.calls.length;

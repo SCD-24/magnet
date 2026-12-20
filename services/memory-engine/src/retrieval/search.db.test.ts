@@ -1,8 +1,3 @@
-/**
- * search and callerScope over real Postgres, as memory-engine's own roles. Every test runs in one
- * transaction that takes the migration lock first and is rolled back (inTx of
- * retrieval-harness.ts), over the two-user world of seedWorld. Skipped without DATABASE_URL.
- */
 import { readFileSync } from 'node:fs';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { FUSION_K, SearchInput } from '@magnet/api-contract/retrieval';
@@ -38,7 +33,6 @@ const TAINT_CASES = JSON.parse(
 ) as TaintCase[];
 
 const MODEL = 'provider:model';
-/** Every skill key of the world, of either user: more than any caller's own list holds. */
 const ALL_KEYS = ['open-skill', 'own-skill', 'peer-skill', 'off-skill', 'other-skill'];
 const NEVER = ['peerMemory', 'untrustedMemory', 'peerTurn', 'peerSkill'];
 const OTHER_USER = ['otherMemory', 'otherTurn', 'otherSkill'];
@@ -54,9 +48,7 @@ const SOURCE_SETS: RetrievalSource[][] = [
   ['memory', 'history', 'skills', 'files'],
 ];
 
-/** The seeded rows a result holds, by name (a row's content is `harbour <name>`), sorted. */
 const names = (hits: Hit[]): string[] => hits.map((h) => h.snippet.split(' ')[1] ?? '').sort();
-/** The same, in result order. */
 const ordered = (hits: Hit[]): string[] => hits.map((h) => h.snippet.split(' ')[1] ?? '');
 
 describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', () => {
@@ -68,7 +60,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
     await pool.end();
   });
 
-  /** Seeds the world, switches to memory-engine's roles and runs `fn` as the first user. */
   const world = (fn: (c: pg.PoolClient, w: World) => Promise<void>): Promise<void> =>
     inTx(pool, unique(), async (c) => {
       await createEngineRole(c);
@@ -78,7 +69,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
       await fn(c, w);
     });
 
-  /** A search of the world's agent in the world's thread; `harbour` matches every seeded row. */
   const query = (w: World, over: Partial<SearchQuery> = {}): SearchQuery => ({
     agentId: w.agent,
     threadId: w.thread,
@@ -91,7 +81,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
     ...over,
   });
 
-  /** A memory chunk with its own content, seeded under the roles of the test. */
   const plant = (c: pg.PoolClient, w: World, seed: Partial<ChunkSeed>): Promise<string> =>
     seedChunk(c, w.user, { source: 'memory', ...seed });
 
@@ -102,7 +91,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
         expect(found.filter((n) => [...NEVER, ...OTHER_USER].includes(n))).toEqual([]);
         expect(found.length).toBeGreaterThan(0);
       }
-      // The other user's rows carry this agent and this thread: only their user differs.
       await asTenant(c, w.other);
       expect(names(await search(c, query(w)))).toEqual([...OTHER_USER].sort());
     });
@@ -124,7 +112,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
         taint: [],
         score: expect.any(Number) as number,
       });
-      // A turn of the calling thread another agent wrote, and one this agent wrote elsewhere.
       expect(byName.get('threadTurn')).toMatchObject({
         source: 'history',
         ref: w.refs['threadTurn'],
@@ -142,7 +129,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
       expect(names(any)).toEqual(['teamMemory']);
       expect(await search(c, query(w, { query: 'zebra quokka' }))).toEqual([]);
       expect(await search(c, query(w, { query: '!!! ?' }))).toEqual([]);
-      // A vector without a model, or a model without a vector, stays keyword-only.
       expect(names(await search(c, query(w, { query: 'ownMemory' }), [1, 0]))).toEqual([
         'ownMemory',
       ]);
@@ -162,7 +148,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
       expect(names(fused)).toEqual(['both', 'keyword', 'vector']);
       expect(fused[0]?.score).toBeCloseTo(1 / (FUSION_K + 1) + 1 / (FUSION_K + 2));
       expect(names(await search(c, req))).toEqual(['both', 'keyword']);
-      // The vector leg carries the scope rule too: a private row of the other agent stays out.
       const hidden = { scope: 'private', agent: w.peer, vector: [1, 0], model: MODEL };
       await plant(c, w, { content: 'hidden vector', ...hidden });
       expect(names(await search(c, req, [1, 0]))).toEqual(['both', 'keyword', 'vector']);
@@ -179,7 +164,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
         'middle',
         'older',
       ]);
-      // One hit per leg at the same rank ties on score: the newer one comes first.
       const at = '2026-04-01T00:00:00Z';
       await plant(c, w, { content: 'reef keywordleg' });
       await plant(c, w, { content: 'coral vectorleg', at, vector: [1, 0], model: MODEL });
@@ -200,10 +184,8 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
     await world(async (c, w) => {
       const skills = (onlyRefs: string[], sources: RetrievalSource[] = ['skills']) =>
         search(c, query(w, { sources, onlyRefs })).then(names);
-      // off-skill is in the index with scope all_agents; the caller's list leaves it out.
       expect(await skills(['open-skill', 'own-skill'])).toEqual(['openSkill', 'ownSkill']);
       expect(await skills(['off-skill'])).toEqual(['offSkill']);
-      // Naming a key does not widen the scope: another agent's skill, another user's skill.
       expect(await skills(['peer-skill', 'other-skill'])).toEqual([]);
       expect(await skills([])).toEqual([]);
       expect(await skills([], ['memory', 'skills'])).toEqual(MEMORY);
@@ -246,7 +228,6 @@ describe.skipIf(!hasDb)('search under the scope rule (requires DATABASE_URL)', (
       for (const { name, sources, outside } of TAINT_CASES) {
         expect(trustedOnly(sources), name).toBe(!outside);
         const valid = SearchInput.shape.sources.safeParse(sources);
-        // A sources value the contract refuses never reaches a query.
         if (!valid.success) continue;
         expect(scopeSql(valid.data, true).startsWith("trust = 'trusted' AND taint = '{}'")).toBe(
           !outside,

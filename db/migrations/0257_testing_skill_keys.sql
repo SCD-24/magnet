@@ -1,18 +1,3 @@
--- Owning component: operational-store (built-in skill keys; additive, idempotent).
--- The three testing skill keys become built-in keys: the named constraint
--- runtime.user_skills.user_skills_builtin_keys (last replaced by 0254) is replaced with its
--- thirty-seven keys plus the three. RESERVED_SKILL_KEYS in packages/api-contract/src/skills.ts
--- must match it. Each new key was a valid custom key before, so a user's key is renamed first, by
--- the rules of 0221: when a builtin=false row of runtime.user_skills holds it, or rows of
--- skill_version, skill_proposal or skill_setting hold it with no user_skills row (the history of a
--- deleted custom skill). The new key is <key>-custom, else <key>-custom-2, -3, ...: the first one
--- that user has in none of the four tables. The mapping is built first, then applied to the
--- dependent tables and to user_skills last. A saved setup lists skill keys too
--- (runtime.user_setup.skills, 0176): its entries in the mapping take the new key, in place. Setups
--- do not add to the mapping, so an entry that is not a key of that user's mapping stays as it is.
--- A sub-agent's skill snapshot (runtime.sub_agent.skills, a jsonb array, 0147) is rewritten the
--- same way, so a running sub-agent keeps the renamed custom skill. It adds no mapping either.
--- FORCE RLS is lifted only for the rename and restored in the same transaction. A rerun is a no-op.
 DROP TABLE IF EXISTS pg_temp.skill_key_rename;
 CREATE TEMP TABLE skill_key_rename (
   user_id public.ulid NOT NULL,

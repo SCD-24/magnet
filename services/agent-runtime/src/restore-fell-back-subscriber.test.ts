@@ -46,7 +46,6 @@ interface Inserted {
   user: string;
 }
 
-/** Deps with a recording client; `missing` agents answer NotFound; `failing` agents' insert throws. */
 function setup(opts: { agents?: string[]; missing?: string[]; failing?: string[] } = {}) {
   const inserted: Inserted[] = [];
   const queries: string[] = [];

@@ -1,13 +1,3 @@
--- Owning component: policy-engine (task taint floor for the Policy Guard; additive, idempotent).
--- 1. policy.taint_task: on ALLOW the Policy Guard adds a turn's taint labels to the task's
---    runtime.task.inherited_taint (0105). Its role has no UPDATE on runtime.task, so it gets this one
---    write instead of the column, as with policy.run_is_live (0095): SECURITY DEFINER owned by
---    runtime_owner, EXECUTE only for policy_owner. runtime_owner owns runtime.task, and forced
---    row-level security still applies to it through tenant_isolation, which the function's own
---    app.user_id filter matches. Labels already present and NULL labels are skipped, existing labels
---    keep their order, and a task of another tenant or an unknown task is left untouched.
--- 2. task_inherited_taint_grows: inherited_taint can only grow. Every UPDATE of runtime.task, by
---    any role (runtime_service has table-level UPDATE, 0012), must keep every old label.
 DROP FUNCTION IF EXISTS policy.taint_task(public.ulid, text[]);
 
 CREATE FUNCTION policy.taint_task(p_task_id public.ulid, p_labels text[])

@@ -24,38 +24,27 @@ import { STREAM_MAX_PAYLOAD_BYTES, sendFrame } from './stream-frame.js';
 export { CLOSE_SLOW_CONSUMER, STREAM_MAX_BUFFERED_BYTES, sendFrame } from './stream-frame.js';
 export type { FrameSink } from './stream-frame.js';
 
-/** Dependencies of {@link createStream}. */
 export interface StreamDeps {
   verifier: Verifier;
   userDirectory: Client<typeof UserDirectory>;
   pool: pg.Pool;
   logger: ReturnType<typeof createLogger>;
-  /** Builds the dedicated LISTEN client; defaults to one from `databaseUrl`. */
   listenClientFactory?: () => pg.Client;
   databaseUrl?: string;
-  /** Override of {@link AUTH_TIMEOUT_MS} (tests). */
   authTimeoutMs?: number;
 }
 
-/** Handle returned by {@link createStream}. */
 export interface Stream {
   onUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
   close(): Promise<void>;
 }
 
-/** Path that accepts WebSocket upgrades. */
 export const STREAM_PATH = '/v1/stream';
-/** Time a client has to send its auth frame. */
 export const AUTH_TIMEOUT_MS = 5000;
-/** Interval between ping sweeps. */
 export const PING_INTERVAL_MS = 30_000;
-/** Close code for authentication failure. */
 export const CLOSE_UNAUTHORIZED = 4401;
-/** Close code for a server-side failure while authenticating (not the client's fault). */
 export const CLOSE_INTERNAL = 1011;
-/** Most events replayed to a client resuming with `after`; a bigger gap answers `resync`. */
 export const STREAM_REPLAY_MAX = 500;
-/** Oldest `after` cursor (by its ULID time) that is still replayed; older answers `resync`. */
 export const STREAM_REPLAY_WINDOW_MS = 86_400_000;
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 30_000;
@@ -67,7 +56,6 @@ const CLOSE_FORBIDDEN = 4403;
 
 type AuthStage = 'verify' | 'ensureUser' | 'register';
 
-/** Whether events after this cursor can still be replayed (valid ULID, inside the window). */
 function replayable(after: string): boolean {
   try {
     return Date.now() - decodeTime(after) <= STREAM_REPLAY_WINDOW_MS;
@@ -80,24 +68,19 @@ class StreamHub implements Stream {
   private readonly sockets = new Map<string, Set<WebSocket>>();
   private readonly alive = new WeakSet<WebSocket>();
   private readonly relay = new AliveRelay<WebSocket>(sendFrame);
-  /** Live items held back for sockets that are still replaying. */
   private readonly buffers = new WeakMap<WebSocket, ThreadItem[]>();
-  /** Replaying sockets that saw a listener outage meanwhile, so must resync once live. */
   private readonly outaged = new WeakSet<WebSocket>();
-  /** Ids replayed to each socket (bounded by {@link STREAM_REPLAY_MAX}); live duplicates are dropped. */
   private readonly replayed = new WeakMap<WebSocket, Set<string>>();
   private readonly wss = new WebSocketServer({
     noServer: true,
     maxPayload: STREAM_MAX_PAYLOAD_BYTES,
   });
   private readonly pinger: NodeJS.Timeout;
-  /** Closes the open sockets of accounts that stopped being approved. */
   private readonly watch: AccountWatch;
   private listener: pg.Client | undefined;
   private retry: NodeJS.Timeout | undefined;
   private attempt = 0;
   private closed = false;
-  /** Set when the LISTEN connection was lost: events may have been missed until it is back. */
   private outage = false;
 
   constructor(private readonly deps: StreamDeps) {
@@ -148,7 +131,6 @@ class StreamHub implements Stream {
     await this.step(ws, 'register', () => this.register(ws, user.userId, auth.after));
   }
 
-  /** Account-approval gate; false (socket closed 4403) when the account may not connect. */
   private gate(ws: WebSocket, status: string): boolean {
     try {
       assertAccountApproved(status);
@@ -160,21 +142,18 @@ class StreamHub implements Stream {
     }
   }
 
-  /** Re-check the account while the socket stays open (see {@link AccountWatch}). */
   private watchAccount(ws: WebSocket, userId: string, id: TokenIdentity): void {
     if (ws.readyState !== WebSocket.OPEN) return;
     const unwatch = this.watch.watch(userId, id, (code) => this.refuse(ws, code));
     ws.once('close', unwatch);
   }
 
-  /** Close a socket whose account is not approved: an error frame, then 4403 with the code. */
   private refuse(ws: WebSocket, code: AccountGateCode): void {
     this.deps.logger.warn({ event: 'stream.auth_rejected', reason: code }, 'auth rejected');
     sendFrame(ws, { type: 'error', code });
     ws.close(CLOSE_FORBIDDEN, code);
   }
 
-  /** Runs one auth stage; on failure closes the socket (4401 for a rejected token, else 1011). */
   private async step<T>(
     ws: WebSocket,
     stage: AuthStage,
@@ -211,10 +190,6 @@ class StreamHub implements Stream {
     ws.close(CLOSE_INTERNAL, 'internal error');
   }
 
-  /**
-   * Register the socket for live events first, then replay what it missed after `after`: live
-   * items arriving meanwhile are buffered and flushed afterwards, skipping ids already replayed.
-   */
   private async register(ws: WebSocket, userId: string, after: string | undefined): Promise<void> {
     if (ws.readyState !== WebSocket.OPEN) return;
     const set = this.sockets.get(userId) ?? new Set<WebSocket>();
@@ -250,7 +225,6 @@ class StreamHub implements Stream {
         resync = true;
       }
     }
-    // No await below: nothing can be buffered between taking the buffer and going live.
     const buffered = this.buffers.get(ws) ?? [];
     this.buffers.delete(ws);
     sendFrame(ws, { type: 'ready', replayed: sent.size });
@@ -260,7 +234,6 @@ class StreamHub implements Stream {
     }
   }
 
-  /** Sends each item as an event frame, recording its id; false when the socket stopped taking frames. */
   private sendAll(ws: WebSocket, items: ThreadItem[], sent: Set<string>): boolean {
     for (const event of items) {
       if (!sendFrame(ws, { type: 'event', event })) return false;
@@ -302,7 +275,6 @@ class StreamHub implements Stream {
 
   private async listen(client: pg.Client): Promise<void> {
     await client.connect();
-    // Readiness probes read pg_stat_activity.query: the last LISTEN must be event_log.
     for (const channel of [ALIVE_CHANNEL, CHANNEL]) {
       if (!this.closed) await client.query(`LISTEN ${channel}`);
     }
@@ -388,11 +360,6 @@ class StreamHub implements Stream {
   }
 }
 
-/**
- * Create the /v1/stream WebSocket hub: authenticates sockets, LISTENs on event_log and
- * task_alive, forwards each new event and each alive notice only to its owner's sockets.
- * @param deps - verifier, user directory, pool, logger and optional listener factory.
- */
 export function createStream(deps: StreamDeps): Stream {
   const hub = new StreamHub(deps);
   return { onUpgrade: hub.onUpgrade, close: () => hub.close() };

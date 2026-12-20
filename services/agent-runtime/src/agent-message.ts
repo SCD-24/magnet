@@ -37,29 +37,19 @@ const TOOL_DESCRIPTION =
   'and handles the message as a separate task. Its answer comes back to you as a new message ' +
   'in this conversation, not in this turn.';
 const RLS_VIOLATION = '42501';
-// A reply into an archived chat is refused, not moved to a thread of its own: the user retired
-// that conversation, a new thread would start work nobody asked for, and the delivery check
-// would otherwise drop the message without the sender ever learning of it (#1214).
 const REPLY_ARCHIVED =
   'the conversation this message replies to was archived by the user; no message was sent';
 
-/** Dependencies of the sendAgentMessage activity. */
 export interface AgentMessageDeps {
   pool: pg.Pool;
-  /** Owner-scoped handle resolution against the registry. */
   agents: HandleResolver;
-  /** Policy Guard (mTLS as the agent runtime workload). */
   guard: GuardClient;
   newId: () => string;
-  /** Hop, fan-out and rate caps; the defaults apply when unset. */
   limits?: AgentMessageLimits;
-  /** Receives agent_message.capped warnings. */
   logger?: CapLogger;
-  /** Receives agent_wake.guard_unauthenticated when the Guard refuses the runtime's credential. */
   alerts?: AlertRecorder;
 }
 
-/** The built-in send_agent_message tool exposed to the model when the Guard is configured. */
 export function agentMessageTool(): AgentTool {
   return {
     modelName: AGENT_MESSAGE_TOOL_NAME,
@@ -81,18 +71,10 @@ interface ParentRow {
   sender_thread_id: string | null;
 }
 
-// The sender's thread lives only on the parent's event payload (absent on older events).
 const PARENT_SQL = `SELECT m.thread_id, m.sender_agent_id, m.recipient_agent_id, e.payload->>'senderThreadId' AS sender_thread_id
     FROM runtime.agent_message m LEFT JOIN event_log.event e ON e.id = m.event_id
    WHERE m.id = $1 AND (m.sender_agent_id = $2 OR m.recipient_agent_id = $2)`;
 
-/**
- * The thread a reply inherits from its parent, only when the reply goes back to the other
- * party of that parent: a parent's recipient answering its sender joins the thread the parent
- * was sent from; a parent's sender following up to its recipient stays in the parent's thread.
- * Any other recipient gets undefined, so the message opens a thread of its own and never
- * receives another agent's 1:1 thread.
- */
 function inheritedThread(p: ParentRow, senderId: string, recipientId: string): string | undefined {
   if (p.recipient_agent_id === senderId && p.sender_agent_id === recipientId) {
     return p.sender_thread_id ?? p.thread_id;
@@ -101,10 +83,6 @@ function inheritedThread(p: ParentRow, senderId: string, recipientId: string): s
   return undefined;
 }
 
-/**
- * Sender-task lineage and reply thread; undefined when the task or reply target is unknown.
- * `recipientId` is the agent the new message goes to.
- */
 async function loadScope(
   client: pg.PoolClient,
   input: SendAgentMessageInput,
@@ -127,10 +105,6 @@ async function loadScope(
   return { ...base, replyThreadId: inheritedThread(p, input.senderAgentId, recipientId) };
 }
 
-/**
- * {@link loadScope}, and whether the thread a reply would join is archived (/archive, /rewind).
- * Read in the same transaction as the lookup, as the task insert reads it (#1214).
- */
 async function loadScopeChecked(
   client: pg.PoolClient,
   input: SendAgentMessageInput,
@@ -143,7 +117,6 @@ async function loadScopeChecked(
   return { scope, archived: await archivedOn(client, input.userId, thread) };
 }
 
-/** Record the dropped event of a send over a cap and return the refusal. */
 async function refuseCap(
   client: pg.PoolClient,
   deps: AgentMessageDeps,
@@ -156,11 +129,6 @@ async function refuseCap(
   return capRefusal(cap);
 }
 
-/**
- * Insert the messages of one send under the caps, inside the per-user locked transaction. A
- * room send writes one message per recipient, all or none: it fits the caps only if every one
- * of them does.
- */
 async function writeLocked(
   client: pg.PoolClient,
   deps: AgentMessageDeps,
@@ -179,19 +147,12 @@ async function writeLocked(
   const cap = await exceededCap(client, first.input, limits, ws.length);
   if (cap !== undefined) return refuseCap(client, deps, first, scope, cap);
   for (const w of ws) {
-    // Never reached for a key under the lock; throwing rolls back the earlier rows of the send.
     if (!(await insertMessage(client, w, lineageOf(w, scope))))
       throw new Error('message could not be sent');
   }
   return { status: 'sent', messageId: first.ids.messageId, duplicate: false };
 }
 
-/**
- * Write once per (user, sender, request id); a repeat returns the first message id without
- * counting against the caps. Under the per-user lock a send over the fan-out or hourly cap
- * writes an agent.message.dropped event instead of the message. A room send the database
- * refuses because a party is not a member (RLS WITH CHECK) is rejected as not_a_member.
- */
 async function writeMessages(
   deps: AgentMessageDeps,
   ws: [WriteArgs, ...WriteArgs[]],
@@ -209,7 +170,6 @@ async function writeMessages(
   }
 }
 
-/** Refuse a send whose hop exceeds the limit: an agent.message.dropped event, no message row. */
 async function refuseHop(
   deps: AgentMessageDeps,
   w: Pick<WriteArgs, 'input' | 'recipientId'> & { threadId?: string | undefined },
@@ -224,7 +184,6 @@ async function refuseHop(
   return capRefusal(cap);
 }
 
-/** The first non-ALLOW Guard outcome over the plan's recipients, as a result; else undefined. */
 async function askGuard(
   deps: AgentMessageDeps,
   input: SendAgentMessageInput,
@@ -233,7 +192,6 @@ async function askGuard(
 ): Promise<SendAgentMessageResult | undefined> {
   const priority = msg.priority ?? DEFAULT_PRIORITY;
   for (const target of plan.targets) {
-    // The shared wake guard: the same MESSAGE proposal a room @mention wake makes.
     const proposal = {
       ...{ requestId: target.requestId, userId: input.userId, recipientId: target.id },
       ...{ senderAgentId: input.senderAgentId, senderTaskId: input.taskId },
@@ -249,7 +207,6 @@ async function askGuard(
   return undefined;
 }
 
-/** Every recipient's message with its own ids; a room send's messages share the first's root. */
 function writeArgsOf(
   deps: AgentMessageDeps,
   input: SendAgentMessageInput,
@@ -267,7 +224,6 @@ function writeArgsOf(
   });
 }
 
-/** Send a planned message under the hop limit, the Guard and the caps. */
 async function sendPlanned(
   deps: AgentMessageDeps,
   input: SendAgentMessageInput,
@@ -294,15 +250,6 @@ async function sendPlanned(
     : writeMessages(deps, [first, ...rest], scope);
 }
 
-/**
- * Build the sendAgentMessage activity: validate the model input, resolve the recipient handle
- * (owner-scoped), refuse a message over the hop limit (before the Guard; no row), ask the Guard
- * (MESSAGE, arguments carry only a text hash), then on ALLOW write
- * the immutable message row and its untrusted agent.message event in one RLS-scoped
- * transaction. Retries with the same requestId return the first message id and write nothing.
- * A send from a room task is refused: rooms hand off by @mention.
- * @param deps - pool, registry, Guard client and id generator.
- */
 export function createSendAgentMessage(
   deps: AgentMessageDeps,
 ): (input: SendAgentMessageInput) => Promise<SendAgentMessageResult> {

@@ -11,7 +11,6 @@ import { codeOf, ctxOf, logger, loose, runtime } from './test-support.js';
 import type { RefInit } from './test-support.js';
 import { MAX_ACTIONS_PER_REF, MAX_REFS, createDescribeTools, modelName } from './tool-catalog.js';
 
-// The catalog query runs on a stub client that answers `catalogRows`.
 const catalogRows: unknown[] = [];
 vi.mock('@magnet/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@magnet/db')>()),
@@ -126,7 +125,6 @@ describe('DescribeTools validation (no DB)', () => {
   });
 
   it('accepts as many actions per ref as an agent grant may list', async () => {
-    // The computer tool lists 17.
     expect(MAX_ACTIONS_PER_REF).toBeGreaterThanOrEqual(AGENT_TOOLS_MAX_ACTIONS);
     const actions = Array.from({ length: AGENT_TOOLS_MAX_ACTIONS }, (_, i) => `a${i}`);
     const refs = [{ toolId: 'a@b', version: 1, actions }];

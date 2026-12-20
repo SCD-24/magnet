@@ -10,25 +10,6 @@ import {
   randomUlid,
 } from './__fixtures__/db.js';
 
-/**
- * The state `deploy/backup/reapply-erasures.sh --store postgres --apply` leaves after a restore
- * (#179, third store): a `running` registry.erasure_request whose grace period is over, for a user
- * whose account_status still says `approved`. plan-mag's conditions: no login, API token, routine,
- * wake or agent run works for that account, a failed worker run retries, and only the worker's
- * `done` (deletion complete) lifts the block, never a timeout or the user.
- *
- * What this file does NOT show: that a wake or a task seed in agent-runtime is refused. agent-runtime
- * does not read the erasure request today (`account-erasure-subscriber.ts`), and its role
- * `runtime_service` may not execute `registry.get_account_status` (migrations 0136, 0252, 0313 grant
- * only `registry_service` and `scheduler_service`). A wake for an `erasure_pending` account still
- * creates a task and starts a model run; every tool action is then refused by policy-guard
- * (`account_gate`, `account_erasure_pending`). The `runtime_service` test below records that gap and
- * fails on purpose when the follow-up migration grants it.
- *
- * The script's own SQL is run against a real Postgres by hand (see the PR text); this file pins what
- * every reader of the database answers for the row it writes.
- */
-
 const ensure = 'SELECT * FROM registry.ensure_user($1, $2, $3, $4, $5, $6, $7, $8)';
 const DAY_MS = 86_400_000;
 
@@ -41,7 +22,6 @@ async function seedApproved(c: pg.Client, id: string): Promise<void> {
   await c.query('RESET ROLE');
 }
 
-/** What the script writes: running, requested 14 days and a minute ago, grace over (as the owner). */
 async function reopen(c: pg.Client, userId: string): Promise<string> {
   const id = randomUlid();
   await c.query('RESET ROLE');
@@ -69,7 +49,6 @@ async function statusAs(c: pg.Client, role: string, userId: string): Promise<str
   return res.rows[0]?.status ?? '';
 }
 
-/** The status Platform API's gate reads on every login and API-token request. */
 async function ensureStatus(c: pg.Client, userId: string): Promise<string> {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', '', true)");
@@ -224,7 +203,6 @@ describe.skipIf(!dbUrl)(
         await seedApproved(c, u);
         const id = await reopen(c, u);
         expect(await statusAs(c, 'registry_service', u)).toBe('erasure_pending');
-        // The worker's finish belongs to the table owner (tenant kept), as in account-erasure-status.db.test.ts.
         await ownerSet(c, u, "UPDATE registry.erasure_request SET state = 'done' WHERE id = $1", [
           id,
         ]);

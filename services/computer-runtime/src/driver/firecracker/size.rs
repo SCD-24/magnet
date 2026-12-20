@@ -1,43 +1,24 @@
-//! The VM size caps (`FIRECRACKER_MAX_*`), and what a cold boot of the given size needs from the
-//! host.
-
 use crate::config::ConfigError;
 use crate::driver::{DriverError, VmSpec};
 use crate::size::{SizeLimits, VmSize, HOST_MEMORY_INSUFFICIENT};
 
 use super::config::{err, num, FirecrackerConfig, MAX_VCPUS};
 
-/// Largest vCPUs an agent may ask for when `FIRECRACKER_MAX_VCPUS` is unset.
 pub const DEFAULT_MAX_VCPUS: u8 = 8;
-/// Largest memory in MiB an agent may ask for when `FIRECRACKER_MAX_MEM_MIB` is unset.
 pub const DEFAULT_MAX_MEM_MIB: u32 = 16_384;
-/// Largest workspace in GiB an agent may ask for when `FIRECRACKER_MAX_WORKSPACE_GIB` is unset.
-/// The built-in default workspace is as large, so by default an isolated VM cannot be given more
-/// than the default until the cap is raised.
 pub const DEFAULT_MAX_WORKSPACE_GIB: u32 = 100;
-/// Most `FIRECRACKER_MAX_MEM_MIB` may say (1 TiB).
 const MEM_MIB_BOUND: u32 = 1 << 20;
-/// Most `FIRECRACKER_MAX_WORKSPACE_GIB` may say (16 TiB, as `mkfs.ext4` sets a volume up).
 const WORKSPACE_GIB_BOUND: u32 = 1 << 14;
-/// KiB per MiB, as `/proc/meminfo` counts in KiB.
 const KIB_PER_MIB: u64 = 1024;
-/// The host's memory record.
 const MEMINFO: &str = "/proc/meminfo";
 
-/// The most an agent may ask for. Unset caps follow the defaults when those are above them, so
-/// raising a default alone never makes a config invalid.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SizeCaps {
-    /// `FIRECRACKER_MAX_VCPUS`, at most [`MAX_VCPUS`].
     pub vcpus: u8,
-    /// `FIRECRACKER_MAX_MEM_MIB`.
     pub mem_mib: u32,
-    /// `FIRECRACKER_MAX_WORKSPACE_GIB`.
     pub workspace_gib: u32,
 }
 
-/// One cap: `key`, else the larger of `fallback` and the configured `least`. Below `least` or above
-/// `most` is a config error.
 fn cap<T>(
     get: &impl Fn(&str) -> Option<String>,
     key: &str,
@@ -53,7 +34,6 @@ where
     Ok(value)
 }
 
-/// Reads the caps, each at least its configured default.
 pub(super) fn caps(
     get: &impl Fn(&str) -> Option<String>,
     default: (u8, u32, u32),
@@ -83,7 +63,6 @@ pub(super) fn caps(
 }
 
 impl FirecrackerConfig {
-    /// The default and largest VM size of this deployment.
     #[must_use]
     pub fn size_limits(&self) -> SizeLimits {
         SizeLimits {
@@ -100,7 +79,6 @@ impl FirecrackerConfig {
         }
     }
 
-    /// The vCPUs and memory `vm` boots with: its size, else the defaults.
     pub(super) fn machine_of(&self, vm: &VmSpec) -> Result<(u8, u32), DriverError> {
         let size = vm.size.unwrap_or_default();
         let vcpus = match size.vcpus {
@@ -112,16 +90,12 @@ impl FirecrackerConfig {
         Ok((vcpus, size.mem_mib.unwrap_or(self.mem_mib)))
     }
 
-    /// The bytes `vm`'s new volume starts at, and an existing one at least grows to.
     pub(super) fn volume_bytes(&self, vm: &VmSpec) -> u64 {
         let size = vm.size.unwrap_or_default();
         u64::from(size.workspace_gib.unwrap_or(self.workspace_gib)) << super::grow::GIB_SHIFT
     }
 }
 
-/// Refuses a boot that asks for more memory than the host has available now, as `read` reports it
-/// in the form of `/proc/meminfo`. A host that cannot say is logged and let through: the check is
-/// there to fail clearly, and the VMM still fails on its own.
 pub(super) fn check_host_memory(
     requested_mib: u32,
     read: impl FnOnce() -> std::io::Result<String>,
@@ -140,12 +114,10 @@ pub(super) fn check_host_memory(
     Ok(())
 }
 
-/// [`check_host_memory`] against this host.
 pub(super) fn check_this_host(requested_mib: u32) -> Result<(), DriverError> {
     check_host_memory(requested_mib, || std::fs::read_to_string(MEMINFO))
 }
 
-/// `MemAvailable` in KiB from the text of `/proc/meminfo`.
 fn mem_available_kib(meminfo: &str) -> Option<u64> {
     let line = meminfo.lines().find(|l| l.starts_with("MemAvailable:"))?;
     line.split_whitespace().nth(1)?.parse().ok()

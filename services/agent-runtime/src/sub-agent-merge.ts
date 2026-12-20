@@ -9,13 +9,9 @@ import type pg from 'pg';
 import { WorkspaceRefused } from './sub-agent-workspace.js';
 import type { WorkspaceClient, WorkspaceMergeAnswer } from './sub-agent-workspace.js';
 
-/** Hex characters of the sha256 a merge request id keeps. */
 const REQUEST_ID_HEX = 40;
-/** Characters a plan branch or a conflict file name keeps in a line. */
 const NAME_MAX_CHARS = 200;
-/** Conflict file names listed in one line. */
 const NAMES_MAX = 20;
-// The characters a cleaned name keeps; every other one becomes '?'.
 const NAME_CHAR = /^[A-Za-z0-9._/@+-]$/;
 const REPLACED = '?';
 
@@ -26,7 +22,6 @@ const NO_FILES = 'files git did not name';
 
 const NOTHING: MergeSubAgentWorkspacesResult = { notes: [], extra: '' };
 
-/** A task row: no parent sub-agent, or one that builds another plan task (never a helper row). */
 const taskRow = (s: string): string => `(${s}.parent_sub_agent_id IS NULL OR NOT EXISTS (
     SELECT 1 FROM runtime.sub_agent h WHERE h.id = ${s}.parent_sub_agent_id
       AND h.plan_id = ${s}.plan_id AND h.plan_task_id = ${s}.plan_task_id))`;
@@ -53,23 +48,18 @@ const MARK = `UPDATE runtime.sub_agent SET workspace_state = $2,
       THEN coalesce(NULLIF($3, ''), workspace_head_sha) ELSE workspace_head_sha END
   WHERE id = $1 AND workspace_state = 'kept'`;
 
-/** The row state each merge outcome stores; missing, failed and skipped stay 'kept'. */
 const STATE_OF: Readonly<Record<string, string>> = {
   merged: 'merged',
   conflict: 'conflict',
   uncommitted: 'uncommitted',
 };
 
-/** Dependencies of the mergeSubAgentWorkspaces activity. */
 export interface WorkspaceMergeDeps {
   pool: pg.Pool;
-  /** The VM's workspace operations; without `merge` nothing is merged. */
   workspaces?: WorkspaceClient;
-  /** Receives `sub_agent.merge_refused` warnings with the refusal code. */
   logger?: { warn(obj: object, msg: string): void };
 }
 
-/** A kept worktree branch that may be merged, as the activity reads it. */
 interface Candidate {
   id: string;
   plan_id: string;
@@ -83,7 +73,6 @@ interface Candidate {
   position: number;
 }
 
-/** The candidates of one plan and one repository, in merge order. */
 interface Group {
   planId: string;
   repo: string;
@@ -91,32 +80,27 @@ interface Group {
   rows: Candidate[];
 }
 
-/** What became of one group's merge call. */
 type Tried =
   | { group: Group; kind: 'bad_repo' }
   | { group: Group; kind: 'refused'; code: string }
   | { group: Group; kind: 'answered'; answer: WorkspaceMergeAnswer };
 
-/** The merge call and where its refusals are logged. */
 interface Merger {
   merge: NonNullable<WorkspaceClient['merge']>;
   logger: WorkspaceMergeDeps['logger'];
 }
 
-/** A name an agent or a repository wrote, cut and with every unexpected character replaced. */
 function cleaned(text: string): string {
   const chars = Array.from(text).slice(0, NAME_MAX_CHARS);
   return chars.map((ch) => (NAME_CHAR.test(ch) ? ch : REPLACED)).join('');
 }
 
-/** At most NAMES_MAX cleaned names, then ', and more' when there were more. */
 function listed(names: string[], truncated: boolean): string {
   if (names.length === 0) return NO_FILES;
   const shown = names.slice(0, NAMES_MAX).map(cleaned).join(', ');
   return names.length > NAMES_MAX || truncated ? `${shown}, and more` : shown;
 }
 
-/** The request id of a group: made from what is merged, never from the group's position. */
 function mergeRequestId(requestId: string, planId: string, repo: string): string {
   const hex = createHash('sha256').update(`${requestId}\n${planId}\n${repo}`).digest('hex');
   return `m-${hex.slice(0, REQUEST_ID_HEX)}`;
@@ -128,7 +112,6 @@ const pathOf = (row: Candidate): string =>
 const gitFailed = (row: Candidate): string =>
   `Not merged: git could not merge branch ${branchOf(row)}; it is kept.`;
 
-/** The candidates of the round's plans, read in one user transaction; none without a plan. */
 function readCandidates(pool: pg.Pool, input: MergeSubAgentWorkspacesInput): Promise<Candidate[]> {
   return withUserContext(pool, input.userId, async (c) => {
     const round = [input.subAgentIds, input.taskId, input.parentAgentId];
@@ -139,7 +122,6 @@ function readCandidates(pool: pg.Pool, input: MergeSubAgentWorkspacesInput): Pro
   });
 }
 
-/** Merge order inside a group: wave, position, creation, then id. */
 function byTaskOrder(a: Candidate, b: Candidate): number {
   if (a.wave !== b.wave) return a.wave - b.wave;
   if (a.position !== b.position) return a.position - b.position;
@@ -147,7 +129,6 @@ function byTaskOrder(a: Candidate, b: Candidate): number {
   return at !== 0 ? at : a.id.localeCompare(b.id);
 }
 
-/** The candidates grouped by plan and repository, each group in merge order. */
 function groupsOf(rows: Candidate[]): Group[] {
   const groups = new Map<string, Group>();
   for (const row of [...rows].sort(byTaskOrder)) {
@@ -160,7 +141,6 @@ function groupsOf(rows: Candidate[]): Group[] {
   return [...groups.values()];
 }
 
-/** One merge call for a group; a repo that fails the repo rule is never sent. */
 async function tryGroup(
   merger: Merger,
   input: MergeSubAgentWorkspacesInput,
@@ -185,7 +165,6 @@ async function tryGroup(
   }
 }
 
-/** The result of `row` in an answer that moved or kept the target, if the VM named it. */
 function resultOf(
   tried: Tried,
   row: Candidate,
@@ -194,7 +173,6 @@ function resultOf(
   return tried.answer.results.find((r) => r.subAgentId === row.id);
 }
 
-/** Store each merged, conflicting or uncommitted branch on a row that is still 'kept'. */
 async function record(pool: pg.Pool, userId: string, tried: Tried[]): Promise<void> {
   const marks: unknown[][] = [];
   for (const t of tried) {
@@ -210,7 +188,6 @@ async function record(pool: pg.Pool, userId: string, tried: Tried[]): Promise<vo
   });
 }
 
-/** The line of a group the VM refused; nothing was merged and no row changed. */
 function refusedLine(code: string): string {
   if (code === MERGE_DRIVER_CODE) {
     return "Not merged: the repository's git config names a merge driver or a filter that magnet does not run; the branches are kept. Merge them yourself.";
@@ -218,7 +195,6 @@ function refusedLine(code: string): string {
   return `Not merged: the computer could not merge now (${code}); the branches are kept.`;
 }
 
-/** The line of a branch the VM answered for. */
 function answeredLine(tried: Tried & { kind: 'answered' }, row: Candidate): string {
   const plan = cleaned(tried.group.planBranch);
   if (tried.answer.target === 'busy') {
@@ -238,14 +214,12 @@ function answeredLine(tried: Tried & { kind: 'answered' }, row: Candidate): stri
   return gitFailed(row);
 }
 
-/** The fixed line for one candidate. */
 function lineOf(tried: Tried, row: Candidate): string {
   if (tried.kind === 'bad_repo') return gitFailed(row);
   if (tried.kind === 'refused') return refusedLine(tried.code);
   return answeredLine(tried, row);
 }
 
-/** Lines for the round's sub-agents; `extra` names earlier rounds' branches merged now. */
 function resultFor(
   input: MergeSubAgentWorkspacesInput,
   tried: Tried[],
@@ -264,16 +238,6 @@ function resultFor(
   return { notes, extra };
 }
 
-/**
- * Build the mergeSubAgentWorkspaces activity. It finds the plans of the round (the input's
- * sub-agents of the parent's task that build a plan task) and merges every kept worktree branch of
- * a completed task sub-agent of those plans that no newer task row replaced into the plan's branch,
- * one MergeSubAgentWorkspaces call per plan and repository in task order (wave, position,
- * creation). Each result is stored on a row still 'kept'; a busy target changes no row. It returns
- * a fixed line per sub-agent of the round. A refusal gives a fixed line and changes no row; any
- * other error is thrown, so Temporal retries. It deletes nothing itself.
- * @param deps - pool, workspace client and logger.
- */
 export function mergeSubAgentWorkspaces(
   deps: WorkspaceMergeDeps,
 ): (input: MergeSubAgentWorkspacesInput) => Promise<MergeSubAgentWorkspacesResult> {

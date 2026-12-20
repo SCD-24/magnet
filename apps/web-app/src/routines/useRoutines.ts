@@ -18,10 +18,8 @@ const HTTP_CONFLICT = 409;
 const HTTP_NOT_FOUND = 404;
 const LOAD_FAILED = "Couldn't load routines.";
 
-/** Load state of the routine list. */
 export type Phase = 'loading' | 'ready' | 'error';
 
-/** How a toggle or delete ended: done, rejected as stale (toggle only) or failed. */
 export type Outcome = 'ok' | 'conflict' | 'failed';
 
 interface Meta {
@@ -37,19 +35,14 @@ interface Ctx {
   onUnauthorized: () => void;
 }
 
-/** What useRoutines returns. */
 export interface RoutinesModel extends Meta {
   routines: RoutineJson[];
   retry: () => void;
-  /** Adds a saved routine (newest first) or replaces the one with the same id. */
   upsert: (routine: RoutineJson) => void;
-  /** Fetches the list again, for example after a save was rejected as stale. */
   reload: () => Promise<void>;
   toggle: (routine: RoutineJson) => Promise<Outcome>;
   remove: (routine: RoutineJson) => Promise<Outcome>;
-  /** Per routine, a counter that changes when its run history should be fetched again. */
   runsKeys: RunsKeys;
-  /** Remembers which routine the tasks of loaded runs belong to, so their completion is seen. */
   noteRuns: (routineId: string, runs: readonly RoutineRunJson[]) => void;
 }
 
@@ -146,19 +139,15 @@ function useLoad(ctx: Ctx, attempt: number, patch: (change: Partial<Meta>) => vo
   }, [api, agentId, attempt, setRoutines, onUnauthorized, patch]);
 }
 
-/** Event types after which this agent's routine list (next fire times) has changed. */
 const RELOAD_EVENTS = new Set<string>([
   EVENT_TYPES.triggerFired,
   EVENT_TYPES.routineRunSkipped,
   EVENT_TYPES.agentReply,
 ]);
-/** Event types that add a run to a routine's history. */
 const NEW_RUN_EVENTS = new Set<string>([EVENT_TYPES.triggerFired, EVENT_TYPES.routineRunSkipped]);
-/** Event types that end a task, and so a run. */
 const TASK_END_EVENTS = new Set<string>([EVENT_TYPES.taskCompleted, EVENT_TYPES.taskFailed]);
 
 interface Live {
-  /** Task id -> routine id, from trigger.fired events and loaded runs. */
   tasks: Map<string, string>;
   known: ReadonlySet<string>;
 }
@@ -172,7 +161,6 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value !== '' ? value : undefined;
 }
 
-/** Routes one stream item to the list reload and the per-routine run reloads. */
 function onLiveEvent(item: ThreadItem, live: Live, agentId: string, act: LiveActions): void {
   const event = item as Partial<ApiEvent>;
   const type = event.type ?? '';
@@ -206,7 +194,6 @@ function liveActionsOf(
   return { bump: bumpIn(set), reload: () => void refresh(latest.current) };
 }
 
-/** One stream subscription: reloads the list and bumps run keys; returns those keys. */
 function useLive(
   stream: StreamFactory | undefined,
   ctx: Ctx,
@@ -231,15 +218,6 @@ function useLive(
   return { runsKeys, noteRuns };
 }
 
-/**
- * Loads the routines of one agent and offers optimistic pause/resume and delete. With a stream
- * it reloads the list and signals run history reloads when the agent's routines fire.
- * @param api - routines client.
- * @param agentId - agent whose routines are shown.
- * @param onUnauthorized - called when the session ended.
- * @param stream - live stream; one subscription is opened for the hook's lifetime.
- * @returns the list state and actions.
- */
 export function useRoutines(
   api: RoutinesApi,
   agentId: string,

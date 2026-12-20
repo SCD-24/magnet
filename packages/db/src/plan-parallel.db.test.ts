@@ -20,21 +20,18 @@ const MAX_TASKS = 40;
 const MAX_FILES = 100;
 const OVERLAP = 'plan_files_overlap';
 
-/** Whether `runtime.plan_paths_overlap(a, b)` is true, called as the plan store's owner. */
 async function overlap(c: pg.Client, a: string[], b: string[]): Promise<boolean> {
   const sql = 'SELECT runtime.plan_paths_overlap($1::jsonb, $2::jsonb) AS r';
   const rows = await asOwner<{ r: boolean }>(c, U, sql, [JSON.stringify(a), JSON.stringify(b)]);
   return rows[0]!.r;
 }
 
-/** Creates a plan with `tasks` from a fresh task of AGENT. */
 async function create(c: pg.Client, tasks: PlanArgs[]): Promise<{ task: string; id: string }> {
   const task = await seedTask(c, U, AGENT);
   const res = await callPlan(c, U, 'create', task, createArgs({ tasks }));
   return { task, id: res.plan.id };
 }
 
-/** Expects a create with `tasks` to be refused with 'plan_files_overlap'. */
 async function createRefused(c: pg.Client, tasks: PlanArgs[]): Promise<void> {
   const task = await seedTask(c, U, AGENT);
   await expectRefused(c, U, { fn: 'create', taskId: task, args: createArgs({ tasks }) }, OVERLAP);

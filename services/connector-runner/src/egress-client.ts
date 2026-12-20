@@ -1,34 +1,25 @@
 import { request, type ClientRequest, type IncomingMessage, type RequestOptions } from 'node:http';
 
-/** Header carrying the signed execution token to the egress proxy. */
 export const EXECUTION_TOKEN_HEADER = 'x-execution-token';
 
-/** Default cap on a proxied response body (2 MiB). */
 export const DEFAULT_MAX_BYTES = 2_097_152;
-/** Default request idle timeout in milliseconds. */
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
-/** Request options accepted by {@link egressFetch}. */
 export interface EgressInit {
   method?: string;
   headers?: Record<string, string>;
   body?: string | Uint8Array;
-  /** Abort and reject with {@link ResponseTooLargeError} once the body exceeds this many bytes. */
   maxBytes?: number;
-  /** Abort and reject with {@link EgressTimeoutError} after this many idle milliseconds. */
   timeoutMs?: number;
-  /** Abort the request (and its body stream) when signalled; rejects with {@link EgressTimeoutError}. */
   signal?: AbortSignal;
 }
 
-/** Response returned by {@link egressFetch}. */
 export interface EgressResponse {
   status: number;
   headers: Record<string, string | string[] | undefined>;
   body: Buffer;
 }
 
-/** Rejection of {@link egressFetch} when the body crosses `maxBytes`; reason `response_too_large`. */
 export class ResponseTooLargeError extends Error {
   readonly reason = 'response_too_large';
   constructor(readonly maxBytes: number) {
@@ -37,7 +28,6 @@ export class ResponseTooLargeError extends Error {
   }
 }
 
-/** Rejection of {@link egressFetch} when the request times out; reason `timeout`. */
 export class EgressTimeoutError extends Error {
   readonly reason = 'timeout';
   constructor() {
@@ -46,10 +36,6 @@ export class EgressTimeoutError extends Error {
   }
 }
 
-/**
- * Rejection of {@link egressFetch} when the response stream breaks after the headers arrived
- * (e.g. the proxy aborts the transfer at its upstream total timeout); reason `aborted`.
- */
 export class EgressAbortedError extends Error {
   readonly reason = 'aborted';
   constructor() {
@@ -95,17 +81,6 @@ function proxyRequestOptions(
   };
 }
 
-/**
- * Send an HTTP request through the egress proxy using absolute-form request-target.
- * Strips any Authorization header; the token is sent only as X-Execution-Token and never logged.
- * The body is streamed; crossing `maxBytes` (default 2 MiB) aborts the request and rejects with
- * {@link ResponseTooLargeError}.
- * @param proxyUrl - egress proxy base URL.
- * @param token - signed execution token.
- * @param url - absolute target URL.
- * @param init - method, headers, body, maxBytes and timeoutMs.
- * @returns status, headers and body of the proxied response.
- */
 export function egressFetch(
   proxyUrl: string,
   token: string,
@@ -125,7 +100,6 @@ export function egressFetch(
   });
 }
 
-/** Arms the idle timeout and abort signal; returns the error a broken stream should reject with. */
 function armExpiry(req: ClientRequest, init: EgressInit): () => Error {
   let timedOut = false;
   const expire = (): void => {

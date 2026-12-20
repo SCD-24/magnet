@@ -7,16 +7,13 @@ import {
   previousLeaseText,
 } from './licenseModel';
 
-/** What the license notice says and offers for one viewer. */
 export interface LicenseNoticeContent {
   text: string;
-  /** The label of the link to the License page; none for people who cannot open it. */
   action?: string;
 }
 
 const LIMITED = ' This server is limited to 1 account.';
 
-/** "Your Magnet license expired on 3 Nov." with the date left out when it is not known. */
 function expiredText(expiresAt: string | undefined): string {
   const date = formatDate(expiresAt);
   return date === undefined
@@ -24,7 +21,6 @@ function expiredText(expiresAt: string | undefined): string {
     : `Your Magnet license expired on ${date}.`;
 }
 
-/** What is wrong with the key in use while an earlier lease counts; null when nothing is. */
 function keyProblemText(license: License): string | null {
   const problem = keyProblem(license);
   if (problem === undefined) return null;
@@ -72,13 +68,6 @@ const MEMBER_TEXT: Readonly<Record<Exclude<LicenseState, 'active'>, string>> = {
   invalid: "This Magnet server's license key isn't valid. An administrator can fix it in Settings.",
 };
 
-/**
- * Decides the license notice from the license in the session: text, and for an administrator one
- * link. Members have no link, because they cannot open the License page.
- * @param license - the license from the session; null when the server does not report one.
- * @param isAdmin - whether the viewer is an administrator.
- * @returns the notice, or null when nothing should show.
- */
 export function licenseNoticeFor(
   license: License | null,
   isAdmin: boolean,

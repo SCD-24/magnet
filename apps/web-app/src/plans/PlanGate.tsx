@@ -5,12 +5,9 @@ import type { GateCalls, PlanDetail } from './plansApi';
 import { PlanGateSettings } from './PlanGateSettings';
 import { usePlanGate } from './usePlans';
 
-/** What the gate shows and what it does not. */
 export const GATE_CLAIM =
   'The gate shows that the approved commands passed on this commit and that a reviewer magnet started recorded its findings. It cannot show that the tests are good.';
-/** Said above the paths of a gate that waits for the user. */
 export const CHECK_FILES_TEXT = 'This change touches files that define the checks:';
-/** Said under a pull-request step an unattended run could not take. */
 export const PR_BLOCKED_TEXT =
   'An unattended run wanted to open (or merge) a pull request and was stopped. Do it in a chat while you are here, or choose "Ask me every time" in Settings so it can wait for your approval.';
 
@@ -22,19 +19,14 @@ const STATE_WORDS: Record<GateViewState, string> = {
 };
 const SHA_SHOWN = 12;
 
-/** Props of {@link PlanGate}. */
 export interface PlanGateProps {
   api: Pick<GateCalls, 'acknowledgeGate' | 'setDevGate'>;
-  /** The plan with its gate, gate switches and blocked pull-request step. */
   plan: Pick<PlanDetail, 'id' | 'agent_id' | 'gate' | 'dev_gate' | 'pr_blocked'>;
-  /** Reads the plan again. */
   onReload: () => void;
   onUnauthorized: () => void;
-  /** Starts the step-up redirect; without it the user is only told to confirm. */
   stepUp?: (state: StepUpState) => Promise<void>;
 }
 
-/** The state in words, the commit and the base it was compared with. */
 function GateStatus({ gate }: { gate: PlanGateView }) {
   const base = gate.remote_base_sha;
   const commit = `Commit ${gate.commit_sha.slice(0, SHA_SHOWN)}`;
@@ -56,7 +48,6 @@ function GateStatus({ gate }: { gate: PlanGateView }) {
   );
 }
 
-/** The files that define the checks, as plain text, and the button that acknowledges the commit. */
 function Acknowledge(props: {
   gate: PlanGateView;
   busy: boolean;
@@ -85,7 +76,6 @@ function Acknowledge(props: {
 
 type GateState = ReturnType<typeof usePlanGate>;
 
-/** The gate switches, a blocked pull-request step and the failure text of the last action. */
 function GateFooter({ config, state }: { config: PlanGateProps; state: GateState }) {
   const { plan, stepUp } = config;
   const settings = state.devGate ?? plan.dev_gate;
@@ -112,13 +102,6 @@ function GateFooter({ config, state }: { config: PlanGateProps; state: GateState
   );
 }
 
-/**
- * The ship gate of a plan: its state, clauses, the acknowledgement it may wait for, what the gate
- * does not show, the agent's gate switches and a blocked pull-request step. Every text from the
- * server is rendered as plain text.
- * @param props - the plans client, the plan, the reload and the callbacks.
- * @returns the gate section.
- */
 export function PlanGate(props: PlanGateProps) {
   const { plan } = props;
   const { gate } = plan;

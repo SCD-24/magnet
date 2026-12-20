@@ -16,20 +16,16 @@ const CLONE_KEY = keyAt(CLONE, 'shape')!;
 const EXIT = 'exit:128';
 const NONE = pausedGroups([]);
 
-/** One observation a lesson rests on: the task and when it was seen. */
 type Run = readonly [taskId: string, at: number];
-/** Two tasks before T0: enough for active, not for strong. */
 const ACTIVE_RUNS: readonly Run[] = [
   ['TEACH', T0 - 2 * MS_PER_DAY],
   ['TEACH2', T0 - MS_PER_DAY],
 ];
-/** Five runs over five days before T0: strong. */
 const STRONG_RUNS: readonly Run[] = [1, 2, 3, 4, 5].map((d) => [
   `TEACH${String(d)}`,
   T0 - d * MS_PER_DAY,
 ]);
 
-/** A lesson as the lifecycle builds it from its candidates (one per run, same identity). */
 function learned(id: string, runs: readonly Run[], fix: LessonFix = { added: ['c'] }): Lesson {
   const candidates: Candidate[] = runs.map(([taskId, at], i) => ({
     ...{ tool: 'shell', program: 'git', subcommand: 'clone', shapeKey: CLONE_KEY },

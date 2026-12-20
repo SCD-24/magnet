@@ -13,20 +13,17 @@ const CHECK_SOURCE_WORDS: Record<PlanCheckView['source'], string> = {
   runtime: 'runtime-run',
 };
 
-/** Props of {@link PlanTasks}. */
 export interface PlanTasksProps {
   tasks: PlanTaskView[];
   checks: PlanCheckView[];
 }
 
-/** The tasks grouped by wave, the waves in ascending order. */
 function byWave(tasks: PlanTaskView[]): Array<[number, PlanTaskView[]]> {
   const waves = new Map<number, PlanTaskView[]>();
   for (const task of tasks) waves.set(task.wave, [...(waves.get(task.wave) ?? []), task]);
   return [...waves.entries()].sort(([a], [b]) => a - b);
 }
 
-/** One task: status, title, done-when, declared files, block reason and failed verifications. */
 function TaskItem({ task }: { task: PlanTaskView }) {
   return (
     <li className="plan-item">
@@ -46,7 +43,6 @@ function TaskItem({ task }: { task: PlanTaskView }) {
   );
 }
 
-/** One wave and its tasks. */
 function Wave({ wave, tasks }: { wave: number; tasks: PlanTaskView[] }) {
   return (
     <div className="plan-wave">
@@ -60,7 +56,6 @@ function Wave({ wave, tasks }: { wave: number; tasks: PlanTaskView[] }) {
   );
 }
 
-/** One check: who ran it, the command, the exit code and the summary. */
 function CheckItem({ check }: { check: PlanCheckView }) {
   return (
     <li className="plan-item">
@@ -74,11 +69,6 @@ function CheckItem({ check }: { check: PlanCheckView }) {
   );
 }
 
-/**
- * The plan's tasks by wave, then the checks that ran on it.
- * @param props - the tasks and the checks.
- * @returns the tasks and checks sections; nothing for an empty list.
- */
 export function PlanTasks({ tasks, checks }: PlanTasksProps) {
   return (
     <>

@@ -1,6 +1,3 @@
-//! CONNECT to non-web ports through the VM listener, against a fake Guard keyed
-//! as the real one keys approvals: bare host for 80/443, `host:port` otherwise.
-
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -63,7 +60,6 @@ fn assert_refused(reply: &(u16, String), status: u16, reason: &str) {
     assert!(reply.1.contains(&body), "{reason}: {}", reply.1);
 }
 
-/// Sends a CONNECT and returns the open stream and the response head.
 async fn open(vm: SocketAddr, head: &str, target: &str) -> (TcpStream, String) {
     let mut s = TcpStream::connect(vm).await.unwrap();
     s.write_all(connect_req(head, target).as_bytes())
@@ -189,16 +185,12 @@ async fn switch_on_keeps_non_web_ports_shut_without_an_enforcing_gate_or_for_sys
     assert_refused(&reply, 403, "port_not_allowed");
 }
 
-/// What an SSH server sends first, before the client has written anything.
 const BANNER: &[u8] = b"SSH-2.0-test\r\n";
-/// How long a silent client waits for the upstream's first bytes.
 const BANNER_WAIT: Duration = Duration::from_secs(1);
-/// Public address the fake DNS returns for [`UP`].
 const PUBLIC_IP: &str = "93.184.216.34";
 const RUNTIME_ID: &str = "spiffe://magnet.local/computer-runtime";
 const PROXY_ID: &str = "spiffe://magnet.local/egress-proxy";
 
-/// An upstream that writes [`BANNER`] on accept, then holds the connection open.
 async fn banner_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -213,7 +205,6 @@ async fn banner_server() -> SocketAddr {
     addr
 }
 
-/// The VM listener over mTLS, as production serves it, tunnelling [`UP`] to `upstream`.
 async fn mtls_vm(ca: &TestCa, upstream: SocketAddr, guard: &Arc<KeyedGuard>) -> SocketAddr {
     let mut config = test_config(upstream);
     config.lookup = MapLookup::of(&[(UP, PUBLIC_IP)]);
@@ -230,8 +221,6 @@ async fn mtls_vm(ca: &TestCa, upstream: SocketAddr, guard: &Arc<KeyedGuard>) -> 
     vm
 }
 
-/// The upstream speaks first: its banner reaches a client that has sent nothing past the
-/// CONNECT, through the proxy's real mTLS VM listener.
 #[tokio::test]
 async fn a_banner_the_upstream_sends_first_reaches_a_silent_client_over_mtls() {
     let guard = KeyedGuard::allowing(&[(UP, 22)]);
@@ -243,8 +232,6 @@ async fn a_banner_the_upstream_sends_first_reaches_a_silent_client_over_mtls() {
     let name = ServerName::try_from(TEST_DNS_NAME).unwrap();
     let connector = TlsConnector::from(client_config(&mtls).unwrap());
     let mut tls = connector.connect(name, tcp).await.unwrap();
-    // As in production: the relay's preamble, then the daemon's line and CONNECT, which
-    // asks for no close.
     tls.write_all(V2.as_bytes()).await.unwrap();
     let t = format!("{UP}:22");
     let request = format!("MAGNET-AGENT {AGENT}\r\nCONNECT {t} HTTP/1.1\r\nHost: {t}\r\n\r\n");
@@ -260,7 +247,6 @@ async fn a_banner_the_upstream_sends_first_reaches_a_silent_client_over_mtls() {
     assert_eq!(got, BANNER);
 }
 
-/// Waits for the peer to close; `None` if it is still open after `limit`.
 async fn closes_within(s: &mut TcpStream, limit: Duration) -> Option<Duration> {
     let started = Instant::now();
     let mut rest = Vec::new();

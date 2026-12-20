@@ -6,7 +6,6 @@ import { formatNextFire, scheduleText, timezoneLabel } from './scheduleText';
 import { Switch } from './Switch';
 import type { Outcome, RoutinesModel } from './useRoutines';
 
-/** Props of RoutineRow. */
 export interface RoutineRowProps {
   routine: RoutineJson;
   api: Pick<RoutinesApi, 'listRoutineRuns' | 'getDeliveryRoom'>;
@@ -14,9 +13,7 @@ export interface RoutineRowProps {
     Partial<Pick<RoutinesModel, 'runsKeys' | 'noteRuns'>>;
   onUnauthorized: () => void;
   onOpenThread?: (threadId: string) => void;
-  /** Opens the edit dialog for this routine. */
   onEdit: (routine: RoutineJson) => void;
-  /** Called after the routine was deleted and its row is gone. */
   onRemoved: () => void;
 }
 
@@ -25,7 +22,6 @@ interface RowState {
   note: string;
   confirming: boolean;
   open: boolean;
-  /** True once the run history was opened, so it is fetched once and kept. */
   seen: boolean;
 }
 
@@ -52,7 +48,6 @@ function NextLine({ routine }: { routine: RoutineJson }) {
   );
 }
 
-/** Title of the room a routine posts to; undefined until loaded or when it cannot be. */
 function useRoomTitle(api: RoutineRowProps['api'], roomId: string | null): string | undefined {
   const [title, setTitle] = useState<{ id: string; title: string }>();
   useEffect(() => {
@@ -78,7 +73,6 @@ function DeliveryLine({ routine, api }: { routine: RoutineJson; api: RoutineRowP
   return <span className="routine-delivery">{text}</span>;
 }
 
-/** Row state; focus returns to the Delete button whenever the confirm closes. */
 function useRowState() {
   const [state, patch] = usePatchState<RowState>({
     busy: false,
@@ -228,7 +222,6 @@ function RowNotes({ name, state, patch, onDelete }: NotesProps) {
   );
 }
 
-/** Run history props that follow the live stream: the reload key and the task bookkeeping. */
 function useLiveRuns({ routine, model }: RoutineRowProps) {
   const { runsKeys, noteRuns } = model;
   const onLoaded = useCallback(
@@ -238,11 +231,6 @@ function useLiveRuns({ routine, model }: RoutineRowProps) {
   return { onLoaded, runsKey: runsKeys?.[routine.id] };
 }
 
-/**
- * One routine: summary, pause/resume switch, run history and delete with an inline confirm.
- * @param props - the routine, its actions and handlers.
- * @returns the list item.
- */
 export function RoutineRow(props: RoutineRowProps) {
   const { routine, api, onUnauthorized, onOpenThread, onEdit } = props;
   const { state, patch, deleteRef } = useRowState();

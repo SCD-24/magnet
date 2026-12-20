@@ -1,6 +1,3 @@
-//! Tests of the operations that launch a VMM, with a stand-in `firecracker` script and a
-//! stand-in API.
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,9 +12,6 @@ use super::super::{config, process, vsock, ImageDriver};
 use crate::driver::{ColdBootReason, Observe, Restored, VmDriver, VmmState};
 use crate::metrics::{global, Outcome, Phase, Series};
 
-/// A config whose `firecracker` is a stand-in script of the same name (so the VM layout is
-/// unchanged): it runs `then`, links the API socket it is given to `api` (served by the test, so
-/// the driver sees no socket before `then` has run), and becomes `sleep 60`.
 pub(crate) fn stand_in_cfg(env: &Env, api: &Path, then: &str) -> config::FirecrackerConfig {
     let bin = env.cfg.image_dir.with_file_name("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -33,7 +27,6 @@ pub(crate) fn stand_in_cfg(env: &Env, api: &Path, then: &str) -> config::Firecra
     cfg
 }
 
-/// Writes the `base-1` image the cold boots copy.
 pub(crate) fn image(env: &Env) {
     let image = env.cfg.image_dir.join("base-1");
     std::fs::create_dir_all(&image).unwrap();
@@ -49,18 +42,15 @@ pub(crate) fn pid_of(l: &VmLayout) -> u32 {
         .unwrap()
 }
 
-/// A stand-in `then` that appends the stand-in's pid (kept across its `exec`) to `log`.
 fn log_pid(log: &Path) -> String {
     format!("echo $$ >> '{}'", log.display())
 }
 
-/// The pid of the last VMM launched with [`log_pid`].
 fn last_pid(log: &Path) -> u32 {
     let pids = std::fs::read_to_string(log).unwrap();
     pids.lines().last().unwrap().parse().unwrap()
 }
 
-/// Whether a guest ran: a snapshot loaded with `resume_vm`, or a resume.
 pub(super) fn guest_ran(seen: &Seen) -> bool {
     seen.lock().unwrap().iter().any(|r| {
         (r.starts_with("PUT /snapshot/load") && r.contains(r#""resume_vm":true"#))
@@ -68,8 +58,6 @@ pub(super) fn guest_ran(seen: &Seen) -> bool {
     })
 }
 
-/// Whether the tests run as root, where a read-only directory blocks nothing: the test is then
-/// skipped, with a message.
 pub(crate) fn as_root(test: &str) -> bool {
     // SAFETY: geteuid(2) has no arguments and cannot fail.
     let root = unsafe { libc::geteuid() } == 0;
@@ -79,15 +67,12 @@ pub(crate) fn as_root(test: &str) -> bool {
     root
 }
 
-/// Gives `dir` back its write permission, if it still exists, so the tempdir can be removed.
 pub(crate) fn writable(dir: &Path) {
     if dir.exists() {
         std::fs::set_permissions(dir, PermissionsExt::from_mode(0o755)).unwrap();
     }
 }
 
-/// A cold boot and a snapshot restore bind a relay for each port with a target and none for
-/// the others; stop releases the relay sockets with the VM's other sockets and its pidfile.
 #[tokio::test]
 async fn boot_and_restore_bind_the_configured_relays_and_stop_releases_them() {
     for snapshot in [false, true] {
@@ -129,10 +114,6 @@ async fn boot_and_restore_bind_the_configured_relays_and_stop_releases_them() {
     }
 }
 
-/// Once the guest runs (snapshot loaded, or cold boot started), its VMM is registered before
-/// any cleanup: a cleanup that fails then (here the archive discard, the archive directory
-/// having turned read-only mid-call) is logged, and the call succeeds with its VMM alive and
-/// registered. The loaded snapshot is consumed all the same.
 #[tokio::test]
 async fn a_cleanup_failure_after_the_guest_runs_keeps_the_vmm() {
     if as_root("a_cleanup_failure_after_the_guest_runs_keeps_the_vmm") {
@@ -159,7 +140,6 @@ async fn a_cleanup_failure_after_the_guest_runs_keeps_the_vmm() {
         let count = || global().get(&fetched).map_or(0, |h| h.count);
         let before = count();
         d.restore_archived(&spec(ID)).await.unwrap();
-        // The registry is process-wide and other tests fetch too: at least this one counted.
         assert!(count() > before, "the archive fetch was not timed");
         let pid = pid_of(&l);
         assert!(process::alive(pid), "snapshot={snapshot}");
@@ -174,9 +154,6 @@ async fn a_cleanup_failure_after_the_guest_runs_keeps_the_vmm() {
     }
 }
 
-/// A restored snapshot is consumed before `restore` returns, even when deleting it then fails
-/// (here its directory turned read-only): it is never observed, restored or archived again,
-/// and the next hibernate and restore work over its leftover.
 #[tokio::test]
 async fn a_restored_snapshot_is_consumed_even_when_deleting_it_fails() {
     if as_root("a_restored_snapshot_is_consumed_even_when_deleting_it_fails") {
@@ -207,8 +184,6 @@ async fn a_restored_snapshot_is_consumed_even_when_deleting_it_fails() {
     server.abort();
 }
 
-/// Without the cold-tier marker a VM with a local volume still starts and resets: only a boot
-/// without one reads the archive directory.
 #[tokio::test]
 async fn a_vm_with_a_local_volume_boots_without_the_cold_tier() {
     let env = env();
@@ -233,10 +208,6 @@ async fn a_vm_with_a_local_volume_boots_without_the_cold_tier() {
     server.abort();
 }
 
-/// The re-review sequence: deleting a restored snapshot fails (its directory turned
-/// read-only), the VM hibernates again, and the next restore either runs the guest with the new
-/// snapshot consumed, or fails before any guest runs with the new snapshot still restorable.
-/// Never does a snapshot stay restorable once a guest ran over the volume.
 #[tokio::test]
 async fn a_leftover_consumed_snapshot_never_leaves_a_stale_snapshot_behind_a_guest() {
     if as_root("a_leftover_consumed_snapshot_never_leaves_a_stale_snapshot_behind_a_guest") {
@@ -247,7 +218,6 @@ async fn a_leftover_consumed_snapshot_never_leaves_a_stale_snapshot_behind_a_gue
     hibernated(&l, true);
     let api = env.cfg.image_dir.with_file_name("api.sock");
     let tmp = |p: PathBuf| p.with_extension("tmp");
-    // A snapshot that names the config drive, as Firecracker writes it: one the restore accepts.
     let drive = l.api_path(&l.config_drive()).unwrap().display().to_string();
     let (vmstate, mem) = (tmp(l.snapshot_vmstate()), tmp(l.snapshot_mem()));
     let (server, seen) = serve_seen(&api, move |line| {
@@ -282,10 +252,6 @@ async fn a_leftover_consumed_snapshot_never_leaves_a_stale_snapshot_behind_a_gue
     server.abort();
 }
 
-/// Restoring loads the snapshot paused and consumes it before the guest runs. A failure in
-/// between (here the rename, a directory being in the way) kills the paused VMM and keeps the
-/// snapshot restorable; the retry resumes the guest only once the snapshot is consumed. Both
-/// bring-up paths that load a snapshot: `restore` and `restore_archived`.
 #[tokio::test]
 async fn a_snapshot_is_consumed_before_the_restored_guest_resumes() {
     for archived in [false, true] {
@@ -353,9 +319,6 @@ async fn a_snapshot_is_consumed_before_the_restored_guest_resumes() {
     }
 }
 
-/// A resume that fails after the snapshot was consumed kills the VMM: the guest never ran, the
-/// volume is as hibernated, and only a cold boot is left. The restore cold-boots the same
-/// volume itself (`AfterConsume`; `restore_fallback_tests` covers both paths in full).
 #[tokio::test]
 async fn a_failed_resume_kills_the_vmm_and_the_restore_boots_the_volume() {
     let env = env();
@@ -393,8 +356,6 @@ async fn a_failed_resume_kills_the_vmm_and_the_restore_boots_the_volume() {
     assert_eq!((seen.vmm, seen.snapshot), (VmmState::Running, false));
     assert_eq!(seen.volume_id.as_deref(), Some("VOL1"));
     assert_eq!(std::fs::read(l.workspace()).unwrap(), volume);
-    // With the cold-booted VMM running a restore is a no-op; once it is stopped there is no
-    // snapshot to restore.
     d.stop(&spec(ID)).await.unwrap();
     let err = d.restore(&spec(ID)).await.unwrap_err();
     assert!(err.message().contains("has no snapshot"), "{err}");

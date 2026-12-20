@@ -1,7 +1,3 @@
-//! The shared-computer RPCs of the `Computer` service: `GetSharedComputer`,
-//! `RestartSharedComputer`, `ListSharedPackages` and `AnswerSharedOffer`. Each names the user's
-//! shared VM by the user alone and answers only the Platform API.
-
 use guard_proto::computer::v1::{
     AnswerOfferRequest, AnswerOfferResponse, AnswerSharedOfferRequest, GetSharedComputerRequest,
     GetSharedComputerResponse, ListPackagesResponse, ListSharedPackagesRequest,
@@ -15,7 +11,6 @@ use super::ComputerService;
 use crate::lifecycle::SharedComputer;
 use crate::settings::shared_vm;
 
-/// The answer of `GetSharedComputer` for `view`; all defaults when the user has no shared VM.
 fn shared_computer_of(view: SharedComputer) -> GetSharedComputerResponse {
     let Some(row) = view.vm else {
         return GetSharedComputerResponse::default();
@@ -35,7 +30,6 @@ fn shared_computer_of(view: SharedComputer) -> GetSharedComputerResponse {
 }
 
 impl ComputerService {
-    /// `GetSharedComputer`: a read of the user's shared VM that never wakes or creates it.
     pub(super) async fn get_shared_computer_of(
         &self,
         request: Request<GetSharedComputerRequest>,
@@ -47,7 +41,6 @@ impl ComputerService {
         Ok(Response::new(shared_computer_of(view)))
     }
 
-    /// `RestartSharedComputer`: `RestartToApply` of the user's shared VM, named by the user alone.
     pub(super) async fn restart_shared_computer_of(
         &self,
         request: Request<RestartSharedComputerRequest>,
@@ -66,7 +59,6 @@ impl ComputerService {
         }))
     }
 
-    /// `ListSharedPackages`: `ListPackages` of the user's shared VM.
     pub(super) async fn list_shared_packages_of(
         &self,
         request: Request<ListSharedPackagesRequest>,
@@ -78,8 +70,6 @@ impl ComputerService {
         Ok(Response::new(list))
     }
 
-    /// `AnswerSharedOffer`: `AnswerOffer` of an offer of the user's shared VM. An offer of any
-    /// other VM is `NOT_FOUND`, as `AnswerOffer` answers it.
     pub(super) async fn answer_shared_offer_of(
         &self,
         request: Request<AnswerSharedOfferRequest>,

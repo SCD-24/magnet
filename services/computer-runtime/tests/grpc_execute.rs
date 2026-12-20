@@ -1,4 +1,3 @@
-//! The execute RPCs of the `Computer` service over a real mTLS gRPC channel.
 mod common;
 
 use std::sync::Arc;
@@ -21,7 +20,6 @@ use serde_json::json;
 use token_verify::keys::KeyState;
 use tonic::Code;
 
-/// The request agent-worker sends for `call`, with `call`'s token.
 fn exec_of(call: &Call) -> ExecuteComputerActionRequest {
     ExecuteComputerActionRequest {
         decision_id: call.decision_id.clone(),
@@ -60,14 +58,12 @@ async fn only_the_agent_worker_may_execute_actions() {
             .unwrap_err();
         assert_eq!(err.code(), Code::PermissionDenied, "{caller}");
     }
-    // The agent worker passes the caller check (this fixture has no action store configured).
     let err = env
         .client("spiffe://magnet.local/agent-worker")
         .execute_computer_action(execute(USER, AGENT))
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::Unavailable);
-    // ...and may call nothing else.
     let err = env
         .client("spiffe://magnet.local/agent-worker")
         .get_status(status(USER, AGENT))
@@ -76,11 +72,8 @@ async fn only_the_agent_worker_may_execute_actions() {
     assert_eq!(err.code(), Code::PermissionDenied);
 }
 
-/// The decision of `file_call()`, which the action env does not hold.
 const FILE_DECISION: &str = "01ARZ3NDEKTSV4RRFFQ69G5FD0";
 
-/// A `files@1:read` of `notes.md` by `agent` of `user` under `FILE_DECISION` and the other ids
-/// of `Call::click()`.
 fn file_call(user: &str, agent: &str) -> Call {
     Call {
         decision_id: FILE_DECISION.into(),
@@ -93,7 +86,6 @@ fn file_call(user: &str, agent: &str) -> Call {
     }
 }
 
-/// The file request agent-worker sends for `call`, with `call`'s token.
 fn file_of(call: &Call) -> ExecuteFileActionRequest {
     let c = exec_of(call);
     ExecuteFileActionRequest {
@@ -130,7 +122,6 @@ async fn only_the_agent_worker_may_execute_file_actions() {
             .unwrap_err();
         assert_eq!(err.code(), Code::PermissionDenied, "{caller}");
     }
-    // The agent worker passes the caller check (this fixture has no file store configured).
     let mut worker = env.client("spiffe://magnet.local/agent-worker");
     let err = worker
         .execute_file_action(execute_file(USER, AGENT))
@@ -138,7 +129,6 @@ async fn only_the_agent_worker_may_execute_file_actions() {
         .unwrap_err();
     assert_eq!(err.code(), Code::Unavailable);
     assert_eq!(err.message(), "files_unavailable");
-    // Malformed requests are rejected before any lookup; computer tools are not file tools.
     let mut bad = execute_file(USER, AGENT);
     bad.decision_id = "nope".into();
     let err = worker.execute_file_action(bad).await.unwrap_err();
@@ -171,7 +161,6 @@ async fn malformed_execute_requests_are_rejected_before_any_lookup() {
     assert_eq!(err.code(), Code::InvalidArgument);
 }
 
-/// Nothing was woken, claimed or audited in the action env.
 fn untouched(env: &Env<actions::Env<Fixture>>) {
     let e = &env.fixture;
     assert_eq!(e.actions.events(), vec![]);
@@ -182,10 +171,6 @@ fn untouched(env: &Env<actions::Env<Fixture>>) {
     assert_eq!(e.desktops.inputs().len(), 0);
 }
 
-/// `(case, request call, token sent with it, refusal code)`: tokens that are missing, not signed
-/// by a held key, or minted for another action, destination, credential handle, user, task,
-/// request or decision than `base`, and `base`'s token sent with a request naming another
-/// destination or credential handle.
 fn token_cases(base: &Call) -> Vec<(&'static str, Call, String, &'static str)> {
     let rogue = SigningKey::from_secret_bytes("rogue", &[3u8; 32]).unwrap();
     let forged = SigningKey::from_secret_bytes(TOKEN_KID, &[4u8; 32]).unwrap();
@@ -285,7 +270,6 @@ async fn execute_calls_without_a_token_for_exactly_this_request_are_refused_on_a
     }
     untouched(&env);
 
-    // The genuine calls pass: the click executes, the file read reaches its claim.
     let done = worker
         .execute_computer_action(exec_of(&Call::click()))
         .await
@@ -300,15 +284,12 @@ async fn execute_calls_without_a_token_for_exactly_this_request_are_refused_on_a
     assert_eq!(err.message(), "decision_not_found");
 }
 
-/// An action on a paused VM wakes it, and the resume forgets the guest (its daemon channel)
-/// before the input is sent.
 #[tokio::test]
 async fn an_action_on_a_paused_vm_forgets_the_guest_before_its_input() {
     let env = serve_actions(Some(token_keys())).await;
     let e = &env.fixture;
     e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
     e.lifecycle.sleep(&shared(USER)).await.unwrap();
-    // The start and the pause.
     assert_eq!(e.desktops.forgotten().len(), 2);
 
     env.worker()
@@ -351,8 +332,6 @@ async fn an_expired_token_is_refused_as_decision_expired_unless_it_replays_an_ex
     let env = serve_actions(Some(token_keys())).await;
     let e = &env.fixture;
     let mut worker = env.worker();
-    // Minted so long ago that it expired (with the clock-skew leeway) before the call; the
-    // decision row itself is fresh.
     let stale = Call {
         iat: T0 - TOKEN_TTL - 10,
         ..Call::click()
@@ -395,11 +374,6 @@ async fn an_expired_token_is_refused_as_decision_expired_unless_it_replays_an_ex
     assert!(!String::from_utf8(again.result).unwrap().contains(&token));
 }
 
-/// #804 G3: a token minted for one action of a tool is refused for another action of the SAME
-/// tool when the arguments are valid for both, so the call reaches the token check. Nothing is
-/// woken, claimed or audited. The pairs: `files@1:read` -> `files@1:delete` (a read grant's token
-/// used for a delete; the same `{path}` is valid for both) and `computer@1:screenshot` ->
-/// `computer@1:ui_tree` (no arguments).
 #[tokio::test]
 async fn a_token_for_one_action_of_a_tool_is_refused_for_another_action_of_it() {
     let env = serve_actions(Some(token_keys())).await;
@@ -437,7 +411,6 @@ async fn a_token_for_one_action_of_a_tool_is_refused_for_another_action_of_it() 
     );
     untouched(&env);
 
-    // The genuine screenshot still passes: the refusals consumed nothing.
     let done = worker
         .execute_computer_action(exec_of(&screenshot))
         .await
@@ -447,9 +420,6 @@ async fn a_token_for_one_action_of_a_tool_is_refused_for_another_action_of_it() 
     assert_eq!(env.fixture.desktops.inputs().len(), 1);
 }
 
-/// #804 G3: the same read token presented for `files@1:write` with the read's arguments is
-/// refused before the token is even weighed: a write needs `content`, which the read's arguments
-/// lack. So the escalation to a write stops at the request's shape, with nothing claimed.
 #[tokio::test]
 async fn a_read_token_cannot_carry_a_write_even_with_the_reads_arguments() {
     let env = serve_actions(Some(token_keys())).await;
@@ -488,8 +458,6 @@ async fn the_audited_action_hash_binds_the_destination_and_credential_handle() {
     );
 }
 
-/// `(tool_ref, arguments, the fake desktop's result, its content type)` of the kinds that return
-/// output.
 fn output_kinds() -> [(&'static str, serde_json::Value, &'static [u8], &'static str); 8] {
     [
         (
@@ -563,7 +531,6 @@ async fn a_fresh_execution_returns_the_daemon_output_and_a_replay_only_the_summa
         assert_eq!(fresh.result, output, "{tool_ref}");
         assert_eq!(fresh.content_type, content_type, "{tool_ref}");
 
-        // The audit event records the size and type, never the contents.
         let events = e.actions.events();
         assert_eq!(events.len(), 2, "{tool_ref}");
         assert_eq!(
@@ -580,7 +547,6 @@ async fn a_fresh_execution_returns_the_daemon_output_and_a_replay_only_the_summa
             "{tool_ref}: output in the audit event"
         );
 
-        // The replay answers the redacted summary, not the output, and runs nothing.
         let replay = worker
             .execute_computer_action(exec_of(&call))
             .await
@@ -648,7 +614,6 @@ async fn an_output_over_the_cap_is_refused_after_it_ran_and_audited_with_its_siz
     assert_eq!(e.desktops.inputs().len(), 1);
 }
 
-/// FINDING: `GetControl` answers `handoff_pending` as is (api.rs `lock_of`), not `user`.
 #[tokio::test]
 async fn get_control_answers_the_agent_runtime_user_then_handoff_pending_during_a_hold() {
     let env = serve_actions(None).await;

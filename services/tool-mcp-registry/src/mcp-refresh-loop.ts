@@ -5,45 +5,33 @@ import { refreshServer } from './mcp-refresh.js';
 import { repinStaleListed } from './mcp-repin-listed.js';
 import type { McpIntrospector } from './mcp-introspector.js';
 
-/** Most servers one sweep refreshes; the rest are picked up by the next sweep. */
 export const REFRESH_BATCH_SIZE = 50;
 
-/** Longest one server's refresh may take before the sweep gives up on it and moves on. */
 export const REFRESH_TIMEOUT_MS = 60_000;
 
-/** Most servers one sweep refreshes at the same time. */
 export const REFRESH_CONCURRENCY = 4;
 
-/** A server whose last refresh is missing or older than the cutoff. */
 export interface DueServer {
   id: string;
   owner_id: string;
 }
 
-/** Inputs of the refresh loop; `listDue` and `refresh` are the database and network edges. */
 export interface RefreshLoopDeps {
-  /** Pause between sweeps in ms; 0 keeps the loop off. */
   intervalMs: number;
-  /** Per-server refresh timeout in ms; defaults to REFRESH_TIMEOUT_MS. */
   refreshTimeoutMs?: number;
-  /** Servers refreshed at once; defaults to REFRESH_CONCURRENCY. */
   concurrency?: number;
   listDue(dueBefore: Date, limit: number): Promise<DueServer[]>;
   refresh(userId: string, serverId: string): Promise<unknown>;
-  /** Re-pin up to `limit` listed servers whose pinned revision is stale; absent = no listed connectors. */
   repinListed?(limit: number): Promise<unknown>;
   logger: Pick<ReturnType<typeof createLogger>, 'info' | 'warn' | 'error'>;
 }
 
-/** Handle of a started loop. */
 export interface RefreshLoop {
-  /** Stop scheduling and wait for the running sweep to end. */
   close(): Promise<void>;
 }
 
 const NOOP_LOOP: RefreshLoop = { close: () => Promise.resolve() };
 
-/** Build the loop's database and network edges over the pool and introspector. */
 export function refreshEdges(
   pool: pg.Pool,
   introspect: McpIntrospector,
@@ -65,10 +53,6 @@ export function refreshEdges(
   };
 }
 
-/**
- * Reject after `ms` if `work` has not settled. The timer is always cleared; `work` keeps running
- * (there is no abort signal) and its late outcome is swallowed so it cannot go unhandled.
- */
 function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -87,7 +71,6 @@ async function refreshOne(deps: RefreshLoopDeps, server: DueServer): Promise<voi
   }
 }
 
-/** Refresh `servers` with at most `deps.concurrency` in flight; `refreshOne` never rejects. */
 async function refreshAll(deps: RefreshLoopDeps, servers: readonly DueServer[]): Promise<void> {
   let next = 0;
   const worker = async (): Promise<void> => {
@@ -121,10 +104,6 @@ async function sweep(deps: RefreshLoopDeps): Promise<void> {
   await repinPass(deps);
 }
 
-/**
- * Start the periodic refresh of due MCP servers and the re-pin of stale listed ones. Sweeps never overlap (the next one is scheduled
- * after the previous ends); one failing server does not stop the others.
- */
 export function startRefreshLoop(deps: RefreshLoopDeps): RefreshLoop {
   if (deps.intervalMs <= 0) return NOOP_LOOP;
   let timer: NodeJS.Timeout | undefined;

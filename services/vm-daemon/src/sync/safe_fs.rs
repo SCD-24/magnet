@@ -1,9 +1,3 @@
-//! Symlink-safe file access under the synced root.
-//!
-//! The daemon touches `/shared` as root while agents can plant symlinks there. Every operation
-//! here walks the path from an fd of the root with `openat(O_NOFOLLOW)` per component, so a
-//! symlink in any component is refused (`ELOOP`) instead of followed.
-
 use std::ffi::{CStr, CString, OsStr};
 use std::fs::File;
 use std::io::{self, Read};
@@ -27,34 +21,22 @@ pub use self::{
     write::{is_changed, rename_noreplace, write_file_if, Expect},
 };
 
-/// A file read through the safe walk.
 #[derive(Debug)]
 pub struct FileRead {
-    /// The file content.
     pub bytes: Vec<u8>,
-    /// The owner uid.
     pub uid: u32,
 }
 
-/// A file opened through the safe walk, with the metadata of the opened inode.
 #[derive(Debug)]
 pub struct Opened {
     file: File,
-    /// The size reported by `fstat`.
     pub len: u64,
-    /// The owner uid.
     pub uid: u32,
-    /// Whether the inode is a regular file.
     pub is_file: bool,
-    /// Whether the inode is a directory.
     pub is_dir: bool,
 }
 
 impl Opened {
-    /// Reads the whole file.
-    ///
-    /// # Errors
-    /// Any read error.
     pub fn read_all(mut self) -> io::Result<Vec<u8>> {
         let mut bytes = Vec::new();
         self.file.read_to_end(&mut bytes)?;
@@ -62,14 +44,12 @@ impl Opened {
     }
 }
 
-/// The fd of the opened inode, so that a caller can keep a directory open and work under it.
 impl AsFd for Opened {
     fn as_fd(&self) -> BorrowedFd<'_> {
         self.file.as_fd()
     }
 }
 
-/// A directory this daemon just made was swapped for one it did not make.
 #[derive(Debug)]
 struct NotOurDir;
 
@@ -81,8 +61,6 @@ impl std::fmt::Display for NotOurDir {
 
 impl std::error::Error for NotOurDir {}
 
-/// A regular file with more than one name: its content may be reachable through a name the agent
-/// was not meant to read, so it is not synced.
 #[derive(Debug)]
 struct MultiplyLinked;
 
@@ -94,10 +72,6 @@ impl std::fmt::Display for MultiplyLinked {
 
 impl std::error::Error for MultiplyLinked {}
 
-/// Whether `e` means the path itself cannot be used, so retrying will not help: a symlink in it
-/// (`ELOOP`), a file standing in for a directory (`ENOTDIR`), a directory standing in for a file
-/// (`EISDIR`), a name too long for the filesystem, a directory swapped in by someone else, or a
-/// hardlink no agent owns.
 #[must_use]
 pub fn is_unusable_path(e: &io::Error) -> bool {
     matches!(
@@ -108,10 +82,8 @@ pub fn is_unusable_path(e: &io::Error) -> bool {
         .is_some_and(|inner| inner.is::<NotOurDir>() || inner.is::<MultiplyLinked>())
 }
 
-/// Whether `e` says the path holds a regular file that is refused only for having several
-/// links: the file is there, it is just not synced.
 #[must_use]
-#[allow(clippy::redundant_closure_for_method_calls)] // `dyn Error::is` has no usable path
+#[allow(clippy::redundant_closure_for_method_calls)]
 pub fn is_multiply_linked_err(e: &io::Error) -> bool {
     e.get_ref()
         .is_some_and(|inner| inner.is::<MultiplyLinked>())
@@ -159,7 +131,6 @@ fn fstat(fd: RawFd) -> io::Result<libc::stat> {
     Ok(unsafe { st.assume_init() })
 }
 
-/// `fstatat` of `name` in `dir`, not following a symlink.
 fn fstatat(dir: RawFd, name: &CStr) -> io::Result<libc::stat> {
     let mut st = MaybeUninit::<libc::stat>::zeroed();
     // SAFETY: `name` is a valid NUL-terminated string, `st` points to writable memory of the
@@ -181,15 +152,10 @@ fn geteuid() -> u32 {
     unsafe { libc::geteuid() }
 }
 
-/// Whether `st` is a directory as `mkdirat(0o700)` by `euid` leaves it (the setgid bit comes
-/// from a setgid parent).
 fn is_fresh_own_dir(st: &libc::stat, euid: u32) -> bool {
     st.st_mode & libc::S_IFMT == libc::S_IFDIR && st.st_uid == euid && st.st_mode & 0o777 == 0o700
 }
 
-/// Whether `st` is a regular file with several names. Whoever owns it, reading it as root could
-/// hand an agent the content of a file it may only link to, not read, so it is refused. This
-/// holds whatever the kernel's `fs.protected_hardlinks` is.
 fn is_multiply_linked(st: &libc::stat) -> bool {
     st.st_mode & libc::S_IFMT == libc::S_IFREG && st.st_nlink > 1
 }
@@ -207,10 +173,6 @@ fn fchmod(fd: RawFd, mode: u32) -> io::Result<()> {
     check(unsafe { libc::fchmod(fd, mode) })
 }
 
-/// Opens the (trusted) root directory.
-///
-/// # Errors
-/// Any open error.
 pub fn open_root(root: &Path) -> io::Result<OwnedFd> {
     let c = cstr(root.as_os_str())?;
     let fd = retry(|| {
@@ -231,7 +193,6 @@ pub fn open_root(root: &Path) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
-/// Splits a relative path into normal components; anything else is `InvalidInput`.
 fn split(rel: &str) -> io::Result<Vec<&OsStr>> {
     let mut out = Vec::new();
     for c in Path::new(rel).components() {
@@ -257,8 +218,6 @@ fn dup(fd: RawFd) -> io::Result<OwnedFd> {
     Ok(unsafe { OwnedFd::from_raw_fd(dup) })
 }
 
-/// Opens the parent directory of the last component, component by component without following
-/// symlinks. With `create` (mode, gid) missing directories are made.
 fn open_parent(
     root: RawFd,
     comps: &[&OsStr],
@@ -276,8 +235,6 @@ fn open_parent(
                 match check(rc) {
                     Ok(()) => {
                         let fd = openat(cur.as_raw_fd(), &c, DIR_FLAGS, 0)?;
-                        // Between mkdirat and openat someone may have renamed another directory
-                        // into the name: only re-own and re-mode the one made here.
                         if !is_fresh_own_dir(&fstat(fd.as_raw_fd())?, geteuid()) {
                             return Err(io::Error::new(io::ErrorKind::PermissionDenied, NotOurDir));
                         }
@@ -326,12 +283,6 @@ fn open_read_inner(root: &Path, rel: &str) -> io::Result<Opened> {
     })
 }
 
-/// Opens `rel` under `root` for reading without following symlinks and reports what it is,
-/// without reading it. `Ok(None)` when it (or a parent) does not exist.
-///
-/// # Errors
-/// `ELOOP` for a symlink in the path (see [`is_unusable_path`]), `ENOTDIR` for a file used as
-/// a directory, `InvalidInput` for an unsafe path, other I/O errors.
 pub fn open_read(root: &Path, rel: &str) -> io::Result<Option<Opened>> {
     match open_read_inner(root, rel) {
         Ok(o) => Ok(Some(o)),
@@ -340,11 +291,6 @@ pub fn open_read(root: &Path, rel: &str) -> io::Result<Option<Opened>> {
     }
 }
 
-/// Reads the regular file `rel` under `root`. `Ok(None)` when it is missing or a directory.
-///
-/// # Errors
-/// As [`open_read`]; also when the path is neither a regular file nor a directory, and
-/// `FileTooLarge` when it holds more than `max_len` bytes (checked before reading).
 pub fn read_file(root: &Path, rel: &str, max_len: u64) -> io::Result<Option<FileRead>> {
     let Some(opened) = open_read(root, rel)? else {
         return Ok(None);
@@ -363,7 +309,6 @@ pub fn read_file(root: &Path, rel: &str, max_len: u64) -> io::Result<Option<File
         return Err(too_large());
     }
     let uid = opened.uid;
-    // Bounded too, in case the file grows after the size check.
     let mut bytes = Vec::new();
     (&opened.file)
         .take(max_len.saturating_add(1))
@@ -374,9 +319,6 @@ pub fn read_file(root: &Path, rel: &str, max_len: u64) -> io::Result<Option<File
     Ok(Some(FileRead { bytes, uid }))
 }
 
-/// The SHA-256 (lowercase hex) of the regular file `name` in `dir`, opened without following a
-/// symlink, with the stat of the inode hashed. `Ok(None)` when the name is missing, a symlink or
-/// not a regular file.
 fn hash_at(dir: RawFd, name: &CStr) -> io::Result<Option<(String, libc::stat)>> {
     let flags = libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK;
     let fd = match openat(dir, name, flags, 0) {

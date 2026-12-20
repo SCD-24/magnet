@@ -1,11 +1,3 @@
-/**
- * runtime.user_agent_templates over real Postgres RLS (pool = a test role inheriting
- * platform_api_agent_templates, like the deployed service role): one user's definitions are never
- * visible to another user, a row forged for another user is refused, and reset keeps custom rows.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import {
   BUILTIN_AGENT_TEMPLATES,
   builtinAgentTemplate,
@@ -38,7 +30,6 @@ END $$`;
 const FORGE_SQL = `INSERT INTO runtime.user_agent_templates
   (user_id, key, builtin, title, description, instructions) VALUES ($1, 'qa', true, 'x', '', 'x')`;
 const TEXTS = { title: 'Mine', description: '', instructions: 'Only mine.' };
-/** A saved setup key as setups-store makes it: `custom-` and a lowercase ULID. */
 const SAVED = `custom-${ulid().toLowerCase()}`;
 
 describe.skipIf(databaseUrl === undefined)('agent templates RLS (requires DATABASE_URL)', () => {

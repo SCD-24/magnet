@@ -1,5 +1,3 @@
-//! The fake Computer Runtime: the shared-file rpcs and the presigned object store in memory.
-
 use super::*;
 
 pub(super) struct StoredFile {
@@ -9,7 +7,6 @@ pub(super) struct StoredFile {
     pub(super) seq: u64,
 }
 
-/// The last deleted (or moved away) version at a path, as the server's tombstone row.
 pub(super) struct Tombstone {
     pub(super) version: i32,
     pub(super) sha256: String,
@@ -19,33 +16,21 @@ pub(super) struct Tombstone {
 #[derive(Default)]
 pub(super) struct State {
     pub(super) files: BTreeMap<String, StoredFile>,
-    /// Removed paths; writing a path again removes its tombstone.
     pub(super) tombstones: BTreeMap<String, Tombstone>,
     pub(super) objects: HashMap<String, Vec<u8>>,
-    /// Every upload as (`x-amz-content-sha256` sent, body).
     pub(super) uploads: Vec<(String, Vec<u8>)>,
     pub(super) calls: Vec<String>,
     pub(super) seq: u64,
-    /// Total bytes the user may store; `None` is unlimited.
     pub(super) quota: Option<i64>,
-    /// An error every `put` answers with (a server outage).
     pub(super) put_error: Option<Code>,
-    /// An error the put of this path answers with.
     pub(super) put_error_path: Option<(String, Code)>,
-    /// An error the move of this source path answers with.
     pub(super) move_error: Option<(String, Code)>,
-    /// Every put or commit sent without an expected version, as "put <path>" / "commit <path>".
     pub(super) unconditional: Vec<String>,
-    /// Run inside every `download`, before the object is returned (an edit racing the pull).
     pub(super) on_download: Option<Box<dyn FnMut() + Send>>,
-    /// Downloads of a URL still to fail, as url -> (remaining, error) (an expired presigned
-    /// URL, a key the store keeps failing).
     pub(super) download_failures: HashMap<String, (u32, SyncError)>,
-    /// An error every download answers with (an object store outage).
     pub(super) store_down: Option<SyncError>,
 }
 
-/// A Computer Runtime in memory: the five rpcs plus the presigned object store.
 #[derive(Default)]
 pub(super) struct Fake {
     pub(super) st: Mutex<State>,
@@ -66,8 +51,6 @@ fn check(expected: Option<i32>, current: Option<i32>) -> Result<(), SyncError> {
     }
 }
 
-/// The write checks of the real server (computer-runtime `shared.rs` `validate_write`,
-/// `shared_path.rs`, the store's quota check), with its codes.
 fn validate_write(st: &State, path: &str, size: i64) -> Result<(), SyncError> {
     if let Some(code) = st.put_error {
         return Err(status(code, "unavailable"));
@@ -106,15 +89,12 @@ fn meta(path: &str, f: &StoredFile) -> SharedFile {
 }
 
 impl State {
-    /// The version a write of `path` gets: past the live file's, or past the deleted one's, as
-    /// the server's version trigger (migration 0059) does, so a version never repeats at a path.
     fn next_version(&self, path: &str) -> i32 {
         let live = self.files.get(path).map(|f| f.version);
         live.or_else(|| self.tombstones.get(path).map(|t| t.version))
             .map_or(1, |v| v + 1)
     }
 
-    /// Moves the live file `from` to the free name `to` as `actor`.
     fn move_live(&mut self, from: &str, to: &str, actor: String) -> SharedFile {
         let mut file = self.files.remove(from).unwrap();
         self.seq += 1;
@@ -129,7 +109,6 @@ impl State {
         out
     }
 
-    /// Records the tombstone of `path`'s live file `f` (deleted or moved away).
     fn bury(&mut self, path: &str, f: &StoredFile) {
         self.seq += 1;
         let tombstone = Tombstone {
@@ -142,7 +121,6 @@ impl State {
 }
 
 impl Fake {
-    /// Another writer (the user, another VM) stores a new version.
     pub(super) fn server_write(&self, path: &str, content: &str, actor: &str) {
         let mut st = self.st.lock().unwrap();
         let bytes = content.as_bytes().to_vec();
@@ -163,24 +141,20 @@ impl Fake {
         );
     }
 
-    /// Another writer deletes `path`.
     pub(super) fn server_delete(&self, path: &str) {
         let mut st = self.st.lock().unwrap();
         let file = st.files.remove(path).unwrap();
         st.bury(path, &file);
     }
 
-    /// Another writer moves `from` to the free name `to`.
     pub(super) fn server_move(&self, from: &str, to: &str, actor: &str) {
         self.st.lock().unwrap().move_live(from, to, actor.into());
     }
 
-    /// The next `times` downloads of `path`'s current object answer with an error (a 403).
     pub(super) fn fail_downloads(&self, path: &str, times: u32) {
         self.fail_downloads_with(path, times, SyncError::Store { status: 403 });
     }
 
-    /// The next `times` downloads of `path`'s current object answer with `err`.
     pub(super) fn fail_downloads_with(&self, path: &str, times: u32, err: SyncError) {
         let mut st = self.st.lock().unwrap();
         let url = format!("mem://{}", sha_hex(&st.files[path].bytes));
@@ -215,8 +189,6 @@ impl Fake {
     }
 }
 
-/// No test may see the daemon write without an expected version (last writer wins over a
-/// server version it has not seen).
 impl Drop for Fake {
     fn drop(&mut self) {
         if let (false, Ok(st)) = (std::thread::panicking(), self.st.get_mut()) {

@@ -1,12 +1,8 @@
-/** Schedules the retrieval indexer: one run per interval, never two at once. */
 import type { Logger } from '@magnet/service-kit';
 import type { RetrievalSettings } from '../config.js';
 
-/** Handle to a running loop. */
 export interface IndexLoop {
-  /** Whether runs are scheduled; false when the flag is off or the interval is 0. */
   readonly enabled: boolean;
-  /** Cancel the next run and wait for one in flight to finish. */
   stop(): Promise<void>;
 }
 
@@ -28,7 +24,6 @@ function runOnce(run: () => Promise<unknown>, logger: Logger): Promise<void> {
   );
 }
 
-/** Schedules the runs: one interval after start, then one interval after each run ends. */
 function scheduleRuns(intervalMs: number, logger: Logger, run: () => Promise<unknown>): IndexLoop {
   const state: LoopState = { stopped: false, timer: undefined, inFlight: Promise.resolve() };
   const schedule = (): void => {
@@ -48,14 +43,6 @@ function scheduleRuns(intervalMs: number, logger: Logger, run: () => Promise<unk
   return { enabled: true, stop };
 }
 
-/**
- * Start the indexer loop. The first run starts one interval after the call, and each later run
- * one interval after the previous one ended, so runs never overlap.
- * @param config - the retrieval view of the configuration: the flag and the pause between runs.
- * @param logger - service logger.
- * @param run - one indexer run; a rejection is logged and the loop carries on.
- * @returns the loop handle; a disabled no-op handle when the flag is off or the interval is 0.
- */
 export function startIndexLoop(
   config: Pick<RetrievalSettings, 'enabled' | 'intervalMs'>,
   logger: Logger,

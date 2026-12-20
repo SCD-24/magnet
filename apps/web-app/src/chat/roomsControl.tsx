@@ -14,10 +14,8 @@ import { RAIL_DRAWER_ID, type RailDrawer as RailDrawerState } from './useRailDra
 import { ARCHIVE_CONFLICT_TEXT, archiveFailureText } from './roomAnnouncement';
 import { useRooms, type RoomList } from './useRooms';
 
-/** The slice of ChatViewProps the rooms controls use. */
 export interface RoomsProps {
   agents: Agent[];
-  /** The user's default agent: the create dialog's preselected lead. */
   defaultAgentId?: string;
   api: Api;
   onUnauthorized: () => void;
@@ -29,13 +27,10 @@ export interface RoomsControl {
   selectRoom: (id: string | undefined) => void;
   onNewRoom: () => void;
   onToggleArchive: (room: Room) => void;
-  /** Failure of the last archive or unarchive, empty when there is none. */
   archiveNotice: string;
-  /** Room whose rename dialog is open, if any. */
   renaming?: Room;
   onAskRename: (room: Room) => void;
   closeRename: () => void;
-  /** Room awaiting delete confirmation, if any. */
   deleting?: Room;
   onAskDelete: (room: Room) => void;
   closeDelete: () => void;
@@ -47,7 +42,6 @@ interface ArchiveHooks {
   onUnauthorized: () => void;
 }
 
-/** Reports a refused archive: a 409 swaps in the room it carries so the next click is current. */
 function archiveFailed(hooks: ArchiveHooks, archived: boolean, error: unknown): void {
   const fresh = conflictRoom(error);
   if (fresh) hooks.replace(fresh);
@@ -76,10 +70,6 @@ function useRenaming() {
   return { renaming, onAskRename: setRenaming, closeRename: () => setRenaming(undefined) };
 }
 
-/**
- * Whether the New room dialog is open, and the form a New agent detour left behind (a plain
- * New room starts from the first-room preset instead).
- */
 function useCreating() {
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<RoomPreset | undefined>(undefined);
@@ -94,7 +84,6 @@ function useCreating() {
   return { open, slot: { creating, draft, reopen, close: () => setCreating(false) } };
 }
 
-/** Rooms list, the create and delete dialog state and the archive toggle. */
 export function useRoomsControl(
   props: RoomsProps,
   roomId: string | undefined,
@@ -121,14 +110,12 @@ export function useRoomsControl(
   return { control, room, roomHint: roomHintOf(control, props.agents), ...create.slot };
 }
 
-/** The first-room hint as a conversation card needs it: the button's label and how to open the dialog. */
 export function roomHintOf(control: RoomsControl, agents: Agent[]): RoomHint | undefined {
   const { list, onNewRoom } = control;
   const preset = list.loaded ? firstRoomPreset(agents, list.rooms) : undefined;
   return preset && { label: firstRoomLabel(preset, agents), onNewRoom };
 }
 
-/** The rooms prop of the agent rail; picking a room or opening the dialog closes the phone drawer. */
 export function railRooms(control: RoomsControl, drawer: RailDrawerState, agents: Agent[] = []) {
   const { list, roomId, selectRoom, onNewRoom, onToggleArchive } = control;
   const notice = control.archiveNotice;
@@ -162,7 +149,6 @@ function MenuIcon() {
   );
 }
 
-/** The phone header of the placeholder: only the button that opens the agent drawer. */
 function RestoringHeader({ drawer }: { drawer: RailDrawerState }) {
   return (
     <header className="chat-header">
@@ -182,12 +168,6 @@ function RestoringHeader({ drawer }: { drawer: RailDrawerState }) {
   );
 }
 
-/**
- * The main slot while the remembered room is checked: no conversation or composer, so nothing can
- * be typed to the wrong recipient. Phones keep the way to the rail.
- * @param props - the phone breakpoint and drawer.
- * @returns the loading placeholder.
- */
 export function RestoringRoom({ mobile, drawer }: { mobile: boolean; drawer: RailDrawerState }) {
   return (
     <div className="chat-main">
@@ -198,23 +178,15 @@ export function RestoringRoom({ mobile, drawer }: { mobile: boolean; drawer: Rai
 }
 
 interface CreateSlotProps extends RoomsProps {
-  /** Opens the new-agent dialog; the create dialog's one-agent hint offers it. */
   onNewAgent?: () => void;
-  /** Opens it and hands the created agent back, so the dialog can reopen with that agent ticked. */
   onNewAgentThen?: (onCreated: (agent: Agent) => void) => void;
   control: RoomsControl;
   creating: boolean;
-  /** The form to reopen with after New agent; absent for a plain New room. */
   draft?: RoomPreset;
   reopen?: (draft: RoomPreset) => void;
   close: () => void;
 }
 
-/**
- * What the dialog's New agent does: with a way back, the created agent joins the form. The hint
- * that offers it shows for a user with one agent, who has ticked nothing yet, so that agent is
- * ticked too: the point of the detour is a room of two.
- */
 function newAgentFrom(props: CreateSlotProps): ((draft: RoomPreset) => void) | undefined {
   const { onNewAgent, onNewAgentThen, reopen, agents } = props;
   if (!onNewAgentThen || !reopen) return onNewAgent;
@@ -226,7 +198,6 @@ function newAgentFrom(props: CreateSlotProps): ((draft: RoomPreset) => void) | u
     });
 }
 
-/** The create-room dialog while open; a created room is listed and opened. */
 export function CreateRoomSlot(props: CreateSlotProps) {
   const { control, creating, close, api, agents, defaultAgentId, onUnauthorized, draft } = props;
   if (!creating) return null;
@@ -251,18 +222,15 @@ export function CreateRoomSlot(props: CreateSlotProps) {
   );
 }
 
-/** Puts focus back on a room's rail row once the dialog that came from it has unmounted. */
 function focusRoomRow(roomId: string): void {
   window.setTimeout(() => {
     document.querySelector<HTMLElement>(`[data-room-id="${CSS.escape(roomId)}"]`)?.focus();
   }, 0);
 }
 
-/** The rename-room dialog while a room is being renamed; the new title shows in the rail at once. */
 export function RenameRoomSlot(props: RoomsProps & { control: RoomsControl }) {
   const { control, api, onUnauthorized } = props;
   const target = control.renaming;
-  // The listed room, so a 409's fresh version reaches the dialog.
   const room = control.list.rooms.find((candidate) => candidate.id === target?.id);
   if (!target || !room) return null;
   const close = (): void => {
@@ -284,7 +252,6 @@ export function RenameRoomSlot(props: RoomsProps & { control: RoomsControl }) {
   );
 }
 
-/** The delete-room confirmation while a room awaits it; on success the room leaves the list. */
 export function DeleteRoomSlot(props: RoomsProps & { control: RoomsControl }) {
   const { control, api, onUnauthorized } = props;
   const room = control.deleting;
@@ -308,7 +275,6 @@ export function DeleteRoomSlot(props: RoomsProps & { control: RoomsControl }) {
   );
 }
 
-/** The create, rename and delete dialogs of the rooms list. */
 export function RoomDialogs(props: CreateSlotProps) {
   return (
     <>

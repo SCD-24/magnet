@@ -22,7 +22,6 @@ function makeApi() {
     getRetrieval: jest.fn().mockResolvedValue(RETRIEVAL),
     listChannelIdentities: jest.fn().mockResolvedValue({ identities: [], nextPageToken: '' }),
     listModelProviders: jest.fn().mockResolvedValue({
-      // Rows with both credentials mount the auth-mode switch rows the registry lists.
       providers: ['anthropic', 'openai'].map((provider) => ({
         provider,
         connected: true,

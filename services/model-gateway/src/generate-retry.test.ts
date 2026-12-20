@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { BACKOFF_BASE_MS, MAX_RETRIES } from './generate.js';
 import { codeOf, errOf, httpErr, okReply, req, setup } from './generate.test.helpers.js';
 
-/** Transient provider failures (#provider-didnt-respond): retried inside the gateway call. */
 describe('Generate retries of transient provider failures', () => {
   it('retries a dropped connection (no HTTP status) with backoff, then succeeds', async () => {
     const dropped = Object.assign(new Error('Connection error.'), { name: 'APIConnectionError' });
@@ -103,7 +102,6 @@ describe('Generate retries of transient provider failures', () => {
     const err = await errOf(handler(explicit));
     expect(err.code).toBe(Code.InvalidArgument);
     expect(err.metadata.get(CONTEXT_TOO_LONG_HEADER)).toBe('1');
-    // Fixed message: nothing of the provider's text is copied.
     expect(err.rawMessage).toBe(
       'model provider rejected the request (HTTP ' + String(status) + ')',
     );

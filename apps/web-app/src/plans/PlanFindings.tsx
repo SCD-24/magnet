@@ -5,9 +5,7 @@ import {
 } from '@magnet/api-contract/plan';
 import type { PlanFindingView, PlanReviewView } from '@magnet/api-contract/plan-view';
 
-/** The label above the context the lead gave a reviewer. */
 export const CONTEXT_LABEL = 'Context the lead gave the reviewer';
-/** Characters of a commit id shown in a review range. */
 const SHORT_SHA = 7;
 
 const REVIEW_STATUS_WORDS: Record<PlanReviewView['status'], string> = {
@@ -34,21 +32,17 @@ const FINDING_STATUS_WORDS: Record<PlanFindingView['status'], string> = {
   fix_task: 'fixed by a task',
 };
 
-/** Props of {@link PlanFindings}. */
 export interface PlanFindingsProps {
   reviews: PlanReviewView[];
   findings: PlanFindingView[];
-  /** True while an action runs; the Acknowledge buttons are disabled. */
   busy: boolean;
   onAcknowledge: (findingId: string) => void;
 }
 
-/** The commit range of a review as two short commit ids. */
 function shortRange(review: PlanReviewView): string {
   return `${review.base_sha.slice(0, SHORT_SHA)}..${review.commit_sha.slice(0, SHORT_SHA)}`;
 }
 
-/** One review: range, status, verdict, summary and the lead's context. */
 function ReviewItem({ review }: { review: PlanReviewView }) {
   const verdict = review.verdict ? `, ${VERDICT_WORDS[review.verdict]}` : '';
   return (
@@ -70,13 +64,11 @@ function ReviewItem({ review }: { review: PlanReviewView }) {
   );
 }
 
-/** The file and line of a finding, or null without a file. */
 function location(finding: PlanFindingView): string | null {
   if (!finding.file) return null;
   return finding.line === null ? finding.file : `${finding.file}:${finding.line}`;
 }
 
-/** The lead's reason, the fix task and the acknowledgement state of a finding. */
 function FindingFollowUp({ finding }: { finding: PlanFindingView }) {
   return (
     <>
@@ -94,7 +86,6 @@ type FindingProps = { finding: PlanFindingView; position: number } & Pick<
   'busy' | 'onAcknowledge'
 >;
 
-/** One finding with its Acknowledge button when it waits for one. */
 function FindingItem({ finding, position, busy, onAcknowledge }: FindingProps) {
   const where = location(finding);
   return (
@@ -120,7 +111,6 @@ function FindingItem({ finding, position, busy, onAcknowledge }: FindingProps) {
   );
 }
 
-/** The findings, most severe first. */
 function Findings(props: Omit<PlanFindingsProps, 'reviews'>) {
   const rank = (finding: PlanFindingView) => PLAN_FINDING_SEVERITIES.indexOf(finding.severity);
   const sorted = [...props.findings].sort((a, b) => rank(a) - rank(b));
@@ -136,11 +126,6 @@ function Findings(props: Omit<PlanFindingsProps, 'reviews'>) {
   );
 }
 
-/**
- * The plan's reviews, newest first, then its findings by severity.
- * @param props - the reviews, the findings, whether an action runs and the acknowledge callback.
- * @returns the reviews and findings sections; nothing for an empty list.
- */
 export function PlanFindings(props: PlanFindingsProps) {
   const reviews = [...props.reviews].sort((a, b) => b.created_at.localeCompare(a.created_at));
   return (

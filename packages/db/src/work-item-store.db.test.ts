@@ -20,7 +20,6 @@ import {
   type Row,
 } from './__fixtures__/work-item.js';
 
-/** Every character a title or claim must not hold, besides being 1 to N characters long. */
 const BREAKS: [string, string][] = [
   ['LF', '\n'],
   ['CR', '\r'],
@@ -130,9 +129,7 @@ describe.skipIf(!dbUrl)('runtime work-item store (0260, integration)', () => {
       await addItem(c, A, { ...ref, ref_source: 'self' });
       await addItem(c, A, { ...ref, ref_source: 'runtime' });
       const bad: [Row, string][] = [
-        // A kind with no value also fails work_ref_ok, and that name sorts first.
         [{ ref_kind: 'git_commit', ref_source: 'self' }, 'work_item_ref_ok_ck'],
-        // PostgreSQL reports the first failing CHECK by name: here the source pair, not the value pair.
         [{ ref_value: SHA, ref_source: 'self' }, 'work_item_ref_source_ck'],
         [{ ref_source: 'self' }, 'work_item_ref_source_ck'],
         [{ ...ref }, 'work_item_ref_source_ck'],
@@ -151,7 +148,6 @@ describe.skipIf(!dbUrl)('runtime work-item store (0260, integration)', () => {
       for (const [extra, constraint] of bad) {
         await expectConstraint(c, 'work_item', itemRow(A, extra), constraint);
       }
-      // The value pair is declared too, though every row it refuses also fails another CHECK.
       const declared = await c.query(
         "SELECT 1 FROM pg_constraint WHERE conname = 'work_item_ref_value_ck' AND contype = 'c'",
       );
@@ -313,7 +309,6 @@ describe.skipIf(!dbUrl)('runtime work-item store (0260, integration)', () => {
         factRow(A, item, { ref_kind: 'git_commit', ref_value: SHA }),
       );
       const bad: [Row, string][] = [
-        // A kind with no value also fails work_ref_ok, and that name sorts first.
         [{ ref_kind: 'git_commit' }, 'work_item_fact_ref_ok_ck'],
         [{ ref_value: SHA }, 'work_item_fact_ref_pair_ck'],
         [{ ref_kind: 'git_commit', ref_value: 'nothex' }, 'work_item_fact_ref_ok_ck'],
@@ -338,7 +333,6 @@ describe.skipIf(!dbUrl)('runtime work-item store (0260, integration)', () => {
       const ref = { ref_kind: 'git_commit', ref_value: SHA };
       await insert(c, 'work_item_fact', factRow(A, item));
       await expectInsertRefused(c, 'work_item_fact', factRow(A, item), PG_UNIQUE_VIOLATION);
-      // The taint does not make a fact different; the source does (0263).
       const again = factRow(A, item, { tainted: true });
       await expectInsertRefused(c, 'work_item_fact', again, PG_UNIQUE_VIOLATION);
       await insert(c, 'work_item_fact', factRow(A, item, { source: 'runtime' }));

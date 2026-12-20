@@ -1,4 +1,3 @@
--- Owning component: operational-store (schema registry).
 CREATE TABLE IF NOT EXISTS registry."user" (
   id public.ulid PRIMARY KEY,
   username text NOT NULL UNIQUE,
@@ -37,7 +36,6 @@ CREATE TABLE IF NOT EXISTS registry.agent_definition (
 ALTER TABLE registry.agent_definition OWNER TO registry_owner;
 ALTER TABLE registry.agent_definition ENABLE ROW LEVEL SECURITY;
 ALTER TABLE registry.agent_definition FORCE ROW LEVEL SECURITY;
--- Tenant is derived through the owning agent's owner_id.
 CREATE POLICY tenant_isolation ON registry.agent_definition
   USING (EXISTS (
     SELECT 1 FROM registry.agent a

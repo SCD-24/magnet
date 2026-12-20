@@ -5,21 +5,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 
-// deploy/ci/smoke-web-image.sh run for real against a FAKE `docker`. The fake runs the Dockerfile's own start-up script
-// and, for a container that must serve, a real nginx (the Dockerfile's own default.conf and header snippet, with the
-// image paths moved into a scratch directory and the port moved off 5173). What this proves: the smoke script passes
-// a start-up script and nginx configuration that behave, and fails when the script accepts a bad value or the CSP is
-// wrong. It does NOT prove that the image builds, that `docker run --network none --read-only ...` behaves like this,
-// or anything about the nginx or sh of the real image. Skipped when nginx or curl is missing, or the machine will not let a
-// process listen on a loopback port.
-
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel: string): string => readFileSync(`${root}${rel}`, 'utf8');
 const have = (cmd: string): boolean => spawnSync('sh', ['-c', `command -v ${cmd}`]).status === 0;
 const nginxPath = ['/usr/sbin/nginx', '/usr/local/bin/nginx', '/usr/bin/nginx'].find(
   (p) => spawnSync('test', ['-x', p]).status === 0,
 );
-// The sandbox of some machines refuses to listen on a port: then the nginx part cannot run.
 const canListen =
   spawnSync(process.execPath, [
     '-e',
@@ -35,7 +26,6 @@ const heredoc = (target: string, marker: string): string => {
   return dockerfile.slice(bodyStart, dockerfile.indexOf(`\n${marker}\n`, bodyStart));
 };
 
-/** The fake. $FAKE_DIR holds the Dockerfile's files; $FAKE_PORT is where nginx listens instead of 5173. */
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >>"$FAKE_DIR/calls.log"
 cmd="$1"; shift
@@ -114,7 +104,6 @@ exit 0
 
 const dirs: string[] = [];
 
-/** Stops every nginx a call of `smoke()` started in `dir`. */
 function stopNginx(dir: string): void {
   for (const pid of spawnSync('sh', ['-c', `cat ${dir}/*/nginx.pid 2>/dev/null`], {
     encoding: 'utf8',
@@ -132,13 +121,6 @@ afterAll(() => {
   }
 });
 
-/**
- * A loopback port the OS has just handed out (listen on 0, read the port, close). A guess such as `45100 + pid % 400`
- * collides with whatever else runs on the machine (a parallel test worker, another job): nginx then fails with
- * "Address already in use". A port the OS assigned is free now, and the OS does not assign one again while a
- * container of this file still listens on it. The window between closing here and nginx binding is not zero, but it
- * is a few milliseconds, not the whole run.
- */
 function freePort(): number {
   const r = spawnSync(
     process.execPath,
@@ -156,7 +138,6 @@ function freePort(): number {
   return port;
 }
 
-/** Runs the smoke script against the fake. `entrypoint` replaces the image's start-up script (to simulate a bug). */
 function smoke(opts: { entrypoint?: string; csp?: (conf: string) => string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'magnet-smoke-'));
   dirs.push(dir);
@@ -189,7 +170,6 @@ function smoke(opts: { entrypoint?: string; csp?: (conf: string) => string } = {
       SMOKE_RUN_TIMEOUT_S: '2',
     },
   });
-  // A container that was meant to stay up (the "accepts every value" case) must not hold its port until afterAll.
   stopNginx(dir);
   return { ...result, calls: readFileSync(join(dir, 'calls.log'), 'utf8') };
 }
@@ -214,7 +194,6 @@ describe.skipIf(!available)('deploy/ci/smoke-web-image.sh against a fake docker'
     );
     const r = smoke({ entrypoint: lax });
     expect(r.status).toBe(1);
-    // A start that accepts a bad value goes on to serve, so the container is still running when the test gives up.
     expect(r.stderr).toContain('did not stop the container');
   }, 60_000);
 

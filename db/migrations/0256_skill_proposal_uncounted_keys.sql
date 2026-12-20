@@ -1,15 +1,3 @@
--- Owning component: operational-store (skill proposal cap ignores hidden keys; idempotent).
--- runtime.file_skill_proposal (0127) gains a 10th argument, p_uncounted_keys: the skill keys the
--- calling agent cannot see now. The agent worker passes the NATIVE_DEVELOPMENT_SKILL_KEYS of
--- packages/api-contract/src/skills.ts while NATIVE_DEVELOPMENT is off, and none while it is on.
--- 1. A filing of a counted key leaves pending proposals of uncounted keys out of the cap of 3, so
---    proposals the user cannot review now do not hold the agent's slots. They stay pending and
---    count again once the flag is on.
--- 2. A filing of an uncounted key counts every pending proposal, so one agent has at most 3 of
---    them and at most 6 pending proposals in all.
--- The 9-argument function is dropped first, so there is one function and a 9-argument call
--- resolves to it through the default (none uncounted, the 0127 behaviour). The body is otherwise
--- 0127's. A rerun drops nothing and replaces the function with itself.
 DROP FUNCTION IF EXISTS runtime.file_skill_proposal(public.ulid, public.ulid, text, text, text, text, text, text, boolean);
 
 CREATE OR REPLACE FUNCTION runtime.file_skill_proposal(

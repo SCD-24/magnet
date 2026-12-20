@@ -4,29 +4,17 @@ import { createGrpcTransport } from '@connectrpc/connect-node';
 import { EntryService } from '@magnet/guard-proto';
 import type { Logger } from '@magnet/service-kit';
 
-/** SPIRE trust domain of the dev stack (infra/spire/server.conf). */
 const TRUST_DOMAIN = 'magnet.local';
-/** SPIFFE path prefix of an agent identity: spiffe://magnet.local/agent/<agentId>. */
 const AGENT_PATH_PREFIX = '/agent/';
-/** SPIFFE path of spire-agent, the parent of every agent entry (infra/spire/bootstrap.sh). */
 const PARENT_PATH = '/spire/agent/x509pop/spire-agent';
-/** Selector type agent-worker passes to the Delegated Identity API. */
 const SELECTOR_TYPE = 'magnet';
-/** Selector value prefix: `agent:<agentId>`. */
 const SELECTOR_VALUE_PREFIX = 'agent:';
-/** SPIRE_SERVER_ADDRESS prefix selecting the server's Unix admin socket. */
 const UNIX_PREFIX = 'unix://';
-/** grpc status codes of a batch result (google.rpc.Code). */
 const CODE_OK = 0;
 const CODE_NOT_FOUND = 5;
 const CODE_ALREADY_EXISTS = 6;
-/**
- * Upper bound of one SPIRE Entry API operation. Well under the 30s activity timeout
- * (workflows/task-workflow.ts) so a hung server degrades buildContext instead of failing the task.
- */
 export const SPIRE_CALL_TIMEOUT_MS = 5000;
 
-/** A SPIRE batch result status. */
 interface ResultStatus {
   id?: string;
   status?: { code: number; message: string } | undefined;
@@ -37,7 +25,6 @@ interface SpiffeId {
   path: string;
 }
 
-/** The slice of the SPIRE server Entry API (spire.api.server.entry.v1.Entry) this module calls. */
 export interface SpireEntryClient {
   batchCreateEntry(req: {
     entries: {
@@ -50,11 +37,8 @@ export interface SpireEntryClient {
   batchDeleteEntry(req: { ids: string[] }): Promise<{ results: ResultStatus[] }>;
 }
 
-/** Registers and removes the SPIRE entry that lets an agent's SVID be issued. */
 export interface SpireEntries {
-  /** Idempotent: an entry that already exists is success. */
   ensureAgentEntry(agentId: string): Promise<void>;
-  /** A missing entry is success. */
   removeAgentEntry(agentId: string): Promise<void>;
 }
 
@@ -63,7 +47,6 @@ const agentSpiffeId = (agentId: string): SpiffeId => ({
   path: `${AGENT_PATH_PREFIX}${agentId}`,
 });
 
-/** Throws unless every result is OK or one of the tolerated codes. */
 function assertResults(op: string, results: ResultStatus[], tolerated: readonly number[]): void {
   for (const { status } of results) {
     const code = status?.code ?? CODE_OK;
@@ -73,7 +56,6 @@ function assertResults(op: string, results: ResultStatus[], tolerated: readonly 
   }
 }
 
-/** Rejects with a timeout error when `op` has not settled within SPIRE_CALL_TIMEOUT_MS. */
 async function withTimeout<T>(what: string, op: () => Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
@@ -89,7 +71,6 @@ async function withTimeout<T>(what: string, op: () => Promise<T>): Promise<T> {
   }
 }
 
-/** Create the agent's entry; an identical existing one is success. */
 async function createEntry(client: SpireEntryClient, agentId: string): Promise<void> {
   const { results } = await client.batchCreateEntry({
     entries: [
@@ -103,7 +84,6 @@ async function createEntry(client: SpireEntryClient, agentId: string): Promise<v
   assertResults('create entry', results, [CODE_ALREADY_EXISTS]);
 }
 
-/** Delete every entry of the agent's SPIFFE ID; none, or already gone, is success. */
 async function deleteEntries(client: SpireEntryClient, agentId: string): Promise<boolean> {
   const { entries } = await client.listEntries({ filter: { bySpiffeId: agentSpiffeId(agentId) } });
   if (entries.length === 0) return false;
@@ -112,11 +92,6 @@ async function deleteEntries(client: SpireEntryClient, agentId: string): Promise
   return true;
 }
 
-/**
- * One in-flight call per agent: a call made while another for the same agent is running shares
- * its outcome (success or failure). Nothing is kept once the call settles, so the next call runs
- * `op` again.
- */
 function singleFlight(op: (agentId: string) => Promise<void>): (agentId: string) => Promise<void> {
   const inFlight = new Map<string, Promise<void>>();
   return (agentId) => {
@@ -128,12 +103,6 @@ function singleFlight(op: (agentId: string) => Promise<void>): (agentId: string)
   };
 }
 
-/**
- * SPIRE entry registration over an Entry API client.
- * @param deps - the Entry API client and the logger.
- * @returns ensure/remove operations; ensure calls the server every time (overlapping ensures of
- *   one agent share one call), so an entry the server lost is recreated.
- */
 export function createSpireEntries(deps: {
   client: SpireEntryClient;
   logger: Logger;
@@ -151,7 +120,6 @@ export function createSpireEntries(deps: {
   };
 }
 
-/** Entry API client over the server's Unix admin socket (`unix:///path`) or an http(s) URL. */
 function entryClient(address: string): SpireEntryClient {
   const socket = address.startsWith(UNIX_PREFIX) ? address.slice(UNIX_PREFIX.length) : undefined;
   const transport =
@@ -170,11 +138,6 @@ const DISABLED: SpireEntries = {
   removeAgentEntry: () => Promise.resolve(),
 };
 
-/**
- * SPIRE entries from configuration; a no-op (logged once) when SPIRE_SERVER_ADDRESS is unset.
- * @param config - holds the optional SPIRE_SERVER_ADDRESS.
- * @param logger - service logger.
- */
 export function spireEntriesFromConfig(
   config: { SPIRE_SERVER_ADDRESS?: string | undefined },
   logger: Logger,

@@ -53,24 +53,18 @@ const planArgs = (over: Partial<Record<'pr' | 'ci' | 'sha' | 'sum', string>> = {
   over.sum ?? 's',
 ];
 
-/** Creates user `id`. */
 async function addUser(c: pg.Client, id: string): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, id);
   await c.query(USER_SQL, [id, `ap-${id}`]);
 }
 
-/** Counts the rows of `schema.table` as its owner under `user`. */
 async function count(c: pg.Client, user: string, schema: string, table: string): Promise<number> {
   await asRole(c, schema === 'policy' ? 'policy_owner' : 'runtime_owner', user);
   const res = await c.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${schema}.${table}`);
   return res.rows[0]?.n ?? -1;
 }
 
-/**
- * 0203 also made runtime.dev_user_setting; 0218 dropped it (its values live in
- * runtime.dev_setting), so these cases cover the other tables and columns of 0203.
- */
 describe.skipIf(!dbUrl)('push and after-PR store 0203 (integration)', () => {
   it('hides observed_push from every role but its owner, and from other tenants', async () => {
     await planTx(async (c) => {

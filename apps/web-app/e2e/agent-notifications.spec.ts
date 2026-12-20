@@ -1,20 +1,17 @@
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
-/** Handles of the fixture agents served by the mock API (the second needs seeding). */
 const SECOND_HANDLE = 'second-bot';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
 const SAVE = 'Save notification settings';
 const TWO_AGENTS = 'two';
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
 }
 
-/** Signs in through the stubbed OIDC provider, opens the panel from the header toggle. */
 async function openPanel(page: Page): Promise<void> {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
   await page.goto('/');

@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The tests when behaviour changes engineering skill. */
 export const TESTS_WHEN_BEHAVIOUR_CHANGES: EngineeringSkill = {
   key: 'tests-when-behaviour-changes',
   name: 'tests-when-behaviour-changes',

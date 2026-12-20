@@ -22,11 +22,9 @@ import {
   setAgentModel,
 } from './agent-model-harness.js';
 
-/** Contract test: every model-selection fixture against the live GET /v1/models and PUT model routes. */
 installHarness();
 
 type RequestName = 'set-model.request.json' | 'unpin.request.json';
-/** Contract-only fixtures: the wire shape is fixed but the routes do not produce/consume it yet. */
 type ContractOnlyName =
   'set-model.request-acknowledged.json' | 'set-model.400-model-not-available.json';
 type AgentName = 'set-model.200.json' | 'unpin.200.json' | 'set-model.200-noop.json';
@@ -48,12 +46,10 @@ const FIXTURE_URL = new URL(
 );
 const AUTH = { authorization: 'Bearer good-a' };
 
-/** Reads a fixture file as raw JSON, bypassing schema parsing (so stripped keys stay visible). */
 function rawFixture(name: ModelSelectionFixtureName): unknown {
   return JSON.parse(readFileSync(new URL(name, FIXTURE_URL), 'utf8'));
 }
 
-/** Registry-shaped agent that serializes to the fixture's agent. */
 function registryFrom(name: AgentName | 'set-model.409.json'): Record<string, string> {
   const loaded = loadModelSelectionFixture(name);
   const a = 'agent' in loaded ? loaded.agent : loaded;
@@ -71,13 +67,11 @@ function registryFrom(name: AgentName | 'set-model.409.json'): Record<string, st
   };
 }
 
-/** Arms a successful save that reads back the fixture's agent. */
 function saved(changed: boolean, agent: AgentName): void {
   setAgentModel.mockResolvedValue({ changed });
   getAgent.mockResolvedValue(registryFrom(agent));
 }
 
-/** Arms a registry failure on save; a stale-save read-back returns the 409 fixture's agent. */
 function registryError(code: Code, message: string): void {
   setAgentModel.mockImplementationOnce(() => reject(code, message));
   getAgent.mockResolvedValue(registryFrom('set-model.409.json'));
@@ -85,13 +79,11 @@ function registryError(code: Code, message: string): void {
 
 const setReq = (): SetAgentModelRequest => loadModelSelectionFixture('set-model.request.json');
 
-/** GETs the catalogue with the gateway answering `models`. */
 function getModels(models: unknown): Promise<Response> {
   listModels.mockResolvedValueOnce({ models });
   return fetch(`${baseUrl()}/v1/models`, { headers: AUTH });
 }
 
-/** Gateway catalogue entries for the list-models.ok.json fixture. */
 function okCatalogue(): unknown[] {
   return loadModelSelectionFixture('list-models.ok.json').models.map((m) => ({
     provider: m.provider,
@@ -110,7 +102,6 @@ function okCatalogue(): unknown[] {
   }));
 }
 
-/** One driver per response fixture: arms the stubs and performs the real HTTP call. */
 const DRIVERS: Record<ResponseName, Driver> = {
   'list-models.ok.json': () => getModels(okCatalogue()),
   'list-models.empty.json': () => getModels([]),
@@ -153,7 +144,6 @@ const DRIVERS: Record<ResponseName, Driver> = {
 
 const RESPONSE_NAMES = Object.keys(DRIVERS) as ResponseName[];
 
-/** Agents embedded in a body must carry exactly the contract's keys (Agent.strict()). */
 function expectStrictAgents(live: unknown): void {
   const body = live as { agent?: unknown };
   const agents = Object.hasOwn(body, 'agent') ? [body.agent] : [live];

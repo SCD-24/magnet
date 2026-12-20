@@ -23,20 +23,15 @@ import {
 } from './secretWhereCopy';
 import type { WherePhase } from './useSecretWhere';
 
-/** At most this many computers show before "Show n more computers". */
 const MAX_LINES = 3;
-/** Agents named before "and n more". */
 const MAX_NAMED = 2;
 
-/** What a cell needs to draw one secret's state. */
 export interface WhereCellProps {
   row: SecretSummary;
   agents: Agent[];
   phase: WherePhase;
   where: SecretWhere | undefined;
-  /** Opens an agent's Computer tab; absent when the app cannot. */
   onGiveOwn?: (agentId: string) => void;
-  /** Ticks every current agent for the secret; absent when the page cannot. */
   onCheckAll?: CheckAll;
 }
 
@@ -108,13 +103,7 @@ function AgentNames({ ids, agents }: { ids: string[]; agents: Agent[] }) {
   );
 }
 
-function ViewBody(props: {
-  view: StateView;
-  agents: Agent[];
-  ids?: string[];
-  /** The ways to fix the state; they sit between the explanation and the closing line. */
-  fix?: ReactNode;
-}) {
+function ViewBody(props: { view: StateView; agents: Agent[]; ids?: string[]; fix?: ReactNode }) {
   const { view, agents, ids = [], fix } = props;
   return (
     <>
@@ -132,7 +121,6 @@ function ViewBody(props: {
   );
 }
 
-/** The buttons under a line: the two fixes when the secret is off here, else give-own alone. */
 function LineFix(props: WhereCellProps & { line: WhereComputer; view: LineView }) {
   const { row, agents, view, onGiveOwn, onCheckAll } = props;
   if (view.canCheckAll) {
@@ -149,7 +137,6 @@ function LineFix(props: WhereCellProps & { line: WhereComputer; view: LineView }
   );
 }
 
-/** One computer: its name, the state chip, the sentence, the warning, the details and the buttons. */
 function Line(props: WhereCellProps & { line: WhereComputer }) {
   const { row, agents, line } = props;
   const view = lineView(row, line, agents);
@@ -164,7 +151,6 @@ function Line(props: WhereCellProps & { line: WhereComputer }) {
   );
 }
 
-/** A line made of one view and no computer: Can't tell, no agents checked, no computers. */
 function WholeLine({ view, agents }: { view: StateView; agents: Agent[] }) {
   return (
     <li className="where-line">
@@ -221,12 +207,6 @@ function Single({ view, agents }: { view: StateView; agents: Agent[] }) {
   );
 }
 
-/**
- * The "Where it works" cell of a secret. It shows only what the server reported; while the answer
- * is loading it shows a skeleton, and when there is none it says "Can't tell".
- * @param props - the secret, the agents, the read's phase, its answer for this secret and the opener.
- * @returns the cell's content.
- */
 export function WhereCellContent(props: WhereCellProps) {
   const { row, agents, phase, where } = props;
   const plain = statusText(row);
@@ -242,43 +222,24 @@ export function WhereCellContent(props: WhereCellProps) {
   return <ComputerLines {...props} where={where} />;
 }
 
-/** What the card adds under its header for a set secret that is off on the shared computer. */
 const OFF_ON_SHARED = 'Off on shared computer';
 
-/** The chip of each secret status: icon plus words, so the state never rests on colour. */
 const STATUS_CHIPS: Record<SecretStatus, { icon: ChipIcon; tone: ChipTone }> = {
   set: { icon: 'check', tone: 'positive' },
   pending: { icon: 'clock', tone: 'accent' },
   revoked: { icon: 'slash', tone: 'muted' },
 };
 
-/**
- * The status chip of a secret's card.
- * @param props - the status and its words.
- * @returns the chip.
- */
 export function StatusChip({ status, label }: { status: SecretStatus; label: string }) {
   const { icon, tone } = STATUS_CHIPS[status];
   return <WhereChip text={label} icon={icon} tone={tone} />;
 }
 
-/**
- * The line under the card header for a set secret that is withheld on the shared computer, with a
- * warning icon, so the eye that lands on "Set" also sees it is off. Static text.
- * @param props - the secret, and the server's answer for it (none while loading or failed).
- * @returns the line, or nothing.
- */
 export function OffOnSharedLine(props: { row: SecretSummary; where: SecretWhere | undefined }) {
   if (!offOnShared(props.row, props.where)) return null;
   return <Warning text={OFF_ON_SHARED} className="settings-help" as="div" />;
 }
 
-/**
- * The banner above the table: one static sentence naming the secrets that are off on the shared
- * computer. It is not a live region, so it does not speak on every reload.
- * @param props - the rows and the server's answers.
- * @returns the banner, or nothing when no set secret is withheld.
- */
 export function OffOnSharedBanner(props: { rows: SecretSummary[]; map: SecretWhereMap }) {
   const names = props.rows.filter((row) => offOnShared(row, props.map[row.id])).map((r) => r.name);
   if (names.length === 0) return null;

@@ -1,6 +1,3 @@
-//! The key-set root key loaded from `GUARD_KEYSET_ROOT_KEY_DIR`, which signs every published
-//! key set so VM daemons can trust it through a relay.
-
 use std::path::Path;
 
 use exec_token::{
@@ -11,12 +8,9 @@ use guard_proto::guard::v1::KeySet;
 
 use super::keys::{check_private, parse_pem, KeyError};
 
-/// File name of the root key (PKCS#8 Ed25519 PEM) inside the root key directory.
 pub const ROOT_KEY_FILE: &str = "root.pem";
-/// Issuer of signed key sets.
 const KEY_SET_ISSUER: &str = "policy-guard";
 
-/// Loads `<dir>/root.pem` as the key-set root key; refuses a file with group/other access.
 pub fn load_root_key(dir: &Path) -> Result<SigningKey, KeyError> {
     let path = dir.join(ROOT_KEY_FILE);
     check_private(&path)?;
@@ -31,8 +25,6 @@ fn secs(ts: Option<&prost_types::Timestamp>) -> u64 {
     ts.map_or(0, |t| u64::try_from(t.seconds).unwrap_or(0))
 }
 
-/// Signs `set` with the root key as a key set valid from `now` for [`MAX_KEY_SET_TTL_SECS`].
-/// The result is a secret-free but authoritative token: never log it.
 pub fn sign_key_set(root: &SigningKey, set: &KeySet, now: u64) -> Result<String, MintError> {
     let keys = set
         .keys

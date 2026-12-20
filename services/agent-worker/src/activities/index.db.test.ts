@@ -12,7 +12,6 @@ import { runToolUses } from './tools.js';
 import type { ToolContext, ToolUseBlock } from './tools.js';
 import { input } from './step-input-fixture.js';
 
-// The worker-run executors reach platform services; the rows under test are written for real.
 vi.mock('../routines/executor.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../routines/executor.js')>()),
   executeRoutines: vi.fn(() => Promise.resolve({ ok: true, result: { items: [] } })),

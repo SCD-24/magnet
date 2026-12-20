@@ -17,7 +17,6 @@ const USER = ulid();
 const AGENT = ulid();
 const FILES = ulid();
 const SHELL = ulid();
-/** A tool the agent already holds that the registry reports revoked; no setup adds it. */
 const OLD = ulid();
 const [SKILL, USER_SKILL] = BUILTIN_SKILL_KEYS as unknown as [string, string];
 const START_VERSION = 3;
@@ -52,10 +51,8 @@ interface SetupReq {
 
 let skillRows: SkillRow[] = [];
 let active: { version: number; spec: Spec };
-/** Registry status of each known tool; a tool missing here is unknown. */
 const toolStatus = new Map<string, string>();
 
-/** runtime.skill_setting reads answer `skillRows`; other statements get no rows. */
 const query = vi.fn((sql: string) =>
   Promise.resolve(
     sql.startsWith('SELECT agent_id, skill_key')
@@ -76,7 +73,6 @@ const getDefinition = vi.fn(() =>
     specJson: new TextEncoder().encode(JSON.stringify(active.spec)),
   }),
 );
-/** The registry's SetAgentSetup: spec.tools and spec.setup replaced. */
 const setAgentSetup = vi.fn((r: SetupReq) => {
   const tools = r.tools.map((t) => ({ tool_id: t.toolId, version: t.version, actions: t.actions }));
   const added = r.setup?.added.map((a) => ({ tool_id: a.toolId, actions: a.actions })) ?? [];

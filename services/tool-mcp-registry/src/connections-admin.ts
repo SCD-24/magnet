@@ -21,11 +21,9 @@ import { CALLERS as SERVER_CALLERS, invalid } from './mcp-preview.js';
 import { revokeServer } from './mcp-store.js';
 import type { ToolRiskLogger } from './tool-risk.js';
 
-/** Callers of the connection-record RPCs. */
 export const CONNECTION_CALLERS = [spiffeId('platform-api'), spiffeId('oauth-broker')];
 const AUTH_KINDS = new Set(['api_key', 'oauth']);
 const STATUSES = new Set(['active', 'revoked', 'needs_reconnect']);
-/** Credential handle prefix of a server bound to a connection: `conn.<connection id>`. */
 const CONNECTION_HANDLE_PREFIX = 'conn.';
 const MAX_NAME_CHARS = 128;
 const MAX_HOST_CHARS = 253;
@@ -33,7 +31,6 @@ const HOST_RE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)
 
 type ConnectionInit = MessageInitShape<typeof ToolConnectionSchema>;
 
-/** Row of tools.oauth_connection as returned by CONNECTION_COLUMNS. */
 export interface ConnectionRow {
   id: string;
   name: string | null;
@@ -50,7 +47,6 @@ export interface ConnectionRow {
 export const CONNECTION_COLUMNS =
   'id, name, auth_kind, host, provider, scopes, status, mcp_server_id, created_at, write_enabled';
 
-/** Wire form of a connection row; never carries the vault ref. */
 export function toConnection(row: ConnectionRow): ConnectionInit {
   return {
     id: row.id,
@@ -66,12 +62,10 @@ export function toConnection(row: ConnectionRow): ConnectionInit {
   };
 }
 
-/** @throws ConnectError InvalidArgument unless `id` is a ULID. */
 export function requireConnectionId(id: string): void {
   if (!ULID_RE.test(id)) throw invalid('invalid connection_id');
 }
 
-/** Lowercased host; InvalidArgument unless it is a DNS host name. */
 function requireHost(raw: string): string {
   const host = raw.toLowerCase();
   if (host.length > MAX_HOST_CHARS || !HOST_RE.test(host)) throw invalid('invalid host');
@@ -119,7 +113,6 @@ function createList(pool: pg.Pool) {
   };
 }
 
-/** Set the status; a revoked connection stays revoked (setting revoked again is a no-op). */
 async function updateStatus(
   c: pg.PoolClient,
   req: Req<SetToolConnectionStatusRequest>,
@@ -171,10 +164,6 @@ function createDisconnect(pool: pg.Pool, logger: ToolRiskLogger) {
 
 type BindReq = Pick<Req<RegisterMcpServerRequest>, 'userId' | 'credentialHandle'>;
 
-/**
- * Connection id named by a `conn.<connection id>` credential handle; undefined for any other handle.
- * @throws ConnectError InvalidArgument when the handle has the prefix but no valid id.
- */
 export function boundConnectionId(handle: string): string | undefined {
   if (!handle.startsWith(CONNECTION_HANDLE_PREFIX)) return undefined;
   const id = handle.slice(CONNECTION_HANDLE_PREFIX.length);
@@ -182,10 +171,6 @@ export function boundConnectionId(handle: string): string | undefined {
   return id;
 }
 
-/**
- * Lock the connection and refuse it unless it is the user's, active, and not bound to a server
- * that is still registered.
- */
 async function lockUsable(c: pg.PoolClient, userId: string, connectionId: string): Promise<void> {
   const res = await c.query<{ status: string; server_status: string | null }>(
     `SELECT c.status, s.status AS server_status FROM tools.oauth_connection c
@@ -203,17 +188,12 @@ async function lockUsable(c: pg.PoolClient, userId: string, connectionId: string
   }
 }
 
-/**
- * Before introspection: a `conn.<id>` handle must name a usable connection of the user.
- * @throws ConnectError InvalidArgument for a malformed id; NotFound / FailedPrecondition when unusable.
- */
 export async function assertBindable(pool: pg.Pool, req: BindReq): Promise<void> {
   const id = boundConnectionId(req.credentialHandle);
   if (id === undefined) return;
   await withUserContext(pool, req.userId, (c) => lockUsable(c, req.userId, id));
 }
 
-/** Link the handle's connection (if any) to the new server, re-checking it under a row lock. */
 export async function bindConnection(
   c: pg.PoolClient,
   req: BindReq,
@@ -228,13 +208,6 @@ export async function bindConnection(
   );
 }
 
-/**
- * Build the connection half of the ToolAdmin service: CreateConnection, ListConnections and
- * SetConnectionStatus (callers platform-api and oauth-broker) and DisconnectMcpServer
- * (caller platform-api).
- * @param pool - pg pool; every query runs under RLS for the acting user.
- * @param logger - structured logger; ids and statuses only, never vault refs.
- */
 export function createConnectionsAdmin(pool: pg.Pool, logger: ToolRiskLogger) {
   return {
     createConnection: createCreate(pool, logger),

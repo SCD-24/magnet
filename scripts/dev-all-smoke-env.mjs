@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * Generates a throw-away `.env` for the CI `Dev-all smoke` workflow from `.env.example`:
- * random URL-safe secrets, local endpoints and placeholder model/OAuth settings.
- * Usage: `node scripts/dev-all-smoke-env.mjs [--force]` (refuses to overwrite an existing `.env`).
- */
 import { randomBytes } from 'node:crypto';
 import console from 'node:console';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,14 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { OPTIONAL_ENV_KEYS, parseEnv } from './dev-all-env.mjs';
 
 const EXIT_FAIL = 1;
-/** `process.argv` entries before the user's arguments (node binary, script path). */
 const ARGV_SKIP = 2;
 const SECRET_BYTES = 24;
 const DB_PASSWORD_SUFFIX = '_DB_PASSWORD';
 const KEYCLOAK_ISSUER = 'http://localhost:8080/realms/magnet';
 const PLACEHOLDER_HOST = 'https://example.invalid';
 
-/** Keys (besides `*_DB_PASSWORD`) whose value is a random secret. */
 const SECRET_KEYS = Object.freeze([
   'POSTGRES_PASSWORD',
   'KEYCLOAK_ADMIN_PASSWORD',
@@ -36,12 +29,10 @@ const SECRET_KEYS = Object.freeze([
   'COMPUTER_TICKET_SECRET',
 ]);
 
-/** Keys with a fixed value (local endpoints, usernames, placeholders). */
 const FIXED_VALUES = Object.freeze({
   POSTGRES_USER: 'postgres',
   KEYCLOAK_ADMIN_USER: 'admin',
   MINIO_ROOT_USER: 'minioadmin',
-  // Host processes cannot run Firecracker (root, /dev/kvm): computer-runtime uses the fake.
   VM_DRIVER: 'fake',
   COMPUTER_VMS_AVAILABLE: 'false',
   NATIVE_DEVELOPMENT: 'true',
@@ -54,15 +45,12 @@ const FIXED_VALUES = Object.freeze({
   AGENT_DEFAULT_MONTHLY_BUDGET_USD_MICROS: '100000000',
   OIDC_ISSUER: KEYCLOAK_ISSUER,
   OIDC_AUDIENCE: 'magnet-api',
-  // agent-registry, model-gateway and memory-engine serve gRPC over mTLS only.
   REGISTRY_URL: 'https://localhost:4101',
   MODEL_GATEWAY_URL: 'https://localhost:4102',
   MEMORY_ENGINE_URL: 'https://localhost:4103',
   TEMPORAL_ADDRESS: 'localhost:7233',
   TEMPORAL_PAYLOAD_STRICT: 'false',
   VAULT_ADDR: 'https://localhost:8210',
-  // A throw-away install: retire the deprecated shared token at once (#819), so the smoke also
-  // proves nothing still needs it.
   VAULT_REVOKE_SHARED_TOKEN: '1',
   MODEL_FRONTIER:
     'anthropic:claude-sonnet-4-5,openai:gpt-5,openrouter:anthropic/claude-sonnet-4.5,gemini:gemini-4-carbon',
@@ -92,35 +80,17 @@ const FIXED_VALUES = Object.freeze({
   VITE_EVENT_INGESTION_URL: 'http://localhost:4010',
 });
 
-/**
- * Whether a key holds a random secret.
- * @param {string} key - env key.
- * @returns {boolean} true for passwords, tokens and root credentials.
- */
 function isSecretKey(key) {
   return key.endsWith(DB_PASSWORD_SUFFIX) || SECRET_KEYS.includes(key);
 }
 
-/**
- * Default secret generator.
- * @returns {string} URL-safe random hex.
- */
 function defaultRandomHex() {
   return randomBytes(SECRET_BYTES).toString('hex');
 }
 
-/**
- * Value for a non-secret key.
- * @param {string} key - env key.
- * @param {Record<string, string>} secrets - generated secrets by key.
- * @returns {string} the value.
- * @throws {Error} when the key is unknown to this builder.
- */
 function valueFor(key, secrets) {
   if (Object.hasOwn(FIXED_VALUES, key)) return FIXED_VALUES[key];
   if (OPTIONAL_ENV_KEYS.includes(key)) return '';
-  // Never the deprecated shared token (#819). Services get their own token from the manifest; this
-  // host-only fallback gets the least-privileged one (egress-proxy: read only).
   if (key === 'VAULT_TOKEN') return secrets.VAULT_EGRESS_PROXY_TOKEN;
   if (key === 'DATABASE_URL') {
     return `postgres://magnet:${secrets.MAGNET_DB_PASSWORD}@localhost:5432/magnet`;
@@ -130,13 +100,6 @@ function valueFor(key, secrets) {
   );
 }
 
-/**
- * Build the smoke `.env` text.
- * @param {string} exampleText - `.env.example` content.
- * @param {() => string} [randomHex] - secret generator (one call per secret key).
- * @returns {string} dotenv text with a trailing newline.
- * @throws {Error} naming a key the builder does not know.
- */
 export function buildSmokeEnv(exampleText, randomHex = defaultRandomHex) {
   const keys = Object.keys(parseEnv(exampleText));
   const secrets = {};
@@ -145,11 +108,6 @@ export function buildSmokeEnv(exampleText, randomHex = defaultRandomHex) {
   return `${lines.join('\n')}\n`;
 }
 
-/**
- * CLI: write the repo-root `.env` from `.env.example`.
- * @param {string[]} argv - arguments after the script path.
- * @returns {number} exit code.
- */
 function cli(argv) {
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const target = resolve(root, '.env');

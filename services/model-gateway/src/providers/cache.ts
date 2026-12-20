@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { NeutralTool } from './types.js';
 
-/** Length of the hex prefix hash. */
 export const PREFIX_HASH_LENGTH = 32;
 
 function sortKeys(v: unknown): unknown {
@@ -17,11 +16,6 @@ function sortKeys(v: unknown): unknown {
   return v;
 }
 
-/**
- * Canonicalise tools: sort by name and deep-sort schema keys (arrays keep order).
- * @param tools - tools in request order.
- * @returns a new, deterministic tool list.
- */
 export function canonicalTools(tools: NeutralTool[]): NeutralTool[] {
   return [...tools]
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
@@ -32,14 +26,6 @@ export function canonicalTools(tools: NeutralTool[]): NeutralTool[] {
     }));
 }
 
-/**
- * Hash the stable cacheable prefix.
- * @param provider - provider name.
- * @param model - model id.
- * @param system - system instructions.
- * @param tools - tools (canonicalised internally).
- * @returns first 32 hex chars of sha256 over canonical JSON.
- */
 export function prefixHash(
   provider: string,
   model: string,

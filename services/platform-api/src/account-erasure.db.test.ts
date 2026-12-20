@@ -1,10 +1,3 @@
-/**
- * Account erasure request routes end to end over real Postgres RLS (Refs #1430, E2 slice 1): a
- * fresh step-up is needed, the 14-day grace period is the database clock's, one request is open
- * at a time, a cancel frees the slot, and nothing else of the account changes.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it.
- */
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import { AuthError, createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -31,10 +24,6 @@ const PG_CHECK_VIOLATION = '23514';
 const STALE_S = 301;
 const FUTURE_S = 61;
 
-/**
- * `good-<name>` is a plain login; `-stepup` carries a fresh step-up, `-stale` one 301 s old and
- * `-future` one 61 s ahead of the server clock; `-noacr` has a fresh `auth_time` but no step-up.
- */
 const verifier: Verifier = {
   verify(input) {
     const token = (input ?? '').replace(/^Bearer\s+/i, '');
@@ -82,7 +71,6 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
   let userE = '';
   let userF = '';
 
-  /** Runs `fn` as `role` under the tenant `user`, in a transaction that is rolled back. */
   async function asRole<T>(
     role: string,
     user: string,
@@ -191,7 +179,6 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
       grace_until: row?.grace_until.toISOString(),
     });
     expect(JSON.stringify(logged)).not.toMatch(/@example\.com|agents\//);
-    // The slice deletes and disables nothing: the user and the agents are untouched.
     const agents = await withUserContext(admin, userA, (c) =>
       c.query('SELECT 1 FROM registry.agent WHERE owner_id = $1 AND status = $2', [
         userA,
@@ -229,7 +216,6 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
     expect(cancel.status).toBe(HTTP_NOT_FOUND);
     expect((await rows(userA))[0]?.state).toBe('pending');
     expect(await rows(userB)).toEqual([]);
-    // Row-level security: B sees none of A's rows even when it asks for them by id.
     const seen = await withUserContext(admin, userB, (c) =>
       c.query('SELECT 1 FROM registry.erasure_request WHERE user_id = $1', [userA]),
     );
@@ -269,7 +255,6 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
         await expect(c.query(sql), sql).rejects.toMatchObject({ code: PG_INSUFFICIENT_PRIVILEGE });
       });
     }
-    // The CHECK holds even for the table owner: a grace shorter than 14 days cannot be stored.
     const c = await admin.connect();
     try {
       await c.query('BEGIN');
@@ -285,7 +270,6 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
       await c.query('ROLLBACK').catch(() => undefined);
       c.release();
     }
-    // It may append only its two event types, as trust user, source platform-api.
     await asRole('platform_api_erasure', userA, async (c) => {
       const insert = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust, payload)
         VALUES ($1, $2, $3, now(), $4, $5, '{}')`;
@@ -311,7 +295,6 @@ describe.skipIf(!databaseUrl)('account erasure routes (integration, Refs #1430 E
     }
     expect(await rows(userC)).toEqual([]);
     expect(await rows(userB)).toEqual([]);
-    // The request is filed for the token's user whatever a query string says.
     const res = await fetch(`${base}/v1/account/erasure?user_id=${userB}`, {
       method: 'POST',
       headers: { authorization: 'Bearer good-c-stepup' },

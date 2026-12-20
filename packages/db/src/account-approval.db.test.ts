@@ -77,7 +77,6 @@ describe.skipIf(!dbUrl)('account approval (0136) (integration)', () => {
 
   it('get_account_status is executable by registry_service and scheduler_service only', async () => {
     await inTx(async (c) => {
-      // The scheduler reads one status string (0252), with no table privilege in registry.
       await c.query('SET LOCAL ROLE scheduler_service');
       const get = 'SELECT registry.get_account_status($1) AS status';
       expect((await c.query(get, [fixture('1')])).rows[0]).toEqual({ status: 'pending' });
@@ -159,7 +158,6 @@ describe.skipIf(!dbUrl)('account approval (0136) (integration)', () => {
         true,
       ]);
       expect(unverified.rows[0]).toMatchObject({ status: 'pending' });
-      // The second approved account: a cap of 2 (0250) leaves room for the promotion.
       const promoted = await c.query(ensureWithCap, [
         fixture('1'),
         'iss',
@@ -174,7 +172,6 @@ describe.skipIf(!dbUrl)('account approval (0136) (integration)', () => {
       expect(promoted.rows[0]).toMatchObject({ status: 'approved', created: false });
       expect(Object.keys(promoted.rows[0] as object)).not.toContain('is_admin');
       expect(await statusOf(c, fixture('2'))).toMatchObject({ email: 'boss@x.io' });
-      // Stored for display only, flagged unverified; no name column.
       const unv = await statusOf(c, fixture('3'));
       expect(unv).toMatchObject({ email: 'boss@x.io', email_verified: false });
       expect('name' in (unv ?? {})).toBe(false);

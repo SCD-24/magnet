@@ -6,7 +6,6 @@ import * as secrets from '@magnet/api-contract/secrets';
 import * as main from './index.js';
 import { TOOL_DISPLAY_NAMES } from './tool-catalog.js';
 
-// Type-only self-reference: typecheck fails if the './fixtures' export map entry breaks.
 const sampleFixture: ModelSelectionFixtureName = 'set-model.409.json';
 
 describe('routines first-party tool', () => {
@@ -351,7 +350,6 @@ describe('main entry is browser-safe', () => {
       'FIRST_PARTY_ACTION_RENAMES',
       'FIRST_PARTY_ACTIONS_EVER',
     ]);
-    // Pure, browser-safe helpers; every other function export stays forbidden.
     const pureFunctions = new Set([
       'isReservedHandle',
       'zod3MaxItems',

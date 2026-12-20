@@ -1,10 +1,3 @@
-/**
- * The write generation over real Postgres (migration 0333, #127): it comes from a sequence, so a
- * rolled-back transaction and a database clock that reads below what was handed out before do not
- * bring a number back.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a `_test` database); skipped cleanly without it.
- */
 import { createPool, migrate } from '@magnet/db';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -16,7 +9,6 @@ const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 
 describe.skipIf(databaseUrl === undefined)('hostGeneration (requires DATABASE_URL)', () => {
   let pool: pg.Pool;
-  /** One generation taken as the secrets writer, in a transaction that commits or rolls back. */
   async function take(commit: boolean): Promise<bigint> {
     const client = await pool.connect();
     try {
@@ -26,7 +18,7 @@ describe.skipIf(databaseUrl === undefined)('hostGeneration (requires DATABASE_UR
       await client.query(commit ? 'COMMIT' : 'ROLLBACK');
       return generation;
     } catch (error) {
-      await client.query('ROLLBACK'); // a failed take must not leave an aborted transaction in the pool
+      await client.query('ROLLBACK');
       throw error;
     } finally {
       client.release();
@@ -61,8 +53,6 @@ describe.skipIf(databaseUrl === undefined)('hostGeneration (requires DATABASE_UR
   });
 
   it('keeps rising after a rollback and a clock that stepped back (#127)', async () => {
-    // The timed-out write took `lost` and rolled back. The clock then steps back: modelled by
-    // moving the sequence a year ahead of it and a rolled-back take, as the clock reads below both.
     const lost = await take(false);
     const year = 31_557_600_000_000n;
     await pool.query('SELECT setval($1, $2)', [SEQUENCE, (lost + year).toString()]);

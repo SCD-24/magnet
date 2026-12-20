@@ -13,9 +13,7 @@ import { AGENT_HANDLE, MENU_TRIGGER, MOCK_URL } from './support/visual';
 const ME = `${MOCK_URL}/v1/me/development`;
 const AUTH = { Authorization: `Bearer ${ACCESS_TOKEN}` };
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
-/** Keys the Development page shows as text only: the Account page edits them. */
 const ACCOUNT_KEYS: string[] = ['follow_up', 'follow_up_days'];
-/** Label of the coding standard the editor specs change. */
 const FILE_LINES = DEV_STANDARDS.coding.max_file_lines?.label ?? '';
 const GATE_SENTENCE = 'This lets pull requests open without waiting for the gate.';
 
@@ -27,7 +25,6 @@ test.afterEach(async ({ request }) => {
   await request.post(`${MOCK_URL}/__mock/reset`);
 });
 
-/** Switches the mock's development routes on or off, and the step-up it has. */
 async function control(
   request: APIRequestContext,
   data: { on: boolean; stepUp?: boolean },
@@ -36,7 +33,6 @@ async function control(
   expect(response.ok()).toBe(true);
 }
 
-/** A default as the page words it. */
 function worded(value: DevSettingValue): string {
   if (value === null) return 'not set';
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
@@ -44,19 +40,13 @@ function worded(value: DevSettingValue): string {
   return String(value);
 }
 
-/** The label of a key of the catalogue. */
 const label = (key: keyof typeof DEV_SETTINGS): string => DEV_SETTINGS[key].label;
 
-/**
- * Leaves the Development page and opens it again, so the page reads its values again. The app
- * probes the feature each time the session becomes ready, so a browser reload keeps the surfaces.
- */
 async function reopen(page: Page): Promise<void> {
   await backToChat(page);
   await openSettingsPage(page, 'Development', 'development');
 }
 
-/** Runs `act` and resolves with the response of the PUT it sends to `url`. */
 async function putAfter(page: Page, url: string, act: () => Promise<void>) {
   const done = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url() === url);
   await act();
@@ -71,7 +61,6 @@ async function openAgentSection(page: Page): Promise<Locator> {
   return panel;
 }
 
-/** The row of the agent's Development section that holds the key's control. */
 const row = (panel: Locator, key: keyof typeof DEV_SETTINGS): Locator =>
   panel
     .locator('.dev-setting-row')

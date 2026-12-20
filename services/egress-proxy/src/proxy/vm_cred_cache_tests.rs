@@ -1,6 +1,3 @@
-//! The credential record cache of intercepted requests: on its own with a
-//! counting store, then wired behind the checks of an intercepted request.
-
 use super::vm_cred_cache::{CredCache, RECORD_CACHE_MAX, RECORD_TTL};
 use super::vm_intercept_tests::{
     assert_has, assert_status, connect, intercepted, rig, rig_cfg, seen, through, Rig,
@@ -11,8 +8,6 @@ use crate::credentials::{CredError, Credential, CredentialStore};
 use crate::vm::policy::HostList;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-/// Answers `uid/handle` as the value, counting reads; `nobody` owns nothing
-/// and `down` is a store failure.
 #[derive(Default)]
 struct Echo {
     reads: AtomicUsize,

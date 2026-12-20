@@ -38,7 +38,6 @@ interface Fakes {
   ensureRunning: (opts?: CallOptions) => Promise<unknown>;
 }
 
-/** Every lifecycle request the fake runtime received. */
 let requests: Record<string, unknown>[] = [];
 let statusOptions: (CallOptions | undefined)[] = [];
 

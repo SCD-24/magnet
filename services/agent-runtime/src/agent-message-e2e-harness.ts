@@ -1,10 +1,3 @@
-/*
- * Building blocks of the agent-to-agent messaging E2E that do not need a database:
- * a Policy Guard stub, a registry `Agents` stub, a Temporal test environment running the real
- * `taskWorkflow` with stub activities, and polling/draining helpers. The DB-facing half lives in
- * packages/integration-tests/src/agent-runtime/agent-message-e2e-db-harness.ts.
- * Never imported by production code (excluded from the build).
- */
 import { fileURLToPath } from 'node:url';
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
@@ -32,22 +25,12 @@ import { repliesWith } from './agent-message-e2e-steps-harness.js';
 import type { StepScript } from './agent-message-e2e-steps-harness.js';
 import type { Subscriber } from './subscriber.js';
 
-/* ------------------------------------------------------------------ polling / draining */
-
-/** Options of {@link waitFor}. */
 export interface WaitForOptions {
-  /** Give up (and throw) after this many ms of real time. Default 20_000. */
   timeoutMs?: number;
-  /** Delay between probes in ms. Default 50. */
   intervalMs?: number;
-  /** Included in the timeout error. */
   what?: string;
 }
 
-/**
- * Poll `probe` until it returns a truthy value (returned) or the timeout elapses (throws).
- * Real time, intended for DB/Temporal state that settles asynchronously.
- */
 export async function waitFor<T>(
   probe: () => Promise<T | false | undefined | null> | T | false | undefined | null,
   opts: WaitForOptions = {},
@@ -64,13 +47,6 @@ export async function waitFor<T>(
   }
 }
 
-/**
- * Drain every subscriber (concurrently) repeatedly until `fingerprint()` is unchanged by a full
- * pass, i.e. until no subscriber produced new work (a delivered message creates a task whose
- * workflow may send further events). `fingerprint` should summarise observable DB state,
- * e.g. counts of agent_message rows, tasks and events.
- * @returns the number of passes run.
- */
 export async function drainUntilStable(
   subscribers: readonly Subscriber[],
   fingerprint: () => Promise<string>,
@@ -86,43 +62,26 @@ export async function drainUntilStable(
   throw new Error(`subscribers did not settle after ${maxPasses} passes`);
 }
 
-/* ------------------------------------------------------------------ Policy Guard stub */
-
-/** What the guard stub answers for a proposal. */
 export type GuardDecision = 'allow' | 'ask' | 'deny';
 
-/** Options of {@link createGuardStub}. */
 export interface GuardStubOptions {
-  /** Decision per proposal; defaults to always 'allow'. An 'ask' for a request id that was {@link GuardStub.approve}d answers ALLOW. */
   decide?: (req: MessageProposal) => GuardDecision;
 }
 
-/** In-process Policy Guard implementing the `guard` dependency of `createSendAgentMessage`. */
 export interface GuardStub {
   proposeAction(req: MessageProposal): Promise<ActionOutcome>;
-  /** Every proposal received, in order (a retried request id appears once per call). */
   readonly calls: MessageProposal[];
-  /** Number of proposals received: assert `0` for "the guard was never called". */
   readonly callCount: number;
-  /** Approval ids handed out with ASK outcomes (deterministic: `approval-<requestId>`). */
   readonly asked: string[];
-  /** Approve an approval id: later proposals with its request id are ALLOWed. */
   approve(approvalId: string): void;
-  /** Forget calls, asked ids and approvals. */
   reset(): void;
 }
 
-/** Approval id the stub issues for a request id. */
 export const approvalIdFor = (requestId: string): string => `approval-${requestId}`;
 
 const outcome = (o: Outcome, approvalId = '', reason = ''): ActionOutcome =>
   ({ outcome: o, approvalId, reason }) as ActionOutcome;
 
-/**
- * Build a guard stub. Default: ALLOW everything. `createGuardStub({ decide: () => 'ask' })` is the
- * ASK-then-approve case: the first proposal of a request returns ASK with an approval id; after
- * `approve(id)` (and the workflow's retry under the same request id) it answers ALLOW.
- */
 export function createGuardStub(options: GuardStubOptions = {}): GuardStub {
   const calls: MessageProposal[] = [];
   const asked: string[] = [];
@@ -156,28 +115,15 @@ export function createGuardStub(options: GuardStubOptions = {}): GuardStub {
 export * from './agent-message-e2e-registry-harness.js';
 export * from './agent-message-e2e-steps-harness.js';
 
-/* ------------------------------------------------------------------ Temporal test env */
-
-/** Everything the stub activities observed. */
 export interface RuntimeRecord {
-  /** Every sendAgentMessage activity invocation (retries included) and its result. */
   sends: { input: SendAgentMessageInput; result: SendAgentMessageResult }[];
-  /** Every runAgentStep input (the sender's `resume` shows the tool results it got back). */
   steps: RunAgentStepInput[];
-  /** setTaskStatus calls in order. */
   statuses: { taskId: string; status: string }[];
-  /** appendTaskEvent calls in order. */
   events: { taskId: string; type: string }[];
-  /** Workflow starts the server ACCEPTED via {@link E2eTemporal.temporal}, in order (one per execution). */
   starts: StartRecord[];
-  /**
-   * Start attempts rejected as duplicates. Drains re-read the cursor lookback window and
-   * re-attempt already-routed starts on purpose (crash healing); REJECT_DUPLICATE no-ops them.
-   */
   rejectedStarts: StartRecord[];
 }
 
-/** One workflow start (attempt) seen by the test starter. */
 export interface StartRecord {
   workflowId: string;
   taskId: string;
@@ -185,44 +131,26 @@ export interface StartRecord {
   ownerAgentId: string;
 }
 
-/** Options of {@link startE2eTemporal}. */
 export interface E2eTemporalOptions {
-  /** The real send activity (see `createSendAgentMessage`), or a wrapper of it. */
   sendAgentMessage: (input: SendAgentMessageInput) => Promise<SendAgentMessageResult>;
-  /** Behaviour of runAgentStep; default replies at once. */
   runAgentStep?: StepScript;
-  /** Persist task status; default only records it. */
   setTaskStatus?: (input: { userId: string; taskId: string; status: string }) => Promise<void>;
-  /** Workflow starts for users outside this set are dropped (shared-DB safety). Default: all. */
   allowedUserIds?: readonly string[];
 }
 
-/** A running Temporal test server with a worker pair serving the real `taskWorkflow`. */
 export interface E2eTemporal {
   env: TestWorkflowEnvironment;
-  /** Pass as `temporal` to the subscribers; records starts and honours `allowedUserIds`. */
   temporal: WorkflowStarter;
   record: RuntimeRecord;
-  /** Replace the runAgentStep script mid-test. */
   setStep(script: StepScript): void;
-  /** Signal approvalResolved to a task's workflow. */
   resolveApproval(taskId: string, approvalId: string, approved: boolean): Promise<void>;
-  /** Resolve with the workflow result, or reject if it failed. */
   result(taskId: string): Promise<unknown>;
-  /** Executions of `workflowIdFor(taskId)` known to the server (0 if never started). */
   countExecutions(taskId: string): Promise<number>;
-  /** Shut the workers down and tear the server down. */
   close(): Promise<void>;
 }
 
 const WORKFLOWS_PATH = fileURLToPath(new URL('./workflows/task-workflow.ts', import.meta.url));
 
-/**
- * Start a time-skipping Temporal test server (needs TEMPORAL_TEST_SERVER, see
- * `temporalEnabled`) and two workers: the real `taskWorkflow` with stub activities on the
- * agent-runtime queue (the given `sendAgentMessage` is the real DB-backed one) and the scripted
- * `runAgentStep` on the agent-worker queue.
- */
 export async function startE2eTemporal(options: E2eTemporalOptions): Promise<E2eTemporal> {
   const testing = await import('@temporalio/testing');
   const workerMod = await import('@temporalio/worker');
@@ -316,11 +244,6 @@ export async function startE2eTemporal(options: E2eTemporalOptions): Promise<E2e
   };
 }
 
-/**
- * Number of workflow executions with id `workflowIdFor(taskId)`: visibility list when the test
- * server supports it, else `describe` (0 or 1: start uses REJECT_DUPLICATE so more is impossible).
- * For "no second workflow was started" assertions prefer `record.starts` filtered by taskId.
- */
 export async function countExecutions(
   env: TestWorkflowEnvironment,
   taskId: string,

@@ -45,7 +45,6 @@ describe.skipIf(databaseUrl === undefined)(
   'GET /v1/tasks/:taskId/status (requires DATABASE_URL)',
   () => {
     const admin = createPool(databaseUrl ?? '');
-    // Reads run as platform_api_reader, so its grants and row-level security are exercised for real.
     const reader = createPool(databaseUrl ?? '');
     reader.on('connect', (c) => void c.query('SET ROLE platform_api_reader'));
     let server: HttpServer;
@@ -161,7 +160,6 @@ describe.skipIf(databaseUrl === undefined)(
         },
       ]);
       await seed(USER_A, { id: second, agent, status: 'queued' }, [created(second, thread)]);
-      // An earlier unfinished task of another thread does not block.
       const third = newId();
       await seed(USER_A, { id: third, agent: other, status: 'queued' }, [created(third, newId())]);
       const body = (await (await get(second)).json()) as Record<string, unknown>;

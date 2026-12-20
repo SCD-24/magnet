@@ -1,39 +1,19 @@
-/**
- * Plane geometry for the magnet's outline: points through a matrix, the convex hull of a set of
- * points, a hull pushed out by a fixed distance, and the SVG path of a polygon. avatar/ring.ts
- * draws the waiting and blocked ring round the hull of the magnet's two copies (avatar/slab.ts).
- */
 import type { Matrix } from './slab';
 
-/** A point, x then y, in SVG coordinates (y down). */
 export type Point = readonly [number, number];
 
 const HALF = 2;
 const QUARTER = Math.PI / HALF;
-/** Steps per quarter turn of a pushed-out hull's rounded corners. */
 const TURN_STEPS = 12;
-/** Most a pushed-out hull turns between two of its points, radians: 7.5 degrees. */
 const MAX_TURN = QUARTER / TURN_STEPS;
-/** Points a hull chain needs before it can drop one. */
 const CHAIN_MIN = 2;
 const DECIMALS = 2;
 
-/**
- * A point through a matrix.
- * @param m - the matrix.
- * @param p - the point.
- * @returns m · p.
- */
 export const applyMatrix = (m: Matrix, [x, y]: Point): Point => {
   const [a, b, c, d, e, f] = m;
   return [a * x + c * y + e, b * x + d * y + f];
 };
 
-/**
- * The inverse of an invertible matrix.
- * @param m - the matrix.
- * @returns m⁻¹.
- */
 export function invert(m: Matrix): Matrix {
   const [a, b, c, d, e, f] = m;
   const det = a * d - b * c;
@@ -43,7 +23,6 @@ export function invert(m: Matrix): Matrix {
 const cross = (o: Point, a: Point, b: Point) =>
   (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 
-/** One chain of the monotone chain hull: keeps only left turns. */
 function chain(points: readonly Point[]): Point[] {
   const out: Point[] = [];
   for (const p of points) {
@@ -59,17 +38,11 @@ function chain(points: readonly Point[]): Point[] {
   return out;
 }
 
-/**
- * The convex hull of a set of points (Andrew's monotone chain).
- * @param points - at least three points, not all on one line.
- * @returns the hull's corners in order, positive signed area (clockwise on screen).
- */
 export function convexHull(points: readonly Point[]): Point[] {
   const sorted = [...points].sort((p, q) => p[0] - q[0] || p[1] - q[1]);
   return [...chain(sorted), ...chain(sorted.reverse())];
 }
 
-/** The outward unit normal of the edge from p to q of a hull from convexHull. */
 function normal(p: Point, q: Point): Point {
   const dx = q[0] - p[0];
   const dy = q[1] - p[1];
@@ -77,13 +50,6 @@ function normal(p: Point, q: Point): Point {
   return [dy / len, -dx / len];
 }
 
-/**
- * A hull pushed out by a fixed distance: every point of the result is `by` from the hull, its
- * corners rounded with arcs.
- * @param hull - a hull from convexHull.
- * @param by - the distance.
- * @returns the pushed-out outline's points.
- */
 export function offsetHull(hull: readonly Point[], by: number): Point[] {
   const n = hull.length;
   return hull.flatMap((p, i) => {
@@ -99,11 +65,6 @@ export function offsetHull(hull: readonly Point[], by: number): Point[] {
   });
 }
 
-/**
- * A closed polygon as SVG path data.
- * @param points - its corners.
- * @returns `M x y L … Z`.
- */
 export function pathOf(points: readonly Point[]): string {
   const xy = points.map(([x, y]) => `${x.toFixed(DECIMALS)} ${y.toFixed(DECIMALS)}`);
   return `M${xy.join('L')}Z`;

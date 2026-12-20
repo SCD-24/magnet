@@ -6,27 +6,23 @@ import { configureWebSearch, resetWebSearchMock } from './support/webSearch';
 import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
 const PHONE = { width: 375, height: 812 };
-/** Sub-pixel slack when comparing layout positions. */
 const PIXEL_SLACK = 1;
 const MENU_ITEMS = ['Settings', /^Review/, 'Sign out'];
 const DANGER_BUTTONS = '.button-danger, .button-danger-text';
 const PRIMARY_BUTTONS = '.button-primary';
 
-/** Signs in, then opens one settings page by its address. */
 async function open(page: Page, path: string): Promise<void> {
   await signIn(page);
   await page.goto(path);
   await expect(settingsNav(page)).toBeVisible();
 }
 
-/** Opens every <details> on the page. */
 async function openDetails(page: Page): Promise<void> {
   await page.evaluate(() => {
     document.querySelectorAll('details').forEach((details) => (details.open = true));
   });
 }
 
-/** Font sizes (px) of the visible headings of one level. */
 function sizesOf(page: Page, level: string): Promise<number[]> {
   return page.evaluate((tag) => {
     const visible = (el: Element) => (el as HTMLElement).getClientRects().length > 0;
@@ -36,7 +32,6 @@ function sizesOf(page: Page, level: string): Promise<number[]> {
   }, level);
 }
 
-/** Asserts h1 > every h2 > every h3 among the headings showing now. */
 async function expectHeadingOrder(page: Page): Promise<void> {
   const [h1, h2, h3] = [
     await sizesOf(page, 'h1'),
@@ -91,7 +86,6 @@ test.describe('S3 account menu', () => {
   });
 });
 
-/** True when any parent row holds both a danger and a primary button. */
 function rowsMixDangerAndPrimary(page: Page): Promise<boolean> {
   return page.evaluate(
     ([danger, primary]) =>
@@ -119,7 +113,6 @@ test.describe('S4 destructive buttons keep apart from primary ones', () => {
   }
 });
 
-/** Top edges of the sidebar links. */
 async function linkTops(links: Locator): Promise<number[]> {
   const boxes = await links.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
   return boxes;
@@ -140,7 +133,6 @@ test.describe('S5 phone layout', () => {
   }
 });
 
-/** Waits for the row to be on the right page, in view and highlighted. */
 async function expectRowShown(page: Page, pageId: string, row: string): Promise<void> {
   const target = MOCK_SETTINGS_PAGES.find((candidate) => candidate.id === pageId);
   if (!target) throw new Error(`no settings page ${pageId}`);
@@ -152,7 +144,6 @@ async function expectRowShown(page: Page, pageId: string, row: string): Promise<
   await expect(element).toHaveAttribute('data-highlighted', '');
 }
 
-/** A provider connected with both a key and a subscription, so its auth-mode switch shows. */
 function providerWithBothCredentials(provider: string): Record<string, unknown> {
   return {
     provider,
@@ -168,11 +159,6 @@ function providerWithBothCredentials(provider: string): Record<string, unknown> 
   };
 }
 
-/**
- * The mock lists no providers and no search provider by default, so the auth-mode switches and
- * the Web search row (which render only for such providers) would be absent. Gives both. The
- * knowledge feature is off by default too, so its Search and memory row is switched on here.
- */
 async function provideRowsWithConditions(page: Page, request: APIRequestContext): Promise<void> {
   await configureWebSearch(request, { available: true });
   const knowledge = await request.post(`${MOCK_URL}/__mock/knowledge`, { data: { on: true } });

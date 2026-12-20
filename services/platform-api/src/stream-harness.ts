@@ -15,14 +15,11 @@ export interface StreamHarness {
   pool: pg.Pool;
   url: () => string;
   login: (user: string) => Promise<WebSocket>;
-  /** Replaces the stub verifier/directory/logger for the current test; reset after each test. */
   override: (o: StreamOverrides) => void;
 }
 
-/** Per-test replacements of the harness stubs. */
 export type StreamOverrides = Partial<Pick<StreamDeps, 'verifier' | 'userDirectory' | 'logger'>>;
 
-/** EventEmitter stand-in for the dedicated LISTEN client; records each LISTEN query. */
 export function fakeListener() {
   return Object.assign(new EventEmitter(), {
     connect: vi.fn(() => Promise.resolve()),
@@ -47,14 +44,12 @@ export function nextFrame(
   return new Promise((resolve) => ws.once('message', (d) => resolve(JSON.parse(String(d)))));
 }
 
-/** Registers hooks serving createStream over a real socket; call at module top level. */
 export function useStreamServer(
   users: { a: string; b: string },
   listenClientFactory?: () => pg.Client,
 ): StreamHarness {
   const databaseUrl = process.env.DATABASE_URL;
   const pool = createPool(databaseUrl ?? 'postgres://unused@localhost/unused');
-  // The hub reads as platform_api_reader, as in production; `pool` seeds rows as the migrator.
   const readerPool = createPool(databaseUrl ?? 'postgres://unused@localhost/unused');
   readerPool.on('connect', (c) => void c.query('SET ROLE platform_api_reader'));
   let stream: Stream;

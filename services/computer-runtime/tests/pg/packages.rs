@@ -1,6 +1,3 @@
-//! Approved packages and reinstall offers against Postgres: per-user isolation, one open offer
-//! per VM, abandoned installs finished lazily, the cascade on VM delete and the name CHECK.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::machine::DeleteReason;
 use computer_runtime::packages::{
@@ -22,7 +19,6 @@ fn names(p: &[&str]) -> Vec<String> {
     p.iter().map(|s| (*s).to_owned()).collect()
 }
 
-/// A running isolated VM for a freshly seeded user; returns `(user, agent, vm_id)`.
 async fn seeded_vm(e: &Env) -> (String, String, String) {
     let (user, agent) = seed(&e.admin).await;
     let change = Change {
@@ -180,7 +176,6 @@ async fn an_offer_runs_pending_installing_done_and_only_once() {
         (OfferStatus::Done, Some(result))
     );
 
-    // Once done, a new offer may open and becomes the latest.
     let next = e
         .store
         .open_offer(&user, &vm, &names(&["curl"]))
@@ -193,7 +188,6 @@ async fn an_offer_runs_pending_installing_done_and_only_once() {
     );
 }
 
-/// Moves the answer of `offer` `secs` seconds into the past, as `user` (row-level security).
 async fn backdate_answer(admin: &PgPool, user: &str, offer: &str, secs: i64) {
     let mut tx = admin.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.user_id', $1, true)")

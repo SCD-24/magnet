@@ -26,7 +26,6 @@ export const CHILD = '01ARZ3NDEKTSV4RRFFQ69G5FC6';
 export const ERROR = 'connect ECONNREFUSED 10.0.0.7:5432 secret-token';
 const logger = createLogger('test', 'silent');
 
-/** The agent.message event payload that woke A's task: a direct message from SENDER. */
 export const SOURCE = {
   ...{ messageId: MESSAGE, userId: USER, senderAgentId: SENDER, recipientAgentId: A },
   ...{ threadId: DM_THREAD, correlationId: CORR, idempotencyKey: 'k1', hop: 0 },
@@ -34,29 +33,19 @@ export const SOURCE = {
 };
 
 export interface Opts {
-  /** Which event A's task ended with. */
   kind?: 'reply' | 'failed' | 'cancelled';
-  /** Fields over SOURCE; null: the task was not woken by an agent message (a user task). */
   source?: Record<string, unknown> | null;
   taint?: string[];
   origin?: unknown;
   guard?: GuardClient;
-  /** The task already sent a message in reply to the source. */
   answered?: boolean;
-  /** Thread ids whose state row is archived (/archive, /rewind). */
   archived?: string[];
   drains?: number;
-  /** A's registry handle; an Error makes the lookup fail. */
   handle?: string | Error;
-  /** The cancel reason of a 'cancelled' event (default 'user'). */
   reason?: string;
-  /** Tenant of a 'cancelled' event, over USER: an event of another tenant. */
   cancelUser?: string;
-  /** The reply text (default 'the answer is 42'). */
   text?: string;
-  /** Tasks by id, over the default (TASK started by SOURCE): a wake continuation chain. */
   tasks?: Record<string, TaskRow>;
-  /** The event is a room post, or a routine run's delivered result. */
   via?: typeof AGENT_REPLY_VIA_ROOM_POST | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY;
 }
 
@@ -110,7 +99,6 @@ function eventRow(opts: Opts) {
   return { type: 'agent.reply', row: { id: REPLY, user_id: USER, payload } };
 }
 
-/** One task as the source read sees it: owner, tenant, parent and the event that started it. */
 export interface TaskRow {
   owner?: string;
   user?: string;
@@ -120,7 +108,6 @@ export interface TaskRow {
   payload: Record<string, unknown>;
 }
 
-/** A computer.wake_fired payload: `agent` registered the wake in task `registrant`. */
 export function wakePayload(registrant: string, agent = A) {
   const ids = { wakeId: WAKE, vmId: WAKE, agentId: agent, taskId: registrant };
   return { ...ids, kind: 'program', reason: 'condition', firedAt: 1, note: 'n' };
@@ -136,7 +123,6 @@ function sourceRows(opts: Opts, params: unknown[]) {
   }
   const task = { ...defaults, ...opts.tasks }[params[0] as string];
   if (task === undefined) return [];
-  // The query itself filters the owner and the tenant: a task of another agent or user is no row.
   if ((task.owner ?? A) !== params[1] || (task.user ?? USER) !== params[2]) return [];
   const parent = task.parent ?? null;
   return [
@@ -158,7 +144,6 @@ function toWritten(p: unknown[]): Written {
   } as Written;
 }
 
-/** What a run produced: the messages and events written, and the deps and row it ran on. */
 export interface RunResult {
   messages: Written[];
   events: { type: string; payload: Record<string, unknown> }[];
@@ -167,7 +152,6 @@ export interface RunResult {
   row: EventRow;
 }
 
-/** Drain one return subscriber over one answering event, with a fake pool and Guard. */
 export async function run(opts: Opts = {}): Promise<RunResult> {
   const messages: Written[] = [];
   const events: { type: string; payload: Record<string, unknown> }[] = [];

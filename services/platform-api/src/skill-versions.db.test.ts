@@ -1,12 +1,3 @@
-/**
- * runtime.skill_version written by the skill store over real Postgres RLS: every write to
- * user_skills appends a version in the same transaction, a rollback appends a new version with
- * the old text, deleting a custom skill leaves its history readable, and another user never sees
- * the history.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import { builtinSkill } from '@magnet/api-contract/skills';
 import { createPool, getVersion, listVersions, migrate, withUserContext } from '@magnet/db';
 import type pg from 'pg';
@@ -25,7 +16,6 @@ const V1 = { name: 'Versioned', description: 'First.', instructions: 'One.' };
 const V2 = { ...V1, instructions: 'Two.' };
 const OVERRIDE = { name: 'research', description: 'Look it up.', instructions: 'Cite.' };
 
-/** A pool whose connections act as `role`. */
 function poolAs(role: string): pg.Pool {
   const pool = createPool(databaseUrl ?? '');
   pool.on('connect', (c) => void c.query(`SET ROLE ${role}`));
@@ -92,7 +82,6 @@ describe.skipIf(databaseUrl === undefined)('skill versions (requires DATABASE_UR
     await as(userB, (c) => saveOverride(c, userB, kept, OVERRIDE));
     await as(userB, (c) => saveOverride(c, userB, dropped, OVERRIDE));
     await as(userB, (c) => resetBuiltins(c, userB, [kept.key]));
-    // user_skills forces RLS: read it as userB, not through the admin pool (no app.user_id).
     const left = await as(userB, (c) =>
       c.query('SELECT key FROM runtime.user_skills WHERE user_id = $1', [userB]),
     );

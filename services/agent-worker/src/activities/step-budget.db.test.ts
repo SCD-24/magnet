@@ -1,11 +1,3 @@
-/**
- * Budget enforcement in runAgentStep over real Postgres RLS (pool = a test role inheriting
- * agent_worker_writer, like the deployed worker role) with a fake model gateway.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it. event_log.event is append-only, so fixtures (unique ids per run) are
- * never cleaned up.
- */
 import { create } from '@bufbuild/protobuf';
 import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import { createPool, migrate, withUserContext } from '@magnet/db';
@@ -37,7 +29,6 @@ const INSERT_BUDGET = `INSERT INTO runtime.agent_budget
   (user_id, agent_id, daily_usd_micros, monthly_usd_micros, timezone)
   VALUES ($1, $2, $3, $4, $5)`;
 const INSERT_USER_DEFAULT = `INSERT INTO runtime.agent_budget_default (user_id, daily_usd_micros) VALUES ($1, $2)`;
-/** Start of the budget day / month (in zone $1) as an ISO string. */
 const PERIOD_STARTS = `SELECT
   (date_trunc('day', now() AT TIME ZONE $1) AT TIME ZONE $1) AS day_start,
   (date_trunc('month', now() AT TIME ZONE $1) AT TIME ZONE $1) AS month_start`;
@@ -85,7 +76,6 @@ describe.skipIf(databaseUrl === undefined)(
           getGateMode: () => Promise.resolve('off'),
         }),
       });
-    /** The step.model_call payloads recorded for a task, oldest first. */
     const recorded = async (input: RunAgentStepInput): Promise<Record<string, unknown>[]> => {
       const res = await withUserContext(admin, input.userId, (c) =>
         c.query<{ payload: Record<string, unknown> }>(
@@ -100,7 +90,6 @@ describe.skipIf(databaseUrl === undefined)(
       ...(cost === undefined ? {} : { costUsdMicros: BigInt(cost), pricingKnown: true }),
     });
 
-    /** A fresh user and agent, optionally with a budget row. */
     const fixture = async (budget?: {
       daily: number | null;
       monthly: number | null;
@@ -256,10 +245,8 @@ describe.skipIf(databaseUrl === undefined)(
         { period: 'daily', limit: ONE_DOLLAR, spent: 2 * ONE_DOLLAR, defaultBudget: true },
       ]);
       expect(gatewayCalls).toHaveLength(1);
-      // Both periods off = the earlier unlimited behaviour.
       const off = { dailyUsdMicros: 0, monthlyUsdMicros: 0 };
       expect((await acts(off).runAgentStep({ ...none, taskId: ulid() })).kind).toBe('replied');
-      // A saved row, even with null limits, wins over the default.
       const saved = await fixture({ daily: null, monthly: null, timezone: 'UTC' });
       await spend(saved, new Date(), priced(100 * ONE_DOLLAR));
       expect((await acts(limits).runAgentStep(saved)).kind).toBe('replied');
@@ -291,7 +278,6 @@ describe.skipIf(databaseUrl === undefined)(
       expect(failure.nonRetryable).toBe(true);
       expect(failure.details).toEqual([{ period: 'daily', limit: ONE_DOLLAR, spent: 1_200_000 }]);
       expect(gatewayCalls).toHaveLength(2);
-      // The failed attempt's two calls are recorded, so the next task sees them.
       const events = await recorded(input);
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({ costUsdMicros: 1_200_000, pricingKnown: true });
@@ -306,7 +292,6 @@ describe.skipIf(databaseUrl === undefined)(
         { provider: 'p', model: 'cheap', pricing: { inputPerMillion: 1, outputPerMillion: 2 } },
         { provider: 'p', model: 'dear', pricing: { inputPerMillion: 100, outputPerMillion: 200 } },
       ];
-      // 1000 in + 1000 out at the dearest price = 300_000 micros per call.
       reply = () => ({
         ...useRes('echo'),
         provider: 'p',
@@ -365,7 +350,6 @@ describe.skipIf(databaseUrl === undefined)(
       };
       reply = () => toolCall(40_000);
       const failure = await failureOf({ ...input, resume });
-      // 90k carried is below the limit, so one call runs; 130k then stops the next round.
       expect(failure.details).toEqual([{ period: 'daily', limit: 100_000, spent: 130_000 }]);
       expect(gatewayCalls).toHaveLength(1);
     });
@@ -382,7 +366,6 @@ describe.skipIf(databaseUrl === undefined)(
           );
       const steps = [0, 1, 2, 3].map(() => ({ ...input, taskId: ulid(), threadId: ulid() }));
       await Promise.all(steps.map(run));
-      // One call crosses the limit; all four may read 0 spend, but none after the first lands.
       expect(gatewayCalls.length).toBeGreaterThanOrEqual(1);
       expect(gatewayCalls.length).toBeLessThanOrEqual(4);
       expect(await run({ ...input, taskId: ulid(), threadId: ulid() })).toBe('failed');

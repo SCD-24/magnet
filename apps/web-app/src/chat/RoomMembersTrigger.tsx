@@ -4,22 +4,14 @@ import { ROOM_MEMBERS_ID, triggerLabel, type MemberView } from './roomMembersMod
 
 const STACK_SIZE = 3;
 
-/** Props of MembersTrigger. */
 export interface MembersTriggerProps {
   views: MemberView[];
-  /** Members working right now. */
   working: number;
   open: boolean;
   triggerRef: Ref<HTMLButtonElement>;
   onToggle: () => void;
 }
 
-/**
- * The header's Members button: an avatar stack of the first members, the count and a pulsing
- * dot while any member is working.
- * @param props - the members, the working count and the open state.
- * @returns the trigger button.
- */
 export function MembersTrigger(props: MembersTriggerProps) {
   const { views, working, open, triggerRef, onToggle } = props;
   return (
@@ -41,11 +33,6 @@ export function MembersTrigger(props: MembersTriggerProps) {
   );
 }
 
-/**
- * The avatars side by side, with a working dot when any member is working.
- * @param props - the members and the working count.
- * @returns the stack.
- */
 function Stack({ views, working }: { views: MemberView[]; working: number }) {
   return (
     <span className="room-members-stack" aria-hidden="true">
@@ -57,10 +44,6 @@ function Stack({ views, working }: { views: MemberView[]; working: number }) {
   );
 }
 
-/**
- * Three placeholder circles shown in place of the trigger while the room loads.
- * @returns the skeleton.
- */
 export function MembersSkeleton() {
   return (
     <span className="room-members-skeleton" aria-hidden="true" data-testid="members-skeleton">

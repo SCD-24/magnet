@@ -26,7 +26,6 @@ export const AGENT_2 = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 export const SECRET_PATH = '/private-org/private-repo';
 export const MAX_PREFIXES = 8;
 
-/** A valid DNS host of exactly `total` characters, so only its length can make it invalid. */
 export const hostOfLength = (total: number): string =>
   `${'a'.repeat(MAX_LABEL_LENGTH)}.${'b'.repeat(total - MAX_LABEL_LENGTH - HOST_TAIL.length - 1)}${HOST_TAIL}`;
 export const platform = {
@@ -53,7 +52,6 @@ export const route = (over: Partial<HostRoute> = {}) =>
     askEachTime: false,
     ...over,
   }) as HostRoute;
-/** The Vault (snake_case) shape of {@link route}'s defaults. */
 export const stored = (over: object = {}) => ({
   handle: 'user.github',
   prefixes: [],
@@ -68,7 +66,6 @@ export const logsOf = (logger: {
   warn: { mock: { calls: unknown[] } };
 }) => JSON.stringify([logger.info.mock.calls, logger.warn.mock.calls]);
 
-/** The header names a scheme-header secret may never set (case-insensitive), plus a proxy-* name. */
 export const BLOCKED_HEADERS = [
   'host',
   'content-length',
@@ -98,13 +95,11 @@ type Setup = FakeVault & {
   impl: Impl;
 };
 
-/** In-memory Vault KV v2 behind a fetch double. */
 function fakeVault(onCall?: (url: string, init: RequestInit) => void): FakeVault {
   const kv = new Map<string, unknown>();
   const versions = new Map<string, number>();
   const fetchFn = vi.fn(async (url: string, init: RequestInit) => {
     onCall?.(url, init);
-    // Like fetch: a call whose signal has fired does not reach Vault.
     if (init.signal?.aborted) throw new DOMException('aborted', 'AbortError');
     const [, kind, path] = /\/v1\/secret\/(data|metadata)\/(.*)$/.exec(url) ?? [];
     const version = versions.get(path) ?? 0;
@@ -124,7 +119,6 @@ function fakeVault(onCall?: (url: string, init: RequestInit) => void): FakeVault
   return { kv, fetchFn };
 }
 
-/** @param onCall - runs at the start of every Vault call (before it can be refused as aborted). */
 export function setup(onCall?: (url: string, init: RequestInit) => void): Setup {
   const { kv, fetchFn } = fakeVault(onCall);
   const store = createCredentialStore({
@@ -177,7 +171,6 @@ export const putMany = (
   injections: SecretInjection[] = [appId(), injection()],
   over: object = {},
 ) => put({ scheme: 'headers', value: '', injections, ...over });
-/** Two valid injections with the second one overridden. */
 export const withSecond = (over: Partial<SecretInjection>) => ({
   scheme: 'headers',
   value: '',

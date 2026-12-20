@@ -1,18 +1,3 @@
-/**
- * The reads of the Plan view and the follow-up setting over real Postgres, called as a test role
- * that inherits platform_api_plans and platform_api_reader, like the deployed service role: a
- * user-level `require_gate` shows as the gate's `required` and the agent's `dev_gate` for an agent
- * without a value of its own, switching that agent off needs a step-up and then reads false, and
- * `no_checks` and the follow-up values round-trip through the routes that write them.
- *
- * Each test runs in one transaction that is always rolled back and takes the migration lock first,
- * as planTx (packages/db/src/__fixtures__/plan.ts, not exported to this service) does: other test
- * files re-apply the plan migrations, whose DDL locks the plan tables. The routes' own
- * transactions become savepoints.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import type { Client } from '@connectrpc/connect';
@@ -30,7 +15,6 @@ import { loadPlanGate } from './plan-gate-store.js';
 import { dispatchPlans } from './plans.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const OWNER_ROLE = 'runtime_owner';
 const TEST_ROLE = 'platform_api_development_reads_test';
@@ -51,14 +35,12 @@ const GATE_SQL = `INSERT INTO runtime.plan_gate (plan_id, user_id, commit_sha, s
 const COMMIT = 'a'.repeat(40);
 const ME_URL = '/v1/me/development';
 
-/** The routes' transaction statements, as savepoints of the test transaction. */
 const NESTED: Record<string, string> = {
   BEGIN: 'SAVEPOINT development_reads',
   COMMIT: 'RELEASE SAVEPOINT development_reads',
   ROLLBACK: 'ROLLBACK TO SAVEPOINT development_reads',
 };
 
-/** A pool whose one client is the test transaction, switched to the test role. */
 function txPool(c: pg.Client): pg.Pool {
   const client = {
     query: (sql: string, params?: unknown[]) => c.query(NESTED[sql] ?? sql, params),
@@ -72,7 +54,6 @@ function txPool(c: pg.Client): pg.Pool {
   return { connect } as unknown as pg.Pool;
 }
 
-/** Runs `sql` as the store's owner under `user`. */
 async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[]) {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
@@ -82,7 +63,6 @@ async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[
 
 type Dispatch = (req: IncomingMessage, path: string, res: ServerResponse) => Promise<void> | null;
 
-/** One request through `dispatch`; the status and the parsed body. */
 async function send(dispatch: Dispatch, method: string, url: string, body?: unknown) {
   const raw = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
   const req = Object.assign(Readable.from(raw), { method, url }) as IncomingMessage;
@@ -101,7 +81,6 @@ describe.skipIf(databaseUrl === undefined)('development reads (requires DATABASE
   const gateUrl = `/v1/agents/${agent}/dev-gate`;
   let admin: pg.Pool;
 
-  /** Runs `fn` in a transaction that takes the migration lock first and is always rolled back. */
   async function planTx(fn: (c: pg.Client, pool: pg.Pool) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {
@@ -114,7 +93,6 @@ describe.skipIf(databaseUrl === undefined)('development reads (requires DATABASE
     }
   }
 
-  /** The routes of the caller `user`, with `acr`; the registry owns every agent. */
   function routes(pool: pg.Pool, acr?: string) {
     const agents = { getAgent: () => Promise.resolve({}) } as unknown as Client<typeof Agents>;
     const deps = { pool, agents, nativeDevelopment: true };
@@ -132,7 +110,6 @@ describe.skipIf(databaseUrl === undefined)('development reads (requires DATABASE
     };
   }
 
-  /** The gate parts of the plan as the Plan view reads them. */
   const gateParts = async (pool: pg.Pool) => {
     const key = { id: plan, agent_id: agent, repo_key: REPO_KEY, status: 'working' };
     const gates = await withUserContext(pool, user, (c) => loadPlanGate(c, key));
@@ -145,7 +122,6 @@ describe.skipIf(databaseUrl === undefined)('development reads (requires DATABASE
     await admin.query(CREATE_ROLE_SQL);
   });
   afterAll(async () => {
-    // The pool is unset when beforeAll failed; teardown must not throw over that setup error.
     await (admin as pg.Pool | undefined)?.end();
   });
 

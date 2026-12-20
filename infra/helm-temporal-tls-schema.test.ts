@@ -5,11 +5,6 @@ import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-/**
- * #946 item 5: `values.schema.json` types `temporal.server.tls.*`. The render checks in
- * `validate-temporal-tls.yaml` read `requireClientAuth` by Go truthiness, so the string "false"
- * used to pass as true.
- */
 const chart = join(fileURLToPath(new URL('..', import.meta.url)), 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(chart, rel), 'utf8');
 
@@ -21,7 +16,6 @@ type Tls = Record<string, Record<string, unknown>>;
 const tlsOf = (file: string): Tls =>
   (parse(read(file)) as { temporal: { server: { tls: Tls } } }).temporal.server.tls;
 
-/** The default values with `temporal.server.tls` replaced by `tls`. */
 function accepts(tls: unknown): boolean {
   const v = parse(read('values.yaml')) as { temporal: { server: { tls: unknown } } };
   v.temporal.server.tls = tls;

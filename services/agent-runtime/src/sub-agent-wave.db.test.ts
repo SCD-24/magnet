@@ -7,7 +7,6 @@ import type { Parent } from './sub-agent-types.js';
 import { waveRefusal, waveWidth } from './sub-agent-wave.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const LOCK_NOT_AVAILABLE = '55P03';
 const WAVE_FULL =
@@ -48,7 +47,6 @@ describe.skipIf(DATABASE_URL === undefined)('wave refusal against postgres', () 
   const a: Tenant = { user: ulid(), agent: ulid(), plan: ulid() };
   const otherPlan = ulid();
   const b: Tenant = { user: ulid(), agent: ulid(), plan: ulid() };
-  // Task ids of plan `a.plan` and the files each names.
   const FILES: Record<string, string[]> = {
     'n1-a': ['src/a/'],
     'n2-b': ['src/b.ts'],
@@ -75,7 +73,6 @@ describe.skipIf(DATABASE_URL === undefined)('wave refusal against postgres', () 
     await c.query('SET LOCAL ROLE runtime_service');
   }
 
-  /** A running sub-agent row (a task row unless `review` or `parent` says otherwise). */
   async function running(
     c: pg.PoolClient,
     t: Tenant,
@@ -102,7 +99,6 @@ describe.skipIf(DATABASE_URL === undefined)('wave refusal against postgres', () 
     }
   }
 
-  /** A transaction that takes the migration lock first and is always rolled back. */
   async function tx(fn: (c: pg.PoolClient) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {

@@ -23,14 +23,12 @@ const MINUTE_MS = 60_000;
 
 describe.skipIf(!process.env['DATABASE_URL'])('executeRooms (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
-  // The worker's own role cannot read the rooms tables; the executor switches role itself.
   const worker = new pg.Pool({ connectionString: dbUrl });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   afterAll(async () => {
     await Promise.all([worker.end(), admin.end()]);
   });
 
-  /** A fresh tenant: caller agent `a` (handle), agent `b`, and helpers to add rooms and turns. */
   async function seed() {
     const [userId, a, b] = [ulid(), ulid(), ulid()] as const;
     const handleA = `ra${userId.slice(-8).toLowerCase()}`;

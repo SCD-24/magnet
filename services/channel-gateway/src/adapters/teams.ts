@@ -31,15 +31,12 @@ const DEDUPE_TTL_MS = DEDUPE_TTL_MINUTES * MS_PER_MINUTE;
 const DEDUPE_MAX_EVENTS = 10_000;
 const FETCH_TIMEOUT_MS = 10_000;
 
-/** Options of the Teams adapter. */
 export interface TeamsOptions {
   appId: string;
   appPassword: string;
-  /** Signing keys; defaults to the Bot Framework JWKS. */
   keys?: JWTVerifyGetKey;
   fetchFn?: FetchFn;
   now?: () => number;
-  /** Allowed serviceUrl hosts (`*.x` wildcards); defaults to the Bot Framework hosts. */
   serviceUrlHosts?: readonly string[];
 }
 
@@ -68,10 +65,6 @@ const refSchema = z.object({
   replyToId: z.string().optional(),
 });
 
-/**
- * Strip <at>..</at> mentions from Teams message text.
- * @param text - raw activity text.
- */
 export function stripMentions(text: string): string {
   return text
     .replace(/<at>.*?<\/at>/gi, '')
@@ -119,7 +112,6 @@ function approvalOf(
   return { type: 'approval', ...base, approve: action === 'approve', approvalId, code };
 }
 
-/** Teams channel adapter (Bot Framework). */
 export class TeamsAdapter implements ChannelAdapter {
   readonly kind = 'teams';
   private keys?: JWTVerifyGetKey;
@@ -243,10 +235,6 @@ export class TeamsAdapter implements ChannelAdapter {
   }
 }
 
-/**
- * Create the Teams adapter.
- * @param opts - app credentials and injectable keys / fetch / clock.
- */
 export function createTeamsAdapter(opts: TeamsOptions): ChannelAdapter {
   return new TeamsAdapter(opts);
 }

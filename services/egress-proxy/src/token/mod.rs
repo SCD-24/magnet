@@ -1,5 +1,3 @@
-//! Execution-token verification: request matching and replay protection.
-
 mod replay;
 mod verify;
 

@@ -24,7 +24,6 @@ const input: ExecuteInput = {
   executionToken: 'tok',
 };
 
-/** A client whose runtime always succeeds, recording each call's deadline. */
 function harness(actionTimeoutMs?: number) {
   const timeouts: (number | undefined)[] = [];
   const reply = (ctx: { timeoutMs(): number | undefined }) => {
@@ -45,7 +44,6 @@ function harness(actionTimeoutMs?: number) {
   return { client, timeouts };
 }
 
-/** The transport reports the time left, which is a few ms under the deadline set. */
 function expectDeadline(timeouts: (number | undefined)[], ms: number) {
   expect(timeouts).toHaveLength(1);
   expect(timeouts[0]).toBeGreaterThan(ms - 1000);

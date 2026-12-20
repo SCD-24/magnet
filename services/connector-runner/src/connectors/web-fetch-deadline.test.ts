@@ -6,7 +6,7 @@ import { CALLER_MARGIN_MS, createWebFetchConnector, resolveTotalTimeoutMs } from
 
 const URL_ = 'https://example.test/docs/page?a=1';
 const PROXY_MS = 100;
-const BUDGET_MS = 3000; // an explicit total at or above the proxy + margin floor
+const BUDGET_MS = 3000;
 const DEFAULT_PROXY_MS = 20_000;
 const LONG_PROXY_MS = 40_000;
 const CLIENT_DEFAULT_IDLE_MS = 30_000;
@@ -32,10 +32,6 @@ function inputWith(egressFetch: ConnectorInput['egressFetch'], url: string = URL
   };
 }
 
-/**
- * Fake egressFetch that behaves like the real client's idle timer (`init.timeoutMs`, else its 30 s
- * default) and, when `answerAtMs` is given, answers with the proxy's 504 upstream_timeout then.
- */
 function idleTimerFetch(calls: Call[], answerAtMs?: number): ConnectorInput['egressFetch'] {
   return (url, init) => {
     calls.push({ url, init });
@@ -60,7 +56,6 @@ function idleTimerFetch(calls: Call[], answerAtMs?: number): ConnectorInput['egr
   };
 }
 
-/** Runs a fetch that rejects with `error` after `afterMs` and returns the result. */
 async function abortedAfter(afterMs: number, proxyTimeoutMs?: number): Promise<unknown> {
   vi.useFakeTimers();
   const input = inputWith(
@@ -76,7 +71,6 @@ async function abortedAfter(afterMs: number, proxyTimeoutMs?: number): Promise<u
   return pending;
 }
 
-/** Runs a never-answering fetch and returns how long (fake ms) until the caller aborted it. */
 async function abortAfter(options: Parameters<typeof createWebFetchConnector>[0]): Promise<{
   result: unknown;
   at: number;

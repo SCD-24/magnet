@@ -10,7 +10,6 @@ import type { RoutingDeps } from './routing.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 const { maxWakesPerCorrelation: CAP } = DEFAULT_AGENT_MESSAGE_LIMITS;
-/** With the woken task itself, enough child tasks to fill the conversation's cap. */
 const CHILDREN = CAP - 1;
 
 describe.skipIf(!DATABASE_URL)('sub-agent child tasks and the wake cap against postgres', () => {
@@ -54,7 +53,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent child tasks and the wake cap against p
     await admin.end();
   });
 
-  /** The task the teammate's message woke: the first task of conversation `chain`. */
   const wokenTask = async (chain: string): Promise<string> => {
     const id = ulid();
     await withUserContext(runtime, userId, (c) =>
@@ -69,7 +67,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent child tasks and the wake cap against p
     return id;
   };
 
-  /** A child task of `parent` in its conversation, created as prepareDelegation and prepareSubAgent do. */
   const childTask = (c: pg.PoolClient, parent: string, chain: string, recipient: string) => {
     const requestId = ulid();
     return createDelegatedTask(c, deps, {
@@ -79,7 +76,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent child tasks and the wake cap against p
     });
   };
 
-  /** Spawn a sub-agent of `parent`: its child task and sub_agent row, in one transaction. */
   const spawn = (parent: string, chain: string) =>
     withUserContext(runtime, userId, async (c) => {
       const child = await childTask(c, parent, chain, agentId);
@@ -95,7 +91,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent child tasks and the wake cap against p
   const delegate = (parent: string, chain: string) =>
     withUserContext(runtime, userId, (c) => childTask(c, parent, chain, teammateId));
 
-  /** The agent's reply back to its teammate; returns the reply's event id. */
   const replyToTeammate = async (senderTaskId: string, chain: string): Promise<string> => {
     const eventId = ulid();
     const who = { senderAgentId: agentId, recipientAgentId: teammateId, senderTaskId };
@@ -165,7 +160,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent child tasks and the wake cap against p
       const chain = ulid();
       const task = await wokenTask(chain);
       await spawn(task, chain);
-      // The woken task and CAP - 1 replies fill the cap; the sub-agent child is not one of them.
       for (let i = 0; i < CHILDREN; i += 1) {
         expect(await wokenBy(await replyToTeammate(task, chain))).toBe(1);
       }

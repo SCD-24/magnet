@@ -25,8 +25,6 @@ describe.skipIf(!dbUrl)('policy.run_request (integration)', () => {
       fixture('RR4'),
       fixture('RR5'),
     ];
-    // Row: id, requested_by, goal, routine_id, run_id, source_event_id, hop (default 0), owner agent (default
-    // the tenant). source_event_id is unique per owner, so a second task sourced by the run needs its own owner.
     const seed = async (c: pg.Client, user: string, rows: (string | number | null)[][]) => {
       await asTenant(c, user);
       await c.query('SET LOCAL ROLE runtime_owner');
@@ -55,12 +53,9 @@ describe.skipIf(!dbUrl)('policy.run_request (integration)', () => {
     };
     await inTx(async (c) => {
       await seed(c, A, [
-        // Lower ids than the root: a later user task of the same run (another source event) and a
-        // hop-1 task are never the original request, so the lowest id alone does not make a root.
         [fixture('RS1'), 'user', 'later user request', null, rootRun, fixture('RSE')],
         [fixture('RS2'), 'user', 'hop 1 request', null, rootRun, rootRun, 1, fixture('RSV')],
         [fixture('RT1'), 'user', 'original request', null, rootRun, rootRun],
-        // A task the root woke in the same run carries its own goal, which is not the request.
         [fixture('RT2'), 'agent:' + fixture('AG'), 'woken goal', null, rootRun],
         [fixture('RT3'), 'agent:' + fixture('AG'), 'agent-woken goal', null, wokenRun, wokenRun],
         [fixture('RT4'), 'scheduler', 'routine goal', fixture('RX'), routineRun, routineRun],
@@ -75,7 +70,6 @@ describe.skipIf(!dbUrl)('policy.run_request (integration)', () => {
       expect(await requestOf(c, A, noGoalRun)).toBeNull();
       expect(await requestOf(c, A, null)).toBeNull();
       expect(await requestOf(c, NO_TENANT, rootRun)).toBeNull();
-      // Tenant B reads its own run, so the NULL above is isolation, not a missing row.
       expect(await requestOf(c, B, otherRun)).toBe('tenant B request');
       expect(await requestOf(c, B, rootRun)).toBeNull();
 

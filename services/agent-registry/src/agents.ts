@@ -26,18 +26,15 @@ import { claimHandle, normalizeHandle, renameHandle } from './handles.js';
 import { decodeToken, encodeToken, pageSizeOf } from './runtime-paging.js';
 import { checkActionTotal, parseSpec } from './spec/validate.js';
 
-/** Agent row as stored. */
 export interface AgentRow {
   id: string;
   owner_id: string;
   handle: string | null;
   status: string | null;
   active_definition_version: number | null;
-  /** spec.effort of the active definition. */
   effort?: string | null;
 }
 
-/** Agent message init. */
 export type AgentInit = MessageInitShape<typeof AgentSchema>;
 type ListInit = MessageInitShape<typeof ListAgentsResponseSchema>;
 
@@ -46,14 +43,8 @@ const COLUMNS = `id, owner_id, handle, status, active_definition_version,
     WHERE d.agent_id = agent.id AND d.version = agent.active_definition_version) AS effort`;
 const INITIAL_VERSION = 1;
 const ARCHIVED = 'archived';
-/** Hides archived agents from the runtime view unless the request opts in. */
 const NOT_ARCHIVED = " AND a.status IS DISTINCT FROM 'archived'";
 
-/**
- * Map an agent row to the wire message.
- * @param row - stored agent.
- * @returns Agent message init.
- */
 export function toAgent(row: AgentRow): AgentInit {
   return {
     id: row.id,
@@ -65,14 +56,6 @@ export function toAgent(row: AgentRow): AgentInit {
   };
 }
 
-/**
- * Load an agent (RLS-scoped), optionally locking the row.
- * @param client - scoped client.
- * @param agentId - agent id.
- * @param lock - take FOR UPDATE.
- * @returns the agent row.
- * @throws ConnectError NotFound.
- */
 export async function loadAgent(
   client: pg.PoolClient,
   agentId: string,
@@ -112,17 +95,6 @@ async function insertInitialDefinition(
   );
 }
 
-/**
- * Create an agent with its first definition inside the caller's transaction, plus the policy
- * grants for any first-party tools its allowlist names.
- * Shared by CreateAgent and ApproveAgentRequest.
- * @param client - client scoped to the owner.
- * @param input - owner, handle and raw spec bytes.
- * @param input.userId - owner.
- * @param input.handle - requested handle.
- * @param input.specJson - spec JSON bytes.
- * @returns the created agent row.
- */
 export async function createAgentTx(
   client: pg.PoolClient,
   input: { userId: string; handle: string; specJson: Uint8Array },
@@ -141,7 +113,6 @@ export async function createAgentTx(
   await client.query('UPDATE registry.agent SET handle = $2 WHERE id = $1', [id, handle]);
   await insertInitialDefinition(client, id, input.userId, spec);
   await syncFirstPartyGrants(client, id, input.userId, INITIAL_VERSION, null);
-  // A user's first agent becomes their default; later agents never replace it.
   await client.query(
     'UPDATE registry."user" SET default_agent_id = $1 WHERE id = $2 AND default_agent_id IS NULL',
     [id, input.userId],
@@ -165,12 +136,6 @@ const archiveSchema = z.object({
 });
 const renameSchema = z.object({ userId: userIdSchema, agentId: ulidSchema, newHandle: z.string() });
 
-/**
- * Fetch one agent. An archived agent is NotFound unless `includeArchived` is set.
- * @param client - scoped client.
- * @param req - request.
- * @returns Agent message init.
- */
 export async function getAgentTx(client: pg.PoolClient, req: unknown): Promise<AgentInit> {
   const { agentId, includeArchived } = parseInput(getSchema, req);
   const agent = await loadAgent(client, agentId);
@@ -178,16 +143,6 @@ export async function getAgentTx(client: pg.PoolClient, req: unknown): Promise<A
   return toAgent(agent);
 }
 
-/**
- * Archive an agent (soft delete): status becomes 'archived' and archived_at is stamped, so the
- * agent stops receiving messages, routines and mentions. Definitions, history and the handle
- * claim are kept. Archiving an archived agent is a no-op that returns it. The user's default
- * agent cannot be archived.
- * @param client - scoped client.
- * @param req - request.
- * @returns the archived Agent message init.
- * @throws ConnectError NotFound, Aborted version_conflict, FailedPrecondition default_agent.
- */
 export async function archiveAgentTx(client: pg.PoolClient, req: unknown): Promise<AgentInit> {
   const { userId, agentId, expectedVersion } = parseInput(archiveSchema, req);
   const agent = await loadAgent(client, agentId, true);
@@ -207,12 +162,6 @@ export async function archiveAgentTx(client: pg.PoolClient, req: unknown): Promi
   return toAgent(await loadAgent(client, agentId));
 }
 
-/**
- * List the user's agents, paginated by id. Archived agents are left out unless `includeArchived`.
- * @param client - scoped client.
- * @param req - request.
- * @returns ListAgentsResponse init.
- */
 export async function listAgentsTx(client: pg.PoolClient, req: unknown): Promise<ListInit> {
   const { userId, pageSize, pageToken, includeArchived } = parseInput(listSchema, req);
   const size = effectivePageSize(pageSize);
@@ -225,14 +174,6 @@ export async function listAgentsTx(client: pg.PoolClient, req: unknown): Promise
   return { agents: page.map(toAgent), nextPageToken: next };
 }
 
-/**
- * Rename an agent's handle (old handle redirects for 30 days). Renaming to the current handle is
- * a no-op.
- * @param client - scoped client.
- * @param req - request.
- * @returns Agent message init.
- * @throws ConnectError FailedPrecondition not_active when the agent is archived.
- */
 export async function renameHandleTx(client: pg.PoolClient, req: unknown): Promise<AgentInit> {
   const { agentId, newHandle } = parseInput(renameSchema, req);
   const agent = await loadAgent(client, agentId, true);
@@ -241,8 +182,6 @@ export async function renameHandleTx(client: pg.PoolClient, req: unknown): Promi
   return toAgent(await loadAgent(client, agentId));
 }
 
-// platform.v1 Agents: the runtime view (definition fields joined in), paged by handle.
-// DEFAULT_PAGE_SIZE/MAX_PAGE_SIZE (50/100) are shared with AgentAdmin via common.ts.
 export { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE };
 
 function requireUlid(value: string, name: string): void {
@@ -257,7 +196,6 @@ function requireUserId(value: string): void {
   }
 }
 
-/** The current handle, or the caller's own live redirect (the handle table row is unique per handle). */
 const BY_HANDLE_OR_OWN_REDIRECT = `a.owner_id = $2 AND (a.handle = $1 OR a.id = (
   SELECT h.agent_id FROM registry.handle h
   WHERE h.handle = $1 AND h.state = 'reserved' AND h.expires_at > now() AND h.owner_id = $2))`;
@@ -308,17 +246,11 @@ function getOne(
 ): Promise<ReturnType<typeof toRuntimeAgent>> {
   requireUserId(req.userId);
   requireUlid(req.agentId, 'agentId');
-  // A pinned version that has no definition row is NotFound; 0 keeps the active-version view.
   const where = 'a.id = $1 AND a.owner_id = $2 AND ($3::int = 0 OR d.version IS NOT NULL)';
   const params = [req.agentId, req.userId, req.definitionVersion];
   return one(pool, req.userId, where, params, req.includeArchived, SELECT_AGENT_PINNED);
 }
 
-/**
- * Register the Agents service on a Connect router.
- * @param router - router to register on.
- * @param pool - pg pool backing the handlers (all reads RLS-scoped per user).
- */
 export function registerAgents(router: ConnectRouter, pool: pg.Pool): void {
   router.service(Agents, {
     listAgents: (req) => list(pool, req),

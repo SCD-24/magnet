@@ -1,6 +1,3 @@
-//! `devflow script -- <command>`: the resolved script of a check command, on temp
-//! folders that are not git repositories. Build-tool words appear here as data.
-
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -11,7 +8,6 @@ use tempfile::TempDir;
 
 const TEXT_MAX: usize = 16_384;
 
-/// A temp folder (no git) and a separate HOME.
 fn fixture() -> (TempDir, TempDir) {
     (TempDir::new().expect("root"), TempDir::new().expect("home"))
 }
@@ -20,7 +16,6 @@ fn write(dir: &Path, name: &str, body: &str) {
     fs::write(dir.join(name), body).expect("write");
 }
 
-/// Runs `devflow --repo <root> <flags> script -- <command>`; returns code and stdout.
 fn script(root: &Path, home: &Path, flags: &[&str], command: &str) -> (i32, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_devflow"))
         .arg("--repo")
@@ -35,7 +30,6 @@ fn script(root: &Path, home: &Path, flags: &[&str], command: &str) -> (i32, Stri
     (out.status.code().expect("exit code"), text)
 }
 
-/// The `data` object of a `--json` run.
 fn data(root: &Path, home: &Path, command: &str) -> Value {
     let (code, text) = script(root, home, &["--json"], command);
     assert_eq!(code, 0, "{command}: {text}");
@@ -63,7 +57,6 @@ fn package_runner_resolves_the_script_text() {
     assert!(text.contains("package-script test") && text.contains("vitest run"));
 }
 
-/// Asserts a `--json` run exits 1 with head `script unresolved` and no data text.
 fn refused(root: &Path, home: &Path, command: &str) {
     let (code, text) = script(root, home, &["--json"], command);
     assert_eq!(code, 1, "{command}: {text}");
@@ -281,7 +274,6 @@ fn empty_and_overlong_commands_are_usage_errors() {
     assert_eq!(script(root.path(), home.path(), &[], &over).0, 2);
 }
 
-/// Resolved `(kind, text)` of a command.
 fn kind_text(root: &Path, home: &Path, command: &str) -> (String, String) {
     let d = data(root, home, command);
     (

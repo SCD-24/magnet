@@ -3,17 +3,12 @@ import { MagnetMark } from '../chat/Wordmark';
 
 const HEADING_ID = 'welcome-heading';
 
-/** Props of WelcomePanel. */
 export interface WelcomePanelProps {
-  /** Opens the New agent modal. */
   onCreate: () => void;
-  /** True when Magnet could not create the first agent automatically. */
   setupFailed?: boolean;
-  /** Retries the automatic setup; resolves once the attempt is over. Needed with setupFailed. */
   onRetry?: () => Promise<void>;
 }
 
-/** Runs `onRetry`, tracking whether the attempt is still in flight. */
 function useRetrying(onRetry?: () => Promise<void>) {
   const [retrying, setRetrying] = useState(false);
   const mounted = useRef(true);
@@ -69,12 +64,6 @@ function WelcomeActions({ canRetry, retrying, onRetry, onCreate }: WelcomeAction
   );
 }
 
-/**
- * Welcome shown to an account that has no agents: normally never (the first agent is created for
- * the user), so it appears when that setup failed or the user removed every agent.
- * @param props - the create callback and the failed-setup retry.
- * @returns the welcome panel.
- */
 export function WelcomePanel({ onCreate, setupFailed = false, onRetry }: WelcomePanelProps) {
   const { retrying, retry } = useRetrying(onRetry);
   const canRetry = setupFailed && onRetry !== undefined;

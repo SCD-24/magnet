@@ -40,10 +40,8 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agent folders', () => {
       });
   });
 
-  /** A ULID-shaped id of this test; unique so REJECT_DUPLICATE never trips. */
   const idOf = (kind: 'SA' | 'CT'): string =>
     `01K9${kind}${String(tag)}X${RQ}`.slice(0, ULID_LENGTH - 1) + RQ.slice(-1);
-  /** The started result prepareSubAgent returns, `workspace: 'pending'` for an isolated spawn. */
   const started =
     (pending: boolean) =>
     (i: PrepareSubAgentInput): Promise<PrepareSubAgentResult> =>

@@ -1,6 +1,3 @@
-//! Interception CA: configuration errors, leaf contents and the leaf cache.
-//! Trust is checked with a real TLS client that pins only the given root.
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -20,10 +17,8 @@ use super::{VmConfig, VM_CA_CERT_ENV, VM_CA_KEY_ENV};
 use crate::test_util::Log;
 
 const HOST: &str = "git.test";
-/// Longest a leaf may be valid for.
 const MAX_VALIDITY_SECS: i64 = 24 * 3600;
 
-/// A fresh self-signed CA as `(cert PEM, key PEM)`.
 pub(crate) fn test_ca() -> (String, String) {
     service_kit::test_certs::self_signed_pems()
 }
@@ -33,7 +28,6 @@ pub(crate) fn test_vm_ca() -> (VmCa, String) {
     (VmCa::from_pem(&cert, &key).unwrap(), cert)
 }
 
-/// A TLS client trusting only `root_pem`, offering `http/1.1`.
 pub(crate) fn client_pinned_to(root_pem: &str) -> TlsConnector {
     let mut roots = RootCertStore::empty();
     let der = CertificateDer::from_pem_slice(root_pem.as_bytes()).unwrap();
@@ -75,9 +69,6 @@ async fn read_full<S: AsyncRead + Unpin>(s: &mut S) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
-/// TLS upstream for `host`: logs each request's raw bytes (what arrived, on
-/// EOF, so a cut upload shows as incomplete), answers `reply` and closes.
-/// Returns its address, the log and the root that signs its certificate.
 pub(crate) async fn tls_upstream(host: &str, reply: String) -> (SocketAddr, Log, String) {
     let (ca, root) = test_vm_ca();
     let acceptor = TlsAcceptor::from(ca.server_config(host).unwrap());
@@ -103,7 +94,6 @@ pub(crate) async fn tls_upstream(host: &str, reply: String) -> (SocketAddr, Log,
     (addr, log, root)
 }
 
-/// Sends the preamble and a CONNECT; returns the stream and the response head.
 pub(crate) async fn guest_connect(
     vm: SocketAddr,
     preamble: &str,
@@ -122,7 +112,6 @@ pub(crate) async fn guest_connect(
     (s, String::from_utf8_lossy(&head).to_string())
 }
 
-/// TLS toward `host` over `s`, trusting only `root_pem`.
 pub(crate) async fn guest_tls(
     s: TcpStream,
     root_pem: &str,
@@ -132,7 +121,6 @@ pub(crate) async fn guest_tls(
     client_pinned_to(root_pem).connect(name, s).await
 }
 
-/// Writes `request` and returns everything answered until the stream ends.
 pub(crate) async fn exchange(tls: &mut TlsStream<TcpStream>, request: &str) -> String {
     tls.write_all(request.as_bytes()).await.unwrap();
     let mut buf = Vec::new();
@@ -210,7 +198,6 @@ fn leaf_cache_is_bounded() {
     assert_eq!(ca.cached_leaves(), MAX_LEAVES);
 }
 
-/// Writes `content` to a fresh temporary file removed when the guard drops.
 struct TempPem(tempfile::NamedTempFile);
 
 impl TempPem {
@@ -246,10 +233,8 @@ fn ca_config_off_when_unset_or_blank_and_on_with_a_valid_pair() {
     openssl.mint(HOST).unwrap();
 }
 
-/// A CA whose subject alternative name is a registeredID, a form rcgen 0.13 could not convert.
 fn ca_with_registered_id_san() -> (String, String) {
     const OID_SUBJECT_ALT_NAME: &[u64] = &[2, 5, 29, 17];
-    // GeneralNames { registeredID 1.2.3.4 }
     let san = vec![0x30, 0x05, 0x88, 0x03, 0x2a, 0x03, 0x04];
     let mut params = CertificateParams::new(vec![]).unwrap();
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);

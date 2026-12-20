@@ -1,6 +1,3 @@
-//! Files only on this VM: the last outcome of each path that did not reach the server, and the
-//! listing of every local file the server does not hold, each with why.
-
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -13,26 +10,15 @@ use super::{
     is_ignored, safe_fs, sha_hex, Debouncer, Due, FsChange, SyncError, Syncer, MAX_FILE_BYTES,
 };
 
-/// The last outcome of a path whose local content did not reach the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum KeptLocal {
-    /// The write is refused for good. `code` is the server's status; `None` when it never
-    /// reached the server (too large to sync, or the upload kept it local).
-    Refused {
-        /// The server's status code, when the server answered.
-        code: Option<Code>,
-    },
-    /// The file has several links, so it is never read: another name could point outside the
-    /// shared root. Cleared when the extra link is gone, see [`Syncer::release_unlinked`].
+    Refused { code: Option<Code> },
     MultiplyLinked,
-    /// No agent to attribute the write to.
     Unattributable,
-    /// The event used up its tries.
     Dropped,
 }
 
 impl KeptLocal {
-    /// The record of the refusal `e`.
     pub(super) fn refused(e: &SyncError) -> Self {
         let code = match e {
             SyncError::Rpc { code, .. } => Some(*code),
@@ -41,7 +27,6 @@ impl KeptLocal {
         Self::Refused { code }
     }
 
-    /// The reason a file with this record is listed under.
     #[must_use]
     pub fn reason(self) -> LocalOnlyReason {
         match self {
@@ -53,38 +38,21 @@ impl KeptLocal {
     }
 }
 
-/// Why a file is only on this VM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum LocalOnlyReason {
-    /// A write of it (or of a directory holding it), or a rescan, is waiting and will be tried.
     Pending,
-    /// The server refused it for good, or it is too large to sync.
     Refused,
-    /// It has several links, so it is never read or uploaded: another name could point outside
-    /// the shared root. It is tried again once the extra link is gone.
     MultiplyLinked,
-    /// No agent to attribute it to.
     Unattributable,
-    /// Nothing will try it again: its event used up its tries, or nothing recorded an outcome.
     Dropped,
 }
 
-/// A local file the server does not hold.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LocalOnlyFile {
-    /// The path relative to the shared root, as on disk.
     pub path: String,
-    /// Why it is only here.
     pub reason: LocalOnlyReason,
 }
 
-/// Every regular file under `root` that is not ignored and whose content is not the one `known`
-/// holds, in path order, each with its reason: pending when a write of it or a rescan is
-/// waiting in `debouncer` (also when an outcome is recorded), else the record in `kept` of it or
-/// of the nearest directory holding it, else dropped. Reads only; symlinks are never followed.
-///
-/// # Errors
-/// When `root` cannot be listed or a file in it cannot be read.
 pub fn list_local_only(
     root: &Path,
     known: &BTreeMap<String, Known>,
@@ -112,18 +80,13 @@ pub fn list_local_only(
     Ok(out)
 }
 
-/// How the file `rel` stands against the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum LocalState {
-    /// The server holds its content, or it is gone or in an unusable path: nothing to lose.
     Synced,
-    /// It holds content the server does not: not the known version, or too large to sync.
     LocalOnly,
-    /// It has several links and is never read, so nothing says the server holds its content.
     MultiplyLinked,
 }
 
-/// How the file `rel` stands against the `known` server versions.
 fn local_state(root: &Path, rel: &str, known: &BTreeMap<String, Known>) -> io::Result<LocalState> {
     match safe_fs::read_file(root, rel, MAX_FILE_BYTES) {
         Ok(Some(read)) => Ok(
@@ -144,7 +107,6 @@ fn local_state(root: &Path, rel: &str, known: &BTreeMap<String, Known>) -> io::R
     }
 }
 
-/// Why the local-only file `rel` is not on the server; a waiting write wins over a record.
 fn reason_of(
     rel: &str,
     kept: &BTreeMap<String, KeptLocal>,
@@ -156,7 +118,6 @@ fn reason_of(
     record_of(rel, kept).map_or(LocalOnlyReason::Dropped, KeptLocal::reason)
 }
 
-/// The record of `rel`, or of the nearest directory holding it.
 fn record_of(rel: &str, kept: &BTreeMap<String, KeptLocal>) -> Option<KeptLocal> {
     let mut at = rel;
     loop {
@@ -168,10 +129,6 @@ fn record_of(rel: &str, kept: &BTreeMap<String, KeptLocal>) -> Option<KeptLocal>
 }
 
 impl Syncer {
-    /// Every local file the server does not hold, with why; see [`list_local_only`].
-    ///
-    /// # Errors
-    /// When the shared root cannot be listed or a file in it cannot be read.
     pub fn local_only(&self) -> io::Result<Vec<LocalOnlyFile>> {
         list_local_only(
             &self.cfg.root,
@@ -181,22 +138,14 @@ impl Syncer {
         )
     }
 
-    /// Records `why` the local content of `rel` did not reach the server.
     pub(super) fn keep_local(&mut self, rel: &str, why: KeptLocal) {
         self.kept_local.insert(rel.to_string(), why);
     }
 
-    /// Forgets the record of `rel`: the server holds its local content.
     pub(super) fn forget_kept_local(&mut self, rel: &str) {
         self.kept_local.remove(rel);
     }
 
-    /// After a name was freed (a delete or a move away): uploads each multiply-linked file kept
-    /// local whose extra link is gone, which clears its record; forgets the record of one that
-    /// is gone itself. A failed upload leaves the record for the next try.
-    ///
-    /// # Errors
-    /// The first error of an upload that may pass on a later try.
     pub(super) async fn release_unlinked(&mut self) -> Result<(), SyncError> {
         let linked: Vec<String> = self
             .kept_local
@@ -212,7 +161,6 @@ impl Syncer {
                     self.forget_kept_local(&rel);
                     continue;
                 }
-                // Still linked, or unusable now: the record stands.
                 Err(_) => continue,
             };
             if let Err(e) = self.upload_file(&rel, Some(uid)).await {
@@ -222,13 +170,10 @@ impl Syncer {
         first_error.map_or(Ok(()), Err)
     }
 
-    /// Records the outcome of an upload of `rel` (`Ok(saved)`: whether the server now holds the
-    /// local content). A failure that may pass on a later try leaves the record as it is.
     pub(super) fn note_upload(&mut self, rel: &str, result: Result<bool, &SyncError>) {
         match result {
             Ok(true) => self.forget_kept_local(rel),
             Ok(false) => {
-                // `read_local` refuses a multiply-linked file with `None`: say why.
                 let linked = matches!(
                     safe_fs::open_read(&self.cfg.root, rel),
                     Err(ref e) if safe_fs::is_multiply_linked_err(e)
@@ -245,8 +190,6 @@ impl Syncer {
         }
     }
 
-    /// Records `why` the event `due` left the local content it carries on this VM only; a
-    /// deletion or a rescan carries none.
     pub(super) fn keep_local_after(&mut self, due: &Due, why: KeptLocal) {
         if let FsChange::Written { path } | FsChange::Moved { to: path, .. } = &due.event.change {
             self.keep_local(path, why);

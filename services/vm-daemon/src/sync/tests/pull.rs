@@ -23,7 +23,6 @@ async fn a_pulled_change_is_group_writable_and_is_not_uploaded_back() {
     }
     env.fake.clear_calls();
 
-    // The kernel reports the daemon's own write like any other; it must not echo back.
     env.settle(written("docs/a/report.md"), Some(0)).await;
     env.settle(moved(".~sync-1", "docs/a/report.md"), Some(0))
         .await;
@@ -139,7 +138,6 @@ async fn an_object_store_outage_never_uses_up_the_apply_budget() {
 
 #[tokio::test]
 async fn a_download_the_store_keeps_refusing_is_skipped_after_the_budget() {
-    // A body that cannot arrive within the transfer limit is a failure of that object.
     let failures = [
         SyncError::Store { status: 403 },
         SyncError::TransferTimedOut("body still arriving".into()),
@@ -324,7 +322,6 @@ async fn a_server_delete_removes_the_unchanged_local_file() {
     assert!(env.path("docs").is_dir(), "directories are left");
     assert!(env.syncer.known("docs/a.txt").is_none());
 
-    // The watcher reports the daemon's own unlink: nothing is sent back.
     env.fake.clear_calls();
     env.settle(deleted("docs/a.txt"), Some(0)).await;
     assert!(env.fake.calls().is_empty(), "{:?}", env.fake.calls());
@@ -350,7 +347,6 @@ async fn an_edit_of_a_file_deleted_on_the_server_comes_back_as_a_new_file() {
     env.settle(written("a.txt"), Some(UID_A)).await;
     env.fake.server_delete("a.txt");
 
-    // The agent edits its stale copy before the delete was pulled.
     env.write("a.txt", "edited");
     env.settle(written("a.txt"), Some(UID_A)).await;
     env.flush(60_000).await;

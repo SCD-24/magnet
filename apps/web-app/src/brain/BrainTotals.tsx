@@ -4,11 +4,6 @@ const MS_PER_MINUTE = 60_000;
 const MINUTES_PER_HOUR = 60;
 const PERCENT = 100;
 
-/**
- * Plain-words length of a time.
- * @param ms - milliseconds, zero or more.
- * @returns "0 m", "under 1 m", "45 m", "2 h" or "1 h 5 m".
- */
 export function formatDuration(ms: number): string {
   if (ms <= 0) return '0 m';
   if (ms < MS_PER_MINUTE) return 'under 1 m';
@@ -41,12 +36,6 @@ function Health({ health }: { health: BrainHealthComparison }) {
   );
 }
 
-/**
- * What the lessons saved so far and how tasks with and without a lesson went. Each part shows
- * only when the server sent it; nothing shows unless the brain is on.
- * @param props - the stats and whether any brain mode is on.
- * @returns the totals, or nothing.
- */
 export function BrainTotals({ stats, enabled }: { stats: BrainStats; enabled: boolean }) {
   const { failures_avoided: avoided, time_saved_ms: saved, health } = stats;
   if (!enabled || (avoided === undefined && saved === undefined && health === undefined)) {

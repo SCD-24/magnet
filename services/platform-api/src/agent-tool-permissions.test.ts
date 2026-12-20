@@ -15,7 +15,6 @@ const USER_A = ulid();
 const USER_B = ulid();
 const AGENT_A = ulid();
 const TOOL = ulid();
-// Shape of tool-mcp-registry's mcpToolId: mcp_<server ULID>_<sanitized name>.
 const MCP_TOOL = `mcp_${ulid()}_send-mail_v2`;
 
 const getToolPermissions = vi.fn();

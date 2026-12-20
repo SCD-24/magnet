@@ -12,7 +12,6 @@ function ShowSkipAll() {
   return <p>{`skip-all ${status.skipAllAgentIds.join(',') || 'none'}`}</p>;
 }
 
-/** A button that shows whether the gate has loaded, and reads it again when clicked. */
 function ShowLoaded() {
   const { loaded, reload } = useGate();
   return <button type="button" onClick={() => void reload()}>{`loaded ${String(loaded)}`}</button>;

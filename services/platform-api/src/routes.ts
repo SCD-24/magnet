@@ -125,7 +125,6 @@ async function agentThreads(
   sendJson(res, HTTP_OK, { threads });
 }
 
-/** The POST paths that create an agent: the create route and the first-agent bootstrap retry. */
 function isAgentCreatePath(path: string): boolean {
   return path === AGENTS_PATH || path === BOOTSTRAP_PATH;
 }
@@ -176,17 +175,6 @@ function dispatchAgentPut(
   return null;
 }
 
-/**
- * Handle the create-agent, PUT agent-model, PUT agent-effort, PUT agent-handle, PATCH agent, DELETE (archive) agent, POST unarchive
- * agent, DELETE permanent agent and approval-decision routes.
- * @param deps - route dependencies.
- * @param c - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param q - query parameters.
- * @param res - response.
- * @returns the handler promise, or null when neither route matches.
- */
 function dispatchMutation(
   deps: RoutesDeps,
   c: Caller,
@@ -212,15 +200,6 @@ function dispatchMutation(
   return null;
 }
 
-/**
- * Handle the read routes; unmatched paths fall through to thread events.
- * @param deps - route dependencies.
- * @param c - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param q - query parameters.
- * @param res - response.
- */
 function dispatchRead(
   deps: RoutesDeps,
   c: Caller,
@@ -244,7 +223,6 @@ function dispatchRead(
   return threadEvents(deps, c, EVENTS_PATH.exec(path)?.[1] ?? '', q, res);
 }
 
-/** Route to the own-computer delete (DELETE) or the computer status and ticket handler. */
 function dispatchComputer(
   deps: RoutesDeps,
   userId: string,
@@ -259,7 +237,6 @@ function dispatchComputer(
   return handleComputer(deps, userId, path, req.method, res);
 }
 
-/** Route to the routine grant handler, or null when the request is not a grant route. */
 function dispatchRoutineGrant(
   deps: RoutesDeps,
   c: Caller,
@@ -270,7 +247,6 @@ function dispatchRoutineGrant(
   return isRoutineGrantRoute(req.method, path) ? handleRoutineGrant(deps, c, req, path, res) : null;
 }
 
-/** Route to the account erasure handler, or null when the request is not an erasure route. */
 function dispatchAccountErasure(
   deps: RoutesDeps,
   c: Caller,
@@ -281,7 +257,6 @@ function dispatchAccountErasure(
   return isAccountErasureRoute(req.method, path) ? handleAccountErasure(deps, c, req, res) : null;
 }
 
-/** Route to the model-provider, routine, computer and room handlers, or null when none matches. */
 function dispatchFeature(
   deps: RoutesDeps,
   c: Caller,
@@ -308,7 +283,6 @@ function dispatchFeature(
   return dispatchAgentMemory(deps, c.userId, req, path, q, res);
 }
 
-/** Route to the agent-tools and feature handlers, or null when none matches. */
 function dispatchRouted(
   deps: RoutesDeps,
   c: Caller,
@@ -335,14 +309,6 @@ function dispatchRouted(
   );
 }
 
-/**
- * Dispatch an authenticated request to its handler.
- * @param deps - route dependencies.
- * @param c - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 async function dispatch(
   deps: RoutesDeps,
   c: Caller,
@@ -369,18 +335,12 @@ async function dispatch(
   return dispatchRead(deps, c, req, path, q, res);
 }
 
-/** Methods advertised on CORS preflight (channel routes use PUT and DELETE, routines PATCH). */
 const CORS_METHODS = 'GET,POST,PUT,PATCH,DELETE,OPTIONS';
 
-/**
- * Build the platform-api HTTP request listener (CORS, bearer auth, /v1 routes).
- * @param deps - verifier, registry clients, pool and allowed web origin.
- */
 export function createRoutes(deps: RoutesDeps): RequestListener {
   return async (req, res) => {
     if (applyCors(req, res, deps.webOrigin, CORS_METHODS)) return;
     const url = new URL(req.url ?? '/', BASE);
-    // Shared-files paths are matched raw: URL parsing would collapse `%2e%2e` traversal segments.
     const raw = rawPath(req.url);
     const path = isSharedFilesRoute(req.method, raw) ? raw : url.pathname;
     if (!isRoute(req, path)) return sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');

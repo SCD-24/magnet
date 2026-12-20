@@ -1,13 +1,9 @@
-//! Evaluation of a task delegated to another agent (`DELEGATE`).
-
 use super::{
     apply_taint, hard, mode_check, rules, Decision, EvalCtx, Recipient, STAGE_GRANT, STAGE_HARD,
     STAGE_USER_RULES,
 };
 use crate::config::MAX_DELEGATION_DEPTH;
 
-/// Hard rules of a delegation; `Some` is terminal. The message rules apply first (owned, not
-/// self), then the sender's allowed targets, then the depth limit.
 fn hard_rules(
     sender: &str,
     recipient: &Recipient<'_>,
@@ -26,9 +22,6 @@ fn hard_rules(
         .then(|| Decision::block(STAGE_HARD, "delegation_depth_exceeded"))
 }
 
-/// Evaluates a delegation to another agent: hard rules, always-ask, user rules and mode, then
-/// taint. There is no judge and no grant; the default is ALLOW. `can_delegate_to` is the sender
-/// principal's allowed targets; `delegation_depth` is the delegating task's depth (0 top-level).
 #[must_use]
 pub fn evaluate_delegate(
     ctx: &EvalCtx<'_>,

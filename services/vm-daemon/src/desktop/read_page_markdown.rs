@@ -1,8 +1,3 @@
-//! The readable part of a dumped DOM as Markdown. The DOM is untrusted page content: it is only
-//! parsed and walked here, never run. Boilerplate subtrees are dropped, the main content is
-//! picked the way readability does (a landmark, else the block with the most paragraph text),
-//! and that block alone is converted.
-
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -15,36 +10,22 @@ use markup5ever_rcdom::{Handle, NodeData, RcDom, SerializableHandle};
 use crate::error::DesktopError;
 use crate::host::HostError;
 
-/// Deepest element nesting converted. The walks here are iterative, but the converter recurses
-/// once per level; Blink's own parser stops nesting at this depth.
 pub(super) const MAX_DOM_DEPTH: usize = 512;
-/// Elements dropped with their subtree before anything is scored or converted.
 const BOILERPLATE_TAGS: [&str; 12] = [
     "script", "style", "noscript", "template", "nav", "footer", "aside", "iframe", "svg", "button",
     "dialog", "select",
 ];
-/// Elements the converter leaves out: media has no readable text, and inline images can be huge.
 const SKIPPED_TAGS: [&str; 6] = ["img", "picture", "video", "audio", "canvas", "object"];
-/// Elements that name the main content outright.
 const MAIN_TAGS: [&str; 2] = ["article", "main"];
-/// Fewest characters of text a block needs to be taken as the main content.
 const MIN_MAIN_CHARS: usize = 140;
-/// A paragraph's text counts in full for its parent and divided by this for its grandparent.
 const GRANDPARENT_DIVISOR: usize = 2;
 
-/// The title and readable Markdown of one page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Page {
-    /// Text of the first `<title>`, whitespace collapsed; empty when there is none.
     pub(super) title: String,
-    /// The main content as Markdown.
     pub(super) markdown: String,
 }
 
-/// The [`Page`] of the HTML `dom`.
-///
-/// # Errors
-/// When the DOM nests deeper than [`MAX_DOM_DEPTH`] or cannot be converted.
 pub(super) fn page_of(dom: &str) -> Result<Page, DesktopError> {
     let doc = parse_document(RcDom::default(), ParseOpts::default())
         .one(dom)
@@ -67,7 +48,6 @@ fn convert_error(e: &std::io::Error) -> DesktopError {
     DesktopError::Host(HostError(format!("read_page cannot convert the page: {e}")))
 }
 
-/// The local name of an element; `None` for every other node.
 fn tag(node: &Handle) -> Option<&str> {
     match &node.data {
         NodeData::Element { name, .. } => Some(&name.local),
@@ -79,8 +59,6 @@ fn is_boilerplate(node: &Handle) -> bool {
     tag(node).is_some_and(|t| BOILERPLATE_TAGS.contains(&t))
 }
 
-/// Drops every boilerplate subtree under `doc` and returns the remaining elements in document
-/// order; refused when they nest deeper than [`MAX_DOM_DEPTH`].
 fn pruned_elements(doc: &Handle) -> Result<Vec<Handle>, DesktopError> {
     let mut elements = Vec::new();
     let mut stack = vec![(doc.clone(), 0_usize)];
@@ -100,7 +78,6 @@ fn pruned_elements(doc: &Handle) -> Result<Vec<Handle>, DesktopError> {
     Ok(elements)
 }
 
-/// The text under `node`, each run of whitespace collapsed to one space.
 fn text_of(node: &Handle) -> String {
     let mut words: Vec<String> = Vec::new();
     let mut stack = vec![node.clone()];
@@ -119,8 +96,6 @@ fn parent_of(node: &Handle) -> Option<Handle> {
     weak.and_then(|w| w.upgrade())
 }
 
-/// The main content: a landmark with enough text, else the best paragraph block, else `<body>`,
-/// else the whole document.
 fn main_of(doc: &Handle, elements: &[Handle]) -> Handle {
     let is_landmark = |e: &&Handle| {
         let role_main = match &e.data {
@@ -142,8 +117,6 @@ fn main_of(doc: &Handle, elements: &[Handle]) -> Handle {
         .unwrap_or_else(|| doc.clone())
 }
 
-/// The element whose paragraphs hold the most text (readability's scoring: a paragraph counts
-/// for its parent and, divided by [`GRANDPARENT_DIVISOR`], its grandparent).
 fn best_block(elements: &[Handle]) -> Option<Handle> {
     let mut scores: HashMap<*const markup5ever_rcdom::Node, (Handle, usize)> = HashMap::new();
     let mut credit = |node: Handle, chars: usize| {
@@ -164,7 +137,6 @@ fn best_block(elements: &[Handle]) -> Option<Handle> {
         .map(|(node, _)| node)
 }
 
-/// `node` serialized back to HTML: the element itself, or a document's children.
 fn html_of(node: &Handle) -> Result<String, DesktopError> {
     let scope = match node.data {
         NodeData::Document => TraversalScope::ChildrenOnly(None),

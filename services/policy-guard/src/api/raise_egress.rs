@@ -1,12 +1,3 @@
-//! `RaiseEgressApproval`: an approval card for a host the egress proxy refused.
-//!
-//! The proxy knows only user, agent, host and port; the card names their egress key (the bare host
-//! for the web ports, `host:port` otherwise) wherever a host is named. A skip-all answers Allowed
-//! for any key and raises no card; the agent's override does so for a web key only. The run is
-//! that of the agent's most recent unfinished task. The card is an ordinary approval of a synthetic action: its hash binds user, agent, task,
-//! host and run, and approving it writes the grant the proxy checks. A task nobody attends gets no
-//! card, and a host the user denied gets no new one in that run.
-
 use guard_proto::guard::v1::{
     EgressApprovalResult, RaiseEgressApprovalRequest, RaiseEgressApprovalResponse,
 };
@@ -26,15 +17,10 @@ use crate::eval::gate::{REASON_NOT_ALLOWED, STAGE_GATE};
 use crate::eval::{action_hash_value, HashInput};
 use crate::store::{self, NewApproval, NewDecision, Store, Tx};
 
-/// Event type of a new approval request (as `record_ask`).
 const EVENT_APPROVAL: &str = "approval.requested";
-/// The card covers whatever the agent sends to the host, so it is a write, and a reversible one:
-/// high-risk actions are approved one by one, through their own tool approval.
 const CARD_RISK_CLASS: &str = "write_reversible";
-/// Tries at a channel code that no pending approval of the user holds (as `record_ask`).
 const CHANNEL_CODE_TRIES: usize = 16;
 
-/// One card to raise: who, where and in which run.
 struct Card<'a> {
     user_id: &'a str,
     agent_id: &'a str,
@@ -76,7 +62,6 @@ fn card_hash(card: &Card<'_>) -> [u8; 32] {
     action_hash_value(&input, &card.arguments)
 }
 
-/// Records the gate's ASK that the card answers, as every approval has.
 async fn insert_ask(
     tx: &mut Tx,
     card: &Card<'_>,
@@ -106,7 +91,6 @@ fn card_action(card: &Card<'_>) -> Value {
     })
 }
 
-/// Stores the approval of the synthetic action.
 async fn insert_card_approval(
     tx: &mut Tx,
     card: &Card<'_>,
@@ -128,7 +112,6 @@ async fn insert_card_approval(
         ttl_secs,
         channel_code: &code,
         not_convertible_reason: Some(NOT_CONVERTIBLE),
-        // No worker proposal behind a proxy-raised card: the origin is unknown, not empty.
         origin: None,
         destination_gate: true,
         sub_agent_id: None,
@@ -139,7 +122,6 @@ async fn insert_card_approval(
     store::insert_approval(tx, &approval).await
 }
 
-/// Writes the decision, the approval and its event, as the ASK path does for a tool call.
 async fn insert_card(tx: &mut Tx, card: &Card<'_>, ttl_secs: i64) -> Result<String, sqlx::Error> {
     let (decision_id, approval_id, request_id) = (new_ulid(), new_ulid(), new_ulid());
     let hash = card_hash(card);
@@ -153,8 +135,6 @@ async fn insert_card(tx: &mut Tx, card: &Card<'_>, ttl_secs: i64) -> Result<Stri
     Ok(approval_id)
 }
 
-/// Raises the card unless the user denied the host in this run or one is pending, under a lock per agent, run and host so that concurrent
-/// refusals raise one.
 async fn raise(d: &Deps, card: &Card<'_>) -> Result<RaiseEgressApprovalResponse, sqlx::Error> {
     let mut tx = d.store.begin(card.user_id).await?;
     let lock = format!(
@@ -191,26 +171,20 @@ fn new_card<'a>(
     }
 }
 
-/// Whether `key` is an egress key on a web port, the only ports the agent's override lifts.
 fn is_web_key(key: &str) -> bool {
     matches!(split_key(key).1, 0 | 80 | 443)
 }
 
-/// Whether a switch lifts the gate for `key`: a skip-all for any key, the override for a web key.
 async fn switch_lifts(d: &Deps, (user_id, agent_id): (&str, &str), key: &str) -> bool {
     let switches = load_gate_switches(d, user_id, agent_id).await;
     switches.skips_all() || (is_web_key(key) && switches.agent_override)
 }
 
-/// Whether nobody attends `task_id`. An unknown task counts as attended: it then gets a card.
 async fn task_unattended(d: &Deps, task_id: &str) -> Result<bool, sqlx::Error> {
     let task = d.store.task_principal(task_id).await?;
     Ok(task.is_some_and(|t| t.unattended()))
 }
 
-/// Raises the card for `host` in the agent's open run, unless the host is allowed by now, there is
-/// no such run, or nobody attends its task: that refusal is final and appends the same event as a
-/// tool call's, once per task and host.
 async fn raise_for_host(
     d: &Deps,
     user_id: &str,
@@ -232,8 +206,6 @@ async fn raise_for_host(
     raise(d, &new_card((user_id, agent_id), host, &task_id, &run_id)).await
 }
 
-/// Raises at most one pending card per agent, run and egress key, after the agent's ownership check. Only
-/// in enforce mode: in any other mode the gate has no effect, so nothing is asked of the user.
 pub async fn handle(
     d: &Deps,
     req: RaiseEgressApprovalRequest,

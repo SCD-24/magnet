@@ -1,6 +1,3 @@
-//! Tests of `relay_tls.rs` over real TLS with in-memory certificates: what the relay of the
-//! egress-proxy port accepts and refuses, the ports that stay plain, and the configuration.
-
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::OnceLock;
@@ -26,10 +23,8 @@ use crate::driver::relay::Relays;
 const RUNTIME_URI: &str = "spiffe://magnet.local/computer-runtime";
 const PROXY_URI: &str = "spiffe://magnet.local/egress-proxy";
 const GUARD_URI: &str = "spiffe://magnet.local/policy-guard";
-/// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// The CA behind [`target`] and [`proxy_acceptor`].
 fn ca() -> &'static TestCa {
     static CA: OnceLock<TestCa> = OnceLock::new();
     CA.get_or_init(TestCa::new)
@@ -40,12 +35,10 @@ fn mtls(issuer: &TestCa, uris: &[&str], bundle: &TestCa) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, bundle.ca_pem())
 }
 
-/// A target at `addr` dialing as computer-runtime; no file is read.
 pub(crate) fn target(addr: &str) -> EgressTarget {
     EgressTarget::new(addr.to_string(), &mtls(ca(), &[RUNTIME_URI], ca())).unwrap()
 }
 
-/// A [`target`] at `listener`, by the name the test certificates carry.
 pub(crate) fn target_of(listener: &TcpListener) -> EgressTarget {
     target(&dns_addr(listener))
 }
@@ -59,12 +52,10 @@ fn acceptor(mtls: &MtlsConfig) -> TlsAcceptor {
     TlsAcceptor::from(server_config(mtls).unwrap())
 }
 
-/// The acceptor of a proper Egress Proxy, trusting what [`target`] presents.
 pub(crate) fn proxy_acceptor() -> TlsAcceptor {
     acceptor(&mtls(ca(), &[PROXY_URI], ca()))
 }
 
-/// Accepts a connection as a proper Egress Proxy and checks that the client is computer-runtime.
 pub(crate) async fn accept_mtls(listener: &TcpListener) -> server::TlsStream<TcpStream> {
     let (tcp, _) = listener.accept().await.unwrap();
     let tls = proxy_acceptor().accept(tcp).await.unwrap();
@@ -73,7 +64,6 @@ pub(crate) async fn accept_mtls(listener: &TcpListener) -> server::TlsStream<Tcp
     tls
 }
 
-/// A fake proxy: for one connection, reports the client's workload and every byte it sent.
 struct FakeProxy {
     addr: String,
     seen: mpsc::UnboundedReceiver<(Option<String>, Vec<u8>)>,
@@ -107,7 +97,6 @@ async fn fake_proxy(acceptor: TlsAcceptor) -> FakeProxy {
     }
 }
 
-/// A config rooted in `dir` relaying the egress-proxy port to `target`.
 fn cfg_egress(dir: &Path, target: EgressTarget) -> FirecrackerConfig {
     let mut env = base_env();
     env.insert("FIRECRACKER_STATE_DIR", dir.display().to_string());
@@ -116,7 +105,6 @@ fn cfg_egress(dir: &Path, target: EgressTarget) -> FirecrackerConfig {
     cfg
 }
 
-/// Binds the egress relay in `dir` and returns it with a guest connected to it.
 async fn guest_of(cfg: &FirecrackerConfig) -> (Relays, UnixStream) {
     let l = layout_in(cfg);
     let relays = bind(cfg, &l).unwrap();
@@ -124,7 +112,6 @@ async fn guest_of(cfg: &FirecrackerConfig) -> (Relays, UnixStream) {
     (relays, UnixStream::connect(path).await.unwrap())
 }
 
-/// The relay closes a guest whose target is `proxy` and sends that target no byte.
 async fn assert_refused(mut proxy: FakeProxy, target: EgressTarget) {
     let dir = tempfile::tempdir().unwrap();
     let cfg = cfg_egress(dir.path(), target);
@@ -149,7 +136,6 @@ async fn the_preamble_and_guest_bytes_travel_inside_mtls() {
     drop(relays);
 }
 
-/// Each server chains to the bundle and carries the name, and none is exactly `/egress-proxy`.
 #[tokio::test]
 async fn a_bundle_signed_server_of_another_identity_closes_the_guest_with_no_preamble() {
     let cases: [&[&str]; 5] = [
@@ -174,8 +160,6 @@ async fn a_server_outside_the_bundle_closes_the_guest_with_no_preamble() {
     assert_refused(proxy, target).await;
 }
 
-/// The server's certificate is fine but it trusts another CA: under TLS 1.3 the client's
-/// handshake has finished by the time the rejection arrives.
 #[tokio::test]
 async fn a_server_rejecting_our_certificate_after_the_handshake_closes_the_guest() {
     let other = TestCa::new();
@@ -184,8 +168,6 @@ async fn a_server_rejecting_our_certificate_after_the_handshake_closes_the_guest
     assert_refused(proxy, target).await;
 }
 
-/// The test certificates name `localhost` and no address, so an IP target is checked against an
-/// IP name and refused.
 #[tokio::test]
 async fn an_ip_target_needs_a_certificate_for_that_ip() {
     let proxy = fake_proxy(proxy_acceptor()).await;
@@ -214,7 +196,6 @@ async fn a_plain_target_closes_the_guest_and_gets_no_preamble() {
     drop(relays);
 }
 
-/// Time is paused once the connection stands, so only the handshake's timer can end the wait.
 #[tokio::test]
 async fn a_target_that_never_answers_the_handshake_times_out() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -227,7 +208,6 @@ async fn a_target_that_never_answers_the_handshake_times_out() {
     assert_eq!(secured.err().as_deref(), Some("handshake timed out"));
 }
 
-/// A TCP target that echoes one connection.
 async fn echo_target() -> (String, Task) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap().to_string();
@@ -239,8 +219,6 @@ async fn echo_target() -> (String, Task) {
     (addr, Task(task))
 }
 
-/// With mTLS configured for the egress port, the others still dial plain TCP (a TLS or preamble
-/// byte would come back from the echo target before the guest's).
 #[tokio::test]
 async fn the_object_store_and_sync_ports_stay_plain_with_no_preamble() {
     let dir = tempfile::tempdir().unwrap();
@@ -259,8 +237,6 @@ async fn the_object_store_and_sync_ports_stay_plain_with_no_preamble() {
     drop(relays);
 }
 
-/// A stream that holds bytes until flushed, as a TLS stream does with a full socket, loses
-/// nothing through the copy loop, which never flushes.
 #[tokio::test]
 async fn a_relayed_write_reaches_the_target_without_a_later_write() {
     let (guest, mut guest_peer) = tokio::io::duplex(64);
@@ -275,16 +251,11 @@ async fn a_relayed_write_reaches_the_target_without_a_later_write() {
     pump.abort();
 }
 
-/// What an SSH server sends first, before the client has written anything.
 const BANNER: &[u8] = b"SSH-2.0-test\r\n";
-/// How long a silent guest waits for the proxy's next bytes.
 const BANNER_WAIT: Duration = Duration::from_secs(1);
-/// The tunnel request the guest sends and the answer it gets.
 const REQUEST: &[u8] = b"CONNECT up.test:22 HTTP/1.1\r\n\r\n";
 const ANSWER: &[u8] = b"HTTP/1.1 200 OK\r\n\r\n";
 
-/// A proxy that answers the guest's request, then writes [`BANNER`] in a record of its own
-/// once `go` fires, and holds the connection open.
 async fn banner_proxy(listener: TcpListener, go: oneshot::Receiver<()>) {
     let mut tls = accept_mtls(&listener).await;
     let mut got = vec![0u8; format!("MAGNET-VM 1 {ID}\r\n").len() + REQUEST.len()];
@@ -297,8 +268,6 @@ async fn banner_proxy(listener: TcpListener, go: oneshot::Receiver<()>) {
     let _ = tls.read_to_end(&mut Vec::new()).await;
 }
 
-/// After the answer, the proxy speaks first: its banner reaches the guest, which writes nothing
-/// more, through the relay's real mTLS connection.
 #[tokio::test]
 async fn bytes_the_proxy_sends_first_reach_a_silent_guest() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -352,7 +321,6 @@ fn debug_output_shows_the_address_only() {
     );
 }
 
-/// Writes a valid `COMPUTER_TLS_*` set into a new directory and points `env` at it.
 fn tls_files(env: &mut HashMap<&'static str, String>) -> TempDir {
     let dir = tempfile::tempdir().unwrap();
     let svid = ca().issue(RUNTIME_URI);

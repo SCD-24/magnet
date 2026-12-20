@@ -4,21 +4,15 @@ import type { AnswerPackageOffer, ComputerPackageOffer } from '@magnet/api-contr
 const OFFER_QUESTION =
   "Your computer's system disk was reset or updated. Reinstall approved packages?";
 
-/** Props of PackageOffer. */
 export interface PackageOfferProps {
   offer: ComputerPackageOffer;
-  /** True while an answer is in flight: the buttons are disabled. */
   busy: boolean;
-  /** Why the last answer failed, announced as an alert; null otherwise. */
   error: string | null;
   onAnswer: (answer: AnswerPackageOffer) => void;
 }
 
-/** What the user picked per offered package. */
 interface Choice {
-  /** Packages ticked for reinstall. */
   selected: ReadonlySet<string>;
-  /** Packages marked to drop from the approved list. */
   forgotten: ReadonlySet<string>;
 }
 
@@ -29,12 +23,6 @@ function toggled(set: ReadonlySet<string>, name: string): ReadonlySet<string> {
   return next;
 }
 
-/**
- * The answer for a choice: removed packages are forgotten and never reinstalled.
- * @param packages - the offered packages, in offer order.
- * @param choice - what the user ticked and removed.
- * @returns the body of the answer.
- */
 export function answerFor(packages: string[], choice: Choice): AnswerPackageOffer {
   return {
     reinstall: packages.filter((name) => choice.selected.has(name) && !choice.forgotten.has(name)),
@@ -102,7 +90,6 @@ function OfferButtons({ busy, onAnswer }: Pick<PackageOfferProps, 'busy' | 'onAn
   );
 }
 
-/** The ticked and removed packages of one offer, all ticked at first. */
 function useChoice(packages: string[]) {
   const [choice, setChoice] = useState<Choice>(() => ({
     selected: new Set(packages),
@@ -164,7 +151,6 @@ function DoneResult({ offer }: { offer: ComputerPackageOffer }) {
   );
 }
 
-/** Moves focus to the status line when the offer stops being pending, if focus was lost. */
 function useFocusOnSettle(status: ComputerPackageOffer['status']) {
   const statusRef = useRef<HTMLDivElement>(null);
   const before = useRef(status);
@@ -178,14 +164,6 @@ function useFocusOnSettle(status: ComputerPackageOffer['status']) {
   return statusRef;
 }
 
-/**
- * A reinstall offer after the computer's system disk was reset or updated: while pending, a
- * checkbox per package (all ticked), a 'Remove from approved' toggle per package and
- * 'Reinstall selected' / 'Not now';
- * then the progress, and finally what was installed and what failed with why.
- * @param props - the offer, busy flag, last error and the answer callback.
- * @returns the offer block.
- */
 export function PackageOffer(props: PackageOfferProps) {
   const { offer, error } = props;
   const statusRef = useFocusOnSettle(offer.status);

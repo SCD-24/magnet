@@ -34,7 +34,6 @@ interface Plan {
   id: string;
 }
 
-/** A plan of AGENT on branch `feature/x` unless `extra` says otherwise, and its lead task. */
 async function plan(c: pg.Client, extra: PlanArgs = {}, taint: string[] = []): Promise<Plan> {
   const task = await seedTask(c, U, AGENT, taint);
   const args = createArgs({ tasks: [taskItem('t1')], branch: 'feature/x', ...extra });
@@ -134,8 +133,6 @@ describe.skipIf(!dbUrl)('plan gate request (0199, integration)', () => {
 
   it('keeps only the newest 20 finished runs, so gate runs can prune a passed verify', () =>
     planTx(async (c) => {
-      // plan_run_new keeps a plan's newest 20 finished runs of any kind, so many gate runs can
-      // prune a passed verify run and make the checks clause fail: accepted, it only is stricter.
       const p = await plan(c);
       const verify = randomUlid();
       const old = { created_at: '2020-01-01Z', scope: 'plan' };

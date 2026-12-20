@@ -2,7 +2,6 @@ import { createServer } from 'node:http';
 import type { IncomingHttpHeaders } from 'node:http';
 import { listenEphemeral } from '@magnet/service-kit/testing';
 
-/** One request the fake provider received. `body` is the parsed JSON body (undefined for GET). */
 export interface SeenRequest {
   method: string;
   path: string;
@@ -10,16 +9,12 @@ export interface SeenRequest {
   body: Record<string, unknown> | undefined;
 }
 
-/** A running loopback fake provider. */
 export interface FakeProvider {
-  /** `http://127.0.0.1:<port>`; use it as every provider's base URL. */
   url: string;
-  /** Every request received, in order. */
   requests: SeenRequest[];
   close(): Promise<void>;
 }
 
-/** Encodes `[event, data]` pairs as an SSE body (event name omitted when empty). */
 function sseBody(events: [string, unknown][]): string {
   return events
     .map(([event, data]) => {
@@ -29,7 +24,6 @@ function sseBody(events: [string, unknown][]): string {
     .join('');
 }
 
-/** A minimal valid Anthropic Messages stream that says "ok". */
 const ANTHROPIC_STREAM = sseBody([
   [
     'message_start',
@@ -69,7 +63,6 @@ const ANTHROPIC_STREAM = sseBody([
 
 const CHUNK = { id: 'c1', object: 'chat.completion.chunk', created: 1, model: 'm' };
 
-/** A minimal valid Chat Completions stream that says "ok". */
 const CHAT_STREAM = sseBody([
   [
     '',
@@ -86,7 +79,6 @@ const CHAT_STREAM = sseBody([
   ['', '[DONE]'],
 ]);
 
-/** A minimal valid ChatGPT Responses stream that says "ok". */
 const RESPONSES_STREAM = sseBody([
   [
     '',
@@ -104,7 +96,6 @@ const RESPONSES_STREAM = sseBody([
   ],
 ]);
 
-/** A minimal valid Gemini Interactions stream that says "ok". */
 const GEMINI_STREAM = sseBody([
   ['step.start', { event_type: 'step.start', index: 0, step: { type: 'model_output' } }],
   ['step.delta', { event_type: 'step.delta', index: 0, delta: { type: 'text', text: 'ok' } }],
@@ -121,7 +112,6 @@ const GEMINI_STREAM = sseBody([
   ],
 ]);
 
-/** What each endpoint answers with. */
 const STREAMS: Readonly<Record<string, string>> = {
   'POST /v1/messages': ANTHROPIC_STREAM,
   'POST /v1/chat/completions': CHAT_STREAM,
@@ -130,14 +120,6 @@ const STREAMS: Readonly<Record<string, string>> = {
   'POST /v1beta/interactions': GEMINI_STREAM,
 };
 
-/**
- * Start a loopback fake provider (no keys, no internet): it records every request body and
- * answers the Anthropic, OpenAI, OpenRouter, ChatGPT and Gemini generate endpoints with a minimal valid
- * stream, and `GET /models` (the OpenRouter catalogue) with `openrouterModels`. An unknown
- * endpoint answers 404, so a request to a path the adapter should not use fails the test.
- * @param openrouterModels - the `data` of the OpenRouter `GET /models` reply.
- * @returns the fake provider; call `close()` when done.
- */
 export async function startFakeProvider(openrouterModels: unknown[] = []): Promise<FakeProvider> {
   const requests: SeenRequest[] = [];
   const server = createServer((req, res) => {

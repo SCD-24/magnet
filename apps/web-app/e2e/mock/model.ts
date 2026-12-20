@@ -44,7 +44,6 @@ type Outcome = 'ok' | 'conflict';
 type Catalog = 'ok' | 'empty' | 'large';
 type Agents = 'none' | 'one' | 'two' | 'three';
 
-/** Seed values for a brand-new account (no agent yet); see bootstrap.ts. */
 const NEW_ACCOUNT: Record<string, BootstrapMode> = { new: 'auto', 'new-failing': 'failing' };
 
 const OUTCOMES: readonly string[] = ['ok', 'conflict'];
@@ -60,10 +59,8 @@ const CONFLICT_VERSION = 5;
 
 const initialAgent = () => loadModelSelectionFixture('set-model.200.json');
 
-/** An agent as served by the mock; agent B has no model class. */
 type MockAgent = Omit<ReturnType<typeof initialAgent>, 'modelClass'> & { modelClass?: string };
 
-/** Agent B: unpinned, version 1. */
 const initialSecond = (): MockAgent => ({
   id: AGENT_B_ID,
   handle: 'second-bot',
@@ -76,7 +73,6 @@ const initialSecond = (): MockAgent => ({
   model_id: null,
 });
 
-/** Agent C: unpinned, version 1; listed only after POST /__mock/seed { agents: 'three' }. */
 const initialThird = (): MockAgent => ({
   ...initialSecond(),
   id: AGENT_C_ID,
@@ -91,13 +87,11 @@ const initialPins = (): Map<string, MockAgent> =>
     [AGENT_C_ID, initialThird()],
   ]);
 
-/** Model pin state per agent id: a save on one agent never touches another. */
 let pins = initialPins();
 let outcome: Outcome = 'ok';
 let catalog: Catalog = 'ok';
 let agents: Agents = 'one';
 
-/** A provider-grouped catalogue of LARGE_SIZE models including openrouter llama slugs. */
 function largeCatalog(): ListModelsResponse {
   const base = loadModelSelectionFixture('list-models.ok.json').models;
   const llama = LLAMA_SLUGS.map((slug) => ({
@@ -116,24 +110,20 @@ function largeCatalog(): ListModelsResponse {
   return { models: [...base, ...llama, ...filler] };
 }
 
-/** The one catalogue model without a reasoning effort setting. */
 const NO_EFFORT_MODEL = 'gpt-4o';
 
-/** The model list served by GET /v1/models (switchable via POST /__mock/seed). */
 export function getCatalog(): ListModelsResponse {
   if (catalog === 'large') return largeCatalog();
   const { models } = loadModelSelectionFixture(`list-models.${catalog}.json`);
   return { models: models.map((m) => ({ ...m, supports_effort: m.model !== NO_EFFORT_MODEL })) };
 }
 
-/** The model an agent runs on: its pinned one, else the default. */
 export function effectiveModelOf(agent: Pick<MockAgent, 'model_provider' | 'model_id'>) {
   const { model_provider: provider, model_id: model } = agent;
   if (provider && model) return { provider, model, source: 'agent' };
   return { provider: 'anthropic', model: 'claude-sonnet-4', source: 'default' };
 }
 
-/** Stores a changed agent. */
 export function saveAgent(agent: MockAgent): void {
   pins.set(agent.id, agent);
 }
@@ -143,7 +133,6 @@ function inCatalog(body: SetAgentModelRequest): boolean {
   return getCatalog().models.some((m) => m.provider === body.provider && m.model === body.model);
 }
 
-/** The agents served by GET /v1/agents: none, the mock agent, or it plus a second one. */
 export function getAgents(): unknown[] {
   return [...seededAgents(), ...getCreated()].flatMap((agent) => serve(agent as MockAgent) ?? []);
 }
@@ -155,12 +144,10 @@ function seededAgents(): unknown[] {
   return agents === 'two' ? [first, pins.get(AGENT_B_ID)] : [first];
 }
 
-/** Agent A, the fixture agent (mutable by PUT /model and the control routes). */
 export function getAgent(): MockAgent {
   return pins.get(AGENT_A_ID) ?? initialAgent();
 }
 
-/** The 409 outcome: another writer already pinned Claude Sonnet 4; applies to this agent only. */
 function conflict(current: MockAgent): [number, unknown] {
   const fixture = loadModelSelectionFixture('set-model.409.json');
   const winner = {
@@ -204,7 +191,6 @@ function resolveSave(
   return [STATUS_OK, next];
 }
 
-/** The agent when GET /v1/agents lists it now. */
 function listedAgent(agentId: string): MockAgent | undefined {
   const current = pins.get(agentId);
   const secondListed = agents === 'two' || agents === 'three';
@@ -213,13 +199,6 @@ function listedAgent(agentId: string): MockAgent | undefined {
   return current;
 }
 
-/**
- * Handles PUT /v1/agents/:id/model for one agent according to the selected outcome; only that
- * agent's pin changes, and its response honours the agent's put delay.
- * @param req - the request.
- * @param res - the response.
- * @param agentId - agent named in the path.
- */
 export async function handlePutModel(
   req: IncomingMessage,
   res: ServerResponse,
@@ -235,12 +214,6 @@ export async function handlePutModel(
   sendAfterDelay(res, agentId, status, payload);
 }
 
-/**
- * Handles PATCH /v1/agents/:id (see handleProfilePatch in profile.ts) against the stored agent.
- * @param req - the request.
- * @param res - the response.
- * @param agentId - agent named in the path.
- */
 export async function handlePatchProfile(
   req: IncomingMessage,
   res: ServerResponse,
@@ -251,12 +224,6 @@ export async function handlePatchProfile(
   );
 }
 
-/**
- * Handles PUT /v1/agents/:id/handle (see handleHandlePut in agentHandle.ts) against the stored agent.
- * @param req - the request.
- * @param res - the response.
- * @param agentId - agent named in the path.
- */
 export async function handlePutHandle(
   req: IncomingMessage,
   res: ServerResponse,
@@ -359,22 +326,6 @@ function resetAll(): void {
   for (const reset of [resetAudit, resetThread, resetThreadStore, resetOidc, resetSkills]) reset();
 }
 
-/**
- * Test-only control routes: POST /__mock/outcome selects the PUT result, POST /__mock/seed sets the
- * model catalog ({ models: 'ok' | 'empty' | 'large' }), unpins the agent ({ pinned: false })
- * and/or lists no agents or a second or third one ({ agents: 'none' | 'one' | 'two' | 'three' }) or a brand-new
- * account whose first agent is created on GET /v1/me ('new') or only by a retry of
- * POST /v1/agents:bootstrap ('new-failing', see bootstrap.ts), and/or seeds the
- * fixture thread's pending approval ({ thread: true }) or that approval plus the full fixture
- * thread history ({ thread: 'full' }, see thread.ts), and/or the agent messages thread history
- * serves ({ agentMessages: [{ fixture?, ...fields }] }, see thread.ts), and/or makes sent
- * messages and their replies persist as thread history ({ persistThreads: true }, see thread.ts),
- * POST /__mock/reset restores all state.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the controls.
- */
 export const handleControl: Handler = (req, res, url) => {
   if (req.method !== 'POST') return false;
   if (url.pathname === '/__mock/outcome') {

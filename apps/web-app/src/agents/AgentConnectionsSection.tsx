@@ -10,7 +10,6 @@ import {
 } from './agentConnectionsLoad';
 import { useLoad } from './useLoad';
 
-/** Props of AgentConnectionsSection. */
 export interface AgentConnectionsSectionProps {
   api: ConnectionsApi;
   tools: AgentToolsRead;
@@ -18,7 +17,6 @@ export interface AgentConnectionsSectionProps {
   onUnauthorized: () => void;
 }
 
-/** Status line of the section: a polite message, or an alert after a failure. */
 interface Notice {
   text: string;
   failed: boolean;
@@ -26,7 +24,6 @@ interface Notice {
 
 type Access = Pick<ConnectionRow, 'granted' | 'write'>;
 
-/** The rows with the access the user just saved applied over the loaded ones. */
 function applied(rows: ConnectionRow[], saved: Record<string, Access>): ConnectionRow[] {
   return rows.map((row) => ({ ...row, ...saved[row.connection.id] }));
 }
@@ -36,7 +33,6 @@ function accessText(row: ConnectionRow): string {
   return row.write ? 'Can read and change data' : 'Read only';
 }
 
-/** Saves one grant; a failed save resolves with its error (an expired session is reported). */
 async function grant(props: AgentConnectionsSectionProps, row: ConnectionRow, write: boolean) {
   try {
     const id = row.connection.id;
@@ -47,15 +43,10 @@ async function grant(props: AgentConnectionsSectionProps, row: ConnectionRow, wr
   }
 }
 
-/** Access of the connections the grant replaced: they no longer hold any tools. */
 function replacedAccess(ids: string[]): Record<string, Access> {
   return Object.fromEntries(ids.map((id) => [id, { granted: false, write: false }]));
 }
 
-/**
- * The agent's connections and the grant that saves one change. A second change while a save runs
- * is ignored, so the control keeps its focus; a failed save leaves the shown access as it was.
- */
 function useAgentConnections(props: AgentConnectionsSectionProps) {
   const { api, tools, agent, onUnauthorized } = props;
   const load = useLoad(() => loadConnectionRows(api, tools, agent.id), agent.id, onUnauthorized);
@@ -144,12 +135,6 @@ function Body({ state }: { state: State }) {
   );
 }
 
-/**
- * Connections of one agent: each connection of the user with its tools and a switch that lets the
- * agent change data through it. Access starts read only. Keyed by agent where it is mounted.
- * @param props - the connections client, the agent and the unauthorized handler.
- * @returns the section.
- */
 export function AgentConnectionsSection(props: AgentConnectionsSectionProps) {
   const headingId = useId();
   const state = useAgentConnections(props);

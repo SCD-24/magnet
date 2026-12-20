@@ -1,5 +1,3 @@
-//! Persisting decisions and approvals, minting the token and dispatching.
-
 use std::time::Instant;
 
 use exec_token::{body_hash, Claims, AUDIENCE_EGRESS_PROXY, MAX_TOKEN_TTL_SECS};
@@ -23,32 +21,18 @@ use crate::eval::{
 use crate::store::{self, is_unique_violation, DecisionRow, NewDecision, NewToken, Tx};
 use crate::token::{self, Minted};
 
-/// Issuer claim of execution tokens.
 pub(super) const TOKEN_ISSUER: &str = "policy-guard";
-/// Event type of a recorded decision.
 const EVENT_DECISION: &str = "policy.decision";
-/// Event type noting that the dispatch of a recorded ALLOW was rejected as invalid arguments.
 const EVENT_DISPATCH_FAILED: &str = "policy.dispatch_failed";
-/// Event type of the value-free outcome of one tool call.
 const EVENT_TOOL_OUTCOME: &str = "tool.outcome";
-/// Longest judge reason recorded in a decision event, in characters.
 const JUDGE_REASON_MAX_CHARS: usize = 200;
-/// Largest dispatch result parsed for an error class.
 const MAX_RESULT_PARSE_BYTES: usize = 65_536;
-/// Longest accepted `error` token of a dispatch result.
 const MAX_ERROR_TOKEN_LEN: usize = 32;
-/// Reason of the hard-stage BLOCK of a computer action while the user holds the control lock.
 const REASON_CONTROL_HELD: &str = "control_held_by_user";
-/// Error class of a tool call not run because the user holds the control lock. Mirrors
-/// `CONTROL_HELD_CLASS` in `packages/runtime-contracts/src/control.ts`; keep them equal.
 const CONTROL_HELD_CLASS: &str = "not_run:control_held";
 
-/// HTTP method of a dispatch and the guard-built body it sends, if any.
 type Wire<'a> = (&'a str, Option<&'a [u8]>);
 
-/// Consumes `approval_id` (when set) in `tx`; false when another call already did. A consumed
-/// agent-message approval of a room chain also records its room-chain scope in the same `tx`,
-/// so the scope exists only once the approval is actually used.
 async fn consume(tx: &mut Tx, approval_id: Option<&str>) -> Result<bool, Status> {
     let Some(a) = approval_id else {
         return Ok(true);
@@ -64,9 +48,6 @@ async fn consume(tx: &mut Tx, approval_id: Option<&str>) -> Result<bool, Status>
     Ok(true)
 }
 
-/// The judge's reason as recorded in the event of decision `d`: only a BLOCK or ASK made at the
-/// judge stage carries one, with control characters dropped and cut to
-/// [`JUDGE_REASON_MAX_CHARS`] characters. `None` when empty.
 fn recordable_judge_reason(d: &Decision, reason: Option<&str>) -> Option<String> {
     if d.stage != STAGE_JUDGE || d.outcome == Outcome::Allow {
         return None;
@@ -80,7 +61,6 @@ fn recordable_judge_reason(d: &Decision, reason: Option<&str>) -> Option<String>
 }
 
 impl Call<'_> {
-    /// Persists `ev` (and dispatches on ALLOW). `approval_id` is the approval to consume.
     pub(super) async fn record(
         &self,
         ev: &Evaluated,
@@ -89,9 +69,6 @@ impl Call<'_> {
         match ev.decision.outcome {
             crate::eval::Outcome::Allow => {
                 let allowed = self.commit_allow(ev, approval_id).await;
-                // A window opened for this ALLOW stays only while the ALLOW stands: a failed
-                // commit, or a recorded answer that is not an ALLOW (an approval that expired or
-                // was consumed elsewhere), leaves nothing open for a command that will not run.
                 if allowed
                     .as_ref()
                     .map_or(true, |o| o.outcome() != PbOutcome::Allow)
@@ -108,7 +85,6 @@ impl Call<'_> {
         }
     }
 
-    /// Persists the decision and its event; returns the decision's `decided_at`.
     pub(super) async fn persist_decision(
         &self,
         tx: &mut Tx,
@@ -139,7 +115,6 @@ impl Call<'_> {
         if let Some(sub) = &self.sub {
             payload["sub_agent_id"] = json!(sub.id);
         }
-        // The name of the secret an exec asked for, never a value: opening is logged with the agent.
         if let Some(name) = self.with_secret_name() {
             payload["with_secret"] = json!(name);
         }
@@ -155,7 +130,6 @@ impl Call<'_> {
         self.record_judged_block(d, None).await
     }
 
-    /// [`Self::record_block`], with the judge's reason for the event of a judge-stage BLOCK.
     async fn record_judged_block(
         &self,
         d: &Decision,
@@ -181,8 +155,6 @@ impl Call<'_> {
         Ok(out)
     }
 
-    /// Claims of the token for a dispatch of `body` (the guard-built body; the arguments when
-    /// `None`) with `method`: `bh` covers `body` whenever there is one, else a non-GET's arguments.
     fn claims(
         &self,
         jti: &str,
@@ -228,10 +200,6 @@ impl Call<'_> {
         ev: &Evaluated,
         approval_id: Option<&str>,
     ) -> Result<ActionOutcome, Status> {
-        // A computer or files action is never dispatched to the executor: the agent worker
-        // executes it through the Computer Runtime's `ExecuteComputerAction` /
-        // `ExecuteFileAction`, which re-check this decision. A routines action is executed by
-        // the agent worker itself, with no token.
         if !self.is_dispatched() {
             return self.commit_allow_runtime(ev, approval_id).await;
         }
@@ -259,8 +227,6 @@ impl Call<'_> {
         {
             Ok(()) => tx.commit().await.map_err(|e| store_err(&e))?,
             Err(e) if is_unique_violation(&e) => {
-                // Release the connection before reading the winner's decision, so concurrent
-                // batch items cannot exhaust the pool while each holds a dead transaction.
                 drop(tx);
                 return self.recorded().await;
             }
@@ -270,11 +236,6 @@ impl Call<'_> {
             .await
     }
 
-    /// Method and guard-built body of decision `did`'s dispatch: an MCP tool always POSTs its
-    /// JSON-RPC envelope; any other tool GETs for a read and POSTs its arguments otherwise. A
-    /// verified `pin` is added to the envelope's arguments only: the agent's own arguments, the
-    /// action hash and the approval stay as proposed, and the token's body hash covers what is sent.
-    /// The third value is the head that was put in the body, `None` when none was.
     fn wire(
         &self,
         did: &str,
@@ -287,8 +248,6 @@ impl Call<'_> {
             return ("POST", Some(mcp_envelope(did, tool, &args)), sent);
         }
         if let Some(send) = self.send_args() {
-            // A `secrets@1:send` names its own method, and POSTs only its `body` argument, which
-            // the token's body hash covers; the registry's risk class never picks either.
             let body = (send.method == "POST").then(|| send.body_bytes());
             return (send.method, body, None);
         }
@@ -300,10 +259,6 @@ impl Call<'_> {
         (method, None, None)
     }
 
-    /// ALLOW for an action that is not dispatched by the guard (a message, or a computer or
-    /// files action): recorded, nothing is dispatched and the result is empty. A computer or
-    /// files ALLOW carries its action token, minted for it by `with_action_token`; the
-    /// decision is committed only once the token is minted.
     async fn commit_allow_runtime(
         &self,
         ev: &Evaluated,
@@ -337,7 +292,6 @@ impl Call<'_> {
         Ok(out)
     }
 
-    /// Labels this ALLOW adds to its task's taint floor: a tool call's, once the gate enforces.
     fn taint_labels(&self, ev: &Evaluated) -> Vec<String> {
         match ev.risk {
             Some(risk) if self.req.kind == ActionKind::ToolCall as i32 => {
@@ -347,10 +301,6 @@ impl Call<'_> {
         }
     }
 
-    /// Raises the task's taint floor by this ALLOW's `labels` in `tx`, so it commits (or rolls
-    /// back) with the decision. No call when there are none (outside Enforce, only an MCP tool has
-    /// any). Idempotent, so an approved retry, a supersede or a resume that records the ALLOW again
-    /// is a no-op.
     async fn write_taint(&self, tx: &mut Tx, labels: &[String]) -> Result<(), sqlx::Error> {
         if labels.is_empty() {
             return Ok(());
@@ -358,8 +308,6 @@ impl Call<'_> {
         store::taint_task(tx, &self.req.task_id, labels).await
     }
 
-    /// The decision `did` of an ALLOW that is not dispatched, with its taint `labels`; returns its
-    /// `decided_at`.
     async fn persist_allow_runtime(
         &self,
         tx: &mut Tx,
@@ -395,8 +343,6 @@ impl Call<'_> {
         store::insert_token(tx, &row).await
     }
 
-    /// The decision already recorded for this request (another call won the race);
-    /// `request_id_conflict` when it was made for a different action.
     pub(super) async fn recorded(&self) -> Result<ActionOutcome, Status> {
         let found = self
             .d
@@ -412,7 +358,6 @@ impl Call<'_> {
         self.with_action_token(self.replay(&row), row.decided_at)
     }
 
-    /// True when an ALLOW of this request is dispatched to the executor by the guard.
     pub(super) fn is_dispatched(&self) -> bool {
         let tool_ref = &self.req.tool_ref;
         self.req.kind == ActionKind::ToolCall as i32
@@ -420,16 +365,12 @@ impl Call<'_> {
             && !is_worker_executed(tool_ref)
     }
 
-    /// Replay of a recorded decision; `replayed` is set on an ALLOW the guard dispatched.
     pub(super) fn replay(&self, row: &DecisionRow) -> ActionOutcome {
         let mut out = from_row(row, "");
         out.replayed = row.outcome == "allow" && self.is_dispatched();
         out
     }
 
-    /// Notes on the committed ALLOW that its dispatch was rejected as invalid arguments (the
-    /// decision itself stays ALLOW). Best effort: the caller gets the invalid-argument status
-    /// either way.
     async fn note_dispatch_invalid(&self, did: &str) {
         let payload = json!({
             "decision_id": did, "request_id": self.req.request_id,
@@ -454,8 +395,6 @@ impl Call<'_> {
         }
     }
 
-    /// Appends the `tool.outcome` event of a dispatched or blocked tool call, in its own
-    /// transaction. Best effort: runs after the reply is composed, and a failure is only logged.
     async fn note_outcome(&self, did: &str, o: CallOutcome) {
         let payload = self.outcome_payload(did, &o);
         let (user, agent, task) = (&self.tp.user_id, &self.req.agent_id, &self.req.task_id);
@@ -470,7 +409,6 @@ impl Call<'_> {
         }
     }
 
-    /// The `tool.outcome` payload: the call's shape (argument key names only), never values.
     fn outcome_payload(&self, did: &str, o: &CallOutcome) -> serde_json::Value {
         let shape = call_shape::shape_of_arguments(&self.req.tool_ref, &self.args);
         let tool_ref = &self.req.tool_ref;
@@ -551,13 +489,11 @@ impl Call<'_> {
     }
 }
 
-/// How one tool call ended, as written to its `tool.outcome` event.
 struct CallOutcome {
     status: &'static str,
     error_class: String,
     duration_ms: Option<u64>,
     result_bytes: Option<usize>,
-    /// The head commit the Guard verified and sent as the merge's expected head, if it did.
     expected_head_sha: Option<String>,
 }
 
@@ -583,15 +519,12 @@ impl CallOutcome {
     }
 }
 
-/// Puts the verified head into the call's JSON object arguments; returns it only when it was
-/// inserted, so the record never names a head that was not sent.
 fn insert_head(args: &mut serde_json::Value, pin: &HeadPin) -> Option<String> {
     args.as_object_mut()?
         .insert(pin.arg.clone(), json!(pin.sha));
     Some(pin.sha.clone())
 }
 
-/// Error class of the `tool.outcome` of a tool call blocked for `reason`.
 fn blocked_error_class(reason: &str) -> &'static str {
     if reason == REASON_CONTROL_HELD {
         CONTROL_HELD_CLASS
@@ -600,7 +533,6 @@ fn blocked_error_class(reason: &str) -> &'static str {
     }
 }
 
-/// The variant name of `e`, never its detail.
 fn client_error_name(e: &ClientError) -> &'static str {
     match e {
         ClientError::NotFound => "NotFound",
@@ -610,9 +542,6 @@ fn client_error_name(e: &ClientError) -> &'static str {
     }
 }
 
-/// Error class of a dispatch result: reads only the top-level `status` (a number, as an HTTP
-/// class) and `error` (a string, kept only when it is itself a short token) keys of a result of
-/// at most 64 KB; `ok` when neither indicates a failure or the result is not such JSON.
 fn result_error_class(result: &[u8]) -> String {
     const OK: &str = "ok";
     if result.len() > MAX_RESULT_PARSE_BYTES {

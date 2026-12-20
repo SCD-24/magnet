@@ -18,32 +18,21 @@ import { ownAgentsOf } from './ownAgents';
 const HANDLE_ERROR_ID = 'new-agent-handle-error';
 const HANDLE_HELP_ID = 'new-agent-handle-help';
 const FORM_ERROR_ID = 'new-agent-error';
-/** Extra characters allowed while typing, so a pasted handle shows its length error. */
 const HANDLE_SLACK = 8;
 const NONE: ReadonlySet<string> = new Set();
 
-/** Props of NewAgentModal. */
 export interface NewAgentModalProps {
   api: Api;
-  /** Active agents; their handles are rejected as you type. */
   agents: readonly Agent[];
-  /** Archived agents; their handles are rejected too, with Restore and Delete offered. */
   archivedAgents?: readonly Agent[];
-  /** Ids of agents hidden from the sidebar. */
   hiddenIds?: ReadonlySet<string>;
   onUnauthorized: () => void;
-  /** Files a restored agent in the session. */
   onPlaced: (agent: Agent) => void;
-  /** Drops a permanently deleted agent from the session. */
   onRemoved: (id: string) => void;
-  /** Opens an existing agent (shown in the sidebar again if hidden) and closes the modal. */
   onOpenAgent: (id: string) => void;
   onClose: () => void;
-  /** Called with the new agent once it was created. */
   onCreated: (agent: Agent) => void;
-  /** The user's agent definitions; without it only Start from scratch is offered. */
   templates?: AgentTemplatesApi;
-  /** Key of the definition to pick once the definitions have loaded. */
   initialTemplate?: string;
 }
 
@@ -202,7 +191,6 @@ interface DeleteOwnedProps {
   onDeleted: () => void;
 }
 
-/** The permanent-delete confirmation of an archived agent whose handle the user wants back. */
 function DeleteOwned({ api, agent, onUnauthorized, onClose, onDeleted }: DeleteOwnedProps) {
   const handle = formatHandle(agent.handle);
   return (
@@ -240,7 +228,6 @@ function useOwned(props: NewAgentModalProps, form: NewAgentForm) {
   return { owned, deleting, afterDelete, cancelDelete, deleted };
 }
 
-/** The definitions on offer and the form that picks one of them. */
 function useDefinitionsForm(props: NewAgentModalProps) {
   const { api, agents, archivedAgents = [], hiddenIds, onUnauthorized, onCreated } = props;
   const definitions = useAgentTemplates(props.templates, onUnauthorized);
@@ -251,12 +238,6 @@ function useDefinitionsForm(props: NewAgentModalProps) {
   return { definitions, options, form: useNewAgentForm(deps) };
 }
 
-/**
- * Single-step modal that creates an agent from one of the user's agent definitions (or from
- * scratch), a handle, an optional title and a model.
- * @param props - backend clients, existing agents and the close/created callbacks.
- * @returns the modal.
- */
 export function NewAgentModal(props: NewAgentModalProps) {
   const { api, agents, onUnauthorized, onClose } = props;
   const cards = useDefinitionsForm(props);

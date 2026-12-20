@@ -33,13 +33,11 @@ const NOTICE_SQL = `INSERT INTO policy.pr_block_notice (id, user_id, agent_id, r
 const APPROVAL_SQL = `INSERT INTO policy.approval (id, user_id, status, action_hash, risk_class)
   VALUES ($1, $2, 'pending', '\\x00', 'low')`;
 
-/** Runs `sql` as `role` for `user`. */
 async function as(c: pg.Client, role: string, user: string, sql: string, params: unknown[] = []) {
   await asRole(c, role, user);
   return (await c.query(sql, params)).rows as Record<string, unknown>[];
 }
 
-/** Seeds a plan and its gate for `user` as the owner and returns the plan id. */
 async function seedGate(c: pg.Client, user: string): Promise<string> {
   const plan = randomUlid();
   await as(c, 'runtime_owner', user, PLAN_SQL, [plan, user, AGENT]);
@@ -47,7 +45,6 @@ async function seedGate(c: pg.Client, user: string): Promise<string> {
   return plan;
 }
 
-/** Seeds one row of each of the three tables for `user`; returns the plan id. */
 async function seedAll(c: pg.Client, user: string): Promise<string> {
   const plan = await seedGate(c, user);
   await as(c, 'policy_owner', user, PR_SETTING_SQL, [user, 'ask', 'ask']);
@@ -55,10 +52,6 @@ async function seedAll(c: pg.Client, user: string): Promise<string> {
   return plan;
 }
 
-/**
- * 0198 also made runtime.dev_agent_setting; 0218 dropped it (its values live in
- * runtime.dev_setting), so these cases cover the other tables of 0198.
- */
 describe.skipIf(!dbUrl)('dev gate store (0198, integration)', () => {
   it('forces row-level security and owns each table as specified', async () => {
     await planTx(async (c) => {

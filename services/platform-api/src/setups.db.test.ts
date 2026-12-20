@@ -1,12 +1,3 @@
-/**
- * runtime.user_setup and the setup rows of runtime.skill_setting over real Postgres RLS (pool = a
- * test role inheriting platform_api_setups and platform_api_skills, like the deployed service
- * role): saved setups are per user and capped under the per-user lock, and an agent's setup skill
- * rows follow the setup of its active definition without touching the user's rows.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import { readFileSync } from 'node:fs';
 import type { Client } from '@connectrpc/connect';
 import { DEFAULT_AGENT_TOOLS } from '@magnet/api-contract';
@@ -49,7 +40,6 @@ const FORGE_SQL = `INSERT INTO runtime.user_setup (user_id, key, title, tools)
 const TEMPLATE_SQL = `INSERT INTO runtime.user_agent_templates
     (user_id, key, builtin, title, description, instructions, setup_key)
   VALUES ($1, 'dev', true, 't', 'd', 'i', $2)`;
-/** The registry's pattern for an agent definition's setup.key. */
 const REGISTRY_SETUP_KEY = new RegExp(
   (
     JSON.parse(
@@ -67,7 +57,6 @@ const [FIRST, SECOND, USER_OFF, UNWRITTEN] = BUILTIN_SKILL_KEYS as unknown as st
   string,
 ];
 const TOOLS = DEFAULT_AGENT_TOOLS.slice(0, 2).map((t) => ({ ...t, actions: [...t.actions] }));
-/** `n` tool grants (repeats of the first default). */
 const manyTools = (n: number) => Array.from({ length: n }, () => TOOLS[0] as (typeof TOOLS)[0]);
 const manySkills = (n: number) => Array.from({ length: n }, (_, i) => `skill-${i}`);
 const setup = (title: string, skills: string[] = []) => ({
@@ -85,7 +74,6 @@ describe.skipIf(databaseUrl === undefined)('saved setups (requires DATABASE_URL)
   const agent = ulid();
   let admin: pg.Pool;
   let api: pg.Pool;
-  /** The setup key of the agent's active definition, as the registry would answer it. */
   let activeKey: string | undefined;
   const agentAdmin = {
     getDefinition: () => {
@@ -111,7 +99,6 @@ describe.skipIf(databaseUrl === undefined)('saved setups (requires DATABASE_URL)
     api.on('connect', (c) => void c.query(`SET ROLE ${TEST_ROLE}`));
   });
   afterAll(async () => {
-    // The pools are unset when beforeAll failed; teardown must not throw over that setup error.
     const pools = [admin, api] as (pg.Pool | undefined)[];
     for (const table of ['user_setup', 'skill_setting']) {
       await pools[0]?.query(`DELETE FROM runtime.${table} WHERE user_id = ANY($1)`, [
@@ -168,7 +155,6 @@ describe.skipIf(databaseUrl === undefined)('saved setups (requires DATABASE_URL)
 
   it('stores a setup at SETUP_TOOLS_MAX and SETUP_SKILLS_MAX; the CHECKs refuse one more', async () => {
     const inB = <T>(fn: (c: pg.PoolClient) => Promise<T>) => withUserContext(api, userB, fn);
-    // The CHECK holds the same cap as the constant, 48: pin both, so a drift in either shows.
     expect(SETUP_SKILLS_MAX).toBe(48);
     const full = { ...setup('Full'), tools: manyTools(SETUP_TOOLS_MAX) };
     const fits = await inB((c) =>
@@ -196,7 +182,6 @@ describe.skipIf(databaseUrl === undefined)('saved setups (requires DATABASE_URL)
     expect(await agentRows()).toEqual([
       { agentId: agent, key: FIRST, enabled: true, source: 'setup' },
     ]);
-    // A write that started for the older setup lands after the newer one became active.
     await inA((c) => setAgentSkillSetting(c, userA, agent, USER_OFF, false));
     activeKey = newer.key;
     await write();

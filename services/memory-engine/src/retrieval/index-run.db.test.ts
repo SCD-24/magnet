@@ -1,11 +1,3 @@
-/**
- * runIndexer over real Postgres. Its transactions are its own (pool, several connections,
- * concurrent runs), so they cannot take the migration lock first: every test holds the migration
- * lock for the session on a guard connection instead (withGuard of retrieval-harness.ts, as
- * withPair of packages/db/src/plan-concurrency.db.test.ts), uses fresh user ids and deletes its
- * committed rows in a finally block. Waiting is done on pg_locks, never on time.
- * Skipped without DATABASE_URL.
- */
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -44,7 +36,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
     await pool.end();
   });
 
-  /** One run narrowed to `users`. */
   const run = (...users: string[]): Promise<IndexRunResult> =>
     runIndexer(recordingPool(pool, { users }).pool, { logger });
   const commit = <T>(user: string, fn: (c: Db) => Promise<T>): Promise<T> =>
@@ -52,7 +43,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
   const chunks = (user: string, id?: string) => readAs(pool, user, (c) => chunksOf(c, user, id));
   const queue = (user: string) => readAs(pool, user, (c) => queueOf(c, user));
 
-  /** An indexed user with `count` queued memory items. */
   async function queuedUser(user: string, count = 1): Promise<string[]> {
     return commit(user, async (c) => {
       await ensureUser(c, user);
@@ -63,7 +53,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
     });
   }
 
-  /** A user whose one memory item is indexed, backfilled and swept, then queued again as `v2`. */
   async function requeuedUser(user: string): Promise<string> {
     const [item] = await queuedUser(user);
     expect(await run(user)).toMatchObject({ failed: 0, skipped: 0 });
@@ -71,11 +60,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
     return item!;
   }
 
-  /**
-   * A user with an orphan chunk and no tombstone: the delete of their one memory item starts
-   * before their state row exists and commits after the backfill and the drain have indexed the
-   * item. A second item is then queued, so that the next run lists the user.
-   */
   async function orphanedUser(guard: Db, user: string): Promise<string> {
     const item = await commit(user, (c) => seedMemory(c, user));
     await guard.query('BEGIN');
@@ -92,11 +76,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
     return item;
   }
 
-  /**
-   * Runs the indexer for `user` and, once the drain holds the queue row and is about to read the
-   * source, sends `sql` on a second connection and waits until that write waits for a lock. The
-   * write commits after the run.
-   */
   async function raceWrite(
     guard: Db,
     user: string,
@@ -178,7 +157,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
       }
       for (const user of [a, b]) {
         expect((await chunks(user)).map((r) => r.source_id).sort()).toEqual(mine.get(user)!.sort());
-        // Without a user filter, row-level security still shows only this user's chunks.
         const all = await readAs(pool, user, (c) =>
           c.query<{ user_id: string }>('SELECT DISTINCT user_id FROM memory.index_chunk'),
         );
@@ -197,7 +175,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
 
       const all = transactions(rec.log);
       const held = all.map((tx) => tx.filter((s) => s.text.includes('SKIP LOCKED')).length);
-      // Three drain batches, the ENQUEUE transaction, the FIRST HOUR transaction.
       expect(held).toEqual([20, 20, 5, 0, 0]);
       for (const tx of all) {
         expect(tx[0]!.text).toBe('BEGIN');
@@ -207,8 +184,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
       }
       const first = (await chunks(user)).map((r) => r.id);
       expect(first).toHaveLength(items);
-      // The backfill step of that run queued the same rows again: the next run drains them and,
-      // their sources being unchanged, rewrites nothing.
       expect(await queue(user)).toHaveLength(items);
       expect(await run(user)).toMatchObject({ failed: 0 });
       expect((await chunks(user)).map((r) => r.id)).toEqual(first);
@@ -223,7 +198,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
       const ids = await queuedUser(user, items);
       const results = await Promise.all([run(user), run(user)]);
       expect(results.map((r) => r.failed)).toEqual([0, 0]);
-      // Whichever run kept the try-lock drained the queue; a run that lost it skipped the user.
       expect((await chunks(user)).map((r) => r.source_id).sort()).toEqual([...ids].sort());
       expect(await run(user)).toMatchObject({ failed: 0 });
       expect(await chunks(user)).toHaveLength(items);
@@ -278,7 +252,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
       const item = await requeuedUser(user);
       expect(await raceWrite(guard, user, DELETE_SQL, [item])).toMatchObject({ failed: 0 });
       expect(await chunks(user)).toEqual([]);
-      // The delete left its tombstone; the next run removes it.
       expect(await queue(user)).toMatchObject([{ source_id: item }]);
       expect(await run(user)).toMatchObject({ failed: 0 });
       expect(await chunks(user)).toEqual([]);
@@ -318,7 +291,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
   it('leaves no chunk when a delete with no queue row stays open across backfill and drain', async () => {
     const user = unique();
     await withGuard(pool, [user], async (guard) => {
-      // Written before the user was indexed: no queue row, and the backfill has not reached it.
       const item = await commit(user, (c) => seedMemory(c, user));
       await commit(user, (c) => ensureUser(c, user));
       expect(await queue(user)).toEqual([]);
@@ -326,8 +298,6 @@ describe.skipIf(!hasDb)('runIndexer (requires DATABASE_URL)', () => {
       await asTenant(guard, user);
       await guard.query(DELETE_SQL, [item]);
 
-      // The delete holds its uncommitted tombstone. The backfill must not queue the source on
-      // its own: it waits for the tombstone and gives up at lock_timeout, so no drain indexes it.
       const open = [await run(user), await run(user)];
       await guard.query('COMMIT');
       expect(await chunks(user)).toEqual([]);

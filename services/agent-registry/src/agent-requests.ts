@@ -69,12 +69,6 @@ async function lockPending(client: pg.PoolClient, requestId: string): Promise<Re
   return row;
 }
 
-/**
- * Record an agent's request for a new agent. Never creates an agent by itself.
- * @param client - scoped client (the user).
- * @param req - request.
- * @returns the pending AgentRequest.
- */
 export async function createAgentRequestTx(
   client: pg.PoolClient,
   req: unknown,
@@ -91,12 +85,6 @@ export async function createAgentRequestTx(
   return toRequest(res.rows[0] as RequestRow);
 }
 
-/**
- * List the user's agent requests, optionally filtered by status.
- * @param client - scoped client.
- * @param req - request.
- * @returns ListAgentRequestsResponse init.
- */
 export async function listAgentRequestsTx(client: pg.PoolClient, req: unknown): Promise<ListInit> {
   const { userId, status, pageSize, pageToken } = parseInput(listSchema, req);
   const size = effectivePageSize(pageSize);
@@ -109,13 +97,6 @@ export async function listAgentRequestsTx(client: pg.PoolClient, req: unknown): 
   return { requests: page.map(toRequest), nextPageToken: next };
 }
 
-/**
- * Approve a pending request: creates the agent through the same transaction function as
- * CreateAgent. The request row is locked so concurrent approvals create only one agent.
- * @param client - scoped client (the user).
- * @param req - request.
- * @returns the created Agent.
- */
 export async function approveAgentRequestTx(
   client: pg.PoolClient,
   req: unknown,
@@ -131,12 +112,6 @@ export async function approveAgentRequestTx(
   return toAgent(agent);
 }
 
-/**
- * Reject a pending request.
- * @param client - scoped client (the user).
- * @param req - request.
- * @returns the rejected AgentRequest.
- */
 export async function rejectAgentRequestTx(
   client: pg.PoolClient,
   req: unknown,

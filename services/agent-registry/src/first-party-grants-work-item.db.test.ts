@@ -6,16 +6,11 @@ import { FILES, WEB_FETCH, grantHelpers, unique } from './first-party-grants-db-
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-/** Every action of the work_item tool, as the seed names them. */
 const WORK_ITEM_ACTIONS = Object.keys(
   FIRST_PARTY_TOOL_SEEDS.find((s) => s.id === 'work_item')?.riskClasses ?? {},
 );
 const WORK_ITEM = { tool_id: 'work_item', version: 1, actions: WORK_ITEM_ACTIONS };
 
-/**
- * The grant path of ADR 0003 WP5: the work_item tool is granted by hand, agent by agent, through
- * the same allowlist sync every first-party tool uses. These tests pin what that sync writes.
- */
 describe.skipIf(!hasDb)('work_item grant sync (requires DATABASE_URL)', () => {
   const user = unique();
   const { run, create, grants, setTools } = grantHelpers(pool, user);

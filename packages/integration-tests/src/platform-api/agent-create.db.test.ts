@@ -1,10 +1,3 @@
-/**
- * POST /v1/agents against real Postgres RLS and the real agent-registry handlers.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. It runs in the DB CI
- * job. Covers handle-claim races, reserved (renamed-away) handles, Idempotency-Key replay and
- * cross-user isolation of the created agent.
- */
 import { createClient } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
@@ -40,7 +33,6 @@ interface AgentJson {
   version: number | null;
 }
 
-/** A fresh, valid bare handle (no `@`), unique per call. */
 const freshHandle = (): string => `t${ulid().slice(-HANDLE_SUFFIX_LEN).toLowerCase()}`;
 
 describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL)', () => {
@@ -78,7 +70,6 @@ describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL
       ...(key === undefined ? {} : { key }),
     });
 
-  /** The registry's stored handle row count for a handle, read without a user scope. */
   const handleRows = async (handle: string): Promise<number> => {
     const r = await pool.query('SELECT 1 FROM registry.handle WHERE handle = $1', [`@${handle}`]);
     return r.rowCount ?? 0;
@@ -87,8 +78,6 @@ describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL
   beforeAll(async () => {
     vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-    // Pin every connection to the non-bypass service role so RLS binds even when the
-    // migrator role used by CI is a superuser.
     pool.on('connect', (c) => {
       void c.query('SET ROLE registry_service');
     });
@@ -139,8 +128,6 @@ describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL
     await registry?.close();
     await Promise.all([pool?.end(), apiPool?.end()]);
   });
-
-  // No cleanup: agent_definition rows are undeletable (0011); handles are unique per run.
 
   it('creates an agent: 201, Location header, read-back JSON, readable by its owner', async () => {
     const handle = freshHandle();
@@ -212,7 +199,6 @@ describe.skipIf(!hasDb)('POST /v1/agents against Postgres (requires DATABASE_URL
     const res = await create('b', old);
     expect(res.status).toBe(HTTP_CONFLICT);
     expect(((await res.json()) as { code: string }).code).toBe('handle_taken');
-    // A keyed retry by B is not a replay either: the handle is a redirect owned by A.
     expect((await create('b', old, {}, ulid())).status).toBe(HTTP_CONFLICT);
   });
 

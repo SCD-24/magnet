@@ -1,11 +1,3 @@
-/**
- * The `post` action of the `rooms` tool: a member agent writes one message into a room from a solo
- * turn. Membership, the cap and the retry check run as `agent_worker_rooms`; the turn and the event
- * are inserted as `agent_worker_writer`, like a step's own reply. The event is a normal agent.reply
- * in the room's thread, so the room router applies mentions, hop limits, wake caps and the Guard;
- * `via` keeps it from being read as the task's answer. Its history turn has no task_id, because
- * (task_id, role) identifies the task's own reply (findAgentTurn).
- */
 import { ROOMS_POST_MAX_CHARS } from '@magnet/api-contract';
 import { AGENT_REPLY_VIA_ROOM_POST, EVENT_TYPES, originField } from '@magnet/runtime-contracts';
 import type { AgentReplyPayload, OriginEntry } from '@magnet/runtime-contracts';
@@ -15,10 +7,8 @@ import { EVENT_SOURCE, EVENT_TRUST } from '../activities/step-events.js';
 import type { RoomsCall, RoomsOutcome } from './executor.js';
 import { ROOMS_NOT_FOUND_TEXT, roomsQueries, ULID } from './queries.js';
 
-/** Characters of a ULID's time part; the rest of an id is its random part. */
 const ULID_TIME_CHARS = 10;
 
-/** Tool error for a post from a turn that runs in a room. */
 export const ROOMS_POST_SOLO_ONLY_TEXT = 'not_available: posting is only available in a solo chat';
 const BAD_TEXT_TEXT = `invalid: text must be 1 to ${ROOMS_POST_MAX_CHARS} characters`;
 
@@ -36,18 +26,12 @@ const INSERT_EVENT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, $7, $8)`;
 
-/** The trusted facts of a post, from step state and the Guard proposal; never from the model. */
 export interface RoomPostScope {
   taskId: string;
-  /** The thread the turn runs in; a post from a room's thread is refused. */
   threadId: string;
-  /** Request id of the Guard proposal: the same on an activity retry and an approval resume. */
   requestId: string;
-  /** Guard taint labels of the round; they ride on the event. */
   taint: readonly string[];
-  /** Where the round read its content; display only, it rides next to the taint. */
   origin?: readonly OriginEntry[];
-  /** Whether the round's labels were computed in enforce, so complete; false when unknown. */
   taintComplete?: boolean;
   maxPerTask: number;
 }
@@ -58,14 +42,12 @@ const posted = (messageId: string, roomId: string): RoomsOutcome => ({
   result: { posted: true, message_id: messageId, room_id: roomId },
 });
 
-/** The text when it is in bounds; code points, as the tool schema's maxLength counts them. */
 function textOf(input: Record<string, unknown>): string | undefined {
   const text = input['text'];
   if (typeof text !== 'string' || text.trim() === '') return undefined;
   return [...text].length <= ROOMS_POST_MAX_CHARS ? text : undefined;
 }
 
-/** Why this new post may not be written; undefined when it may. */
 async function refusalOf(
   c: pg.PoolClient,
   call: RoomsCall,
@@ -82,7 +64,6 @@ async function refusalOf(
   return `limit_reached: this task already posted ${scope.maxPerTask} messages to rooms`;
 }
 
-/** Write the turn and the event, one transaction with the checks. */
 async function write(
   c: pg.PoolClient,
   call: RoomsCall,
@@ -104,16 +85,6 @@ async function write(
   await c.query(INSERT_EVENT_SQL, [...row, EVENT_SOURCE, EVENT_TRUST]);
 }
 
-/**
- * Post one message. The id of the turn and the event is the current time (subscribers read events
- * by an id cursor, so a hash in the time part would be skipped or move the cursor) with the random
- * part of the request id. A retry finds that random part in the room and returns the first post:
- * it writes nothing and takes no cap slot. A per-task lock orders concurrent attempts, so the count
- * of the task's post events, committed with each post, is the durable cap.
- * @param c - the transaction, in the user's context, as `agent_worker_rooms`.
- * @param call - the validated input and the trusted scope.
- * @returns the message id, or a tool error text.
- */
 export async function postToRoom(c: pg.PoolClient, call: RoomsCall): Promise<RoomsOutcome> {
   const scope = call.post;
   if (scope === undefined) return refused(ROOMS_POST_SOLO_ONLY_TEXT);

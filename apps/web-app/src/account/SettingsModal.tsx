@@ -3,18 +3,13 @@ import { trapTab } from '../a11y/focusTrap';
 
 const TITLE_ID = 'settings-modal-title';
 
-/** Props of SettingsModal. */
 export interface SettingsModalProps {
   onClose: () => void;
   children: ReactNode;
   labelledBy?: string;
-  /** Visible header title. Omit when the content renders its own heading (see labelledBy). */
   title?: string;
-  /** Accessible name of the close button. Defaults to 'Close settings'. */
   closeLabel?: string;
-  /** Extra class on the dialog panel, for modal-specific layout. */
   className?: string;
-  /** CSS selector of the control inside the panel that takes initial focus; defaults to Close. */
   initialFocus?: string;
 }
 
@@ -50,22 +45,15 @@ function useFocusRestore(
     const preferred = initialFocus ? panel.current?.querySelector<HTMLElement>(initialFocus) : null;
     (preferred ?? target.current)?.focus();
     return () => {
-      // The saved element can unmount while open (the account menu moves between layouts).
       const next = previous?.isConnected
         ? previous
         : document.querySelector<HTMLElement>('[data-account-menu-trigger]');
       next?.focus();
     };
-    // Initial focus is chosen once, on open.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [target]);
 }
 
-/**
- * Top-right button that dismisses the modal.
- * @param props - ref receiving initial focus and the close callback.
- * @returns the close button.
- */
 function CloseButton({
   buttonRef,
   onClose,
@@ -88,11 +76,6 @@ function CloseButton({
   );
 }
 
-/**
- * Visible header title; renders nothing when the content brings its own heading.
- * @param props - the optional title text.
- * @returns the heading or nothing.
- */
 function ModalTitle({ title }: { title?: string }) {
   if (!title) return null;
   return (
@@ -111,12 +94,6 @@ function useModal(onClose: () => void, initialFocus?: string) {
   return { scrim, panel, closeButton };
 }
 
-/**
- * Modal dialog around the settings content with focus trap and restore.
- * @param props - close callback, content, optional title, label id, close-button label, panel
- *   class and initial-focus selector.
- * @returns the modal.
- */
 export function SettingsModal(props: SettingsModalProps) {
   const { onClose, children, title, closeLabel = 'Close settings', className } = props;
   const { scrim, panel, closeButton } = useModal(onClose, props.initialFocus);

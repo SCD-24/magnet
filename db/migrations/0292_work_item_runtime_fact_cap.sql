@@ -1,16 +1,3 @@
--- Owning component: agent-runtime (ADR 0003 WP6 PR5 follow-up; forward-only, CREATE OR REPLACE).
--- Security review, F2/Info 2 on #1227: runtime facts (0286) and the facts agents write
--- (runtime.work_item_fact, 0261) shared one cap of 200 facts per item. A party could fill the
--- item with its own facts and silence the runtime's "not woken" notices, and a run of dropped
--- wakes could use up the room agents have for their own facts. This gives each its own cap:
--- 1. work_item_fact (0261) counts only facts whose source is not 'runtime' against its 200
---    ('work_item_limit' as before). Its body is otherwise the 0261 body, unchanged.
--- 2. work_item_runtime_fact (0286) counts only source 'runtime' facts against a cap of 50 per
---    item and returns false at the cap, as it did at 200 (it never raises for a full item). The
---    prompt shows only the newest 20 facts, so 50 is far more than a reader sees; a drop past the
---    cap still leaves its agent.message.dropped event and chat note.
--- An item can now hold up to 250 facts. Signatures, owners and grants are unchanged (restated
--- below as no-ops, so the file stands on its own).
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION runtime.work_item_fact(

@@ -17,29 +17,20 @@ const VALUE_PATH = /^\/v1\/secrets\/([^/]+)\/value$/;
 const PUBLIC_VALUES_PATH = /^\/v1\/secrets\/([^/]+)\/public-values$/;
 const RECORD_PATH = /^\/v1\/secrets\/([^/]+)\/record$/;
 const ONE_PATH = /^\/v1\/secrets\/([^/]+)$/;
-/** The id of the pending secret seedPendingSecret adds. */
 export const SEEDED_SECRET_ID = '00000000-0000-4000-8000-000000000001';
 
 const MIN_HEADERS = 2;
 const MAX_HEADERS = 4;
 const MIN_SECRET_VALUE_LENGTH = 8;
 
-/** Rows without their values: like the real API, the mock never keeps a secret value. */
 let rows: SecretSummary[] = [];
-/** The non-secret header values of `headers` secrets, by secret id. */
 const publicValues = new Map<string, { name: string; value: string }[]>();
 
-/** Forgets every secret. */
 export function resetSecrets(): void {
   rows = [];
   publicValues.clear();
 }
 
-/**
- * Adds a pending secret, as the agent's secrets tool would.
- * @param over - fields to change, such as the task that asked.
- * @returns the row.
- */
 export function seedPendingSecret(over: Partial<SecretSummary> = {}): SecretSummary {
   const row: SecretSummary = {
     id: SEEDED_SECRET_ID,
@@ -83,7 +74,6 @@ function refuse(res: Parameters<Handler>[1], status: number, code: string): void
 
 type Injections = SecretSummary['injections'];
 
-/** Whether `values` has one string per header, each secret one long enough. */
 function alignedWith(injections: Injections, values: unknown): values is string[] {
   if (!Array.isArray(values) || values.length !== injections.length) return false;
   return injections.every(({ secret }, index) => {
@@ -92,7 +82,6 @@ function alignedWith(injections: Injections, values: unknown): values is string[
   });
 }
 
-/** Keeps only the values of the headers that are not secret. */
 function keepPublic(row: SecretSummary, values: string[]): void {
   const kept = row.injections.flatMap(({ name, secret }, index) =>
     secret ? [] : [{ name, value: values[index] as string }],
@@ -100,7 +89,6 @@ function keepPublic(row: SecretSummary, values: string[]): void {
   publicValues.set(row.id, kept);
 }
 
-/** The injections of a create body: none outside `headers`; null when the values do not fit. */
 function injectionsOf(body: Record<string, unknown>): Injections | null {
   const { scheme, value, values, injections } = body;
   if (scheme !== 'headers') {
@@ -132,7 +120,6 @@ async function create(req: Parameters<Handler>[0], res: Parameters<Handler>[1]):
   sendJson(res, STATUS_CREATED, row);
 }
 
-/** Whether a set-value body fits the stored secret: `values` for `headers`, else `value`. */
 function fits(row: SecretSummary, { value, values }: Record<string, unknown>): boolean {
   if (row.scheme === 'headers') {
     return value === undefined && alignedWith(row.injections, values);
@@ -179,15 +166,6 @@ function deleteRecord(res: Parameters<Handler>[1], id: string): void {
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
-/**
- * Serves the secret routes: GET and POST /v1/secrets, PUT /v1/secrets/:id/value,
- * GET /v1/secrets/:id/public-values,
- * DELETE /v1/secrets/:id and DELETE /v1/secrets/:id/record. The list starts empty, so a chat shows no card unless a test seeds one.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to secrets.
- */
 export const handleSecrets: Handler = (req, res, url) => {
   const { pathname } = url;
   const value = req.method === 'PUT' ? VALUE_PATH.exec(pathname) : null;

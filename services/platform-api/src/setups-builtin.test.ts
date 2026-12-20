@@ -28,7 +28,6 @@ const SAVED = {
   sub_agents: false,
 };
 const DEVELOPER_SKILLS = [...DEV_SKILL_KEYS, ...ENGINEERING_SKILL_KEYS];
-/** What Developer adds over the default tools: run_job and the whole plan tool. */
 const DEVELOPER_ADDS = [
   { tool_id: 'computer', actions: ['run_job'] },
   { tool_id: PLAN_TOOL_ID, actions: [...PLAN_ACTION_NAMES] },
@@ -53,10 +52,6 @@ interface Spec {
 let skillRows: SkillRow[] = [];
 let active: { version: number; spec: Spec };
 
-/**
- * One user's runtime.user_setup (SAVED only) and runtime.skill_setting of AGENT; every other
- * statement (transaction control, tool defaults) gets no rows.
- */
 function fakePool(): pg.Pool {
   const result = (rows: unknown[]) => Promise.resolve({ rows, rowCount: rows.length });
   const query = vi.fn((sql: string, p: unknown[] = []) => {
@@ -99,7 +94,6 @@ interface SetupReq {
   tools: { toolId: string; version: number; actions: string[] }[];
   setup?: { key: string; subAgents: boolean; added: { toolId: string; actions: string[] }[] };
 }
-/** The registry's SetAgentSetup: a version check, then spec.tools and spec.setup replaced. */
 const setAgentSetup = vi.fn((r: SetupReq) => {
   if (r.expectedVersion !== active.version) {
     return Promise.reject(new ConnectError('version_conflict', Code.Aborted));
@@ -110,7 +104,6 @@ const setAgentSetup = vi.fn((r: SetupReq) => {
   active = { version: active.version + 1, spec: { tools, ...(setup ? { setup } : {}) } };
   return Promise.resolve({ definition: { version: active.version }, changed: true });
 });
-/** The tool registry: the seeded first-party tools, approved, with their real actions. */
 const getTool = vi.fn((r: { toolId: string }) => {
   const seed = FIRST_PARTY_TOOL_SEEDS.find((t) => t.id === r.toolId);
   if (seed === undefined) return Promise.reject(new ConnectError('nf', Code.NotFound));

@@ -1,6 +1,3 @@
-//! Tests of `LinuxHostTools` against the real binaries (`cp`, `mkfs.ext4`, `e2fsck`, `resize2fs`)
-//! and of the recording fake that stands in for it.
-
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::MetadataExt;
@@ -8,11 +5,9 @@ use std::os::unix::fs::MetadataExt;
 use super::fake::{Call, Check, FakeHostTools};
 use super::*;
 
-/// Where an ext4 superblock's magic and volume label start in the image.
 const MAGIC_AT: u64 = 1024 + 0x38;
 const LABEL_AT: u64 = 1024 + 0x78;
 
-/// A 64 MiB file with 4 KiB of data at its start and end, holes in between.
 fn sparse_file(path: &Path) {
     let mut f = File::create(path).unwrap();
     f.set_len(64 << 20).unwrap();
@@ -34,7 +29,6 @@ fn read_at(path: &Path, at: u64, len: usize) -> Vec<u8> {
     got
 }
 
-/// A sparse file of `bytes`, as the caller makes it before asking for a filesystem.
 fn empty_image(dir: &Path, name: &str, bytes: u64) -> std::path::PathBuf {
     let path = dir.join(name);
     File::create(&path).unwrap().set_len(bytes).unwrap();

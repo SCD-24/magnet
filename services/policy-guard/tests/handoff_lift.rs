@@ -1,6 +1,3 @@
-//! The taint ASK on agent hand-offs by gate mode, through the public handlers (DB-gated on
-//! `DATABASE_URL`): enforce lifts it on messages, delegations and room posts. Rooms are in `room_chain.rs`,
-//! the pure stage order in `eval/tests/messages.rs` and `eval/delegate_tests.rs`.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -17,7 +14,6 @@ use policy_guard::eval::REASON_HANDOFF_LIFTED;
 const REASON_TAINTED: &str = "tainted_input";
 const REASON_LIFTED_HOST: &str = "taint_lifted_approved_host";
 
-/// `mode` with an agent that may delegate to a sibling; returns the sibling's id.
 async fn with_recipient(mode: GateMode) -> Option<(Fixture, String)> {
     let mut f = Fixture::new(mode).await?;
     let recipient = f.seed.sibling().await.agent;
@@ -42,7 +38,6 @@ fn tainted(mut req: ActionRequest) -> ActionRequest {
     req
 }
 
-/// A tainted worker action on an internal destination.
 fn internal(f: &Fixture, tool_ref: &str, destination: &str) -> ActionRequest {
     let mut req = tainted(f.seed.request());
     req.tool_ref = tool_ref.into();
@@ -132,7 +127,6 @@ async fn enforce_passes_a_tainted_room_post_with_no_card_and_a_user_ask_rule_sti
     f.seed.cleanup().await;
 }
 
-/// A tainted connector write on an allowlisted host: lifted only in enforce.
 fn assert_connector_write(mode: GateMode, write: &ActionOutcome) {
     if mode == GateMode::Enforce {
         assert_eq!(write.reason, REASON_LIFTED_HOST, "{write:?}");

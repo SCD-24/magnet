@@ -1,18 +1,14 @@
 import { z } from 'zod';
 
-/** Maximum characters of one guidance section's text (default or the user's override). */
 export const SYSTEM_GUIDANCE_MAX_CHARS = 4000;
 
-/** One built-in guidance section: the user may edit its text or reset it to `defaultText`. */
 export interface SystemGuidanceDefinition {
-  /** Stable key; also the `key` column CHECK of the override table (migration 0078). */
   readonly key: string;
   readonly title: string;
   readonly description: string;
   readonly defaultText: string;
 }
 
-/** The built-in guidance sections, in display order. Facts (tools, grants, placement) are not guidance. */
 export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
   {
     key: 'computer_use',
@@ -63,16 +59,13 @@ export const SYSTEM_GUIDANCE_SECTIONS: readonly SystemGuidanceDefinition[] = [
   },
 ];
 
-/** The keys of {@link SYSTEM_GUIDANCE_SECTIONS}, in the same order. */
 export const SYSTEM_GUIDANCE_KEYS: readonly string[] = SYSTEM_GUIDANCE_SECTIONS.map((s) => s.key);
 
-/** Body of `PUT /v1/me/system-guidance/:key`: the user's replacement text (use DELETE to reset). */
 export const PutSystemGuidance = z
   .object({ text: z.string().min(1).max(SYSTEM_GUIDANCE_MAX_CHARS) })
   .strict();
 export type PutSystemGuidance = z.infer<typeof PutSystemGuidance>;
 
-/** One section as the API returns it: `text` is the effective text (override or default). */
 export const SystemGuidanceSection = z.object({
   key: z.string(),
   title: z.string(),
@@ -83,6 +76,5 @@ export const SystemGuidanceSection = z.object({
 });
 export type SystemGuidanceSection = z.infer<typeof SystemGuidanceSection>;
 
-/** Response of `GET /v1/me/system-guidance`. */
 export const SystemGuidanceList = z.object({ sections: z.array(SystemGuidanceSection) });
 export type SystemGuidanceList = z.infer<typeof SystemGuidanceList>;

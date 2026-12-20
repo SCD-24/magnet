@@ -1,7 +1,3 @@
-//! `IntrospectMcpServer`: lists a registered MCP server's tools for the tool registry. The guard
-//! builds and signs the `tools/list` body and dispatches it through the Connector Runner; the
-//! page counter travels inside the cursor it hands out. Logs only; no decision row.
-
 use exec_token::{body_hash, Claims, Destination, AUDIENCE_EGRESS_PROXY, MAX_TOKEN_TTL_SECS};
 use guard_proto::guard::v1::{
     ExecuteRequest, IntrospectMcpServerRequest, IntrospectMcpServerResponse,
@@ -17,26 +13,16 @@ use crate::config::TOOL_REGISTRY_WORKLOAD;
 use crate::eval::parse_destination;
 use crate::token;
 
-/// Tool ref the Connector Runner serves introspection under.
 const TOOL_REF: &str = "mcp_introspect@1:list";
-/// HTTP method of the introspection request.
 const METHOD: &str = "POST";
-/// Agent and task id of an introspection, which belongs to no agent or task.
 const ZERO_ULID: &str = "00000000000000000000000000";
-/// JSON-RPC version of every MCP request.
 const JSONRPC_VERSION: &str = "2.0";
-/// JSON-RPC method of an MCP tool listing.
 const METHOD_TOOLS_LIST: &str = "tools/list";
-/// Separates the page number from the server's cursor in the cursor handed to the caller.
 const CURSOR_SEP: char = ':';
-/// Number of the first page of a listing.
 const FIRST_PAGE: u32 = 1;
-/// Most pages one chain of cursors may fetch.
 pub const MAX_PAGES: u32 = 10;
-/// Stable message of the status returned when a listing runs past [`MAX_PAGES`].
 const PAGE_LIMIT: &str = "introspection_page_limit";
 
-/// Refuses every workload except the tool registry.
 pub fn check_tool_registry(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == TOOL_REGISTRY_WORKLOAD {
         Ok(())
@@ -45,7 +31,6 @@ pub fn check_tool_registry(peer: &SpiffeId) -> Result<(), Status> {
     }
 }
 
-/// The RFC 8785 canonical `tools/list` request for `id`; `params.cursor` only when `cursor` is set.
 #[must_use]
 pub fn tools_list_envelope(id: &str, cursor: &str) -> Vec<u8> {
     let mut envelope = json!({
@@ -59,7 +44,6 @@ pub fn tools_list_envelope(id: &str, cursor: &str) -> Vec<u8> {
     ::action_hash::canonicalize(&envelope)
 }
 
-/// The page number and the server's cursor inside the caller's `cursor` (empty: the first page).
 fn parse_cursor(cursor: &str) -> Result<(u32, &str), Status> {
     if cursor.is_empty() {
         return Ok((FIRST_PAGE, ""));
@@ -76,7 +60,6 @@ fn parse_cursor(cursor: &str) -> Result<(u32, &str), Status> {
     Ok((page, server))
 }
 
-/// The cursor for the page after `page`, given the server's `next` cursor (empty on the last page).
 fn next_cursor(page: u32, next: &str) -> Result<String, Status> {
     if next.is_empty() {
         return Ok(String::new());
@@ -87,7 +70,6 @@ fn next_cursor(page: u32, next: &str) -> Result<String, Status> {
     Ok(format!("{}{CURSOR_SEP}{next}", page + 1))
 }
 
-/// Runner error codes passed on verbatim, besides the [`CODE_PREFIXES`] families.
 const KNOWN_CODES: [&str; 8] = [
     "mcp_server_request_refused",
     "mcp_protocol_unsupported",
@@ -98,15 +80,10 @@ const KNOWN_CODES: [&str; 8] = [
     "response_too_large",
     "timeout",
 ];
-/// Runner error code families (`egress_<reason>`, `upstream_<status>`) passed on verbatim.
 const CODE_PREFIXES: [&str; 2] = ["egress_", "upstream_"];
-/// Runner code of a destination the egress proxy refused as private.
 const DESTINATION_PRIVATE: &str = "egress_destination_private";
-/// Message of the status for [`DESTINATION_PRIVATE`]: the registry's user-facing code, then the code.
 const SERVER_PRIVATE_MESSAGE: &str = "mcp_server_private: egress_destination_private";
 
-/// The status for a runner error `code`, or `None` when `code` is not a known runner code. The
-/// message is the code itself: nothing the server sent is ever copied into it.
 fn runner_error_status(code: &str) -> Option<Status> {
     if code == DESTINATION_PRIVATE {
         return Some(Status::failed_precondition(SERVER_PRIVATE_MESSAGE));
@@ -117,14 +94,12 @@ fn runner_error_status(code: &str) -> Option<Status> {
     (family || KNOWN_CODES.contains(&code)).then(|| Status::failed_precondition(code))
 }
 
-/// Whether `s` is non-empty and made of `[a-z0-9_]` only.
 fn is_code_suffix(s: &str) -> bool {
     !s.is_empty()
         && s.bytes()
             .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
 }
 
-/// The tools array (as JSON text) and the server's next cursor of a runner result.
 fn parse_page(result: &[u8]) -> Result<(String, String), Status> {
     let invalid = || Status::internal("introspect_result_invalid");
     let Ok(Value::Object(mut top)) = serde_json::from_slice(result) else {
@@ -148,7 +123,6 @@ fn parse_page(result: &[u8]) -> Result<(String, String), Status> {
     Ok((tools.to_string(), next))
 }
 
-/// Claims of the 60 s token for `body` sent to `dst` with `credential_handle`.
 fn claims(user_id: &str, (jti, dst, cred): (&str, Destination, &str), body: &[u8]) -> Claims {
     let now = token::unix_now();
     Claims {
@@ -169,7 +143,6 @@ fn claims(user_id: &str, (jti, dst, cred): (&str, Destination, &str), body: &[u8
     }
 }
 
-/// Lists one page of the MCP server `req.url`.
 pub async fn handle(
     deps: &Deps,
     req: IntrospectMcpServerRequest,

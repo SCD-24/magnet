@@ -41,7 +41,6 @@ fn file(content_type: &str) -> PastedFileRow {
     }
 }
 
-/// The user's web-app message pasting [`PATH`], with its stored text row.
 fn row() -> PasteViewRow {
     PasteViewRow {
         event_type: "message.received".into(),
@@ -56,7 +55,6 @@ fn web() -> Vec<String> {
     vec!["web".to_string()]
 }
 
-/// The labels left after a view of `args` by `tp` with `row` found.
 fn after(tp: &TaskPrincipal, tool_ref: &str, args: &Value, row: PasteViewRow) -> Vec<String> {
     let call = ViewCall {
         tool_ref,
@@ -137,7 +135,6 @@ fn a_ref_of_another_version_or_sha_keeps_web() {
     }
 }
 
-/// The starting message carries no paste of the file: its paste is on another message.
 #[test]
 fn a_paste_only_on_another_message_keeps_web() {
     let mut other = row();

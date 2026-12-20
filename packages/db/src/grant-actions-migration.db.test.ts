@@ -65,7 +65,6 @@ describe.skipIf(!dbUrl)('grant actions migration 0222 (integration)', () => {
   it('backfills the allowlist actions, unions duplicate entries, leaves unmatched grants NULL', async () => {
     await c.query('BEGIN');
     try {
-      // The migration is re-applied after the seed: lock before any table is touched.
       await lockMigrationDdl(c);
       const agent = await seedAgent([
         { tool_id: 'files', version: 1, actions: ['read', 'list'] },
@@ -81,7 +80,6 @@ describe.skipIf(!dbUrl)('grant actions migration 0222 (integration)', () => {
         other: [],
         gone: null,
       });
-      // idempotent: a second run changes nothing.
       await reapplyMigrationSql(c, MIGRATION);
       expect((await actionsOf(agent)).files).toEqual(['list', 'read', 'write']);
     } finally {
@@ -89,8 +87,6 @@ describe.skipIf(!dbUrl)('grant actions migration 0222 (integration)', () => {
     }
   });
 
-  // Migration 0222_grant_actions bounded the insert, 0222_web_reach_tools (which sorts after it)
-  // redefined the policy without the bound; 0259 restores it. This runs on the fully migrated schema.
   it('bounds the actions of an INSERT by registry_service: no NULL element, at most 100', async () => {
     const insert = `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id, actions)
                     VALUES ($1, 'files', 'allow', $2, $3::text[])`;

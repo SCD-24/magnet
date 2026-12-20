@@ -40,11 +40,9 @@ import { useProviderGate } from '../onboarding/providerGate';
 
 export { NO_WAKE_HINT, mentionHandles } from './RoomComposer';
 
-/** Props of RoomPane; the PaneLinks (spread in by ChatView) are what slash commands navigate with. */
 export interface RoomPaneProps extends PaneLinks {
   room: Room;
   agents: Agent[];
-  /** Any known agent; required by useChat but unused for rooms. */
   agent: Agent;
   api: Api;
   stream: StreamFactory;
@@ -54,22 +52,12 @@ export interface RoomPaneProps extends PaneLinks {
   mobile: boolean;
   drawer: RailDrawer;
   focusComposer?: boolean;
-  /** Agents with unread replies in their 1:1 chat; their member rows show a dot. */
   unreadIds?: ReadonlySet<string>;
-  /** Opens an agent's 1:1 chat (a member row was chosen). */
   onOpenAgent?: (agentId: string) => void;
-  /** Opens the New agent modal (the member list has no agent left to add). */
   onNewAgent?: () => void;
-  /**
-   * Opens the New agent modal so that `onCreated` runs with the new agent instead of opening its
-   * chat. With it, "New agent" inside the room adds the agent to the room and stays in it.
-   */
   onNewAgentThen?: (onCreated: (agent: Agent) => void) => void;
-  /** Called with the room the Platform returned after a lead change. */
   onRoomChange?: (room: Room) => void;
-  /** Opens an agent's chat at a thread and message (a routine delivery's "View run"). */
   onOpenAgentChat?: ThreadProps['onOpenAgentChat'];
-  /** The rail's trackers, from which a member's row shows the delegates it waits on. */
   delegates?: DelegateSources;
 }
 
@@ -81,10 +69,6 @@ interface ConversationProps extends RoomPaneProps {
   loaded: ReturnType<typeof useRoomMembers>;
 }
 
-/**
- * One placeholder per woken agent, created together and kept in task order; each agent's phase
- * and tool lines are its own, and an open approval of its task makes it wait on the user instead.
- */
 function placeholders(chat: Chat, agents: Agent[]): AgentPlaceholder[] {
   const { approvals: list, ui } = chat.approvals.state;
   const waiting = new Set(
@@ -124,15 +108,11 @@ type RoomThreadProps = Pick<
 > & {
   chat: Chat;
   membership: RoomMembership;
-  /** Hands a chip's text to the composer. */
   onPick: (text: string) => void;
-  /** Slash command notices, shown in the thread (or under the empty line). */
   notices: CommandHost;
-  /** The new agent whose add failed, for the empty room's line. */
   failedAddId?: string | null;
 };
 
-/** The empty room: who answers, first messages, and the agents that could join. */
 function RoomEmpty(props: RoomThreadProps) {
   const { room, agents, members, detail, membership } = props;
   return (
@@ -149,7 +129,6 @@ function RoomEmpty(props: RoomThreadProps) {
   );
 }
 
-/** The placeholders, each with the delegates its member waits on. */
 function pendingRows({ chat, agents, delegates }: RoomThreadProps): AgentPlaceholder[] {
   return withDelegates(placeholders(chat, agents), chat.state.turns, agents, delegates);
 }
@@ -180,7 +159,6 @@ function RoomThread(props: RoomThreadProps) {
   );
 }
 
-/** The room's thread, told which of its tasks have sub-agents to list. */
 function RoomThreadWithSubAgents(props: Parameters<typeof RoomThread>[0]) {
   return (
     <SubAgentSignals state={props.chat.state}>
@@ -189,7 +167,6 @@ function RoomThreadWithSubAgents(props: Parameters<typeof RoomThread>[0]) {
   );
 }
 
-/** The room's membership changes, shared by the Members control and the "Pick a lead" prompt. */
 function useMembership(props: ConversationProps): RoomMembership {
   const { agents, detail, loaded, api, onUnauthorized, onRoomChange } = props;
   const handleOf = (id: string): string => agents.find((a) => a.id === id)?.handle ?? id;
@@ -222,7 +199,6 @@ function MembersControl(props: WithMembership) {
 
 const NO_UNREAD: ReadonlySet<string> = new Set();
 
-/** The room's chat and its membership changes. */
 function useConversation(props: ConversationProps) {
   const { room, agent, api, stream, newId, stepUp, onUnauthorized } = props;
   const target = useMemo(() => ({ id: room.id }), [room.id]);
@@ -233,7 +209,6 @@ function useConversation(props: ConversationProps) {
   return { chat, membership: useMembership(props), commands, meta, draft, pick };
 }
 
-/** The room's slash commands; a room change also reloads the members it shows. */
 function useCommands(props: ConversationProps, chat: Chat, onThreadState: ThreadMeta['setState']) {
   const { agents, api, members, detail, loaded, onUnauthorized } = props;
   const onRoomChange = (room: Room): void => {
@@ -254,7 +229,6 @@ function useCommands(props: ConversationProps, chat: Chat, onThreadState: Thread
   });
 }
 
-/** The composer draft a chip fills in; each pick gets a new nonce so the composer takes it. */
 function useDraft() {
   const [draft, setDraft] = useState<ComposerDraft | undefined>();
   const pick = (text: string): void =>
@@ -264,7 +238,6 @@ function useDraft() {
 
 type BodyParts = ReturnType<typeof useConversation>;
 
-/** The conversation column: thread, prompts, status and composer, one drop scope for files. */
 function RoomBody(props: ConversationProps & BodyParts & { failedAddId?: string | null }) {
   const { room, members, detail, chat, membership, commands, meta, draft, pick } = props;
   return (
@@ -287,12 +260,6 @@ function RoomBody(props: ConversationProps & BodyParts & { failedAddId?: string 
   );
 }
 
-/**
- * "New agent" from inside a room: the created agent joins this room and the user stays in it, with
- * the composer focused; a failed add shows in the empty room. Without `onNewAgentThen` the plain `onNewAgent` is kept. The add runs in an
- * effect, once the session lists the agent, so the announcement can name its handle; the modal
- * has handed focus back by then, and the button that opened it may be gone, so the composer takes it.
- */
 function useNewAgentInRoom(props: ConversationProps, membership: RoomMembership) {
   const { agents, onNewAgentThen } = props;
   const main = useRef<HTMLDivElement>(null);
@@ -331,7 +298,6 @@ function RoomConversation(props: ConversationProps) {
   );
 }
 
-/** The agents that are members of the room. */
 function useMembers(props: RoomPaneProps) {
   const { room, agents, api, onUnauthorized } = props;
   const loaded = useRoomMembers(api, room.id, onUnauthorized, room);
@@ -341,13 +307,6 @@ function useMembers(props: RoomPaneProps) {
   return { loaded, members };
 }
 
-/**
- * A room: its header (title and the Members control) above a conversation that reuses the thread
- * and composer, with the room id as the thread id. The composer autocompletes only members and
- * is disabled when the room is archived.
- * @param props - the room, the agents, backend, stream and layout controls.
- * @returns the room pane.
- */
 export function RoomPane(props: RoomPaneProps) {
   const { room, mobile, drawer } = props;
   const { loaded, members } = useMembers(props);

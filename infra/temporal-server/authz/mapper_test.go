@@ -21,7 +21,6 @@ func uri(t *testing.T, raw string) *url.URL {
 	return u
 }
 
-// infoWith builds the AuthInfo the interceptor hands over for a verified client leaf with these URI SANs.
 func infoWith(t *testing.T, uris ...string) *authorization.AuthInfo {
 	t.Helper()
 	leaf := &x509.Certificate{}

@@ -21,7 +21,6 @@ const run = (over: Partial<LearnRun> = {}): LearnRun => ({
   ...over,
 });
 
-/** An active lesson at a shape learned in two tasks, as the lifecycle builds it. */
 function child(id: string, shape: CallShape, over: Partial<Candidate> = {}, clean = true): Lesson {
   const candidates: Candidate[] = [1, 2].map((d) => ({
     ...{ tool: shape.tool, program: shape.program, subcommand: shape.subcommand },

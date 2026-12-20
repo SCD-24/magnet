@@ -23,43 +23,23 @@ const STATES: AgentMarkState[] = ['idle', 'thinking', 'working', 'waiting', 'blo
 const SEEDS = [1, 0x9e3779b1, 123456789];
 const FRAME_S = 1 / 30;
 const SPAN_S = 12;
-/** How often a state is sampled to blend into another, s, and how far each blend has gone. */
 const BLEND_EVERY_S = 0.5;
 const BLEND_KS = [0.25, 0.5, 0.75];
-/** The ring's stroke (agentMark.css) and the size the ring is judged at, CSS px. */
 const RING_STROKE_PX = 2;
 const JUDGED_PX = 32;
-/**
- * Most a moving mark may reach past its box, mark units: 2px at 24px and 6px at 72px. The
- * largest seen at MARK_FIT 1.5 is about 12.7 (1.6px at 24px, 4.7px at 72px).
- */
 const MAX_SPILL = 16;
 const UNITS_PER_PX = MARK_SIZE / JUDGED_PX;
-/**
- * The done spin is checked every FINE_S, and its silhouette's edges may move at most MAX_STEP_PX
- * at 32px per step: a smooth turn moves about 0.1px in a ms, a jump moves as far at any step.
- */
 const FINE_S = 1 / 1000;
 const MAX_STEP_PX = 0.5;
-/** Least width of each copy at 32px, CSS px, edge-on included. */
 const MIN_COPY_PX = 1.5;
-/** Least share of the box the still magnet spans across its wider side: it fills the box. */
 const MIN_FILL = 0.9;
-/**
- * Most a waiting or blocked mark's ring, its stroke included, reaches past the box at 32px, CSS
- * px. The largest seen is about 3.3; the rail, header and thread rows keep 12px
- * between the avatar and the handle, and at least 8px to the row's edge and focus ring.
- */
 const MAX_RING_SPILL_PX = 6;
-/** How far a ring point may stray from RING_GAP, mark units (the corners are polygons). */
 const GAP_TOLERANCE = 0.25;
-/** Ring checks take every few frames and blends: the ring is smooth in the pose. */
 const RING_SAMPLE = 3;
 const BLEND_SAMPLE = 97;
 
 const apply = (m: Matrix, p: Point) => applyMatrix(m, p);
 
-/** Every frame of every state the clock can show, done's celebration included. */
 function* poses() {
   for (const state of STATES)
     for (const seed of SEEDS)
@@ -69,7 +49,6 @@ function* poses() {
       }
 }
 
-/** Each state's still pose under reduced motion, and every few frames of each state. */
 const sampled = (state: AgentMarkState): Pose[] => [
   statePose({ state, time: 0, stateAge: 0, seed: 1, reducedMotion: true }),
   ...Array.from({ length: SPAN_S / BLEND_EVERY_S }, (_, i) =>
@@ -77,7 +56,6 @@ const sampled = (state: AgentMarkState): Pose[] => [
   ),
 ];
 
-/** Poses part way through a change between two states, as the animator eases them. */
 function* blends() {
   const all = STATES.map(sampled);
   for (const [i, from] of all.entries())
@@ -86,23 +64,19 @@ function* blends() {
         yield* from.flatMap((a) => to.flatMap((b) => BLEND_KS.map((k) => blendPoses(a, b, k))));
 }
 
-/** The magnet's outline points on screen in a pose, both copies included. */
 const onScreen = (pose: Pose): Point[] =>
   magnetPoints(viewBasis(pose)).map((p) => apply(rootMatrix(pose), p));
 
-/** Least and greatest coordinate, x or y, of the magnet in a pose. */
 function extent(pose: Pose): { lo: number; hi: number } {
   const all = onScreen(pose).flat();
   return { lo: Math.min(...all), hi: Math.max(...all) };
 }
 
-/** How far a pose reaches past the viewBox, mark units; 0 or less when it stays inside. */
 const spill = (pose: Pose) => {
   const { lo, hi } = extent(pose);
   return Math.max(-lo, hi - MARK_SIZE);
 };
 
-/** The done turn every `step` seconds, once per seed. */
 function* doneTurns(step: number): Generator<Pose[]> {
   const frames = Math.ceil(DONE_TURN_S / step);
   for (const seed of SEEDS)
@@ -111,14 +85,12 @@ function* doneTurns(step: number): Generator<Pose[]> {
     );
 }
 
-/** The bounding box of some points: x0, y0, x1, y1. */
 function boxOf(points: Point[]): number[] {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
-/** Each copy's points on screen in a pose, back to front. */
 function copiesOnScreen(pose: Pose): Point[][] {
   const points = onScreen(pose);
   const per = points.length / RAISE_SLICES;
@@ -156,7 +128,6 @@ describe('slab', () => {
     const away = { ...basePose(), yaw: Math.PI - 0.3 };
     const frame = slabFrame(away);
     expect(frame.front).toBe(false);
-    // Turned away, the copies swap depths, so the one painted last is still the nearest.
     expect(frame.raised).toEqual(
       [...raiseDepths()].reverse().map((z) => toTransform(planeMatrix(viewBasis(away), z))),
     );
@@ -191,7 +162,6 @@ describe('slab', () => {
   });
 });
 
-/** Distance from a point to a segment. */
 function toSegment(p: Point, a: Point, b: Point): number {
   const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
   const k = Math.max(
@@ -201,7 +171,6 @@ function toSegment(p: Point, a: Point, b: Point): number {
   return Math.hypot(p[0] - a[0] - k * dx, p[1] - a[1] - k * dy);
 }
 
-/** The silhouette of a pose on screen, and the ring round it. */
 function ringOf(pose: Pose) {
   const outline = convexHull(onScreen(pose));
   const gaps = ringPoints(pose).map((p) =>
@@ -211,7 +180,6 @@ function ringOf(pose: Pose) {
 }
 
 describe('ring', () => {
-  /** Every RING_SAMPLE-th frame of the ring states, their still poses, and blends. */
   const ringPoses = () => [
     ...[...poses()].filter(
       (p, i) => (p.eyes.slit === 1 || p.marks.bang === 1) && i % RING_SAMPLE === 0,

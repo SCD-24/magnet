@@ -18,7 +18,6 @@ const access = {
   openFiles: jest.fn(),
 };
 
-/** A chat view (the stray-drop handlers) around a conversation with a composer, as ChatView builds it. */
 function renderChat(props: Partial<React.ComponentProps<typeof Composer>>) {
   render(
     <SharedImageProvider value={access}>
@@ -65,7 +64,6 @@ describe('a file dropped on a chat that refuses files (#1259)', () => {
     expect(fireEvent.dragOver(thread, { dataTransfer: over })).toBe(false);
     expect(over.dropEffect).toBe('none');
     expect(fireEvent.drop(thread, { dataTransfer: files() })).toBe(false);
-    // The header is outside the conversation: the chat view cancels it, with no note of its own.
     expect(fireEvent.drop(header, { dataTransfer: files() })).toBe(false);
     await settle();
     expect(uploadMock).not.toHaveBeenCalled();

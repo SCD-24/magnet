@@ -1,4 +1,3 @@
-//! The control lock through the lifecycle: gating the VM daemon, handoff and expiry.
 mod common;
 
 use std::sync::Arc;
@@ -184,7 +183,6 @@ async fn activity_keeps_the_hold_and_losing_the_last_viewer_starts_a_grace_perio
     assert_eq!(gates(&e).last(), Some(&false));
 }
 
-/// The last `computer.control_changed` event: whom it handed the lock to, and why.
 fn last_change(e: &Env) -> (ControlState, String) {
     let ev = e.locks.events().pop().unwrap();
     (ev.to, ev.reason)
@@ -221,7 +219,6 @@ async fn each_way_back_hands_the_lock_to_the_agent_with_its_reason() {
 async fn a_tab_closed_or_a_failed_hand_back_is_returned_to_the_agent_by_the_timeouts() {
     let e = env().await;
     let c = &e.lifecycle.control;
-    // A tab closed without handing back: the viewer is gone.
     c.apply(USER, AGENT, Action::TakeOver, None).await.unwrap();
     c.viewer_opened(USER, AGENT).await;
     c.viewer_closed(USER, AGENT).await;
@@ -229,7 +226,6 @@ async fn a_tab_closed_or_a_failed_hand_back_is_returned_to_the_agent_by_the_time
     assert_eq!(c.tick().await, 1);
     assert_eq!(c.get(USER, AGENT).await.unwrap().state, ControlState::Agent);
 
-    // A hand back that fails (here on a stale version) leaves the hold to the idle timeout.
     let held = c.apply(USER, AGENT, Action::TakeOver, None).await.unwrap();
     c.apply(USER, AGENT, Action::HandBack, Some(held.version - 1))
         .await
@@ -245,7 +241,6 @@ async fn a_tab_closed_or_a_failed_hand_back_is_returned_to_the_agent_by_the_time
     assert_eq!(gates(&e).last(), Some(&false));
 }
 
-/// Waking does not push the hold by itself: the next `ensure_desktop` does (desktop.rs).
 #[tokio::test]
 async fn a_hold_survives_sleep_and_wake_and_the_next_desktop_ensure_pushes_it_again() {
     let e = env().await;
@@ -273,8 +268,6 @@ async fn a_hold_survives_a_reset_and_the_next_desktop_ensure_pushes_it_again() {
     assert_eq!(gates(&e), [true, true]);
 }
 
-/// FINDING: a restart is refused during a hold (restart.rs `check_restart`), so it never needs a
-/// re-push.
 #[tokio::test]
 async fn a_restart_is_refused_while_the_user_holds_the_lock() {
     let e = act::env();
@@ -291,8 +284,6 @@ async fn a_restart_is_refused_while_the_user_holds_the_lock() {
     assert_eq!(c.get(USER, AGENT).await.unwrap().state, ControlState::User);
 }
 
-/// FINDING: the hold is refused at the claim, before `prepare` reaches `ensure_desktop`, so an
-/// agent input during a hold never re-pushes `SetControl`; the runtime check is what stops it.
 #[tokio::test]
 async fn a_failed_set_control_push_still_keeps_agent_input_from_the_desktop() {
     let e = act::env();
@@ -331,10 +322,8 @@ async fn a_failed_set_control_push_still_keeps_agent_input_from_the_desktop() {
     );
 }
 
-/// A second agent of `USER`, placed like `AGENT` on the user's shared VM.
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
 
-/// `AGENT` and `OTHER_AGENT` both have a desktop on the shared VM, and the user holds `AGENT`.
 async fn shared_vm_with_agent_held() -> act::Env<Fixture> {
     let e = act::env();
     e.f.store.add_agent(USER, OTHER_AGENT);
@@ -346,7 +335,6 @@ async fn shared_vm_with_agent_held() -> act::Env<Fixture> {
     e
 }
 
-/// `OTHER_AGENT` clicks under a fresh ALLOW decision.
 #[allow(clippy::result_large_err)]
 async fn other_clicks(e: &act::Env<Fixture>) -> Result<(), tonic::Status> {
     let decision_id = ulid::Ulid::generate().to_string();
@@ -361,7 +349,6 @@ async fn other_clicks(e: &act::Env<Fixture>) -> Result<(), tonic::Status> {
     e.lifecycle.execute_action(&req, &input).await.map(|_| ())
 }
 
-/// `AGENT`'s hold is still in the lock row and its input is still refused.
 async fn assert_agent_still_held(e: &act::Env<Fixture>) {
     let row = e.lifecycle.control.get(USER, AGENT).await.unwrap();
     assert_eq!(row.state, ControlState::User);
@@ -369,8 +356,6 @@ async fn assert_agent_still_held(e: &act::Env<Fixture>) {
     assert_eq!(err.message(), "control_held_by_user");
 }
 
-/// KNOWN GAP (today's behaviour): the lock is per (user, agent) and the shared VM per user, so a
-/// hold on one agent neither pauses nor gates another agent on the same VM.
 #[tokio::test]
 async fn while_one_agent_is_held_another_agent_on_the_shared_vm_keeps_working() {
     let e = shared_vm_with_agent_held().await;
@@ -393,10 +378,6 @@ async fn while_one_agent_is_held_another_agent_on_the_shared_vm_keeps_working() 
     assert_agent_still_held(&e).await;
 }
 
-/// KNOWN GAP (today's behaviour): a click is not control-free, so `prepare` calls `ensure_running`,
-/// whose `renew_if_due` resets the shared VM under the held agent (the later `renew_if_due` in
-/// `ensure_desktop` then finds nothing due); neither call site checks a lock. restart.rs
-/// `check_restart` would refuse, a renewal does not. The hold survives the reset.
 #[tokio::test]
 async fn another_agents_action_resets_the_shared_vm_for_renewal_during_a_hold() {
     let e = shared_vm_with_agent_held().await;

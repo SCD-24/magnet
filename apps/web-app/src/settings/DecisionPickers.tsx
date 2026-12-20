@@ -30,13 +30,11 @@ interface PickerProps {
   label: string;
   value: string;
   options: Option[];
-  /** The saved choice's value and status; a non-ok status warns while it is still chosen. */
   saved: { value: string; label: string; status?: ModelTierStatus };
   disabled: boolean;
   onChange: (value: string) => void;
 }
 
-/** Status warning in words, so it never relies on colour alone. */
 function Warning({ id, status }: { id: string; status: Exclude<ModelTierStatus, 'ok'> }) {
   return (
     <p id={id} className="provider-warning">
@@ -45,7 +43,6 @@ function Warning({ id, status }: { id: string; status: Exclude<ModelTierStatus, 
   );
 }
 
-/** The saved choice as a disabled option when the list no longer offers it. */
 function SavedOption({ saved, options }: Pick<PickerProps, 'saved' | 'options'>) {
   if (saved.value === '' || options.some((o) => o.value === saved.value)) return null;
   return <option value={saved.value} disabled>{`${saved.label} (not connected)`}</option>;
@@ -64,7 +61,6 @@ function Options({ options, saved }: Pick<PickerProps, 'saved' | 'options'>) {
   );
 }
 
-/** A labelled select over `options` only, with the not-connected warning tied to it. */
 function Picker(props: PickerProps) {
   const { id, label, value, options, saved } = props;
   const status = saved.status;
@@ -154,11 +150,9 @@ function CatalogNote({ catalog }: { catalog: ModelCatalog }) {
   return null;
 }
 
-/** Props of RoutingForm. */
 export interface RoutingFormProps {
   d: Decisions;
   data: DecisionsData;
-  /** The connected providers' models, from the same call the agent model picker uses. */
   catalog: ModelCatalog;
 }
 
@@ -200,7 +194,6 @@ function AllowStronger({ d }: { d: Decisions }) {
 const SAVE_HINT_ID = 'decisions-save-hint';
 const SAVE_HINT = 'Change a setting to save.';
 
-/** The submit button; while nothing has changed, a text hint beside it says why it is blocked. */
 function SaveButton({ unchanged, saving }: { unchanged: boolean; saving: boolean }) {
   return (
     <div className="settings-actions">
@@ -221,11 +214,6 @@ function SaveButton({ unchanged, saving }: { unchanged: boolean; saving: boolean
   );
 }
 
-/**
- * The decider, the three tier models and allow_stronger, saved together.
- * @param props - the decisions state, its loaded data and the model catalogue.
- * @returns the form.
- */
 export function RoutingForm({ d, data, catalog }: RoutingFormProps) {
   const unchanged = sameDraft(d.draft, draftOf(data.routing));
   const submit = (event: FormEvent): void => {

@@ -10,7 +10,6 @@ const VERSION = '1.4.0+abc1234';
 const BUILT_AT = '2026-11-12T08:30:00Z';
 const CALLER = { userId: 'u1', username: 'alice', defaultAgentId: 'a1' };
 
-/** GET /v1/me body for a config parsed from `env`. */
 async function meBody(env: Record<string, string>): Promise<Record<string, unknown>> {
   const end = vi.fn();
   const res = { writeHead: vi.fn(), end } as unknown as ServerResponse;

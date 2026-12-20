@@ -2,47 +2,34 @@ import { INTERNAL_EVENT_TYPES, neutralisePlatformMark } from '@magnet/runtime-co
 import { parseSchedule } from '@magnet/runtime-contracts/schedule';
 import { z } from 'zod';
 
-/** Goal used for a schedule trigger that declares none. */
 export const DEFAULT_SCHEDULE_GOAL = 'Run your scheduled routine.';
-/** Goal used for an event trigger that declares none. */
 export const DEFAULT_EVENT_GOAL = 'Handle the event that just arrived.';
-/** Max length of the user text handed to a task. */
 export const MAX_USER_TEXT_CHARS = 8000;
-/** Closing tag of the untrusted event envelope. */
 export const UNTRUSTED_CLOSE_TAG = '</untrusted_event>';
-/** Max length of the type/source attribute values in the envelope. */
 export const MAX_ATTR_CHARS = 200;
-/** Max length of the goal when an event is appended (leaves room for the payload). */
 export const MAX_GOAL_CHARS_WITH_EVENT = 2000;
-/** Source stamped on events the scheduler emits. */
 export const SCHEDULER_SOURCE = 'task-scheduler';
-/** Type prefix of shared-file events, which the platform writes; never triggers. */
 const SHARED_FILE_EVENT_PREFIX = 'shared_file.';
 
-/** Filter an event trigger matches against. */
 export interface EventSpec {
   type: string;
   source?: string;
   match?: Record<string, string | number | boolean>;
 }
 
-/** A trigger row the registry definition asks for. */
 export type DesiredTrigger =
   | { kind: 'schedule'; spec: { schedule: string }; goal: string }
   | { kind: 'event'; spec: EventSpec; goal: string };
 
-/** Result of parsing a definition's triggers. */
 export interface ParsedTriggers {
   rows: DesiredTrigger[];
   warnings: string[];
 }
 
-/** The event fields trigger matching reads. */
 export interface EventLike {
   type: string;
   source: string;
   payload: unknown;
-  /** event_log.event.trust; absent = not untrusted. */
   trust?: 'user' | 'system' | 'untrusted';
 }
 
@@ -79,7 +66,6 @@ function eventRow(entry: unknown, index: number): DesiredTrigger | string {
   return { kind: 'event', spec, goal: goal ?? DEFAULT_EVENT_GOAL };
 }
 
-/** The scheduling.routine columns the scheduler turns into a trigger row. */
 export interface RoutineLike {
   id: string;
   kind: string;
@@ -89,12 +75,6 @@ export interface RoutineLike {
   prompt: string;
 }
 
-/**
- * Map a routine to the trigger row it needs: a schedule routine becomes
- * `CRON_TZ=<timezone> <cron>`, an event routine its event filter; the prompt is the goal.
- * @param routine - the routine row.
- * @returns the desired trigger, or a warning (never containing the prompt) when unusable.
- */
 export function routineTrigger(routine: RoutineLike): DesiredTrigger | string {
   if (routine.kind === 'schedule') {
     if (routine.cron === null) return `routine ${routine.id} has no cron`;
@@ -131,13 +111,6 @@ function collect(
   });
 }
 
-/**
- * Parse a definition's triggers JSON into desired trigger rows.
- * Unparseable entries are skipped with a warning (never containing goals).
- * @param triggersJson - UTF-8 JSON bytes (or text) of the triggers object.
- * @param definitionVersion - definition version, used in warnings.
- * @returns desired rows and warnings.
- */
 export function parseTriggers(
   triggersJson: Uint8Array | string,
   definitionVersion: number,
@@ -162,12 +135,6 @@ export function parseTriggers(
   return out;
 }
 
-/**
- * Whether an event satisfies an event filter.
- * @param filter - the trigger spec.
- * @param event - the candidate event.
- * @returns true when type, optional source and every match key strictly equal.
- */
 export function matchesEvent(filter: EventSpec, event: EventLike): boolean {
   if (filter.type !== event.type) return false;
   if (filter.source !== undefined && filter.source !== '' && filter.source !== event.source)
@@ -180,12 +147,6 @@ export function matchesEvent(filter: EventSpec, event: EventLike): boolean {
   return entries.every(([key, expected]) => key in record && record[key] === expected);
 }
 
-/**
- * Whether the platform wrote this event itself, so it never fires a trigger: a registered
- * platform type, a scheduler-sourced event, any system-trust event, or any shared_file.* event
- * (written by platform-api and computer-runtime with trust user or untrusted).
- * @param event - type, source and (optionally) trust of the event; no trust = not system.
- */
 export function isInternalEvent(event: {
   type: string;
   source: string;
@@ -199,31 +160,17 @@ export function isInternalEvent(event: {
   );
 }
 
-/** JSON escape of `[`, which stands in for the platform marker's opening bracket. */
 const JSON_OPEN_BRACKET = '\\u005b';
 
-/**
- * Escape markup characters in serialized JSON and neutralise the platform marker with a JSON
- * escape (still valid JSON).
- */
 function escapeMarkup(json: string): string {
   const escaped = json.replace(/</g, '\\u003c').replace(/>/g, '\\u003e').replace(/&/g, '\\u0026');
   return neutralisePlatformMark(escaped, JSON_OPEN_BRACKET);
 }
 
-/** Quote an attribute value after stripping quotes and angle brackets. */
 function attribute(value: string): string {
   return JSON.stringify(value.replace(/["<>]/g, '').slice(0, MAX_ATTR_CHARS));
 }
 
-/**
- * Build the task's user text: the goal plus the matched event as untrusted data.
- * The payload is escaped so it cannot close the envelope, and only the payload is
- * truncated so the closing tag is always present.
- * @param goal - trigger goal.
- * @param event - matched event, for event triggers.
- * @returns text of at most MAX_USER_TEXT_CHARS.
- */
 export function buildUserText(goal: string, event?: EventLike): string {
   if (event === undefined) return goal.slice(0, MAX_USER_TEXT_CHARS);
   const tag = `<untrusted_event type=${attribute(event.type)} source=${attribute(event.source)}>`;

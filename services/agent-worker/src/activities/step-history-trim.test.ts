@@ -6,7 +6,6 @@ import type { GenerateRequest } from './step.js';
 const ROUNDS = 60;
 const RESULT_CHARS = 20_000;
 
-/** Characters of tool results in a request, the way the gateway receives them. */
 function resultChars(req: GenerateRequest | undefined): number {
   return (req?.messages ?? [])
     .flatMap((m) => m.blocks ?? [])
@@ -30,7 +29,6 @@ describe('runAgentStep history trimming (#847)', () => {
     const res = await h.acts.runAgentStep(base);
     expect(res.kind).toBe('replied');
     expect(h.requests).toHaveLength(ROUNDS + 1);
-    // Untrimmed, the last request would carry ROUNDS results of at least RESULT_CHARS each.
     const untrimmed = ROUNDS * RESULT_CHARS;
     expect(untrimmed).toBeGreaterThan(HISTORY_MAX_CHARS * 2);
     const worst = Math.max(...h.requests.map(resultChars));

@@ -19,17 +19,12 @@ import type {
   SlashCommand,
 } from './types';
 
-/** Longest thread title and goal (mirror the contract's limits). */
 export const TITLE_MAX = 120;
 export const GOAL_MAX = 2000;
-/** How many recent chats /resume lists. */
 export const RESUME_LIMIT = 20;
-/** Name of a chat that has no title and no first message. */
 export const UNTITLED_CHAT = 'Untitled chat';
-/** The /goal argument that removes the goal. */
 const CLEAR_GOAL = 'clear';
 
-/** Saves a change and hands the UI the saved state. */
 async function save(ctx: CommandContext, change: ThreadChange) {
   const threads = threadsOf(ctx);
   if (!threads) return undefined;
@@ -39,7 +34,6 @@ async function save(ctx: CommandContext, change: ThreadChange) {
 }
 
 async function rename(ctx: ChatCommandContext, args: CommandArgs): Promise<void> {
-  // `raw`, not `text`: a title may start with '@'. A title is one line.
   const title = oneLine(args.raw);
   if (title === '') return ctx.notify({ title: 'Usage: /rename <title>', tone: 'error' });
   if (title.length > TITLE_MAX) {
@@ -97,7 +91,6 @@ async function goal(ctx: CommandContext, args: CommandArgs): Promise<void> {
   });
 }
 
-/** The line under a chat in the /resume list: its newest message and when it was active. */
 function resumeDetail(thread: AgentThread, now: number): string {
   const when = formatRelative(thread.last_activity_at, now);
   return [thread.preview, when].filter((part) => !!part).join(' · ');
@@ -125,7 +118,6 @@ async function resume(ctx: ChatCommandContext): Promise<void> {
   });
 }
 
-/** /rename, /archive and /resume of a 1:1 chat, and /goal of any thread. */
 export const threadStateCommands: readonly SlashCommand[] = [
   chatCommand({ name: 'resume', description: 'Reopen one of your recent chats' }, resume),
   chatCommand(

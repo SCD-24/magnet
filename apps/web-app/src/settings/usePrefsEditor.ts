@@ -11,7 +11,6 @@ const REJECTED = 'The server rejected these settings. Check the fields above and
 
 interface EditorState {
   form: PrefsForm | null;
-  /** The form as last loaded or saved; null until the first load. */
   saved: PrefsForm | null;
   errors: PrefsErrors;
   status: string;
@@ -20,15 +19,12 @@ interface EditorState {
 
 type Patch = (change: Partial<EditorState>) => void;
 
-/** What usePrefsEditor returns. */
 export interface PrefsEditor extends EditorState {
-  /** True when the form differs from the last loaded or saved values. */
   dirty: boolean;
   edit: (change: Partial<PrefsForm>) => void;
   save: () => void;
 }
 
-/** Form and saved snapshot for prefs just received from the server. */
 function loaded(prefs: NotificationPrefs): Pick<EditorState, 'form' | 'saved'> {
   const form = fromPrefs(prefs);
   return { form, saved: form };
@@ -82,13 +78,6 @@ function useSave(api: Api, agentId: string, onUnauthorized: () => void, patch: P
   );
 }
 
-/**
- * Loads and saves the notification prefs of one agent.
- * @param api - backend client.
- * @param agentId - agent being edited.
- * @param onUnauthorized - called when the session ended.
- * @returns form state and actions.
- */
 export function usePrefsEditor(api: Api, agentId: string, onUnauthorized: () => void): PrefsEditor {
   const [state, patch] = usePatchState<EditorState>({
     form: null,

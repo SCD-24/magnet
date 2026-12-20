@@ -10,29 +10,20 @@ import {
 } from 'react';
 import { ApiError } from '../api';
 
-/** Longest lesson text the server accepts, in characters (the api-contract limit). */
 const LESSON_TEXT_MAX = 1000;
 const EDIT_ROWS = 4;
 
-/** Shown when a save is refused because the lesson changed since the page loaded it. */
 export const CONFLICT_TEXT = 'This lesson changed elsewhere. Reload to see the latest version.';
-/** Shown when pinning or saving fails for any other reason. */
 export const FAILED_TEXT = 'Could not save the change. Try again.';
 
-/** Props of LessonCard. */
 export interface LessonCardProps {
   lesson: BrainLesson;
-  /** Pins or unpins the lesson; rejects when the call fails. */
   onPin: (pinned: boolean) => Promise<void>;
-  /** Saves the user's text with the lesson's version; rejects when the call fails. */
   onEdit: (text: string) => Promise<void>;
-  /** Asks to delete the lesson; the page confirms first. */
   onDelete: () => void;
-  /** Reloads the lessons, e.g. after a conflict. */
   onReload: () => void;
 }
 
-/** The id of the lesson the page was asked to open; its card takes focus and scrolls into view. */
 export const FocusLessonContext = createContext<string | null>(null);
 
 type View = 'idle' | 'pin' | 'edit';
@@ -40,7 +31,6 @@ type Problem = 'none' | 'conflict' | 'failed';
 
 const day = (iso: string): string => iso.split('T')[0] ?? iso;
 
-/** The words for what the lesson's evidence was, clean or tainted. */
 export function evidenceText(lesson: BrainLesson): string {
   const { taint_only: taintOnly, clean_evidence: clean } = lesson.provenance;
   if (taintOnly) return 'Taint only: every task that showed this lesson had tainted input.';
@@ -49,7 +39,6 @@ export function evidenceText(lesson: BrainLesson): string {
     : 'No clean evidence yet.';
 }
 
-/** Runs one card action; a failure keeps the card in its view and records the problem. */
 function useAction(setView: (view: View) => void) {
   const [problem, setProblem] = useState<Problem>('none');
   const [busy, setBusy] = useState(false);
@@ -69,18 +58,15 @@ function useAction(setView: (view: View) => void) {
   return { problem, setProblem, busy, attempt };
 }
 
-/** Moves focus to `ref` once, when its element appears. */
 function useFocusOnMount(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => ref.current?.focus(), [ref]);
 }
 
-/** Scrolls the card's heading into view and focuses it when the page asks for this lesson. */
 function useFocusWhenAsked(lessonId: string, heading: RefObject<HTMLElement | null>): void {
   const asked = useContext(FocusLessonContext) === lessonId;
   useEffect(() => {
     if (!asked || !heading.current) return;
     heading.current.focus();
-    // jsdom and old browsers have no scrollIntoView.
     (heading.current.scrollIntoView as ((arg?: ScrollIntoViewOptions) => void) | undefined)?.call(
       heading.current,
       { block: 'center' },
@@ -108,7 +94,6 @@ function Provenance({ lesson }: { lesson: BrainLesson }) {
   );
 }
 
-/** What the lesson rests on, shown before the user confirms pinning it. */
 function PinConfirm({ lesson, busy, onConfirm, onCancel }: PinConfirmProps) {
   const panel = useRef<HTMLDivElement>(null);
   useFocusOnMount(panel);
@@ -162,7 +147,6 @@ function TextField({ id, value, onChange }: TextFieldProps) {
   );
 }
 
-/** Labelled text box that saves the user's text of the lesson. */
 function EditForm({ lesson, busy, onSave, onCancel }: EditFormProps) {
   const [text, setText] = useState(lesson.template);
   const blank = text.trim() === '';
@@ -235,7 +219,6 @@ function Actions({ lesson, busy, onPin, onEdit, onDelete }: ActionsProps) {
   );
 }
 
-/** Returns focus to the card's first button when a pin or edit view closes. */
 function useRefocusOnClose(view: View, root: RefObject<HTMLElement | null>): void {
   const before = useRef(view);
   useEffect(() => {
@@ -253,7 +236,6 @@ interface ViewProps extends LessonCardProps {
   close: () => void;
 }
 
-/** The action row; Pin opens the evidence check, Unpin acts at once. */
 function IdleActions(props: ViewProps) {
   const { lesson, busy, setView, attempt } = props;
   const pin = (): void => (lesson.pinned ? attempt(() => props.onPin(false)) : setView('pin'));
@@ -268,7 +250,6 @@ function IdleActions(props: ViewProps) {
   );
 }
 
-/** The part of the card that changes: the action row, the pin confirmation or the edit form. */
 function ActiveView(props: ViewProps) {
   const { lesson, view, busy, attempt, close } = props;
   if (view === 'pin') {
@@ -316,12 +297,6 @@ function CardViews(props: LessonCardProps) {
   );
 }
 
-/**
- * Card of one lesson: its text, state and counts, with pin (provenance shown before it is
- * confirmed), edit (a changed-elsewhere message on a stale version) and delete.
- * @param props - the lesson and its actions.
- * @returns the card.
- */
 export function LessonCard(props: LessonCardProps) {
   const { lesson } = props;
   const headingId = `lesson-${lesson.id}`;

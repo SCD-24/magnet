@@ -16,13 +16,6 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 
-/**
- * Kubernetes install: infra/vault/helm-seed.sh writes the Vault entries the chart's ExternalSecrets read, with real
- * random values, and never replaces one that exists. A stand-in `vault` CLI keeps its state in files (put replaces a
- * whole secret, patch merges, a missing path fails like KV v2), so the real script runs end to end without a Vault
- * server. The real openssl makes and checks the certificates and keys. Nothing here talks to a real Vault.
- */
-// Each case runs the real script, which makes dozens of openssl keys: slower than the 5 s default on a busy machine.
 vi.setConfig({ testTimeout: 60_000 });
 
 const path = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url));
@@ -30,8 +23,6 @@ const SCRIPT = path('./vault/helm-seed.sh');
 const OPERATOR = 'op-token';
 const ADDR = 'https://vault.test:8200';
 
-// The stand-in. State under $FAKE_VAULT_DIR: kv/<path>/<key> (one file per key), calls.log (arguments only).
-// Flags (empty files): read-denied (every read fails with permission denied), write-denied.
 const FAKE_VAULT = `#!/bin/sh
 d="$FAKE_VAULT_DIR"
 echo "$*" >> "$d/calls.log"
@@ -90,7 +81,6 @@ const lines = (file: string): string[] =>
   existsSync(join(state, file))
     ? readFileSync(join(state, file), 'utf8').split('\n').filter(Boolean)
     : [];
-/** Every path under kv/, e.g. magnet/platform-api/db. */
 const allPaths = (): string[] => {
   const out: string[] = [];
   const walk = (rel: string): void => {
@@ -105,7 +95,6 @@ const allPaths = (): string[] => {
 const openssl = (args: string[], input?: string) =>
   spawnSync('openssl', args, { encoding: 'utf8', input });
 
-/** Environment that makes every optional credential available, so every path the script can seed is seeded. */
 const FULL_ENV = {
   SEED_GENERATE_CA: '1',
   MAGNET_S3_ACCESS_KEY: 'ak-test-1',
@@ -150,7 +139,6 @@ describe('what the script seeds matches what the chart reads', () => {
     migrations: { databaseUrl: { path: string; key: string } };
     services: Record<string, { enabled?: boolean; mtls?: unknown }>;
   };
-  /** path -> keys the chart reads, from the manifest and the values (as deploy/ci/seed-vault.sh derives them). */
   const expected = (): Map<string, Set<string>> => {
     const want = new Map<string, Set<string>>();
     const add = (p: string, k: string): void => {
@@ -166,7 +154,6 @@ describe('what the script seeds matches what the chart reads', () => {
     }
     return want;
   };
-  // The three Vault client tokens are issued by helm-issue-tokens.sh, never by this script.
   const TOKEN_PATHS = [
     'magnet/model-gateway/vault',
     'magnet/oauth-broker/vault',
@@ -255,7 +242,6 @@ describe('generated values', () => {
       const pem = get(p, key);
       const info = openssl(['pkey', '-noout', '-text'], pem);
       expect(info.stdout, `${p} is Ed25519`).toMatch(/ED25519 Private-Key/);
-      // PKCS#8: "-----BEGIN PRIVATE KEY-----", not the traditional "BEGIN ED25519 PRIVATE KEY".
       expect(pem).toMatch(/^-----BEGIN PRIVATE KEY-----/);
     }
     const win = JSON.parse(get('magnet/policy-guard/signing-keys', 'current.json')) as {
@@ -275,7 +261,6 @@ describe('generated values', () => {
       ['pkey', '-pubout', '-outform', 'DER'],
       get('magnet/policy-guard/keyset-root-key', 'root.pem'),
     );
-    // spawnSync with a string encoding mangles DER; ask for hex through a second pass instead.
     const hex = spawnSync(
       'sh',
       ['-c', "openssl pkey -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -d ' \\n'"],
@@ -371,7 +356,6 @@ describe('certificates', () => {
     expect(certText(get('magnet/temporal/frontend-tls', 'tls.crt'))).toContain(
       'DNS:temporal-frontend',
     );
-    // A service certificate is not valid against the internode CA.
     expect(verify(internodeCa, get('magnet/policy-guard/tls', 'tls.crt'))).toBe(false);
     expect(verify(internodeCa, get('magnet/temporal/internode-tls', 'tls.crt'))).toBe(true);
   });

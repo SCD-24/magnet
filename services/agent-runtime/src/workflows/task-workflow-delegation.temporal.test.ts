@@ -42,7 +42,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
   });
 
   const STATE = { messages: [], pending: [] };
-  /** Child task id of request `rq` in this test; unique so REJECT_DUPLICATE never trips. */
   const child = (rq: string): string => `C${String(tag)}-${rq}`;
   const call = (rq: string) => ({
     ...{ toolUseId: `TU-${rq}`, requestId: rq, input: { task: 't' } },
@@ -62,11 +61,9 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
     Promise.resolve(delegated(i.requestId));
   type ChildStep = (i: RunAgentStepInput) => Promise<unknown>;
   const replies: ChildStep = (i) => Promise.resolve({ kind: 'replied', replyEventId: i.taskId });
-  /** Waits on an approval for a day: longer than the 60-minute delegation wait. */
   const hangs: ChildStep = () =>
     Promise.resolve({ kind: 'awaiting_approval', approvalIds: ['NEVER'], state: STATE });
 
-  /** The coordinator delegates `rqs` once, then replies; children run `children[rq]`. */
   const coordinator =
     (rqs: string[], children: Record<string, ChildStep>, extra: object = {}) =>
     (i: RunAgentStepInput): Promise<unknown> => {
@@ -189,13 +186,10 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
       ]);
       const late = await h.handleOf(workflowIdFor(child('RQ2'))).describe();
       expect(late.status.name).toBe('CANCELLED');
-      // The wait limit is not a cancel of the coordinator: no cancel reason, nothing recorded for
-      // it. The child it cancels records its own row as cancelled by its parent (#1476).
       expect(h.cancelled.filter((p) => p.taskId === 'T')).toEqual([]);
       expect(h.cancelled.filter((p) => p.taskId === child('RQ2')).map((p) => p.reason)).toEqual([
         'parent_cancelled',
       ]);
-      // Only the child still running at limit minus grace was asked to wrap up (#884 B2b).
       expect(h.wrapUp.inputs).toEqual([
         { userId: 'U', parentTaskId: 'T', childTaskId: child('RQ2') },
       ]);
@@ -231,19 +225,15 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
       h.step.impl = coordinator(['RQ1'], { RQ1: hangs });
       const handle = await h.start();
       await h.statusReached(child('RQ1'), 'awaiting_approval');
-      // As the delegation wait limit does to a delegate that has delegates of its own.
       await handle.cancel();
       await expect(handle.result()).rejects.toThrow();
       const childHandle = h.handleOf(workflowIdFor(child('RQ1')));
       await expect(childHandle.result()).rejects.toThrow();
       expect((await childHandle.describe()).status.name).toBe('CANCELLED');
-      // The child was never told why, yet its row ends: it must not stay 'running' (#1476).
       const own = h.cancelled.filter((p) => p.taskId === child('RQ1'));
       expect(own.map((p) => p.reason)).toEqual(['parent_cancelled']);
-      // Its own row is closed as cancelled, never routed through the failure path.
       expect(h.statuses).toContain(`${child('RQ1')}:status:cancelled`);
       expect(h.statuses).not.toContain(`${child('RQ1')}:status:failed`);
-      // The coordinator itself, a top-level task cancelled without a reason, records nothing.
       expect(h.cancelled.filter((p) => p.taskId === 'T')).toEqual([]);
     },
     SERVER_TIMEOUT_MS,

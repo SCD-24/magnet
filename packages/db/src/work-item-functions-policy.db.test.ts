@@ -124,7 +124,6 @@ describe.skipIf(!dbUrl)('work-item snapshot and event policies (0262, integratio
       const view = await snapshot(c, id, OWNER);
       const claims = (view?.['facts'] as { claim: string }[]).map((f) => f.claim);
       expect(view?.['fact_count']).toBe(32);
-      // Runtime facts first, then the newest 20 agent facts, each oldest first.
       expect(claims).toHaveLength(22);
       expect(claims.slice(0, 2)).toEqual(['r1', 'r2']);
       expect(claims[2]).toBe('a11');

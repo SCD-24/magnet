@@ -11,10 +11,6 @@ import {
   type ActionEnvelope,
 } from './action-hash.js';
 
-/*
- * Shared vectors: crates/action-hash/tests/vectors.rs reads the same file, so this canonicalizer
- * and Action Hash and the Rust Policy Guard's are pinned to identical bytes, hashes and rejections.
- */
 interface Vectors {
   envelope: Omit<ActionEnvelope, 'tool_ref' | 'arguments'>;
   cases: {
@@ -35,7 +31,6 @@ const text = (v: unknown): string => new TextDecoder().decode(canonicalize(v));
 const sha256 = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
 const hex = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
-/** The check the Rust side makes: the bytes must parse and already be canonical. */
 function acceptsAsArguments(raw: string): boolean {
   try {
     return text(JSON.parse(raw)) === raw;

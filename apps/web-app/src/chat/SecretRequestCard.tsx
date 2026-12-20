@@ -31,12 +31,10 @@ const NOT_SECRET_LABEL = 'Not secret: shown back in Settings';
 
 const cardDomId = (id: string): string => `secret-request-${id}`;
 
-/** True when some value of the secret is not secret, so it is not kept from the agent. */
 function hasPublicValue(row: SecretShape): boolean {
   return row.scheme === 'headers' && row.injections.some(({ secret }) => !secret);
 }
 
-/** Gives focus to the composer: the card that held it is about to leave. */
 function focusComposer(): void {
   document.querySelector<HTMLElement>(COMPOSER_SELECTOR)?.focus();
 }
@@ -50,7 +48,6 @@ interface CardProps {
   onUnauthorized: () => void;
 }
 
-/** Runs the card's two calls; the failure shown is a fixed sentence, never the error's text. */
 function useCardCall({ onUnauthorized }: Pick<CardProps, 'onUnauthorized'>) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -93,20 +90,16 @@ function CardDetails({ row, agentName, agents }: Pick<CardProps, 'row' | 'agentN
   );
 }
 
-/** Props of SecretValueField. */
 export interface SecretValueFieldProps {
   id: string;
   label: string;
   value: string;
   error: string;
   onChange: (value: string) => void;
-  /** False shows the text as typed, for a header value that is not secret. */
   masked?: boolean;
-  /** Where the error is rendered, when several inputs share one; `${id}-error` otherwise. */
   errorId?: string;
 }
 
-/** Says under an unmasked input that its value is shown back; nothing renders without an id. */
 function NotSecretText({ id }: { id: string }) {
   if (!id) return null;
   return (
@@ -116,13 +109,6 @@ function NotSecretText({ id }: { id: string }) {
   );
 }
 
-/**
- * An input a secret's value is typed into. Its text lives in the caller's local state; the
- * error, when there is one, must be rendered with the id `errorId`.
- * @param props - id, label, value, fixed error text, masking and change callback.
- * @returns the labelled input, a password one unless unmasked; an unmasked one is followed
- * by the text that describes it as not secret.
- */
 export function SecretValueField(props: SecretValueFieldProps) {
   const { id, label, value, error, onChange, masked = true, errorId = `${id}-error` } = props;
   const publicId = masked ? '' : `${id}-public`;
@@ -147,11 +133,6 @@ export function SecretValueField(props: SecretValueFieldProps) {
   );
 }
 
-/**
- * A fixed error sentence, as an alert.
- * @param props - the element id and the text; nothing renders without text.
- * @returns the message.
- */
 export function SecretErrorText({ id, text }: { id: string; text: string }) {
   if (!text) return null;
   return (
@@ -161,18 +142,12 @@ export function SecretErrorText({ id, text }: { id: string; text: string }) {
   );
 }
 
-/** Props of SecretValueInput. */
 export interface SecretValueInputProps {
   id: string;
   label: string;
   entry: { value: string; error: string; setValue: (value: string) => void };
 }
 
-/**
- * The value field with its error under it.
- * @param props - id, label and the form's value state.
- * @returns the field and the message.
- */
 export function SecretValueInput({ id, label, entry }: SecretValueInputProps) {
   const { value, error, setValue } = entry;
   return (
@@ -183,10 +158,8 @@ export function SecretValueInput({ id, label, entry }: SecretValueInputProps) {
   );
 }
 
-/** Props of SecretEntryFields. */
 export interface SecretEntryFieldsProps {
   id: string;
-  /** Names the one input, or the group of header inputs. */
   label: string;
   row: SecretShape;
   entry: SecretDraft & {
@@ -222,23 +195,12 @@ function HeaderValueFields({ id, label, row, entry }: SecretEntryFieldsProps) {
   );
 }
 
-/**
- * The inputs of a secret's new value, with the error under them: one masked input, or for a
- * `headers` secret one per header, labelled with its name and masked when it is secret.
- * @param props - id, label, the secret and the form's value state.
- * @returns the fields.
- */
 export function SecretEntryFields(props: SecretEntryFieldsProps) {
   if (props.row.scheme === 'headers') return <HeaderValueFields {...props} />;
   const { id, label, entry } = props;
   return <SecretValueInput {...{ id, label, entry }} />;
 }
 
-/**
- * A pending secret's form. The values live only in its draft state and are cleared the moment
- * the form is submitted, before the call answers, so success and failure both leave them empty.
- * They reach the client as an argument and are stored nowhere else.
- */
 function useCardForm({ row, secrets, control, onUnauthorized }: CardProps) {
   const draft = useSecretDraft();
   const { busy, error, run } = useCardCall({ onUnauthorized });
@@ -305,7 +267,6 @@ function PendingCard(props: CardProps) {
   );
 }
 
-/** The outcome of a save, held here after the secret left the pending list. No value in it. */
 function SavedCard({ row, agentName, control }: Pick<CardProps, 'row' | 'agentName' | 'control'>) {
   const close = useRef<HTMLButtonElement>(null);
   const domId = cardDomId(row.id);
@@ -330,16 +291,12 @@ function SavedCard({ row, agentName, control }: Pick<CardProps, 'row' | 'agentNa
   );
 }
 
-/** Props of SecretRequests. */
 export interface SecretRequestsProps {
   api: Api;
   agents: Agent[];
-  /** The thread's chat state: its tasks select the cards, its changes read the list again. */
   state: ChatState;
-  /** The thread or room: also selects the cards of tasks older than the loaded history. */
   threadId?: string | undefined;
   onUnauthorized: () => void;
-  /** Told whether a request still waits for a value, so a card of the thread can yield to it. */
   onWaiting?: (waiting: boolean) => void;
 }
 
@@ -363,12 +320,6 @@ function SecretRequestList(props: SecretRequestsProps & { secrets: SecretsApi })
   );
 }
 
-/**
- * The cards of a thread's pending secrets, for a 1:1 chat or a room. Renders nothing without a
- * secrets client.
- * @param props - backend, known agents, the thread's chat state and sign-out callback.
- * @returns the cards.
- */
 export function SecretRequests(props: SecretRequestsProps) {
   const { secrets } = props.api;
   if (!secrets) return null;

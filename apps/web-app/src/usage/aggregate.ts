@@ -1,6 +1,5 @@
 import type { AgentUsage, AgentUsageTotals } from '@magnet/api-contract';
 
-/** One agent's row on the Usage page: its usage, or null when that agent's usage could not be loaded. */
 export interface AgentUsageRow {
   id: string;
   handle: string;
@@ -8,12 +7,9 @@ export interface AgentUsageRow {
   usage: AgentUsage | null;
 }
 
-/** What the Usage page sums over the rows that loaded. */
 export interface UsageSummary {
   totals: AgentUsageTotals;
-  /** Rows whose usage loaded. */
   loaded: number;
-  /** Rows whose usage did not load; their spend is missing from `totals`. */
   failed: number;
 }
 
@@ -39,11 +35,6 @@ function add(sum: AgentUsageTotals, next: AgentUsageTotals): AgentUsageTotals {
   };
 }
 
-/**
- * Sums the usage of every row that loaded. A cost is complete only when every summed cost is.
- * @param rows - the agents' usage rows.
- * @returns the totals and how many rows loaded or failed.
- */
 export function summarize(rows: AgentUsageRow[]): UsageSummary {
   let totals = EMPTY;
   let loaded = 0;
@@ -54,7 +45,6 @@ export function summarize(rows: AgentUsageRow[]): UsageSummary {
     }
   }
   const failed = rows.length - loaded;
-  // A failed agent's spend is missing, so the cost is only a floor.
   return {
     totals: {
       ...totals,
@@ -66,11 +56,6 @@ export function summarize(rows: AgentUsageRow[]): UsageSummary {
   };
 }
 
-/**
- * Orders rows by cost, highest first, then by calls; rows that failed to load go last, by handle.
- * @param rows - the agents' usage rows.
- * @returns a new sorted array.
- */
 export function sortByCost(rows: AgentUsageRow[]): AgentUsageRow[] {
   return [...rows].sort((a, b) => {
     if (a.usage === null || b.usage === null) {

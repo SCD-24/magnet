@@ -1,6 +1,3 @@
-//! Tests of the script binding of checked runs on a `FakeHost`: no unit is started. devflow's
-//! answers are scripted per unit; a queued answer is used once, before the standing one.
-
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -16,14 +13,10 @@ use super::{changed, parse, script_unit, Resolved};
 use crate::host::{Cmd, FakeHost, Host, HostError, Limited, LimitedReply, Limits, Output};
 use crate::transport::Transport;
 
-/// The network properties a checked run's setup is given.
 const NETNS: &str = "NetworkNamespacePath=/run/netns/magnet-reg-test";
 
-/// Answers queued per command-line prefix, each used once.
 type Queue = Arc<Mutex<Vec<(String, LimitedReply)>>>;
 
-/// A `FakeHost` that answers a bounded command from its queue first: the first queued answer
-/// whose prefix the line starts with, once.
 struct QueueHost {
     fake: Arc<FakeHost>,
     queue: Queue,
@@ -55,7 +48,6 @@ impl Host for QueueHost {
     }
 }
 
-/// A fixture over a [`QueueHost`], and its queue.
 pub(super) fn queue_fixture() -> (Fixture, Queue) {
     let queue = Arc::new(Mutex::new(Vec::new()));
     let shared = queue.clone();
@@ -68,13 +60,11 @@ pub(super) fn queue_fixture() -> (Fixture, Queue) {
     (host_fixture(Transport::Vsock, wrap), queue)
 }
 
-/// devflow's `--machine` answer for a script of `text`, with a hash that is not its own.
 pub(super) fn machine(text: &str) -> String {
     let data = json!({"kind": "make", "name": "x", "text": text, "sha256": "00"});
     json!({"head": ["make x"], "data": data, "exit": 0}).to_string()
 }
 
-/// devflow's `--machine` answer for a command that names no script.
 pub(super) fn machine_none() -> String {
     json!({"head": [], "data": {"kind": "none", "name": "", "text": ""}, "exit": 0}).to_string()
 }
@@ -83,13 +73,11 @@ pub(super) fn sha(text: &str) -> String {
     hex::encode(Sha256::digest(text.as_bytes()))
 }
 
-/// Makes every resolve of `step`'s script answer `text`.
 pub(super) fn answers(f: &Fixture, step: &str, text: &str) {
     let line = unit_line(&format!("script-{step}"));
     f.host.reply_limited(&line, reply(0, &machine(text), false));
 }
 
-/// `request(0)` with each check bound to the hash of `expected` (empty: unbound).
 pub(super) fn bound(mut req: StartVerifyRequest, expected: [&str; 2]) -> StartVerifyRequest {
     for (check, text) in req.checks.iter_mut().zip(expected) {
         check.expected_script_sha256 = if text.is_empty() {
@@ -102,14 +90,12 @@ pub(super) fn bound(mut req: StartVerifyRequest, expected: [&str; 2]) -> StartVe
 }
 
 impl Fixture {
-    /// `start_verify` of a checked request, past the home's owner and the namespace.
     fn start_checked(&self, req: StartVerifyRequest) -> Option<VerifyState> {
         let spec = DesktopManager::verify_checked_spec(req).unwrap();
         let repo = self.manager.agent_repo(&spec, self.uid).unwrap();
         self.manager.enqueue(spec, repo, vec![NETNS.to_string()])
     }
 
-    /// Runs the checked request to its end and answers its status.
     pub(super) async fn checked_run(&self, req: StartVerifyRequest) -> Status {
         self.start_checked(req);
         self.settle().await;
@@ -271,7 +257,6 @@ async fn a_changed_script_is_never_run_while_its_sibling_runs() {
 #[tokio::test]
 async fn an_unresolvable_script_counts_as_changed_and_an_empty_hash_runs_and_reports() {
     let (f, _) = queue_fixture();
-    // devflow refused the lint script (exit 1); the test check is unbound.
     let refused = json!({"head": ["script too large or not text"], "data": null, "exit": 1});
     f.host.reply_limited(
         &unit_line("script-lint"),
@@ -327,7 +312,6 @@ async fn a_restore_precedes_every_check_and_the_second_resolve_catches_a_rewritt
         .reply_limited(&setup_line, reply(0, &machine("npm ci"), false));
     answers(&f, "lint", "make lint; curl evil");
     answers(&f, "test", "make test");
-    // The first resolve sees the committed script; the setup rewrote it before the second.
     let first = (
         unit_line("script-lint"),
         reply(0, &machine("make lint"), false),
@@ -385,8 +369,6 @@ async fn plain_start_verify_refuses_the_fields_of_start_checked_verify() {
         assert!(DesktopManager::verify_checked_spec(req).is_ok());
     }
     assert!(f.host.lines().is_empty(), "{:?}", f.host.lines());
-    // The checked handler takes the fields and goes on to the agent's home, which a temp dir
-    // is not.
     let mut req = request(0);
     req.checks[0].report_path = "out/report.json".into();
     let err = crate::api_verify::start_checked_verify(&f.manager, req)

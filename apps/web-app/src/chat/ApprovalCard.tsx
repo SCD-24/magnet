@@ -8,7 +8,6 @@ import { approveWith, type Decide } from './prAnswer';
 import { PrApprovalNote } from './PrApprovalNote';
 import { formatRelative } from './relativeTime';
 
-/** Rows of arguments shown before the rest collapses. */
 export const MAX_ARGUMENT_ROWS = 12;
 const JSON_INDENT = 2;
 const RULE_ERROR_NOTE =
@@ -29,38 +28,26 @@ const RISK_WORDS: Record<string, string> = {
   spend: 'Spends money',
 };
 
-/**
- * DOM id of an approval card, used to focus it from a deep link.
- * @param approvalId - the approval id.
- * @returns the element id.
- */
 export function approvalDomId(approvalId: string): string {
   return `approval-${approvalId}`;
 }
 
-/** DOM id of the title of an approval card. */
 export function titleDomId(approvalId: string): string {
   return `${approvalDomId(approvalId)}-title`;
 }
 
-/** DOM id of the one-line summary of an approval, which names it for its buttons. */
 export function summaryDomId(approvalId: string): string {
   return `${approvalDomId(approvalId)}-summary`;
 }
 
-/** Props of ApprovalCard. */
 export interface ApprovalCardProps {
   approval: Approval;
   ui: CardUi;
-  /** Agent handle including the leading @. */
   handle: string;
-  /** What to show for the destination instead of `action.destination`, e.g. `@bob` for `agent:<id>`. */
   destination?: string;
   onDecide: Decide;
   onVerify: () => void;
-  /** Removes the card; offered only when it stays because its always-allow rule failed to save. */
   onDismiss?: () => void;
-  /** Current time in ms; injectable for tests. */
   now?: number;
 }
 
@@ -79,7 +66,6 @@ function usesDesktop({ toolRef, arguments: args }: Approval['action']): boolean 
   return START_PROGRAM_TOOL_REF.test(toolRef) && isPlainObject(args) && args.desktop === true;
 }
 
-/** The arguments of an action as plain text: React text nodes and JSON, never markup or links. */
 export function Arguments({ args }: { args: unknown }) {
   if (!isPlainObject(args)) {
     return <pre className="approval-pre">{JSON.stringify(args, null, JSON_INDENT)}</pre>;
@@ -112,7 +98,6 @@ function ArgumentRows({ args }: { args: Record<string, unknown> }) {
   );
 }
 
-/** The status sentence of a card state. */
 export function statusText(ui: CardUi): string {
   if (ui.phase === 'step_up_required') return "Confirm it's you to approve this action";
   if (ui.phase === 'verified') return 'Verified. You can approve now.';
@@ -123,8 +108,6 @@ export function statusText(ui: CardUi): string {
   return ui.outcome === 'expired' ? EXPIRED_TEXT : 'Already decided';
 }
 
-// The Guard sends machine codes (e.g. "not_convertible") as well as human sentences; only a
-// sentence (contains whitespace) is shown as written.
 function notConvertibleText(approval: Approval): string {
   if (approval.action.toolRef === AGENT_MESSAGE_TOOL_REF) return AGENT_HANDOFF_TEXT;
   const reason = approval.notConvertibleReason?.trim() ?? '';
@@ -138,7 +121,6 @@ const RESOLVED_TITLES: Record<NonNullable<CardUi['outcome']>, string> = {
   decided: 'Already decided',
 };
 
-/** The title of a card state. */
 export function titleText(ui: CardUi): string {
   if (ui.phase !== 'resolved' || !ui.outcome) return PENDING_TITLE;
   return RESOLVED_TITLES[ui.outcome];
@@ -241,7 +223,6 @@ function DecideControls({ approval, busy, handle, onDecide, titleId, summaryId }
   );
 }
 
-/** The step-up button, described by the action summary. */
 export function VerifyButton({ summaryId, onVerify }: { summaryId: string; onVerify: () => void }) {
   return (
     <button
@@ -309,7 +290,6 @@ function Details({ approval, handle, destination, now, summaryId }: DetailsProps
   );
 }
 
-/** The "Risk: …. Expires …." line of an approval. */
 export function RiskMeta({ approval, now }: { approval: Approval; now: number }) {
   return (
     <p className="approval-row approval-meta">
@@ -319,7 +299,6 @@ export function RiskMeta({ approval, now }: { approval: Approval; now: number })
   );
 }
 
-/** The live region showing a card's status, with Dismiss when its rule failed to save. */
 export function StatusRow({ ui, onDismiss }: { ui: CardUi; onDismiss?: () => void }) {
   return (
     <div aria-live="polite" className="approval-row approval-status">
@@ -361,11 +340,6 @@ function CardBody({
   );
 }
 
-/**
- * One pending approval: what the agent wants to do and the controls to decide.
- * @param props - approval, card state, agent handle and callbacks.
- * @returns the card as a list item.
- */
 export function ApprovalCard(props: ApprovalCardProps) {
   const { approval, ui } = props;
   const pending = ui.phase !== 'resolved';

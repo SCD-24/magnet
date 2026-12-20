@@ -1,6 +1,3 @@
--- Owning component: operational-store (agent delegation; additive, idempotent).
--- kind tells a delegation or its result apart from an ordinary agent message. Existing rows are
--- messages. Runtime writes kind through its table-level INSERT grant on runtime.agent_message (0020).
 ALTER TABLE runtime.agent_message ADD COLUMN IF NOT EXISTS kind text NOT NULL DEFAULT 'message';
 
 DO $$
@@ -17,5 +14,4 @@ $$;
 
 GRANT SELECT (kind) ON runtime.agent_message TO platform_api_reader;
 
--- Finds the child tasks of a delegating parent task.
 CREATE INDEX IF NOT EXISTS task_parent_task_idx ON runtime.task (parent_task_id);

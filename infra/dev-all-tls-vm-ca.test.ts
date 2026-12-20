@@ -31,7 +31,6 @@ const touch = (path: string, content = 'existing'): void => {
   writeFileSync(path, content);
 };
 
-/** Spy exec: writes dummy content at -out/-keyout paths. */
 const makeExec = () => {
   const calls: string[][] = [];
   const exec = vi.fn((file: string, args: string[]) => {
@@ -58,7 +57,6 @@ const tlsEnv = {
   EGRESS_TLS_KEY: 'tls.key',
   EGRESS_TLS_BUNDLE: 'b.pem',
 };
-/** Small fixture: egress-proxy holds the VM CA key, computer-runtime only the cert. */
 const vmCaManifest = (withVmCa = true) => ({
   services: [
     {

@@ -1,29 +1,17 @@
-//! Binding an adopted VMM's pid to the process it was adopted as. A pid read from a pidfile
-//! proves nothing (the pidfile is in `run/`, writable by the jailed VMM, and pids are reused):
-//! before a pid is adopted, and before every signal to it, the process must be this VM's VMM
-//! and the very process seen at adoption.
-
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use super::layout::VmLayout;
 
-/// The real proc filesystem; tests read a stand-in tree instead.
 pub const PROC: &str = "/proc";
 
-/// What makes a process this VM's VMM.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Mark {
-    /// Jailed: its root (`/proc/<pid>/root`) is the VM's chroot root, compared by device and
-    /// inode. The jailer pivots into its own mount namespace, so the link reads as `/` from
-    /// the host; `stat` follows it into the process's root.
     Root(u64, u64),
-    /// Unjailed: its command line passes the VM's API socket to `--api-sock`.
     ApiSock(PathBuf),
 }
 
-/// An adopted VMM: its pid, bound to the VM and to the process start time read at adoption.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Owner {
     proc: PathBuf,
@@ -33,9 +21,6 @@ pub struct Owner {
 }
 
 impl Owner {
-    /// `Ok(Some)` when `pid` (read under `proc`) is `layout`'s VMM; `Ok(None)` when it is
-    /// another process or gone, or the VM has no root. `Err` when `/proc` cannot tell (e.g.
-    /// EACCES on `/proc/<pid>/root` without `CAP_SYS_PTRACE`): the process may be the VMM.
     pub fn of(proc: &Path, pid: u32, layout: &VmLayout) -> std::io::Result<Option<Self>> {
         let mark = if layout.jailed() {
             let Some((dev, ino)) = dev_ino(layout.root())? else {
@@ -57,27 +42,21 @@ impl Owner {
         Ok(owner.check()?.then_some(owner))
     }
 
-    /// The adopted pid.
     #[must_use]
     pub fn pid(&self) -> u32 {
         self.pid
     }
 
-    /// Whether the pid still names the process adopted: the same start time, still this VM's
-    /// VMM. `false` once it exited, even if the pid was reused, and when `/proc` cannot tell.
     #[must_use]
     pub fn holds(&self) -> bool {
         self.check().unwrap_or(false)
     }
 
-    /// Whether the process adopted is known to be gone: exited, or its pid reused. `false`
-    /// when `/proc` cannot tell.
     #[must_use]
     pub fn gone(&self) -> bool {
         matches!(self.check(), Ok(false))
     }
 
-    /// [`Self::holds`], with `Err` when `/proc` cannot tell.
     fn check(&self) -> std::io::Result<bool> {
         if start_time(&self.proc, self.pid)? != Some(self.start) {
             return Ok(false);
@@ -91,8 +70,6 @@ impl Owner {
     }
 }
 
-/// `Ok(None)` for an error that means the path (or the process under `/proc`) does not
-/// exist: ENOENT, or ESRCH from a process that exited mid-read. Any other error is returned.
 fn absent<T>(result: std::io::Result<T>) -> std::io::Result<Option<T>> {
     match result {
         Ok(v) => Ok(Some(v)),
@@ -101,21 +78,16 @@ fn absent<T>(result: std::io::Result<T>) -> std::io::Result<Option<T>> {
     }
 }
 
-/// The device and inode `path` resolves to; `None` when it does not exist.
 fn dev_ino(path: &Path) -> std::io::Result<Option<(u64, u64)>> {
     Ok(absent(std::fs::metadata(path))?.map(|m| (m.dev(), m.ino())))
 }
 
-/// Whether the NUL-separated `cmdline` passes `socket` to `--api-sock`.
 fn names_socket(cmdline: &[u8], socket: &Path) -> bool {
     let args: Vec<&[u8]> = cmdline.split(|b| *b == 0).collect();
     args.windows(2)
         .any(|w| w[0] == b"--api-sock" && w[1] == socket.as_os_str().as_bytes())
 }
 
-/// Field 22 of `<proc>/<pid>/stat`: the start time, in clock ticks after boot; `None` when the
-/// process is gone. The command name (field 2) may hold spaces and parentheses, so fields are
-/// counted after its last `)`.
 fn start_time(proc: &Path, pid: u32) -> std::io::Result<Option<u64>> {
     let path = proc.join(pid.to_string()).join("stat");
     let Some(stat) = absent(std::fs::read_to_string(&path))? else {
@@ -136,8 +108,6 @@ fn start_time(proc: &Path, pid: u32) -> std::io::Result<Option<u64>> {
 pub(crate) mod tests {
     use super::*;
 
-    /// Writes a stand-in `<proc>/<pid>` whose root links to `root` and whose stat records
-    /// `start`; replaces any earlier one.
     pub(crate) fn fake_proc(proc: &Path, pid: u32, root: &Path, start: u64) {
         let dir = proc.join(pid.to_string());
         std::fs::create_dir_all(&dir).unwrap();
@@ -161,8 +131,6 @@ pub(crate) mod tests {
         assert!(own.is_some_and(|t| t > 0), "{own:?}");
     }
 
-    /// Only "no such file" and "no such process" mean gone; any other error (EACCES, EPERM
-    /// without `CAP_SYS_PTRACE`) means `/proc` cannot tell.
     #[test]
     fn only_a_missing_process_counts_as_gone() {
         let err = std::io::Error::from_raw_os_error;
@@ -194,9 +162,6 @@ pub(crate) mod tests {
         assert!(!names_socket(&cmd(&["--api-sock"]), socket));
     }
 
-    /// A process left the way the jailer leaves the VMM (its own mount namespace, pivoted into
-    /// the VM root) reads as `/` through `/proc/<pid>/root`, yet is the VM's VMM. Skips where
-    /// unprivileged user namespaces are unavailable.
     #[test]
     fn a_process_pivoted_into_the_vm_root_is_its_vmm() {
         use std::io::BufRead;

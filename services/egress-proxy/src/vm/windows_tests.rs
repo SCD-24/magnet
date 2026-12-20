@@ -1,6 +1,3 @@
-//! Secret windows against fake Guards: placement first, then windows, for the same VM; fail closed;
-//! never cached.
-
 use std::sync::{Arc, Mutex};
 
 use tonic::{Code, Status};
@@ -13,23 +10,18 @@ const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const VM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 const DOCS: &str = "user.docs";
-/// No handles.
 const NONE: [String; 0] = [];
 
-/// The order the Guard was asked in, shared by both fakes.
 pub(crate) type Order = Arc<Mutex<Vec<&'static str>>>;
 
-/// Answers `ListOpenSecretWindows` as scripted and records every question.
 pub(crate) struct FakeWindows {
     answer: Mutex<Result<Vec<String>, Code>>,
-    /// Every call waits forever while set.
     pub(crate) hang: Mutex<bool>,
     pub(crate) asked: Mutex<Vec<(String, String, String)>>,
     order: Order,
 }
 
 impl FakeWindows {
-    /// A fake that answers `answer` and logs its calls in `order`.
     pub(crate) fn new(answer: Result<Vec<String>, Code>, order: &Order) -> Arc<Self> {
         Arc::new(Self {
             answer: Mutex::new(answer),
@@ -39,12 +31,10 @@ impl FakeWindows {
         })
     }
 
-    /// Scripts the next answers.
     pub(crate) fn say(&self, answer: Result<Vec<String>, Code>) {
         *self.answer.lock().unwrap() = answer;
     }
 
-    /// How many times the Guard was asked about windows.
     pub(crate) fn calls(&self) -> usize {
         self.asked.lock().unwrap().len()
     }
@@ -64,7 +54,6 @@ impl WindowBackend for FakeWindows {
     }
 }
 
-/// [`FakePlacement`] that also logs its calls in the shared order.
 pub(crate) struct OrderedPlacement {
     pub(crate) inner: Arc<FakePlacement>,
     order: Order,
@@ -78,7 +67,6 @@ impl PlacementBackend for OrderedPlacement {
     }
 }
 
-/// The fakes and the windows asking them.
 pub(crate) struct Rig {
     pub(crate) placement: Arc<FakePlacement>,
     pub(crate) windows: Arc<FakeWindows>,
@@ -87,8 +75,6 @@ pub(crate) struct Rig {
     pub(crate) secret_windows: Arc<SecretWindows>,
 }
 
-/// Placement answers `placed` (attached secrets withheld, as on the shared VM, root or not); windows
-/// answer `open`.
 pub(crate) fn rig(placed: Result<bool, Code>, open: Result<Vec<String>, Code>) -> Rig {
     let order = Order::default();
     let placement = FakePlacement::new(placed);

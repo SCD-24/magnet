@@ -1,68 +1,38 @@
-//! Policy decisions and event-log appends.
-
 use serde_json::Value;
 use sqlx::Row;
 
 use super::{Store, Tx};
 
-/// Takes the transaction-scoped advisory lock of one decision (`$1` = decision id). The guard's
-/// supersede and the Computer Runtime's claim both run it first, so they serialize per decision.
 pub const DECISION_LOCK_SQL: &str =
     "SELECT pg_advisory_xact_lock(hashtextextended('policy_decision:' || $1::text, 0))";
 
-/// A decision to persist.
 #[derive(Debug, Clone, Copy)]
 pub struct NewDecision<'a> {
-    /// Decision id (ULID).
     pub id: &'a str,
-    /// Owning user.
     pub user_id: &'a str,
-    /// Agent.
     pub agent_id: &'a str,
-    /// Task.
     pub task_id: &'a str,
-    /// Request id.
     pub request_id: &'a str,
-    /// Action hash.
     pub action_hash: &'a [u8],
-    /// `allow`, `ask` or `block`.
     pub outcome: &'a str,
-    /// Stage.
     pub stage: &'a str,
-    /// Reason.
     pub reason: &'a str,
-    /// Tool reference.
     pub tool_ref: &'a str,
-    /// The sub-agent that acted, when the task is a sub-agent's.
     pub sub_agent_id: Option<&'a str>,
 }
 
-/// A recorded decision.
 #[derive(Debug, Clone)]
 pub struct DecisionRow {
-    /// Decision id.
     pub id: String,
-    /// Action hash.
     pub action_hash: Vec<u8>,
-    /// `allow`, `ask` or `block`.
     pub outcome: String,
-    /// Stage.
     pub stage: String,
-    /// Reason.
     pub reason: String,
-    /// Whole seconds since the decision was recorded.
     pub age_secs: i64,
-    /// When the decision was recorded, unix seconds (database clock).
     pub decided_at: i64,
 }
 
 impl Store {
-    /// Marks the ALLOW `decision_id` superseded when it is older than `ttl_secs` and nothing ran
-    /// under it; true when this call superseded it. A released execution means the Computer
-    /// Runtime gave the decision back without running it, so it does not block the supersede. The
-    /// decision's advisory lock is taken first: it serializes with the Computer Runtime's claim,
-    /// which takes the same lock, so whichever runs second sees the other's committed write. A
-    /// single conditional UPDATE, so concurrent callers supersede it at most once.
     pub async fn supersede_expired_allow(
         &self,
         user_id: &str,
@@ -89,7 +59,6 @@ impl Store {
         Ok(done.rows_affected() > 0)
     }
 
-    /// The latest decision recorded for `request_id`.
     pub async fn latest_decision(
         &self,
         user_id: &str,
@@ -103,8 +72,6 @@ impl Store {
 }
 
 impl Store {
-    /// Appends one system-trust event about a task in its own transaction. For best-effort events
-    /// that must not share a transaction with, or fail, the caller's work.
     pub async fn append_task_event(
         &self,
         ids: (&str, &str, &str, &str),
@@ -116,7 +83,6 @@ impl Store {
         tx.commit().await
     }
 
-    /// True when an always-ask rule produced the ASK recorded for `request_id`.
     pub async fn asked_by_always_ask(
         &self,
         user_id: &str,
@@ -135,7 +101,6 @@ impl Store {
     }
 }
 
-/// The latest live (not superseded) decision for `request_id`, read inside `tx`.
 pub async fn latest_decision_in(
     tx: &mut Tx,
     request_id: &str,
@@ -164,7 +129,6 @@ pub async fn latest_decision_in(
     .transpose()
 }
 
-/// Serializes first-time recording per request id until the transaction ends.
 pub async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(request_id)
@@ -173,7 +137,6 @@ pub async fn lock_request(tx: &mut Tx, request_id: &str) -> Result<(), sqlx::Err
     Ok(())
 }
 
-/// Inserts a decision row; returns its `decided_at` in unix seconds (database clock).
 pub async fn insert_decision(tx: &mut Tx, d: &NewDecision<'_>) -> Result<i64, sqlx::Error> {
     let (decided_at,): (i64,) = sqlx::query_as(
         "INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash, \
@@ -197,7 +160,6 @@ pub async fn insert_decision(tx: &mut Tx, d: &NewDecision<'_>) -> Result<i64, sq
     Ok(decided_at)
 }
 
-/// Appends a system-trust event written by the guard.
 pub async fn insert_event(
     tx: &mut Tx,
     ids: (&str, &str, &str, &str),
@@ -209,7 +171,6 @@ pub async fn insert_event(
     append_event(tx, ids, event_type, payload).await
 }
 
-/// Whether this task already holds a `event_type` event naming `host`.
 pub async fn task_has_host_event(
     tx: &mut Tx,
     task_id: &str,
@@ -228,7 +189,6 @@ pub async fn task_has_host_event(
     Ok(found)
 }
 
-/// Appends a system-trust event about the user or one of their agents, with no task.
 pub async fn insert_user_event(
     tx: &mut Tx,
     (event_id, user_id, agent_id): (&str, &str, Option<&str>),

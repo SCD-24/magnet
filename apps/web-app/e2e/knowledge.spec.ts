@@ -7,7 +7,6 @@ const DEPLOYMENT_OPTION = "Use this deployment's model (mock-embedding-model)";
 const OFF_OPTION = 'Off (keyword search only)';
 const PIN_TITLE = 'House style';
 
-/** Switches the knowledge routes of the mock on or off. */
 async function setKnowledge(request: APIRequestContext, on: boolean): Promise<void> {
   const response = await request.post(`${MOCK_URL}/__mock/knowledge`, { data: { on } });
   expect(response.ok()).toBe(true);
@@ -47,8 +46,6 @@ test.describe('Search and memory, and pinned knowledge', () => {
     await pins.getByRole('button', { name: 'Pin text' }).click();
     const trust = pins.getByRole('checkbox', { name: `I trust this text: ${PIN_TITLE}` });
     await expect(trust).not.toBeChecked();
-    // The switch is controlled: it checks only once the trust call and the reload land, so wait
-    // for that instead of the synchronous check that Playwright's check() makes after its click.
     await trust.click();
     await expect(trust).toBeChecked();
     await pins.getByRole('button', { name: `Remove ${PIN_TITLE}` }).click();

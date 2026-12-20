@@ -6,9 +6,6 @@ import type { TaskOutcome } from './candidates.js';
 import { keyAt } from './keys.js';
 import type { CallShape } from './keys.js';
 
-// Fixtures follow the tool.outcome payload (0113, runtime-contracts tool-outcome.ts) as the VM
-// route records it: tool 'computer@1:exec', program/subcommand/names from the shape parser,
-// errorClass 'ok' on success and 'exit:N' or 'blocked' on failure, taint labels at that moment.
 const TOOL = 'computer@1:exec';
 const NOW = new Date('2026-11-07T12:00:00Z');
 const HOUR = 3_600_000;
@@ -33,7 +30,6 @@ const gitLogOneline = sh('git', 'log', ['--oneline']);
 let seq = 0;
 type Step = [CallShape, 'ok' | 'error' | 'blocked', string?];
 
-/** One task's outcomes, one hour apart, with fresh ids, as the event log would hold them. */
 function task(taskN: number, steps: Step[], taint: string[] = [], start = NOW): TaskOutcome[] {
   return steps.map(([callShape, status, errorClass], i) => {
     seq += 1;

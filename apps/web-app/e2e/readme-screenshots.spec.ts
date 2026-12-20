@@ -9,13 +9,8 @@ import { openPanel } from './support/visual-nav';
 const OUT_DIR = fileURLToPath(new URL('../test-results/readme', import.meta.url));
 const DESKTOP = { width: 1280, height: 800 };
 const MOBILE = { width: 390, height: 844 };
-/**
- * Height of the tools shot. The Tools page lists the Files tool down to its divider at about 545px;
- * the Computer card, with its long agent-prompt text, starts at about 577px, so this stops above it.
- */
 const TOOLS_SHOT_HEIGHT = 560;
 const SCHEMES = ['light', 'dark'] as const;
-/** Routines the mock seeds for the agent; the same count visual.spec.ts expects. */
 const SEEDED_ROUTINES = 4;
 
 test.skip(
@@ -23,7 +18,6 @@ test.skip(
   'set E2E_README_SHOTS=1 to take README screenshots',
 );
 
-/** Parks the pointer in a corner so no hover state leaks into a capture. */
 async function parkPointer(page: Page): Promise<void> {
   await page.mouse.move(0, 0);
 }
@@ -35,7 +29,6 @@ async function waitForFonts(page: Page): Promise<void> {
   });
 }
 
-/** Screenshots the viewport, or only its top `height` pixels when `height` is given. */
 async function capture(page: Page, name: string, height?: number): Promise<void> {
   await parkPointer(page);
   await waitForFonts(page);

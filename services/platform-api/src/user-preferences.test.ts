@@ -15,7 +15,6 @@ const USER_A = ulid();
 const USER_B = ulid();
 const OVERSIZED_BODY_CHARS = 5000;
 
-/** In-memory stand-in for runtime.user_preferences, keyed by user, answering the statements the routes run. */
 const rows = new Map<string, string>();
 let userId = '';
 const fakeClient = {

@@ -1,6 +1,3 @@
-//! The `Computer` service over a real mTLS gRPC channel: the server, clients and the in-memory
-//! fixtures behind it.
-
 use std::sync::Arc;
 
 use computer_runtime::api::ComputerService;
@@ -19,9 +16,7 @@ use tonic::transport::{Channel, Endpoint, Server};
 use super::actions::{self, token_keys};
 use super::{Fixture, USER};
 
-/// A second agent of `USER`.
 pub const AGENT2: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
-/// Another user, and an agent that user owns.
 pub const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
 pub const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
 
@@ -44,8 +39,6 @@ pub async fn serve() -> Env {
     spawn(service, fixture).await
 }
 
-/// The service over the in-memory action env (`DECISION` allows `Call::click()`), with file
-/// actions over the same action store, verifying tokens against `keys`.
 pub async fn serve_actions(keys: Option<Arc<KeyState>>) -> Env<actions::Env<Fixture>> {
     let e = actions::env();
     let files = FileActions::new(

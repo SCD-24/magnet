@@ -1,22 +1,3 @@
--- Owning component: operational-store (adds the task.feedback and brain.lesson_served event types
--- to five event_log.event policies; additive, idempotent). Each policy is re-created from its
--- newest definition with every predicate kept and only the new types added (rule 5 excludes one).
--- 1. platform_api_room_events_insert_types (0063): Platform API also appends task.feedback (user
---    trust, source platform-api), the user's thumbs up or down on a task. The partial unique index
---    keeps at most one task.feedback event per task, so a double click or race inserts once
---    through INSERT ... ON CONFLICT DO NOTHING.
--- 2. brain_writer gets INSERT on event_log.event for brain.lesson_served (system trust, source
---    memory-engine), narrowed by a RESTRICTIVE policy. The policy binds every role that inherits
---    brain_writer: only magnet_memory_engine does (the migrator's grant is INHERIT FALSE, 0115),
---    and it has no other event_log INSERT, so nothing else is narrowed or widened. brain_writer
---    has no SELECT on event_log.event, so inserts must not use RETURNING.
--- 3. brain_reader_event_types (0115): memory_engine_reader also reads task.feedback, the signal
---    the brain learns from. brain.lesson_served stays unreadable to it.
--- 4. scheduler_subscriber_read (0113): both types are platform-internal, so they join the NOT IN
---    list (keep it in step with EVENT_TYPES in packages/runtime-contracts/src/index.ts).
--- 5. runtime_insert_types (0065): its task.% branch would admit task.feedback from the runtime,
---    so that branch now excludes it. Only Platform API records the user's feedback.
-
 CREATE UNIQUE INDEX IF NOT EXISTS task_feedback_once_idx
   ON event_log.event ((payload->>'taskId'))
   WHERE type = 'task.feedback';

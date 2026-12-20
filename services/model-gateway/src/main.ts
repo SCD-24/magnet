@@ -34,9 +34,7 @@ import { startTokenRenewal, type TokenRenewal } from './vault-token-renew.js';
 
 const SERVICE_NAME = 'model-gateway';
 
-/** Handle to the running servers. */
 export interface Running extends HealthServer {
-  /** gRPC port, when VAULT_ADDR and VAULT_TOKEN are configured. */
   grpcPort?: number;
 }
 
@@ -62,7 +60,6 @@ function compatAdapter(
 
 const trimSlash = (url: string): string => url.replace(/\/+$/, '');
 
-/** An api-key chat adapter that also embeds, on the same base URL. */
 function embeddingAdapter(
   flavour: Flavour,
   logger: Logger,
@@ -76,12 +73,6 @@ function embeddingAdapter(
   };
 }
 
-/**
- * The Gemini adapter: chat over the Interactions API (`GEMINI_API=interactions`, the default) or
- * Google's OpenAI-compatible endpoint (`openai_compat`). Embeddings always use the compatible
- * endpoint: the Interactions API has no embeddings call. The user's key goes out in a header
- * only, to the validated host.
- */
 function geminiAdapter(config: Config, logger: Logger, idle: number, compatBase: string) {
   const compat = embeddingAdapter('gemini', logger, idle, compatBase);
   if (config.GEMINI_API === 'openai_compat') return compat;
@@ -93,13 +84,6 @@ function geminiAdapter(config: Config, logger: Logger, idle: number, compatBase:
   return { ...interactions, embed: compat.embed };
 }
 
-/**
- * Build the provider adapters; Anthropic and OpenAI honour `ANTHROPIC_BASE_URL` / `OPENAI_BASE_URL`.
- * The OpenAI, OpenRouter and Gemini api-key adapters also embed, on the same base URL.
- * @param config - parsed service configuration.
- * @param logger - service logger.
- * @returns adapters keyed by provider.
- */
 export function buildAdapters(config: Config, logger: Logger) {
   const idle = config.MODEL_STREAM_IDLE_TIMEOUT_MS;
   const ttls: CacheTtls = {
@@ -143,12 +127,6 @@ function buildDeps(
   return deps;
 }
 
-/**
- * Build the RouteModel decision adapters; each runs on the requesting user's own credential.
- * @param config - parsed service configuration.
- * @param deps - gateway dependencies (the chat adapter calls providers through them).
- * @returns the adapters by decision source.
- */
 export function buildDecisionAdapters(config: Config, deps: GenerateDeps): DecisionAdapters {
   return {
     typesafe: createTypesafeDecisionAdapter({
@@ -180,12 +158,10 @@ function catalogOf(config: Config, logger: Logger) {
   });
 }
 
-/** Providers whose subscription sign-in is available (client id set; anthropic also needs the flag). */
 function subscriptionProviders(config: Config): Provider[] {
   return subscriptionProviderNames(config);
 }
 
-/** Anthropic adapter: SDK retries off, the gateway owns the retry loop. */
 function anthropicAdapter(ttls: CacheTtls, baseURL: string, idleTimeoutMs: number) {
   const createClient = (auth: ProviderAuth): AnthropicClient =>
     new Anthropic({
@@ -201,7 +177,6 @@ function anthropicAdapter(ttls: CacheTtls, baseURL: string, idleTimeoutMs: numbe
   });
 }
 
-/** Explicitly allowlisted models plus the two task-class defaults, as provider:model keys. */
 function buildAllowlist(config: Config): Set<string> {
   const { frontier, cheap } = classDefaultLists(config);
   return new Set([
@@ -218,7 +193,6 @@ function closeThenThrow(health: HealthServer): (err: unknown) => Promise<never> 
   };
 }
 
-/** Register every gRPC service model-gateway serves. */
 function registerServices(router: ConnectRouter, deps: GenerateDeps): void {
   registerModelGateway(router, deps);
   registerEmbeddings(router, deps);
@@ -250,14 +224,8 @@ async function startRpc(
   };
 }
 
-/**
- * Start model-gateway: health server, plus gRPC ModelGateway when Vault is configured.
- * @param config - parsed service configuration.
- * @returns the running servers handle.
- */
 export async function start(config: Config): Promise<Running> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
-  // /healthz goes 503 once the renewal loop has stopped and the last lease is over (#819, infosec I1 on #1112).
   const live: { renewal?: TokenRenewal } = {};
   const health = await startHealthServer({
     service: SERVICE_NAME,
@@ -271,7 +239,6 @@ export async function start(config: Config): Promise<Running> {
     return health;
   }
   const running = await startRpc(config, logger, health, addr, token);
-  // The per-service token has a finite TTL (#819); keep it alive while the service runs.
   const started = startTokenRenewal({ addr, token, logger });
   live.renewal = started;
   return {

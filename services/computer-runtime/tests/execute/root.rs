@@ -46,7 +46,6 @@ async fn exec_root_is_refused_while_root_is_off_and_consumes_nothing() {
     assert_eq!(e.actions.status_of(decision_id), None, "decision unused");
     assert_eq!(e.actions.events().len(), 0, "a refusal is not audited");
 
-    // The same decision runs once root is on: nothing was consumed.
     set_root(&e, true, 0).await;
     let outcome = e.lifecycle.execute_action(&req, &input).await.unwrap();
     assert!(matches!(outcome, Outcome::Executed(_)));
@@ -195,9 +194,6 @@ async fn a_taint_that_cannot_be_written_refuses_the_exec_root_before_the_daemon_
     assert_eq!(tainted(&e), [true]);
 }
 
-/// #924: a Reset that cold-boots on a fresh disk while the `exec_root` is in flight (after the
-/// taint write, before the send returns) clears the taint; the root command ran in that new
-/// guest, so the taint must be written again once the send returns.
 #[tokio::test(start_paused = true)]
 async fn a_reset_that_settles_while_the_exec_root_is_in_flight_does_not_clear_the_taint() {
     let e = Arc::new(env());
@@ -207,7 +203,6 @@ async fn a_reset_that_settles_while_the_exec_root_is_in_flight_does_not_clear_th
         let e = e.clone();
         tokio::spawn(async move { run_tool(&e, ROOT_TOOL, root_args()).await })
     };
-    // The task has written the taint and sits in the daemon call.
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert_eq!(tainted(&e), [true]);
     assert_eq!(e.desktops.inputs().len(), 0, "the input is still in flight");

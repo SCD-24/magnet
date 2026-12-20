@@ -1,6 +1,5 @@
 import { dayBreaks, dayOf } from './dayDivider';
 
-// Local-time constructors keep these independent of the machine's zone.
 const NOW = new Date(2026, 2, 4, 15, 0, 0);
 const iso = (...args: [number, number, number, number?, number?]): string =>
   new Date(args[0], args[1], args[2], args[3] ?? 12, args[4] ?? 0).toISOString();

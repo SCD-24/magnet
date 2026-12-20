@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationsDir, MIGRATION_LOCK_KEY } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
-/** 0319 follows 0289: it moves the files row, which 0289 also writes, to the current contract. */
 const MIGRATION_FILES = ['0289_tool_descriptions_884.sql', '0319_files_tool_description.sql'];
 const SYSTEM_USER = '00000000000000000000000000';
 const STALE = 'stale';

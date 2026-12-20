@@ -20,21 +20,15 @@ const NOTES_HELP = 'Anything else agents should know about this group.';
 const SAVE_LABEL = 'Save standards';
 const SWITCH_VALUES = { unset: '', on: 'on', off: 'off' } as const;
 
-/** Props of StandardsEditor. */
 export interface StandardsEditorProps {
-  /** Reads the document; a rejection shows the read error. */
   load: () => Promise<DevStandardsDoc>;
-  /** Stores the whole document and answers what the server holds. */
   save: (doc: DevStandardsDoc) => Promise<DevStandardsDoc>;
-  /** The accessible name of the form. */
   title: string;
-  /** Said while nothing is set. */
   emptyHint: string;
 }
 
 type Group = Record<string, StandardValue>;
 
-/** The document in catalogue order with nothing unset and no empty group. */
 function normalize(doc: DevStandardsDoc): DevStandardsDoc {
   const out: Partial<Record<StandardGroup, Group>> = {};
   for (const { id } of STANDARD_GROUPS) {
@@ -48,7 +42,6 @@ function normalize(doc: DevStandardsDoc): DevStandardsDoc {
   return out;
 }
 
-/** A copy of the document with one key set, or unset when the value is undefined. */
 function withValue(
   doc: DevStandardsDoc,
   group: StandardGroup,
@@ -61,26 +54,18 @@ function withValue(
   return normalize({ ...doc, [group]: next });
 }
 
-/** The `group.key` paths the catalogue rejects in a document. */
 function invalidPaths(doc: DevStandardsDoc): Set<string> {
   const result = DevStandardsDoc.safeParse(doc);
   if (result.success) return new Set();
   return new Set(result.error.issues.map((issue) => issue.path.join('.')));
 }
 
-/** The text a failed call shows: the server's own message when it sent one. */
 function messageOf(error: unknown): string {
   if (!(error instanceof ApiError)) return SAVE_FAILED;
   const body = error.body as { message?: unknown } | null;
   return typeof body?.message === 'string' ? body.message : error.reason || SAVE_FAILED;
 }
 
-/**
- * Wraps a standards call so that an expired session reaches the callback; the failure still rejects.
- * @param call - the call.
- * @param onUnauthorized - runs when the session has expired.
- * @returns the wrapped call.
- */
 export function withExpiry<A extends unknown[], R>(
   call: (...args: A) => Promise<R>,
   onUnauthorized: () => void,
@@ -251,7 +236,6 @@ function GroupPart(props: GroupProps) {
   );
 }
 
-/** Reads the document once and keeps the saved copy beside the edited one. */
 function useStandards(load: StandardsEditorProps['load']) {
   const [doc, setDoc] = useState<DevStandardsDoc | undefined>(undefined);
   const [saved, setSaved] = useState('');
@@ -275,13 +259,6 @@ function useStandards(load: StandardsEditorProps['load']) {
   return { doc, setDoc, saved, setSaved, loadFailed };
 }
 
-/**
- * The standards form, built only from the catalogue: one collapsible part per group, a control per
- * key with a not-set state, and one notes field per group. One Save stores the whole document; an
- * unset key is left out of it. The edits stay when a save fails.
- * @param props - the read call, the save call, the form name and the hint for an empty document.
- * @returns the form.
- */
 export function StandardsEditor(props: StandardsEditorProps) {
   const state = useStandards(props.load);
   if (state.loadFailed)
@@ -301,7 +278,6 @@ interface StandardsFormProps extends StandardsEditorProps {
   state: Standards;
 }
 
-/** The edit and submit handlers of the loaded form, and the text of a failed save. */
 function useFormActions({ doc, state, save }: StandardsFormProps) {
   const [problem, setProblem] = useState('');
   const edit = (group: StandardGroup, key: string, value: StandardValue | undefined): void => {

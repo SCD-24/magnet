@@ -73,7 +73,6 @@ describe('skewState', () => {
   });
 });
 
-/** Renders useSession with a controllable token and a getMe that returns `me`. */
 function setupSession(me: object) {
   let change: (next: string | null) => void = () => undefined;
   const getMe = jest.fn().mockResolvedValue({ defaultAgentId: null, ...me });

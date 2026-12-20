@@ -57,7 +57,6 @@ const target = (name: string) => {
   return found;
 };
 
-/** Relative paths (under the TLS dir) a target should end up with. */
 const relativeFiles = (name: string): string[] => {
   const t = target(name);
   return [
@@ -78,7 +77,6 @@ const touch = (path: string, content = 'existing'): void => {
   writeFileSync(path, content);
 };
 
-/** Spy exec: writes dummy content at -out/-keyout paths and records ext files at call time. */
 const makeExec = () => {
   const calls: string[][] = [];
   const exts: string[] = [];
@@ -103,9 +101,6 @@ describe('resolveTlsDir', () => {
     expect(resolveTlsDir('/r/deploy/compose')).toBe('/r/infra/tls/dev-all');
   });
 
-  // Docker creates a missing bind-mount source (infra/tls/dev) and its parents as root, which
-  // would leave dev:all unable to mkdir infra/tls/dev-all. A tracked file makes checkout create
-  // the parent as the checkout user; everything else under it stays ignored.
   it('has its parent directory tracked so the checkout user owns it', () => {
     const repo = fileURLToPath(new URL('..', import.meta.url));
     const parent = dirname(resolveTlsDir(composeDir));
@@ -181,7 +176,6 @@ describe('ensureDevTls (spy exec)', () => {
     expect(caReq).toContain('basicConstraints=critical,CA:TRUE');
     expect(caReq?.[caReq.indexOf('-out') + 1]).toBe(join(dir, 'ca.crt'));
     expect(caReq?.[caReq.indexOf('-keyout') + 1]).toBe(join(dir, 'ca.key'));
-    // Dev CA plus the independent shared VM CA (vm-ca/ca.crt, vm-ca/ca.key).
     const caReqs = calls.filter((c) => c.includes('-x509') && c[1] === 'req');
     expect(caReqs.map((c) => c[c.indexOf('-out') + 1])).toEqual([
       join(dir, 'ca.crt'),
@@ -194,7 +188,6 @@ describe('ensureDevTls (spy exec)', () => {
       expect(sign[sign.indexOf('-CAkey') + 1]).toBe(join(dir, 'ca.key'));
     }
     expect(exts).toHaveLength(signs.length);
-    // Leaf certs carry a SAN; the other signs issue intermediate CAs (secret `.crt` files).
     const leaves = signs.filter((_, index) => exts[index].includes('subjectAltName'));
     const leafExts = exts.filter((ext) => ext.includes('subjectAltName'));
     expect(leaves).toHaveLength(targets.length);

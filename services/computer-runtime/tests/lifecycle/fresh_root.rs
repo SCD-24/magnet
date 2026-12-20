@@ -1,7 +1,3 @@
-//! `fresh_root_next`: which resets cold-boot on a fresh system disk. A Reset request and any
-//! failure but a lost VMM ask for one; a cold boot that settles RUNNING clears the ask, and one
-//! that fails keeps it.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::driver::VmDriver;
 use computer_runtime::machine::VmState;
@@ -12,7 +8,6 @@ use crate::common::actions::env;
 use crate::common::{isolated, shared, Fixture, AGENT, USER};
 use crate::row_of;
 
-/// Asserts the boots so far asked for these fresh disks and the row no longer asks for one.
 fn assert_boots(f: &Fixture, fresh: &[bool]) {
     assert_eq!(f.driver.fresh_roots(), fresh);
     assert!(!row_of(&f.store).fresh_root_next);
@@ -126,8 +121,6 @@ async fn a_restart_to_apply_keeps_the_disk() {
     assert_boots(&e.f, &[false, false]);
 }
 
-/// The in-memory store applies the rule in `transition`: a `vmm_lost` failure neither sets the
-/// flag nor clears one already set; any other failure sets it.
 #[tokio::test]
 async fn the_store_leaves_the_flag_alone_on_a_lost_vmm() {
     let f = Fixture::new();
@@ -153,8 +146,6 @@ async fn the_store_leaves_the_flag_alone_on_a_lost_vmm() {
     assert!(failed.await.unwrap().unwrap().fresh_root_next);
 }
 
-/// `root_tainted` (#900): set by `mark_root_tainted`, cleared only by a cold boot that settles
-/// RUNNING on a fresh system disk. A wake, a failure and a boot that kept its disk leave it.
 #[tokio::test]
 async fn the_root_taint_survives_everything_but_a_fresh_disk_boot() {
     let f = Fixture::new();

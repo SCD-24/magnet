@@ -18,58 +18,36 @@ export type { ResultStore } from './result-store.js';
 
 const BYTES_PER_KIB = 1024;
 const INLINE_LIMIT_KIB = 16;
-/** A tool result larger than this many bytes is stored by reference, not inside the heartbeat. */
 export const CHECKPOINT_INLINE_LIMIT_BYTES = INLINE_LIMIT_KIB * BYTES_PER_KIB;
-/** How often a running step heartbeats so a lost worker is noticed before the activity times out. */
 export const KEEP_ALIVE_INTERVAL_MS = 10_000;
 const FORMAT_VERSION = 1;
 
-/**
- * One completed model round: the assistant message and the tool results it produced. Its reasoning
- * is not kept: a restored round reads back changed (images detached), which unbinds the reasoning
- * after it, and reasoning has no size bound the heartbeat details could hold.
- */
 export interface CheckpointRound {
-  /** Zero-based index of the round within the step. */
   roundIndex: number;
-  /** The assistant message (text and tool_use blocks) of the round. */
   assistant: ModelBlock[];
-  /** One result per executed tool use, in full (references are resolved on load). */
   results: ToolResultBlock[];
 }
 
-/** Everything a retried attempt needs to continue where the failed one stopped. */
 export interface CheckpointState {
-  /** Completed rounds in order; round `i` has `roundIndex === i`. */
   rounds: CheckpointRound[];
-  /** Usage of the model calls behind `rounds`, made by earlier attempts and not yet recorded. */
   usage: StepUsage;
 }
 
-/** Progress of one running step attempt that survives the attempt (a retry reads it back). */
 export interface StepCheckpoint {
-  /** The checkpointed rounds, or undefined when there is none, it is for another step or unreadable. */
   load(): Promise<CheckpointState | undefined>;
-  /** Append a completed round; `usage` is the cumulative usage behind all saved rounds. */
   save(round: CheckpointRound, usage: StepUsage): Promise<void>;
-  /** Heartbeat periodically until the returned function is called. */
   keepAlive(intervalMs?: number): () => void;
-  /** Drop what the checkpoint stored outside the heartbeat; call once the step is over. */
   discard(): Promise<void>;
-  /** Record how an attempt that will be retried ended (after keepAlive stopped), for the next one. */
   noteRetry(note: RetryNote): void;
-  /** The last attempt end recorded with noteRetry, or undefined when there is none for this step. */
   lastRetry(): RetryNote | undefined;
 }
 
-/** A retried attempt's number, with a provider failure's reason and HTTP status (no text). */
 const retryNoteSchema = z.object({
   attempt: z.number().int().positive(),
   reason: z.enum(RETRY_REASONS).optional(),
   upstreamStatus: z.number().int().min(UPSTREAM_STATUS_MIN).max(UPSTREAM_STATUS_MAX).optional(),
 });
 
-/** How a retried step attempt ended; no `reason` means a failure that is not a provider one. */
 export type RetryNote = z.infer<typeof retryNoteSchema>;
 
 const storedResultSchema = z.object({
@@ -94,13 +72,11 @@ const storedSchema = z.object({
 export type Stored = z.infer<typeof storedSchema>;
 export type StoredRound = z.infer<typeof storedRoundSchema>;
 
-/** Where checkpoint details live between attempts. */
 interface Backend {
   read(): unknown;
   write(details: unknown): void;
 }
 
-/** The taint and origin fields of a result, absent when it has none. */
 function labelsOf({ taint, origin }: Pick<ToolResultBlock, 'taint' | 'origin'>) {
   return { ...(taint === undefined ? {} : { taint }), ...originField(origin) };
 }
@@ -112,7 +88,6 @@ async function toStoredRound(
 ): Promise<StoredRound> {
   const results: StoredRound['results'] = [];
   for (const r of round.results) {
-    // Image bytes never enter the checkpoint; a restored screenshot reads as detached.
     const { toolUseId, isError, content, ...rest } = detachImages(r);
     const labels = labelsOf(rest);
     if (Buffer.byteLength(content) <= CHECKPOINT_INLINE_LIMIT_BYTES) {
@@ -126,7 +101,6 @@ async function toStoredRound(
   return { roundIndex, assistant, results };
 }
 
-/** Rebuild a round with every reference resolved; undefined when one no longer resolves. */
 async function fromStoredRound(
   round: StoredRound,
   store: ResultStore,
@@ -158,7 +132,6 @@ async function resolveRounds(
   const rounds: CheckpointRound[] = [];
   for (const [i, s] of stored.entries()) {
     const round = await fromStoredRound(s, store);
-    // A gap would replay the conversation wrongly; start over instead.
     if (round === undefined || round.roundIndex !== i) return undefined;
     rounds.push(round);
   }
@@ -171,7 +144,6 @@ function refsOf(stored: Stored | undefined): string[] {
   );
 }
 
-/** Heartbeat the current details every `intervalMs` until the returned function is called. */
 function startKeepAlive(
   backend: Backend,
   current: () => Stored | undefined,
@@ -180,9 +152,7 @@ function startKeepAlive(
   const timer = setInterval(() => {
     try {
       backend.write(current());
-    } catch {
-      // The activity is already over; there is nothing left to keep alive.
-    }
+    } catch {}
   }, intervalMs);
   timer.unref();
   return () => {
@@ -190,7 +160,6 @@ function startKeepAlive(
   };
 }
 
-/** The details of this step with every reference resolved; undefined when unusable. */
 async function readStored(
   backend: Backend,
   store: ResultStore,
@@ -211,7 +180,6 @@ function withRound(
   return { version: FORMAT_VERSION, key, rounds: [...(current?.rounds ?? []), stored], usage };
 }
 
-/** Refuse every save after a failed one: the saved rounds would otherwise have a gap. */
 function stopAfterFailure(
   save: (round: CheckpointRound, usage: StepUsage) => Promise<void>,
 ): StepCheckpoint['save'] {
@@ -227,7 +195,6 @@ function stopAfterFailure(
   };
 }
 
-/** The retry note in heartbeat details saved under `key`, whatever else they hold. */
 function readRetry(details: unknown, key: string): RetryNote | undefined {
   const parsed = z.object({ key: z.string(), retry: retryNoteSchema }).safeParse(details);
   return parsed.success && parsed.data.key === key ? parsed.data.retry : undefined;
@@ -259,12 +226,6 @@ function createCheckpoint(backend: Backend, store: ResultStore, key: string): St
   };
 }
 
-/**
- * Checkpoint in the heartbeat details of the running Temporal activity: a retry of the activity
- * reads the last details back from `info.heartbeatDetails`. Must be used inside an activity.
- * @param key - identifies the step attempt chain; details saved under another key are ignored.
- * @param store - where results over the inline limit are kept.
- */
 export function heartbeatCheckpoint(
   key: string,
   store: ResultStore = unavailableResultStore(),
@@ -281,7 +242,6 @@ export function heartbeatCheckpoint(
   );
 }
 
-/** Whether the caller runs inside a Temporal activity (where heartbeats work). */
 export function inActivity(): boolean {
   try {
     Context.current();
@@ -291,7 +251,6 @@ export function inActivity(): boolean {
   }
 }
 
-/** In-memory checkpoint for tests; `attempts` share one instance to model a retried activity. */
 export function memoryCheckpoint(
   key: string,
   options: { store?: ResultStore; details?: { value: unknown } } = {},
@@ -302,7 +261,6 @@ export function memoryCheckpoint(
     read: () => details.value,
     write: (d) => {
       beats += 1;
-      // Details cross a JSON data converter in Temporal; mimic that.
       details.value = d === undefined ? undefined : JSON.parse(JSON.stringify(d));
     },
   };

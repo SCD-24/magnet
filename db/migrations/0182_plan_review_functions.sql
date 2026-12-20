@@ -1,28 +1,7 @@
--- Owning component: operational-store (the plan functions request_review and record_review, and
--- the review marks of the agent runtime; additive, idempotent).
--- Built on the helpers of 0179 and 0180. A review covers base_sha..commit of a plan and is bound
--- to the reviewer sub-agent the runtime starts for it: only that sub-agent's own task records it.
--- 1. runtime.sub_agent gains preload_skills (boolean NOT NULL DEFAULT false).
--- 2. runtime_service reads runtime.plan_review; no other table grant.
--- 3. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 4. runtime.plan_request_review and runtime.plan_record_review, EXECUTE only for
---    agent_worker_plan. Each calls plan_actor first and uses its `tainted`, never p_tainted
---    itself; a row into which a call writes model text is marked tainted when that value is true.
--- 5. runtime.plan_review_started, runtime.plan_review_refused and runtime.plan_review_ended,
---    EXECUTE only for runtime_service. They derive the user from app.user_id and everything else
---    from a task id.
--- A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one plan error code.
--- Lock order: the runtime.plan row FOR UPDATE, then its review rows; never a review row first.
-
--- 1. Sub-agent column.
 ALTER TABLE runtime.sub_agent ADD COLUMN IF NOT EXISTS preload_skills boolean NOT NULL DEFAULT false;
 
--- 2. Grant.
 GRANT SELECT ON runtime.plan_review TO runtime_service;
 
--- 3. Helpers. The arguments of a request on the plan p_plan: an open plan, a 40-hex commit and a
--- context of at most 2000 characters ('plan_invalid'), and a base that is set and differs from the
--- commit ('plan_review_range'), so the table CHECK is never the one that answers.
 CREATE OR REPLACE FUNCTION runtime.plan_review_args(p_plan runtime.plan, p_args jsonb)
 RETURNS void LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public AS $$
 BEGIN
@@ -38,9 +17,6 @@ BEGIN
   END IF;
 END $$;
 
--- The earlier reviews of p_plan before a new one, each locked after the plan row: a requested one
--- is superseded (failed); a running one whose reviewer row still runs refuses the request
--- ('plan_review_running'), else it fails too. 'plan_cap' when the plan holds 20 reviews.
 CREATE OR REPLACE FUNCTION runtime.plan_review_supersede(p_plan runtime.plan) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE max_reviews constant integer := 20; -- PLAN_MAX_REVIEWS of the plan contract.
@@ -63,8 +39,6 @@ BEGIN
   END IF;
 END $$;
 
--- One finding: severity, text of 1..4000 characters, optionally a file of 1..300 characters and
--- a line above 0; no other key.
 CREATE OR REPLACE FUNCTION runtime.plan_finding_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' AND p ?& ARRAY['severity', 'text'] THEN
@@ -77,9 +51,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   ELSE false END
 $$;
 
--- The arguments of a record: a verdict, a summary of 1..4000 characters and an array of valid
--- findings (none when absent), else 'plan_invalid'. More than 200 findings in one call, or more
--- than 200 on the plan with these, is 'plan_cap'. A pass holds no blocking finding.
 CREATE OR REPLACE FUNCTION runtime.plan_record_args(p_plan runtime.plan, p_args jsonb)
 RETURNS void LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -103,8 +74,6 @@ BEGIN
   END IF;
 END $$;
 
--- The reviewer row of a child task under app.user_id: the one runtime.sub_agent row of that task
--- when it carries a review, else NULL (no row, an ordinary sub-agent, or more than one row).
 CREATE OR REPLACE FUNCTION runtime.plan_reviewer_of(p_child_task_id public.ulid)
 RETURNS runtime.sub_agent LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -120,8 +89,6 @@ BEGIN
   RETURN s;
 END $$;
 
--- Locks the plan row of p_agent, then the review row of that plan, under app.user_id, and returns
--- the review; NULL when either is missing.
 CREATE OR REPLACE FUNCTION runtime.plan_review_lock(
   p_plan_id public.ulid, p_review_id public.ulid, p_agent public.ulid)
 RETURNS runtime.plan_review LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -137,8 +104,6 @@ BEGIN
   RETURN r;
 END $$;
 
--- 4. plan_request_review -> {review_id, plan}. The lead asks for a review of base_sha..commit of
--- an open plan; the runtime then starts the reviewer. Commit and base never change afterwards.
 CREATE OR REPLACE FUNCTION runtime.plan_request_review(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
@@ -158,9 +123,6 @@ BEGIN
   RETURN jsonb_build_object('review_id', v_id, 'plan', runtime.plan_summary(v_plan.id));
 END $$;
 
--- plan_record_review -> {review_id, verdict, findings}. The reviewer records the verdict of its
--- own review, once: the review is the one of the caller's sub-agent row, never one p_args names,
--- and it must be running under that row. The plan row is not changed.
 CREATE OR REPLACE FUNCTION runtime.plan_record_review(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
@@ -192,9 +154,6 @@ BEGIN
     'findings', jsonb_array_length(v_findings));
 END $$;
 
--- 5. plan_review_started: the runtime started the reviewer of a child task. Its requested review,
--- on a plan of the reviewer's agent, becomes running under that sub-agent row; anything else is
--- 'plan_review_state'.
 CREATE OR REPLACE FUNCTION runtime.plan_review_started(p_child_task_id public.ulid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -208,8 +167,6 @@ BEGIN
   WHERE id = r.id AND plan_id = r.plan_id AND user_id = r.user_id;
 END $$;
 
--- plan_review_refused: the runtime did not start a reviewer for the review. A requested review on
--- a plan of the agent that owns p_parent_task_id becomes failed. Returns whether a row changed.
 CREATE OR REPLACE FUNCTION runtime.plan_review_refused(
   p_parent_task_id public.ulid, p_review_id public.ulid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
@@ -229,9 +186,6 @@ BEGIN
   RETURN true;
 END $$;
 
--- plan_review_ended: the reviewer of a child task ended. Its review, still running under that
--- sub-agent row, becomes failed; a recorded review and a task that is not a reviewer's change
--- nothing. Returns whether a row changed.
 CREATE OR REPLACE FUNCTION runtime.plan_review_ended(p_child_task_id public.ulid)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -248,7 +202,6 @@ BEGIN
   RETURN true;
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN

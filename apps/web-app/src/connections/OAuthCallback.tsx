@@ -4,20 +4,13 @@ import { isUnauthorized } from '../api';
 import { listedErrorText, type ConnectionsApi } from './connectionsApi';
 import { settingsHref, subscribeAddress } from '../settings/useSettingsRoute';
 
-/** Path the providers of listed connectors send the browser back to. */
 export const OAUTH_CALLBACK_PATH = '/oauth/callback';
 
 const NOT_FINISHED = 'The sign-in was cancelled or did not finish. Start again from Connections.';
 const COMPLETE_FAILED = 'Could not finish connecting the app. Start again from Connections.';
 
-/** How a callback ended: back to Connections, signed out, or a safe failure text. */
 type Outcome = { kind: 'done' } | { kind: 'unauthorized' } | { kind: 'failed'; text: string };
 
-/**
- * Reads the provider's `state` and `code` from the address once and strips the query, so neither
- * stays in the address bar or the history. They are never shown or logged.
- * @returns the request body, or null when the provider sent an error or no valid pair.
- */
 function takeCallbackParams(): CompleteListedRequest | null {
   const params = new URLSearchParams(window.location.search);
   window.history.replaceState(window.history.state, '', OAUTH_CALLBACK_PATH);
@@ -29,7 +22,6 @@ function takeCallbackParams(): CompleteListedRequest | null {
   return parsed.success ? parsed.data : null;
 }
 
-/** Posts the callback's state and code; resolves how it ended, never rejects. */
 async function completeFromAddress(api: Pick<ConnectionsApi, 'completeListed'>): Promise<Outcome> {
   const body = takeCallbackParams();
   if (body === null) return { kind: 'failed', text: NOT_FINISHED };
@@ -42,20 +34,12 @@ async function completeFromAddress(api: Pick<ConnectionsApi, 'completeListed'>):
   }
 }
 
-/** Props of OAuthCallback. */
 export interface OAuthCallbackProps {
   api: Pick<ConnectionsApi, 'completeListed'>;
   onUnauthorized: () => void;
-  /** Goes to the Connections page; called on success and from the failure's back button. */
   onDone: () => void;
 }
 
-/**
- * Completes the sign-in once, even when effects run twice (StrictMode): the request is kept in a
- * ref and each effect run only listens to it.
- * @param props - the call and the outcome callbacks.
- * @returns the failure text, empty while working.
- */
 function useComplete({ api, onUnauthorized, onDone }: OAuthCallbackProps): string {
   const run = useRef<Promise<Outcome> | null>(null);
   const handlers = useRef({ onUnauthorized, onDone });
@@ -77,12 +61,6 @@ function useComplete({ api, onUnauthorized, onDone }: OAuthCallbackProps): strin
   return failed;
 }
 
-/**
- * The page at `/oauth/callback`: posts the provider's state and code with the user's token, then
- * returns to Connections. A failure shows a short safe text and a way back.
- * @param props - the connections client, the expiry callback and the return handler.
- * @returns the page.
- */
 export function OAuthCallback(props: OAuthCallbackProps) {
   const failed = useComplete(props);
   const title = useRef<HTMLHeadingElement>(null);
@@ -108,18 +86,11 @@ export function OAuthCallback(props: OAuthCallbackProps) {
   );
 }
 
-/** Open state of the OAuth callback page and the return to Connections. */
 export interface OAuthCallbackRoute {
   open: boolean;
-  /** Replaces the callback address with `/settings/connections` (no history entry) and closes the page. */
   finish: () => void;
 }
 
-/**
- * Whether the app is on `/oauth/callback`, kept in step with back and forward.
- * @param enabled - false when there is no signed-in session; the path is then ignored.
- * @returns the open flag and the return control.
- */
 export function useOAuthCallbackRoute(enabled: boolean): OAuthCallbackRoute {
   const [at, setAt] = useState(() => window.location.pathname === OAUTH_CALLBACK_PATH);
   useEffect(() => {

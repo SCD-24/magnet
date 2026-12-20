@@ -2,11 +2,8 @@ import { useRef, type RefObject } from 'react';
 import { CheckIcon, CopyIcon } from './CopyIcons';
 import { COPIED_TEXT, COPY_FAILED_TEXT, selectContents, useCopy, type CopyState } from './useCopy';
 
-/** Props of CodeBlock. */
 export interface CodeBlockProps {
-  /** The exact block text (no trailing newline added). */
   code: string;
-  /** Language from the fence info string; shown as "text" when absent. */
   language?: string;
 }
 
@@ -39,11 +36,6 @@ function CodeCopyButton({ code, language, target }: CodeCopyProps) {
   );
 }
 
-/**
- * Fenced code block with a header row (language and a Copy button).
- * @param props - the code and its language.
- * @returns the block.
- */
 export function CodeBlock({ code, language }: CodeBlockProps) {
   const pre = useRef<HTMLPreElement>(null);
   const label = language ?? 'text';
@@ -53,7 +45,6 @@ export function CodeBlock({ code, language }: CodeBlockProps) {
         <span className="code-block-lang">{label}</span>
         <CodeCopyButton code={code} language={language} target={pre} />
       </div>
-      {/* Scrollable, so it must be keyboard reachable (axe scrollable-region-focusable). */}
       {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
       <pre ref={pre} className="turn-code" tabIndex={0} aria-label={`${label} code`}>
         <code>{code}</code>

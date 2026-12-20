@@ -1,13 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Refs #45. The computer tool's exec action gains the optional argument `with_secret` (a secret name,
--- ^[a-z0-9-]{1,40}$): the Policy Guard opens a secret window for that command and the agent worker
--- closes it when the command ends. The schema of exec says so. The tool description and the risk
--- classes are unchanged.
--- As 0266: the row then equals the `computer` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. No agent definition is changed (no backfill): the
--- action already exists and with_secret is optional. FORCE is lifted for the update, with the system
--- user id set, and the immutability trigger only for the update; both are restored below (one
--- transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

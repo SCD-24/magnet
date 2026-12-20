@@ -1,8 +1,3 @@
-//! The `PrepareWorkspace`, `FinishWorkspace` and `MergeWorkspaces` handlers: a sub-agent's
-//! workspace under `~/.sub-agents/<sub_agent_id>` in the agent's home, a git worktree or a plain
-//! folder, and the merge of the sub-agents' branches into a target branch.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 use guard_proto::vmdaemon::v1::{
@@ -17,7 +12,6 @@ use crate::desktop::{
     BranchOutcome, BranchResult, DesktopManager, MergedWorkspaces, TargetOutcome, WorkspaceError,
 };
 
-/// Makes the sub-agent's workspace `req` names.
 pub(crate) async fn prepare_workspace(
     manager: &DesktopManager,
     req: PrepareWorkspaceRequest,
@@ -40,7 +34,6 @@ pub(crate) async fn prepare_workspace(
     }))
 }
 
-/// Ends the sub-agent's workspace `req` names, keeping it when it holds changes.
 pub(crate) async fn finish_workspace(
     manager: &DesktopManager,
     req: FinishWorkspaceRequest,
@@ -59,7 +52,6 @@ pub(crate) async fn finish_workspace(
     }))
 }
 
-/// Merges the sub-agents' branches `req` names into its target branch, in the order given.
 pub(crate) async fn merge_workspaces(
     manager: &DesktopManager,
     req: MergeWorkspacesRequest,
@@ -86,7 +78,6 @@ pub(crate) async fn merge_workspaces(
     Ok(Response::new(response_of(merged)))
 }
 
-/// The answer of a merge as the response the caller sees.
 fn response_of(merged: MergedWorkspaces) -> MergeWorkspacesResponse {
     let target = match merged.target {
         TargetOutcome::Updated => MergeTarget::Updated,
@@ -100,7 +91,6 @@ fn response_of(merged: MergedWorkspaces) -> MergeWorkspacesResponse {
     }
 }
 
-/// The result of one branch as the response holds it.
 fn result_of(result: BranchResult) -> MergeResult {
     let outcome = match result.outcome {
         BranchOutcome::Merged => MergeOutcome::Merged,
@@ -118,7 +108,6 @@ fn result_of(result: BranchResult) -> MergeResult {
     }
 }
 
-/// Maps a workspace error to the `Status` the caller sees.
 fn status_of(e: &WorkspaceError) -> Status {
     match e {
         WorkspaceError::Invalid(m) => Status::invalid_argument(m.clone()),

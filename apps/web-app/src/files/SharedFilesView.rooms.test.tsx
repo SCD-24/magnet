@@ -4,7 +4,6 @@ import { ApiError } from '../api';
 import { PageViews, type PageViewsProps } from '../PageViews';
 import { AGENT, ME, agents, file, roomsPage, setup } from './sharedFilesView-harness';
 
-/** A room as the view reads it: only the id and title matter here. */
 const room = (id: string, title: string) => ({ id, title }) as unknown as Room;
 const PLANNING = room('r1', 'Planning');
 
@@ -15,7 +14,6 @@ const SEED = [
   file('a.txt', ME),
 ];
 
-/** Names of the rows in the table, the name cell of each. */
 const rowNames = (): string[] =>
   screen.getAllByRole('rowheader').map((cell) => cell.textContent ?? '');
 
@@ -76,7 +74,6 @@ const openRoomFolders = async (): Promise<void> => {
   fireEvent.click(await screen.findByRole('button', { name: 'Room folders (folder)' }));
 };
 
-/** Picks an item from a row's menu. */
 const choose = (row: string, item: string): void => {
   fireEvent.click(screen.getByRole('button', { name: `More actions for ${row}` }));
   fireEvent.click(screen.getByRole('menuitem', { name: item }));

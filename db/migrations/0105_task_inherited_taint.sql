@@ -1,11 +1,3 @@
--- Owning component: operational-store (runtime.task inherited taint; additive, idempotent).
--- A task woken by a tainted agent turn starts with that turn's taint labels. runtime.task.inherited_taint
--- records them once, at insert, so the Policy Guard reads them from the store and does not have to
--- trust the worker to carry them. Tasks that inherit nothing (user-created, delegated, rows from
--- before this migration) read as an empty array. A replayed insert never rewrites the labels.
--- policy.task_principal also returns inherited_taint. The return type changes, so the function is
--- dropped and recreated as in 0094 (same signature, SECURITY DEFINER owned by runtime_owner,
--- EXECUTE only for policy_owner). The Guard selects its columns by name, so its query keeps working.
 ALTER TABLE runtime.task ADD COLUMN IF NOT EXISTS inherited_taint text[] NOT NULL DEFAULT '{}';
 
 DROP FUNCTION IF EXISTS policy.task_principal(public.ulid);

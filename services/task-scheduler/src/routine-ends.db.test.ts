@@ -58,7 +58,6 @@ describe.skipIf(!DATABASE_URL)('routine end time against postgres', () => {
   const triggers = (userId: string) =>
     query(userId, 'SELECT id FROM scheduling."trigger" WHERE user_id = $1', pool);
 
-  // cronTick also fires other tests' due triggers: count only this user's starts.
   const fire = async (userId: string) => {
     const start = vi.fn().mockResolvedValue({});
     await cronTick({ pool, logger, temporal: { workflow: { start } }, now: () => FIRE_AT });
@@ -92,7 +91,6 @@ describe.skipIf(!DATABASE_URL)('routine end time against postgres', () => {
       const userId = ulid();
       const endsAt = new Date(FIRE_AT.getTime() - MINUTE);
       await hourly(userId, endsAt);
-      // A trigger that outlived the end time (synced before it passed) is still gated.
       await sync(new Date(endsAt.getTime() - HOUR));
       expect(await triggers(userId)).toHaveLength(1);
       expect(await fire(userId)).toHaveLength(0);

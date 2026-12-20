@@ -48,18 +48,12 @@ import {
 
 export { isSharedFilesRoute, rawPath } from './shared-files-http.js';
 
-/** Dependencies of the shared-files routes. */
 export interface SharedFilesService {
-  /** Pool whose connections run as the `platform_api_files` role (audit trust/source). */
   pool: pg.Pool;
   store: SharedFilesStore;
-  /** Most bytes one user may store in total; exceeding it answers 507. */
   quotaBytes: number;
-  /** Told about objects that could not be removed (see `SharedFilesDeps.onOrphan`). */
   onOrphan?: ((key: string, error: unknown) => void) | undefined;
-  /** Upload limiter (per process); created on first upload when absent. */
   uploadGuard?: UploadGuard | undefined;
-  /** Receives unexpected batch delete failures; a platform-api logger is used when absent. */
   logger?: Pick<Logger, 'error'> | undefined;
 }
 
@@ -76,7 +70,6 @@ const KIB = 1024;
 const GIB = KIB * KIB * KIB;
 const DEFAULT_QUOTA_GIB = 5;
 
-/** Default quota (bytes) when SHARED_FILES_QUOTA_BYTES is unset: 5 GiB. */
 export const DEFAULT_SHARED_QUOTA_BYTES = DEFAULT_QUOTA_GIB * GIB;
 
 type Svc = SharedFilesService;
@@ -85,8 +78,6 @@ const USER = { kind: 'user' } as const;
 function toPage(rows: SharedFile[], limit: number) {
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
-  // The db layer caps a page at MAX_SHARED_LIST_LIMIT, so a full max-size page may be the last
-  // one; the next page is then simply empty.
   const more = rows.length > limit || rows.length === MAX_SHARED_LIST_LIMIT;
   return {
     files: page.map(toSharedFileJson),
@@ -127,15 +118,10 @@ async function overQuota(svc: Svc, userId: string, path: string, incoming: numbe
   return used - (existing?.sizeBytes ?? 0) + incoming > svc.quotaBytes;
 }
 
-/** Version a write must match: `If-None-Match: *` means create-only (0), else `If-Match`. */
 function writePrecondition(req: IncomingMessage): number | null | undefined {
   return req.headers['if-none-match'] === '*' ? 0 : parseIfMatch(req);
 }
 
-/**
- * Store the upload unless it breaks the quota (answered 507; undefined then). The check here only
- * spares an obviously doomed upload; the authoritative one runs inside the write transaction.
- */
 async function store(
   svc: Svc,
   userId: string,
@@ -190,15 +176,10 @@ async function saveBody(
     res.setHeader('etag', `"${file.version}"`);
     sendJson(res, created ? HTTP_CREATED : HTTP_OK, toSharedFileJson(file));
   } catch (err) {
-    // A conflict on an unconditional write is a lost create race: "exists", not a stale version.
     sendDbError(res, err, expected === undefined ? path : undefined);
   }
 }
 
-/**
- * Store a chat attachment at a server-generated `uploads/<threadId>/<ulid>-<name>` path, create-only
- * (version 0), so no client-chosen name can collide with or replace an existing upload.
- */
 async function uploadAttachment(
   svc: Svc,
   userId: string,
@@ -224,7 +205,6 @@ async function uploadAttachment(
   }
 }
 
-/** Open the object's bytes before any header is sent; a failure answers a JSON error. */
 async function openObject(svc: Svc, key: string, res: ServerResponse) {
   try {
     return await svc.store.get(key);
@@ -282,7 +262,6 @@ async function remove(
   }
 }
 
-/** The validated move body, or undefined after answering 400 / 413. */
 async function parseMove(
   req: IncomingMessage,
   res: ServerResponse,
@@ -320,16 +299,6 @@ async function move(
   }
 }
 
-/**
- * Handle the shared-files routes for an authenticated caller; callers must have matched the route
- * with `isSharedFilesRoute`.
- * @param svc - pool, object store and quota; undefined when the object store is not configured.
- * @param userId - authenticated user (the tenant).
- * @param req - request.
- * @param path - raw request path (see `rawPath`).
- * @param query - parsed query string.
- * @param res - response.
- */
 export async function handleSharedFiles(
   svc: Svc | undefined,
   userId: string,

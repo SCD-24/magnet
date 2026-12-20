@@ -18,7 +18,6 @@ if (OPT_IN === undefined) throw new Error('no opt-in built-in skill');
 const KEY = OPT_IN.key;
 const REQUIRES = [...OPT_IN.requires];
 
-/** One runtime.skill_setting row as @magnet/db reads it; `agent_id` null for a user default. */
 interface Setting {
   agent_id: string | null;
   skill_key: string;
@@ -59,7 +58,6 @@ function fakePool(): pg.Pool {
 
 const servers: HttpServer[] = [];
 
-/** Starts the routes over the fake pool with the flag as given; returns the request helpers. */
 async function start(nativeDevelopment: boolean) {
   const server = await startHttpServer({
     service: 'platform-api',

@@ -45,14 +45,12 @@ interface Plan {
   id: string;
 }
 
-/** Creates a plan (t1 in wave 1, t2 in wave 2) from a fresh task of AGENT. */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<Plan> {
   const task = await seedTask(c, U, AGENT);
   const res = await callPlan(c, U, 'create', task, createArgs(extra));
   return { task, id: res.plan.id };
 }
 
-/** Runs `op` on tasks of `plan` as the runtime task `task`; returns `task id -> status`. */
 async function taskSet(
   c: pg.Client,
   task: string,
@@ -63,7 +61,6 @@ async function taskSet(
   return statuses(res.plan);
 }
 
-/** Expects `fn` on `plan`, called as the runtime task `task`, to be refused with `code`. */
 function refused(
   c: pg.Client,
   call: { fn: PlanFn; task: string; plan: Plan },
@@ -74,18 +71,15 @@ function refused(
   return expectRefused(c, U, full, code);
 }
 
-/** `task id -> status` of a summary. */
 function statuses(summary: PlanSummary): Record<string, string> {
   return Object.fromEntries(summary.tasks.map((task) => [task.id, task.status]));
 }
 
-/** One task row of the plan. */
 async function taskRow(c: pg.Client, plan: Plan, id: string): Promise<Record<string, unknown>> {
   const rows = await readPlanTasks(c, U, plan.id);
   return rows.find((row) => row['id'] === id)!;
 }
 
-/** The attempt rows of the plan, by task and number. */
 function attempts(c: pg.Client, plan: Plan): Promise<Record<string, unknown>[]> {
   return asOwner(
     c,
@@ -96,7 +90,6 @@ function attempts(c: pg.Client, plan: Plan): Promise<Record<string, unknown>[]> 
   );
 }
 
-/** The note rows of the plan written by the runtime task `task`. */
 function notes(c: pg.Client, plan: Plan, task: string): Promise<Record<string, unknown>[]> {
   return asOwner(
     c,

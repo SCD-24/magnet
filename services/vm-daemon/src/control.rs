@@ -1,8 +1,3 @@
-//! Per-stream grant of viewer input. The Policy Guard mints a control token only after the user's
-//! explicit take-over; a desktop stream lets the viewer's input through only while it holds a
-//! valid one for its agent (and `SetControl` says the user holds the lock).
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -16,7 +11,6 @@ use tonic::Status;
 use crate::desktop::is_ulid;
 use crate::keys::{unix_now, TrustedKeys};
 
-/// Logs a refused control token: never the token, only a hash of its `jti` once it is known.
 fn refuse(reason: &'static str, jti: Option<&str>) -> &'static str {
     if let Some(jti) = jti {
         let jti_hash = body_hash(jti.as_bytes());
@@ -27,14 +21,12 @@ fn refuse(reason: &'static str, jti: Option<&str>) -> &'static str {
     reason
 }
 
-/// The control tokens one desktop stream has accepted, for one agent.
 pub struct StreamGrant {
     agent_id: String,
     until: AtomicU64,
 }
 
 impl StreamGrant {
-    /// A grant for `agent_id`'s stream that allows nothing yet.
     #[must_use]
     pub fn new(agent_id: &str) -> Self {
         Self {
@@ -43,9 +35,6 @@ impl StreamGrant {
         }
     }
 
-    /// Accepts a control token at `now` (unix seconds): it must verify against `keys` and name
-    /// this stream's agent. The grant then lasts until the latest `exp` accepted, so an older
-    /// token never shortens it. A refusal keeps the grant as it was and returns its log reason.
     pub fn accept(&self, keys: &KeySet, token: &str, now: u64) -> Result<(), &'static str> {
         if keys.is_empty() {
             return Err(refuse("control_token_invalid", None));
@@ -63,8 +52,6 @@ impl StreamGrant {
         Ok(())
     }
 
-    /// Whether viewer input may pass at `now`: a token was accepted and `now` is at most
-    /// [`CLOCK_SKEW_SECS`] past its `exp`.
     #[must_use]
     pub fn allows(&self, now: u64) -> bool {
         let until = self.until.load(Ordering::SeqCst);
@@ -72,9 +59,6 @@ impl StreamGrant {
     }
 }
 
-/// Feeds every `control_token` on `inbound` into `grant` before its message moves on, so the
-/// message's own data is already filtered under the grant it carried. A refused token is logged
-/// and does not end the stream.
 pub fn accepting<I>(
     inbound: I,
     grant: Arc<StreamGrant>,

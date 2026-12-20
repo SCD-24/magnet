@@ -1,8 +1,3 @@
-//! `post_restore.rs`: the clock resync after an injected skew (forward past the sync's wake gap,
-//! small, backward), the leaf certificate's state against the synced clock (valid, expiring,
-//! expired, not yet valid, garbage, missing), the relay reset and the sync wake, and
-//! `PostRestore` behind the real mTLS listener.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -31,13 +26,10 @@ use crate::sync::WAKE_GAP;
 use crate::token::Ledger;
 use crate::vsock::TcpDial;
 
-/// The guest clock as a 30-day-old snapshot left it.
 const GUEST: i64 = CLOCK_FLOOR_UNIX_NANOS + 3_600 * NANOS_PER_SEC;
-/// The host clock 30 days later.
 const HOST: i64 = GUEST + 30 * DAY * NANOS_PER_SEC;
 const DAY: i64 = 24 * 3_600;
 const RUNTIME: &str = "spiffe://magnet.local/computer-runtime";
-/// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
 
 fn secs(nanos: i64) -> i64 {
@@ -48,7 +40,6 @@ fn nanos(d: Duration) -> i64 {
     i64::try_from(d.as_nanos()).unwrap()
 }
 
-/// A self-signed leaf valid from `not_before` to `not_after` (seconds since the Unix epoch).
 fn leaf(not_before: i64, not_after: i64) -> String {
     let at = |s: i64| rcgen::date_time_ymd(1970, 1, 1) + Duration::from_secs(s.unsigned_abs());
     let mut params = CertificateParams::new(vec![TEST_DNS_NAME.to_string()]).unwrap();
@@ -58,7 +49,6 @@ fn leaf(not_before: i64, not_after: i64) -> String {
     params.self_signed(&key).unwrap().pem()
 }
 
-/// A leaf minted 30 days before `HOST` that expires `left` seconds after `HOST` (negative: ago).
 fn leaf_expiring_in(left: i64) -> String {
     leaf(secs(HOST) - 30 * DAY, secs(HOST) + left)
 }
@@ -69,14 +59,12 @@ fn guest() -> FakeHost {
     host
 }
 
-/// Whether a wake pull is waiting on `wakes`.
 async fn woken(wakes: &WakeHandle) -> bool {
     tokio::time::timeout(Duration::ZERO, wakes.woken())
         .await
         .is_ok()
 }
 
-/// `pem` written to a file in `dir`.
 fn cert_file(dir: &tempfile::TempDir, pem: &str) -> PathBuf {
     let path = dir.path().join("leaf.pem");
     std::fs::write(&path, pem).unwrap();
@@ -114,8 +102,6 @@ async fn a_month_forward_skew_sets_the_clock_wakes_the_sync_and_checks_the_leaf(
     assert!(woken(&wakes).await);
 }
 
-/// A step `SetClock` alone would not wake the sync for (small, or backward) still wakes it: the
-/// sync's channel crossed the restore too.
 #[tokio::test]
 async fn a_small_or_backward_skew_still_wakes_the_sync() {
     let small = GUEST + nanos(WAKE_GAP);
@@ -130,8 +116,6 @@ async fn a_small_or_backward_skew_still_wakes_the_sync() {
     }
 }
 
-/// A clock that cannot be set stops the hook: the leaf is not checked, nothing is reset and the
-/// sync is not woken.
 #[tokio::test]
 async fn a_clock_below_the_floor_does_nothing_else() {
     let (host, wakes, relay) = (guest(), WakeHandle::default(), RelayReset::default());
@@ -157,8 +141,6 @@ fn the_leaf_is_judged_against_the_synced_clock() {
         assert_eq!(got.state, want, "{left}");
         assert_eq!(got.not_after_unix, secs(HOST) + left, "{left}");
     }
-    // The same leaf looked at with the snapshot's stale clock still seems valid: the clock is set
-    // first for exactly this reason.
     let expired = leaf_expiring_in(-DAY);
     assert_eq!(
         identity_of(expired.as_bytes(), GUEST).state,
@@ -208,7 +190,6 @@ async fn an_expired_or_garbage_leaf_does_not_stop_the_hook() {
     }
 }
 
-/// A TCP target that echoes every connection.
 async fn echo() -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -223,7 +204,6 @@ async fn echo() -> std::net::SocketAddr {
     addr
 }
 
-/// A relay to an echo target whose connections `reset` tracks, and its address.
 async fn tracked_relay(reset: &RelayReset) -> std::net::SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -266,7 +246,6 @@ async fn the_hook_closes_the_relayed_connections_and_the_relay_goes_on() {
     }
     let mut next = TcpStream::connect(addr).await.unwrap();
     echoed(&mut next).await;
-    // Idempotent: a second run finds only the connection opened since.
     let again = post_restore(targets(&host, &wakes, &reset, None), HOST).unwrap();
     assert!(!again.clock.applied);
     assert_eq!(again.relay_connections_reset, 1);

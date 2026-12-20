@@ -1,12 +1,3 @@
-/**
- * The development settings routes: `GET` and `PUT /v1/me/development` read and change the user
- * level, `GET` and `PUT /v1/agents/:id/development` one agent of the caller (its effective values
- * with their source). A write is checked against the catalogue, then judged on the effective value
- * before and after the change: one that lowers a safeguard needs a recent step-up, else 403
- * `step_up_required` and nothing is written. The scope locks, the read, the judgement and the one
- * call of `runtime.dev_setting_put` share one transaction. The routes exist only while
- * NATIVE_DEVELOPMENT is on; with it off they answer 404 `not_found`.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   DEV_SETTINGS,
@@ -34,24 +25,17 @@ import { dispatchStandards, isStandardsRoute } from './development-standards.js'
 import { ULID } from './paging.js';
 import type { SetupDeps } from './setup-skill-rows.js';
 
-/** Path of the user-level settings. */
 export const ME_DEVELOPMENT_PATH = '/v1/me/development';
-/** Path of an agent's settings; capture 1 is the agent id. */
 export const AGENT_DEVELOPMENT_PATH = /^\/v1\/agents\/([^/]+)\/development$/;
 
-/** Dependencies of the development settings routes. */
 export type DevelopmentDeps = Pick<SetupDeps, 'pool' | 'agents' | 'nativeDevelopment'>;
 
-/** The caller as far as these routes care. */
 export interface DevelopmentCaller {
   userId: string;
-  /** The `acr` claim; the step-up value proves a recent step-up. */
   acr?: string | undefined;
-  /** The `auth_time` claim (epoch seconds); checked for step-up freshness. */
   authTime?: number | undefined;
 }
 
-/** Whose settings a request is about: the user level, or one agent. */
 interface Target {
   scope: 'user' | 'agent';
   agentId: string | null;
@@ -65,9 +49,7 @@ const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
 const MS_PER_SEC = 1000;
 const MAX_BODY_BYTES = 16_384;
-/** SQLSTATE of RAISE EXCEPTION, the refusal of a settings function. */
 const REFUSAL_STATE = 'P0001';
-/** The refusals of `runtime.dev_setting_put` and the status each answers. */
 const SQL_REFUSALS: Readonly<Record<string, number>> = {
   setting_scope: HTTP_UNPROCESSABLE,
   setting_invalid: HTTP_UNPROCESSABLE,
@@ -75,24 +57,16 @@ const SQL_REFUSALS: Readonly<Record<string, number>> = {
 };
 const NO_VIEW: DevSettingsView = { values: {} };
 
-/**
- * Whether a request is `GET` or `PUT` on one of the two development settings paths or one of the
- * two standards paths (development-standards.ts).
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isDevelopmentRoute(method: string | undefined, path: string): boolean {
   const known = path === ME_DEVELOPMENT_PATH || AGENT_DEVELOPMENT_PATH.test(path);
   return (known && (method === 'GET' || method === 'PUT')) || isStandardsRoute(method, path);
 }
 
-/** Answer `code` with `status` and the code as plain words. */
 function say(res: ServerResponse, status: number, code: string): undefined {
   sendError(res, status, code, code.replace(/_/g, ' '));
   return undefined;
 }
 
-/** The names a raw body sets or clears, whatever they are; none when its shape is wrong. */
 function rawNames(raw: unknown): string[] {
   if (typeof raw !== 'object' || raw === null) return [];
   const { set, clear } = raw as { set?: unknown; clear?: unknown };
@@ -100,7 +74,6 @@ function rawNames(raw: unknown): string[] {
   return Array.isArray(clear) ? [...named, ...clear.map(String)] : named;
 }
 
-/** The first rule a parsed body breaks for the scope, or undefined when it keeps them all. */
 function ruleBroken(
   body: PutDevSettingsBody,
   scope: Target['scope'],
@@ -114,7 +87,6 @@ function ruleBroken(
   return invalid ? 'setting_invalid' : undefined;
 }
 
-/** The parsed body; undefined after answering 413, 400 or 422. */
 async function bodyOf(
   req: IncomingMessage,
   res: ServerResponse,
@@ -132,16 +104,10 @@ async function bodyOf(
   return parsed.data;
 }
 
-/** The effective value of the key in the view; undefined (the default) when it is not there. */
 function valueOf(view: DevSettingsView, key: DevSettingKey): DevSettingValue | undefined {
   return view.values[key]?.value as DevSettingValue | undefined;
 }
 
-/**
- * Whether the write lowers a safeguard, judged on the effective values. A cleared key falls back
- * to `fallback` (the user level under an agent, else the default) only where the cleared scope's
- * own row applied; otherwise clearing it changes nothing.
- */
 function loosens(
   body: PutDevSettingsBody,
   target: Target,
@@ -162,13 +128,6 @@ function loosens(
   );
 }
 
-/**
- * Judge and write in one transaction; the view after the change, or undefined (nothing written)
- * when the change lowers a safeguard and the caller has no step-up. Before the read it takes the
- * advisory lock of the user scope and, for an agent, then of the agent scope (the user level is
- * the agent's fallback), always in that order: a write of either scope that commits meanwhile is
- * waited for and read, never overwritten unjudged.
- */
 function change(
   deps: DevelopmentDeps,
   caller: DevelopmentCaller,
@@ -193,7 +152,6 @@ function change(
   });
 }
 
-/** The status of a refusal of `runtime.dev_setting_put`, or undefined for any other error. */
 function refusalOf(err: unknown): number | undefined {
   if (!(err instanceof Error) || (err as { code?: unknown }).code !== REFUSAL_STATE) {
     return undefined;
@@ -201,7 +159,6 @@ function refusalOf(err: unknown): number | undefined {
   return Object.hasOwn(SQL_REFUSALS, err.message) ? SQL_REFUSALS[err.message] : undefined;
 }
 
-/** Handle a `PUT`; the agent of an agent target is the caller's by then. */
 async function write(
   deps: DevelopmentDeps,
   caller: DevelopmentCaller,
@@ -221,7 +178,6 @@ async function write(
   }
 }
 
-/** Handle `GET` or `PUT` of one target after the flag check. */
 async function handle(
   deps: DevelopmentDeps,
   caller: DevelopmentCaller,
@@ -241,18 +197,6 @@ async function handle(
   sendJson(res, HTTP_OK, await loadDevSettings(deps.pool, caller.userId, agentId, null, catalogue));
 }
 
-/**
- * Route a request to the development settings handlers.
- * @param deps - pool, registry Agents client (the agent must be the caller's) and the
- *   NATIVE_DEVELOPMENT flag.
- * @param caller - authenticated caller with its `acr`; the only user whose settings a route may
- *   read or change.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @param catalogue - which keys are on and their scopes; the shipped catalogue by default.
- * @returns the handler promise, or null when the request is not a development settings route.
- */
 export function dispatchDevelopment(
   deps: DevelopmentDeps,
   caller: DevelopmentCaller,

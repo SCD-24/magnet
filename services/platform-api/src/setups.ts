@@ -29,9 +29,7 @@ import { clientToolGrants } from './tool-defaults.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
-/** Path of the setup list (GET) and of saving a setup from an agent (POST). */
 export const SETUPS_PATH = '/v1/me/setups';
-/** Path of one saved setup (DELETE); capture 1 is the setup key. */
 export const SETUP_PATH = /^\/v1\/me\/setups\/([^/]+)$/;
 
 const HTTP_OK = 200;
@@ -39,14 +37,10 @@ const HTTP_CREATED = 201;
 const HTTP_NO_CONTENT = 204;
 const HTTP_CONFLICT = 409;
 const HTTP_UNPROCESSABLE = 422;
-/** Longest JSON encoding of one character: a six-byte `\uXXXX` escape. */
 const UTF8_MAX_BYTES = 6;
-/** Room for the JSON braces, the keys and the agent id. */
 const ENVELOPE_BYTES = 256;
-/** Bytes of a JSON body holding the longest texts. */
 const MAX_BODY_BYTES = (SETUP_TITLE_MAX + SETUP_DESCRIPTION_MAX) * UTF8_MAX_BYTES + ENVELOPE_BYTES;
 
-/** One request to a `/v1/me/setups` route. */
 interface Ctx {
   deps: SetupDeps;
   userId: string;
@@ -54,17 +48,11 @@ interface Ctx {
   res: ServerResponse;
 }
 
-/**
- * Whether a request is one of the setup routes (`/v1/me/setups...` or `/v1/agents/:id/setup...`).
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isSetupsRoute(method: string | undefined, path: string): boolean {
   if (path === SETUPS_PATH) return method === 'GET' || method === 'POST';
   return (method === 'DELETE' && SETUP_PATH.test(path)) || isAgentSetupRoute(method, path);
 }
 
-/** One setup as the API lists it, given the caller's new-agent tool defaults. */
 function toItem(deps: SetupDeps, setup: ResolvedSetup, defaults: AgentToolGrant[]): SetupItem {
   const tools = setup.tools === 'user-defaults' ? defaults : [...setup.tools];
   return {
@@ -91,7 +79,6 @@ async function listSetups(c: Ctx): Promise<void> {
   sendJson(c.res, HTTP_OK, body);
 }
 
-/** The agent's current tools and whether it may spawn sub-agents, or undefined after answering. */
 async function agentSnapshot(
   c: Ctx,
   agentId: string,
@@ -108,7 +95,6 @@ async function agentSnapshot(
   }
 }
 
-/** Why a snapshot does not fit in a setup (the limit it passes), or undefined when it fits. */
 function oversize(tools: number, skills: number): string | undefined {
   if (tools > SETUP_TOOLS_MAX) {
     return `a setup can hold at most ${SETUP_TOOLS_MAX} tools; the agent has ${tools}`;
@@ -153,26 +139,6 @@ async function removeSetup(c: Ctx, key: string): Promise<void> {
   c.res.writeHead(HTTP_NO_CONTENT).end();
 }
 
-/**
- * Handle the setup routes. `GET /v1/me/setups` lists the built-in setups (one listed 'flag' only
- * while NATIVE_DEVELOPMENT is on) and then the caller's saved setups, oldest first; General's
- * tools are the caller's new-agent defaults and each item's `adds` is what it adds over them.
- * No answer names a hidden skill key. `POST /v1/me/setups` saves a setup from an agent of the
- * caller: its current tools, its enabled agent-level skills and whether it may spawn sub-agents.
- * A save omits hidden skill keys from its count and its stored list; a setup keeps the hidden
- * keys it stored before. The save answers 404 `not_found` for an unknown or
- * another user's agent, 409 `setup_limit` at the limit, 422 `setup_too_large` when the agent has
- * more than SETUP_TOOLS_MAX tools or SETUP_SKILLS_MAX enabled skills, 503 when the registry admin
- * is not configured. `DELETE /v1/me/setups/:key` removes a saved setup (404 `unknown_setup` for a
- * missing or built-in key); agents that applied it keep their recorded setup. The agent routes
- * are those of {@link dispatchAgentSetup}.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path, without the query.
- * @param res - response.
- * @returns the handler promise, or null when no setup route matches.
- */
 export function dispatchSetups(
   deps: SetupDeps,
   userId: string,

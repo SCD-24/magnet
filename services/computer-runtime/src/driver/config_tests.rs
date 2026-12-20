@@ -1,11 +1,7 @@
-//! Tests of `config.rs`: the certificate filters that guard a guest's config drive, and the
-//! relay and issuer readers.
-
 use rcgen::{CertificateParams, IsCa};
 
 use super::*;
 
-/// A self-signed PEM certificate named `cn`, a CA or a leaf, with the key that signed it.
 pub(crate) fn pem_cert(cn: &str, is_ca: IsCa) -> (String, rcgen::KeyPair) {
     let key = rcgen::KeyPair::generate().unwrap();
     let mut params = CertificateParams::new(vec![]).unwrap();
@@ -43,9 +39,6 @@ fn certificates_pem_keeps_only_certificate_blocks_and_refuses_anything_else() {
     }
 }
 
-/// Inputs that pass the "block parses as a certificate" test yet carry more than the
-/// certificate, each as `(name, text)`, built from the CA certificate `cert` and the private key
-/// `key` that must never reach a guest's drive.
 fn key_smuggling_blocks(
     cert: &rcgen::Certificate,
     key: &rcgen::KeyPair,
@@ -56,7 +49,6 @@ fn key_smuggling_blocks(
     let cert_and_key = [cert_der.clone(), key_der.clone()].concat();
     let (cert_b64, key_b64) = (b64(&cert_der), b64(&key_der));
     vec![
-        // (a) DER bytes after the certificate inside one CERTIFICATE block.
         (
             "extra DER after the certificate",
             format!(
@@ -64,14 +56,12 @@ fn key_smuggling_blocks(
                 b64(&cert_and_key)
             ),
         ),
-        // (b) An early `END` line of another type, then key bytes, then the real `END` line.
         (
             "early END line",
             format!(
                 "-----BEGIN CERTIFICATE-----\n{cert_b64}\n-----END X-----\n{key_b64}\n-----END CERTIFICATE-----\n"
             ),
         ),
-        // (c) Key bytes on the `BEGIN` line.
         (
             "key on the BEGIN line",
             format!("-----BEGIN CERTIFICATE-----{key_b64}\n{cert_b64}\n-----END CERTIFICATE-----\n"),
@@ -83,7 +73,6 @@ fn key_smuggling_blocks(
     ]
 }
 
-/// A CA certificate and its key, for the smuggling cases.
 fn ca_cert_and_key() -> (rcgen::Certificate, rcgen::KeyPair) {
     let key = rcgen::KeyPair::generate().unwrap();
     let mut params = CertificateParams::new(vec![]).unwrap();
@@ -96,7 +85,6 @@ fn certificates_pem_refuses_a_block_that_holds_more_than_the_certificate() {
     let (cert, key) = ca_cert_and_key();
     for (name, text) in key_smuggling_blocks(&cert, &key) {
         assert_eq!(certificates_pem(&text), None, "{name}");
-        // Behind a good certificate the whole file is refused, not just the bad block.
         let with_good = format!("{}{text}", cert.pem());
         assert_eq!(
             certificates_pem(&with_good),
@@ -128,9 +116,6 @@ fn ca_certificate_pem_refuses_a_block_that_holds_more_than_the_certificate() {
     }
 }
 
-/// The three functions re-emit a certificate from its parsed bytes: a file that wraps the base64
-/// at 76 columns, uses CRLF line ends and has text around the block comes out as the standard
-/// 64-column block, and the output parses back to the same DER.
 #[test]
 fn the_certificate_filters_rebuild_the_block_instead_of_copying_the_input() {
     use base64::Engine;

@@ -9,10 +9,6 @@ import { asOwner, asRole, planTx } from './__fixtures__/plan.js';
 import { expectGateRefused } from './__fixtures__/plan-gate.js';
 import { REPO_KEY } from './__fixtures__/repo-checks.js';
 
-/**
- * 0218: the three write functions write runtime.dev_setting and answer the keys they answered
- * before, built from the scope's own store rows, else the catalogue default.
- */
 const MOVE_SQL = readFileSync(resolve(migrationsDir, '0208_dev_setting_move.sql'), 'utf8');
 const LOCK_SQL = readFileSync(resolve(migrationsDir, '0196_repo_check_user_actions.sql'), 'utf8');
 const AGENT = fixture('WS1');
@@ -26,14 +22,12 @@ const def = (key: keyof typeof DEV_SETTINGS): unknown => DEV_SETTINGS[key].defau
 
 type Row = Record<string, unknown>;
 
-/** The refusal codes the body of runtime.`fn` raises in `sql`, in order. */
 function raised(sql: string, fn: string): string[] {
   const start = sql.indexOf(`FUNCTION runtime.${fn}(`);
   const body = sql.slice(start, sql.indexOf('END $$;', start));
   return [...body.matchAll(/RAISE EXCEPTION '([a-z_]+)'/g)].map((m) => m[1]!);
 }
 
-/** Calls `sql` as platform_api_plans in tenant `user`, with now() of the transaction as t. */
 async function call(c: pg.Client, sql: string, params: unknown[], user = A): Promise<Row> {
   await asRole(c, USER_ROLE, user);
   const res = await c.query<{ r: Row; t: string }>(
@@ -43,11 +37,9 @@ async function call(c: pg.Client, sql: string, params: unknown[], user = A): Pro
   return { ...res.rows[0]!.r, now: res.rows[0]!.t };
 }
 
-/** Expects `sql` to be refused with `code` for `user`. */
 const refuse = (c: pg.Client, sql: string, params: unknown[], code: string, user = A) =>
   expectGateRefused(c, { role: USER_ROLE, user, sql: `SELECT ${sql} AS r`, params }, code);
 
-/** The number of store rows of `user`. */
 async function rows(c: pg.Client, user: string): Promise<number> {
   return (await asOwner<{ n: number }>(c, user, COUNT_SQL, [user]))[0]!.n;
 }

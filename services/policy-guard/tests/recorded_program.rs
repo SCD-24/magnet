@@ -1,6 +1,3 @@
-//! `Store::recorded_program`: the Guard reads the Computer Runtime's `computer.vm_program` rows as
-//! its own login, under the user's row-level security, by exact name and command (DB-gated on
-//! `DATABASE_URL`).
 mod common;
 
 use common::{connect, Seed};
@@ -10,16 +7,12 @@ const NAME: &str = "web";
 const COMMAND: &str = "python3 -m http.server";
 const IMAGE: &str = "test-image";
 const RESTARTS: i32 = 2;
-/// Epoch seconds of the restart window's start.
 const WINDOW_START: i64 = 1_800_000_000;
 
-/// The recorded `start_program` arguments.
 fn args() -> serde_json::Value {
     serde_json::json!({"name": NAME, "command": COMMAND, "keep_awake_minutes": 30})
 }
 
-/// A shared VM of `seed`'s user with `seed`'s agent's recorded `NAME` program, as the runtime
-/// writes them; returns the VM id.
 async fn seed_program(seed: &Seed) -> String {
     let vm = common::new_id();
     let mut tx = seed.tx().await;

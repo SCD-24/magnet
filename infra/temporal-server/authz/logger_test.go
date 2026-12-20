@@ -7,7 +7,6 @@ import (
 	"go.temporal.io/server/common/log/tag"
 )
 
-// warnCounter records the Warn calls and their tags; every other level goes to the wrapped no-op logger.
 type warnCounter struct {
 	log.Logger
 	mu    sync.Mutex

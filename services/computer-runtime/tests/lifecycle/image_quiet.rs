@@ -1,6 +1,3 @@
-//! The idle loop moves at most `IMAGE_MOVES_PER_TICK` quiet RUNNING VMs onto the target image per
-//! scan, and never one with an open live view: a VM skipped by its checks does not use up a move.
-
 use std::time::Duration;
 
 use computer_runtime::api::ComputerService;
@@ -14,7 +11,6 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::common::{grpc, shared, Fixture, AGENT, IMAGE, USER};
 use crate::image::{retargeted, TARGET};
 
-/// Users other than `USER`, each with a shared VM.
 const USERS: [&str; 7] = [
     "01ARZ3NDEKTSV4RRFFQ69G5FD0",
     "01ARZ3NDEKTSV4RRFFQ69G5FD1",
@@ -25,7 +21,6 @@ const USERS: [&str; 7] = [
     "01ARZ3NDEKTSV4RRFFQ69G5FD6",
 ];
 
-/// Starts the shared VM of each of `users` on [`IMAGE`].
 async fn start_on_old_image(f: &Fixture, users: &[&str]) {
     for user in users {
         f.lifecycle.ensure_running(&shared(user)).await.unwrap();
@@ -80,7 +75,6 @@ async fn a_vm_with_an_open_live_view_is_not_moved_and_does_not_use_up_a_move() {
         .unwrap()
         .into_inner();
     view.message().await.unwrap().unwrap();
-    // The viewed VM is the oldest idle one, so it is the first the scan considers.
     f.clock.advance(1);
     start_on_old_image(&f, &USERS[..IMAGE_MOVES_PER_TICK]).await;
     let timers = IdleTimers::default();

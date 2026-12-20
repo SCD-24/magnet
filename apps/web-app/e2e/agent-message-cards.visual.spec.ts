@@ -12,7 +12,6 @@ import { expectScreen, threadScrollSettled, useFixedClock } from './support/visu
 const CHAIN_CARDS = 2;
 const SENDER_THREAD_ID = 'e2e-sender-thread';
 
-/** Delivers the chain as the backend shows it: the open agent receives, the other agent sends. */
 function deliverChain(app: AgentMessageApp): void {
   for (const message of chainFixture()) {
     const shown = { ...message, from: RECIPIENT_ID, to: SENDER_ID };
@@ -21,7 +20,6 @@ function deliverChain(app: AgentMessageApp): void {
   }
 }
 
-// The visual projects pin the time zone and locale; the clock is frozen here.
 useFixedClock();
 
 test.describe('agent message card snapshots', () => {

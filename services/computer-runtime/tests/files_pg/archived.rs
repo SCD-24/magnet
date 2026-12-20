@@ -1,7 +1,3 @@
-//! A write by an archived or purged agent is refused under the per-user lock (#1430 E1), so the
-//! folder release of a permanent agent delete is final: nothing lands in `agents/<agent>/` after
-//! it. The release runs after the agent is archived (and, in the platform API, under the same
-//! lock), so every later write reads the agent as archived.
 use computer_runtime::files::{FileStore, FileWrite};
 use computer_runtime::shared::{Caller, NewFile, SharedError, SharedStore};
 
@@ -38,7 +34,6 @@ fn new_file(path: &str) -> NewFile {
     }
 }
 
-/// Runs `sql` (`$1` the user, `$2` the agent) as the plain login under the user's tenant.
 async fn as_tenant(e: &Env, user: &str, agent: &str, sql: &'static str) {
     let mut tx = e.admin.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -95,7 +90,6 @@ async fn an_archived_agent_cannot_write_and_an_unarchived_one_can_again() {
         1,
         "the late write left no row"
     );
-    // Overwriting an existing file is a write too.
     let err = e.store.write(&me, &write_of(&agent, "a.txt")).await;
     assert_eq!(err.unwrap_err(), SharedError::Denied);
 
@@ -176,8 +170,6 @@ async fn an_archived_agent_of_another_user_does_not_change_this_users_writes() {
         "UPDATE registry.agent SET status = 'archived' WHERE id = $2::text AND owner_id = $1::text",
     )
     .await;
-    // The caller names an agent id of someone else's archived agent: it reads as missing for this
-    // tenant (row-level security), the same refusal as an id that never existed.
     let err = e
         .store
         .write(&who(&user, &others[0]), &write_of(&others[0], "x.txt"))

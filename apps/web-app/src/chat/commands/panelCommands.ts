@@ -45,7 +45,6 @@ const scheduleCommand = agentCommand(
   (ctx, { agent }) => ctx.navigation.openRoutineDialog(agent.id),
 );
 
-/** The commands that open a part of the agent panel, and `/schedule`. */
 export const panelCommands: readonly SlashCommand[] = [
   ...PANEL_COMMANDS.map(({ tab, section, ...spec }) =>
     agentCommand(spec, (ctx, { agent }) => ctx.openPanelTab(tab, { agentId: agent.id, section })),

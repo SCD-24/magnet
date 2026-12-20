@@ -1,5 +1,3 @@
-//! `SettingsStore` over the in-memory agent settings of [`MemStore`].
-
 use async_trait::async_trait;
 
 use crate::settings::{

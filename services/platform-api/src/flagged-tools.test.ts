@@ -16,7 +16,6 @@ import {
 } from './agent-create-harness.js';
 import { newFlaggedTools } from './flagged-tools.js';
 
-/** A saved setup key as setups-store makes it: `custom-` and a lowercase ULID. */
 const SAVED = `custom-${ulid().toLowerCase()}`;
 const TEMPLATE = `custom-${ulid()}`;
 const FILES = ulid();
@@ -43,7 +42,6 @@ interface SetupReq {
 let active: { version: number; spec: Spec };
 
 const rows = (r: object[]) => Promise.resolve({ rows: r, rowCount: r.length });
-/** One custom template whose saved setup carries the plan tool; every other read has no rows. */
 function query(sql: string, p: unknown[] = []) {
   if (sql.includes('FROM runtime.user_agent_templates') && p[0] === TEMPLATE) {
     const texts = { title: 'Planner', description: '', instructions: 'You plan.' };
@@ -64,7 +62,6 @@ const setAgentTools = vi.fn(() =>
     changed: true,
   }),
 );
-/** The registry's SetAgentSetup: spec.tools and spec.setup replaced. */
 const setAgentSetup = vi.fn((r: SetupReq) => {
   const tools = r.tools.map((t) => ({ tool_id: t.toolId, version: t.version, actions: t.actions }));
   const added = r.setup?.added.map((a) => ({ tool_id: a.toolId, actions: a.actions })) ?? [];
@@ -79,7 +76,6 @@ const agentAdmin = {
   setAgentTools,
   setAgentSetup,
 } as unknown as Client<typeof AgentAdmin>;
-/** The first-party seed's risk classes for the tool asked for; a custom tool keeps read and update. */
 const getTool = vi.fn((r: { toolId: string }) =>
   Promise.resolve({
     kind: 'mcp',
@@ -91,7 +87,6 @@ const getTool = vi.fn((r: { toolId: string }) =>
     },
   }),
 );
-/** No MCP server lists a first-party tool, so its write grants pass the connection check. */
 const listMcpServers = vi.fn(() => Promise.resolve({ servers: [] }));
 const toolAdmin = { getTool, listMcpServers } as unknown as Client<typeof ToolAdmin>;
 const extra = { pool, agentAdmin, toolAdmin };

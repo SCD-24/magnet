@@ -1,6 +1,3 @@
-//! The computer tool's program actions name no host, so the destination gate has nothing to rule on:
-//! each mode answers them alike, through the public handlers (DB-gated on `DATABASE_URL`).
-//! The VM gate stays off in this fixture, so a tainted reversible computer write asks.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -11,7 +8,6 @@ use common::{set_control_lock, Seed};
 use guard_proto::guard::v1::{ActionRequest, GrantMode, Outcome};
 use policy_guard::config::GateMode;
 
-/// A program action of `seed`'s task as the catalogue classes it, on `internal:computer`.
 fn program_call(
     f: &Fixture,
     seed: &Seed,
@@ -90,7 +86,6 @@ async fn the_gate_modes_leave_the_program_actions_alone() {
             return;
         };
         for (action, risk, tainted, outcome, stage, reason) in cases {
-            // A task per case: an Enforce read ALLOW raises its task's taint floor.
             let task = f.seed.sibling().await;
             let out = f
                 .propose(program_call(&f, &task, action, risk, tainted))

@@ -17,7 +17,6 @@ afterAll(async () => {
 
 const ACTION = { tool_ref: 't', destination: 'https://d', arguments: { k: 1 } };
 
-/** Optional columns of a seeded approval: its origin JSON and the run of its task. */
 type Extras = { origin?: unknown; runId?: string; destinationGate?: boolean };
 
 async function seed(
@@ -71,7 +70,6 @@ async function seedTask(
   );
 }
 
-/** Like seed(), but omits `status` so the column default applies. */
 async function seedWithoutStatus(userId: string, threadId: string): Promise<string> {
   const id = ulid();
   const taskId = ulid();

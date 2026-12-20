@@ -28,7 +28,6 @@ const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const base: PrefsInput = { timezone: 'Europe/Berlin', batchWindowSecs: BATCH_DEFAULT };
 
-// Skipped without DATABASE_URL: these tests need a Postgres migrated through 0023.
 describe.skipIf(!hasDb)('notification prefs versioning (requires DATABASE_URL)', () => {
   const user = unique();
   const other = unique();

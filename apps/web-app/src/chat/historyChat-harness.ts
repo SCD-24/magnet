@@ -1,4 +1,3 @@
-/** The useChat history tests' fakes: a resumed thread TH1 with paged history and a stream. */
 import { act, renderHook } from '@testing-library/react';
 import type { Agent, Api, ThreadItem } from '../api';
 import type { StreamHandlers } from '../stream';
@@ -75,7 +74,6 @@ export const settle = () => act(async () => undefined);
 export const texts = (view: ReturnType<typeof setup>['view']) =>
   view.result.current.state.turns.map((t) => t.text);
 
-/** Opened on the window [E05, E06] with older history before C1. */
 export async function opened(before = jest.fn()) {
   const latest = jest.fn().mockResolvedValueOnce(latestPage([reply('E05'), reply('E06')], 'C1'));
   const chat = setup({ latest, before });

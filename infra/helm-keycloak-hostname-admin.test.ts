@@ -5,10 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #933: the Keycloak admin console can be served on a separate, non-public hostname
- * (keycloak.hostnameAdmin -> KC_HOSTNAME_ADMIN). Renders only; nothing here talks to a Keycloak.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -16,7 +12,6 @@ const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 
 const SAAS = [
@@ -111,7 +106,6 @@ describe('static wiring (no helm needed)', () => {
   });
 
   it('does not hard-wire --hostname-admin in the subchart command', () => {
-    // KC_HOSTNAME_ADMIN comes from the ConfigMap, where it can be validated against the public hosts.
     const values = parse(read('deploy/helm/magnet/values.yaml')) as {
       keycloak: { command: string[] };
     };
@@ -145,7 +139,6 @@ describe('static wiring (no helm needed)', () => {
     const readme = read('deploy/proxy/README.md');
     expect(readme).toContain('attributes.frontendUrl=http://localhost:8080');
     expect(readme).toContain('attributes.frontendUrl=` (empty)');
-    // Keycloak prompts for the password: it must never be a command-line argument.
     expect(readme).not.toMatch(/kcadm\.sh[^\n]*--password/);
   });
 });
@@ -355,7 +348,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
   });
 
   it('NOTES.txt mentions the admin URL only when hostnameAdmin is set', () => {
-    // NOTES.txt is only printed by install/upgrade, not by `helm template`.
     const notes = (args: string[]): string => {
       const res = spawnSync(
         'helm',

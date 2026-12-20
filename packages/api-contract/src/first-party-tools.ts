@@ -55,7 +55,6 @@ export {
   ROOMS_READ_MAX_LIMIT,
 } from './first-party-tools-rooms.js';
 
-/** Tool ids of the first-party tools every user sees as global catalogue rows. */
 export const FIRST_PARTY_TOOL_IDS = [
   'web_fetch',
   'web_search',
@@ -73,19 +72,12 @@ export const FIRST_PARTY_TOOL_IDS = [
   'work_item',
 ] as const;
 
-/** Id of one first-party tool. */
 export type FirstPartyToolId = (typeof FIRST_PARTY_TOOL_IDS)[number];
 
-/**
- * First-party tools that are not in DEFAULT_AGENT_TOOLS but that a user may switch on for one
- * agent (the grant `effectiveToolGrants` gives a new agent that opted in). A per-agent switch
- * looks its grant up here as well as in DEFAULT_AGENT_TOOLS.
- */
 export const OPT_IN_AGENT_TOOLS: readonly AgentToolGrant[] = [
   { tool_id: 'ask_user', version: 1, actions: ['ask'] },
 ];
 
-/** The allowlist (spec.tools) every agent created by `POST /v1/agents` starts with. */
 export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
   { tool_id: 'web_fetch', version: 1, actions: ['fetch'] },
   { tool_id: 'web_search', version: 1, actions: ['search'] },
@@ -139,25 +131,16 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
   { tool_id: 'linkedin_jobs', version: 1, actions: ['search', 'read'] },
 ];
 
-/** One seeded catalogue row (tools.tool plus its version 1 in tools.tool_version). */
 export interface FirstPartyToolSeed {
-  /** tools.tool.id and tools.tool_version.tool_id. */
   id: FirstPartyToolId;
-  /** tools.tool.name: the model-facing slug (`<name>__<action>`). */
   name: string;
-  /** tools.tool.kind. */
   kind: 'builtin';
-  /** tools.tool_version.description. */
   description: string;
-  /** tools.tool_version.schema. */
   schema: Record<string, unknown>;
-  /** tools.tool_version.risk_classes: action -> risk class. */
   riskClasses: Record<string, string>;
 }
 
-/** Web search API endpoint the `web_search` tool is bound to. */
 export const WEB_SEARCH_DESTINATION = 'https://api.search.brave.com/res/v1/web/search';
-/** Credential handle of the user's web search API key. */
 export const WEB_SEARCH_CREDENTIAL_HANDLE = 'web-search';
 const WEB_FETCH_SCHEMA: Record<string, unknown> = {
   allowed_domains: ['*'],
@@ -225,10 +208,6 @@ const WEB_SEARCH_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/**
- * The rows migration 0056 seeds. A DB test asserts the migration equals this list, so the
- * executors, the guard and the migration cannot drift apart.
- */
 export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
   {
     id: 'web_fetch',
@@ -297,18 +276,14 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       ui_tree: 'read',
       screenshot: 'read',
       install_packages: 'write-irreversible',
-      // Irreversible: a reversible computer write skips the judge and the taint ask.
       start_program: 'write-irreversible',
       list_programs: 'read',
       program_logs: 'read',
       stop_program: 'write-reversible',
-      // Reversible, not irreversible: the check-in runs unattended and the Guard blocks irreversible actions there.
       keep_program_awake: 'write-reversible',
-      // Reversible for the same reason: a woken task runs unattended and must be able to re-arm.
       wake_when: 'write-reversible',
       list_wakes: 'read',
       cancel_wake: 'write-reversible',
-      // Reversible: bounded, no secrets, and allowed in unattended runs.
       run_job: 'write-reversible',
       read_page: 'read',
     },

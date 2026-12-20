@@ -1,5 +1,3 @@
-//! `devflow outline` and `devflow symbol`: ctags-backed and the plain-text fallback.
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -17,14 +15,11 @@ const TS: &str =
 const RUST: &str = "pub struct Point;\nimpl Point {\n    pub fn go(&self) {}\n}\nfn main() {}\n";
 const PYTHON: &str = "class Klass:\n    def meth(self):\n        pass\n\ndef top():\n    pass\n";
 
-/// Where each fixture's declarations are: (line, name).
 const TS_DECLS: &[(usize, &str)] = &[(1, "Foo"), (2, "bar"), (4, "baz"), (5, "Shape")];
-/// The text fallback has no keyword for a method, so it lists only these.
 const TS_FALLBACK_DECLS: &[(usize, &str)] = &[(1, "Foo"), (4, "baz"), (5, "Shape")];
 const RUST_DECLS: &[(usize, &str)] = &[(1, "Point"), (3, "go"), (5, "main")];
 const PYTHON_DECLS: &[(usize, &str)] = &[(1, "Klass"), (2, "meth"), (5, "top")];
 
-/// How a test runs devflow: with the real PATH, or one holding only git.
 #[derive(Clone, Copy, Debug)]
 enum Finder {
     Ctags,
@@ -59,7 +54,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
-/// A git repo holding `files`, a separate HOME, and a PATH folder with only git in it.
 fn fixture(files: &[(&str, String)]) -> Fixture {
     let repo = TempDir::new().expect("temp repo");
     let home = TempDir::new().expect("temp home");
@@ -103,7 +97,6 @@ fn code(output: &Output) -> i32 {
     output.status.code().expect("exit code")
 }
 
-/// True when the outline lists `name` on `line` (the kind word varies by finder).
 fn lists(text: &str, line: usize, name: &str) -> bool {
     let prefix = format!("{line}: ");
     text.lines()

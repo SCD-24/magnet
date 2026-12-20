@@ -11,7 +11,6 @@ import { compactTarget } from './thread-compact-target.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** Monotonic, so members seeded in order join in that order and tasks sort by id. */
 const ulid = monotonicFactory();
 
 describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
@@ -26,7 +25,6 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
   const asUser = <T>(user: string, fn: (c: pg.PoolClient) => Promise<T>) =>
     withUserContext(admin, user, fn);
 
-  /** A task of `agent` in `thread` with its task.created event, as routing writes them. */
   const seedTask = (user: string, agent: string, thread: string, status = 'done') =>
     asUser(user, async (c) => {
       const id = ulid();
@@ -127,7 +125,6 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
     TIMEOUT_MS,
   );
 
-  /** Routing deps whose Temporal start records its calls and fails as `start` says. */
   function deps(start: (name: string, o: unknown) => Promise<unknown>) {
     const startMock = vi.fn(start);
     const noop = (): void => undefined;
@@ -237,7 +234,6 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
     'records the summary of a thread another user already holds a state row for (0283)',
     async () => {
       const thread = ulid();
-      // The other user learned the id and wrote their own row for it first.
       await asUser(otherUser, (c) =>
         c.query(
           `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id) VALUES ($1, $2, $3)`,
@@ -255,7 +251,6 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
       const t1 = '2026-01-02T00:00:00.000Z';
       expect(await record(thread, 'mine', t1)).toEqual({ recorded: true });
       expect((await stateOf(thread)).state).toMatchObject({ agent_id: solo, summary: 'mine' });
-      // The other user's row is left as it was: no summary, still the version it was inserted at.
       const theirs = await read();
       expect(theirs.rows).toEqual([{ summary: null, version: theirVersion }]);
     },
@@ -305,7 +300,6 @@ describe.skipIf(!DATABASE_URL)('thread compaction against postgres', () => {
       expect(await record(gone, 'late', '2026-03-01T00:00:00.000Z', true)).toEqual({
         recorded: false,
       });
-      // Its task.created events remain, yet the thread is no 1:1 thread either.
       await seedTask(userId, solo, gone);
       expect(await target(userId, gone)).toBeNull();
       expect(await record(gone, 'late', '2026-03-01T00:00:00.000Z')).toEqual({ recorded: false });

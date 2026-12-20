@@ -37,7 +37,6 @@ function fakeApi(rooms: Room[] = [ROOM], overrides: Record<string, jest.Mock> = 
   };
 }
 
-/** A room check that stays open until the test settles it; later calls (members) resolve. */
 function deferredRoom() {
   let resolve: (value: unknown) => void = () => undefined;
   let reject: (error: unknown) => void = () => undefined;
@@ -53,7 +52,6 @@ function deferredRoom() {
   };
 }
 
-/** A stream whose first subscriber (the rail) can be sent an agent reply. */
 function replyStream() {
   const subscribers: StreamHandlers[] = [];
   const stream: ChatViewProps['stream'] = (handlers) => {

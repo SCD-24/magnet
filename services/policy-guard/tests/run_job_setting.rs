@@ -1,7 +1,3 @@
-//! The user's `job_minutes_max` setting end to end (DB-gated on `DATABASE_URL`): a `run_job`
-//! whose minutes exceed it is blocked at `hard_rules`, on the single and the batch path, for a
-//! lead and a sub-agent; any other action is never read against it, and a failed read of the cap
-//! fails the proposal.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -18,15 +14,11 @@ use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use tonic::{Code, Status};
 
-/// The refusal under test.
 const OVER: &str = "run_job_minutes_over_setting";
-/// The computer tool's only internal destination.
 const COMPUTER: &str = "internal:computer";
 
-/// An outcome, stage and reason.
 type Verdict = (Outcome, String, String);
 
-/// A harness on `pool` whose agents hold an allow grant of `computer` on its internal destination.
 fn harness(pool: PgPool) -> Harness {
     let h = Harness::new(Store::from_pool(pool));
     let grant = ("computer".to_string(), GrantMode::Allow);
@@ -35,13 +27,11 @@ fn harness(pool: PgPool) -> Harness {
     h
 }
 
-/// [`harness`] on the database and a user's (top-level) task.
 async fn setup() -> Option<(Harness, Seed)> {
     let pool = connect().await?;
     Some((harness(pool.clone()), Seed::new(pool).await))
 }
 
-/// A `computer@1:` `action` of `seed`'s task with `args`.
 fn computer(seed: &Seed, action: &str, args: &serde_json::Value) -> ActionRequest {
     let mut req = seed.request();
     req.tool_ref = format!("computer@1:{action}");
@@ -51,7 +41,6 @@ fn computer(seed: &Seed, action: &str, args: &serde_json::Value) -> ActionReques
     req
 }
 
-/// A `run_job` of `seed`'s task for `minutes`, the argument absent when `None`.
 fn run_job(seed: &Seed, minutes: Option<i64>) -> ActionRequest {
     let mut args = json!({"name": "build", "command": "cargo test"});
     if let Some(m) = minutes {
@@ -60,24 +49,20 @@ fn run_job(seed: &Seed, minutes: Option<i64>) -> ActionRequest {
     computer(seed, "run_job", &args)
 }
 
-/// A `computer@1:exec` of `seed`'s task that names far more minutes than any cap.
 fn exec(seed: &Seed) -> ActionRequest {
     computer(seed, "exec", &json!({"command": "ls", "minutes": 500}))
 }
 
-/// The result of `req` on the single path, as its own agent.
 async fn propose(h: &Harness, req: ActionRequest) -> Result<Verdict, Status> {
     let caller = req.agent_id.clone();
     let out = propose_action(&h.deps, &caller, req).await?;
     Ok((out.outcome(), out.stage, out.reason))
 }
 
-/// The verdict of `req` on the single path.
 async fn verdict(h: &Harness, req: ActionRequest) -> Verdict {
     propose(h, req).await.unwrap()
 }
 
-/// The verdict of this rule's BLOCK.
 fn blocked() -> Verdict {
     (Outcome::Block, "hard_rules".into(), OVER.into())
 }
@@ -179,8 +164,6 @@ async fn a_failed_cap_read_fails_the_job_and_never_allows_it() {
     let Some((_, seed)) = setup().await else {
         return;
     };
-    // Only the cap read touches runtime.dev_setting: while it is locked, that read times out on a
-    // pool with a short lock timeout, and another action is still decided.
     let opts = (*seed.pool.connect_options()).clone();
     let opts = opts.options([("lock_timeout", "100")]);
     let locked = harness(PgPoolOptions::new().connect_with(opts).await.unwrap());
@@ -198,7 +181,6 @@ async fn a_failed_cap_read_fails_the_job_and_never_allows_it() {
         (Code::Unavailable, "store_unavailable")
     );
     assert_ne!(other.unwrap().2, OVER);
-    // No user: the function answers NULL, an error and never "no cap".
     let empty = locked.deps.store.dev_job_minutes_max("", &seed.agent).await;
     assert!(empty.is_err(), "{empty:?}");
     seed.cleanup_dev_settings().await;

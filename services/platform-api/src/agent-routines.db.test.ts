@@ -1,10 +1,3 @@
-/**
- * The internal routine-actions handler end to end over mTLS and real Postgres: the handler runs
- * its own SET LOCAL ROLE platform_api_routines, so the 0111 grants and row-level security apply.
- * Decisions are seeded with the Action Hash from the shared module, as the Guard writes them.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it.
- */
 import { readFileSync } from 'node:fs';
 import { request } from 'node:https';
 import { MAX_ROUTINES_PER_USER, createPool, migrate, withUserContext } from '@magnet/db';
@@ -29,7 +22,6 @@ const fx = (name: string): Buffer => readFileSync(new URL(FIXTURES + name, impor
 const HTTP_OK = 200;
 const HTTP_FORBIDDEN = 403;
 const HTTP_UNPROCESSABLE = 422;
-/** Seconds a decision is kept clear of the age limit on either side. */
 const AGE_MARGIN_SECONDS = 60;
 const NEW_ROUTINE = { name: 'Digest', cron: '0 9 * * *', timezone: 'UTC', prompt: 'summarise' };
 
@@ -48,14 +40,11 @@ interface Reply {
   body: { ok: boolean; text?: string; result?: unknown };
 }
 
-/** How a seeded decision differs from a current, fresh ALLOW. */
 interface DecisionOptions {
   outcome?: string;
   ageSeconds?: number;
   superseded?: boolean;
-  /** Seed the decision under another user than the request names. */
   ownerId?: string;
-  /** Run as a routine-run task (runtime.task.routine_id set). */
   routineRun?: boolean;
   requestId?: string;
 }
@@ -70,7 +59,6 @@ describe.skipIf(databaseUrl === undefined)(
     beforeAll(async () => {
       await migrate(databaseUrl ?? '');
       admin = createPool(databaseUrl ?? '');
-      // The production pool's login role; the handler switches to platform_api_routines itself.
       handlerPool = createPool(databaseUrl ?? '');
       const logger = createLogger('test', 'silent');
       server = await startHttpServer({
@@ -107,7 +95,6 @@ describe.skipIf(databaseUrl === undefined)(
       });
     }
 
-    /** A fresh user owning agents `a` (the caller) and `other`, with one attended task. */
     async function seed() {
       const userId = ulid();
       const { senderAgentId: a, recipientAgentId: other } = await insertAgentPair(admin, userId);
@@ -118,7 +105,6 @@ describe.skipIf(databaseUrl === undefined)(
         await as((c) => c.query(TASK_SQL, [taskId, agentId, userId, routineId]));
         return taskId;
       };
-      /** Seed the Guard's decision for `action` and return the request the worker would send. */
       const decide = async (
         action: RoutineMutationAction,
         args: Record<string, unknown>,
@@ -236,7 +222,6 @@ describe.skipIf(databaseUrl === undefined)(
       const invalid = refused(HTTP_FORBIDDEN, DECISION_INVALID_TEXT);
       expect(await s.run('create', NEW_ROUTINE, { outcome: 'block' })).toEqual(invalid);
       expect(await s.run('create', NEW_ROUTINE, { superseded: true })).toEqual(invalid);
-      // Row-level security hides another user's decision from this user's transaction.
       expect(await s.run('create', NEW_ROUTINE, { ownerId: other })).toEqual(invalid);
       const req = await s.decide('create', NEW_ROUTINE);
       expect(await post({ ...req, arguments: { ...NEW_ROUTINE, cron: '* * * * *' } })).toEqual(
@@ -261,7 +246,6 @@ describe.skipIf(databaseUrl === undefined)(
       const s = await seed();
       const routineRun = { routineRun: true };
       const id = routineOf(await s.run('create', NEW_ROUTINE)).id;
-      // the user pauses it (platform-api's user route writes paused_by = 'user')
       await withUserContext(admin, s.userId, (c) =>
         c.query("UPDATE scheduling.routine SET enabled = false, paused_by = 'user' WHERE id = $1", [
           id,
@@ -272,7 +256,6 @@ describe.skipIf(databaseUrl === undefined)(
       expect(await post(req)).toEqual(refused(HTTP_UNPROCESSABLE, text));
       expect(await s.row(id)).toMatchObject({ enabled: false });
       expect(await s.claim(req.decisionId)).toBeUndefined();
-      // an attended run of the agent may resume it
       expect(routineOf(await s.run('resume', { routine_id: id })).enabled).toBe(true);
     });
 

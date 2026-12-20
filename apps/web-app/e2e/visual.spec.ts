@@ -23,43 +23,28 @@ const FULL_THREAD_AGENT_TURNS = 2;
 const SEEDED_ROUTINES = 4;
 const WARNING_SECONDS = 30;
 const MS_PER_SECOND = 1000;
-/** Unix seconds the idle warning counts down to; the page clock is frozen at FIXED_TIME. */
 const FAR_FUTURE_SECONDS = Date.parse(FIXED_TIME) / MS_PER_SECOND + WARNING_SECONDS;
 
 useFixedClock();
 
-/** What a screen's show step works with. */
 interface Ctx {
   page: Page;
   request: APIRequestContext;
-  /** Delivers an event on the live stream. */
   push: PushEvent;
 }
 
 interface Screen {
   name: string;
-  /** Mock state to seed before the app loads. */
   open?: OpenOptions;
-  /** Not reachable on a phone-sized viewport (a long-press menu there needs the drawer). */
   desktopOnly?: boolean;
-  /** Only exists on a phone-sized viewport. */
   mobileOnly?: boolean;
-  /** Runs before the app loads, e.g. to stub a route. */
   before?: (page: Page) => Promise<void>;
-  /** Drives the app into the state to capture. */
   show: (page: Page, ctx: Ctx) => Promise<void>;
-  /** Captures this element instead of the viewport. */
   region?: (page: Page) => Locator;
-  /** Leaves the pointer where `show` put it instead of parking it in the corner. */
   keepPointer?: boolean;
-  /**
-   * The region sits in the agent panel's scrolling body and can be taller than it; an element
-   * screenshot leaves everything below the viewport's fold blank, so the viewport grows to fit.
-   */
   inPanelScroll?: boolean;
 }
 
-/** Grows the viewport by however much the agent panel's body overflows, so none of it is cut. */
 async function fitPanelBody(page: Page): Promise<void> {
   const overflow = await page
     .locator('.agent-panel-body')
@@ -147,7 +132,6 @@ function computerSection(page: Page): Locator {
   return page.getByTestId('computer-section');
 }
 
-/** The Computer tab with "Its own computer" chosen and unsaved, so Save and Cancel show. */
 async function showComputerPlacement(page: Page): Promise<void> {
   await openComputerTab(page);
   const section = computerSection(page);
@@ -315,7 +299,6 @@ async function showComposerMaxLines(page: Page): Promise<void> {
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeFocused();
 }
 
-/** The core screens, in the order of the visual spec's acceptance list. */
 const SCREENS: Screen[] = [
   { name: 'main', show: showMain },
   { name: 'thread', open: { thread: true }, show: showThread },

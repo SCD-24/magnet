@@ -10,11 +10,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import { temporalClientDataConverter, temporalWorkerDataConverter } from './temporal-codec.js';
 
-/*
- * Runs the codec through the SDK's own conversion path (the same helpers Client and Worker call), so
- * the option names and the failure-converter module contract are checked against the installed SDK
- * without a Temporal server.
- */
 const config = { TEMPORAL_PAYLOAD_KEY: `k1:${randomBytes(32).toString('base64')}` };
 const SECRET = 'launch codes for the secret plan';
 

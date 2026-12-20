@@ -2,10 +2,8 @@ import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { jsonbText } from './plan-run-text.js';
 
-/** The tier of an approved check. */
 export type CheckTier = 'setup' | 'fast' | 'slow';
 
-/** The plan a verify run belongs to. */
 export interface PlanRunPlan {
   id: string;
   agentId: string;
@@ -16,7 +14,6 @@ export interface PlanRunPlan {
   status: string;
 }
 
-/** One runtime.verify_run row, joined with its plan. */
 export interface PlanRunRow {
   id: string;
   agentId: string;
@@ -35,7 +32,6 @@ export interface PlanRunRow {
   plan: PlanRunPlan;
 }
 
-/** One enabled approved check of a repository. */
 export interface ApprovedCheck {
   id: string;
   tier: CheckTier;
@@ -44,20 +40,16 @@ export interface ApprovedCheck {
   approvalHash: string;
   reportPath: string | null;
   timeoutS: number;
-  /** The user's path filter of the check; absent: none. */
   paths?: string[];
-  /** The command approved for a wave with `{base}` as written; absent: none. */
   affectedCommand?: string;
 }
 
-/** One test of a result, as runtime.plan_verify_test_ok accepts it. */
 export interface VerifyTestIn {
   name: string;
   outcome: 'passed' | 'failed' | 'skipped';
   duration_ms: number;
 }
 
-/** One attempt of one check, with exactly the keys runtime.plan_verify_result_ok accepts. */
 export interface VerifyResultIn {
   check_id: string;
   attempt: number;
@@ -74,17 +66,14 @@ export interface VerifyResultIn {
   tests?: VerifyTestIn[];
 }
 
-/** The answer of runtime.plan_verify_finish, as far as agent-runtime reads it. */
 export interface VerifyAnswer {
   done: string[];
   escalate: boolean;
   run_passed: boolean;
   unmerged: string[];
-  /** The user's verify_attempts; absent from an older answer. */
   attempt_limit?: number;
 }
 
-/** One stored runtime.verify_result row. */
 export interface StoredResult {
   checkId: string;
   attempt: number;
@@ -98,20 +87,17 @@ export interface StoredResult {
   outputTail: string;
 }
 
-/** A plan task in a run's scope and its status. */
 export interface TaskState {
   id: string;
   status: string;
 }
 
-/** The answer of runtime.plan_run_start. */
 export interface StartedRun {
   state: string;
   commit: string;
   startedAt: Date;
 }
 
-/** The facts of a gate run, with exactly the keys runtime.plan_gate_finish accepts. */
 export interface GateFacts {
   base_is_ancestor: boolean;
   remote_base_sha: string;
@@ -124,14 +110,12 @@ export interface GateFacts {
   secrets_count: number;
 }
 
-/** One clause of a computed gate. */
 export interface GateClause {
   id: string;
   ok: boolean;
   detail: string;
 }
 
-/** A computed gate, as runtime.plan_gate_finish answers it and runtime.plan_gate keeps it. */
 export interface GateAnswer {
   gate: { state: string; commit: string; clauses: GateClause[]; check_files: string[] };
   required: boolean;
@@ -140,10 +124,8 @@ export interface GateAnswer {
   force_with_lease: boolean;
 }
 
-/** The answer of runtime.plan_gate_finish: the gate, or the refusal of a plan no longer open. */
 export type GateFinish = GateAnswer | { refused: string };
 
-/** Every read and write agent-runtime makes for one user's plan runs. */
 export interface PlanRunStore {
   loadRun(runId: string): Promise<PlanRunRow | undefined>;
   approvedChecks(repoKey: string): Promise<ApprovedCheck[]>;
@@ -151,7 +133,6 @@ export interface PlanRunStore {
   storedResults(runId: string): Promise<StoredResult[]>;
   taskStates(planId: string, taskIds: string[]): Promise<TaskState[]>;
   changedCards(repoKey: string, checkIds: string[]): Promise<Set<string>>;
-  /** The stored gate of a plan, with its ship mode as `mode` and `ready` false. */
   storedGate(planId: string): Promise<GateAnswer | undefined>;
   startRun(runId: string, commit: string): Promise<StartedRun>;
   finishVerify(
@@ -177,10 +158,6 @@ const APPROVED_CHECKS = `SELECT id, tier, command, script_sha256, approval_hash,
   WHERE repo_key = $1 AND enabled AND user_id = current_setting('app.user_id', true)
   ORDER BY id`;
 
-/**
- * The row choice of runtime.plan_task_unmerged (0191): the newest sub-agent row of the task, then
- * its head. A newest row without a head in a state 0191 calls unmerged answers '' (no proof).
- */
 const TASK_HEADS = `SELECT DISTINCT ON (s.plan_task_id) s.plan_task_id AS task_id,
     CASE WHEN s.workspace_head_sha IS NULL
         AND s.workspace_state IN ('pending', 'ready', 'kept', 'conflict', 'uncommitted')
@@ -318,7 +295,6 @@ function resultOf(r: ResultDbRow): StoredResult {
 
 type Query = <R extends pg.QueryResultRow>(sql: string, params: unknown[]) => Promise<R[]>;
 
-/** The reads of one user's plan runs, each in its own user-scoped transaction. */
 function reads(query: Query): Omit<PlanRunStore, Writes> {
   return {
     loadRun: async (runId) => (await query<RunDbRow>(LOAD_RUN, [runId])).map(runOf)[0],
@@ -340,7 +316,6 @@ function reads(query: Query): Omit<PlanRunStore, Writes> {
 
 type Writes = 'startRun' | 'finishVerify' | 'finishGate' | 'failRun';
 
-/** The writes of one user's plan runs, each through a function only runtime_service may call. */
 function writes(query: Query): Pick<PlanRunStore, Writes> {
   return {
     startRun: async (runId, commit) => {
@@ -367,7 +342,6 @@ function writes(query: Query): Pick<PlanRunStore, Writes> {
   };
 }
 
-/** The finishGate of one user: runtime.plan_gate_finish, a function only runtime_service may call. */
 function gateFinisher(query: Query): PlanRunStore['finishGate'] {
   return async (runId, facts) => {
     const sql = 'SELECT runtime.plan_gate_finish($1, $2::jsonb) AS r';
@@ -377,13 +351,6 @@ function gateFinisher(query: Query): PlanRunStore['finishGate'] {
   };
 }
 
-/**
- * The plan-run store of one user: every read and write runs inside `withUserContext`, as the
- * pool's login (runtime_service), with parameterised SQL only.
- * @param pool - the runtime's pool.
- * @param userId - the tenant.
- * @returns the store's operations.
- */
 export function planRunStore(pool: pg.Pool, userId: string): PlanRunStore {
   const query: Query = (sql, params) =>
     withUserContext(pool, userId, async (c) => (await c.query(sql, params)).rows);

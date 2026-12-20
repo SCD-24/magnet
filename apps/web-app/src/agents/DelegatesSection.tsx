@@ -7,15 +7,12 @@ import { SectionDisclosure, useDisclosure } from './SectionDisclosure';
 import { SearchField } from './SearchField';
 import { useLoad } from './useLoad';
 
-/** One agent that can be picked as a delegation target. */
 export interface DelegateOption {
   id: string;
   handle: string;
 }
 
-/** Props of {@link DelegatePicker}. */
 export interface DelegatePickerProps {
-  /** Prefix of the element ids, unique per picker on the page. */
   idPrefix: string;
   options: readonly DelegateOption[];
   selected: readonly string[];
@@ -23,11 +20,9 @@ export interface DelegatePickerProps {
   onChange: (ids: string[]) => void;
 }
 
-/** Props of DelegatesSection. */
 export interface DelegatesSectionProps {
   api: Pick<Api, 'getAgentDelegates' | 'putAgentDelegates'>;
   agent: Pick<Agent, 'id' | 'version'>;
-  /** The user's agents; the active ones other than `agent` can be picked. */
   agents: readonly Agent[];
   onUnauthorized: () => void;
 }
@@ -37,14 +32,6 @@ const CONFLICT = 'This agent was changed elsewhere. Reload to see its current ta
 const LOAD_FAILED = 'Could not load the delegation targets.';
 const HELP = `Pick up to ${String(AGENT_DELEGATES_MAX_TARGETS)} agents this agent may hand tasks to.`;
 
-/**
- * The agents that can be picked: the user's active agents other than `selfId`, plus any current
- * target that is no longer active, so it can still be removed.
- * @param agents - the user's agents.
- * @param selfId - the agent whose targets are edited; never offered.
- * @param targets - the targets already saved, with their handles.
- * @returns the options, in the order of `agents` and then the leftover targets.
- */
 export function delegateOptions(
   agents: readonly Agent[],
   selfId: string | null,
@@ -61,7 +48,6 @@ function toggled(selected: readonly string[], id: string): string[] {
   return selected.includes(id) ? selected.filter((s) => s !== id) : [...selected, id];
 }
 
-/** Agents above this count get a search field; fewer fit on screen without one. */
 const SEARCH_FROM = 6;
 
 function Option(props: {
@@ -80,7 +66,6 @@ function Option(props: {
   );
 }
 
-/** Options with the ones selected when the list was first shown moved to the top. */
 function selectedFirst(options: readonly DelegateOption[], selected: readonly string[]) {
   const first = options.filter((o) => selected.includes(o.id));
   return [...first, ...options.filter((o) => !selected.includes(o.id))];
@@ -135,7 +120,6 @@ function PickerList(p: {
   );
 }
 
-/** The rows to show: selected ones first as the list opened, narrowed by the search text. */
 function usePickerRows(options: readonly DelegateOption[], selected: readonly string[]) {
   const [ordered] = useState(() => selectedFirst(options, selected));
   const [query, setQuery] = useState('');
@@ -146,12 +130,6 @@ function usePickerRows(options: readonly DelegateOption[], selected: readonly st
   return { query, setQuery, needle, shown };
 }
 
-/**
- * Labelled checkbox group to choose delegation targets; at most 8 can be checked. One agent per
- * row, the selected ones first as the list opens, a search field above 6 agents.
- * @param props - the options, the checked ids and the change handler.
- * @returns the fieldset.
- */
 export function DelegatePicker(props: DelegatePickerProps) {
   const { idPrefix, options, selected, disabled = false, onChange } = props;
   const full = selected.length >= AGENT_DELEGATES_MAX_TARGETS;
@@ -203,7 +181,6 @@ function failedState(error: unknown, onUnauthorized: () => void): SaveState {
   return { saving: false, error: conflict ? CONFLICT : SAVE_FAILED, conflict, status: '' };
 }
 
-/** Draft, save and error state of the targets loaded as `loaded`. */
 function useEditor(props: DelegatesSectionProps, loaded: AgentDelegatesResponse): Editor {
   const { api, agent, onUnauthorized } = props;
   const [saved, setSaved] = useState(loaded);
@@ -278,10 +255,8 @@ function SaveRow({ editor, reset }: { editor: Editor; reset: () => void }) {
   );
 }
 
-/** Names shown next to the count while the section is closed. */
 const SUMMARY_NAMES = 2;
 
-/** The state in a few words: how many targets, and which. */
 function summaryOf(options: readonly DelegateOption[], ids: readonly string[]) {
   const max = String(AGENT_DELEGATES_MAX_TARGETS);
   if (options.length === 0) return { summary: 'No other agents', detail: '' };
@@ -377,11 +352,6 @@ function Body(props: DelegatesSectionProps) {
   );
 }
 
-/**
- * Overview section to choose which of the user's other agents this agent may delegate tasks to.
- * @param props - backend, the agent, the user's agents and the unauthorized handler.
- * @returns the section.
- */
 export function DelegatesSection(props: DelegatesSectionProps) {
   return (
     <section className="settings-section overview-section" aria-labelledby="delegates-heading">

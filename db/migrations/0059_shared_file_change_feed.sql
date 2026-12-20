@@ -1,20 +1,6 @@
--- Owning component: operational-store (shared folder change feed; additive, idempotent).
--- computer.shared_file.change_seq orders the feed by commit: a BEFORE trigger takes the per-user
--- advisory lock 'shared_file_quota:<user>' (the key every writer already uses) and then draws the
--- next value of one sequence. The lock is held to commit, so for one user the sequence order is the
--- commit order, whatever role or service writes the row.
--- computer.shared_file_tombstone records the last deleted row at each path (one per path) and the
--- old path of a move, so a deletion reaches the feed. Writing a path again (insert or move onto it)
--- continues past the tombstone's version and removes the tombstone, so a version is never reused at
--- a path and a writer holding the deleted file's version gets a conflict, not the new file.
--- Both triggers run as the invoking role, so the file roles get rights on the tombstone table and
--- the sequence. Tombstones are never pruned.
 CREATE SEQUENCE IF NOT EXISTS computer.shared_file_change_seq;
 ALTER SEQUENCE computer.shared_file_change_seq OWNER TO computer_owner;
 
--- Backfill in (updated_at, id) order so the historic order is kept. computer.shared_file has FORCE
--- ROW LEVEL SECURITY, so as in 0054 FORCE is lifted only for this UPDATE (the migrator has no
--- app.user_id and would see no rows) and restored in this same transaction.
 ALTER TABLE computer.shared_file ADD COLUMN IF NOT EXISTS change_seq bigint;
 ALTER TABLE computer.shared_file NO FORCE ROW LEVEL SECURITY;
 UPDATE computer.shared_file f SET change_seq = o.seq

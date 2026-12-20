@@ -5,28 +5,21 @@ import type { StreamFactory } from '../stream';
 import { formatCost } from './formatCost';
 import { useLoad } from './useLoad';
 
-/** Props of AgentUsageSection. */
 export interface AgentUsageSectionProps {
   api: Pick<Api, 'getAgentUsage'>;
   agent: { id: string };
   onUnauthorized: () => void;
-  /** Live stream; the usage is fetched again once a task of this agent finishes. */
   stream?: StreamFactory;
 }
 
-/** The stream event of one model call; its task id is remembered, it does not fetch by itself. */
 const MODEL_CALL = 'step.model_call';
 
-/** Stream event types that end a task; a failed task counts as finished. */
 const FINISH_EVENTS = new Set(['task.completed', 'task.failed']);
 
-/** The failure event, the one finish event that names its agent in the payload. */
 const TASK_FAILED = 'task.failed';
 
-/** Most task ids remembered at once; beyond it the oldest is forgotten. */
 export const MAX_TRACKED_TASKS = 100;
 
-/** The fields of a stream event this section reads. */
 type StreamEvent = {
   type: string;
   agent_id?: string | null;
@@ -36,7 +29,6 @@ type StreamEvent = {
 
 const COUNT = new Intl.NumberFormat('en-US');
 
-/** Input tokens that were neither read from nor written to the cache; never below 0. */
 function uncachedInput(
   t: Pick<AgentUsageTotals, 'input_tokens' | 'cache_read_tokens' | 'cache_write_tokens'>,
 ): number {
@@ -112,7 +104,6 @@ function ByModel({ rows }: { rows: AgentUsageModel[] }) {
   );
 }
 
-/** Rows by cost, highest first; the server orders them by provider, then model. */
 function byCost(rows: AgentUsageModel[]): AgentUsageModel[] {
   return [...rows].sort((a, b) => b.cost_usd_micros - a.cost_usd_micros);
 }
@@ -129,7 +120,6 @@ function Loaded({ usage }: { usage: AgentUsage }) {
   );
 }
 
-/** Remembers a task id, forgetting the oldest one beyond MAX_TRACKED_TASKS. */
 function track(tasks: Set<string>, taskId: string): void {
   tasks.delete(taskId);
   tasks.add(taskId);
@@ -138,17 +128,12 @@ function track(tasks: Set<string>, taskId: string): void {
   if (oldest !== undefined) tasks.delete(oldest);
 }
 
-/** Whether a finish event ends a task of this agent; a remembered task id is forgotten. */
 function finishesOwnTask(event: StreamEvent, agentId: string, tasks: Set<string>): boolean {
   if (!FINISH_EVENTS.has(event.type)) return false;
   const known = typeof event.task_id === 'string' && tasks.delete(event.task_id);
   return known || (event.type === TASK_FAILED && event.payload?.agentId === agentId);
 }
 
-/**
- * Whether a stream item says a task of this agent finished. A model call of the agent only remembers
- * its task id, since task.completed carries no agent id.
- */
 function changesUsage(item: ThreadItem, agentId: string, tasks: Set<string>): boolean {
   const event = item as StreamEvent;
   if (event.type !== MODEL_CALL) return finishesOwnTask(event, agentId, tasks);
@@ -156,13 +141,6 @@ function changesUsage(item: ThreadItem, agentId: string, tasks: Set<string>): bo
   return false;
 }
 
-/**
- * Calls `refresh` once per finished task of this agent, so a section showing its spend (usage, budget)
- * fetches again while keeping what it shows.
- * @param stream - live stream; without it nothing refreshes.
- * @param agentId - the agent whose finished tasks count.
- * @param refresh - fetches again.
- */
 export function useRefreshOnStream(
   stream: StreamFactory | undefined,
   agentId: string,
@@ -207,13 +185,6 @@ function Body({ api, agent, onUnauthorized, stream }: AgentUsageSectionProps) {
   return <Loaded usage={load.data} />;
 }
 
-/**
- * Tokens and cost of the agent over the last 30 days: totals and one row per provider and model. A cost with
- * unknown pricing for some calls is shown as "at least", and one with no known price at all as
- * "Cost unknown". A failed load shows an inline Retry and leaves the rest of the panel alone.
- * @param props - backend, the agent and unauthorized handler.
- * @returns the section.
- */
 export function AgentUsageSection(props: AgentUsageSectionProps) {
   return (
     <section className="settings-section overview-section" aria-labelledby="usage-heading">

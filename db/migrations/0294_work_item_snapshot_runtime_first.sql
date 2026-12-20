@@ -1,14 +1,3 @@
--- Owning component: agent-runtime (ADR 0003 follow-up of #1263 L1, issue #1267 item 1; forward-only,
--- CREATE OR REPLACE). runtime.work_item_snapshot (0262) showed the newest 20 facts of any source, so
--- a party that wrote 20 facts of its own pushed a runtime notice (for example "not woken") out of
--- the woken agent's prompt. The cap of 0292 does not help here: it limits how many facts there are,
--- not which ones the prompt shows.
--- Now the snapshot's `facts` are: every runtime fact first (at most 50 per item, 0292), then the
--- newest 20 facts the agents wrote (source self or relayed), each group oldest first. An agent's
--- facts can no longer push a runtime fact out. `fact_count` still counts all facts, so the frame's
--- "newest N of M" line stays true. Signature, owner, grants and everything else are as in 0262
--- (restated below as no-ops, so the file stands on its own). work_item_json is not changed: the
--- work_item_show tool keeps its own window of 200.
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION runtime.work_item_snapshot(p_item public.ulid, p_recipient public.ulid)

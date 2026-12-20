@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MASK_INPUT_MAX_CHARS, maskSecrets, maskUrlUserinfo } from './tool-mask.js';
 
-/** Obviously fake secrets, assembled so secret scanners do not match the source. */
 const S = ['fake', 'val', '123'].join('');
 const SPACED = `${S} ${S}`;
 const BODY = 'x'.repeat(24);

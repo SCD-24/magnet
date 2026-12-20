@@ -20,7 +20,6 @@ function request(method: string, body?: unknown): IncomingMessage {
   return Object.assign(Readable.from(raw), { method, url: URL_PATH, headers }) as IncomingMessage;
 }
 
-/** Sends one request through the gate dispatcher; the flag is on unless `on` says otherwise. */
 async function call(method: string, body?: unknown, on = true) {
   const res = { writeHead: vi.fn(), end: vi.fn(), setHeader: vi.fn() };
   const deps = { guard, nativeDevelopment: on } as unknown as GateSettingsDeps;

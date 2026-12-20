@@ -17,7 +17,6 @@ const memory = {
   buildContext: vi.fn().mockResolvedValue({ turns: [], memoryItems: [] }),
 };
 
-/** Fake tool catalog: describes exactly the (tool, action) pairs the refs name. */
 const CATALOG: DescribedTool[] = ['send', 'read', 'archive'].map((action) => ({
   modelName: `mail_${action}`,
   toolId: 'MAIL',
@@ -42,7 +41,6 @@ function fakeCatalog(): NonNullable<RuntimeActivityDeps['tools']> {
   };
 }
 
-/** An agent whose registry spec.tools can be replaced between turns (a SetAgentTools). */
 function mutableAgent(initial: ToolRef[]) {
   let tools = initial;
   return {
@@ -214,7 +212,6 @@ describe('buildContext delegate_task', () => {
     expect(out.context.delegation).toBeUndefined();
   });
 
-  /** Rows of a room whose current lead is `lead`, with AGENT and the members 'a' and 'b'. */
   const roomRowsLedBy = (text: string, lead: string) => {
     if (text.includes('FROM runtime.room WHERE')) {
       return [{ lead_agent_id: lead, archived_at: null }];
@@ -269,7 +266,6 @@ describe('buildContext delegate_task', () => {
   });
 
   it('offers and accepts the same members for a room task without a chain', async () => {
-    // A keep-awake check task: its task.created thread is the room, its correlation_id is NULL.
     const check = fakePool({
       handler: (text) => {
         if (text.includes("'task.created'")) {

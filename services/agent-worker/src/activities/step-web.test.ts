@@ -29,7 +29,6 @@ const use = (name: string, args: object, id = 'u0'): GenerateResult => ({
 
 const FETCHED = 'SECRET-FETCHED-PAGE-TEXT';
 
-/** Payloads of the `guard.unavailable` warnings (other warnings, e.g. budget.unpriced, ignored). */
 const guardWarnings = (warn: ReturnType<typeof vi.fn>): unknown[] =>
   warn.mock.calls.filter((c) => c[1] === 'guard.unavailable').map((c) => c[0]);
 

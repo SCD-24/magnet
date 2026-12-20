@@ -13,7 +13,6 @@ const AT = new Date('2026-01-01T00:00:00Z');
 const SHA = 'a'.repeat(64);
 const VIEW_SQL = 'SELECT runtime.plan_standards_view($1) AS r';
 
-/** A quiet open plan as the list and the detail query read it. */
 const planRow = {
   id: PLAN,
   agent_id: AGENT,
@@ -47,7 +46,6 @@ const planRow = {
   version: 'f'.repeat(32),
 };
 
-/** What the view function answers for a plan whose repo document waits for the user. */
 const pendingView = {
   groups: { coding: { max_file_lines: { value: 400, source: 'user' } } },
   notes: {},
@@ -60,7 +58,6 @@ const pendingView = {
   },
 };
 
-/** A pool that answers the plan queries and `view` for plan_standards_view. */
 function pool(view: unknown) {
   return fakePool({
     handler: (sql) => {

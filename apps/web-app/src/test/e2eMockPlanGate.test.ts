@@ -1,8 +1,3 @@
-/**
- * Guards the gate routes of the Playwright mock server against drifting from the contract: the
- * seeded open plan carries a gate that waits for the user, and the three routes answer like
- * platform-api.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DevGateView, DevUserSettings, PlanDetail } from '@magnet/api-contract/plan-view';
 import { AGENT_A_ID } from '../../e2e/mock/ids.js';
@@ -21,7 +16,6 @@ const ACK_PATH = `${PLAN_PATH}/gate/acknowledge`;
 const GATE_PATH = `/v1/agents/${AGENT_A_ID}/dev-gate`;
 const SETTINGS_PATH = '/v1/me/dev-settings';
 
-/** Sends a request to the plans handler; resolves with the recorded status and JSON body. */
 function send(method: string, path: string, body?: unknown, handler: Handler = handlePlans) {
   return new Promise<{ status: number; body: unknown }>((resolve) => {
     let status = 0;

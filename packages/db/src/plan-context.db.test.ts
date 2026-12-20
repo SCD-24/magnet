@@ -38,13 +38,11 @@ const KEYS = [
 
 type Context = { settings: Record<string, unknown>; tainted: boolean };
 
-/** Writes settings of one scope as the user would, through runtime.dev_setting_put. */
 async function put(c: pg.Client, user: string, scope: string, id: string, set: object) {
   await asRole(c, 'platform_api_plans', user);
   await c.query(PUT_SQL, [scope, id, JSON.stringify(set), '[]']);
 }
 
-/** Calls runtime.plan_context as the agent worker under `user`. */
 async function context(c: pg.Client, user: string, task: string, args: object = {}) {
   await asRole(c, PLAN_ROLE, user);
   return (await c.query<{ r: Context }>(CONTEXT_SQL, [task, JSON.stringify(args)])).rows[0]!.r;

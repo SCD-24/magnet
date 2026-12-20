@@ -47,7 +47,6 @@ const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
 const SETTINGS_SQL = 'INSERT INTO computer.agent_settings (user_id, agent_id) VALUES ($1, $2)';
 
-/** One real writer of shared files and a path it may write; computer_service is kept out of uploads/. */
 interface FileWriter {
   role: string;
   path: string;
@@ -61,7 +60,6 @@ const WRITERS: FileWriter[] = [
 
 type Row = Record<string, unknown>;
 
-/** Runs `fn` in a rolled-back transaction that takes the migration lock before anything else. */
 function tx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);
@@ -69,7 +67,6 @@ function tx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   });
 }
 
-/** Runs one statement as `role` under the tenant `user`. */
 async function run(
   c: pg.Client,
   role: string,
@@ -83,27 +80,21 @@ async function run(
   return c.query<Row>(sql, params);
 }
 
-/** Gives `user` the memory.index_state row that makes them indexed. */
 const enable = (c: pg.Client, user: string): Promise<unknown> =>
   run(c, WRITER, user, STATE_SQL, [user]);
 
-/** The queue rows of `user`. */
 const queue = async (c: pg.Client, user: string): Promise<Row[]> =>
   (await run(c, WRITER, user, QUEUE_SQL, [user])).rows;
 
-/** The chunks of `user` as `source_id:chunk_no`. */
 const chunks = async (c: pg.Client, user: string): Promise<unknown[]> =>
   (await run(c, WRITER, user, CHUNKS_SQL, [user])).rows.map((r) => r['ref']);
 
-/** Stores one `file` chunk of the file `id` of `user`. */
 const addChunk = (c: pg.Client, user: string, id: string, no = 0): Promise<unknown> =>
   run(c, WRITER, user, CHUNK_SQL, [randomUlid(), user, id, no, SHA]);
 
-/** Marks every queue row of `user` as tried, so a fresh queueing shows as attempts 0. */
 const age = (c: pg.Client, user: string): Promise<unknown> =>
   run(c, WRITER, user, 'UPDATE memory.index_queue SET attempts = $1', [STALE_ATTEMPTS]);
 
-/** Inserts, changes, moves and deletes one file of `user` as `w.role`; every write hits one row. */
 async function writeAll(c: pg.Client, w: FileWriter, user: string, id: string): Promise<void> {
   expect((await run(c, w.role, user, FILE_SQL, [id, user, w.path, SHA])).rowCount).toBe(1);
   expect((await run(c, w.role, user, CONTENT_SQL, [id, OTHER_SHA])).rowCount).toBe(1);
@@ -111,7 +102,6 @@ async function writeAll(c: pg.Client, w: FileWriter, user: string, id: string): 
   expect((await run(c, w.role, user, DELETE_SQL, [id])).rowCount).toBe(1);
 }
 
-/** Triggers, columns, policies, grants and the listing function this migration defines. */
 async function catalog(c: pg.Client): Promise<unknown[]> {
   const queries = [
     `SELECT tgname, tgtype, tgfoid::regproc::text, tgattr::text, encode(tgargs, 'escape')

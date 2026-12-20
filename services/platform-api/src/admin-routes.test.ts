@@ -204,7 +204,6 @@ describe('admin routes', () => {
   });
 
   it('answers 409 account_cap_reached with the cap that was sent', async () => {
-    // First answer: the request's own sign-in; second: the decision.
     const cap = vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(3).mockResolvedValue(9);
     const call = await start('boss@example.com');
     setAccountCapResolver(cap);

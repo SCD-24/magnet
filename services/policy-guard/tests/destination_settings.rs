@@ -1,5 +1,3 @@
-//! The allowlist and bundle RPCs: exact hosts only, the user's own rows, an audit row per change,
-//! and a bundle takes effect through the allowlist rows it writes.
 #![allow(clippy::result_large_err)]
 mod common;
 

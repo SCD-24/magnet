@@ -1,6 +1,3 @@
-//! Routed secrets on intercepted connections: the CONNECT agent gate, a route
-//! selected per request, what reaches upstream and the decision's `cred_match`.
-
 use std::sync::atomic::Ordering;
 
 use crate::proxy::vm_intercept_tests::{
@@ -30,8 +27,6 @@ fn route(handle: &str, prefixes: &[&str], agents: &[&str], respect: bool) -> Rou
     }
 }
 
-/// `user.gh` for [`AGENT`] under `/repo.git`; `user.docs` the default of
-/// [`AGENT`], keeping a client's own `Authorization`.
 fn routed() -> Vec<Route> {
     vec![
         route(HANDLE, &["/repo.git"], &[AGENT], false),
@@ -153,8 +148,6 @@ async fn connect_tunnels_when_no_route_is_eligible_for_the_caller() {
     assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
 }
 
-/// A record naming a proxy-control header never lets the client's own value
-/// of it upstream, even on a route that keeps the client's credential.
 #[tokio::test]
 async fn respect_existing_auth_never_keeps_a_proxy_control_header() {
     for header in ["Proxy-Authorization", "X-Execution-Token"] {
@@ -175,8 +168,6 @@ async fn respect_existing_auth_never_keeps_a_proxy_control_header() {
     }
 }
 
-/// Enabling `ask_each_time`, detaching the agent, or losing Vault access takes effect on an
-/// already-open keep-alive connection once `INDEX_TTL` expires.
 #[tokio::test(start_paused = true)]
 async fn keep_alive_connection_refreshes_routes_after_index_ttl_and_fails_closed() {
     use std::time::Duration;
@@ -206,12 +197,10 @@ async fn keep_alive_connection_refreshes_routes_after_index_ttl_and_fails_closed
     let mut tls = tls_over(s, &r.proxy_root).await;
     let keep_alive = format!("GET / HTTP/1.1\r\nHost: {UP}\r\n\r\n");
 
-    // 1. Initial request injects the attached secret.
     tls.write_all(keep_alive.as_bytes()).await.unwrap();
     assert_status(&read_one(&mut tls).await, 200);
     assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
 
-    // 2. Flip ask_each_time on and expire the host-index TTL: next request sends no secret.
     let mut ask = route(DOCS, &[], &[AGENT], false);
     ask.ask_each_time = true;
     r.store.routes.lock().unwrap().insert(UP.into(), vec![ask]);
@@ -220,7 +209,6 @@ async fn keep_alive_connection_refreshes_routes_after_index_ttl_and_fails_closed
     assert_status(&read_one(&mut tls).await, 200);
     assert_lacks(&seen(&r.log)[1], &["fake-user.docs", "authorization"]);
 
-    // 3. Vault index failure after TTL expires fails closed with 502 instead of using stale routes.
     r.store.routes.lock().unwrap().remove(UP);
     r.store
         .index

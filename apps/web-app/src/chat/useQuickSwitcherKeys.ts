@@ -1,10 +1,8 @@
 import type { KeyboardEvent as ReactKeyboardEvent, RefObject } from 'react';
 import { trapTab } from '../a11y/focusTrap';
 
-/** Inputs of {@link useQuickSwitcherKeys}. */
 export interface QuickSwitcherKeysInput {
   panelRef: RefObject<HTMLElement | null>;
-  /** Number of options, including the New agent row. */
   count: number;
   active: number;
   setActive: (index: number) => void;
@@ -14,7 +12,6 @@ export interface QuickSwitcherKeysInput {
   onClose: () => void;
 }
 
-/** Index a navigation key moves to, or null for other keys. */
 function target(key: string, active: number, count: number): number | null {
   if (key === 'ArrowDown') return (active + 1) % count;
   if (key === 'ArrowUp') return (active - 1 + count) % count;
@@ -30,12 +27,6 @@ function onEscape(event: ReactKeyboardEvent, input: QuickSwitcherKeysInput): voi
   else input.onClose();
 }
 
-/**
- * Keyboard handling of the dialog: arrows (wrapping), Home/End, Enter, Escape and the Tab trap.
- * Focus stays in the input; only the active index moves.
- * @param input - the state and callbacks.
- * @returns a keydown handler for the dialog.
- */
 export function useQuickSwitcherKeys(input: QuickSwitcherKeysInput) {
   return (event: ReactKeyboardEvent): void => {
     if (event.key === 'Tab') return trapTab(event.nativeEvent, input.panelRef.current);

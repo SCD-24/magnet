@@ -19,26 +19,16 @@ const SUB_AGENT_SQL =
   'SELECT depth, tools_ceiling, skills, model_provider, model_id, review_id, preload_skills, ' +
   'workspace_path, workspace_branch FROM runtime.sub_agent WHERE child_task_id = $1';
 
-/** What a sub-agent turn is bounded by. */
 export interface SubAgentTurn {
   depth: number;
   ceiling: CeilingTool[];
   skills: string[];
-  /** True when the sub-agent was started to review a plan (its row has a review_id). */
   reviewer: boolean;
-  /** The model routed for this sub-agent at spawn; absent when none was stored. */
   model?: { provider: string; id: string };
-  /** True when the sub-agent was spawned with preload_skills; absent otherwise. */
   preloadSkills?: boolean;
-  /** The sub-agent's own working folder and its branch; absent when it has none. */
   workspace?: { path: string; branch?: string };
 }
 
-/**
- * The built-in spawn_subagent tool; its schema offers `repo` and `isolation` only when the runtime
- * can make working folders.
- * @param workspaces - whether working folders can be made.
- */
 export function spawnTool(workspaces = false): AgentTool {
   return {
     modelName: SPAWN_SUBAGENT_TOOL_NAME,
@@ -55,7 +45,6 @@ export function spawnTool(workspaces = false): AgentTool {
   };
 }
 
-/** A runtime.sub_agent row as SUB_AGENT_SQL reads it. */
 type SubAgentRow = { depth: number; tools_ceiling: CeilingTool[]; skills: string[] } & {
   model_provider: string | null;
   model_id: string | null;
@@ -65,19 +54,12 @@ type SubAgentRow = { depth: number; tools_ceiling: CeilingTool[]; skills: string
   workspace_branch?: string | null;
 };
 
-/** The `workspace` field of a row; a row without the column (undefined) has no folder either. */
 function workspaceOf(row: SubAgentRow): { workspace?: { path: string; branch?: string } } {
   const { workspace_path: path, workspace_branch: branch } = row;
   if (typeof path !== 'string') return {};
   return { workspace: { path, ...(typeof branch === 'string' ? { branch } : {}) } };
 }
 
-/**
- * The sub-agent row of a task, on the caller's tenant transaction; undefined when the task is
- * not a sub-agent's.
- * @param c - a client inside withUserContext.
- * @param taskId - the task of the turn.
- */
 export async function subAgentTurnOf(
   c: pg.PoolClient,
   taskId: string,
@@ -90,16 +72,13 @@ export async function subAgentTurnOf(
     provider !== null && provider !== '' && id !== null && id !== '' ? { provider, id } : undefined;
   return {
     ...{ depth: row.depth, ceiling: row.tools_ceiling, skills: row.skills },
-    // A row without the column (undefined) is not a reviewer's either.
     reviewer: typeof row.review_id === 'string',
     ...(model === undefined ? {} : { model }),
-    // A row without the column (undefined) is not preloaded either.
     ...(row.preload_skills === true ? { preloadSkills: true } : {}),
     ...workspaceOf(row),
   };
 }
 
-/** The refs bounded by the ceiling: only ceiling tools the owner currently has, only shared actions. */
 export function applyCeiling(refs: ToolRef[], ceiling: CeilingTool[]): ToolRef[] {
   const out: ToolRef[] = [];
   for (const ref of refs) {

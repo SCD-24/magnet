@@ -1,13 +1,3 @@
--- Owning component: operational-store (schemas tools, registry; in-place update of one seeded row,
--- idempotent).
--- `exec` and `exec_root` bound `timeout_s` to 1..600 seconds, the range token-verify accepts
--- (crates/token-verify/src/input.rs EXEC_TIMEOUT_MIN_S, EXEC_TIMEOUT_MAX_S), so the model sees
--- the limit instead of a refusal at the VM boundary.
--- As 0136 and 0142: the `computer` row then equals the `computer` entry of FIRST_PARTY_TOOL_SEEDS
--- in packages/api-contract/src/first-party-tools.ts. Only the two timeout_s schemas differ from
--- 0136; the actions and risk classes are unchanged, so no agent definition moves. FORCE is lifted
--- for the update, with the system user id set, and the immutability trigger only for the update;
--- both are restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

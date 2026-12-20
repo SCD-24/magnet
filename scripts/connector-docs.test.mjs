@@ -10,10 +10,6 @@ const read = (path) => readFileSync(join(root, path), 'utf8');
 const DOC = 'docs/connectors.md';
 const TEMPLATES = 'apps/web-app/src/connections/connectorTemplates.ts';
 
-/**
- * The vendor entries of connectorTemplates.ts, read as text so this test needs no TypeScript
- * loader. A field is `key: 'value'`, with the value on the same line or the next one.
- */
 function templates() {
   const source = read(TEMPLATES);
   const start = source.indexOf('CONNECTOR_TEMPLATES');
@@ -46,7 +42,6 @@ test('reads every vendor entry of the dialog', () => {
 
 test('the connector page has a row for each vendor entry, with the same values', () => {
   const doc = read(DOC);
-  // Cells are compared trimmed: an aligned table pads them with spaces.
   const rows = doc
     .split('\n')
     .filter((line) => line.startsWith('| '))

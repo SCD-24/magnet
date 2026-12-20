@@ -13,7 +13,6 @@ fn files_delete_rule() -> Rule {
     }
 }
 
-/// A files action on `internal:files` with an allow grant.
 struct FilesCase {
     tool_ref: &'static str,
     risk: RiskClass,
@@ -171,7 +170,6 @@ fn files_write_is_still_judged() {
 
 #[test]
 fn files_delete_asks_every_time_with_the_default_rule() {
-    // The grant alone allows: it is the default always-ask rule that makes a delete ask.
     assert_eq!(FilesCase::delete().eval().outcome, Outcome::Allow);
 
     let mut c = FilesCase::delete().with_default_rule();
@@ -181,7 +179,6 @@ fn files_delete_asks_every_time_with_the_default_rule() {
     c.approved = true;
     assert_eq!(c.eval().outcome, Outcome::Allow);
 
-    // Another agent's rule does not apply.
     let mut other = files_delete_rule();
     other.scope_ref = Some("OTHER".to_string());
     let mut c = FilesCase::delete();
@@ -193,10 +190,8 @@ fn files_delete_asks_every_time_with_the_default_rule() {
 fn tainted_files_delete_asks() {
     let mut c = FilesCase::delete().with_default_rule().tainted();
     assert_eq!(c.eval().reason, "always_ask_rule");
-    // An approval satisfies both the always-ask rule and taint, as for any other tool.
     c.approved = true;
     assert_eq!(c.eval().outcome, Outcome::Allow);
-    // Without the rule taint still asks.
     let d = FilesCase::delete().tainted().eval();
     assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
     assert_eq!(d.reason, "tainted_input");
@@ -230,7 +225,6 @@ fn taint_applies_to_any_internal_destination() {
     let d = apply_taint(&ctx, Decision::allow(STAGE_GRANT, "grant_allow"));
     assert_eq!(stage_of(&d), (Outcome::Ask, "taint"));
     assert_eq!(d.reason, "tainted_input");
-    // An untainted action, and a non-ALLOW decision, pass through.
     let clean = EvalCtx { taint: &[], ..ctx };
     let d = apply_taint(&clean, Decision::allow(STAGE_GRANT, "grant_allow"));
     assert_eq!(d.outcome, Outcome::Allow);
@@ -253,7 +247,6 @@ fn unattended_files_delete_is_denied_even_when_approved() {
 
 #[test]
 fn proactive_files_delete_never_executes() {
-    // The always-ask rule asks first; once approved the mode check blocks it.
     let mut c = FilesCase::delete().with_default_rule();
     c.mode = AgentMode::Proactive;
     assert_eq!(c.eval().outcome, Outcome::Ask);
@@ -274,7 +267,6 @@ fn files_actions_by_risk_under_taint() {
     }
     let write = || FilesCase::new("files@1:write", RiskClass::WriteReversible);
     assert_eq!(write().eval().outcome, Outcome::Allow);
-    // Reversible internal:files writes are exempt from the tainted ASK.
     assert_eq!(write().tainted().eval().outcome, Outcome::Allow);
 }
 

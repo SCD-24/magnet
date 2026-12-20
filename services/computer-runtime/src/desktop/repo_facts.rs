@@ -1,7 +1,3 @@
-//! The seam for reading facts about a repository in an agent's home: the branch head, how a
-//! commit relates to it and to the remote base, the changes of the branch and a secret scan of
-//! them. The daemon reads them; no call takes an action token.
-
 use async_trait::async_trait;
 use guard_proto::vmdaemon::v1::{self as pb};
 
@@ -9,58 +5,34 @@ use super::workspace::{bounded, daemon_refusal};
 use super::GrpcDesktopDriver;
 use crate::driver::{DriverError, VmSpec};
 
-/// How long one repo-facts call may take, dial included: the daemon reads git state and computes
-/// the changes and the secret scan.
 pub const REPO_FACTS_DEADLINE_S: u64 = 270;
 
-/// The driver error of a repo-facts call that passed its deadline.
 const REPO_FACTS_DEADLINE: &str = "vm-daemon: repo facts deadline exceeded";
 
-/// Which facts to read about a repository, against which commits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RepoFactsRequest {
-    /// The agent whose home holds the repository (ULID).
     pub agent_id: String,
-    /// A `~/` path of a git repository in the agent's home.
     pub repo_path: String,
-    /// The branch whose head is read.
     pub branch: String,
-    /// The commit the other facts are about.
     pub base_sha: String,
-    /// The ref the remote base is read from.
     pub base_ref: String,
-    /// Whether to compute the changes.
     pub want_changes: bool,
-    /// Whether to scan the changes for secrets.
     pub want_secrets: bool,
-    /// Commits to test for being ancestors of the head.
     pub ancestor_shas: Vec<String>,
 }
 
-/// The facts the daemon read: repository content, so `Debug` prints sizes only.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct RepoFacts {
-    /// The head of the branch.
     pub head_sha: String,
-    /// Whether the request's `base_sha` is an ancestor of the head.
     pub base_is_ancestor: bool,
-    /// The commit the remote base ref points at, as last fetched.
     pub remote_base_sha: String,
-    /// Whether `base_sha` is an ancestor of `remote_base_sha`.
     pub base_on_remote_base: bool,
-    /// The commit the changes were computed against.
     pub changes_base_sha: String,
-    /// The changes of the branch, as JSON; empty unless asked for.
     pub changes_json: String,
-    /// The exit code of the changes computation.
     pub changes_exit: i32,
-    /// The secret scan of the changes, as JSON; empty unless asked for.
     pub secrets_json: String,
-    /// The exit code of the secret scan.
     pub secrets_exit: i32,
-    /// The URL of the origin remote.
     pub origin_url: String,
-    /// One per requested ancestor commit, in order: whether it is an ancestor of the head.
     pub ancestors: Vec<bool>,
 }
 
@@ -82,11 +54,8 @@ impl std::fmt::Debug for RepoFacts {
     }
 }
 
-/// Reads facts about a repository in an agent's home.
 #[async_trait]
 pub trait RepoFactsDriver: Send + Sync {
-    /// The facts `req` asks for, read on `vm` within [`REPO_FACTS_DEADLINE_S`]. A daemon refusal
-    /// (such as `repo_no_git`) keeps its code and message in the error text.
     async fn repo_facts(
         &self,
         vm: &VmSpec,

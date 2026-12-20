@@ -16,7 +16,6 @@ const OTHER = bytes({
 });
 const OWN = bytes({ wakes: [{ id: 'w', note: 'mine' }] });
 
-/** The taint left on a result of computer action `action` whose runtime answer is `res`. */
 async function taintOf(action: string, res: Uint8Array, gate: GateScope, isError = false) {
   const a = { tool: { toolRef: `computer@1:`, action }, call: { input: {} } };
   const out = await taintFiles(settled(isError), a, { result: res }, gate);

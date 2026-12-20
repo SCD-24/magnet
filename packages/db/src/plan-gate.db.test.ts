@@ -53,7 +53,6 @@ const CLAUSE_IDS = [
 type Row = Record<string, unknown>;
 type Breaker = (c: pg.Client, p: GatePlan) => Promise<Row>;
 
-/** A seeded plan and a running gate run on HEAD (args `args`). */
 async function ready(
   c: pg.Client,
   args?: Row,
@@ -67,7 +66,6 @@ async function ready(
 const owner = (c: pg.Client, sql: string, params: unknown[]): Promise<Row[]> =>
   asOwner(c, U, sql, params);
 
-/** For each clause, a change of a ready plan that makes that clause, and only it, fail. */
 const BREAKERS: [string, Breaker][] = [
   [
     'tasks',

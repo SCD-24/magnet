@@ -1,15 +1,9 @@
 import type { ComputerPackages, SharedComputerStatus } from '@magnet/api-contract';
 import type { SharedComputerApi } from '../computerApi';
 
-/** Two agents on the shared computer, as `GET /v1/computer` names them. */
 export const ATLAS = { id: 'A1', handle: 'atlas', name: 'Atlas' };
 export const NOVA = { id: 'A2', handle: 'nova', name: 'Nova' };
 
-/**
- * A running shared computer with two agents, as `GET /v1/computer` sends it.
- * @param over - fields to change.
- * @returns a complete status body.
- */
 export function statusFixture(over: Partial<SharedComputerStatus> = {}): SharedComputerStatus {
   return {
     exists: true,
@@ -23,7 +17,6 @@ export function statusFixture(over: Partial<SharedComputerStatus> = {}): SharedC
   };
 }
 
-/** The status body when the user has no shared computer yet. */
 export const NOT_CREATED: SharedComputerStatus = {
   exists: false,
   vm_id: '',
@@ -34,7 +27,6 @@ export const NOT_CREATED: SharedComputerStatus = {
   root_agents: [],
 };
 
-/** One approved package and no offer, as `GET /v1/computer/packages` sends it. */
 export const PACKAGES: ComputerPackages = {
   approved: [{ name: 'jq', approvedAt: '2026-01-01T00:00:00Z' }],
   offer: null,
@@ -42,12 +34,6 @@ export const PACKAGES: ComputerPackages = {
   autoReinstall: true,
 };
 
-/**
- * A user-level computer client whose methods are jest mocks.
- * @param status - what getSharedComputer resolves with.
- * @param packages - what listPackages resolves with.
- * @returns the client.
- */
 export function makeShared(status = statusFixture(), packages = PACKAGES) {
   return {
     getSharedComputer: jest.fn().mockResolvedValue(status),

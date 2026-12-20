@@ -12,10 +12,6 @@ const SECRET = 'top secret agent text';
 const databaseUrl = process.env.DATABASE_URL;
 const { pool, login } = useStreamServer({ a: USER_A, b: USER_B });
 
-/**
- * Asserts that `firstToB` (registered before the event under test) resolves with a fresh event of
- * B's own: anything leaked to B earlier is ahead of it on the same socket, so it would come first.
- */
 async function expectNothingBefore(firstToB: ReturnType<typeof nextFrame>): Promise<void> {
   const sentinel = await insertMessage(pool, USER_B, ulid());
   expect((await firstToB).event?.id).toBe(sentinel);
@@ -26,7 +22,6 @@ const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
    tools_ceiling, status)
   VALUES ($1, $2, $3, $4, $4, $5, 1, 'helper', 'b', '[]', 'running')`;
 
-/** The task ids of the next `count` alive frames a socket receives. */
 function aliveTasks(ws: Awaited<ReturnType<typeof login>>, count: number): Promise<string[]> {
   const seen: string[] = [];
   return new Promise((resolve) => {
@@ -88,7 +83,6 @@ describe.skipIf(databaseUrl === undefined)('stream delivery (requires DATABASE_U
     const b = await login('b');
     const toB = nextFrame(b);
     const got = aliveTasks(a, 2);
-    // A notice naming A's child task under B's user id reaches B as B's own frame only.
     const forged = aliveTasks(b, 1);
     await pool.query("SELECT pg_notify('task_alive', $1)", [
       JSON.stringify({ user_id: USER_A, task_id: child }),
@@ -196,7 +190,6 @@ describe.skipIf(databaseUrl === undefined)(
       for (const p of hidden.slice(0, 3)) {
         await insertEvent(USER_A, 'policy.decision', p, task);
       }
-      // A judge block of another thread's task, and the same task id under user B (RLS).
       await insertEvent(USER_A, 'policy.decision', hidden[3], otherTask);
       await insertEvent(USER_B, 'task.created', { threadId: thread }, task);
       await insertEvent(USER_B, 'policy.decision', hidden[3], task);

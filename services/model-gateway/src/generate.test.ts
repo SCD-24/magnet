@@ -221,7 +221,6 @@ describe('Generate', () => {
   it('reads only the pinned provider for an explicit pair, all providers for a class default', async () => {
     const { handler, store } = setup(vi.fn(async () => okReply));
     await handler(req({ provider: 'openai', model: 'gpt-5' }));
-    // The extra read is call-provider's cached re-read of the chosen credential.
     expect(new Set(store.getConnection.mock.calls.map((c) => c[1]))).toEqual(new Set(['openai']));
     store.getConnection.mockClear();
     await handler(req());

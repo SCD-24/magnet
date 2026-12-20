@@ -1,22 +1,3 @@
--- Owning component: operational-store (clearing a risk flag keeps an approval the plan still needs,
--- and answers what the plan row holds; additive, idempotent).
--- runtime.plan_clear_risk (0184) replaced. Same signature, answer keys, refusals and lock order (the
--- runtime.plan row FOR UPDATE, nothing else). Two changes:
--- 1. The plan still needs approval after the clear when a true risk flag is left, or when the plan
---    holds more than plan_approval_tasks tasks (n above 0) and plan_approval is not 'never': the
---    rule of runtime.plan_task_approval_by_setting (0210). The trigger
---    runtime.plan_approval_by_setting (0210) then applies plan_approval to the row as on every
---    update of approval_required.
--- 2. The answer's approval_required is the one the row stores after that trigger. An approval
---    (approved_at) is kept while the row still needs approval and cleared when it needs none.
---    Under plan_approval 'always' a cleared plan so keeps its approval and is not approved again.
--- Every setting is read from runtime.dev_setting (0207) only through its helpers; reading it takes
--- no row lock. The function is SECURITY DEFINER, owned by runtime_owner, closed to PUBLIC and
--- granted to platform_api_plans only, and is SET search_path = pg_catalog, runtime, public, pg_temp:
--- pg_temp last, so no temporary object a caller creates can shadow a name. This migration replaces
--- one function and locks no table. Previous-release pods meet the same answer keys, and under the
--- default settings the same answers.
-
 CREATE OR REPLACE FUNCTION runtime.plan_clear_risk(
   p_plan_id public.ulid, p_flags text[], p_version text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER

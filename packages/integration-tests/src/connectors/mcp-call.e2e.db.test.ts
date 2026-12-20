@@ -1,14 +1,3 @@
-/**
- * A registered remote MCP server reached the only way the platform allows: Policy Guard builds and
- * signs the JSON-RPC body, the Connector Runner posts it unchanged through the Egress Proxy, and the
- * proxy, not the runner, injects the user's credential. Real Guard and proxy binaries, the real
- * runner, real mTLS and a real database (see mcp-e2e-harness.ts). In this file: the MCP server, a
- * stateless Streamable HTTP fake that keeps every request it receives, and the Guard's ToolRisk
- * (the server's two tools, bound to it) and IntentJudge (always allow) fakes. With DATABASE_URL set
- * every dependency is required: a missing binary or tool fails this file, it never skips. Without
- * DATABASE_URL the suites skip like every other `*.db.test.ts`. The credential is a random
- * throwaway value and is never printed.
- */
 import { createServer } from 'node:http';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
@@ -49,7 +38,6 @@ const MCP_TOOLS = [
   { name: 'echo', description: 'Echoes its arguments.', inputSchema: { type: 'object' } },
   { name: 'write', description: 'Writes a note.', inputSchema: { type: 'object' } },
 ];
-/** Risk class of each tool, by its name on the server. */
 const RISKS: Record<string, RiskClass> = {
   echo: RiskClass.READ,
   write: RiskClass.WRITE_REVERSIBLE,
@@ -57,7 +45,6 @@ const RISKS: Record<string, RiskClass> = {
 
 const hasDb = Boolean(process.env['DATABASE_URL']);
 
-/** One request the fake MCP server received. */
 interface SeenRequest {
   headers: IncomingHttpHeaders;
   body: string;
@@ -84,7 +71,6 @@ function mcpResult(rpc: Rpc): unknown {
   return { content: [{ type: 'text', text }] };
 }
 
-/** A stateless Streamable HTTP MCP server: one JSON response per POST, no session. */
 async function startFakeMcp(seen: SeenRequest[]): Promise<EphemeralServer> {
   const http = createServer((req, res) => {
     void readBody(req).then((body) => {
@@ -97,7 +83,6 @@ async function startFakeMcp(seen: SeenRequest[]): Promise<EphemeralServer> {
   return listenEphemeral(http);
 }
 
-/** What the tool registry reports for one tool of the server at `url`. */
 function toolInfo(url: string, toolRef: string) {
   const action = toolRef.split(':')[1] ?? '';
   const riskClass = RISKS[action];
@@ -160,7 +145,6 @@ function last<T>(items: T[]): T {
   return item;
 }
 
-/** A new running task of the seeded agent, in a run. */
 async function newTask(w: World): Promise<string> {
   const taskId = ulid();
   await withUserContext(w.pool, w.userId, (client) =>
@@ -184,13 +168,11 @@ async function taskTaint(w: World, taskId: string): Promise<string[]> {
   return rows.rows[0]?.inherited_taint ?? [];
 }
 
-/** Every field of a runner-bound request as text, to search for the credential. */
 function visible(req: ExecuteRequest): string {
   const { arguments: args, requestBody, ...rest } = req;
   return JSON.stringify({ ...rest, args: text(args), body: text(requestBody) });
 }
 
-/** The credential appears in none of `outputs`, nor anywhere the Guard or the proxy logged. */
 function expectNoCredential(w: World, ...outputs: string[]): void {
   const logs = JSON.stringify([w.guard.logs(), w.proxy.logs()]);
   for (const out of [...outputs, logs]) expect(out.includes(w.secret)).toBe(false);

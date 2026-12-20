@@ -14,15 +14,10 @@ import { applyTheme } from './applyTheme';
 import type { PreferencesApi } from './preferencesApi';
 import { readThemeHint } from './themeHint';
 
-/** What `useTheme` returns. */
 export interface ThemeState {
-  /** The theme currently applied. */
   theme: Theme;
-  /** Applies the theme at once, saves it, and reverts if the save fails. */
   setTheme: (theme: Theme) => void;
-  /** True while a save is in flight. */
   saving: boolean;
-  /** Message of the last failed save, or null. */
   error: string | null;
 }
 
@@ -30,10 +25,6 @@ const DEFAULT_STATE: ThemeState = { theme: 'auto', setTheme: () => {}, saving: f
 
 const ThemeContext = createContext<ThemeState>(DEFAULT_STATE);
 
-/**
- * Reads the theme state; outside a provider it is a read-only Auto default.
- * @returns the theme state.
- */
 export function useTheme(): ThemeState {
   return useContext(ThemeContext);
 }
@@ -112,12 +103,6 @@ function useSave(
   return { setTheme, saving, error };
 }
 
-/**
- * Owns the theme: starts from the stored hint, loads the saved preference once the
- * session is ready, and saves changes optimistically.
- * @param props - the preferences client, whether the session is ready, and the children.
- * @returns the provider element.
- */
 export function ThemeProvider(props: {
   api: PreferencesApi;
   ready: boolean;

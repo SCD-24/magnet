@@ -1,31 +1,3 @@
--- Owning component: operational-store (schema registry; account erasure request, additive,
--- idempotent). Refs #1430 (E2 slice 1, the infosec design for E1 to E4): a durable, audited, cancellable
--- request row with a 14-day grace period. This slice does NO disable step and NO deletion: the
--- only reader of the row is the account's own GET route, and the worst case is a row nothing acts
--- on. Later slices (disable, the staged erasure job) hang off the same row.
---
--- 1. registry.erasure_request: one row per request. user_id has no foreign key on purpose: a
---    later slice deletes the account, and this row is the record that it was asked for. RLS is
---    forced with tenant_isolation on app.user_id.
--- 2. The grace period comes from the column DEFAULT (clock_timestamp() + 14 days, the database
---    clock) and no role may write it: platform_api_erasure has SELECT, INSERT on (id, user_id,
---    reauth_at) and UPDATE on (state, cancelled_at) only. The CHECK below also keeps a later code
---    path (or a later grant) from shortening it.
--- 3. At most one open (pending or running) request per user: a partial unique index. A cancelled
---    or finished request frees it.
--- 4. platform_api_erasure (new NOLOGIN role, one per feature as for the other Platform API roles)
---    also appends account.erasure_requested and account.erasure_cancelled (trust user, source
---    platform-api) through a RESTRICTIVE insert policy, as 0026 and 0063. Payloads carry the
---    request id and grace_until only, never an email or a path. Both types are platform-internal,
---    so they join scheduler_subscriber_read's NOT IN list (keep it in step with EVENT_TYPES in
---    packages/runtime-contracts/src/index.ts). No SELECT on event_log.event: inserts must not use
---    RETURNING.
--- Platform API reaches the role with SET LOCAL ROLE inside the user's transaction. The grant to
--- the service role is INHERIT FALSE, SET TRUE (as 0027, 0063 and 0246), so nothing inherits the role.
--- Locks: CREATE TABLE on a new table; DROP POLICY / CREATE POLICY take an ACCESS EXCLUSIVE lock
--- on event_log.event until this migration commits, bounded by lock_timeout (on a timeout the
--- transaction rolls back and the next migrate run retries the file).
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 DO $$
@@ -45,8 +17,6 @@ CREATE TABLE IF NOT EXISTS registry.erasure_request (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,
   requested_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-  -- When the user last authenticated, from the token's auth_time (a fresh step-up, checked by
-  -- Platform API before the insert).
   reauth_at timestamptz NOT NULL,
   grace_until timestamptz NOT NULL DEFAULT clock_timestamp() + interval '14 days',
   state text NOT NULL DEFAULT 'pending'
@@ -77,7 +47,6 @@ CREATE POLICY tenant_isolation ON registry.erasure_request
 
 GRANT USAGE ON SCHEMA registry TO platform_api_erasure;
 GRANT SELECT ON registry.erasure_request TO platform_api_erasure;
--- INSERT is by column: the role cannot name requested_at, grace_until, state or the job fields.
 GRANT INSERT (id, user_id, reauth_at) ON registry.erasure_request TO platform_api_erasure;
 GRANT UPDATE (state, cancelled_at) ON registry.erasure_request TO platform_api_erasure;
 
@@ -139,9 +108,6 @@ CREATE POLICY scheduler_subscriber_read ON event_log.event
     )
   );
 
--- Dev service role may SET ROLE to the NOLOGIN role, only where it exists, and does not inherit
--- it (as 0027, 0063 and 0246): it has no access to the table outside the SET LOCAL ROLE
--- transaction.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

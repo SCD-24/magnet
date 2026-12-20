@@ -10,7 +10,6 @@ import type { GateApi } from '../gateApi';
 import { FollowUpGroup, useDevSettings, useFollowUpDraft } from './FollowUpGroup';
 import { gateErrorText } from './gateErrors';
 
-/** What the user chose for opening a pull request. */
 export type OpenPrValue = 'ask' | 'auto';
 
 const OPTIONS: { value: OpenPrValue; label: string }[] = [
@@ -31,13 +30,6 @@ const NEVER_SKIPPED =
 const STEP_UP = "Confirm it's you to save this.";
 const SAVED = 'Saved.';
 
-/**
- * Reads the pull-request approval settings while `enabled`.
- * @param gate - the gate client.
- * @param enabled - whether to read.
- * @returns the settings, null until read and for good when the read fails (a 404 means the
- * deployment has not switched native development on), and the setter.
- */
 export function usePrApprovalSettings(
   gate: GateApi | undefined,
   enabled: boolean,
@@ -58,13 +50,10 @@ export function usePrApprovalSettings(
   return [settings, setSettings];
 }
 
-/** Props of OpenPrChoice. */
 export interface OpenPrChoiceProps {
-  /** Radio group name; unique per mounted group. */
   name: string;
   value: OpenPrValue;
   onChange: (value: OpenPrValue) => void;
-  /** True while nothing is saved: the default option carries a note. */
   unset: boolean;
 }
 
@@ -92,11 +81,6 @@ function Option(props: OpenPrChoiceProps & { option: (typeof OPTIONS)[number]; i
   );
 }
 
-/**
- * The one choice for opening a pull request.
- * @param props - group name, selected value, change handler and whether the value is unset.
- * @returns the radio group.
- */
 export function OpenPrChoice(props: OpenPrChoiceProps) {
   const id = useId();
   return (
@@ -109,18 +93,11 @@ export function OpenPrChoice(props: OpenPrChoiceProps) {
   );
 }
 
-/** The open question of the skip-all dialog while nothing is saved, and its save. */
 export interface DialogPrChoice {
   value: OpenPrValue;
   onChange: (value: OpenPrValue) => void;
 }
 
-/**
- * The dialog's pull-request question: asked only when the settings were read and open_pr is unset.
- * @param gate - the gate client.
- * @param active - whether the dialog is asking.
- * @returns `ask` (set while the question shows) and `save`, which sends the chosen value first.
- */
 export function useDialogPrChoice(gate: GateApi | undefined, active: boolean) {
   const [value, onChange] = useState<OpenPrValue>('ask');
   const [settings] = usePrApprovalSettings(gate, active);
@@ -130,11 +107,6 @@ export function useDialogPrChoice(gate: GateApi | undefined, active: boolean) {
   return { ask, save };
 }
 
-/**
- * The open question inside the skip-all dialog, shown while nothing is saved.
- * @param props - the chosen value and its change handler.
- * @returns the heading, the sentence and the choice.
- */
 export function PrQuestion(props: DialogPrChoice) {
   return (
     <>
@@ -145,7 +117,6 @@ export function PrQuestion(props: DialogPrChoice) {
   );
 }
 
-/** Props of PrApprovalSection. */
 export interface PrApprovalSectionProps {
   gate: GateApi;
   stepUp: (state: StepUpState) => Promise<void>;
@@ -274,13 +245,6 @@ function Loaded(
   );
 }
 
-/**
- * The pull-request approval choices. Renders nothing unless the settings could be read: a 404
- * means the deployment has not switched native development on. Saving `auto` needs a step-up.
- * The follow-up group shows when its settings could be read.
- * @param props - gate client, step-up trigger and unauthorized handler.
- * @returns the section, or nothing.
- */
 export function PrApprovalSection(props: PrApprovalSectionProps) {
   const [settings, setSettings] = usePrApprovalSettings(props.gate, true);
   const [dev, setDev] = useDevSettings(props.gate);

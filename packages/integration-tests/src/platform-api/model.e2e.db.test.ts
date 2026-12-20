@@ -1,8 +1,3 @@
-/**
- * Model selection end to end on real Postgres: the real platform-api routes, agent-registry and
- * model-gateway handlers, the real Vault credential store and the real provider SDK adapters,
- * with only Vault and the model providers stubbed (127.0.0.1). Needs a migrated DATABASE_URL.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ulid } from 'ulid';
 import { startE2E } from './model-e2e-harness.js';
@@ -226,7 +221,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
     it('reports needs_reauth for an expired subscription and does not call the provider', async () => {
       const user = await e2e.signIn();
       await connect(user, 'anthropic');
-      // Store an OpenAI subscription credential awaiting re-authentication, next to the Anthropic key.
       const secret = [...e2e.vault.secrets.keys()].find((k) => k.includes(user.userId));
       expect(secret).toBeDefined();
       const path = String(secret).replace(/anthropic$/, 'openai');
@@ -254,7 +248,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
   });
 
   describe('4. failover through the real adapters', () => {
-    /** The gateway's retry policy (call-provider.ts MAX_RETRIES = 4, #843): 5 attempts, doubling sleeps. */
     const RETRY_SLEEPS = [500, 1000, 2000, 4000];
     const ATTEMPTS = RETRY_SLEEPS.length + 1;
     const outage = (status: number) => Array.from({ length: ATTEMPTS }, () => ({ status }));
@@ -330,7 +323,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
       for (let i = 0; i < 3; i += 1) {
         expect((await e2e.runStep(user)).error).toBeUndefined();
       }
-      // $3 / $15 per million tokens = 3 / 15 micro-dollars per token.
       const expected = 1000 * 3 + 500 * 15 + (2000 * 3 + 100 * 15) + (10 * 3 + 10 * 15);
       const usage = await e2e.usage(user);
       expect(usage.totals).toMatchObject({
@@ -358,7 +350,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
         const { version } = (await (
           await cold.api(user, 'GET', `/v1/agents/${String(user.agentId)}`)
         ).json()) as AgentBody;
-        // Pin straight through the registry: the PUT route would warm the catalogue to validate.
         await cold.registry.admin.setAgentModel({
           userId: user.userId,
           agentId: String(user.agentId),
@@ -374,7 +365,5 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection end to end', () => {
         await cold.stop();
       }
     });
-
-    // Pre-suspension rounds are covered by model.usage-suspend.e2e.db.test.ts (#227).
   });
 });

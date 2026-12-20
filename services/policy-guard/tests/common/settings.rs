@@ -1,5 +1,3 @@
-//! The destination settings tests' fixture: the RPCs under the fixture user's token, and the same
-//! RPCs over a client, for the caller checks.
 #![allow(clippy::result_large_err)]
 
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
@@ -22,7 +20,6 @@ use super::gate::{Fixture, STEP_UP_TOKEN, TOKEN};
 use super::new_id;
 
 impl Fixture {
-    /// An entry added with a step-up, which an all-agent entry (empty `agent`) needs.
     pub async fn allow(&self, agent: &str, host: &str) -> Result<DestinationAllow, Status> {
         self.allow_as(STEP_UP_TOKEN, agent, host).await
     }
@@ -72,7 +69,6 @@ impl Fixture {
         add_destination_bundle(&self.h.deps, req).await
     }
 
-    /// An edit with a step-up, which an allowed bundle gaining a host needs.
     pub async fn edit_bundle(
         &self,
         id: &str,
@@ -116,7 +112,6 @@ impl Fixture {
             .map(|_| ())
     }
 
-    /// Turns a bundle on or off with a step-up, which turning it on needs.
     pub async fn set_bundle_allowed(
         &self,
         id: &str,
@@ -152,7 +147,6 @@ impl Fixture {
         grant_run_destinations(&self.h.deps, req).await
     }
 
-    /// `(agent_id, task_id, payload)` of each event of `event_type`, oldest first.
     pub async fn events_of(
         &self,
         event_type: &str,
@@ -236,7 +230,6 @@ async fn bundle_state_refusals(c: &mut PolicyGuardClient<Channel>, token: &str) 
     ]
 }
 
-/// The refusal of each destination settings RPC over `c`, each carrying `token`.
 pub async fn settings_refusals(c: &mut PolicyGuardClient<Channel>, token: &str) -> Vec<Status> {
     let mut all = allow_refusals(c, token).await;
     all.extend(bundle_write_refusals(c, token).await);

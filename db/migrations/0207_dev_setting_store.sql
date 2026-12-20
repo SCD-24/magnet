@@ -1,38 +1,5 @@
--- Owning component: operational-store (the one store of the development settings, its readers
--- and a one-release mirror to the settings tables of 0192, 0198 and 0203; additive, idempotent).
--- A. runtime.dev_setting: one row per user, scope ('user', 'agent' or 'repo'), scope id ('' for
---    the user, the agent id, or the plan store's repo key) and key. Owned by runtime_owner, forced
---    RLS. runtime_service and platform_api_plans read it; no role writes it here (the user writes
---    it through a later Platform API function). There is no purge by agent: agent ids are never
---    reused. User delete: runtime.purge_user_dev_settings (0198, 0203) also removes these rows.
--- B. The catalogue in SQL: dev_setting_keys, dev_setting_default (unknown key: NULL),
---    dev_setting_user_only and dev_setting_valid (whether a value fits the key's kind and limits).
--- C. Readers: the agent's valid row, else the user's valid row, else the default; no_checks
---    reads only the repo row, a user-only key only the user row. A row whose value does not fit
---    the key (dev_setting_valid) is skipped, so a bad row never loosens anything. No row lock.
--- D. runtime.dev_settings_for(agent, repo key): every key with its value and source.
--- E. Mirror for one release: require_gate and force_with_lease (runtime.dev_agent_setting),
---    no_checks (runtime.repo_setting), follow_up and follow_up_days (runtime.dev_user_setting).
---    A write of the store lands in the old table and a write of an old table lands in the store,
---    so previous-release pods stay right. A mirror trigger does nothing when pg_trigger_depth() > 1
---    (the other side's trigger, or the user-delete purge) or when app.user_id is NULL or ''.
---    Seeds that set the tenant first (asTenant of packages/db/src/__fixtures__/db.ts, so insertRow,
---    seedDevSetting and seedRepoSetting, and Seed::tx of the Guard's tests) ARE mirrored; a seed
---    with app.user_id empty is NOT. An INSERT into runtime.dev_agent_setting writes a store row
---    only for a TRUE column: false is that table's column default, not a choice, and an agent row
---    false would hide a user-level require_gate true. Its UPDATE mirrors only the columns that
---    changed, true or false.
--- Plain helpers are owned by runtime_owner, closed to PUBLIC and granted to nobody. SECURITY
--- DEFINER functions are owned by runtime_owner, closed to PUBLIC, granted to exactly the roles
--- named. Every function is SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last,
--- so no temporary object a caller creates can shadow a name, and every table, type and function
--- is named schema-qualified anyway. The user is never an argument of a SECURITY DEFINER function:
--- it is app.user_id, and every statement carries it. Previous-release pods never call the new
--- functions; the purge answers them as before, with one more delete.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- A. The store.
 CREATE TABLE IF NOT EXISTS runtime.dev_setting (
   user_id text NOT NULL,
   scope text NOT NULL CHECK (scope IN ('user', 'agent', 'repo')),
@@ -54,7 +21,6 @@ CREATE POLICY tenant_isolation ON runtime.dev_setting
 
 GRANT SELECT ON runtime.dev_setting TO runtime_service, platform_api_plans;
 
--- B. The catalogue (packages/api-contract/src/dev-settings.ts).
 CREATE OR REPLACE FUNCTION runtime.dev_setting_keys() RETURNS text[]
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT ARRAY['require_gate', 'force_with_lease', 'no_checks', 'follow_up', 'follow_up_days',
@@ -86,7 +52,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   SELECT p_key IN ('follow_up', 'follow_up_days', 'follow_up_minutes', 'registry_hosts')
 $$;
 
--- B2. Whether v is a whole number within lo..hi.
 CREATE OR REPLACE FUNCTION runtime.dev_setting_whole(v jsonb, lo integer, hi integer)
 RETURNS boolean LANGUAGE sql IMMUTABLE
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -94,7 +59,6 @@ SET search_path = pg_catalog, runtime, public, pg_temp AS $$
     THEN v::numeric = trunc(v::numeric) AND v::numeric BETWEEN lo AND hi ELSE false END
 $$;
 
--- B3. Whether v is a value of the key: its kind, choices and limits. Unknown key: false.
 CREATE OR REPLACE FUNCTION runtime.dev_setting_valid(p_key text, v jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT coalesce(CASE
@@ -122,7 +86,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   END, false)
 $$;
 
--- C. Readers. dev_setting_row -> the valid row that applies to the key, its scope as the source.
 CREATE OR REPLACE FUNCTION runtime.dev_setting_row(
   p_user text, p_agent public.ulid, p_repo_key text, p_key text)
 RETURNS TABLE (value jsonb, source text) LANGUAGE sql STABLE
@@ -175,7 +138,6 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public,
     runtime.dev_setting_default(p_key))
 $$;
 
--- D. Every key with its value and source; a bad value reads the default. No user: '{}'.
 CREATE OR REPLACE FUNCTION runtime.dev_settings_for(p_agent_id public.ulid, p_repo_key text)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -191,7 +153,6 @@ BEGIN
     LEFT JOIN LATERAL runtime.dev_setting_row(v_user, p_agent_id, p_repo_key, k.key) r ON true);
 END $$;
 
--- E. Mirror. E1: one store row (p_gone: deleted) -> its old table. Other keys or scopes: nothing.
 CREATE OR REPLACE FUNCTION runtime.dev_setting_mirror_row(r runtime.dev_setting, p_gone boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 DECLARE
@@ -228,7 +189,6 @@ BEGIN
   END IF;
 END $$;
 
--- E2. One old-table fact -> the store (p_value NULL: the store row is deleted).
 CREATE OR REPLACE FUNCTION runtime.dev_setting_mirror_put(
   p_user text, p_scope text, p_scope_id text, p_key text, p_value jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -245,7 +205,6 @@ BEGIN
   END IF;
 END $$;
 
--- E3. Store -> old tables. An UPDATE that moves a row resets the old place first.
 CREATE OR REPLACE FUNCTION runtime.dev_setting_mirror_out()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -263,7 +222,6 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- E4. runtime.dev_agent_setting -> store: INSERT only TRUE columns, UPDATE only changed columns.
 CREATE OR REPLACE FUNCTION runtime.dev_agent_setting_mirror_in()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -299,7 +257,6 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- E5. runtime.repo_setting -> store.
 CREATE OR REPLACE FUNCTION runtime.repo_setting_mirror_in()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -318,7 +275,6 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- E6. runtime.dev_user_setting -> store.
 CREATE OR REPLACE FUNCTION runtime.dev_user_setting_mirror_in()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -351,7 +307,6 @@ DROP TRIGGER IF EXISTS dev_setting_mirror_in ON runtime.dev_user_setting;
 CREATE TRIGGER dev_setting_mirror_in AFTER INSERT OR UPDATE OR DELETE ON runtime.dev_user_setting
   FOR EACH ROW EXECUTE FUNCTION runtime.dev_user_setting_mirror_in();
 
--- F. User delete: the body of 0203 with one more delete.
 CREATE OR REPLACE FUNCTION runtime.purge_user_dev_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -375,7 +330,6 @@ BEGIN
 END
 $$;
 
--- Ownership and grants.
 DO $$
 DECLARE
   f text;

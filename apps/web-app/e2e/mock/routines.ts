@@ -23,7 +23,6 @@ const MAX_LIMIT = 200;
 const DELIVERIES = ['chat', 'room', 'runs'];
 const ROOM_REJECTED = 'The agent is not a member of this room.';
 
-/** Gives stored routines the default delivery: the agent's chat. */
 function withDelivery(entries: Stored[]): Stored[] {
   for (const { routine } of entries) {
     routine.delivery ??= 'chat';
@@ -33,10 +32,8 @@ function withDelivery(entries: Stored[]): Stored[] {
 }
 
 let store = withDelivery(seeded());
-/** Room the next saves reject with a 400 on `delivery_room_id`, as the Platform does. */
 let rejectedRoom: string | null = null;
 
-/** Restores the seeded routines. */
 export function resetRoutines(): void {
   store = withDelivery(seeded());
   rejectedRoom = null;
@@ -53,7 +50,6 @@ function page<T>(items: T[], url: URL): { items: T[]; nextAfter: string | null }
   return { items: items.slice(start, end), nextAfter: end < items.length ? String(end) : null };
 }
 
-/** Answers per the fault configured for `target`; `proceed(conflict)` produces the normal reply. */
 function gated(res: ServerResponse, target: RoutineTarget, proceed: (c: boolean) => void): void {
   const fault = consumeTarget(target);
   if (fault === 'conflict') proceed(true);
@@ -113,7 +109,6 @@ interface Delivery {
   delivery_room_id?: unknown;
 }
 
-/** True when the delivery fields are absent or valid: `room` needs a room id. */
 function deliveryOk(body: Delivery): boolean {
   const { delivery, delivery_room_id: room } = body;
   if (delivery === undefined) return room === undefined || room === null;
@@ -122,7 +117,6 @@ function deliveryOk(body: Delivery): boolean {
   return room === undefined || room === null;
 }
 
-/** Answers 400 when the body sends results to the rejected room; true when it did. */
 function roomRejected(res: ServerResponse, body: Delivery): boolean {
   if (rejectedRoom === null || body.delivery_room_id !== rejectedRoom) return false;
   const fields = { delivery_room_id: [ROOM_REJECTED] };
@@ -147,7 +141,6 @@ function parsePatch(raw: string): PatchBody | undefined {
 }
 
 function applyPatch(res: ServerResponse, entry: Stored, body: PatchBody, conflict: boolean): void {
-  // A forced conflict models another writer saving first: the version moves on.
   if (conflict) apply(entry, entry.routine.enabled);
   if (body.expected_version !== entry.routine.version) {
     const message = 'routine was changed by someone else';
@@ -264,15 +257,6 @@ function route(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   return true;
 }
 
-/**
- * Serves the routines routes from memory: list per agent, PATCH enabled with expected_version
- * (409 version_conflict when stale), DELETE and paged run history. Requests are already
- * authenticated by the caller.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to routines.
- */
 export const handleRoutines: Handler = (req, res, url) => route(req, res, url);
 
 interface ControlBody {
@@ -303,16 +287,6 @@ async function control(req: IncomingMessage, res: ServerResponse): Promise<void>
   }
 }
 
-/**
- * Test-only route: POST /__mock/routines with { routines: 'empty' | 'default' | 'full' } replaces the
- * routine list, { external: { name, enabled } } changes a routine out-of-band (bumping its
- * version), as another client would, and { rejectRoom: id } makes saves that send results to that
- * room answer 400 on `delivery_room_id`, as when the agent left it.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the control.
- */
 export const handleRoutinesControl: Handler = (req, res, url) => {
   if (req.method !== 'POST' || url.pathname !== '/__mock/routines') return false;
   void control(req, res);

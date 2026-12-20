@@ -10,7 +10,6 @@ const GIB: u64 = 1 << GIB_SHIFT;
 const MARKER: &str = "marker.txt";
 const TEXT: &str = "the workspace survives";
 
-/// A real 1 GiB ext4 volume holding a marker file, written with `debugfs`.
 async fn volume(dir: &Path) -> std::path::PathBuf {
     let vol = dir.join("workspace.ext4");
     files::create_volume(&LinuxHostTools, &vol, GIB)
@@ -29,7 +28,6 @@ async fn volume(dir: &Path) -> std::path::PathBuf {
     vol
 }
 
-/// The marker, read back with `debugfs`.
 async fn marker(vol: &Path) -> String {
     let cat = format!("cat {MARKER}");
     let out = Command::new("debugfs")
@@ -92,12 +90,10 @@ async fn a_crash_after_the_file_was_extended_is_finished_on_the_next_boot() {
     assert_eq!(marker(&vol).await, TEXT);
 }
 
-/// When the file was last written; `e2fsck -f` writes the superblock even of a clean filesystem.
 fn written_at(path: &Path) -> std::time::SystemTime {
     std::fs::metadata(path).unwrap().modified().unwrap()
 }
 
-/// Dates the file at `path` back to the epoch, so any write moves its time.
 fn date_back(path: &Path) {
     let file = std::fs::File::options().write(true).open(path).unwrap();
     file.set_modified(std::time::UNIX_EPOCH).unwrap();
@@ -108,7 +104,6 @@ async fn a_volume_at_its_size_runs_no_tools() {
     let dir = tempfile::tempdir().unwrap();
     let vol = volume(dir.path()).await;
     date_back(&vol);
-    // Not an ext filesystem, not to be grown: nothing to do, and no tool would accept it.
     let junk = dir.path().join("junk");
     std::fs::write(&junk, b"junk").unwrap();
     grow_volume(&LinuxHostTools, &junk, 4, GROW_TIMEOUT)
@@ -139,10 +134,6 @@ async fn a_failed_check_fails_clearly_and_leaves_the_file_as_it_was() {
     assert_eq!(file_len(&junk), 8192, "not extended");
 }
 
-/// A tool that hangs is bounded: with time paused the limit passes as soon as nothing else can run,
-/// and the child is killed with the dropped call. The tool is `sleep` itself because a script written
-/// by the test could not be run while another test's forked child still held it open for writing
-/// (ETXTBSY).
 #[tokio::test(start_paused = true)]
 async fn a_grow_past_its_limit_fails_clearly() {
     let volume = Path::new("workspace.ext4");

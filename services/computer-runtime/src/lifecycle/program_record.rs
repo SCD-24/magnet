@@ -1,10 +1,3 @@
-//! The durable record of the programs an agent started (`computer.vm_program`), from the action
-//! path: a `start_program` the daemon accepted records the program with its exact arguments, and
-//! a `stop_program` the daemon carried out forgets it. A refused or failed input changes nothing.
-//! A cold boot keeps the record, so the program can be started again. The program sweep forgets a
-//! program once the daemon says it exited with status 0; a non-zero exit or a kill keeps it. Like
-//! the owner bookkeeping, a failed write is logged and never fails the action.
-
 use std::collections::BTreeSet;
 
 use serde_json::Value;
@@ -17,13 +10,10 @@ use crate::vm_programs::VmProgram;
 use super::programs::{START_PROGRAM_KIND, STOP_PROGRAM_KIND};
 use super::Lifecycle;
 
-/// `start_program`'s third input argument that runs the program on the desktop session.
 const DESKTOP_FLAG: &str = "desktop";
-/// `start_program`'s optional key of its keep-awake minutes.
 const MINUTES_KEY: &str = "keep_awake_minutes";
 
 impl Lifecycle {
-    /// Records or forgets the program of `input` on `vm` by the daemon's answer `sent`.
     pub(super) async fn settle_vm_program(
         &self,
         vm: &VmRow,
@@ -58,8 +48,6 @@ impl Lifecycle {
         }
     }
 
-    /// Forgets every recorded program of the RUNNING `vm` that exited cleanly
-    /// ([`crate::desktop::ProgramExit::clean`]), asking the daemon once per agent with records.
     pub(super) async fn forget_exited_programs(&self, vm: &VmRow) {
         let rows = match self.vm_programs.list_programs(vm).await {
             Ok(rows) => rows,
@@ -74,8 +62,6 @@ impl Lifecycle {
         }
     }
 
-    /// Forgets every recorded program of `agent_id` on `vm`: its programs were stopped, or may no
-    /// longer run there. Best effort: a failure is logged.
     pub(super) async fn forget_agent_programs(&self, vm: &VmRow, agent_id: &str) {
         let rows = match self.vm_programs.list_programs(vm).await {
             Ok(rows) => rows,
@@ -109,8 +95,6 @@ impl Lifecycle {
         }
     }
 
-    /// Forgets the record of `name`, a program of `agent_id` on `vm` that exited cleanly. Best
-    /// effort: a failure is logged.
     pub(super) async fn forget_clean_exit(&self, vm: &VmRow, agent_id: &str, name: &str) {
         let forgot = self.vm_programs.forget_program(vm, agent_id, name);
         match forgot.await {
@@ -123,8 +107,6 @@ impl Lifecycle {
     }
 }
 
-/// The record of the `start_program` `input` of `req` on `vm`, named `name`. The decision is the
-/// one `req`'s action token names; none when the token named none.
 fn program_of(vm: &VmRow, req: &ActionRequest, input: &AgentInput, name: &str) -> VmProgram {
     let args: Value = serde_json::from_slice(&input.arguments).unwrap_or(Value::Null);
     let minutes = args.get(MINUTES_KEY).and_then(Value::as_i64);

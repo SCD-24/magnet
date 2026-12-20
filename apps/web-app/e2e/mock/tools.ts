@@ -22,20 +22,16 @@ import {
 const TOOLS_PATH = '/v1/me/tools';
 const TOOL_PATH = /^\/v1\/me\/tools\/([^/]+)$/;
 
-/** The seeds new agents may get: every first-party tool but the setup-only ones. */
 const LISTED_SEEDS = FIRST_PARTY_TOOL_SEEDS.filter(
   (seed) => !(SETUP_ONLY_TOOL_IDS as readonly string[]).includes(seed.id),
 );
 
-/** The user's saved include choices by tool id; a tool without one follows its default. */
 let overrides = new Map<string, boolean>();
 
-/** Forgets every saved choice, so each tool follows its default again. */
 export function resetTools(): void {
   overrides = new Map();
 }
 
-/** The seed's actions with their descriptions and risk classes, as the platform API lists them. */
 function actionsOf(seed: FirstPartyToolSeed): ToolCatalogEntry['actions'] {
   const actions = (seed.schema['actions'] ?? {}) as Record<string, { description?: string }>;
   return Object.entries(actions).map(([name, action]) => ({
@@ -45,7 +41,6 @@ function actionsOf(seed: FirstPartyToolSeed): ToolCatalogEntry['actions'] {
   }));
 }
 
-/** Whether the tool is on for a new agent with no saved choice: only DEFAULT_AGENT_TOOLS, as the API. */
 function isDefault(seed: FirstPartyToolSeed): boolean {
   return DEFAULT_AGENT_TOOLS.some((t) => t.tool_id === seed.id);
 }
@@ -79,14 +74,6 @@ async function put(req: IncomingMessage, res: ServerResponse, seed: FirstPartyTo
   sendJson(res, STATUS_OK, entryOf(seed));
 }
 
-/**
- * Serves GET /v1/me/tools, PUT /v1/me/tools/:id (stores the choice) and DELETE /v1/me/tools/:id
- * (clears it, 204). A tool is on by default only when DEFAULT_AGENT_TOOLS holds it, as the API.
- * @param req - the request.
- * @param res - the response.
- * @param pathname - request path.
- * @returns true when the route belongs to the tool defaults.
- */
 export function handleTools(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   if (pathname === TOOLS_PATH && req.method === 'GET') {
     sendJson(res, STATUS_OK, { tools: LISTED_SEEDS.map(entryOf) });

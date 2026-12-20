@@ -13,7 +13,6 @@ import { createPgLiveViewStore } from './computer-view-store.js';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-/** Path of the input-lock endpoint (POST); capture 1 is the agent id. */
 export const CONTROL_PATH = /^\/v1\/agents\/([^/]+)\/computer\/control$/;
 
 const HTTP_OK = 200;
@@ -25,27 +24,16 @@ const MAX_BODY_BYTES = 1024;
 const noop = (): void => undefined;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/**
- * Whether a request is the input-lock route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isComputerControlRoute(method: string | undefined, path: string): boolean {
   return method === 'POST' && CONTROL_PATH.test(path);
 }
 
-/** The runtime's lock, as the public response. */
 interface RuntimeLock {
   lock: ControlLock;
   lockVersion: number;
   expiresAt: bigint | number;
 }
 
-/**
- * Map the runtime's lock to the public response; a user hold in its viewer-gone grace still
- * counts as the user's.
- * @param r - the runtime's lock.
- */
 export function toControlResponse(r: RuntimeLock): ComputerControlResponse {
   const user = r.lock === ControlLock.USER || r.lock === ControlLock.HANDOFF_PENDING;
   return {
@@ -88,7 +76,6 @@ async function failControl(
   sendUpstreamError(res, err, 'computer_unavailable');
 }
 
-/** Read and validate the body; sends the error response and returns undefined on failure. */
 async function parseRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -101,7 +88,6 @@ async function parseRequest(
   return undefined;
 }
 
-/** Whether the caller owns the agent; sends the error response when not. */
 async function ownsAgent(
   deps: ComputerDeps,
   userId: string,
@@ -111,13 +97,6 @@ async function ownsAgent(
   return answerOwnership(await checkOwnership(deps.agents, userId, agentId), res);
 }
 
-/**
- * Record which viewer (tab) now holds input, so only its stream forwards it, and open the
- * take-over grant that lets that stream obtain control tokens. Runs after the lock moved: a
- * take_over whose record fails gives the lock straight back rather than leaving a user hold that
- * no stream may use. The grant is opened before the holder is announced, so the holder's stream
- * finds it on its first renewal.
- */
 async function recordHolder(
   deps: ComputerDeps,
   ids: { userId: string; agentId: string },
@@ -150,21 +129,10 @@ function warnEndGrant(deps: ComputerDeps, err: unknown): void {
   );
 }
 
-/**
- * The deps with the Postgres live-view store, where a take_over records the viewer that holds input.
- * @param deps - route deps carrying the pool.
- * @returns the deps the control handler runs with.
- */
 export function withLiveView<T extends ComputerDeps & { pool: pg.Pool }>(deps: T): T {
   return { ...deps, liveView: createPgLiveViewStore(deps.pool) };
 }
 
-/**
- * End the take-over grant, then release the lock. The grant goes first and whatever the runtime
- * answers (fail closed): from here on no stream may obtain a control token. A grant that could
- * not be ended fails the hand back as unavailable before the lock moves, so success is never
- * reported while the grant survives.
- */
 async function handBack(
   deps: ComputerDeps,
   computer: Client<typeof Computer>,
@@ -202,16 +170,6 @@ async function applyControl(
   }
 }
 
-/**
- * Handle `POST /v1/agents/:id/computer/control`: the owner takes the input lock from the agent
- * or hands it back, guarded by the `lock_version` the client saw (409 `lock_conflict` when
- * stale). Anyone but the agent's owner gets the same 404 as for a missing agent.
- * @param deps - registry and Computer Runtime clients.
- * @param userId - authenticated caller.
- * @param req - request (its JSON body names the action).
- * @param path - request path.
- * @param res - response.
- */
 export async function handleComputerControl(
   deps: ComputerDeps,
   userId: string,

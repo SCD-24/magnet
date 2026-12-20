@@ -8,7 +8,6 @@ import { keyErrorText, keyOrigin } from './licenseModel';
 
 const KEY = 'aaa.bbb.SECRETKEY';
 const NONE: License = { state: 'unregistered', instanceId: 'i-1', keySource: 'none' };
-/** A new key saved while the lease of the earlier key still counts. */
 const OLD_LEASE: License = {
   ...{ state: 'active', keySource: 'settings', keyId: 'new', leaseKeyId: 'old' },
   expiresAt: '2026-12-03T00:00:00.000Z',
@@ -179,7 +178,6 @@ describe('saving a key', () => {
       expect(field()).toHaveValue(KEY);
       expect(field()).toHaveAttribute('aria-invalid', 'true');
       expect(field()).toHaveFocus();
-      // The error never repeats what was pasted.
       expect(screen.getByRole('alert').textContent).not.toContain('SECRETKEY');
     },
   );

@@ -1,36 +1,3 @@
-//! The userfaultfd page server for a Firecracker snapshot restore, first slice (SCD-24/magnet#3).
-//!
-//! Firecracker's `Uffd` memory backend connects to a Unix socket, sends the guest memory layout
-//! as JSON and passes the userfaultfd over `SCM_RIGHTS`. The page server then fills guest memory
-//! from an MPK2 pack ([`crate::snapshot_pack`]) instead of from a memory file:
-//!
-//! - a page the pack does not list (a **zero page**) is installed with `UFFDIO_ZEROPAGE`;
-//! - a page the pack holds (a **data page**) is installed with `UFFDIO_COPY` as its chunk arrives.
-//!
-//! This slice is the logic around the kernel calls, and the kernel calls behind a small trait:
-//!
-//! - [`recv_handshake`] / [`parse_regions`]: the layout and the fd, validated;
-//! - [`Layout`]: maps memory-file offsets (pack chunks) to host addresses (UFFD regions);
-//! - [`PageServer`]: the planner. It drives a [`Uffd`] from the pack stream, serves pending faults
-//!   before anything else, and accounts every page of the layout exactly once;
-//! - [`KernelUffd`]: the real ioctls behind [`Uffd`].
-//!
-//! Not in this slice: the poll loop that wakes on the uffd fd while the pack is still being
-//! fetched (so [`PageServer::run`] serves faults only between chunks), lazy mode, balloon
-//! (`UFFD_EVENT_REMOVE` is counted and ignored), and the wiring into restore (#6).
-//!
-//! # Zero pages
-//!
-//! [`ZeroFill::OnFault`] (the spike's behaviour) installs a zero run only when the guest faults on
-//! it, so a restored VM never materialises memory it does not touch; [`ZeroFill::Eager`] installs
-//! every remaining zero page once the data is in.
-//!
-//! # Errors
-//!
-//! Every failure, whether a bad handshake, a pack that does not verify, a chunk that does not fit
-//! the layout or a kernel call that fails, ends the call with a [`UffdError`] the driver can see.
-//! Nothing is retried and no page is installed twice.
-
 use std::collections::BTreeSet;
 use std::fmt;
 use std::io::Read;
@@ -42,40 +9,21 @@ use tokio::io::AsyncRead;
 
 use crate::snapshot_pack::{Chunk, Extent, PackError, PackReader, PAGE_SIZE};
 
-/// Largest handshake message accepted.
 pub const HANDSHAKE_MAX: usize = 64 << 10;
-/// Most memory regions a handshake may list.
 pub const REGIONS_MAX: usize = 128;
-/// Most pages in one `ZEROPAGE` run.
 pub const ZERO_RUN_MAX_PAGES: u64 = 64;
-/// Most pages in one `COPY` call.
 pub const COPY_MAX_PAGES: u64 = 256;
-/// Most pages all regions together may hold (1 TiB of 4 KiB pages), so the accounting is bounded.
 const PAGES_MAX: u64 = 1 << 28;
 const PAGE: u64 = PAGE_SIZE as u64;
 
-/// Why the page server stopped. All variants end the restore; the driver treats the snapshot as
-/// unusable and tears the VM down.
 #[derive(Debug)]
 pub enum UffdError {
-    /// The handshake message is not what Firecracker sends.
     Handshake(&'static str),
-    /// A field of the handshake layout is missing or not a number.
     HandshakeField(&'static str),
-    /// The regions, or the regions and the pack, do not form a usable layout.
     Layout(&'static str),
-    /// A page would be installed twice, or never: the pack and the layout disagree.
     Accounting(&'static str),
-    /// The pack failed verification or ended early.
     Pack(PackError),
-    /// A kernel call failed.
-    Os {
-        /// The failing call.
-        op: &'static str,
-        /// The `errno`.
-        errno: i32,
-    },
-    /// Reading the handshake socket failed.
+    Os { op: &'static str, errno: i32 },
     Io(std::io::Error),
 }
 
@@ -122,17 +70,10 @@ impl From<std::io::Error> for UffdError {
     }
 }
 
-// ---------------------------------------------------------------------------- handshake
-
-/// One guest memory region: `size` bytes at host address `base`, backed by the memory file from
-/// `offset` on. Firecracker's `GuestRegionUffdMapping`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Region {
-    /// Host virtual address of the first byte.
     pub base: u64,
-    /// Size in bytes.
     pub size: u64,
-    /// Offset of the region's first byte in the memory file.
     pub offset: u64,
 }
 
@@ -146,20 +87,12 @@ impl Region {
     }
 }
 
-/// What Firecracker sends: the layout and the userfaultfd.
 #[derive(Debug)]
 pub struct Handshake {
-    /// The guest memory regions, validated by [`check_regions`].
     pub regions: Vec<Region>,
-    /// The userfaultfd (close-on-exec). The caller owns it.
     pub uffd: OwnedFd,
 }
 
-/// Checks one region and all regions together: aligned, non-empty, no arithmetic overflow, and no
-/// two regions overlapping in host address or in the memory file.
-///
-/// # Errors
-/// [`UffdError::Layout`] naming the first rule broken.
 pub fn check_regions(regions: &[Region]) -> Result<(), UffdError> {
     if regions.is_empty() || regions.len() > REGIONS_MAX {
         return Err(UffdError::Layout("region count out of range"));
@@ -204,12 +137,8 @@ fn region_from_json(v: &Value) -> Result<Region, UffdError> {
     let o = v
         .as_object()
         .ok_or(UffdError::Handshake("a region is not an object"))?;
-    // Firecracker names the page size `page_size` (bytes, newer) or `page_size_kib` (older).
-    // Anything but 4 KiB pages (hugepages) is not supported by this server.
     let bad_page_size = match (o.get("page_size"), o.get("page_size_kib")) {
         (Some(v), _) => v.as_u64() != Some(PAGE),
-        // Firecracker documents `page_size_kib` as deprecated and, despite the name, filled
-        // with bytes; a value in KiB is accepted too.
         (None, Some(v)) => !matches!(v.as_u64(), Some(n) if n == PAGE || n == PAGE / 1024),
         (None, None) => false,
     };
@@ -238,10 +167,6 @@ fn regions_from_value(v: &Value) -> Result<Vec<Region>, UffdError> {
     Ok(regions)
 }
 
-/// Parses and validates the layout JSON Firecracker sends.
-///
-/// # Errors
-/// [`UffdError::Handshake`], [`UffdError::HandshakeField`] or [`UffdError::Layout`].
 pub fn parse_regions(json: &[u8]) -> Result<Vec<Region>, UffdError> {
     let v: Value = serde_json::from_slice(json).map_err(|e| {
         UffdError::Handshake(if e.is_eof() {
@@ -253,10 +178,8 @@ pub fn parse_regions(json: &[u8]) -> Result<Vec<Region>, UffdError> {
     regions_from_value(&v)
 }
 
-/// Words of ancillary buffer: room for the header and four fds, 8-byte aligned.
 const CMSG_WORDS: usize = 8;
 
-/// Every fd in the message's `SCM_RIGHTS` data, owned so that none leaks on any later error.
 fn take_fds(msg: &libc::msghdr) -> Vec<OwnedFd> {
     let mut fds = Vec::new();
     // SAFETY: `msg` was filled in by a successful `recvmsg` whose control buffer outlives this
@@ -280,15 +203,6 @@ fn take_fds(msg: &libc::msghdr) -> Vec<OwnedFd> {
     fds
 }
 
-/// Reads the first message of the socket: the layout JSON and exactly one fd.
-///
-/// A stream socket may split the JSON; the rest is read until it parses, up to
-/// [`HANDSHAKE_MAX`]. Set a read timeout on `sock` first, or a silent peer blocks the caller
-/// forever. Extra fds are closed and rejected.
-///
-/// # Errors
-/// [`UffdError::Handshake`] (no fd, several fds, truncated ancillary data, peer closed, message
-/// too large), the errors of [`parse_regions`], or [`UffdError::Io`].
 pub fn recv_handshake(sock: &UnixStream) -> Result<Handshake, UffdError> {
     let mut buf = vec![0u8; HANDSHAKE_MAX + 1];
     let mut control = [0u64; CMSG_WORDS];
@@ -351,9 +265,6 @@ pub fn recv_handshake(sock: &UnixStream) -> Result<Handshake, UffdError> {
     }
 }
 
-// ---------------------------------------------------------------------------- layout
-
-/// A run of file pages inside one region.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Seg {
     region: usize,
@@ -362,14 +273,10 @@ struct Seg {
     len: u64,
 }
 
-/// The regions and the pack's data extents, with the lookups the planner needs.
 #[derive(Debug, Clone)]
 pub struct Layout {
-    /// Sorted by host address.
     regions: Vec<Region>,
-    /// Indexes into `regions`, sorted by file offset.
     by_file: Vec<usize>,
-    /// First global page index of each region.
     first_page: Vec<u64>,
     total_pages: u64,
     extents: Vec<Extent>,
@@ -377,11 +284,6 @@ pub struct Layout {
 }
 
 impl Layout {
-    /// Builds the layout and checks that every page of every extent lies in a region.
-    ///
-    /// # Errors
-    /// [`UffdError::Layout`] when the regions are invalid ([`check_regions`]), the extents are
-    /// not sorted and disjoint, or an extent has a page no region maps.
     pub fn new(mut regions: Vec<Region>, extents: &[Extent]) -> Result<Self, UffdError> {
         check_regions(&regions)?;
         regions.sort_by_key(|r| r.base);
@@ -418,19 +320,16 @@ impl Layout {
         Ok(layout)
     }
 
-    /// Pages in all regions.
     #[must_use]
     pub fn total_pages(&self) -> u64 {
         self.total_pages
     }
 
-    /// Pages the pack holds (non-zero pages).
     #[must_use]
     pub fn data_pages(&self) -> u64 {
         self.data_pages
     }
 
-    /// The region holding host address `addr`, and the page's global index.
     fn locate_host(&self, addr: u64) -> Option<(usize, u64)> {
         let i = self
             .regions
@@ -449,7 +348,6 @@ impl Layout {
         (off < self.regions[i].file_end()).then_some(i)
     }
 
-    /// Splits the file range into runs inside one region each.
     fn segments(&self, mut off: u64, len: u64) -> Result<Vec<Seg>, UffdError> {
         let end = off
             .checked_add(len)
@@ -472,7 +370,6 @@ impl Layout {
         Ok(out)
     }
 
-    /// The extent holding file page `p`.
     fn extent_of(&self, p: u64) -> Option<Extent> {
         let i = self
             .extents
@@ -482,75 +379,38 @@ impl Layout {
         (p < e.start_page + e.page_count).then_some(e)
     }
 
-    /// First file page after `p` that starts a data extent.
     fn next_data_start(&self, p: u64) -> Option<u64> {
         let i = self.extents.partition_point(|e| e.start_page <= p);
         self.extents.get(i).map(|e| e.start_page)
     }
 }
 
-// ---------------------------------------------------------------------------- the kernel seam
-
-/// The four things the page server needs from a userfaultfd. [`KernelUffd`] is the real one; tests
-/// use a fake that records the calls.
 pub trait Uffd {
-    /// `UFFDIO_COPY`: install `src` (whole pages) at host address `dst`. Pages that already exist
-    /// are skipped, not an error.
-    ///
-    /// # Errors
-    /// [`UffdError::Os`].
     fn copy(&mut self, dst: u64, src: &[u8]) -> Result<(), UffdError>;
 
-    /// `UFFDIO_ZEROPAGE`: install `len` bytes of zero pages at `dst`. Existing pages are skipped.
-    ///
-    /// # Errors
-    /// [`UffdError::Os`].
     fn zeropage(&mut self, dst: u64, len: u64) -> Result<(), UffdError>;
 
-    /// `UFFDIO_WAKE`: wake whoever faulted on `[dst, dst + len)`, for a page that is already
-    /// installed.
-    ///
-    /// # Errors
-    /// [`UffdError::Os`].
     fn wake(&mut self, dst: u64, len: u64) -> Result<(), UffdError>;
 
-    /// Drains the page faults queued since the last call without blocking: the page-aligned host
-    /// address of each. An empty list means none.
-    ///
-    /// # Errors
-    /// [`UffdError::Os`].
     fn pending_faults(&mut self) -> Result<Vec<u64>, UffdError>;
 }
 
-// ---------------------------------------------------------------------------- the planner
-
-/// When zero pages are installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ZeroFill {
-    /// Only a zero run around a page the guest faulted on.
     OnFault,
-    /// On fault, and every remaining zero page once all data is in.
     Eager,
 }
 
-/// What a page server did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Report {
-    /// Data pages installed with `COPY`.
     pub copied_pages: u64,
-    /// Zero pages installed with `ZEROPAGE`.
     pub zeroed_pages: u64,
-    /// `COPY` calls.
     pub copy_calls: u64,
-    /// `ZEROPAGE` calls.
     pub zero_calls: u64,
-    /// Faults seen.
     pub faults: u64,
-    /// Faults for a page that was already installed (answered with a wake).
     pub duplicate_faults: u64,
 }
 
-/// One bit per page of the layout: installed or not.
 struct Installed(Vec<u64>);
 
 impl Installed {
@@ -567,13 +427,11 @@ impl Installed {
     }
 }
 
-/// Index of the bit word of `page`; `page` is below [`PAGES_MAX`], so this never truncates.
 #[allow(clippy::cast_possible_truncation)]
 fn word(page: u64) -> usize {
     (page / 64) as usize
 }
 
-/// A planned `COPY`: `len` bytes from `data_start` of the chunk to `host`.
 struct CopyOp {
     host: u64,
     first_page: u64,
@@ -581,19 +439,16 @@ struct CopyOp {
     len: u64,
 }
 
-/// Drives a [`Uffd`] from a pack: serves faults first, installs each page exactly once.
 pub struct PageServer<U> {
     layout: Layout,
     uffd: U,
     zero: ZeroFill,
     installed: Installed,
-    /// Page-aligned host addresses of data pages the guest waits on.
     pending: BTreeSet<u64>,
     report: Report,
 }
 
 impl<U: Uffd> PageServer<U> {
-    /// A server with nothing installed yet.
     #[must_use]
     pub fn new(layout: Layout, uffd: U, zero: ZeroFill) -> Self {
         let installed = Installed::new(layout.total_pages());
@@ -607,32 +462,21 @@ impl<U: Uffd> PageServer<U> {
         }
     }
 
-    /// What was done so far.
     #[must_use]
     pub fn report(&self) -> Report {
         self.report
     }
 
-    /// Data pages the guest waits on whose chunk has not arrived.
     #[must_use]
     pub fn pending(&self) -> usize {
         self.pending.len()
     }
 
-    /// The userfaultfd behind the server.
     #[must_use]
     pub fn uffd(&self) -> &U {
         &self.uffd
     }
 
-    /// Streams the whole pack in: serves the faults seen so far, then each chunk as it arrives,
-    /// and with [`ZeroFill::Eager`] the remaining zero pages at the end.
-    ///
-    /// The caller keeps calling [`Self::absorb_faults`] afterwards while the VM runs.
-    ///
-    /// # Errors
-    /// [`UffdError::Pack`] (verification failure or truncation, before any page of the failing
-    /// frame is installed), [`UffdError::Accounting`], [`UffdError::Os`].
     pub async fn run<R: AsyncRead + Unpin>(
         &mut self,
         reader: &mut PackReader<R>,
@@ -656,12 +500,6 @@ impl<U: Uffd> PageServer<U> {
         Ok(())
     }
 
-    /// Drains the queued faults. A fault on a zero page installs a zero run at once; a fault on a
-    /// data page waits for its chunk (and is served first when it arrives); a fault on a page
-    /// that is already installed gets a wake.
-    ///
-    /// # Errors
-    /// [`UffdError::Layout`] for a fault outside every region, [`UffdError::Os`].
     pub fn absorb_faults(&mut self) -> Result<(), UffdError> {
         for fault in self.uffd.pending_faults()? {
             let addr = fault & !(PAGE - 1);
@@ -689,12 +527,6 @@ impl<U: Uffd> PageServer<U> {
         Ok(())
     }
 
-    /// Installs one verified chunk. The pieces holding a pending fault go first.
-    ///
-    /// # Errors
-    /// [`UffdError::Accounting`] when the chunk is not page aligned, leaves its extent or holds
-    /// a page that is already installed (nothing is installed then); [`UffdError::Layout`];
-    /// [`UffdError::Os`].
     pub fn apply_chunk(&mut self, chunk: &Chunk) -> Result<(), UffdError> {
         let len = chunk.data.len() as u64;
         if !chunk.file_offset.is_multiple_of(PAGE) || len == 0 || !len.is_multiple_of(PAGE) {
@@ -733,7 +565,6 @@ impl<U: Uffd> PageServer<U> {
                 "a chunk holds a page that is already installed",
             ));
         }
-        // Pending faults first; the sort is stable, so the file order holds otherwise.
         ops.sort_by_key(|op| !self.holds_pending(op.host, op.len));
         for op in ops {
             let end = op.data_start + usize::try_from(op.len).unwrap_or(usize::MAX);
@@ -759,9 +590,6 @@ impl<U: Uffd> PageServer<U> {
         self.pending.range(host..host + len).next().is_some()
     }
 
-    /// Installs the zero run that starts at the not-yet-installed zero page `addr` of `region`:
-    /// at most [`ZERO_RUN_MAX_PAGES`], ending before the next data page, the region end or the
-    /// first page already installed. Returns its length in pages.
     fn zero_run(&mut self, region: usize, addr: u64) -> Result<u64, UffdError> {
         let r = self.layout.regions[region];
         let file_page = (r.offset + (addr - r.base)) / PAGE;
@@ -783,7 +611,6 @@ impl<U: Uffd> PageServer<U> {
         Ok(pages)
     }
 
-    /// Installs every zero page that is still missing, region by region.
     fn fill_zero(&mut self) -> Result<(), UffdError> {
         for region in 0..self.layout.regions.len() {
             let r = self.layout.regions[region];
@@ -805,8 +632,6 @@ impl<U: Uffd> PageServer<U> {
     }
 }
 
-// ---------------------------------------------------------------------------- real ioctls
-
 const UFFD_API: u64 = 0xAA;
 const UFFDIO_API: libc::Ioctl = 0xC018_AA3F;
 const UFFDIO_REGISTER: libc::Ioctl = 0xC020_AA00;
@@ -814,9 +639,7 @@ const UFFDIO_WAKE: libc::Ioctl = 0x8010_AA02;
 const UFFDIO_COPY: libc::Ioctl = 0xC028_AA03;
 const UFFDIO_ZEROPAGE: libc::Ioctl = 0xC020_AA04;
 const UFFD_EVENT_PAGEFAULT: u8 = 0x12;
-/// `sizeof(struct uffd_msg)`.
 const UFFD_MSG_LEN: usize = 32;
-/// Retries of a call the kernel answers `EAGAIN` (the address space is changing).
 const EAGAIN_RETRIES: u32 = 100;
 
 #[repr(C)]
@@ -859,19 +682,14 @@ fn errno() -> i32 {
     std::io::Error::last_os_error().raw_os_error().unwrap_or(0)
 }
 
-/// The real userfaultfd. Firecracker opens it non-blocking and has already done the API
-/// handshake and the registration; [`Self::open_registered`] does both for a test.
 #[derive(Debug)]
 pub struct KernelUffd {
     fd: OwnedFd,
-    /// Pages the kernel reported as already installed (skipped, see [`Uffd::copy`]).
     pub existing_pages: u64,
-    /// Events other than a page fault (for example `UFFD_EVENT_REMOVE` from a balloon).
     pub ignored_events: u64,
 }
 
 impl KernelUffd {
-    /// Wraps the fd received in the handshake.
     #[must_use]
     pub fn from_fd(fd: OwnedFd) -> Self {
         Self {
@@ -881,12 +699,6 @@ impl KernelUffd {
         }
     }
 
-    /// Creates a user-mode-only, non-blocking userfaultfd, does the API handshake and registers
-    /// `[start, start + len)` for missing-page faults. For tests and tools; Firecracker does the
-    /// same for the guest memory before it sends the fd.
-    ///
-    /// # Errors
-    /// [`UffdError::Os`], for example `EPERM` when the sandbox forbids `userfaultfd`.
     pub fn open_registered(start: u64, len: u64) -> Result<Self, UffdError> {
         const USER_MODE_ONLY: libc::c_int = 1;
         // SAFETY: a plain syscall with integer arguments.
@@ -948,13 +760,11 @@ impl Uffd for KernelUffd {
             };
             match self.ioctl(UFFDIO_COPY, &raw mut c, "UFFDIO_COPY") {
                 Ok(()) => return Ok(()),
-                // A partial copy: the kernel says how far it got.
                 Err(_) if c.copy > 0 => done += c.copy.unsigned_abs(),
                 Err(UffdError::Os {
                     errno: libc::EEXIST,
                     ..
                 }) => {
-                    // Someone installed the page first; make sure its faulter runs.
                     self.existing_pages += 1;
                     self.wake(dst + done, PAGE)?;
                     done += PAGE;
@@ -989,7 +799,6 @@ impl Uffd for KernelUffd {
                     errno: libc::EEXIST,
                     ..
                 }) => {
-                    // Someone installed the page first; make sure its faulter runs.
                     self.existing_pages += 1;
                     self.wake(dst + done, PAGE)?;
                     done += PAGE;

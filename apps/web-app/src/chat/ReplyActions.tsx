@@ -4,21 +4,13 @@ import { CheckIcon, CopyIcon } from './CopyIcons';
 import { ForkHereButton } from './forkAction';
 import { selectContents, useCopy } from './useCopy';
 
-/** Props of ReplyActions. */
 export interface ReplyActionsProps {
-  /** The reply's raw markdown source; what Copy reply puts on the clipboard. */
   text: string;
-  /** The reply's message id; with it the chat may offer 'Fork from here'. */
   messageId?: string;
-  /** The newest agent reply keeps its row visible without hover or focus. */
   latest?: boolean;
-  /** The task that produced the reply; feedback needs it. */
   taskId?: string;
-  /** The verdict already stored for the task; shows it pressed and locks the thumbs. */
   verdict?: TaskVerdict;
-  /** The task completed; the thumbs stay hidden until then. */
   finished?: boolean;
-  /** Casts a vote and resolves the stored verdict, which can differ from the one cast. */
   onVote?: (verdict: TaskVerdict) => Promise<TaskVerdict>;
 }
 
@@ -111,11 +103,6 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-/**
- * Row under an agent bubble holding the reply actions: Copy reply, and Good/Bad answer once the task finished.
- * @param props - the reply source, whether it is the latest reply, and the feedback state.
- * @returns the actions row.
- */
 export function ReplyActions({
   text,
   messageId,

@@ -37,7 +37,6 @@ const ref = (toolId: string, action: string): ToolRef => ({
 });
 
 describe('allInOrder', () => {
-  /** Whether `promise` has settled after one macrotask. */
   const settledYet = async (promise: Promise<unknown>) => {
     let settled = false;
     promise.then(
@@ -161,7 +160,6 @@ describe('buildContext error precedence', () => {
     const other = first === 'memory' ? 'agent' : 'memory';
     const late = deferred<never>();
     late.promise.catch(() => undefined);
-    // The other read fails one macrotask after the first one does.
     const early = () => {
       setImmediate(() => late.reject(new Error(`${other} down`)));
       return Promise.reject(new Error(`${first} down`));

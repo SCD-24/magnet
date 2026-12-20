@@ -8,7 +8,6 @@ export const BOB: Agent = { id: 'a2', handle: '@bob', status: 'active', version:
 
 const registry = createRegistry(agentCommands);
 
-/** A context with jest fakes; `members` makes it a room. */
 export function setup(api: object = {}, members?: Agent[]) {
   const notices: NoticeCard[] = [];
   const openPanelTab = jest.fn();
@@ -31,7 +30,6 @@ export function setup(api: object = {}, members?: Agent[]) {
     await found.command.run(ctx, found.args);
   };
   const last = (): NoticeCard => notices[notices.length - 1] as NoticeCard;
-  /** Presses a notice button and lets its call settle. */
   const press = async (card: NoticeCard): Promise<void> => {
     card.actions?.[0]?.run();
     await Promise.resolve();

@@ -1,9 +1,5 @@
-/** Finds addresses and commands in text as spans so the UI can mark them. Pure. */
-
-/** What a span marks. */
 export type HighlightKind = 'url' | 'host' | 'ip' | 'command';
 
-/** A marked range: `text.slice(start, end) === text`. Spans may nest (an address inside a command). */
 export interface HighlightSpan {
   readonly kind: HighlightKind;
   readonly start: number;
@@ -11,7 +7,6 @@ export interface HighlightSpan {
   readonly text: string;
 }
 
-/** Shell programs that mark a line as a command when it starts with one. */
 const COMMAND_PROGRAMS = [
   'curl',
   'wget',
@@ -88,13 +83,6 @@ function commandSpans(text: string): HighlightSpan[] {
   return spans;
 }
 
-/**
- * Find URLs, hostnames, IP addresses and commands in text.
- * A command is a line starting with a common shell program (an optional `$ ` first)
- * or any non-empty line inside a code fence.
- * @param text - the text to read.
- * @returns spans sorted by start, then by wider span first.
- */
 export function findHighlights(text: string): HighlightSpan[] {
   const spans: HighlightSpan[] = [];
   collect(text, URL_PATTERN, 'url', spans);

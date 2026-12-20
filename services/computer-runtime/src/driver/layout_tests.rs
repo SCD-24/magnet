@@ -1,5 +1,3 @@
-//! Tests of `layout.rs`: id, owner and image-version validation.
-
 use super::*;
 
 const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";

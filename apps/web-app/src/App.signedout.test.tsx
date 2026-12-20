@@ -91,7 +91,6 @@ describe('App signed-out behaviour', () => {
     const auth = makeAuth('tok');
     const { getStream } = open(auth);
     await findComposer();
-    // The chat subscribes after its thread lookup settles (the rail stream registers first): retry.
     await waitFor(() => {
       act(() => getStream()?.onAuthError());
       expect(screen.getByRole('button', { name: 'Sign in' })).toBeInTheDocument();

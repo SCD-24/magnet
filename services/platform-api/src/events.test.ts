@@ -86,7 +86,6 @@ describe('listThreadEvents', () => {
     const q = calls.find((c) => c.text.includes('event_log.event'));
     expect(q?.text).toContain('FROM runtime.sub_agent s');
     expect(q?.text).toContain("'task.created','task.completed','task.failed','task.cancelled'");
-    // The brief is the sub-agent's private instruction: the thread query never reads it.
     expect(q?.text).not.toContain('brief');
   });
 
@@ -172,7 +171,6 @@ describe('listThreadEvents', () => {
   });
 });
 
-/** What task-created.ts reads for `tasks`: the task.created among `rows`. */
 function createdOf(rows: Record<string, unknown>[], tasks: string[]) {
   return rows
     .filter((r) => r.type === 'task.created' && tasks.includes(r.task_id as string))
@@ -183,7 +181,6 @@ function createdOf(rows: Record<string, unknown>[], tasks: string[]) {
     }));
 }
 
-/** A pool whose id functions answer `ids` / `openIds` and whose by-id read answers the requested `rows`. */
 function pageSetup(ids: string[], rows: Record<string, unknown>[], openIds: string[] = []) {
   const calls: { text: string; values?: unknown[] }[] = [];
   const answer = (text: string, values: unknown[] = []): Record<string, unknown>[] => {
@@ -208,8 +205,6 @@ function pageSetup(ids: string[], rows: Record<string, unknown>[], openIds: stri
 const PAGE_CAP = 500;
 
 describe('listThreadPage', () => {
-  // Newest first, as event_log.thread_event_ids answers; C is an agent.message candidate whose
-  // message row is not visible, so the by-id read leaves it out.
   const ids = ['E', 'D', 'C', 'B', 'A'];
   const rows = [
     row('A', 'message.received'),
@@ -263,8 +258,6 @@ describe('listThreadPage', () => {
       task_id: taskId,
       payload: { threadId, taskId },
     });
-    // F fails in the page but began before it; G ends before it (only its feedback is in the
-    // page); H began in the page; K is another thread's task.
     const all = [
       task('1', 'task.created', 'F'),
       task('2', 'task.created', 'G'),

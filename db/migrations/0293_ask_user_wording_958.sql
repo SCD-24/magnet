@@ -1,15 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Issue #958 wording (the #958 design spec, decision 3). The `ask_user` `ask` action description now
--- says when to ask and when not to: only when a wrong guess would cost the user work or cannot be
--- undone, never what the agent can find out itself or the user already said, and options of a few
--- words without numbering. The input schema, the destination and the risk classes (ask:
--- write-reversible) are unchanged, so no agent definition or grant moves, and ask_user is still
--- held by no new agent.
--- As 0290: the row then equals the `ask_user` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. Only tools.tool_version.schema is written; the
--- tool description (the one-line `ask_user` entry) is unchanged. FORCE is lifted for the update,
--- with the system user id set, and the immutability trigger only for the update; both are
--- restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

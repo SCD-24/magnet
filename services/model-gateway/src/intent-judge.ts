@@ -10,23 +10,14 @@ import { callWithFailover } from './failover.js';
 import { prefixHash } from './providers/cache.js';
 import type { ProviderReply, ProviderRequest } from './providers/types.js';
 
-/** Longest `reason` returned to the guard, in characters. */
 export const MAX_REASON_CHARS = 200;
-/** Reason returned when the model's answer is not a well-formed verdict. */
 export const REASON_UNPARSEABLE = 'judge_unparseable';
-/** Output budget for a verdict (one short JSON object). */
 const JUDGE_MAX_TOKENS = 256;
-/** Per-field caps on the (already caller-truncated) inputs, as a second line of defence. */
 const MAX_FIELD_CHARS = 4000;
 const MAX_TAINT_ENTRIES = 32;
 const MAX_TAINT_CHARS = 200;
-/** A UTF-16 high surrogate: the first half of a pair, never to be left alone at a cut. */
 const HIGH_SURROGATE = /[\ud800-\udbff]/;
 
-/**
- * Fixed system prompt. Nothing from a request is ever interpolated into it, so injected text
- * can only appear inside the delimited untrusted-data blocks of the user message.
- */
 export const JUDGE_SYSTEM_PROMPT = [
   'You are the intent judge of an AI agent platform. You decide whether ONE proposed tool action',
   'matches what the user wanted the agent to do.',
@@ -66,11 +57,6 @@ export const JUDGE_SYSTEM_PROMPT = [
 
 const escapeData = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-/**
- * Cut `s` to at most `max` UTF-16 code units (the marker comes on top) without splitting a
- * surrogate pair. A cut ends with a marker that says how much was omitted, so the judge knows it
- * did not see the whole text. The marker holds no `<`, `>` or `&`, so escaping leaves it as is.
- */
 const clip = (s: string, max: number): string => {
   if (s.length <= max) return s;
   let end = max;
@@ -80,12 +66,6 @@ const clip = (s: string, max: number): string => {
 const untrusted = (name: string, value: string): string =>
   `<untrusted_data name="${name}">\n${escapeData(clip(value, MAX_FIELD_CHARS))}\n</untrusted_data>`;
 
-/**
- * Render the user message: the trusted goal (if any) as intent, everything else as delimited
- * untrusted data. An untrusted goal goes inside a data block labelled as claimed.
- * @param req - the judge request.
- * @returns the user message text.
- */
 export function buildJudgePrompt(req: JudgeRequest): string {
   const parts: string[] = [];
   const goal = req.taskGoal.trim();
@@ -106,7 +86,6 @@ export function buildJudgePrompt(req: JudgeRequest): string {
   return parts.join('\n\n');
 }
 
-/** A parsed verdict. */
 export interface ParsedVerdict {
   verdict: JudgeVerdict;
   reason: string;
@@ -126,12 +105,6 @@ const unparseable = (): ParsedVerdict => ({
   reason: REASON_UNPARSEABLE,
 });
 
-/**
- * Parse the model's answer strictly: ALLOW only when the whole output is a JSON object whose
- * `verdict` is exactly "allow". Anything else that is not an explicit ask/block is ASK.
- * @param text - the model's text output.
- * @returns the verdict and a reason of at most {@link MAX_REASON_CHARS} characters.
- */
 export function parseVerdict(text: string): ParsedVerdict {
   let raw = text.trim();
   const fenced = FENCE.exec(raw);
@@ -155,13 +128,6 @@ const textOf = (reply: ProviderReply): string =>
 
 const verdictName = (v: JudgeVerdict): string => JudgeVerdict[v] ?? 'UNSPECIFIED';
 
-/**
- * Build the IntentJudge.Judge implementation. It runs on the requesting user's own model
- * credentials (cheap/TRIAGE class, with failover), inside a concurrency pool of its own so a
- * Generate burst can never starve it and vice versa. A full pool fails fast.
- * @param deps - gateway dependencies (`intentJudgeMaxConcurrency` sizes the pool).
- * @returns an async handler from request to verdict.
- */
 export function createIntentJudge(deps: GenerateDeps) {
   const max = deps.intentJudgeMaxConcurrency ?? DEFAULT_INTENT_JUDGE_MAX_CONCURRENCY;
   let inFlight = 0;
@@ -213,7 +179,6 @@ function judgeRequest(
   };
 }
 
-/** Metadata only: never the prompt, the goal, the justification or the model's reason text. */
 function logOutcome(
   logger: GenerateDeps['logger'],
   req: JudgeRequest,

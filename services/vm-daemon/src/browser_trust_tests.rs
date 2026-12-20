@@ -1,6 +1,3 @@
-//! Tests of `browser_trust.rs`: the VM CA reaches each agent user's NSS database and Chromium's
-//! managed policy, below a temp root through a fake host.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -17,12 +14,10 @@ fn stage(root: &Path, content: &str) {
     std::fs::write(source, content).unwrap();
 }
 
-/// `user`'s `passwd` line, as `getent passwd` prints it.
 fn passwd(user: &str, uid: u32) -> String {
     format!("{user}:x:{uid}:{uid}::/home/{user}:/usr/sbin/nologin\n")
 }
 
-/// A host listing `entries` in `passwd`, on which the homes of `existing` exist below `root`.
 fn host_with(root: &Path, entries: &str, existing: &[&str]) -> FakeHost {
     let host = FakeHost::new();
     let stdout = entries.as_bytes().to_vec();
@@ -39,7 +34,6 @@ fn host_with(root: &Path, entries: &str, existing: &[&str]) -> FakeHost {
     host
 }
 
-/// The sandboxed, time-bounded unit that runs `cmd` as `user` on its home below `root`.
 fn in_unit(root: &Path, user: &str, cmd: &str) -> String {
     let home = format!("{}/home/{user}", root.display());
     format!(
@@ -54,7 +48,6 @@ fn in_unit(root: &Path, user: &str, cmd: &str) -> String {
     )
 }
 
-/// The unit line that runs `certutil <args>` on `user`'s database below `root`.
 fn certutil(root: &Path, user: &str, args: &str) -> String {
     let db = format!("{}/home/{user}/.pki/nssdb", root.display());
     in_unit(root, user, &format!("/usr/bin/certutil -d sql:{db} {args}"))
@@ -160,7 +153,6 @@ async fn a_new_db_is_created_once_and_a_changed_ca_replaces_the_old_entry() {
             certutil(root.path(), USER_A, "-L -n magnet-vm-ca"),
         ]
     );
-    // Second boot, CA changed: the db exists, the old entry is deleted, then the new one added.
     stage(root.path(), CERT_2);
     let host = host_with(root.path(), &passwd(USER_A, 20_001), &[USER_A]);
     host.add_path(&home.join(".pki/nssdb/cert9.db").display().to_string());
@@ -264,8 +256,6 @@ fn stage_extra(root: &Path, content: &str) {
     std::fs::write(source, content).unwrap();
 }
 
-/// A host as [`host_with`] for [`USER_A`], whose NSS db exists and holds the first `held` extra
-/// CAs (a lookup of any other extra nickname fails).
 fn host_with_extras(root: &Path, held: usize) -> FakeHost {
     let host = host_with(root, &passwd(USER_A, 20_001), &[USER_A]);
     host.add_path(&format!(

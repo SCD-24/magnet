@@ -16,7 +16,6 @@ class FakeRfb {
   addEventListener(type: string, cb: (e: Event) => void): void {
     (this.listeners[type] ??= []).push(cb);
   }
-  // Like noVNC, a disconnect is reported to listeners.
   disconnect = jest.fn(() =>
     this.listeners.disconnect?.forEach((cb) => cb(new Event('disconnect'))),
   );

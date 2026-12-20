@@ -1,6 +1,3 @@
-//! `PackageStore` over `computer.approved_package`, `computer.package_offer` and
-//! `computer.user_package_settings`.
-
 use async_trait::async_trait;
 use serde_json::Value;
 use sqlx::postgres::PgRow;
@@ -34,8 +31,6 @@ fn offer_of(r: &PgRow) -> Result<Offer, sqlx::Error> {
     })
 }
 
-/// The newest offer of `vm_id`, locked for the rest of `tx`. One still installing past its
-/// bound ([`abandoned`]) is first finished as interrupted, so it no longer blocks the VM.
 async fn settle_latest(
     tx: &mut Tx,
     user_id: &str,
@@ -59,7 +54,6 @@ async fn settle_latest(
     }
 }
 
-/// Finishes the abandoned `offer` with `result`, locked in `tx`; the finished offer.
 async fn finish_abandoned(
     tx: &mut Tx,
     offer: &Offer,
@@ -91,7 +85,6 @@ fn approved_of(r: &PgRow) -> Result<ApprovedPackage, sqlx::Error> {
     })
 }
 
-/// The row's local deb; `None` on an apt row (the table's CHECK keeps the three together).
 fn local_deb_of(r: &PgRow) -> Result<Option<LocalDeb>, sqlx::Error> {
     let path: Option<String> = r.try_get("deb_path")?;
     let Some(path) = path else { return Ok(None) };

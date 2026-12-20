@@ -9,7 +9,6 @@ import type { PutEmbeddingSettingReq } from './settings.js';
 
 const USER = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 
-/** A pool that records every statement and answers each with no rows. */
 function fakePool(): { pool: pg.Pool; statements: string[] } {
   const statements: string[] = [];
   const client = {

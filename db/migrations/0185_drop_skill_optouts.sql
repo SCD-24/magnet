@@ -1,11 +1,3 @@
--- Owning component: operational-store (drops runtime.agent_skill_optouts with its two mirror
--- triggers and their function; idempotent).
--- runtime.skill_setting (0175) holds every per-agent skill setting: 0175 copied each opt-out as an
--- enabled=false agent row and mirrored every later opt-out insert and delete. Nothing reads or
--- writes runtime.agent_skill_optouts, so the table goes, with its policy, grants and the triggers
--- skill_optout_mirror_insert and skill_optout_mirror_delete, and then the trigger function
--- runtime.mirror_skill_optout(). No row is copied and no key is renamed: this migration reads the
--- one table it drops and touches no other table, constraint, role or grant. A rerun is a no-op.
 DO $$
 DECLARE
   optouts bigint;

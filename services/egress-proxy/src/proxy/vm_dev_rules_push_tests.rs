@@ -1,7 +1,3 @@
-//! A git host under the development rules: closed by default, reads and
-//! fetches pass, a push passes only as a bare probe or with the gate's consent,
-//! and an allowed push reaches the upstream byte for byte.
-
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -35,13 +31,11 @@ fn pkt(line: &str) -> String {
     format!("{:04x}{line}", line.len() + 4)
 }
 
-/// One command updating `refs/heads/feature`, with `caps`, then the flush.
 fn commands(caps: &str) -> String {
     let line = format!("{OLD} {NEW} refs/heads/feature\0report-status{caps}\n");
     format!("{}0000", pkt(&line))
 }
 
-/// `n` bytes standing in for a pack.
 fn pack(n: usize) -> String {
     let letters = b"abcdefghijklmnopqrstuvwxyz".iter().cycle();
     letters.take(n).map(|&b| char::from(b)).collect()
@@ -51,7 +45,6 @@ fn push(body: &str) -> String {
     request("POST", PUSH_PATH, PUSH_TYPE, body)
 }
 
-/// A chunked push, one chunk per part.
 fn chunked_push(parts: &[&str]) -> String {
     let framed = |part: &&str| format!("{:x}\r\n{part}\r\n", part.len());
     let body: String = parts.iter().map(framed).collect();
@@ -60,7 +53,6 @@ fn chunked_push(parts: &[&str]) -> String {
     )
 }
 
-/// The body the upstream received last, with any chunked framing removed.
 fn upstream_body(r: &Rig) -> String {
     let log = r.log.lock().unwrap();
     let text = log.last().expect("upstream request");
@@ -298,8 +290,6 @@ async fn refused_unreadable_push_ends_the_keep_alive_connection() {
     assert_eq!(upstream_count(&r) + gate.push_count(), 0);
 }
 
-/// The rig with its gate mode read from an environment holding a Guard URL and
-/// `NATIVE_DEVELOPMENT=false`, and the fake gate attached as the binary does.
 async fn env_rig(mode: DevMode) -> (Rig, Arc<FakeDevGate>) {
     let env = VmConfig::from_vars(|k| match k {
         "NATIVE_DEVELOPMENT" => Some("false".to_owned()),

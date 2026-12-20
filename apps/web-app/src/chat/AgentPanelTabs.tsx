@@ -1,16 +1,13 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { shownTab, type AgentPanelTab } from './useAgentPanel';
 
-/** Props of AgentPanelTabs. */
 export interface AgentPanelTabsProps {
   active: AgentPanelTab;
   onSelect: (tab: AgentPanelTab) => void;
   overview: ReactNode;
   routines: ReactNode;
   computer: ReactNode;
-  /** Plans tab; without it there is no Plans tab. */
   plans?: ReactNode;
-  /** A plan waits on the user: the Plans tab shows a dot and says so. */
   plansNeedYou?: boolean;
 }
 
@@ -24,11 +21,6 @@ const ROUTINES: TabDef = { id: 'routines', label: 'Routines' };
 const COMPUTER: TabDef = { id: 'computer', label: 'Computer' };
 const PLANS: TabDef = { id: 'plans', label: 'Plans' };
 
-/**
- * The tabs to show, in order: Overview, Routines, Computer, then Plans when the agent has plans.
- * @param hasPlans - whether the agent has at least one plan.
- * @returns the tab definitions.
- */
 export function agentPanelTabs(hasPlans = false): TabDef[] {
   return hasPlans ? [OVERVIEW, ROUTINES, COMPUTER, PLANS] : [OVERVIEW, ROUTINES, COMPUTER];
 }
@@ -53,7 +45,6 @@ interface TabProps {
   needsYou?: boolean;
 }
 
-/** A dot after the tab label, also said in text. */
 function NeedsYou() {
   return (
     <>
@@ -85,7 +76,6 @@ function Tab({ tab, selected, refs, onSelect, onKeyDown, needsYou }: TabProps) {
   );
 }
 
-/** Roving-tabindex keyboard handling with wrap-around and automatic activation. */
 function useTabKeys(tabs: TabDef[], active: AgentPanelTab, onSelect: (tab: AgentPanelTab) => void) {
   const refs: TabRefs = useRef({});
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
@@ -99,13 +89,6 @@ function useTabKeys(tabs: TabDef[], active: AgentPanelTab, onSelect: (tab: Agent
   return { refs, onKeyDown };
 }
 
-/**
- * Sticky tab row (Overview, Routines, Computer, and Plans when given) above one always-mounted
- * tabpanel per tab, so unsaved edits in Overview survive switching tabs. Arrow keys, Home and End
- * move and activate.
- * @param props - active tab, selection handler, the content of each tab and the Plans needs flag.
- * @returns the tablist and the scrolling panel body.
- */
 export function AgentPanelTabs({ active, onSelect, plansNeedYou, ...panels }: AgentPanelTabsProps) {
   const hasPlans = panels.plans !== undefined;
   const tabs = agentPanelTabs(hasPlans);

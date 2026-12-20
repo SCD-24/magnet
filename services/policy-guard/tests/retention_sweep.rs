@@ -1,7 +1,3 @@
-//! Retention sweep (DB-gated on `DATABASE_URL`): execution tokens and room-chain scopes expired
-//! beyond retention are deleted, approvals pending past expiry become `expired`, for every user.
-//!
-//! The sweep reads across all users, so tests share one lock and judge only their own rows.
 mod common;
 
 use common::{connect, new_id, Seed};
@@ -9,13 +5,9 @@ use policy_guard::store::{Store, SweepCounts};
 use policy_guard::sweep::sweep_once;
 use tokio::sync::{Mutex, MutexGuard};
 
-/// Expired one hour beyond the 24 h retention.
 const PAST_RETENTION_SECS: i64 = 25 * 3_600;
-/// Expired, but one hour only: inside retention.
 const WITHIN_RETENTION_SECS: i64 = 3_600;
-/// Expires in one hour.
 const LIVE_SECS: i64 = -3_600;
-/// Sweeps one test may run to drain rows left by other tests before judging its own.
 const MAX_DRAIN_RUNS: usize = 10_000;
 
 const TOKENS: &str = "policy.execution_token";
@@ -30,7 +22,6 @@ async fn setup() -> Option<(Store, Seed, MutexGuard<'static, ()>)> {
     Some((Store::from_pool(pool), seed, lock))
 }
 
-/// Sweeps until a run changes nothing; returns the total changed.
 async fn drain(store: &Store) -> SweepCounts {
     let mut total = SweepCounts::default();
     for _ in 0..MAX_DRAIN_RUNS {
@@ -43,7 +34,6 @@ async fn drain(store: &Store) -> SweepCounts {
     panic!("sweep did not drain in {MAX_DRAIN_RUNS} runs");
 }
 
-/// Runs `sql` for `seed`'s user with `(id, user, agent, expired_ago_secs)` bound.
 async fn insert(seed: &Seed, sql: &'static str, expired_ago_secs: i64) -> String {
     let id = new_id();
     let mut tx = seed.tx().await;
@@ -73,7 +63,6 @@ async fn add_scope(seed: &Seed, expired_ago_secs: i64) -> String {
     insert(seed, sql, expired_ago_secs).await
 }
 
-/// An approval of `seed`'s task with `status`, expired `expired_ago_secs` ago.
 async fn add_approval(seed: &Seed, status: &str, expired_ago_secs: i64) -> String {
     let id = new_id();
     let mut tx = seed.tx().await;
@@ -95,7 +84,6 @@ async fn add_approval(seed: &Seed, status: &str, expired_ago_secs: i64) -> Strin
     id
 }
 
-/// Whether `table` holds a row whose `key` is `id` (tenant-scoped).
 async fn exists(seed: &Seed, table: &'static str, key: &'static str, id: &str) -> bool {
     let sql = format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE {key} = $1::text)");
     let mut tx = seed.tx().await;
@@ -120,7 +108,6 @@ async fn status_of(seed: &Seed, id: &str) -> String {
     status
 }
 
-/// `seed.cleanup` plus the room-chain scopes it does not remove.
 async fn cleanup(seed: &Seed) {
     seed.exec(
         "DELETE FROM policy.room_chain_approval WHERE user_id = $1::text",
@@ -136,8 +123,6 @@ async fn tokens_past_retention_are_deleted_and_recent_ones_kept() {
         return;
     };
     let old = add_token(&seed, PAST_RETENTION_SECS).await;
-    // Replay is not DB-backed (tokens are verified by signature and exp): the case that matters
-    // is that a token expired within retention is still there.
     let recent = add_token(&seed, WITHIN_RETENTION_SECS).await;
     let live = add_token(&seed, LIVE_SECS).await;
     assert!(drain(&store).await.tokens >= 1);

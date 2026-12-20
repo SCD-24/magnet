@@ -33,39 +33,25 @@ import { timeOf } from './turnTime';
 type ReplyAgent = Pick<Agent, 'id' | 'handle'>;
 
 const PROVIDERS_HREF = settingsHref('account', 'model-providers');
-/** The settings row of the agents' default budget; the settings route resolves its page. */
 const AGENT_BUDGET_HREF = `${SETTINGS_BASE}#agent-budget`;
 
-/** What a failure card shows under Details. */
 export interface FailureDetails {
-  /** Reason code ('no_worker', 'provider', 'auth', 'unknown', 'output_limit', 'no_active_version', 'budget', 'context_too_long', 'too_many_tools' or 'stalled'). */
   reason: OutcomeKind;
-  /** ISO time of the failure. */
   at?: string;
-  /** Task id of the failed turn, when known. */
   taskId?: string;
-  /** Event id, for a failure that never became a task. */
   eventId?: string;
-  /** HTTP status the model provider answered with, when the failure carried one. */
   upstreamStatus?: number;
-  /** The message the platform recorded on task.failed; shown as plain text under Details. */
   message?: string;
 }
 
-/** Props of FailureCard. */
 export interface FailureCardProps {
   kind: OutcomeKind;
   details: FailureDetails;
   agent?: ReplyAgent;
-  /** Retries of the same message so far. */
   retryCount: number;
-  /** Disables Retry while a send is in flight. */
   retryDisabled?: boolean;
-  /** Accessible name of Retry when several cards stack (a room); the visible text stays Retry. */
   retryLabel?: string;
-  /** Resends the message; without it the card offers no Retry. */
   onRetry?: () => void;
-  /** Stops waiting (stalled card only). */
   onStop?: () => void;
 }
 
@@ -174,7 +160,6 @@ function Chevron({ open }: { open: boolean }) {
   );
 }
 
-/** The Details button: a chevron that points right when closed and down when open, plus aria-expanded. */
 function DetailsToggle(props: { open: boolean; panelId: string; onToggle: () => void }) {
   const { open, panelId, onToggle } = props;
   return (
@@ -215,13 +200,6 @@ function FailureIcon() {
   );
 }
 
-/**
- * A task that ended without a reply, in the agent's reply slot: what happened, what to do next,
- * and the reason code, recorded message, time and id under Details. The recorded message is
- * untrusted and appears only there, as plain text; the card's own words never contain it.
- * @param props - outcome, details, agent and actions.
- * @returns the card.
- */
 export function FailureCard(props: FailureCardProps) {
   const { kind, agent, retryCount } = props;
   const titleId = useId();
@@ -257,17 +235,12 @@ function TypingDots({ label }: { label: string }) {
   );
 }
 
-/** Props of PendingRow. */
 export interface PendingRowProps {
   agent: ReplyAgent;
-  /** The pending turn's phase; without it the plain typing indicator shows. */
   pending?: PendingView;
   onCancel?: () => void;
-  /** The task the row waits for (a room's agent); a 1:1 chat's row stands for every pending task. */
   taskId?: string;
-  /** Reads a task's status from the server; without it 'Ask for status' uses the client's facts only. */
   onAskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
-  /** Lines under the status (a room member's delegates and last activity). */
   extra?: ReactNode;
 }
 
@@ -284,7 +257,6 @@ function StopControl({ handle, onCancel }: { handle: string; onCancel: () => voi
   );
 }
 
-/** The working status line: 'Still working…' after 15s of silence, and Stop whenever the task is known. */
 function WorkingStatus(props: {
   still: boolean;
   status?: AliveStatus;
@@ -302,7 +274,6 @@ function WorkingStatus(props: {
   );
 }
 
-/** The stop the user asked for, waiting for the server: 'Stopping…', then 'Still stopping…'. */
 function Stopping({ stop }: { stop: StopPhase }) {
   return (
     <p className="pending-text pending-stopping" role="status">
@@ -311,7 +282,6 @@ function Stopping({ stop }: { stop: StopPhase }) {
   );
 }
 
-/** A message queued behind the agent's current task: no typing dots, since nothing runs for it yet. */
 function Queued(props: { handle: string; text?: string; onCancel?: () => void }) {
   return (
     <p className="pending-text" role="status">
@@ -337,7 +307,6 @@ function PendingStatus({ agent, pending, onCancel }: PendingRowProps) {
   return <ThinkingStatus agent={agent} pending={pending} onCancel={onCancel} />;
 }
 
-/** The typing indicator with its working line (status, 'Still working…', Stop) or 'Stopping…'. */
 function ThinkingStatus({ agent, pending, onCancel }: PendingRowProps) {
   const phase = pending?.phase ?? 'thinking';
   return (
@@ -358,7 +327,6 @@ function ThinkingStatus({ agent, pending, onCancel }: PendingRowProps) {
   );
 }
 
-/** 'Ask for status' under the row while the task thinks, still works or (with a server reader) is queued. */
 function PendingAsk({ agent, pending, taskId, onAskStatus }: PendingRowProps) {
   const askId = taskId ?? pending?.askTaskId;
   const queued = pending?.phase === 'queued' && askId !== undefined && onAskStatus !== undefined;
@@ -375,13 +343,6 @@ function PendingAsk({ agent, pending, taskId, onAskStatus }: PendingRowProps) {
   );
 }
 
-/**
- * The row shown while a turn is pending: typing indicator with Stop under it whenever the running task is known,
- * plus 'Still working…' after 15s without events or alive frames, 'Waiting for your approval.' or 'Waiting for your answer.'. Once Stop was asked for it says 'Stopping…' (then 'Still stopping…')
- * until the server cancels the task. The stalled phase is a FailureCard instead. While thinking, still working or queued it offers 'Ask for status' (a snapshot; the server's when `onAskStatus` is set).
- * @param props - agent, phase and Stop handler.
- * @returns the row.
- */
 export function PendingRow(props: PendingRowProps) {
   const { agent, pending } = props;
   return (

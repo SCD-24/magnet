@@ -16,10 +16,6 @@ import {
   seedTask,
 } from './__fixtures__/plan.js';
 
-/**
- * 0217: `plan update` stores the repository standards the lead hands over, and plan_context
- * answers the merged standards of the caller's plan, read without a plan_link write.
- */
 const U = fixture('PSA');
 const AGENT = fixture('PSG');
 const REPO_KEY = 'git.example.org/team/app';
@@ -46,37 +42,31 @@ interface Lead {
   id: string;
 }
 
-/** Creates a plan of AGENT from a fresh lead task. */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<Lead> {
   const task = await seedTask(c, U, AGENT);
   const res = await callPlan(c, U, 'create', task, createArgs(extra));
   return { task, id: res.plan.id };
 }
 
-/** `plan update` of `lead` with `repo_standards` and the other fields of `extra`. */
 function putRepo(c: pg.Client, lead: Lead, doc: unknown, extra: PlanArgs = {}) {
   const args = { plan: lead.id, repo_standards: doc, ...extra };
   return callPlan<{ plan: PlanSummary; standards: Put }>(c, U, 'update', lead.task, args);
 }
 
-/** Writes the standards doc of U at the user scope ('') or of an agent. */
 async function setStandards(c: pg.Client, doc: unknown, agent = ''): Promise<void> {
   const scope = agent === '' ? 'user' : 'agent';
   await asOwner(c, U, SETTING_SQL, [U, scope, agent, JSON.stringify(doc)]);
 }
 
-/** Calls runtime.plan_context as the agent worker under U. */
 async function context(c: pg.Client, task: string, args: PlanArgs = {}): Promise<Context> {
   await asRole(c, PLAN_ROLE, U);
   return (await c.query<{ r: Context }>(CONTEXT_SQL, [task, JSON.stringify(args)])).rows[0]!.r;
 }
 
-/** The repo_standard rows of U, as the owner. */
 function repoRows(c: pg.Client): Promise<Record<string, unknown>[]> {
   return asOwner(c, U, 'SELECT * FROM runtime.repo_standard WHERE user_id = $1', [U]);
 }
 
-/** How many plan_link rows U has, as the owner. */
 async function linkCount(c: pg.Client): Promise<number> {
   const sql = 'SELECT count(*)::int AS n FROM runtime.plan_link WHERE user_id = $1';
   return (await asOwner<{ n: number }>(c, U, sql, [U]))[0]!.n;
@@ -189,7 +179,6 @@ describe.skipIf(!dbUrl)('plan_context: standards (0217, integration)', () => {
       });
       expect(res.standards!.rules).toEqual({ maxFileLines: 300 });
       expect(res.standards!.repo).toMatchObject({ state: 'applied', loosens: 0 });
-      // Naming no plan, the lead's context has no repository.
       expect((await context(c, lead.task)).tainted).toBe(false);
     }));
 

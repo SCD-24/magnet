@@ -1,6 +1,3 @@
-//! Tests of `archive.rs` on tempdirs: round trips, idempotency, interrupted and dropped calls,
-//! manifest completeness and sparse copies.
-
 use std::time::Duration;
 
 use super::super::config::tests::{base_env, parse};
@@ -21,8 +18,6 @@ pub(crate) struct Env {
     pub(crate) cfg: FirecrackerConfig,
 }
 
-/// An unjailed, network-less config with `state/`, `images/` and `cold/` (holding the cold-tier
-/// marker) in a tempdir, and a throwaway issuer CA and trust bundle ([`issuer_files`]).
 pub(crate) fn env() -> Env {
     let dir = tempfile::tempdir().unwrap();
     let mut env = base_env();
@@ -43,9 +38,6 @@ pub(crate) fn env() -> Env {
     }
 }
 
-/// Writes a sparse workspace volume, a volume id and, when `snapshot`, a rootfs copy, snapshot
-/// files and the config drive with an identity a week from expiry, as a hibernated VM leaves
-/// them (its `vmstate` naming the config drive).
 pub(crate) fn hibernated(layout: &VmLayout, snapshot: bool) {
     std::fs::create_dir_all(layout.snapshot_dir()).unwrap();
     sparse_file(&layout.workspace());
@@ -97,7 +89,6 @@ fn cold(env: &Env) -> PathBuf {
     archive_dir(&env.cfg, ID).unwrap()
 }
 
-/// The names in `dir`, sorted, without the cold-tier marker.
 fn entries(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
@@ -266,7 +257,6 @@ async fn a_dropped_archive_leaves_the_local_files_and_no_archive() {
             .unwrap();
         g.disarm();
     };
-    // Polled once: the copy is under way when the call is dropped.
     tokio::time::timeout(Duration::ZERO, call)
         .await
         .expect_err("the archive finished in one poll");
@@ -323,10 +313,6 @@ async fn bad_manifests_and_corrupt_copies_are_refused() {
     assert!(complete(&env.cfg, ID).is_err());
 }
 
-/// Every pack error is classified: integrity failures make the snapshot unusable, an owner
-/// mismatch is its own reason, and only i/o and a poisoned reader are transient. The match is
-/// exhaustive, so a new variant fails the build until it is added here and in
-/// [`classify_pack_error`].
 #[test]
 fn every_pack_error_is_classified() {
     use crate::snapshot_pack::PackError as P;
@@ -371,9 +357,6 @@ fn every_pack_error_is_classified() {
     }
 }
 
-/// A quarantine moves the snapshot (and only it) beside the VM's root, keeps its bytes, keeps at
-/// most one per VM (a second one replaces the first, in the same second or later), and
-/// destroying the VM deletes it.
 #[tokio::test]
 async fn a_quarantined_snapshot_is_kept_aside_and_destroy_deletes_it() {
     let env = env();
@@ -392,7 +375,6 @@ async fn a_quarantined_snapshot_is_kept_aside_and_destroy_deletes_it() {
     assert_eq!(std::fs::read(moved.join("mem")).unwrap(), mem);
     assert!(l.workspace().exists(), "the volume is untouched");
 
-    // An older quarantine of another second goes when a new one is made.
     let older = l.vm_dir().join("snapshot.quarantine-1");
     std::fs::create_dir(&older).unwrap();
     hibernated(&l, true);

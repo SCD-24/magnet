@@ -1,8 +1,3 @@
-/**
- * The erasure-route allow-list of the Platform API gate (Refs #1430, E2 slice 2, part 2), without
- * a server: exact method and exact path for `erasure_pending`, and no exception for any other
- * status. A prefix or case variant must fail here even though the route table would 404 it.
- */
 import type { IncomingMessage } from 'node:http';
 import type { Client } from '@connectrpc/connect';
 import type { UserDirectory } from '@magnet/guard-proto';

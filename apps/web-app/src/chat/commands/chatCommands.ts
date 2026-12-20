@@ -19,7 +19,6 @@ async function runCopy(ctx: CommandContext): Promise<void> {
     await navigator.clipboard.writeText(reply);
     ctx.notify({ title: COPIED_TEXT });
   } catch {
-    // The text is shown so it can still be selected and copied by hand.
     ctx.notify({ title: COPY_FAILED_TEXT, body: reply, tone: 'error' });
   }
 }
@@ -46,11 +45,6 @@ function helpItem(command: SlashCommand): NoticeItem {
   return { label, detail: `${description} (also ${also})` };
 }
 
-/**
- * Builds /help, which needs the registry that holds it.
- * @param list - the registry's `list`, read when the command runs.
- * @returns the command.
- */
 export function createHelpCommand(
   list: (surface: Surface) => readonly SlashCommand[],
 ): SlashCommand {
@@ -62,7 +56,6 @@ export function createHelpCommand(
   };
 }
 
-/** The conversation commands; /help comes from {@link createHelpCommand}. */
 export const chatCommands: readonly SlashCommand[] = [
   {
     name: 'new',

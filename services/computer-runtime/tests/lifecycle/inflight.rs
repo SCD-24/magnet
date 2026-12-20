@@ -1,5 +1,3 @@
-//! Calls that meet an in-flight driver call: busy answers, expired claims and takeovers.
-
 use std::time::Duration;
 
 use crate::common::{self, isolated, shared, Fixture, AGENT, USER};
@@ -10,8 +8,6 @@ use tonic::Code;
 
 use crate::{assert_busy, ops};
 
-/// Reset obeys a live claim: it does not displace an in-flight pause (which would land on the
-/// machine after the reset and leave a paused machine under a RUNNING row).
 #[tokio::test(start_paused = true)]
 async fn a_reset_during_an_inflight_pause_is_busy_and_the_pause_settles() {
     let f = Fixture::new();
@@ -29,8 +25,6 @@ async fn a_reset_during_an_inflight_pause_is_busy_and_the_pause_settles() {
     assert_eq!(ops(&f), ["start", "pause"]);
 }
 
-/// A reset may take over an expired claim; the late driver call it displaced is fenced: its
-/// final write loses while the reset still holds the row, and the reset settles RUNNING.
 #[tokio::test(start_paused = true)]
 async fn a_reset_takes_over_an_expired_pause_and_the_late_pause_loses() {
     let f = Fixture::new();
@@ -45,7 +39,6 @@ async fn a_reset_takes_over_an_expired_pause_and_the_late_pause_loses() {
     let lc = f.lifecycle.clone();
     let reset = tokio::spawn(async move { lc.reset(&shared(USER)).await });
 
-    // The pause lands while the reset is still rebuilding: the reset owns the row.
     let err = pause.await.unwrap().unwrap_err();
     assert_eq!(err.code(), Code::Aborted);
     assert_eq!(reset.await.unwrap().unwrap().state, VmState::Running);
@@ -54,8 +47,6 @@ async fn a_reset_takes_over_an_expired_pause_and_the_late_pause_loses() {
     assert_eq!(ops(&f), ["start", "pause", "reset"]);
 }
 
-/// The /shared flag is not written under a live claim, so an in-flight pause still settles and
-/// releases its claim; the desktop call is told to retry.
 #[tokio::test(start_paused = true)]
 async fn a_shared_flag_change_during_an_inflight_pause_is_busy_and_the_pause_settles() {
     let f = Fixture::new();
@@ -83,7 +74,6 @@ async fn a_shared_flag_change_during_an_inflight_pause_is_busy_and_the_pause_set
     assert_eq!((row.state, row.pending), (VmState::Paused, None));
     assert!(!row.shared_enabled);
 
-    // The VM wakes normally (no 300 s vm_busy, no sweep failure) and picks up the flag.
     f.driver.set_delay(Duration::ZERO);
     let woke = f.lifecycle.ensure_running(&key).await.unwrap();
     assert_eq!((woke.state, woke.shared_enabled), (VmState::Running, true));
@@ -95,7 +85,6 @@ async fn a_shared_flag_change_during_an_inflight_pause_is_busy_and_the_pause_set
     assert_eq!((row.state, row.pending), (VmState::Running, None));
 }
 
-/// `open_stream` must not open a desktop stream on a VM being paused.
 #[tokio::test(start_paused = true)]
 async fn open_stream_during_an_inflight_pause_is_busy() {
     let f = Fixture::new();
@@ -112,8 +101,6 @@ async fn open_stream_during_an_inflight_pause_is_busy() {
     assert_eq!(f.store.rows()[0].state, VmState::Paused);
 }
 
-/// Sleep never takes over another operation's expired claim: its holder is gone, so the VM is
-/// failed as `ensure_running` would; the late resume only logs (the row is already FAILED).
 #[tokio::test(start_paused = true)]
 async fn sleep_fails_a_vm_whose_wake_claim_expired() {
     let f = Fixture::new();
@@ -140,13 +127,10 @@ async fn sleep_fails_a_vm_whose_wake_claim_expired() {
     assert_eq!(ops(&f), ["start", "pause", "resume"]);
 }
 
-/// A STARTING row without a claim (from an instance older than claims) is someone's start in
-/// flight until `claim_timeout` after it began; only then is it re-driven.
 #[tokio::test]
 async fn an_unclaimed_starting_vm_is_left_alone_until_the_claim_timeout() {
     let f = Fixture::new();
     let row = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
-    // As an older instance mid-start would have left it.
     f.store
         .transition(&row, VmState::Starting, "reset", common::T0, true, None)
         .await
@@ -163,8 +147,6 @@ async fn an_unclaimed_starting_vm_is_left_alone_until_the_claim_timeout() {
     assert_eq!(f.driver.count("start"), 2);
 }
 
-/// `ensure_desktop` refuses a VM under an in-flight pause even when the /shared flag needs no
-/// write, so no desktop is started on a machine being paused.
 #[tokio::test(start_paused = true)]
 async fn ensure_desktop_during_an_inflight_pause_is_busy() {
     let f = Fixture::new();

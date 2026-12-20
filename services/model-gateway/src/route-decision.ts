@@ -3,23 +3,18 @@ import { parseModelRef } from './config.js';
 import { DecisionError } from './decision/types.js';
 import type { DecisionAdapter, DecisionInput, DecisionResult } from './decision/types.js';
 
-/** The decision adapters by source name (RouteModelRequest.decider prefix). */
 export interface DecisionAdapters {
   typesafe: DecisionAdapter;
   openrouter: DecisionAdapter;
   chat: DecisionAdapter;
 }
 
-/** A decision source name. */
 export type DecisionSource = keyof DecisionAdapters;
 
-/** Decision sources in listing order. */
 export const DECISION_SOURCES: readonly DecisionSource[] = ['typesafe', 'openrouter', 'chat'];
 
-/** A parsed RouteModelRequest.decider: which adapter decides, with which model. */
 export interface Decider {
   source: DecisionSource;
-  /** Model id as the adapter takes it (chat: `provider:model`). */
   model: string;
 }
 
@@ -40,13 +35,6 @@ function chatDecider(model: string): Decider {
   return { source: 'chat', model };
 }
 
-/**
- * Parse a decider: `typesafe:<model>` and `openrouter:<model>` pick those adapters;
- * `chat:<provider>:<model>` or any other `<provider>:<model>` picks the chat adapter.
- * @param raw - RouteModelRequest.decider.
- * @returns the decider, or undefined when empty (no decider: the hint rule applies).
- * @throws ConnectError InvalidArgument for a malformed decider.
- */
 export function parseDecider(raw: string): Decider | undefined {
   if (raw === '') return undefined;
   const [head, rest] = sourceModel(raw);
@@ -60,14 +48,6 @@ export function parseDecider(raw: string): Decider | undefined {
 const escapeData = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
-/**
- * The decision state: the brief, the granted tool names and the hint, each in its own
- * delimited block with < > & escaped. Untrusted data, never instructions.
- * @param brief - the spawned agent's brief.
- * @param tools - granted tool names.
- * @param hint - the caller's complexity hint ('' when none).
- * @returns the state text.
- */
 export function decisionState(brief: string, tools: readonly string[], hint: string): string {
   return [
     `<brief>\n${escapeData(brief)}\n</brief>`,
@@ -76,16 +56,12 @@ export function decisionState(brief: string, tools: readonly string[], hint: str
   ].join('\n');
 }
 
-/** Outcome of one decision attempt: a result, or the reason it failed. */
 export interface DecisionRun {
   result?: DecisionResult;
-  /** Failure kind ('busy' when the pool was full); never content or key material. */
   error?: string;
-  /** Wall-clock time spent, in ms. */
   ms: number;
 }
 
-/** Options for {@link createDecisionRunner}. */
 export interface DecisionRunnerOptions {
   adapters: DecisionAdapters;
   maxConcurrency: number;
@@ -113,12 +89,6 @@ function decideWithTimeout(
 
 const kindOf = (err: unknown): string => (err instanceof DecisionError ? err.kind : 'unavailable');
 
-/**
- * A decision runner with its own concurrency pool: a full pool answers `busy` at once, and
- * each decision is aborted as `timeout` after `timeoutMs`. Never throws.
- * @param opts - adapters, pool size, timeout and clock.
- * @returns a function running one decision for a user.
- */
 export function createDecisionRunner(opts: DecisionRunnerOptions) {
   let inFlight = 0;
   return async (userId: string, decider: Decider, input: DecisionInput): Promise<DecisionRun> => {

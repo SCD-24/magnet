@@ -1,6 +1,5 @@
 import { useEffect, useRef } from 'react';
 
-/** Props of AccountStatusScreen. */
 export interface AccountStatusScreenProps {
   status: 'pending' | 'rejected' | 'suspended';
   onSignOut: () => void;
@@ -21,11 +20,6 @@ const COPY = {
   },
 };
 
-/**
- * Shown instead of the app when the account is pending approval or rejected.
- * @param props - which state, and the sign-out handler.
- * @returns the screen.
- */
 export function AccountStatusScreen({ status, onSignOut }: AccountStatusScreenProps) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);

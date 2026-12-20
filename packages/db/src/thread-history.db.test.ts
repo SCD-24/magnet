@@ -21,65 +21,42 @@ import {
 const MIGRATIONS = ['0231_thread_event_lookup_indexes.sql', '0232_thread_event_lookup.sql'];
 const OWNER = 'event_log_thread_lookup';
 const READER = 'platform_api_reader';
-/** Roles that hold some read on event_log.event, besides the reader; none may call or become the owner. */
 const OTHER_ROLES = ['runtime_service', 'memory_engine_reader', 'event_log_owner'];
-/** The functions' server-side cap on returned ids. */
 const MAX_IDS = 500;
 const OVER_CAP = 10_000;
 const THREAD_IDS_SQL = 'SELECT id FROM event_log.thread_event_ids($1, $2, $3)';
 const OPEN_TASKS_SQL = 'SELECT id FROM event_log.thread_open_task_ids($1, $2, $3)';
 const SEED_SQL = `INSERT INTO event_log.event (id, user_id, task_id, type, payload, occurred_at, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), 'test', 'system')`;
-/** Bulk history of user $2: $4 events, every $5-th in thread $3, the rest in $5 other threads. */
 const BULK_SQL = `INSERT INTO event_log.event (id, user_id, type, payload, occurred_at, source, trust)
   SELECT $1::text || lpad(n::text, 5, '0'), $2, 'message.received',
          jsonb_build_object('threadId',
            CASE WHEN n % $5::int = 0 THEN $3::text ELSE 'other-' || (n % $5::int) END),
          now(), 'test', 'system'
     FROM generate_series(1, $4::int) n`;
-/** Id prefix of bulk events: 21 characters, so a 5-digit counter completes a 26-character id. */
 const bulkPrefix = (tag: string): string => fixture(`${tag}00000`).slice(0, -5);
-/** A thread of 600 among 3000 events: more than one capped page. */
 const CAP_EVENTS = 3000;
 const CAP_EVERY = 5;
-/** A thread of 50 among 20000 events: an index read is far below a walk of the user's events. */
 const INDEX_EVENTS = 20_000;
 const INDEX_EVERY = 400;
-/** The page the index test reads: well below the thread's 57 events, so reading them all fails it. */
 const PAGE = 10;
-/** Index entries one round of the three lookups may read: a page per arm, never the whole thread. */
 const READ_BUDGET = 4 * PAGE;
-/**
- * event_pkey entries one round may read. Planning reads index entries too: it reads the end of
- * event_pkey to estimate "id < 'ZZZ…'" (no cursor) and both ends of event_task_id_idx to cost a
- * merge join, skipping every entry it cannot see. Rows other test transactions inserted and rolled
- * back sit at those ends, so those reads ranged from a few to thousands per run; the rows of
- * TOP_ID and BOTTOM_TASK put a visible entry at each end, so each read stops at about one entry.
- * A walk of event_pkey reads every newer event: here tenant B's 20000.
- */
 const PROBE_BUDGET = 50;
-/** Characters of fixture()'s per-file salt. */
 const SALT_LENGTH = 8;
-/** A ULID above every other fixture and real id (salted per file): last in event_pkey and event_task_id_idx. */
 const TOP_ID = '7'.padEnd(ULID_LENGTH - SALT_LENGTH, 'Z') + fixture('').slice(-SALT_LENGTH);
-/** A task id below every other: first in event_task_id_idx. */
 const BOTTOM_TASK = '0'.repeat(ULID_LENGTH);
 const PLAN_MODES = ['force_custom_plan', 'force_generic_plan'];
-/** This transaction's sequential scans of event_log.event and index entries read from its indexes. */
 const READS_SQL = `SELECT pg_stat_get_xact_numscans('event_log.event'::regclass)::int AS "seqScans",
        (SELECT sum(pg_stat_get_xact_tuples_returned(indexrelid))::int FROM pg_index
          WHERE indrelid = 'event_log.event'::regclass) AS "indexEntries",
        pg_stat_get_xact_tuples_returned('event_log.event_pkey'::regclass)::int AS "pkey",
        pg_stat_get_xact_tuples_returned('event_log.event_user_id_id_idx'::regclass)::int AS "userWalk"`;
-/** EXECUTE grants on the two functions; grantee '-' is PUBLIC. */
 const EXECUTE_GRANTS_SQL = `SELECT p.proname AS fn, a.grantee::regrole::text AS grantee
   FROM pg_proc p CROSS JOIN LATERAL aclexplode(p.proacl) a
  WHERE p.pronamespace = 'event_log'::regnamespace
    AND p.proname IN ('thread_event_ids', 'thread_open_task_ids') AND a.privilege_type = 'EXECUTE'
  ORDER BY 1, 2`;
-/** A role with no memberships, created (and rolled back) by the EXECUTE test; salted per file. */
 const PROBE_ROLE = `thread_lookup_probe_${fixture('').slice(-SALT_LENGTH).toLowerCase()}`;
-/** Memberships in the owner role that would let a role act as it or use its policy. */
 const LIVE_MEMBERSHIP_SQL = `SELECT m.rolname FROM pg_auth_members a JOIN pg_roles m ON m.oid = a.member
  WHERE a.roleid = $1::regrole AND (a.inherit_option OR a.set_option)`;
 
@@ -101,13 +78,11 @@ async function add(
 interface Tenant {
   thread: string;
   room: string;
-  /** Ids the thread lookup returns, in insert (ascending id) order. */
   threadIds: string[];
   roomIds: string[];
   openTaskCreated: string;
 }
 
-/** One tenant's thread (message, finished task with a judge block, delegation, open task) and room. */
 async function seedTenant(c: pg.Client, user: string, tag: string): Promise<Tenant> {
   await asTenant(c, user);
   const thread = fixture(`T${tag}`);
@@ -133,7 +108,6 @@ async function seedTenant(c: pg.Client, user: string, tag: string): Promise<Tena
   return { thread, room, threadIds, roomIds, openTaskCreated: threadIds[threadIds.length - 1]! };
 }
 
-/** Runs `sql` as platform_api_reader with app.user_id = `user` and returns the ids. */
 async function readerIds(
   c: pg.Client,
   user: string,
@@ -187,8 +161,6 @@ describe.skipIf(!dbUrl)('thread history lookup (0231, 0232, integration)', () =>
   it('returns a judge block before the cursor whose task.created is at or after it', async () => {
     await inTx(async (c) => {
       await asTenant(c, A);
-      // policy.decision and task.created ids come from different processes: with clock skew
-      // the block can sort before its task's task.created.
       const thread = fixture('TS');
       const task = fixture('DS');
       const block = await add(c, A, 'policy.decision', { outcome: 'block', stage: 'judge' }, task);
@@ -237,7 +209,6 @@ describe.skipIf(!dbUrl)('thread history lookup (0231, 0232, integration)', () =>
     await inTx(async (c) => {
       const a = await seedTenant(c, A, 'A');
       await c.query(BULK_SQL, [bulkPrefix('F'), A, a.thread, CAP_EVENTS, CAP_EVERY]);
-      // Tenant B writes the same thread id; none of its events may count.
       await asTenant(c, B);
       await c.query(BULK_SQL, [bulkPrefix('G'), B, a.thread, CAP_EVENTS, CAP_EVERY]);
       const page = await readerIds(c, A, THREAD_IDS_SQL, [a.thread, null, OVER_CAP]);
@@ -251,12 +222,8 @@ describe.skipIf(!dbUrl)('thread history lookup (0231, 0232, integration)', () =>
   it('reads one page by index under custom and generic plans, never event_pkey', async () => {
     await inTx(async (c) => {
       await lockMigrationDdl(c);
-      // Own tags: the rolled-back rows of this file's other tests would otherwise leave dead index
-      // entries under the same thread, room and task keys, which these reads count.
       const a = await seedTenant(c, A, 'N');
       await c.query(BULK_SQL, [bulkPrefix('H'), A, a.thread, INDEX_EVENTS, INDEX_EVERY]);
-      // Tenant B's newer events all carry A's thread id, so the planner expects A's thread to be
-      // large; a lookup ordered by id alone then walks event_pkey back through all of them.
       await asTenant(c, B);
       await c.query(BULK_SQL, [bulkPrefix('J'), B, a.thread, INDEX_EVENTS, 1]);
       await asTenant(c, A);
@@ -290,9 +257,6 @@ describe.skipIf(!dbUrl)('thread history lookup (0231, 0232, integration)', () =>
           [OWNER, READER].map((grantee) => ({ fn, grantee })),
         ),
       );
-      // A role of this transaction is a member of nothing, so it has only PUBLIC's privileges.
-      // The migrator is no such probe: other suites create roles in platform_api_reader that the
-      // migrator inherits (createrole_self_grant), so it may execute the functions through them.
       await c.query(`CREATE ROLE ${PROBE_ROLE} NOLOGIN`);
       await c.query(`GRANT ${PROBE_ROLE} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`);
       await asTenant(c, A);

@@ -6,7 +6,6 @@ use crate::refresh::WallClock;
 use crate::state::Clock;
 use crate::vault::{CasWrite, StoredRefresh, VaultError};
 
-/// Records the order of the deletes and the status call on one shared log.
 #[derive(Default)]
 struct Log(Mutex<Vec<&'static str>>);
 

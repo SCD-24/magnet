@@ -1,13 +1,3 @@
--- Owning component: operational-store (adds the tool.outcome event type to four event_log.event
--- policies; idempotent). Each policy is re-created from its newest definition with every
--- predicate kept and only 'tool.outcome' added to the type list.
--- 1. policy_guard_insert_types (0108): Policy Guard appends tool.outcome.
--- 2. computer_service_insert_types (0077): Computer Runtime appends tool.outcome.
--- 3. agent_worker_insert_types (0012): Agent Worker appends tool.outcome.
--- 4. scheduler_subscriber_read (0110): tool.outcome is platform-internal, so it joins the NOT IN
---    list (keep it in step with EVENT_TYPES in packages/runtime-contracts/src/index.ts).
-
--- The Guard role is created by the bootstrap, so the policy exists only where the role does.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_policy_guard') THEN

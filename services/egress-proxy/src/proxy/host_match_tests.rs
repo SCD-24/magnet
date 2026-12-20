@@ -1,8 +1,3 @@
-//! Host comparisons treat a host and its single-trailing-dot form as one host:
-//! the token destination match, the credential host pin and the tokenless
-//! read-only allowlist. Nothing here touches the network (DNS is a fake that
-//! knows no names).
-
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -17,18 +12,12 @@ use crate::credentials_tests::FakeStore;
 use crate::test_util::MapLookup;
 use crate::token::{verify_request, ReplayCache, TOKEN_HEADER};
 
-/// Clock the test tokens are minted and checked at.
 const NOW: u64 = 1_000;
-/// Token lifetime in seconds.
 const TTL: u64 = 30;
-/// Key validity end, well past `NOW + TTL`.
 const KEY_UNTIL: u64 = 10_000;
-/// Destination port of every test token (the https default).
 const HTTPS_PORT: u16 = 443;
-/// Body of the refusal a tokenless request gets when its host is not listed.
 const NOT_LISTED: &str = r#"{"reason":"token_missing"}"#;
 
-/// A GET-only token for `https://<host>/v1`.
 fn claims(host: &str) -> Claims {
     Claims {
         jti: "j1".into(),
@@ -54,7 +43,6 @@ fn claims(host: &str) -> Claims {
     }
 }
 
-/// True if a token minted for `dst_host` admits a GET of `uri`.
 fn token_admits(dst_host: &str, uri: &str) -> bool {
     let sk = SigningKey::generate("k");
     let mut keys = KeySet::new();
@@ -91,8 +79,6 @@ fn token_destination_ignores_one_trailing_dot_only() {
     assert!(wrong.is_empty(), "wrong (dst, uri, want): {wrong:?}");
 }
 
-/// Proxy state with the given allowlist and credential pins, fake DNS and no
-/// private destinations.
 fn state(allowlist: &str, pins: &[(&str, &str)]) -> ProxyState {
     let config = ProxyConfig {
         lookup: MapLookup::of(&[]),
@@ -137,8 +123,6 @@ async fn credential_pin_ignores_one_trailing_dot_only() {
     assert!(wrong.is_empty(), "wrong (handle, host, want): {wrong:?}");
 }
 
-/// True if a tokenless GET of `uri` got past the allowlist (any answer other
-/// than the `token_missing` refusal).
 async fn tokenless_listed(s: &ProxyState, uri: &str) -> bool {
     let req = Request::get(uri).body(()).unwrap();
     let (parts, ()) = req.into_parts();

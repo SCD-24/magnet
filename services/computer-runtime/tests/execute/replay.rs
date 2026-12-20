@@ -38,7 +38,6 @@ async fn replaying_an_executed_decision_answers_from_the_record_and_executes_not
         );
     }
     assert_eq!(e.desktops.inputs().len(), 1);
-    // The replay appends nothing: still the executed event and its tool.outcome.
     assert_eq!(e.actions.events().len(), 2);
     assert_eq!(refusal(&e).len(), 0);
 }
@@ -57,7 +56,6 @@ async fn a_replay_still_succeeds_after_the_decision_expired_or_the_user_took_ove
         run_outcome(&e, &request()).await.unwrap(),
         Outcome::Replayed(_)
     ));
-    // ...and after its action token expired.
     let expired = ActionRequest {
         token_expired: true,
         ..request()
@@ -111,7 +109,6 @@ async fn concurrent_calls_with_one_decision_execute_once_and_the_others_join_it(
         ..Default::default()
     };
     e.desktops.set_output(out.clone());
-    // The winner's input stays in flight (paused tokio time) until every other call has claimed.
     e.desktops
         .set_input_delay(std::time::Duration::from_secs(1));
     let mut tasks = Vec::new();

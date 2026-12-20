@@ -1,7 +1,3 @@
-//! devflow: a command-line helper to understand and inspect a git repository.
-//!
-//! Exit codes: 0 ok, 1 findings were reported, 2 wrong usage, 3 a prerequisite is missing.
-
 mod changes;
 mod ci_lint;
 mod cli;

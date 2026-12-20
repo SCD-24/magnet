@@ -1,7 +1,3 @@
-/**
- * JSON Schema fragments the plan tool's actions share, built from the limits and patterns of the
- * plan contract.
- */
 import {
   DEV_STANDARDS,
   STANDARD_GROUPS,
@@ -34,40 +30,26 @@ import {
   REPO_PATH_MAX,
 } from './plan.js';
 
-/**
- * A free text property.
- * @param max most characters
- * @param description what the field holds
- * @returns the property schema
- */
 export function text(max: number, description: string): Record<string, unknown> {
   return { type: 'string', minLength: 1, maxLength: max, description };
 }
 
-/** The plan id property. */
 export const PLAN_ID: Record<string, unknown> = {
   type: 'string',
   pattern: PLAN_ID_PATTERN,
   description: 'Id of the plan.',
 };
 
-/** One task id. */
 const TASK_ID: Record<string, unknown> = {
   type: 'string',
   pattern: PLAN_TASK_ID_PATTERN,
   description: 'Id of a task in the plan.',
 };
 
-/**
- * A list of task ids.
- * @param description what the ids name
- * @returns the property schema
- */
 export function taskIds(description: string): Record<string, unknown> {
   return { type: 'array', minItems: 1, maxItems: PLAN_MAX_IDS, items: TASK_ID, description };
 }
 
-/** A list of finding ids (ULIDs). */
 export const FINDING_IDS: Record<string, unknown> = {
   type: 'array',
   minItems: 1,
@@ -76,7 +58,6 @@ export const FINDING_IDS: Record<string, unknown> = {
   description: 'Ids of the findings.',
 };
 
-/** A list of file paths. */
 function paths(description: string): Record<string, unknown> {
   return {
     type: 'array',
@@ -86,7 +67,6 @@ function paths(description: string): Record<string, unknown> {
   };
 }
 
-/** The fields of one task. */
 const TASK_FIELDS: Record<string, unknown> = {
   id: TASK_ID,
   wave: {
@@ -103,7 +83,6 @@ const TASK_FIELDS: Record<string, unknown> = {
   done_when: text(PLAN_TEXT_MAX, 'How to tell the task is done.'),
 };
 
-/** One new task. */
 export const TASK_ITEM: Record<string, unknown> = {
   type: 'object',
   properties: TASK_FIELDS,
@@ -111,7 +90,6 @@ export const TASK_ITEM: Record<string, unknown> = {
   additionalProperties: false,
 };
 
-/** A change to one task: its id and the fields that change. */
 export const TASK_CHANGE: Record<string, unknown> = {
   type: 'object',
   properties: TASK_FIELDS,
@@ -119,7 +97,6 @@ export const TASK_CHANGE: Record<string, unknown> = {
   additionalProperties: false,
 };
 
-/** The risk flags a plan may carry. */
 export const RISK_FLAGS: Record<string, unknown> = {
   type: 'object',
   properties: Object.fromEntries(PLAN_RISK_FLAGS.map((flag) => [flag, { type: 'boolean' }])),
@@ -127,7 +104,6 @@ export const RISK_FLAGS: Record<string, unknown> = {
   description: 'What the change puts at risk.',
 };
 
-/** The result of one check that ran. */
 export const CHECK_RESULT: Record<string, unknown> = {
   type: 'object',
   properties: {
@@ -139,7 +115,6 @@ export const CHECK_RESULT: Record<string, unknown> = {
   additionalProperties: false,
 };
 
-/** One review finding. */
 export const FINDING_ITEM: Record<string, unknown> = {
   type: 'object',
   properties: {
@@ -152,7 +127,6 @@ export const FINDING_ITEM: Record<string, unknown> = {
   additionalProperties: false,
 };
 
-/** What the connector shows of the pull request: its state and its checks. */
 export const PR_REPORT: Record<string, unknown> = {
   type: 'object',
   properties: {
@@ -170,17 +144,14 @@ export const PR_REPORT: Record<string, unknown> = {
   description: 'What the connector shows of the pull request.',
 };
 
-/** The `~/` path of the repository folder, for the actions magnet runs the checks of. */
 export const REPO_PATH: Record<string, unknown> = {
   type: 'string',
   maxLength: REPO_PATH_MAX,
   description: 'the `~/` path of the repository folder in your computer',
 };
 
-/** Longest check id. */
 const CHECK_ID_MAX = 32;
 
-/** One proposed check. */
 export const CHECK_PROPOSAL: Record<string, unknown> = {
   type: 'object',
   properties: {
@@ -227,14 +198,12 @@ export const CHECK_PROPOSAL: Record<string, unknown> = {
   additionalProperties: false,
 };
 
-/** One catalogue key as a JSON schema property. */
 function standardProperty(spec: (typeof DEV_STANDARDS)['coding'][string]): Record<string, unknown> {
   if (spec.kind === 'switch') return { type: 'boolean' };
   if (spec.kind === 'text') return { type: 'string', maxLength: STANDARD_TEXT_MAX };
   return { type: 'integer', minimum: spec.min, maximum: spec.max };
 }
 
-/** One group of the standards document: its typed keys and `notes`. */
 function standardGroup(group: (typeof STANDARD_GROUPS)[number]['id']): Record<string, unknown> {
   const properties: Record<string, unknown> = {
     notes: { type: 'string', minLength: 1, maxLength: STANDARD_NOTES_MAX },
@@ -245,7 +214,6 @@ function standardGroup(group: (typeof STANDARD_GROUPS)[number]['id']): Record<st
   return { type: 'object', properties, additionalProperties: false };
 }
 
-/** The parsed `.magnet/standards.json` of the repository, built from the standards catalogue. */
 export const REPO_STANDARDS: Record<string, unknown> = {
   type: 'object',
   properties: Object.fromEntries(STANDARD_GROUPS.map(({ id }) => [id, standardGroup(id)])),

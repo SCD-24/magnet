@@ -11,7 +11,6 @@ import {
   useFixedClock,
 } from './support/visual';
 
-/** Widest viewport where the rail lives in the header's drawer (MOBILE_MAX_WIDTH). */
 const DRAWER_MAX_WIDTH = 639;
 const PANEL_NAME = '@triage-bot details';
 const AUTH = { Authorization: `Bearer ${ACCESS_TOKEN}` };
@@ -23,16 +22,10 @@ const PLAN_SEEDS = { plans: 'seeded', standards: 'pending', health: 'listed' };
 
 useFixedClock();
 
-/** Puts a body to a mock route as the signed-in user. */
 async function put(request: APIRequestContext, path: string, data: unknown): Promise<void> {
   expect((await request.put(`${MOCK_URL}${path}`, { headers: AUTH, data })).ok()).toBe(true);
 }
 
-/**
- * Resets the mock, switches the development routes on, seeds, then signs in. It does not use
- * `openApp`: the app reads the feature probe when the session is ready and again on each new
- * ready, and the routes are still switched on before sign-in.
- */
 async function openDevelopmentApp(
   page: Page,
   request: APIRequestContext,
@@ -45,7 +38,6 @@ async function openDevelopmentApp(
   await signInWithStream(page);
 }
 
-/** Opens the Development page through the account menu and the settings sidebar. */
 async function openDevelopmentPage(page: Page): Promise<void> {
   if ((page.viewportSize()?.width ?? Infinity) <= DRAWER_MAX_WIDTH) {
     await page.getByRole('button', { name: 'Open agent list' }).click();
@@ -58,7 +50,6 @@ async function openDevelopmentPage(page: Page): Promise<void> {
   await expect(page.getByRole('form', { name: 'Standards' })).toBeVisible();
 }
 
-/** Opens the agent's details and returns the panel, a side panel or a sheet. */
 async function openPanel(page: Page): Promise<Locator> {
   await page.locator('.chat-header-toggle').click();
   const panel = page
@@ -68,7 +59,6 @@ async function openPanel(page: Page): Promise<Locator> {
   return panel;
 }
 
-/** Opens the open plan's card on the panel's Plans tab. */
 async function openPlan(page: Page): Promise<Locator> {
   const panel = await openPanel(page);
   await panel.getByRole('tab', { name: 'Plans needs you' }).click();
@@ -77,7 +67,6 @@ async function openPlan(page: Page): Promise<Locator> {
   return plan;
 }
 
-/** Grows the viewport by however much the target's scrolling parent overflows, so none is cut. */
 async function fitScroller(page: Page, target: Locator): Promise<void> {
   const overflow = await target.evaluate((el) => {
     let node = el.parentElement;
@@ -89,7 +78,6 @@ async function fitScroller(page: Page, target: Locator): Promise<void> {
   await page.setViewportSize({ width: size.width, height: size.height + overflow });
 }
 
-/** Scrolls the element to the top of its scrolling parent. */
 async function scrollToTop(target: Locator): Promise<void> {
   await target.evaluate((el) => el.scrollIntoView({ block: 'start' }));
 }

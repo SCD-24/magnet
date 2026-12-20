@@ -1,4 +1,3 @@
-//! `ConvertApprovalToRule` for `internal:*` destinations (DB-gated on `DATABASE_URL`, fake clients).
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -38,7 +37,6 @@ fn internal_request(seed: &Seed) -> ActionRequest {
     req
 }
 
-/// Proposes `req` (an ask rule is seeded), approves it, and returns the approval id.
 async fn approved(seed: &Seed, h: &Harness, req: &ActionRequest) -> String {
     approved_as(seed, h, req, USER_TOKEN).await
 }

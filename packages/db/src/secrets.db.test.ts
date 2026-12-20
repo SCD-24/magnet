@@ -32,13 +32,11 @@ const INJECTIONS_SQL = `INSERT INTO runtime.user_secret (user_id, name, host, sc
   VALUES ($1, 'komodo', $2, $3, $4::jsonb)`;
 const MAX_HEADER_NAME = 128;
 
-/** One injection entry; `over` replaces or adds keys. */
 const entry = (name: unknown, over: object = {}) => ({ in: 'header', name, secret: true, ...over });
 const KEY = entry('X-Api-Key');
 const PAIR = [KEY, entry('X-Api-Secret', { secret: false })];
 const withSecond = (second: unknown): unknown[] => [KEY, second];
 
-/** Injection lists a `headers` row must not hold, by what is wrong with them. */
 const BAD_INJECTIONS: [string, unknown][] = [
   ['no entry', []],
   ['one entry', [KEY]],
@@ -81,7 +79,6 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
     await c.end();
   });
 
-  /** Runs `fn` as `role` for `user` in a transaction that is always rolled back. */
   async function asRole(role: string, user: string, fn: () => Promise<void>): Promise<void> {
     await c.query('BEGIN');
     try {
@@ -135,8 +132,6 @@ describe.skipIf(!dbUrl)('user secrets migration 0086 (integration)', () => {
 
   it('keeps one secret per name and one live secret per host', async () => {
     await asRole('platform_api_secrets', A, async () => {
-      // W8 (#45): a secret that lists no agent is nobody's and clashes with nothing, so the
-      // host clash needs a common ticked agent.
       const first = await insertSecretRequest(c, { userId: A, ...REQUEST, agentIds: [A] });
       const sql = `INSERT INTO runtime.user_secret (user_id, name, host, scheme, agent_ids)
         VALUES ($1, $2, $3, $4, ARRAY[$1])`;

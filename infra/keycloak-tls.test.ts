@@ -9,11 +9,6 @@ import { parse, parseAllDocuments } from 'yaml';
 import { writeKeycloakCert } from '../scripts/dev-tls-init.mjs';
 import { OURS, fakeKcadm, realmJson, upgradeScript } from './keycloak-upgrade-harness';
 
-/**
- * #919/#933: Keycloak serves an https listener (Helm: keycloakTls.enabled; Compose: always, dev CA) and the
- * realm-security hook talks https to it, trusting the CA through a truststore the script builds. Renders and
- * fakes only: no Keycloak, keytool or cluster runs here.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -128,10 +123,8 @@ describe('static wiring (no helm needed)', () => {
     );
     const hook = compose.services['keycloak-realm-security'];
     expect(hook?.environment?.['KC_URL']).toBe('https://keycloak:8443');
-    // Only the CA certificate is mounted into the hook, never Keycloak's key.
     expect(hook?.volumes?.join(' ')).toContain('/keycloak/ca.crt:/keycloak-ca/ca.crt:ro');
     expect(hook?.volumes?.join(' ')).not.toContain('tls.key');
-    // 8443 stays inside the Compose network.
     expect(JSON.stringify(compose.services['keycloak'])).not.toContain('8443:8443');
   });
 });
@@ -163,7 +156,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     expect(pod?.volumes?.find((v) => v.name === 'keycloak-ca')?.secret?.secretName).toBe(
       'magnet-keycloak-tls',
     );
-    // Only ca.crt reaches the hook, not the key.
     expect(JSON.stringify(pod?.volumes)).not.toContain('tls.key');
   });
 
@@ -179,7 +171,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     const docs = render([...SELFHOST, '--set', 'keycloakTls.enabled=true']);
     const rule = hookRule(docs);
     expect(rule?.ports?.map((p) => p.port)).toEqual([8443]);
-    // The shared HTTP-port rule no longer lists the hook.
     const http = kcPolicy(docs)?.spec?.ingress?.filter((r) =>
       r.ports?.some((p) => p.port === 8080),
     );
@@ -221,8 +212,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     expect(jobEnv(docs)['KC_URL']).toBe('https://kc.example.internal/auth');
   });
 
-  // NOTES.txt is printed by install/upgrade only, not by `helm template`. #919: an install that leaves Keycloak
-  // on plain HTTP says so; the default render stays valid, so this is a warning and not a refusal (an allowPlaintext opt-out defaulting false would fail it).
   const notes = (args: string[]): string => {
     const res = spawnSync(
       'helm',
@@ -244,7 +233,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', 
     expect(notes([...SELFHOST, '--set', 'keycloak.enabled=false'])).not.toContain(WARNING);
   });
 
-  // #919 (security review I1 on #1244): the hook sentence names the URL the hook really uses, or is left out.
   const flat = (text: string): string => text.replace(/\s+/g, ' ');
   const HOOK = 'The realm-security hook Job sends the master-realm admin password to';
 
@@ -308,7 +296,6 @@ describe('apply-realm-security.sh with KC_CA_FILE (fake keytool and kcadm)', () 
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const ca = join(dir, 'ca.crt');
   writeFileSync(ca, 'PEM\n');
-  // A fake keytool: logs argv, creates the keystore file it is told to, or fails when FAKE_KEYTOOL_FAIL is set.
   const keytool = join(dir, 'keytool');
   writeFileSync(
     keytool,
@@ -322,7 +309,6 @@ describe('apply-realm-security.sh with KC_CA_FILE (fake keytool and kcadm)', () 
   );
   chmodSync(keytool, 0o755);
 
-  // Wraps the shared fake kcadm and records, per call, whether KC_CLI_TRUSTSTORE_PASSWORD was set.
   const kcadm = join(dir, 'kcadm.sh');
   writeFileSync(
     kcadm,
@@ -376,12 +362,9 @@ describe('apply-realm-security.sh with KC_CA_FILE (fake keytool and kcadm)', () 
     const login = r.calls.find((c) => c.startsWith('config credentials'));
     expect(login).toMatch(/--server https:\/\/keycloak:8443 /);
     expect(login).toMatch(/--truststore \S+\.truststore\.p12/);
-    // The password reaches kcadm through KC_CLI_TRUSTSTORE_PASSWORD for every call (kcadm keeps only the path),
-    // not as an argument.
     expect(login).not.toContain('--trustpass');
     expect(r.tpLog).toHaveLength(r.calls.length);
     expect(r.tpLog.every((t) => t === 'tp=set')).toBe(true);
-    // The admin password is still not an argument.
     expect(login).toContain('[pw=s3cret]');
     expect(login?.split(' [pw=')[0]).not.toContain('s3cret');
   });
@@ -421,12 +404,10 @@ describe('apply-realm-security.sh with KC_CA_FILE (fake keytool and kcadm)', () 
     );
     expect(r.status, r.stderr).toBe(0);
     const gets = r.calls.filter((c) => c.startsWith('get '));
-    // the realm sign-up read, the magnet-web client, the client list and the identity providers
     expect(gets.some((c) => c.startsWith('get realms/'))).toBe(true);
     expect(gets.some((c) => c.includes('clientId=magnet-web'))).toBe(true);
     expect(gets.some((c) => c.startsWith('get identity-provider/instances'))).toBe(true);
     expect(gets.length).toBeGreaterThanOrEqual(5);
-    // every kcadm call, whatever the mode, carries the truststore and the token file, and none updates
     for (const c of r.calls) {
       expect(c).toMatch(/--truststore \S+\.truststore\.p12/);
       expect(c).toMatch(/--config \S+/);

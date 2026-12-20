@@ -14,7 +14,6 @@ import type {
 
 const HIGH_RISK = new Set(['write_irreversible', 'spend']);
 const NOTIFY_TEXT_MAX = 8000;
-// Only this user's agent.reply: the id comes from the workflow, so it is not trusted to name any event.
 const SELECT_REPLY_TEXT = `SELECT payload->>'text' AS text FROM event_log.event
   WHERE id = $1 AND user_id = $2 AND type = 'agent.reply'`;
 const DEFAULT_BATCH_SECS = 60;
@@ -22,7 +21,6 @@ const DEFAULT_TIMEZONE = 'UTC';
 const SUMMARY_FIELDS = ['kind', 'tool_ref', 'destination'];
 const FALLBACK_SUMMARY = 'Action requires approval';
 
-/** Route response of the ChannelLinks service, as far as delivery needs it. */
 export interface RouteResponse {
   destination?: { kind: string; externalUserId: string; address: string };
   quietStartMin?: number;
@@ -31,7 +29,6 @@ export interface RouteResponse {
   batchWindowSecs: number;
 }
 
-/** Dependencies of the delivery activities; absent clients disable delivery. */
 export interface DeliveryDeps {
   pool: pg.Pool;
   notify?: (req: NotifyRequest) => Promise<void>;
@@ -41,7 +38,6 @@ export interface DeliveryDeps {
   signalDigest?: (input: { userId: string; agentId: string; items: DigestRef[] }) => Promise<void>;
 }
 
-/** Row of policy.approval as selected for prompts. */
 export interface ApprovalRow {
   id: string;
   risk_class: string;
@@ -73,12 +69,6 @@ function summarize(action: unknown): string {
   return parts.length === 0 ? FALLBACK_SUMMARY : parts.join(' · ');
 }
 
-/**
- * Build the prompt of an approval row. High-risk approvals (write_irreversible, spend) are marked
- * `webOnly` (channel-gateway then builds the web link from its own WEB_APP_URL) and never carry
- * the channel code; others carry the code.
- * @param row - policy.approval row.
- */
 export function toPrompt(row: ApprovalRow): ApprovalPrompt {
   const base = {
     approvalId: row.id,
@@ -109,10 +99,6 @@ function toRoute(res: RouteResponse): NotificationRoute {
   };
 }
 
-/**
- * Create the delivery activities. Without a configured gateway/registry they no-op.
- * @param deps - pool and optional notify/ChannelLinks/digest clients.
- */
 export function createDeliveryActivities(deps: DeliveryDeps): DeliveryActivities {
   return { ...clientActivities(deps), ...dbActivities(deps) };
 }
@@ -126,9 +112,6 @@ type ClientActivities = Omit<DeliveryActivities, keyof DbActivities>;
 function dbActivities(deps: DeliveryDeps): DbActivities {
   return {
     async loadReplyText({ userId, replyEventId, threadId }) {
-      // A thread archived while the task ran (/archive, /rewind) gets no more output, and a
-      // channel must not be told about it either (#1214). No threadId: a workflow started before
-      // this check existed, which is delivered as before.
       if (threadId !== undefined && (await isThreadArchived(deps.pool, userId, threadId))) {
         return null;
       }

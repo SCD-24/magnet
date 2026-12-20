@@ -97,7 +97,6 @@ describe('AuthModeSwitch', () => {
     const toggle = await findSwitch();
     toggle.focus();
     expect(toggle).toHaveFocus();
-    // A native checkbox is operated by Space; jsdom has no key-to-click step, so send the click.
     expect(toggle).toHaveAttribute('type', 'checkbox');
     expect(toggle).not.toHaveAttribute('tabindex', '-1');
     fireEvent.click(document.activeElement as Element);

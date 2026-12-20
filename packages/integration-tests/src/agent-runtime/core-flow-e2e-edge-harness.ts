@@ -1,9 +1,3 @@
-/*
- * The in-process edge of the core-flow stack (#261): platform-api's `createRoutes` and `/v1/stream`
- * hub, event-ingestion's `createMessagesHandler` (both on one HTTP listener) and memory-engine's
- * MemoryContext handlers (a gRPC listener), each on its manifest service login. Never imported by
- * production code (excluded from the build).
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createPool } from '@magnet/db';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
@@ -17,17 +11,14 @@ import type { E2E } from '../platform-api/model-e2e-harness.js';
 import { createRoutes } from '../../../../services/platform-api/src/routes.js';
 import { createStream } from '../../../../services/platform-api/src/stream.js';
 
-/** Teardown step. */
 export type Closer = () => Promise<void>;
 
-/** The service logins (DATABASE_URL values) the edge connects with. */
 export interface EdgeDatabaseUrls {
   platformApi: string;
   eventIngestion: string;
   memoryEngine: string;
 }
 
-/** The running edge. */
 export interface Edge {
   http: HttpServer;
   memory: GrpcServer;
@@ -44,12 +35,6 @@ function dispatch(
   };
 }
 
-/**
- * Start the edge listeners on 127.0.0.1 ephemeral ports.
- * @param e2e - platform-api model e2e harness (registry / gateway clients).
- * @param urls - the manifest service logins.
- * @param closers - receives a teardown step per resource started.
- */
 export async function startEdge(
   e2e: E2E,
   urls: EdgeDatabaseUrls,
@@ -66,7 +51,6 @@ export async function startEdge(
     poolFor(urls.eventIngestion),
     poolFor(urls.memoryEngine),
   ];
-  // Plaintext gRPC listener without a peer identity: dev-only opt-in for the edge's lifetime.
   vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
   closers.push(async () => {
     vi.unstubAllEnvs();

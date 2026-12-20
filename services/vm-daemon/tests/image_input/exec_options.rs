@@ -1,11 +1,3 @@
-//! Proofs on the built image of the `exec` options: a working directory, the network and file
-//! rules of safe and registries units, and the verify user. The VMs run the tcp transport, where
-//! the daemon refuses registries. So the units of those rules are the `systemd-run` lines the
-//! daemon generates, run as root in the VM; the signed inputs go through the daemon itself.
-//!
-//! An overlay over the home filesystem and a named network namespace need kernel features and
-//! privileges a container may lack: the tests that need one probe for it first and skip without.
-
 use std::sync::Arc;
 
 use serde_json::{json, Value};
@@ -16,13 +8,9 @@ use vm_daemon::transport::Transport;
 use super::keys::{signed_request, trust_guard};
 use super::*;
 
-/// The daemon's health port: it listens in the VM's own network namespace.
 const HEALTH_PORT: &str = "4230";
-/// The port of the listener in the throwaway network namespace; nothing else in the VM uses it.
 const NETNS_PORT: &str = "3127";
 
-/// Prints `if <name>` for every interface of its network namespace, then how a connect to
-/// `127.0.0.1:PORT` ended. Reads `/proc/net/dev`: the unit's address families shut out netlink.
 const NETWORK_PROBE: &str = r#"
 import errno, socket
 for line in open("/proc/net/dev").read().splitlines()[2:]:
@@ -33,7 +21,6 @@ except OSError as e:
     print("connect", errno.errorcode.get(e.errno, "failed"))
 "#;
 
-/// Answers every connection to `127.0.0.1:PORT` with `netns-hello`.
 const NETNS_LISTENER: &str = r#"
 import socket
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -42,24 +29,16 @@ while True:
     c, _ = s.accept(); c.sendall(b"netns-hello"); c.close()
 "#;
 
-/// Prints what `127.0.0.1:PORT` answers; fails when nothing listens there.
 const NETNS_CLIENT: &str = r#"
 import socket
 print(socket.create_connection(("127.0.0.1", PORT), 2).recv(64).decode())
 "#;
 
-/// Mounts and unmounts a throwaway overlay, mounted under `/run`, whose layers are on the home
-/// filesystem as a safe run's are, and removes it all. Exits 0 when the mount worked. `ID` is
-/// replaced by a name of the test's own.
 const OVERLAY_PROBE: &str = "d=/home/.magnet-probe-ID m=/run/magnet-probe-ID; \
     mkdir -p $d/lower $d/upper $d/work $m && \
     mount -t overlay overlay -o lowerdir=$d/lower,upperdir=$d/upper,workdir=$d/work,nosuid,nodev $m; \
     rc=$?; [ $rc -eq 0 ] && umount $m; rm -rf --one-file-system $d; rmdir $m; exit $rc";
 
-/// Prints the names of the processes the unit sees, whether the agent's run directory (the
-/// X cookie and socket) can be listed or read, and what a `ptrace(PTRACE_TRACEME)` call returns:
-/// 0 means it was allowed. `RUN` is replaced by the agent's run directory. A process that exits
-/// between the `/proc` listing and the read is skipped; any other read error still fails the probe.
 const FENCE_PROBE: &str = r#"
 import ctypes, errno, os
 def comm(pid):
@@ -78,7 +57,6 @@ r = libc.ptrace(0, 0, 0, 0)
 print("ptrace", r, errno.errorcode.get(ctypes.get_errno(), "none"))
 "#;
 
-/// A manager that only builds the unit command lines of a daemon on `transport`.
 pub(super) fn manager(transport: Transport) -> DesktopManager {
     let cfg = DesktopConfig {
         transport,
@@ -87,19 +65,16 @@ pub(super) fn manager(transport: Transport) -> DesktopManager {
     DesktopManager::new(Arc::new(FakeHost::new()), cfg)
 }
 
-/// Runs `cmd` as root in the VM.
 pub(super) fn run_cmd(vm: &Vm, cmd: &Cmd) -> Out {
     let mut args = vec![cmd.program.as_str()];
     args.extend(cmd.args.iter().map(String::as_str));
     exec(vm, &args)
 }
 
-/// The agent's home in the VM.
 pub(super) fn home_of(id: &str) -> String {
     format!("/home/{}", user_of(id))
 }
 
-/// A signed `AgentInput` as the Computer Runtime; returns its result.
 pub(super) async fn input(
     vm: &Vm,
     id: &str,
@@ -114,7 +89,6 @@ pub(super) async fn input(
     Ok(out.into_inner().result)
 }
 
-/// Starts the agent's desktop and waits until its X server answers; returns the display.
 pub(super) async fn x_desktop(vm: &Vm, id: &str) -> i32 {
     let display = next_display();
     ensure_on(vm, id, false, display).await;
@@ -124,13 +98,10 @@ pub(super) async fn x_desktop(vm: &Vm, id: &str) -> i32 {
     display
 }
 
-/// The shell command that runs the Python `script`, which holds no single quote.
 fn python(script: &str) -> String {
     format!("python3 -u -c '{script}'")
 }
 
-/// Runs `command` in the `exec` unit `m` generates for the agent with `opts`, as root in the VM,
-/// after the slice cap the daemon sets first. `name` makes the unit's name unique.
 fn run_exec(
     vm: &Vm,
     m: &DesktopManager,
@@ -148,7 +119,6 @@ fn run_exec(
     )
 }
 
-/// The file rules of a registries unit for `folder` in `home`, without its network namespace.
 fn layering(home: &str, folder: &str) -> ExecOpts {
     let props = vec![
         format!("ReadOnlyPaths={home}"),
@@ -162,13 +132,10 @@ fn layering(home: &str, folder: &str) -> ExecOpts {
     }
 }
 
-/// Whether `path` exists in the VM.
 fn exists(vm: &Vm, path: &str) -> bool {
     exec(vm, &["test", "-e", path]).ok()
 }
 
-/// A signed `exec` with only a `cwd` runs in that folder, and one that names a missing folder
-/// fails and its command does not run.
 #[tokio::test]
 async fn an_exec_with_a_cwd_runs_in_that_folder_and_a_missing_folder_runs_nothing() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -198,8 +165,6 @@ async fn an_exec_with_a_cwd_runs_in_that_folder_and_a_missing_folder_runs_nothin
     stop(&vm, &id).await;
 }
 
-/// A unit with the properties of a safe run has only `lo` and cannot connect to a port that
-/// listens in the VM's own network namespace.
 #[tokio::test]
 async fn a_safe_unit_has_only_loopback_and_cannot_connect_to_the_vms_own_namespace() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -209,7 +174,6 @@ async fn a_safe_unit_has_only_loopback_and_cannot_connect_to_the_vms_own_namespa
     let outside = sh(&vm, &probe).must("probe the VM's own namespace");
     assert!(outside.contains("connect ok"), "{outside}");
 
-    // A safe run's home is what its own properties bind: without them the unit starts in `/`.
     let opts = ExecOpts {
         working_dir: Some("/".into()),
         mode: ExecMode::Safe(Vec::new()),
@@ -225,8 +189,6 @@ async fn a_safe_unit_has_only_loopback_and_cannot_connect_to_the_vms_own_namespa
     stop(&vm, &id).await;
 }
 
-/// With the home read-only, the folder writable and its `.git` read-only, a unit writes only
-/// into the folder outside `.git`; a folder without `.git` still starts.
 #[tokio::test]
 async fn a_read_only_home_leaves_only_the_folder_writable_and_its_git_read_only() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -253,7 +215,6 @@ async fn a_read_only_home_leaves_only_the_folder_writable_and_its_git_read_only(
     stop(&vm, &id).await;
 }
 
-/// A unit of the verify user with `ProtectHome=tmpfs` sees no home and cannot read an agent's file.
 #[tokio::test]
 async fn a_unit_of_the_verify_user_cannot_see_or_read_an_agents_home() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -276,8 +237,6 @@ async fn a_unit_of_the_verify_user_cannot_see_or_read_an_agents_home() {
     stop(&vm, &id).await;
 }
 
-/// On the tcp transport the daemon refuses a signed `exec` with `net: registries`: the command
-/// does not run and no namespace is made.
 #[tokio::test]
 async fn an_exec_with_registries_is_refused_on_tcp_and_nothing_runs() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -297,8 +256,6 @@ async fn an_exec_with_registries_is_refused_on_tcp_and_nothing_runs() {
     stop(&vm, &id).await;
 }
 
-/// A signed safe `exec` that writes and deletes files in its folder leaves the folder as it was
-/// and reports both paths. Skipped where the VM cannot mount an overlay on its home filesystem.
 #[tokio::test]
 async fn a_safe_exec_leaves_the_folder_unchanged_and_reports_what_it_discarded() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -327,8 +284,6 @@ async fn a_safe_exec_leaves_the_folder_unchanged_and_reports_what_it_discarded()
     stop(&vm, &id).await;
 }
 
-/// A listener bound in a named network namespace answers a unit with `NetworkNamespacePath=`
-/// and nothing in the VM's own namespace. Skipped where the VM cannot make a network namespace.
 #[tokio::test]
 async fn a_listener_in_a_named_namespace_is_reached_only_from_a_unit_in_that_namespace() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -375,11 +330,6 @@ async fn a_listener_in_a_named_namespace_is_reached_only_from_a_unit_in_that_nam
     stop(&vm, &id).await;
 }
 
-/// An unattended `exec` (#860 F3, infosec M1) sees none of the desktop's processes (its own PID
-/// namespace and `/proc`, so `/proc/<pid>/root` of the Xvfb and the window manager is out of
-/// reach), cannot list the run directory with the cookie, and `ptrace` is refused. An attended
-/// `exec` of the same agent still sees the desktop's processes. Run on the tcp transport, which
-/// the VMs use, and on vsock.
 #[tokio::test]
 async fn an_unattended_exec_cannot_see_the_desktops_processes_or_ptrace_them() {
     let Some(vm) = vm(Role::Isolated) else { return };

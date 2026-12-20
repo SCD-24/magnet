@@ -8,13 +8,6 @@ import {
 } from '@playwright/test';
 import { expectScreen, isMobileProject, openApp, useFixedClock } from './support/visual';
 
-/**
- * Buttons, inputs and selects in every state of docs/design/visual-spec.md section 3, rendered by
- * the app's shared stylesheet on a fixture sheet laid over the signed-in app. Computed styles pin
- * the numbers; the snapshots pin the look in light and dark. Under a coarse pointer (the mobile
- * projects) the sheet is captured once more as button-input-states-touch.
- */
-
 useFixedClock();
 
 const FIXTURE = `
@@ -44,7 +37,6 @@ const FIXTURE = `
   </div>
 </section>`;
 
-/** Resolves a theme custom property to the colour the browser computes for it. */
 async function color(page: Page, token: string): Promise<string> {
   return page.evaluate((name) => {
     const probe = document.createElement('span');
@@ -238,7 +230,6 @@ test.describe('touch targets', () => {
     test.skip(!isMobileProject(info.project.name), 'coarse-pointer snapshot is mobile only');
     await open(page, request);
     await checkTouchTargets({ page, request });
-    // The phone is narrower than the three-column sheet: stack the fields.
     await page
       .locator('.states-grid')
       .evaluate((grid) => ((grid as HTMLElement).style.gridTemplateColumns = 'minmax(0, 1fr)'));

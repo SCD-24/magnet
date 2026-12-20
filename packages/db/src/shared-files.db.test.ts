@@ -46,7 +46,6 @@ describe.skipIf(!dbUrl)('shared files (0026, integration)', () => {
         await asTenant(c, NO_TENANT);
         expect((await c.query('SELECT id FROM computer.shared_file')).rowCount).toBe(0);
         await asTenant(c, A);
-        // WITH CHECK: a row for another tenant is rejected.
         await expectDenied(
           c,
           FILE_SQL,
@@ -282,7 +281,6 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
     await put('data.csv', 1);
     await deleteSharedFile(deps, { userId: user, path: 'data.csv', actor, expectedVersion: 2 });
     expect(await put('data.csv', 0)).toMatchObject({ version: 3 });
-    // A writer that last saw the deleted file is refused, not handed the new one.
     await expect(put('data.csv', 2)).rejects.toMatchObject({ ...stale, actualVersion: 3 });
     await expect(put('data.csv', 1)).rejects.toMatchObject(stale);
 
@@ -340,7 +338,6 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
       trust: 'untrusted',
     });
 
-    // computer_service may not claim to be the user, and the denied write leaves nothing behind.
     const before = store.objects.size;
     await expect(
       putSharedFile(

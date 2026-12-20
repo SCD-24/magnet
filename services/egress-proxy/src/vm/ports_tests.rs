@@ -1,6 +1,3 @@
-//! Non-web port policy: the switch, its env parsing, the gate key per port and
-//! the idle timeout per port class.
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -19,8 +16,6 @@ use crate::decision::{APPROVAL_REQUIRED, DESTINATION_NOT_ALLOWED, PORT_NOT_ALLOW
 
 const GIT: &str = "git.example.com";
 
-/// Allows exactly the listed `(host, wire port)` pairs, as the Guard keys them,
-/// and records what it was asked and what it raised.
 pub(crate) struct KeyedGuard {
     allowed: Vec<(String, u16)>,
     pub(crate) asked: Mutex<Vec<(String, u16)>>,

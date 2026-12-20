@@ -12,21 +12,18 @@ const HANDLE_SQL = `INSERT INTO registry.handle (handle, agent_id, owner_id, sta
   VALUES ($1, $2, $3, 'active')`;
 const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth)
   VALUES ($1, $2, $3, 'normal', 0)`;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 
 type Json = Record<string, unknown>;
 
 describe.skipIf(!dbUrl)('runWorkItemCall (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
-  // The worker's own role cannot run the work-item functions; the executor switches role itself.
   const worker = new pg.Pool({ connectionString: dbUrl });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   afterAll(async () => {
     await Promise.all([worker.end(), admin.end()]);
   });
 
-  /** Two agents of a fresh tenant, each with a handle and a task. */
   async function seed() {
     const [user, lead, peer, leadTask, peerTask] = [ulid(), ulid(), ulid(), ulid(), ulid()];
     const handles = {

@@ -26,7 +26,6 @@ const EVENT_SQL = `INSERT INTO event_log.event (id, agent_id, type, payload, occ
 const a1 = fixture('A1');
 const b1 = fixture('B1');
 
-/** Seed users A and B, agent a1 owned by A and b1 owned by B (as the migrator). */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `ab-${A}`]);
@@ -76,7 +75,7 @@ describe.skipIf(!dbUrl)('usage.agent_period_spend (0049, integration)', () => {
   it('sums the period in the zone, flags estimates and stays inside the tenant', async () => {
     await inTx(async (c) => {
       await seed(c);
-      const at = new Date('2026-10-25T22:45:00Z'); // 23:45 Berlin on the 25th, DST ends that night
+      const at = new Date('2026-10-25T22:45:00Z');
       const events: [string, Date, Record<string, unknown>][] = [
         ['P1', new Date('2026-10-25T21:30:00Z'), { costUsdMicros: 100, pricingKnown: true }],
         ['P2', new Date('2026-10-25T22:00:00Z'), { costUsdMicros: 40, costEstimated: true }],

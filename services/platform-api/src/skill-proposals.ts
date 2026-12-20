@@ -30,15 +30,10 @@ import {
 } from './skills-store.js';
 import type { SkillsDeps } from './skills.js';
 
-/** Path of the proposal list (GET; `?status=pending|all`). */
 export const PROPOSALS_PATH = '/v1/me/skill-proposals';
-/** Path of one proposal (GET); capture 1 is the proposal id. */
 export const PROPOSAL_PATH = /^\/v1\/me\/skill-proposals\/([^/]+)$/;
-/** Path of deciding one proposal (POST); captures: proposal id, `accept` or `reject`. */
 export const PROPOSAL_DECIDE_PATH = /^\/v1\/me\/skill-proposals\/([^/]+)\/(accept|reject)$/;
-/** Path of making a skill reach every agent (POST); capture 1 is the skill key. */
 export const SKILL_WIDEN_PATH = /^\/v1\/me\/skills\/([^/]+)\/widen$/;
-/** Path of the review badge counts (GET). */
 export const REVIEW_SUMMARY_PATH = '/v1/me/review/summary';
 
 const HTTP_OK = 200;
@@ -47,18 +42,14 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
-/** Longest JSON encoding of one character: a six-byte `\uXXXX` escape. */
 const UTF8_MAX_BYTES = 6;
-/** Room for the JSON braces, the keys and escapes' overhead. */
 const ENVELOPE_BYTES = 256;
-/** Bytes of an accept body holding the longest texts. */
 const MAX_BODY_BYTES =
   (SKILL_NAME_MAX + SKILL_DESCRIPTION_MAX + SKILL_INSTRUCTIONS_MAX) * UTF8_MAX_BYTES +
   ENVELOPE_BYTES;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const BASE = 'http://localhost';
 
-/** One request to a proposal route. */
 interface Ctx {
   deps: SkillsDeps;
   userId: string;
@@ -66,11 +57,9 @@ interface Ctx {
   res: ServerResponse;
 }
 
-/** Why an accept was refused. */
 export type AcceptRefusal =
   'not_found' | 'already_decided' | 'base_changed' | 'skill_gone' | 'key_taken' | 'skill_limit';
 
-/** Thrown inside the accept transaction so nothing it wrote is committed. */
 export class AcceptRefused extends Error {
   constructor(readonly reason: AcceptRefusal) {
     super(reason);
@@ -86,11 +75,6 @@ const REFUSALS: Record<AcceptRefusal, [number, string]> = {
   skill_limit: [HTTP_CONFLICT, 'too many custom skills'],
 };
 
-/**
- * Whether a request is one of the proposal review routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isSkillProposalsRoute(method: string | undefined, path: string): boolean {
   if (path === PROPOSALS_PATH || path === REVIEW_SUMMARY_PATH || PROPOSAL_PATH.test(path)) {
     return method === 'GET';
@@ -130,7 +114,6 @@ function inUser<T>(c: Ctx, fn: (client: pg.PoolClient) => Promise<T>): Promise<T
   return withUserContext(c.deps.pool, c.userId, fn);
 }
 
-/** The names of the agents the registry knows for the caller; an unknown one is left out. */
 async function agentNames(c: Ctx, ids: readonly string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   await Promise.all(
@@ -142,9 +125,7 @@ async function agentNames(c: Ctx, ids: readonly string[]): Promise<Map<string, s
           includeArchived: true,
         });
         if (agent.name !== '') names.set(agentId, agent.name);
-      } catch {
-        // The name is optional: a missing agent or a registry failure leaves it out.
-      }
+      } catch {}
     }),
   );
   return names;
@@ -171,7 +152,6 @@ async function listRoute(c: Ctx): Promise<void> {
   sendJson(c.res, HTTP_OK, body);
 }
 
-/** Answer one proposal with the approved texts of its skill now. */
 async function sendProposal(c: Ctx, row: ProposalRow, skills: readonly Skill[]): Promise<void> {
   const names = await agentNames(c, [row.agentId]);
   sendJson(c.res, HTTP_OK, toWire(row, skills, names.get(row.agentId)));
@@ -186,7 +166,6 @@ async function getRoute(c: Ctx, id: string): Promise<void> {
   await sendProposal(c, row, skills);
 }
 
-/** Apply a kind `update` proposal through the user edit path, if its base is still the head. */
 async function applyUpdate(
   client: pg.PoolClient,
   userId: string,
@@ -204,7 +183,6 @@ async function applyUpdate(
   if (saved === undefined) throw new AcceptRefused('skill_gone');
 }
 
-/** Apply a kind `new` proposal through the user create path, scoped to the proposing agent. */
 async function applyNew(
   client: pg.PoolClient,
   userId: string,
@@ -219,24 +197,10 @@ async function applyNew(
     agentId: p.agentId,
   });
   if (made === 'limit') throw new AcceptRefused('skill_limit');
-  // A key reserved for a built-in skill is refused before anything is written.
   if (made === 'reserved') throw new AcceptRefused('key_taken');
-  // An invalid key cannot be filed (the table CHECK), so both refusals mean the key is taken.
   if (typeof made === 'string') throw new AcceptRefused('key_taken');
 }
 
-/**
- * Accept a pending proposal in one transaction under the per-user skills lock: the texts (the
- * user's edits over the proposal's) go through the same store path as a user edit, which appends
- * an `agent_proposal` version naming the proposal, then the proposal is marked accepted. Throws
- * {@link AcceptRefused} for a refusal, so the caller's transaction rolls back.
- * @param client - a client running under the user's RLS context, inside its transaction.
- * @param userId - tenant ULID.
- * @param id - proposal ULID.
- * @param edits - the user's edited texts.
- * @param deps - the flag that hides skill keys; a proposal for a hidden key is `not_found`.
- * @returns the accepted proposal.
- */
 export async function acceptProposal(
   client: pg.PoolClient,
   userId: string,
@@ -261,7 +225,6 @@ export async function acceptProposal(
   return decided;
 }
 
-/** The validated accept body (none sent: no edits), or undefined after answering 400 / 413. */
 async function parseAccept(c: Ctx): Promise<SkillProposalAccept | undefined> {
   if (c.req.headers['content-length'] === '0') return {};
   let raw: unknown;
@@ -297,7 +260,6 @@ async function acceptRoute(c: Ctx, id: string): Promise<void> {
   }
 }
 
-/** Reject a pending proposal under the per-user skills lock, or say why it was not. */
 async function rejectProposal(
   c: Ctx,
   client: pg.PoolClient,
@@ -326,7 +288,6 @@ function unknownSkill(res: ServerResponse): void {
 async function widenRoute(c: Ctx, key: string): Promise<void> {
   if (isHiddenSkill(c.deps, key)) return unknownSkill(c.res);
   const widened = await inUser(c, (client) => widenSkill(client, c.userId, key));
-  // A built-in without an override has no row and already reaches every agent.
   if (!widened && builtinSkill(key) === undefined) return unknownSkill(c.res);
   c.res.writeHead(HTTP_NO_CONTENT).end();
 }
@@ -338,20 +299,6 @@ async function summaryRoute(c: Ctx): Promise<void> {
   sendJson(c.res, HTTP_OK, body);
 }
 
-/**
- * Handle the proposal review routes, all for the signed-in user under RLS (another user's id is
- * 404): `GET /v1/me/skill-proposals?status=pending|all` (newest first), `GET
- * /v1/me/skill-proposals/:id`, `POST /v1/me/skill-proposals/:id/accept` (optional edited
- * `{name, description, instructions}`), `POST /v1/me/skill-proposals/:id/reject`, `POST
- * /v1/me/skills/:key/widen` (the skill reaches every agent) and `GET /v1/me/review/summary`.
- * A hidden skill key, or a proposal for one, is answered as an unknown one and is not counted.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when no proposal route matches.
- */
 export function dispatchSkillProposals(
   deps: SkillsDeps,
   userId: string,

@@ -1,26 +1,18 @@
-//! Tools of a remote MCP server: the guard builds the JSON-RPC body it signs and dispatches.
-
 use serde_json::{json, Value};
 
 use super::{Decision, STAGE_HARD};
 
-/// Tool-ref prefix of a tool served by a registered MCP server.
 pub const MCP_TOOL_PREFIX: &str = "mcp_";
 
-/// JSON-RPC version of every MCP request.
 const JSONRPC_VERSION: &str = "2.0";
 
-/// JSON-RPC method of an MCP tool call.
 const METHOD_TOOLS_CALL: &str = "tools/call";
 
-/// Whether `tool_ref` names a tool of a remote MCP server.
 #[must_use]
 pub fn is_mcp_tool(tool_ref: &str) -> bool {
     tool_ref.starts_with(MCP_TOOL_PREFIX)
 }
 
-/// The server-side `name` of MCP tool `tool_ref` (`None` for any other tool); a BLOCK unless the
-/// `proposed` `(destination, credential_handle)` are exactly the tool's `registered` ones.
 pub fn bound_tool(
     tool_ref: &str,
     proposed: (&str, &str),
@@ -42,8 +34,6 @@ pub fn bound_tool(
     Ok(Some(name.to_string()))
 }
 
-/// The RFC 8785 canonical `tools/call` request for decision `id`: `mcp_tool` is the tool's name
-/// on the server, `arguments` the caller's arguments, carried only as `params.arguments`.
 #[must_use]
 pub fn mcp_envelope(id: &str, mcp_tool: &str, arguments: &Value) -> Vec<u8> {
     let envelope = json!({

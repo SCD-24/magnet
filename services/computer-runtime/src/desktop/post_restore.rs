@@ -1,7 +1,3 @@
-//! `PostRestore` over gRPC: what the daemon of a guest restored from a snapshot runs before the
-//! guest is used again (clock resync, its own leaf certificate checked, relayed egress
-//! connections closed, `/shared` sync woken).
-
 use std::sync::PoisonError;
 use std::time::SystemTime;
 
@@ -11,7 +7,6 @@ use super::grpc::{daemon_error, desktop_client, unix_nanos};
 use super::{GrpcDesktopDriver, GuestIdentity, PostRestoreOutcome, POST_RESTORE_DEADLINE};
 use crate::driver::{DriverError, VmSpec};
 
-/// The identity state a daemon answered.
 fn identity_of(r: &PostRestoreResponse) -> GuestIdentity {
     match IdentityState::try_from(r.identity) {
         Ok(IdentityState::Valid) => GuestIdentity::Valid,
@@ -23,8 +18,6 @@ fn identity_of(r: &PostRestoreResponse) -> GuestIdentity {
 }
 
 impl GrpcDesktopDriver {
-    /// Calls `PostRestore` on the daemon of `vm` with `now`, on the cached channel (retried once
-    /// on a fresh one, as the call is idempotent), within [`POST_RESTORE_DEADLINE`].
     pub(super) async fn call_post_restore(
         &self,
         vm: &VmSpec,
@@ -55,7 +48,6 @@ impl GrpcDesktopDriver {
         }
     }
 
-    /// Notes that the daemon of `vm_id` has no `PostRestore`; logged the first time per VM only.
     fn unsupported(&self, vm_id: &str) -> PostRestoreOutcome {
         let mut seen = self
             .post_restore_unsupported

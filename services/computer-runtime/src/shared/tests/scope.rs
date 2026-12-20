@@ -1,15 +1,10 @@
-//! The agents' write scope: the pure path rule, the membership check and the VM sync RPCs.
-
 use tonic::{Code, Status};
 
 use super::*;
 use crate::files::MemRooms;
 
-/// Another agent of the same user.
 const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
-/// A room `AGENT` is made a member of.
 const ROOM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
-/// A room `AGENT` is not a member of.
 const STRANGE_ROOM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB3";
 
 #[async_trait]
@@ -24,7 +19,6 @@ impl RoomMembership for Mem {
     }
 }
 
-/// The fixture's service again, with sync writes held to `scope`.
 fn scoped(f: &Fixture, scope: SyncWriteScope) -> SharedFiles {
     let objects = Arc::new(Objects(Some(1))) as Arc<dyn ObjectStore>;
     let clock = Arc::new(FakeClock::new(1_000));
@@ -106,7 +100,6 @@ async fn enforce_takes_the_own_folder_and_member_rooms_for_every_sync_write() {
         svc.rename(c, &a, &b, None).await.unwrap();
         svc.delete(c, &b, None).await.unwrap();
     }
-    // A move across the two allowed folders, both ways.
     let (in_own, in_room) = (format!("{own}x"), format!("{room}x"));
     svc.commit(c, &in_own, SHA, 1, "", None).await.unwrap();
     svc.rename(c, &in_own, &in_room, None).await.unwrap();

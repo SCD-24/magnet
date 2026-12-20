@@ -17,7 +17,6 @@ const BUILTINS: AgentTemplateItem[] = BUILTIN_AGENT_TEMPLATES.map((t) => ({
   customized: false,
 }));
 
-/** Renders the modal with the built-in templates and the given agents. */
 function setup(agents: Agent[]): void {
   const api = { listModels: jest.fn().mockResolvedValue({ models: [] }) } as unknown as Api;
   const templates = {

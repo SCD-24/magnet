@@ -9,7 +9,6 @@ const LEAD = { id: 'a1', handle: 'atlas' };
 const BEA = { id: 'a2', handle: 'bea' };
 const AGENTS = [LEAD, BEA];
 
-/** The delegation row as the system writes it: in the child thread (its own id), room as sender thread. */
 function delegation(id = 'D1', sender = LEAD.id): ThreadItem {
   return {
     type: 'agent_message',
@@ -42,7 +41,6 @@ const searching: ThreadItem = {
   payload: { taskId: 'C1', toolRef: 'web_search', action: '', requestId: 'r1' },
 };
 
-/** The rail's trackers and the room's turns after the same stream items. */
 function sources(items: ThreadItem[]) {
   const workingFor = items.reduce(workingForReducer, initialWorkingFor).active;
   const taskTraces = items.reduce<TaskTraces>(taskTraceReducer, {});

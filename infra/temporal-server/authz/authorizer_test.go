@@ -27,7 +27,6 @@ func decide(t *testing.T, a *Authorizer, c *authorization.Claims, api, ns string
 	return res.Decision
 }
 
-// The calls each client makes in non-test code (#946 design comment, "Client usage").
 var clientCalls = map[string][]string{
 	AgentRuntime: {
 		"PollWorkflowTaskQueue", "RespondWorkflowTaskCompleted", "RespondWorkflowTaskFailed",
@@ -75,16 +74,13 @@ func TestAuthorizerDeniesAnythingElse(t *testing.T) {
 		{AgentRuntime, "UpdateNamespace", "default"},
 		{AgentWorker, "UpdateNamespace", "default"},
 		{AgentWorker, "RegisterNamespace", "default"},
-		// cluster-scope and other-service APIs, whatever the identity
 		{AgentRuntime, "ListNamespaces", ""},
 		{AgentRuntime, "GetClusterInfo", ""},
 		{AgentRuntime, "ListClusters", ""},
-		// another namespace
 		{AgentRuntime, "StartWorkflowExecution", "other"},
 		{TaskScheduler, "StartWorkflowExecution", "other"},
 		{PolicyGuard, "SignalWorkflowExecution", "other"},
 		{AgentRuntime, "StartWorkflowExecution", ""},
-		// identities outside the policy
 		{"platform-api", "StartWorkflowExecution", "default"},
 		{"agent/abc", "StartWorkflowExecution", "default"},
 		{"vm/abc", "PollActivityTaskQueue", "default"},
@@ -200,7 +196,6 @@ func TestAuthorizerAllowsTemporalInternalCallers(t *testing.T) {
 	}
 }
 
-// A public-frontend client can only ever carry AuthTypeMTLS claims, so naming itself "internal" gains nothing.
 func TestAuthorizerInternalIsNotSpoofableThroughOtherAuthTypes(t *testing.T) {
 	a := newAuthorizer(ModeEnforce, log.NewNoopLogger())
 	for _, c := range []*authorization.Claims{

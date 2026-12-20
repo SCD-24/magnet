@@ -1,6 +1,3 @@
-//! The uids and gids that own files under the home root. A new agent must not get one of them,
-//! or it would inherit another agent's old files on the workspace disk.
-
 use std::collections::HashSet;
 use std::fs;
 use std::io;
@@ -11,10 +8,6 @@ use super::session::{DesktopManager, MAX_AGENT_UID, MIN_AGENT_UID};
 use crate::error::DesktopError;
 use crate::host::{Cmd, HostError};
 
-/// Every uid and gid on any entry under `home_root`, nested files included. Symlinks are not
-/// followed (the link's own owner counts) and other filesystems are not entered. A missing root
-/// or an entry that vanished mid-walk is no failure; any other I/O error is, since an unread
-/// directory could hide an owner.
 pub(super) async fn home_owners(home_root: &str) -> Result<HashSet<u32>, DesktopError> {
     let root = PathBuf::from(home_root);
     let walked = tokio::task::spawn_blocking(move || walk(&root)).await;
@@ -24,17 +17,10 @@ pub(super) async fn home_owners(home_root: &str) -> Result<HashSet<u32>, Desktop
 
 type WalkError = (PathBuf, io::Error);
 
-/// The folder of the verify runs' caches and run trees, directly under the home root. The walk
-/// does not enter it: everything in it belongs to root or to the fixed system user of verify
-/// runs, a uid below `MIN_AGENT_UID..=MAX_AGENT_UID` that can never be given to an agent.
 const VERIFY_DIR: &str = ".magnet-verify";
 
-/// The folder of the safe runs' scratch, directly under the home root. The walk reads it only
-/// [`SCRATCH_LEVELS`] deep: its per-agent folders and every entry in them (the per-key folders
-/// and overlay layers, each owned by its agent) are counted, nothing inside them is read.
 const SCRATCH_DIR: &str = ".magnet-scratch";
 
-/// How many levels of [`SCRATCH_DIR`] the walk reads: the folder itself and each per-agent one.
 const SCRATCH_LEVELS: u32 = 2;
 
 fn walk(root: &Path) -> Result<HashSet<u32>, WalkError> {
@@ -62,9 +48,6 @@ fn walk(root: &Path) -> Result<HashSet<u32>, WalkError> {
     Ok(owners)
 }
 
-/// How many levels below the directory `path`, found in `dir`, the walk reads, given the `left`
-/// levels of `dir`: `Some(0)` does not enter it, `None` has no limit. Only the direct children
-/// [`VERIFY_DIR`] and [`SCRATCH_DIR`] of `root` are limited, never a same-named folder deeper.
 fn levels_below(root: &Path, dir: &Path, path: &Path, left: Option<u32>) -> Option<u32> {
     if dir != root {
         return left.map(|n| n.saturating_sub(1));
@@ -76,7 +59,6 @@ fn levels_below(root: &Path, dir: &Path, path: &Path, left: Option<u32>) -> Opti
     }
 }
 
-/// `symlink_metadata` of `path`; `None` when it does not exist.
 fn stat(path: &Path) -> Result<Option<fs::Metadata>, WalkError> {
     match fs::symlink_metadata(path) {
         Ok(meta) => Ok(Some(meta)),
@@ -101,8 +83,6 @@ fn failure(path: &str, reason: &str) -> DesktopError {
 }
 
 impl DesktopManager {
-    /// The uid owning the agent's home; `None` with no home. Refuses any uid outside the agent
-    /// range, so a log is never read as root or a system account.
     pub(super) async fn home_owner(&self, user: &str) -> Result<Option<u32>, DesktopError> {
         let home = self.home(user);
         let out = self
@@ -161,12 +141,11 @@ mod tests {
         let result = home_owners(dir.path().to_str().unwrap()).await;
         fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
         if readable {
-            return; // root ignores the mode, so there is no error to provoke
+            return;
         }
         assert!(result.is_err());
     }
 
-    /// Walks `root` with `locked` at mode 000; `None` when the mode does not stop a read (root).
     async fn walk_with_locked(
         root: &Path,
         locked: &Path,

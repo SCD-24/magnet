@@ -9,13 +9,10 @@ import type pg from 'pg';
 import { readRouting, writeRouting } from './model-routing-store.js';
 import type { StoredRouting } from './model-routing-store.js';
 
-/** Path of the caller's model routing (GET, PUT). */
 export const MODEL_ROUTING_PATH = '/v1/me/model-routing';
 
-/** Dependencies of the model-routing routes. */
 export interface ModelRoutingDeps {
   pool: pg.Pool;
-  /** ModelGateway client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
   models?: Client<typeof ModelGateway> | undefined;
 }
 
@@ -32,16 +29,10 @@ interface Offered {
   model: string;
 }
 
-/**
- * Whether a request is the model-routing route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isModelRoutingRoute(method: string | undefined, path: string): boolean {
   return path === MODEL_ROUTING_PATH && (method === 'GET' || method === 'PUT');
 }
 
-/** Status of one tier's choice against the models the user's connected providers offer. */
 function tierStatus(choice: ModelTierChoice, offered: Offered[]): ModelTierStatus {
   if (offered.some((o) => o.provider === choice.provider && o.model === choice.model)) return 'ok';
   return offered.some((o) => o.provider === choice.provider)
@@ -51,7 +42,6 @@ function tierStatus(choice: ModelTierChoice, offered: Offered[]): ModelTierStatu
 
 type Deciders = (Offered & { source: string })[];
 
-/** Whether the decider is offered by the user's decision models (provider and model when given). */
 function deciderOffered(d: ModelDecider, offered: Deciders): boolean {
   return offered.some(
     (o) =>
@@ -61,10 +51,6 @@ function deciderOffered(d: ModelDecider, offered: Deciders): boolean {
   );
 }
 
-/**
- * Status of the decider. The gateway omits models of unconnected sources, so a source with no
- * listed model is not connected.
- */
 function deciderStatus(d: ModelDecider, deciders: Deciders): ModelTierStatus {
   if (deciderOffered(d, deciders)) return 'ok';
   return deciders.some((o) => o.source === d.source)
@@ -143,18 +129,6 @@ async function putRouting(
   await getRouting(deps, userId, res);
 }
 
-/**
- * Handle `GET /v1/me/model-routing` (the caller's tiers with their current status, the decider,
- * `allow_stronger` and `version`; defaults at version 0 when none is stored) and
- * `PUT /v1/me/model-routing` (validate against the caller's models, then compare-and-set on
- * `expected_version`: 400 for a tier or decider not offered, 409 for a stale version).
- * @param deps - pool and ModelGateway client.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when the request is not the route.
- */
 export function dispatchModelRouting(
   deps: ModelRoutingDeps,
   userId: string,

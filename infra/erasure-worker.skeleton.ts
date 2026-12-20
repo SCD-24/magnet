@@ -1,12 +1,5 @@
 import { describe, it } from 'vitest';
 
-/**
- * #1430 (E2 slice 3): failing-test skeleton for the account-erasure worker. Design:
- * docs/architecture/account-erasure-worker.md §11. This file is NOT a test file yet: its name does
- * not match `*.test.ts`, so no suite runs it and CI is unaffected. The slice-3 PR renames it to
- * `erasure-worker.db.test.ts` (integration suite) and fills every body; until then each case fails
- * on purpose, so a half-built worker cannot be mistaken for a tested one.
- */
 const notImplemented = (id: string, what: string): never => {
   throw new Error(`not implemented: ${id}: ${what}`);
 };

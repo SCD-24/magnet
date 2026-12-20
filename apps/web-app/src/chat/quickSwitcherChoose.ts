@@ -1,37 +1,23 @@
 import type { SwitcherItem, SwitcherResult } from './quickSwitcherMatch';
 
-/** DOM id of the listbox. */
 export const LISTBOX_ID = 'qs-listbox';
 
-/** DOM id of the always-last New agent option. */
 export const NEW_OPTION_ID = 'qs-option-new';
 
-/** One selectable option: an agent or room row, or (without item) the New agent row. */
 export interface SwitcherOption {
   id: string;
   item?: SwitcherItem;
 }
 
-/**
- * Unique DOM id of an agent or room option.
- * @param item - the row.
- * @returns the id.
- */
 export function optionId(item: SwitcherItem): string {
   return `qs-option-${item.kind}-${item.id}`;
 }
 
-/**
- * Every selectable option in display order, the New agent row last.
- * @param result - the matcher result.
- * @returns the options.
- */
 export function flattenOptions(result: SwitcherResult): SwitcherOption[] {
   const rows = result.sections.flatMap((section) => section.items);
   return [...rows.map((item) => ({ id: optionId(item), item })), { id: NEW_OPTION_ID }];
 }
 
-/** Callbacks a choice may trigger. */
 export interface ChooseHandlers {
   onChooseAgent: (id: string) => void;
   onChooseRoom: (id: string) => void;
@@ -41,12 +27,6 @@ export interface ChooseHandlers {
   onClose: (options?: { focusComposer?: boolean }) => void;
 }
 
-/**
- * Performs the action of a chosen option.
- * @param option - the chosen option.
- * @param prefill - the New agent prefill (the query when nothing matched).
- * @param handlers - the callbacks.
- */
 export function chooseOption(
   option: SwitcherOption,
   prefill: string | undefined,

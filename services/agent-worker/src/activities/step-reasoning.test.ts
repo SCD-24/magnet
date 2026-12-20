@@ -5,7 +5,6 @@ import type { GenerateRequest, GenerateResult } from './index.js';
 import { allow, ask, base, harness, textRes, useRes } from './step-harness.js';
 import type { OutcomeInit, Response } from './step-harness.js';
 
-/** A reply that opens with a reasoning block of `provider`, marked by its opaque state. */
 const reasoned = (res: GenerateResult, provider: string, opaqueState: string): GenerateResult => ({
   ...res,
   provider,
@@ -17,7 +16,6 @@ const reasoned = (res: GenerateResult, provider: string, opaqueState: string): G
 const carries = (req: GenerateRequest | undefined, mark: string) =>
   JSON.stringify(req?.messages ?? []).includes(mark);
 
-/** A harness whose attempts share one checkpoint and result store, like a retried activity. */
 function retried(responses: Response[], outcomes: (OutcomeInit | Error)[]) {
   const details = { value: undefined as unknown };
   const store = memoryResultStore();
@@ -42,7 +40,6 @@ describe('runAgentStep reasoning blocks', () => {
         value: { provider: 'anthropic', text: 'thinking', opaqueState: 'sig1' },
       },
     });
-    // Nothing the step writes (turns, events) holds it.
     expect(JSON.stringify(h.queries)).not.toContain('sig1');
   });
 
@@ -66,7 +63,6 @@ describe('runAgentStep reasoning blocks', () => {
     await expect(h.acts.runAgentStep(base)).rejects.toBeDefined();
     expect((await h.acts.runAgentStep(base)).kind).toBe('replied');
     expect(carries(h.requests[1], 'sig1')).toBe(true);
-    // The restored round reads back changed (images detached), so its reasoning is not kept.
     expect(carries(h.requests[2], 'sig1')).toBe(false);
     expect(JSON.stringify(h.details.value ?? null)).not.toContain('sig1');
   });

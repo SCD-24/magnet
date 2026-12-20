@@ -1,7 +1,3 @@
-//! Sub-agent spawn and rooms end to end (DB-gated on `DATABASE_URL`): a task that runs in a room,
-//! whether or not it is in a conversation chain, and a task delegated out of a room may spawn, but
-//! never grant the rooms tool (`spawn_room_grant_refused`); a task outside any room may spawn,
-//! delegated or not.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -13,13 +9,9 @@ use policy_guard::config::SPAWN_SUBAGENT_TOOL_REF;
 use policy_guard::store::Store;
 
 const ROOM_GRANT_REFUSED: &str = "spawn_room_grant_refused";
-/// The `tools` of a spawn asking to read the room.
 const ROOMS_READ: &str = r#"[{"actions":["read"],"tool_id":"rooms"}]"#;
-/// Delegation depth of a task one delegation below a top-level task.
 const DELEGATED_DEPTH: i32 = 1;
 
-/// A `SPAWN_SUBAGENT` of `seed`'s agent asking for `tools`, as agent-runtime proposes it: only
-/// the hashes of the brief and name, and the parent agent as destination.
 fn spawn_request(seed: &Seed, tools: &str) -> ActionRequest {
     let arguments = format!(
         r#"{{"brief_sha256":"{MESSAGE_TEXT_SHA256}","isolation":null,"name_sha256":"{MESSAGE_TEXT_SHA256}","skills":[],"tools":{tools}}}"#
@@ -47,7 +39,6 @@ fn verdict(out: &ActionOutcome) -> (Outcome, &str) {
     (out.outcome(), out.reason.as_str())
 }
 
-/// Room work may spawn with no tools and is refused the rooms tool.
 async fn assert_room_spawns(h: &Harness, task: &Seed) {
     let out = spawn(h, task).await;
     assert_eq!(verdict(&out), (Outcome::Allow, "spawn_allow"));

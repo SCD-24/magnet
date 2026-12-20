@@ -1,6 +1,3 @@
-//! The clean tree of a verify run's commit, and the worker that builds it and then runs the
-//! setup and the checks on it. git never runs as root: every step is a unit of the verify user.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,14 +18,10 @@ use crate::error::DesktopError;
 use crate::host::{Cmd, Host, Limited, Limits};
 use crate::shared::run_ok;
 
-/// `error` of a run whose tree could not be built.
 pub const TREE_FAILED: &str = "verify_tree_failed";
-/// `error` of a run whose slice or folders could not be made.
 pub const START_FAILED: &str = "verify_start_failed";
-/// Bytes of a unit's own stderr that are read; a command's output comes on stdout.
 const STDERR_MAX_BYTES: usize = 4 * 1024;
 
-/// Caps the slice of the verify units; it does not outlive a boot, so it runs before each run.
 #[must_use]
 pub fn slice_limits(cfg: &DesktopConfig) -> Cmd {
     let args = [
@@ -43,9 +36,6 @@ pub fn slice_limits(cfg: &DesktopConfig) -> Cmd {
     Cmd::new("systemctl", args)
 }
 
-/// Makes the run's folders: root's (`0711`), then the verify user's (`0700`): the commit's
-/// caches, the shared stores, the bare repository, the tree and the run's home and temp
-/// folder. None of them is in a place an agent can write.
 #[must_use]
 pub fn make_dirs(places: &Places) -> [Cmd; 2] {
     let install = |mode: &str, owner: &str, dirs: Vec<String>| {
@@ -63,27 +53,20 @@ pub fn make_dirs(places: &Places) -> [Cmd; 2] {
     ]
 }
 
-/// Deletes a run's folder `run_dir`, a path the daemon built; the caches stay.
 #[must_use]
 pub fn remove_run(run_dir: &str) -> Cmd {
     Cmd::new("rm", ["-rf", "--one-file-system", "--", run_dir])
 }
 
-/// One accepted run and what its units need.
 #[derive(Debug)]
 pub(super) struct Job {
-    /// The checked request.
     pub(super) spec: VerifySpec,
-    /// The agent's repository, absolute: exactly the path that was checked.
     pub(super) repo: String,
-    /// Where the run keeps its files.
     pub(super) places: Places,
-    /// The network properties of the setup unit; empty without a setup.
     pub(super) setup_net: Vec<String>,
 }
 
 impl Job {
-    /// The run `spec` on the checked repository `repo`, with its places under `home_root`.
     pub(super) fn new(home_root: &str, spec: VerifySpec, repo: String, net: Vec<String>) -> Self {
         let (agent, key) = (&spec.agent, &spec.cache_key);
         let places = Places::new(home_root, agent, key, &spec.commit, &spec.run);
@@ -97,28 +80,19 @@ impl Job {
     }
 }
 
-/// Runs the accepted runs one at a time, on a background task.
 pub(super) struct Worker {
-    /// Runs the units.
     host: Arc<dyn Host>,
-    /// The limits of the verify slice.
     cfg: DesktopConfig,
-    /// The runs and their queue.
     pub(super) shared: Arc<Shared>,
-    /// Where the status folders live.
     pub(super) root: PathBuf,
-    /// The uid that owns the daemon's own folders: root's, 0.
     owner: u32,
 }
 
-/// Whether a command ran, exited 0 and was not killed at its time limit.
 pub(super) fn passed(result: &VerifyCheckResult) -> bool {
     result.ran && result.exit_code == 0 && !result.timed_out
 }
 
 impl Worker {
-    /// A worker that runs units through `host` and keeps the statuses under `root`; `owner`
-    /// owns the folders it may remove.
     pub(super) fn new(
         host: Arc<dyn Host>,
         cfg: DesktopConfig,
@@ -135,8 +109,6 @@ impl Worker {
         }
     }
 
-    /// Runs `first`, then every run that waits, in order. Each run ends `DONE` and its folder
-    /// is deleted, whatever happened.
     pub(super) async fn work(self, first: Job) {
         let mut next = Some(first);
         while let Some(job) = next {
@@ -150,12 +122,10 @@ impl Worker {
         }
     }
 
-    /// Whether the run is neither stopped nor finished.
     pub(super) fn live(&self, job: &Job) -> bool {
         self.shared.live(&job.spec.run)
     }
 
-    /// Builds the tree, then runs the setup and the checks. The error is the run's `error`.
     async fn steps(&self, job: &Job) -> Result<(), &'static str> {
         let (run, places, commit) = (&job.spec.run, &job.places, &job.spec.commit);
         if !self.live(job) {
@@ -184,7 +154,6 @@ impl Worker {
         self.commands(job).await
     }
 
-    /// Caps the slice, makes the run's folders and removes the agent's stale commit folders.
     async fn prepare(&self, places: &Places) -> Result<(), DesktopError> {
         run_ok(self.host.as_ref(), &slice_limits(&self.cfg)).await?;
         for cmd in make_dirs(places) {
@@ -196,9 +165,6 @@ impl Worker {
         Ok(())
     }
 
-    /// Runs the setup, then every check in order whatever the earlier ones did; no check runs
-    /// after a setup that failed, and nothing more once the run was stopped. A checked run goes
-    /// through [`Self::checked_commands`].
     async fn commands(&self, job: &Job) -> Result<(), &'static str> {
         if job.spec.checked {
             return self.checked_commands(job).await;
@@ -219,8 +185,6 @@ impl Worker {
         Ok(())
     }
 
-    /// Runs the setup and records its result with the `script` it resolved to; whether the
-    /// checks may follow.
     pub(super) async fn run_setup(
         &self,
         job: &Job,
@@ -237,7 +201,6 @@ impl Worker {
         self.shared.update(&self.root, run, set) && ok
     }
 
-    /// Runs `check` and answers how it ended, under its id.
     pub(super) async fn run_check(&self, job: &Job, check: &VerifyCheck) -> VerifyCheckResult {
         let run = job.spec.run.as_str();
         let step = format!("check-{}", check.id);
@@ -248,11 +211,6 @@ impl Worker {
         result
     }
 
-    /// Runs the unit of `step` and reports how it ended. `limit` is the step's time limit and
-    /// how much longer the daemon waits, both in seconds. The step timed out when the daemon had
-    /// to kill it or when it took the limit or longer by the daemon's own clock, which nothing
-    /// in the unit can change. `ran` is false when the unit could not be started, or the run was
-    /// stopped under it.
     pub(super) async fn timed(
         &self,
         cmd: &Cmd,
@@ -282,11 +240,6 @@ impl Worker {
         }
     }
 
-    /// Runs the unit of `step` until it ends, `deadline` passes or the run is stopped, keeping
-    /// at most `max_stdout` bytes of its stdout. A unit
-    /// that did not end by itself is stopped by its exact name, so a stop cannot miss a unit
-    /// that was just being started. `None` when the unit could not be started or the run was
-    /// stopped.
     pub(super) async fn run_unit(
         &self,
         cmd: &Cmd,
@@ -313,7 +266,6 @@ impl Worker {
         out?.map_err(failed).ok()
     }
 
-    /// Runs `cmd`; a failure is logged, not returned.
     async fn run_logged(&self, cmd: &Cmd) {
         if let Err(e) = run_ok(self.host.as_ref(), cmd).await {
             tracing::warn!(error = %e, "verify cleanup command failed");

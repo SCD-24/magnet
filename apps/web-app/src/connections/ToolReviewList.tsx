@@ -2,36 +2,22 @@ import type { ConnectorPreviewTool } from '@magnet/api-contract';
 import { TOOL_RISKS, type ToolRisk } from '@magnet/api-contract/tool-catalog';
 import { RISK_LABELS } from '../tools/ToolCard';
 
-/** The strictest risk class; every picker starts on it. */
 export const STRICTEST_RISK: ToolRisk = TOOL_RISKS[TOOL_RISKS.length - 1];
 
-/** Risk classes from strictest to least strict, as the picker lists them. */
 const RISKS_STRICTEST_FIRST = [...TOOL_RISKS].reverse();
 
 const SCHEMA_INDENT = 2;
 
-/**
- * The tools that can be registered: a tool with lint findings is shown but left out.
- * @param tools - the previewed tools.
- * @returns the tools without lint findings.
- */
 export function registrableTools(tools: ConnectorPreviewTool[]): ConnectorPreviewTool[] {
   return tools.filter((tool) => tool.lint_findings.length === 0);
 }
 
-/**
- * The starting risk class of each registrable tool: always the strictest.
- * @param tools - the previewed tools.
- * @returns the risk class by tool name.
- */
 export function strictestClasses(tools: ConnectorPreviewTool[]): Record<string, ToolRisk> {
   return Object.fromEntries(registrableTools(tools).map((tool) => [tool.name, STRICTEST_RISK]));
 }
 
-/** Props of ToolReviewList. */
 export interface ToolReviewListProps {
   tools: ConnectorPreviewTool[];
-  /** The chosen risk class of each registrable tool, by name. */
   classes: Record<string, ToolRisk>;
   disabled: boolean;
   onChange: (name: string, risk: ToolRisk) => void;
@@ -52,7 +38,6 @@ function LintState({ findings }: { findings: string[] }) {
   );
 }
 
-/** Props of RiskPicker. */
 export interface RiskPickerProps {
   id: string;
   name: string;
@@ -61,7 +46,6 @@ export interface RiskPickerProps {
   onChange: (risk: ToolRisk) => void;
 }
 
-/** Risk-class picker of one tool. */
 export function RiskPicker({ id, name, value, disabled, onChange }: RiskPickerProps) {
   return (
     <div className="field">
@@ -93,7 +77,6 @@ function Schema({ schema }: { schema: Record<string, unknown> }) {
   );
 }
 
-/** The pinned description as plain text: React escapes it, whitespace is kept. */
 export function Description({ text }: { text: string }) {
   return (
     <p className="system-description" style={{ whiteSpace: 'pre-wrap' }}>
@@ -133,12 +116,6 @@ function ToolReviewItem({ tool, index, classes, disabled, onChange }: ToolReview
   );
 }
 
-/**
- * Review list of a previewed connector: each tool's pinned description verbatim, its input
- * schema, its lint state and, for a tool that can be registered, a risk-class picker.
- * @param props - the tools, the chosen classes and the change handler.
- * @returns the list.
- */
 export function ToolReviewList(props: ToolReviewListProps) {
   const { tools, ...rest } = props;
   if (tools.length === 0) return <p className="settings-help">This server lists no tools.</p>;

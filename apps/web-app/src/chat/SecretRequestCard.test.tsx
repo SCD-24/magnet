@@ -77,7 +77,6 @@ async function typeAndSave(): Promise<HTMLInputElement> {
   return input;
 }
 
-/** The whole page and every current input, where a leaked value would show. */
 function expectValueAbsent(container: HTMLElement): void {
   expect(container.innerHTML).not.toContain(FAKE_VALUE);
   expect(document.body.innerHTML).not.toContain(FAKE_VALUE);

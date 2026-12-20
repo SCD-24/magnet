@@ -1,18 +1,3 @@
--- Owning component: operational-store (user feedback reports; additive, idempotent).
--- A user files a bug, idea or other note from the app (/feedback). Each report is one row.
--- 1. runtime.feedback_report: RLS forced, tenant_isolation on user_id, so a user reads and writes
---    only their own reports. client holds the app's own facts (user agent, path, app version);
---    the API never puts a secret there.
--- 2. platform_api_feedback (new role, one per feature as for the other Platform API roles):
---    INSERT and SELECT only. Reports are never updated or deleted by a service role.
--- 3. runtime.list_feedback_reports(p_limit, p_before): the administrator list, across tenants,
---    newest first, ids below p_before (NULL: from the newest), at most 200 rows. SECURITY DEFINER
---    owned by runtime_owner (pattern: registry.list_pending_accounts, 0136); EXECUTE for
---    platform_api_feedback only, which checks that the caller is an administrator. The table is
---    FORCE RLS, so the owner reads it through owner_list_read, which admits only a statement run
---    as runtime_owner itself (a definer function); the migrator, which inherits runtime_owner,
---    is not admitted by it.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_feedback') THEN
@@ -72,7 +57,6 @@ REVOKE EXECUTE ON FUNCTION runtime.list_feedback_reports(integer, public.ulid) F
 GRANT EXECUTE ON FUNCTION runtime.list_feedback_reports(integer, public.ulid)
   TO platform_api_feedback;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

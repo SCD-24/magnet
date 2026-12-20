@@ -5,15 +5,6 @@ import { INITIAL, reduce, view, type ActivityAction, type ActivityState } from '
 
 export type { ActivityState } from './activityState';
 
-/**
- * Fetches one page and reports the outcome; nothing is reported once `live()` is false.
- * @param api - the admin client.
- * @param cursor - the page cursor, undefined for the first page.
- * @param out - where to send the outcome and the 401 signal.
- * @param out.dispatch - the reducer dispatch.
- * @param out.onUnauthorized - called on a 401.
- * @param live - whether the result is still wanted.
- */
 function loadPage(
   api: AdminApi,
   cursor: string | undefined,
@@ -31,12 +22,6 @@ function loadPage(
   );
 }
 
-/**
- * Loads the first page, then older pages on demand; a failure keeps rows already loaded.
- * @param api - the admin client.
- * @param onUnauthorized - called on a 401.
- * @returns the section state.
- */
 export function useActivity(api: AdminApi, onUnauthorized: () => void): ActivityState {
   const [d, dispatch] = useReducer(reduce, INITIAL);
   const [cursor, setCursor] = useState<string | undefined>(undefined);

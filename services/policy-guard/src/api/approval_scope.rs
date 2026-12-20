@@ -1,7 +1,3 @@
-//! `DecideApproval` with run scope: the approval is recorded together with a grant that lets this
-//! one agent reach the action's host for the rest of the run. Enforce mode only: outside it the
-//! gate has no effect, and a grant would change what the egress proxy answers.
-
 use guard_proto::guard::v1::ApprovalScope;
 use serde_json::{json, Value};
 use service_kit::host::normalize_host;
@@ -17,17 +13,13 @@ use crate::config::{
 use crate::eval::parse_destination;
 use crate::store::{self, ApprovalDetail, NewRunGrant, Store};
 
-/// The only risk classes a run grant may come from: later uses see no step-up, so anything that
-/// needs one, or that this guard cannot name, gets no grant.
 const RUN_SCOPE_RISKS: [&str; 2] = ["read", "write_reversible"];
-/// Event noting that a decision created a run grant.
 pub(super) const EVENT_RUN_GRANTED: &str = "policy.run_granted";
 
 fn failed(reason: &'static str) -> Status {
     Status::failed_precondition(reason)
 }
 
-/// Whether a request's scope reaches the run. An unset scope means once.
 pub(super) fn is_run_scope(scope: i32) -> Result<bool, Status> {
     match ApprovalScope::try_from(scope) {
         Ok(ApprovalScope::Run) => Ok(true),
@@ -36,26 +28,20 @@ pub(super) fn is_run_scope(scope: i32) -> Result<bool, Status> {
     }
 }
 
-/// Whether `action` is a card the egress proxy raised. Only the Guard writes this kind and tool ref.
 fn is_egress_card(action: &Value) -> bool {
     let field = |name: &str| action.get(name).and_then(Value::as_str);
     field("kind") == Some(EGRESS_ACTION_KIND) && field("tool_ref") == Some(EGRESS_TOOL_REF)
 }
 
-/// Whether approving `ap` writes a run grant whatever its scope: a CONNECT has no action to bind
-/// "once" to, so a grant is the only thing that lets the retry through. Outside enforce the gate
-/// has no effect, and a grant would change what the egress proxy answers.
 pub(super) fn card_needs_grant(d: &Deps, ap: &ApprovalDetail) -> bool {
     d.gate_mode == GateMode::Enforce && is_egress_card(&ap.action)
 }
 
-/// The run a card names. The action hash binds it, and its task may have moved to a later run.
 fn card_run(action: &Value) -> Option<String> {
     let run = action.get("arguments")?.get("run_id")?.as_str()?;
     Some(run.to_string())
 }
 
-/// The run a grant from `ap` covers: the one a card names, otherwise the run of its task.
 async fn grant_run(d: &Deps, ap: &ApprovalDetail) -> Result<String, Status> {
     let run = if is_egress_card(&ap.action) {
         card_run(&ap.action)
@@ -66,9 +52,6 @@ async fn grant_run(d: &Deps, ap: &ApprovalDetail) -> Result<String, Status> {
     run.ok_or_else(|| failed("run_scope_needs_run"))
 }
 
-/// The normalized host an approved action reaches: of a tool call's URL, or the egress key of a
-/// raised egress card (`host:port` for a non-web port). Agent messages and `internal:*`
-/// destinations have none.
 fn action_host(action: &Value) -> Option<String> {
     let dest = action.get("destination")?.as_str()?;
     match dest.strip_prefix(EGRESS_DESTINATION_PREFIX) {
@@ -80,7 +63,6 @@ fn action_host(action: &Value) -> Option<String> {
     }
 }
 
-/// The grant a run-scoped approval of `ap` writes, or why it cannot have one.
 async fn run_grant(d: &Deps, actor: &Actor, ap: &ApprovalDetail) -> Result<NewRunGrant, Status> {
     if d.gate_mode != GateMode::Enforce {
         return Err(failed("run_scope_not_enforcing"));
@@ -118,8 +100,6 @@ async fn insert_grant(
     store::insert_event(tx, ids, EVENT_RUN_GRANTED, &payload).await
 }
 
-/// Records the approval (when `needs` it) and its grant in one transaction, so neither exists
-/// without the other. A repeat of the same decision writes the grant again, which extends it.
 pub(super) async fn settle_for_run(
     d: &Deps,
     actor: &Actor,
@@ -145,8 +125,6 @@ pub(super) async fn settle_for_run(
     tx.commit().await.map_err(|e| store_err(&e))
 }
 
-/// Records a channel's approve of a card with its grant, in one transaction. Losing the race to
-/// settle it is `approval_not_pending`, as for any channel decision.
 pub(super) async fn settle_card_from_channel(
     d: &Deps,
     actor: &Actor,

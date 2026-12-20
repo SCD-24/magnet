@@ -1,42 +1,23 @@
-//! Deadlines of the `AgentInput` calls from the computer runtime to a VM daemon. Installs can
-//! take minutes, and a start must end before the owner row's in-flight mark does, so `install` and
-//! `start_program` get one; a `run_job` is started like a program and gets the same one; the home
-//! kinds get one each too; every other kind keeps its call unbounded.
-
 use std::future::Future;
 use std::time::Duration;
 
 use token_verify::input::{is_home_file, is_home_read};
 use token_verify::install::{INSTALL_STOP_BUDGET_S, INSTALL_TIMEOUT_S};
 
-/// Seconds allowed for the daemon's work after apt: the setuid/setgid strip (a `find` over the
-/// root filesystem), the apt list cleanup and the second package listing.
 const INSTALL_HARDEN_ALLOWANCE_S: u64 = 60;
-/// Seconds left for the daemon's answer to travel back once its work is done.
 const INSTALL_ANSWER_SLACK_S: u64 = 30;
-/// Grace past the daemon's install timeout ([`INSTALL_TIMEOUT_S`]), in seconds, so the daemon's
-/// answer arrives first: the longest stop of the timed-out apt unit ([`INSTALL_STOP_BUDGET_S`]),
-/// then the strip and cleanup ([`INSTALL_HARDEN_ALLOWANCE_S`]), then the answer itself
-/// ([`INSTALL_ANSWER_SLACK_S`]). Should it still pass, the daemon finishes the strip anyway.
 pub const INSTALL_DEADLINE_MARGIN_S: u64 =
     INSTALL_STOP_BUDGET_S + INSTALL_HARDEN_ALLOWANCE_S + INSTALL_ANSWER_SLACK_S;
 
-/// How long a `start_program` may take: the daemon's own work is short, but it queues behind a
-/// stop of the agent's programs. `crate::programs::PROGRAM_START_TRACK_S` must outlast this, or a
-/// stop could forget an owner while its start is still on the wire.
 pub const START_PROGRAM_DEADLINE_S: u64 = 120;
 
-/// How long a home read, list, grep or glob may take.
 pub const HOME_READ_DEADLINE_S: u64 = 30;
-/// How long a home write, edit or delete may take.
 pub const HOME_WRITE_DEADLINE_S: u64 = 60;
 
 const INSTALL_KIND: &str = "install";
 const START_PROGRAM_KIND: &str = "start_program";
-/// Kind of a job: its start is short too, and queues behind a stop like a `start_program`.
 const RUN_JOB_KIND: &str = "run_job";
 
-/// The deadline of an `AgentInput` of `kind`; `None` when that kind has none.
 #[must_use]
 pub fn input_deadline(kind: &str) -> Option<Duration> {
     match kind {
@@ -50,8 +31,6 @@ pub fn input_deadline(kind: &str) -> Option<Duration> {
     }
 }
 
-/// Runs `call` for at most `deadline` when there is one. `None` when the deadline passed first;
-/// the call is then dropped.
 pub async fn within<T, E>(
     deadline: Option<Duration>,
     call: impl Future<Output = Result<T, E>>,
@@ -122,7 +101,6 @@ mod tests {
     #[test]
     fn the_install_deadline_outlasts_the_daemon_timeout_stop_and_strip() {
         assert_eq!(INSTALL_TIMEOUT_S, 600);
-        // 20 s to stop the unit, 60 s to strip and clean up, 30 s for the answer.
         assert_eq!(INSTALL_DEADLINE_MARGIN_S, 110);
     }
 

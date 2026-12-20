@@ -2,11 +2,9 @@ import { Routine, type RoutineDelivery } from '@magnet/api-contract';
 import type { ZodType } from 'zod';
 import { scheduleError, type Schedule } from './schedulePresets';
 
-/** Most bytes the API accepts in a prompt. */
 const PROMPT_MAX_BYTES = 16384;
 const NAME_MAX = 120;
 
-/** What the dialog edits. */
 export interface RoutineValues {
   name: string;
   prompt: string;
@@ -14,11 +12,9 @@ export interface RoutineValues {
   timezone: string;
   enabled: boolean;
   delivery: RoutineDelivery;
-  /** The room results go to; '' while none is picked. */
   deliveryRoomId: string;
 }
 
-/** Inline error of each field; a field without an entry is fine. */
 export interface FieldErrors {
   name?: string;
   prompt?: string;
@@ -50,7 +46,6 @@ const TWO = 2;
 const THREE = 3;
 const FOUR = 4;
 
-/** Size of `text` in UTF-8, the unit the API caps the prompt in. */
 function utf8Length(text: string): number {
   let bytes = 0;
   for (const char of text) {
@@ -69,12 +64,6 @@ function promptError(prompt: string): string | undefined {
   return fits && valid(Routine.shape.prompt, trimmed) ? undefined : PROMPT_TOO_LONG;
 }
 
-/**
- * Checks the dialog's values against the API contract.
- * @param values - the values being saved.
- * @param scheduled - false for an event routine, whose schedule and timezone are not edited.
- * @returns the error of every invalid field; empty when the values can be saved.
- */
 export function validateValues(values: RoutineValues, scheduled: boolean): FieldErrors {
   const errors: FieldErrors = {};
   const name = nameError(values.name);
@@ -98,11 +87,6 @@ const SERVER_FIELDS: Record<string, keyof FieldErrors> = {
   delivery_room_id: 'deliveryRoom',
 };
 
-/**
- * Field errors from a 400/422 body of the form `{ fields: { name: [message] } }`.
- * @param body - the parsed error body.
- * @returns the errors the dialog can show inline; empty when the body names no known field.
- */
 export function serverFieldErrors(body: unknown): FieldErrors {
   const fields = (body as { fields?: unknown } | null)?.fields;
   const errors: FieldErrors = {};

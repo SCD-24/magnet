@@ -21,27 +21,19 @@ const HANDLE = /^@?[a-z0-9-]{3,32}$/;
 let created: CreatedAgent[] = [];
 let bodies: unknown[] = [];
 
-/** Forgets every agent created through POST /v1/agents and the bodies received. */
 export function resetCreated(): void {
   created = [];
   bodies = [];
 }
 
-/** The agents created through POST /v1/agents, after the seeded ones in GET /v1/agents. */
 export function getCreated(): CreatedAgent[] {
   return created;
 }
 
-/** The request bodies POST /v1/agents received (served by GET /__mock/created). */
 export function getCreateBodies(): unknown[] {
   return bodies;
 }
 
-/**
- * Adds an agent the way POST /v1/agents does, without a request body.
- * @param handle - handle of the new agent.
- * @returns the created agent.
- */
 export function addCreated(handle: string): CreatedAgent {
   const agent = toAgent({}, handle);
   created.push(agent);
@@ -69,13 +61,6 @@ function toAgent(body: CreateBody, handle: string): CreatedAgent {
   };
 }
 
-/**
- * Handles POST /v1/agents like platform-api: 201 with the agent, 409 `handle_taken` when the
- * handle is in use, 400 `invalid_handle` for a malformed one.
- * @param req - the request.
- * @param res - the response.
- * @param existing - handles of the agents already listed.
- */
 export async function handleCreateAgent(
   req: IncomingMessage,
   res: ServerResponse,

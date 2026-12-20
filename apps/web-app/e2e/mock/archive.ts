@@ -8,14 +8,12 @@ import {
 } from './http.js';
 import { dropAgentFromRooms } from './rooms.js';
 
-/** An agent as the archive routes see it. */
 interface Listed {
   id: string;
   status: string;
   version?: number | null;
 }
 
-/** Where the lifecycle routes read the listed agents and the default agent from. */
 export interface ArchiveSource {
   agents: () => unknown[];
   defaultAgentId: () => string | undefined;
@@ -28,27 +26,16 @@ const PERMANENT_PATH = /^\/v1\/agents\/([^/:]+)\/permanent$/;
 let archived = new Set<string>();
 let deleted = new Set<string>();
 
-/** Forgets every archive and delete. */
 export function resetArchive(): void {
   archived = new Set();
   deleted = new Set();
 }
 
-/**
- * The agent as GET returns it: `status: "archived"` while archived; undefined once deleted.
- * @param agent - the stored agent.
- * @returns the served agent.
- */
 export function serve<T extends { id: string }>(agent: T): T | undefined {
   if (deleted.has(agent.id)) return undefined;
   return archived.has(agent.id) ? { ...agent, status: 'archived' } : agent;
 }
 
-/**
- * Whether the agent is archived (GET /v1/agents leaves it out unless include_archived=true).
- * @param agent - a served agent.
- * @returns true when archived.
- */
 export function isArchived(agent: { id: string }): boolean {
   return archived.has(agent.id);
 }
@@ -94,17 +81,6 @@ function purge(res: ServerResponse, id: string, source: ArchiveSource): void {
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
-/**
- * Serves the agent lifecycle routes: DELETE /v1/agents/:id?expected_version=N (archive; 409
- * `version_conflict` with the current agent, 409 `default_agent` for the first agent),
- * POST /v1/agents/:id:unarchive?expected_version=N and DELETE /v1/agents/:id/permanent (409
- * `not_archived` unless archived; the agent leaves GET /v1/agents and every room).
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @param source - the listed agents and the default agent.
- * @returns true when the route belongs to the lifecycle.
- */
 export function handleLifecycle(
   req: IncomingMessage,
   res: ServerResponse,

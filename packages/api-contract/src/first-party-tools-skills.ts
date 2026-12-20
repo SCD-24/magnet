@@ -1,10 +1,7 @@
-/** Destination of the `skills` tool: the agent's own skills, served in-platform. */
 export const SKILLS_DESTINATION = 'internal:skills';
 
-/** Pattern of a skill key, as the platform API accepts it. */
 const SKILL_KEY_PATTERN = '^[a-z0-9][a-z0-9-]{0,63}$';
 
-/** The `skills` tool schema: `read` loads a skill's full instructions, `propose` drafts one for the user to review. */
 export const SKILLS_SCHEMA: Record<string, unknown> = {
   allowed_domains: [SKILLS_DESTINATION],
   actions: {
@@ -68,11 +65,9 @@ export const SKILLS_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** Model-facing description of the `skills` tool. */
 export const SKILLS_DESCRIPTION =
   'Load the full instructions of one of your skills by its key (read), or draft a new skill or a change to one for the user to review (propose). Your skills are listed in your environment.';
 
-/** Risk class per `skills` action. */
 export const SKILLS_RISK_CLASSES: Record<string, string> = {
   read: 'read',
   propose: 'write-reversible',

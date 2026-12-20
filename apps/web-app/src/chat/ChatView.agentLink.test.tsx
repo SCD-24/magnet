@@ -5,7 +5,6 @@ import { ChatView } from './ChatView';
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active', version: 3 };
 const BOLT: Agent = { id: 'A2', handle: 'bolt', status: 'active', version: 3 };
 
-/** An answer from @bolt shown in @atlas's open chat (thread TH1); bolt's task ran in TH2. */
 const ITEM = {
   type: 'agent_message' as const,
   id: 'M1',

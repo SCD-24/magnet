@@ -19,14 +19,12 @@ const MEMBER_SQL =
   'INSERT INTO runtime.room_member (room_id, user_id, agent_id) VALUES ($1, $2, $3)';
 const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, source_event_id, status, requested_by)
   VALUES ($1, $2, $3, 'normal', 0, $4, $5, 'user')`;
-/** A task another agent started: by a message wake (requested_by agent:<id>) or as a delegate (with a parent). */
 const WOKEN_TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth, source_event_id, status, requested_by, parent_task_id)
   VALUES ($1, $2, $3, 'normal', 0, $4, 'running', $5, $6)`;
 const EVENTS_SQL = `SELECT id, agent_id, task_id, source, trust, payload FROM event_log.event
   WHERE type = 'question.asked' AND user_id = $1 ORDER BY id`;
 const CLOSE_SQL = `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, $3, $4, $5, now(), $6, 'platform-api', 'user')`;
-/** A fixed clock in the past: questions asked at it are already expired for the database's now(). */
 const NOW = Date.UTC(2026, 0, 1);
 const MINUTE_MS = 60_000;
 const OPTIONS = [
@@ -37,15 +35,12 @@ const INPUT = { question: 'Deploy now?', options: OPTIONS };
 
 describe.skipIf(dbUrl === '')('agent option question writer (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
-  // The worker's own role, as the deployed service connects: nothing but agent_worker_writer is set;
-  // the writer switches to the rooms role and back like the rooms tool does.
   const worker = new pg.Pool({ connectionString: dbUrl });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   afterAll(async () => {
     await Promise.all([worker.end(), admin.end()]);
   });
 
-  /** A fresh tenant with agents `a` and `b` and a running task of `a`. */
   async function seed(status = 'running') {
     const [userId, a, b, taskId, thread] = [ulid(), ulid(), ulid(), ulid(), ulid()] as const;
     const inTenant = <T>(fn: (c: pg.PoolClient) => Promise<T>) =>
@@ -72,9 +67,7 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
       askQuestion({ pool: worker, now: () => at }, s, input);
     const events = () =>
       inTenant(async (c) => (await c.query<{ payload: unknown }>(EVENTS_SQL, [userId])).rows);
-    /** Ask at the real clock, so the question is open for the database's now(). */
     const askNow = (s: ReturnType<typeof scope>) => ask(s, INPUT, Date.now());
-    /** Append question.answered or question.expired of a question, as Platform API does. */
     const close = (type: 'question.answered' | 'question.expired', id: string) =>
       inTenant(async (c) => {
         const payload =
@@ -153,7 +146,6 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
     expect(await s.ask(s.scope({ threadId: member }))).toMatchObject({ ok: true });
     expect(await s.ask(s.scope({ threadId: notMember }))).toEqual(refused);
     expect(await s.ask(s.scope({ threadId: archived }))).toEqual(refused);
-    // Not a room of this user: it is a chat thread id, which the step owns by construction.
     expect(await s.ask(s.scope({ threadId: foreign }))).toMatchObject({ ok: true });
     expect(await s.events()).toHaveLength(2);
   });
@@ -162,13 +154,10 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
     const mine = await seed();
     const theirs = await seed();
     const theirRoom = await theirs.room([theirs.a]);
-    // A room of another tenant is invisible under this user's row-level security, so it reads as a
-    // chat thread of this user: the event lands under this user and no one else can read or answer it.
     const res = await mine.ask(mine.scope({ threadId: theirRoom }));
     expect(res).toMatchObject({ ok: true });
     expect(await theirs.events()).toEqual([]);
     expect(await mine.events()).toHaveLength(1);
-    // Their task id is not visible to this user: nothing is asked.
     const stolen = await mine.ask(mine.scope({ taskId: theirs.taskId }));
     expect(stolen).toEqual({ ok: false, text: QUESTION_NOT_AVAILABLE_TEXT });
     expect(await theirs.events()).toEqual([]);
@@ -176,7 +165,6 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
 
   it("refuses a task of another agent of the same user, and asks under the task's own agent", async () => {
     const s = await seed();
-    // Agent b is the user's too, but the running task is a's.
     const other = await s.ask(s.scope({ agentId: s.b }));
     expect(other).toEqual({ ok: false, text: QUESTION_NOT_AVAILABLE_TEXT });
     expect(await s.events()).toEqual([]);
@@ -193,11 +181,9 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
       await c.query(WOKEN_TASK_SQL, [child, s.a, s.userId, ulid(), 'user', s.taskId]);
     });
     const refused = { ok: false, text: QUESTION_NOT_AVAILABLE_TEXT };
-    // The message id is the task's thread: nothing in the web app opens it.
     expect(await s.ask(s.scope({ taskId: woken, threadId: ulid() }))).toEqual(refused);
     expect(await s.ask(s.scope({ taskId: child }))).toEqual(refused);
     expect(await s.events()).toEqual([]);
-    // The same woken task may still ask in a room it is a member of: the user sees the room.
     const room = await s.room([s.a]);
     expect(await s.ask(s.scope({ taskId: woken, threadId: room }))).toMatchObject({ ok: true });
     expect(await s.events()).toHaveLength(1);
@@ -221,7 +207,6 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
       const s = await seed();
       expect(await s.askNow(s.scope())).toMatchObject({ ok: true, result: { duplicate: false } });
       expect(await s.askNow(s.scope())).toEqual(limited);
-      // Another thread of the same task is capped too: the cap is per task.
       expect(await s.askNow(s.scope({ threadId: ulid() }))).toEqual(limited);
       expect(await s.events()).toHaveLength(1);
     });
@@ -253,7 +238,6 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
 
     it('allows a new question once the open one is past its expiry', async () => {
       const s = await seed();
-      // Asked at a clock in the past: its expiresAt is before the database's now().
       await s.ask(s.scope(), { ...INPUT, ttl_minutes: 1 }, Date.now() - 2 * MINUTE_MS);
       expect(await s.askNow(s.scope())).toMatchObject({ ok: true, result: { duplicate: false } });
       expect(await s.events()).toHaveLength(2);
@@ -266,7 +250,6 @@ describe.skipIf(dbUrl === '')('agent option question writer (integration)', () =
       await s.inTenant((c) => c.query(TASK_SQL, [otherTask, s.a, s.userId, ulid(), 'running']));
       expect(await s.askNow(s.scope({ taskId: otherTask }))).toMatchObject({ ok: true });
       expect(await s.events()).toHaveLength(2);
-      // Another user's open question leaves this user's next task free to ask.
       const theirs = await seed();
       await theirs.askNow(theirs.scope());
       const third = ulid();

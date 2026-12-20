@@ -1,6 +1,3 @@
-//! MCP tools: the guard builds the JSON-RPC body, signs it as the token's `bh` and POSTs it, and
-//! blocks a destination or credential other than the tool's registered ones (DB-gated on
-//! `DATABASE_URL`; the risk registry, the executor and the judge are fakes).
 mod common;
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -22,7 +19,6 @@ const MCP_URL: &str = "https://mcp.example.com/rpc";
 const MCP_CREDENTIAL: &str = "mcp-h1";
 const TOOL_REF: &str = "mcp_github@1:create_issue";
 
-/// Registry fake reporting one MCP tool bound to `MCP_URL` and `MCP_CREDENTIAL`.
 struct McpRisk(AtomicU8);
 
 impl McpRisk {

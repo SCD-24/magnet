@@ -37,7 +37,6 @@ const MIXED = [
 
 const toggle = (): HTMLElement => screen.getByRole('button', { name: /sub-agents?/ });
 
-/** A key press as a browser handles it on a native button: activation unless it was prevented. */
 function press(element: HTMLElement, key: 'Enter' | ' '): void {
   const allowed = fireEvent.keyDown(element, { key });
   fireEvent.keyUp(element, { key });
@@ -184,7 +183,6 @@ describe('SubAgentsSection', () => {
       await settle();
       fireEvent.click(toggle());
       expect(load).toHaveBeenCalledTimes(1);
-      // No change, no request: there is no timer to fire.
       expect(jest.getTimerCount()).toBe(0);
       await advance(SUB_AGENTS_REFRESH_MS * 60);
       expect(load).toHaveBeenCalledTimes(1);
@@ -230,7 +228,6 @@ describe('SubAgentsSection', () => {
       }
       expect(load).toHaveBeenCalledTimes(1);
       await advance(within5s - step * changes);
-      // The last change of the window is answered too: one reload at its end.
       expect(load).toHaveBeenCalledTimes(2);
       expect(jest.getTimerCount()).toBe(0);
     });

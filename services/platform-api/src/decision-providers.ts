@@ -6,11 +6,8 @@ import type { ModelGateway, ProviderConnections } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 
-/** Dependencies of the decision-provider and decision-model endpoints. */
 export interface DecisionProvidersDeps {
-  /** ProviderConnections client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
   providerConnections?: Client<typeof ProviderConnections> | undefined;
-  /** ModelGateway client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
   models?: Client<typeof ModelGateway> | undefined;
 }
 
@@ -30,11 +27,6 @@ const MODELS_PATH = '/v1/decision-models';
 
 const apiKeyBody = z.object({ apiKey: z.string().min(1).max(MAX_SECRET_LEN) });
 
-/**
- * Whether the request targets a decision-provider or decision-model route.
- * @param method - HTTP method.
- * @param path - URL pathname.
- */
 export function isDecisionProvidersRoute(method: string | undefined, path: string): boolean {
   if (path === PROVIDERS_PATH || path === MODELS_PATH) return method === 'GET';
   return path === KEY_PATH && (method === 'PUT' || method === 'DELETE');
@@ -56,7 +48,6 @@ function unconfigured(res: ServerResponse): void {
   sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway not configured');
 }
 
-/** Whether the user's stored connection for `provider` holds an API key (hint never returned). */
 function hasKey(conns: { provider: string; hasApiKey: boolean }[], provider: string): boolean {
   return conns.some((c) => c.provider === provider && c.hasApiKey);
 }
@@ -135,15 +126,6 @@ async function providersRoute(
   return deleteKey(client, userId, res);
 }
 
-/**
- * Handle a decision-provider or decision-model route (already matched with
- * {@link isDecisionProvidersRoute}). The user id is always the authenticated caller.
- * @param deps - ProviderConnections and ModelGateway clients.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - URL pathname.
- * @param res - response.
- */
 export async function handleDecisionProviders(
   deps: DecisionProvidersDeps,
   userId: string,

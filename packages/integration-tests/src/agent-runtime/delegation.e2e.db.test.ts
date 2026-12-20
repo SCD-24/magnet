@@ -1,11 +1,3 @@
-/*
- * Delegation fan-out / fan-in against real Postgres (RLS included) and Temporal: a coordinator
- * with two delegation targets gets one goal and emits two delegate_task calls in one turn; the
- * Guard ALLOWs, each child task runs as a child workflow and replies, and the coordinator resumes
- * once with both results. The agent.message subscribers must not wake anyone for the delegation
- * rows. The Policy Guard and the model step are stubs.
- * Needs DATABASE_URL and TEMPORAL_TEST_SERVER (skipped otherwise).
- */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   SERVER_TIMEOUT_MS,
@@ -91,7 +83,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('delegation fan-in E2E', () =
       });
       await run.settle();
 
-      // One coordinator task; the delegates each have exactly one task (no wake-created ones).
       const [coordinatorTask, ...extra] = await tasksOwnedBy(
         pools.runtime,
         s.fx.u.id,
@@ -109,7 +100,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('delegation fan-in E2E', () =
         });
       }
 
-      // The model got both results in ONE resumed request; the coordinator ran two steps in all.
       const steps = t.record.steps.filter((st) => st.agentId === coordinator.id);
       expect(steps).toHaveLength(2);
       const completed = steps[1]?.resume?.completed ?? [];
@@ -121,7 +111,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('delegation fan-in E2E', () =
       expect(completed.map((r) => r.content).join('\n')).toContain('A found 1');
       expect(completed.map((r) => r.content).join('\n')).toContain('B found 2');
 
-      // Delegation and result rows, with their kinds, and nothing else.
       const rows = await delegationMessages(pools.runtime, s.fx.u.id);
       const delegations = rows.filter((r) => r.kind === 'delegation');
       const results = rows.filter((r) => r.kind === 'delegation_result');
@@ -132,7 +121,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('delegation fan-in E2E', () =
       expect(results.map((r) => r.in_reply_to).sort()).toEqual(delegations.map((r) => r.id).sort());
       expect(new Set(results.map((r) => r.thread_id)).size).toBe(1);
 
-      // The router started only the coordinator; every other start was a child workflow.
       expect(t.record.starts.map((st) => st.ownerAgentId)).toEqual([coordinator.id]);
       expect(guard.calls).toHaveLength(2);
     },

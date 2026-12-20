@@ -1,6 +1,3 @@
-//! Minimal HTTP/1.1 client for the Firecracker API socket: one request per connection, JSON
-//! bodies, `Content-Length` framing.
-
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -10,21 +7,15 @@ use tokio::net::UnixStream;
 
 use crate::driver::{ColdBootReason, DriverError};
 
-/// Largest accepted response head.
 const MAX_HEAD: usize = 16 * 1024;
-/// Largest accepted response body.
 const MAX_BODY: usize = 1024 * 1024;
 
-/// A parsed API response.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Response {
-    /// HTTP status code.
     pub status: u16,
-    /// JSON body; `Value::Null` when empty.
     pub body: Value,
 }
 
-/// Talks to one Firecracker process through its API socket.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApiClient {
     socket: PathBuf,
@@ -32,20 +23,16 @@ pub struct ApiClient {
 }
 
 impl ApiClient {
-    /// A client for the API socket at `socket` whose requests each time out after `timeout`.
     #[must_use]
     pub fn new(socket: PathBuf, timeout: Duration) -> Self {
         Self { socket, timeout }
     }
 
-    /// The host path of the API socket.
     #[must_use]
     pub fn socket(&self) -> &Path {
         &self.socket
     }
 
-    /// Sends one request. Any non-2xx status is an error carrying Firecracker's
-    /// `fault_message`.
     pub async fn request(
         &self,
         method: &str,
@@ -60,8 +47,6 @@ impl ApiClient {
         Err(DriverError::new(status_error(&what, &resp)))
     }
 
-    /// Sends one request and returns the reply whatever its status; an error only when no reply
-    /// came (a timeout, a socket error, a garbled reply).
     async fn send(
         &self,
         what: &str,
@@ -75,28 +60,23 @@ impl ApiClient {
             .map_err(|e| DriverError::new(format!("{what}: {e}")))
     }
 
-    /// `GET path`, returning the JSON body.
     pub async fn get(&self, path: &str) -> Result<Value, DriverError> {
         Ok(self.request("GET", path, None).await?.body)
     }
 
-    /// `PUT path` with a JSON body.
     pub async fn put(&self, path: &str, body: &Value) -> Result<(), DriverError> {
         self.request("PUT", path, Some(body)).await.map(drop)
     }
 
-    /// `PATCH path` with a JSON body.
     pub async fn patch(&self, path: &str, body: &Value) -> Result<(), DriverError> {
         self.request("PATCH", path, Some(body)).await.map(drop)
     }
 
-    /// `PUT /boot-source`.
     pub async fn boot_source(&self, kernel: &Path, boot_args: &str) -> Result<(), DriverError> {
         let body = json!({ "kernel_image_path": kernel, "boot_args": boot_args });
         self.put("/boot-source", &body).await
     }
 
-    /// `PUT /drives/{id}`: a virtio block device, read-only when `read_only`.
     pub async fn drive(
         &self,
         id: &str,
@@ -113,31 +93,26 @@ impl ApiClient {
         self.put(&format!("/drives/{id}"), &body).await
     }
 
-    /// `PUT /machine-config`.
     pub async fn machine_config(&self, vcpus: u8, mem_mib: u32) -> Result<(), DriverError> {
         let body = json!({ "vcpu_count": vcpus, "mem_size_mib": mem_mib });
         self.put("/machine-config", &body).await
     }
 
-    /// `PUT /vsock`.
     pub async fn vsock(&self, guest_cid: u32, uds_path: &Path) -> Result<(), DriverError> {
         let body = json!({ "guest_cid": guest_cid, "uds_path": uds_path });
         self.put("/vsock", &body).await
     }
 
-    /// `PUT /actions` `InstanceStart`: boots the configured VM.
     pub async fn instance_start(&self) -> Result<(), DriverError> {
         self.put("/actions", &json!({ "action_type": "InstanceStart" }))
             .await
     }
 
-    /// `PATCH /vm`: pauses (`paused`) or resumes the guest.
     pub async fn set_paused(&self, paused: bool) -> Result<(), DriverError> {
         let state = if paused { "Paused" } else { "Resumed" };
         self.patch("/vm", &json!({ "state": state })).await
     }
 
-    /// `PUT /snapshot/create`: a full snapshot of the paused VM.
     pub async fn snapshot_create(&self, vmstate: &Path, mem: &Path) -> Result<(), DriverError> {
         let body = json!({
             "snapshot_type": "Full",
@@ -147,14 +122,6 @@ impl ApiClient {
         self.put("/snapshot/create", &body).await
     }
 
-    /// `PUT /snapshot/load` from a memory file, resuming the guest when `resume_vm`.
-    ///
-    /// Firecracker answers 400 to every failed load, host faults (a memory file it cannot open,
-    /// no KVM, out of memory) included, so the status says nothing. Only a `fault_message` that
-    /// names a damaged or incompatible state file ([`rejects_snapshot`]) is a
-    /// [`DriverErrorKind::SnapshotUnusable`](crate::driver::DriverErrorKind) error with reason
-    /// [`ColdBootReason::SnapshotRejected`]. Any other reply, a message this build does not
-    /// know, a timeout and a socket error stay plain failures, so the snapshot is kept.
     pub async fn snapshot_load(
         &self,
         vmstate: &Path,
@@ -192,12 +159,6 @@ impl ApiClient {
     }
 }
 
-/// What Firecracker v1.17.0 (`deploy/agent-vm/firecracker/README.md`) puts in the
-/// `fault_message` of a failed `PUT /snapshot/load` when the vmstate file itself is bad: the
-/// `SnapshotError` cases of `Snapshot::load` (checksum, format version, magic, undecodable or
-/// oversized data) and the sanity check of the decoded state. `Failed to open snapshot file`,
-/// `IO Error`, guest memory, KVM, vCPU, device and seccomp failures are host faults and are not
-/// listed on purpose.
 const REJECTED_SNAPSHOT: [&str; 6] = [
     "Failed to load snapshot state from file: CRC64 validation failed",
     "Failed to load snapshot state from file: Invalid data version",
@@ -207,9 +168,6 @@ const REJECTED_SNAPSHOT: [&str; 6] = [
     "Failed to restore from snapshot: Invalid snapshot state:",
 ];
 
-/// Whether the reply to `PUT /snapshot/load` says the snapshot's state file is damaged or
-/// incompatible: a 4xx whose `fault_message` contains a [`REJECTED_SNAPSHOT`] text. A message
-/// that is missing or unknown is not a verdict on the snapshot.
 fn rejects_snapshot(resp: &Response) -> bool {
     (400..=499).contains(&resp.status)
         && resp
@@ -219,7 +177,6 @@ fn rejects_snapshot(resp: &Response) -> bool {
             .is_some_and(|m| REJECTED_SNAPSHOT.iter().any(|known| m.contains(known)))
 }
 
-/// `what: <status> <fault message>` of a non-2xx reply.
 fn status_error(what: &str, resp: &Response) -> String {
     let fault = resp
         .body
@@ -248,8 +205,6 @@ fn invalid(msg: &str) -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::InvalidData, msg.to_string())
 }
 
-/// Reads one response: the head up to the blank line, then `Content-Length` bytes of body
-/// (Firecracker keeps the connection open, so EOF is not the end of the body).
 async fn read_response(stream: &mut UnixStream) -> std::io::Result<Response> {
     let mut buf = Vec::new();
     let head_end = loop {
@@ -290,7 +245,6 @@ async fn read_more(stream: &mut UnixStream, buf: &mut Vec<u8>) -> std::io::Resul
     Ok(n)
 }
 
-/// Status code and `Content-Length` (0 when absent) of a response head.
 fn parse_head(head: &str) -> std::io::Result<(u16, usize)> {
     let mut lines = head.split("\r\n");
     let status_line = lines.next().unwrap_or_default();

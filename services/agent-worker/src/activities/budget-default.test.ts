@@ -1,8 +1,3 @@
-/**
- * The user default and deployment default budgets (#809) of an agent with no budget row, over a fake pool that
- * answers the guard's two queries by their SQL text (the real SQL is covered by
- * step-budget.db.test.ts against Postgres).
- */
 import { ApplicationFailure } from '@temporalio/activity';
 import type pg from 'pg';
 import { describe, expect, it } from 'vitest';
@@ -20,11 +15,8 @@ const DOLLAR = 1_000_000;
 const DEFAULTS: DefaultBudget = { dailyUsdMicros: 10 * DOLLAR, monthlyUsdMicros: 100 * DOLLAR };
 
 interface Fake {
-  /** The saved budget row; undefined = the agent has none. */
   saved?: BudgetSpendRow;
-  /** The user's default budget row (runtime.agent_budget_default); undefined = none. */
   userDefault?: Pick<BudgetSpendRow, 'daily' | 'monthly'>;
-  /** Recorded spend in UTC returned to the default-budget query. */
   today?: number;
   month?: number;
   catalogue?: CatalogueModel[];
@@ -71,7 +63,6 @@ function fakeDeps(fake: Fake, defaultBudget?: DefaultBudget): BudgetDeps & { rec
   };
 }
 
-/** The failure a check throws, or undefined when it passes. */
 async function checkFailure(
   deps: BudgetDeps,
   pending: bigint,

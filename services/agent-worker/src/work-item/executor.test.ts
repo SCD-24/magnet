@@ -30,7 +30,6 @@ const use = (action: string, input: Record<string, unknown> = {}) => ({
 });
 const pgError = (message: string, code?: string) => Object.assign(new Error(message), { code });
 
-/** The mock answers by statement: role, handle lookups, the function, the handles of a result. */
 function answer(result: Record<string, unknown>, handles: Record<string, string> = {}) {
   mocks.query.mockImplementation((sql: string, params?: unknown[]) => {
     if (sql === WORK_ITEM_ROLE_SQL) return { rows: [] };

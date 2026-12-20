@@ -27,7 +27,6 @@ describe.skipIf(!process.env.DATABASE_URL)('MCP refresh and approval against Pos
     await pool.end();
   });
 
-  /** A new user with a server pinned on [search, post]; search is 'read', post defaults to spend. */
   async function setup(credentialHandle = 'h1') {
     const user = newUlid();
     served = [search, post];

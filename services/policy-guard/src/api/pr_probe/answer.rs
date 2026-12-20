@@ -1,34 +1,22 @@
-//! Reading a probe: its arguments from the catalogue's template and the call's own JSON values,
-//! and the commit and branches from the connector runner's answer. Pure: no I/O.
-
 use std::collections::HashMap;
 
 use serde_json::Value;
 
 use crate::eval::pr::ProbeSpec;
 
-/// Longest answer text read.
 const MAX_ANSWER_TEXT: usize = 262_144;
-/// Longest branch name read from an answer.
 const MAX_REF_CHARS: usize = 200;
 
-/// A probe that failed or whose answer could not be read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct ProbeError;
 
-/// What a probe read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Probe {
-    /// The commit.
     pub sha: String,
-    /// The head branch, when the catalogue reads it.
     pub head_ref: Option<String>,
-    /// The base branch, when the catalogue reads it.
     pub base_ref: Option<String>,
 }
 
-/// The probe's arguments: `args_json` (an object) with every string value starting with `$`
-/// replaced by that placeholder's JSON value; an unknown or missing placeholder fails.
 pub(super) fn probe_args(
     args_json: &str,
     values: &HashMap<&str, Value>,
@@ -57,7 +45,6 @@ fn is_sha(s: &str) -> bool {
     (s.len() == 40 || s.len() == 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// The branch named at `pointer`; `None` when the pointer is empty.
 fn read_ref(body: &Value, pointer: &str) -> Result<Option<String>, ProbeError> {
     if pointer.is_empty() {
         return Ok(None);
@@ -70,8 +57,6 @@ fn read_ref(body: &Value, pointer: &str) -> Result<Option<String>, ProbeError> {
     ok.then(|| Some(name.to_string())).ok_or(ProbeError)
 }
 
-/// Reads the runner's answer `{isError, text, ...}`: an `error`, an error result, or a text that
-/// is not JSON with a commit at the catalogue's pointer fails.
 pub(super) fn read_answer(answer: &[u8], spec: &ProbeSpec) -> Result<Probe, ProbeError> {
     let top: Value = serde_json::from_slice(answer).map_err(|_| ProbeError)?;
     if top.get("error").is_some() || top.get("isError") != Some(&Value::Bool(false)) {
@@ -91,22 +76,17 @@ pub(super) fn read_answer(answer: &[u8], spec: &ProbeSpec) -> Result<Probe, Prob
     })
 }
 
-/// The pull request number of a call's argument: a JSON integer from 1 to 2^31 - 1. A string, a
-/// float, zero, a negative or a larger number is not one (the Guard never guesses what the code
-/// host would make of it).
 pub(super) fn pr_number(value: Option<&Value>) -> Option<i32> {
     let n = value?.as_i64()?;
     i32::try_from(n).ok().filter(|n| *n >= 1)
 }
 
-/// The branch a ref names: a leading `refs/heads/` or `origin/` dropped.
 pub(super) fn branch_of(r: &str) -> &str {
     r.strip_prefix("refs/heads/")
         .or_else(|| r.strip_prefix("origin/"))
         .unwrap_or(r)
 }
 
-/// Whether two known refs name different branches.
 pub(super) fn refs_differ(a: Option<&str>, b: Option<&str>) -> bool {
     matches!((a, b), (Some(a), Some(b)) if branch_of(a) != branch_of(b))
 }

@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * `pnpm infra:up`: start only the infrastructure containers. docker-compose.yml includes the
- * generated app services and the one-shot `migrate`; those are excluded (dev:all runs the apps
- * and migrations itself). Waits until each is running (healthy, if it has a healthcheck) or, for
- * one-shots, has exited 0.
- */
 import { spawnSync } from 'node:child_process';
 import console from 'node:console';
 import { readFileSync } from 'node:fs';
@@ -23,24 +17,14 @@ import {
 } from './dev-all-services.mjs';
 
 const EXIT_FAIL = 1;
-/** Same poll interval as Compose's own `--wait`. */
 const POLL_MS = 500;
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/**
- * Print an error to stderr and exit 1.
- * @param {string} message - what to tell the user.
- * @returns {never}
- */
 function die(message) {
   console.error(`infra:up: ${message}`);
   process.exit(EXIT_FAIL);
 }
 
-/**
- * List every service in the Compose project.
- * @returns {string[]} service names.
- */
 function composeServices() {
   const result = spawnSync('docker', ['compose', 'config', '--services'], {
     cwd: root,
@@ -53,11 +37,6 @@ function composeServices() {
   return parseServiceLines(result.stdout);
 }
 
-/**
- * Parsed `docker compose ps --all` entries for the given services.
- * @param {string[]} services - service names.
- * @returns {{ service: string, state: string, exitCode: number, health: string }[]} entries.
- */
 function composePs(services) {
   const args = ['compose', 'ps', '--all', '--format', 'json', ...services];
   const result = spawnSync('docker', args, { cwd: root, encoding: 'utf8' });
@@ -68,13 +47,6 @@ function composePs(services) {
   return parseComposePs(result.stdout);
 }
 
-/**
- * Wait until every service is running (healthy if it has a healthcheck) or, for one-shots, has
- * exited 0. Exits 1 as soon as one exits non-zero or turns unhealthy.
- * @param {string[]} services - service names.
- * @param {Set<string>} oneShots - services allowed to be ready by exiting 0.
- * @returns {Promise<void>} resolves when all are ready.
- */
 async function waitReady(services, oneShots) {
   let shown = '';
   for (;;) {
@@ -88,10 +60,6 @@ async function waitReady(services, oneShots) {
   }
 }
 
-/**
- * Entry point: start infra services, wait until they are ready, exit 0.
- * @returns {Promise<void>}
- */
 async function main() {
   const manifest = parse(readFileSync(resolve(root, 'deploy/services.yaml'), 'utf8'));
   const services = infraServices(composeServices(), manifest);

@@ -1,31 +1,9 @@
--- Owning component: operational-store (agent and user delete also remove secret windows and exec
--- end markers; additive, idempotent apart from the CREATE OR REPLACE of two functions, each copied
--- from its newest definition with every statement kept).
--- Refs #45 (follow-up to 0324 and 0329). runtime.secret_window (0324) and runtime.secret_exec_end
--- (0329) hold a user_id (a window also an agent_id, a VM id, a task id and an exec id). Neither
--- cascades from registry."user" (no foreign key to it, on purpose), and the Policy Guard may not
--- delete from either, so without this change an erased account or a purged agent left those rows
--- behind. Account erasure removes a user's rows through the user delete (stage 8, the AFTER DELETE
--- triggers) and an agent's through registry.purge_agent (stage 3); both now cover these tables.
--- 1. registry.purge_agent, re-created from its newest definition (0282): it also deletes the
---    agent's runtime.secret_window rows (any state, open or closed). registry_owner gets SELECT on
---    the two columns the WHERE clause reads and DELETE on the table (USAGE on schema runtime is
---    already granted, 0282). secret_exec_end names no agent, so an agent purge leaves it; the
---    markers go with the user.
--- 2. runtime.purge_user_dev_settings (user delete trigger), re-created from its newest definition
---    (0282): it also deletes the user's runtime.secret_window and runtime.secret_exec_end rows. It
---    runs as runtime_owner, which owns both tables, with app.user_id set to the deleted user, so
---    row-level security admits exactly that user's rows.
--- A secret's own delete already removes that secret's windows (0324, ON DELETE CASCADE).
--- Kept: nothing of a deleted user or agent in these two tables.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 GRANT USAGE ON SCHEMA runtime TO registry_owner;
 GRANT SELECT (user_id, agent_id), DELETE ON runtime.thread_state TO registry_owner;
 GRANT SELECT (user_id, agent_id), DELETE ON runtime.secret_window TO registry_owner;
 
--- 1. registry.purge_agent(agent, event) -> 'deleted' | 'not_found' | 'not_archived'.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER
@@ -78,7 +56,6 @@ ALTER FUNCTION registry.purge_agent(public.ulid, public.ulid) OWNER TO registry_
 REVOKE ALL ON FUNCTION registry.purge_agent(public.ulid, public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION registry.purge_agent(public.ulid, public.ulid) TO registry_service;
 
--- 2. User delete: the body of 0282 plus the user's secret windows and exec end markers.
 CREATE OR REPLACE FUNCTION runtime.purge_user_dev_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER

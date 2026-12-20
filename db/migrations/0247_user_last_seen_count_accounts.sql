@@ -1,17 +1,3 @@
--- Owning component: operational-store (schema registry; #977 phase 2, slice F1: account counts).
--- 1. registry."user".last_seen_at: when the user last signed in, day granularity. registry.ensure_user
---    (the sign-in path) writes it only when it is NULL or older than one day, so most calls write
---    nothing. It is NULL for users that exist when this runs (not guessed) and now() for new users,
---    so a user counts as active only once seen after the upgrade. It is operational data about the
---    operator's own users: no function returns it and nothing sends it. It goes with the user row.
--- 2. registry.count_accounts(): one row of three integers (total, approved, active in the last 30
---    days). SECURITY DEFINER as registry_owner because registry."user" is FORCE RLS; it returns
---    counts only, never rows. A user with no account_status row counts as not approved (as
---    get_account_status reads it as pending). EXECUTE for registry_service only, no PUBLIC.
--- Nothing sends these counts: no network call, and no service calls the function yet.
--- ensure_user below is the 0136 body with one UPDATE added (same signature, CREATE OR REPLACE).
--- Locks: ADD COLUMN with no default and SET DEFAULT are metadata only.
-
 ALTER TABLE registry."user" ADD COLUMN IF NOT EXISTS last_seen_at timestamptz;
 ALTER TABLE registry."user" ALTER COLUMN last_seen_at SET DEFAULT now();
 

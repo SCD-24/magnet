@@ -53,7 +53,6 @@ interface Row {
   skills: string[];
   sub_agents: boolean;
 }
-/** Parameters of the store's INSERT: key, title, description, tools JSON, skills, sub-agents. */
 type InsertParams = [string, string, string, string, string[], boolean];
 const store = new Map<string, Row>();
 const SKILL_ROWS = [
@@ -61,13 +60,8 @@ const SKILL_ROWS = [
   { agent_id: AGENT, skill_key: SKILL_OFF, enabled: false, source: 'user' },
   { agent_id: AGENT, skill_key: SKILL_ON, enabled: true, source: 'setup' },
 ];
-/** The skill rows the fake answers; a test may swap them, beforeEach restores SKILL_ROWS. */
 let skillRows = SKILL_ROWS;
 
-/**
- * In-memory runtime.user_setup of one user (rows in insertion order) and the skill rows of
- * AGENT; every other statement (transaction control, lock, tool defaults) gets no rows.
- */
 function fakePool(): pg.Pool {
   const result = (rows: unknown[]) => Promise.resolve({ rows, rowCount: rows.length });
   const query = vi.fn((sql: string, p: unknown[] = []) => {
@@ -101,10 +95,8 @@ const definition = (tools: unknown[]) => ({
   specJson: new TextEncoder().encode(JSON.stringify({ tools })),
 });
 const getDefinition = vi.fn(() => Promise.resolve(definition(AGENT_TOOLS)));
-/** `n` distinct grants of the agent. */
 const grants = (n: number) =>
   Array.from({ length: n }, () => ({ tool_id: ulid(), version: 1, actions: ['run'] }));
-/** `n` enabled agent-level skill rows. */
 const enabledSkills = (n: number) =>
   Array.from({ length: n }, (_, i) => {
     return { agent_id: AGENT, skill_key: `skill-${i}`, enabled: true, source: 'user' };

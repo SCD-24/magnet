@@ -1,12 +1,8 @@
-//! Computer control lock lookup.
-
 use super::Store;
 
-/// Lock states in which the user, not the agent, drives the computer.
 const USER_DRIVES: [&str; 2] = ["user", "handoff_pending"];
 
 impl Store {
-    /// Whether the user holds the agent's computer input lock. A missing row means the agent holds it.
     pub async fn control_held_by_user(
         &self,
         user_id: &str,

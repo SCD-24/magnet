@@ -11,37 +11,26 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 import { isUnauthorized, type Agent } from '../api';
 import type { BrainClient } from './brainApi';
 
-/** Brain mode used when none is stored. */
 export const DEFAULT_MODE: BrainMode = 'off';
-/** Shown when an action on the page fails. */
 export const ACTION_FAILED = 'That did not work. Try again.';
 
-/** Everything the page shows, read in one go. */
 export interface BrainData {
-  /** Lessons grouped by tool. */
   tools: BrainLessonList;
-  /** Lessons grouped by program. */
   programs: BrainLessonList;
   stats: BrainStats;
   defaultMode: BrainMode;
-  /** Mode of each agent that has one; an agent without one follows the default. */
   modes: Record<string, BrainMode>;
-  /** The tunable thresholds; absent when the api has none or they could not be read. */
   thresholds?: BrainThreshold[];
-  /** Recent threshold changes; absent when they could not be read. */
   thresholdChanges?: BrainThresholdChange[];
 }
 
-/** How many threshold changes the page lists. */
 export const THRESHOLD_CHANGE_LIMIT = 20;
 
 type Phase = 'loading' | 'ready' | 'error';
 type Expired = MutableRefObject<() => void>;
 
-/** Whether an error is the expired-session failure; re-exported from the api module. */
 export { isUnauthorized };
 
-/** Reads each agent's mode; an agent whose read fails is left out and follows the default. */
 async function fetchModes(api: BrainClient, ids: string[]): Promise<Record<string, BrainMode>> {
   const entries = await Promise.all(
     ids.map(async (id) => {
@@ -55,7 +44,6 @@ async function fetchModes(api: BrainClient, ids: string[]): Promise<Record<strin
   return Object.fromEntries(entries.filter((entry) => entry !== undefined));
 }
 
-/** Runs an optional read; a missing call or a failure leaves the part out instead of failing. */
 async function optionalRead<T>(read: (() => Promise<T>) | undefined): Promise<T | undefined> {
   try {
     return await read?.();
@@ -112,7 +100,6 @@ function useLoader(api: BrainClient, agents: Agent[], expired: Expired) {
   return { phase, data, load };
 }
 
-/** Loads the lessons, stats and modes; `run` performs a change and then reloads quietly. */
 export function useBrain(api: BrainClient, agents: Agent[], onUnauthorized: () => void) {
   const expired = useRef(onUnauthorized);
   expired.current = onUnauthorized;
@@ -132,12 +119,9 @@ export function useBrain(api: BrainClient, agents: Agent[], onUnauthorized: () =
   return { phase, data, load, run };
 }
 
-/** The brain state and its change-then-reload action. */
 export type Brain = ReturnType<typeof useBrain>;
-/** The open confirmation: delete one lesson, delete one group, or start over. */
 export type Confirming = { lesson: BrainLesson } | { group: BrainLessonGroup } | 'startOver' | null;
 
-/** Moves focus to the title after a dialog's action, once the dialog has restored focus. */
 function useTitleFocus() {
   const [request, setRequest] = useState(0);
   const title = useRef<HTMLHeadingElement>(null);
@@ -147,7 +131,6 @@ function useTitleFocus() {
   return { title, focusTitle: () => setRequest((count) => count + 1) };
 }
 
-/** Confirmation, status and failure lines of the page. */
 export function usePageState() {
   const [confirming, setConfirming] = useState<Confirming>(null);
   const [status, setStatus] = useState('');
@@ -171,10 +154,8 @@ export function usePageState() {
   return { confirming, setConfirming, status, failure, title, done, attempt };
 }
 
-/** Status, confirmation and focus state of the page. */
 export type PageState = ReturnType<typeof usePageState>;
 
-/** What the page's parts share. */
 export interface Context {
   api: BrainClient;
   brain: Brain;

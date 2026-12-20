@@ -8,22 +8,17 @@ import type {
   WorkspaceMergeOutcome,
 } from './sub-agent-workspace.js';
 
-/** The slice of the computer-runtime client the working folders need. */
 export type ComputerWorkspaceClient = Pick<
   NonNullable<GrpcClients['computer']>,
   'prepareSubAgentWorkspace' | 'finishSubAgentWorkspace' | 'mergeSubAgentWorkspaces'
 >;
 
-/** PrepareSubAgentWorkspace deadline: computer-runtime bounds the VM call at 150 s. */
 export const PREPARE_WORKSPACE_TIMEOUT_MS = 160_000;
 
-/** FinishSubAgentWorkspace deadline: computer-runtime bounds the VM call at 150 s. */
 export const FINISH_WORKSPACE_TIMEOUT_MS = 160_000;
 
-/** MergeSubAgentWorkspaces deadline: computer-runtime bounds the VM call at 540 s. */
 export const MERGE_WORKSPACES_TIMEOUT_MS = 560_000;
 
-/** The proto merge targets by name; UNSPECIFIED is not among them. */
 const MERGE_TARGETS: Readonly<
   Partial<Record<SubAgentMergeTarget, WorkspaceMergeAnswer['target']>>
 > = {
@@ -32,7 +27,6 @@ const MERGE_TARGETS: Readonly<
   [SubAgentMergeTarget.BUSY]: 'busy',
 };
 
-/** The proto merge outcomes by name; UNSPECIFIED is not among them. */
 const MERGE_OUTCOMES: Readonly<Partial<Record<SubAgentMergeOutcome, WorkspaceMergeOutcome>>> = {
   [SubAgentMergeOutcome.MERGED]: 'merged',
   [SubAgentMergeOutcome.CONFLICT]: 'conflict',
@@ -42,14 +36,12 @@ const MERGE_OUTCOMES: Readonly<Partial<Record<SubAgentMergeOutcome, WorkspaceMer
   [SubAgentMergeOutcome.SKIPPED]: 'skipped',
 };
 
-/** gRPC codes that are a verdict on the request: a retry would be refused the same way. */
 const REFUSED_CODES: ReadonlySet<Code> = new Set([
   Code.FailedPrecondition,
   Code.InvalidArgument,
   Code.PermissionDenied,
 ]);
 
-/** The refusal messages of the Computer RPC contract; any other refusal is 'refused'. */
 const REFUSAL_CODES: ReadonlySet<string> = new Set([
   'vm_image_outdated',
   'workspace_git_failed',
@@ -61,14 +53,12 @@ const REFUSAL_CODES: ReadonlySet<string> = new Set([
 
 const UNKNOWN_REFUSAL = 'refused';
 
-/** A refusal as WorkspaceRefused; every other error as it is, so the activity retries. */
 function mapped(error: unknown): unknown {
   if (!(error instanceof ConnectError) || !REFUSED_CODES.has(error.code)) return error;
   const code = REFUSAL_CODES.has(error.rawMessage) ? error.rawMessage : UNKNOWN_REFUSAL;
   return new WorkspaceRefused(code);
 }
 
-/** The call's answer, or its error mapped by {@link mapped}. */
 async function refusable<T>(call: Promise<T>): Promise<T> {
   try {
     return await call;
@@ -77,7 +67,6 @@ async function refusable<T>(call: Promise<T>): Promise<T> {
   }
 }
 
-/** PrepareSubAgentWorkspace; an omitted `repoPath` is sent as an empty repo_path (a folder). */
 function prepareWith(client: ComputerWorkspaceClient): WorkspaceClient['prepare'] {
   return async (req) => {
     const { userId, agentId, subAgentId, baseRef, requestId } = req;
@@ -93,7 +82,6 @@ function prepareWith(client: ComputerWorkspaceClient): WorkspaceClient['prepare'
   };
 }
 
-/** FinishSubAgentWorkspace; an omitted `repoPath` is sent as an empty repo_path (a folder). */
 function finishWith(client: ComputerWorkspaceClient): WorkspaceClient['finish'] {
   return async (req) => {
     const { userId, agentId, subAgentId, baseSha } = req;
@@ -107,7 +95,6 @@ function finishWith(client: ComputerWorkspaceClient): WorkspaceClient['finish'] 
   };
 }
 
-/** A proto enum value mapped by name; an UNSPECIFIED or unknown value is an error. */
 function named<K extends number, V>(
   table: Readonly<Partial<Record<K, V>>>,
   value: K,
@@ -118,7 +105,6 @@ function named<K extends number, V>(
   return mapped;
 }
 
-/** MergeSubAgentWorkspaces; each branch is sent with its stored head commit, or ''. */
 function mergeWith(client: ComputerWorkspaceClient): NonNullable<WorkspaceClient['merge']> {
   return async (req) => {
     const res = await refusable(
@@ -137,13 +123,6 @@ function mergeWith(client: ComputerWorkspaceClient): NonNullable<WorkspaceClient
   };
 }
 
-/**
- * The working-folder operations over the Computer RPC. A FAILED_PRECONDITION, INVALID_ARGUMENT
- * or PERMISSION_DENIED answer is thrown as WorkspaceRefused with the contract's message as its
- * code ('refused' for any other message); every other error is thrown as it is.
- * @param client - the computer-runtime client.
- * @returns the WorkspaceClient the sub-agent activities use.
- */
 export function computerWorkspaces(client: ComputerWorkspaceClient): WorkspaceClient {
   return { prepare: prepareWith(client), finish: finishWith(client), merge: mergeWith(client) };
 }

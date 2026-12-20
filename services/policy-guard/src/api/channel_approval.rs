@@ -1,5 +1,3 @@
-//! `DecideChannelApproval`: decisions relayed by the channel gateway by approval code.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -16,16 +14,11 @@ use super::convert::{is_user_id, store_err};
 use super::Deps;
 use crate::store::ApprovalDetail;
 
-/// Crockford base32 alphabet.
 const CODE_ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-/// Length of a channel approval code.
 const CODE_LEN: usize = 6;
-/// Failed code attempts allowed per user within the window.
 const MAX_FAILED_ATTEMPTS: usize = 5;
-/// Length of the failed-attempt window.
 const ATTEMPT_WINDOW: Duration = Duration::from_secs(600);
 
-/// A fresh random approval code.
 pub(super) fn new_channel_code() -> String {
     let mut bytes = [0u8; CODE_LEN];
     UnwrapErr(SysRng).fill_bytes(&mut bytes);
@@ -35,7 +28,6 @@ pub(super) fn new_channel_code() -> String {
         .collect()
 }
 
-/// Constant-time equality (length is not secret).
 fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -72,7 +64,6 @@ impl Channel {
     }
 }
 
-/// True when `channel` may approve an action of risk class `risk` (rejects are always fine).
 fn approve_allowed(channel: Channel, risk: &str) -> bool {
     match channel {
         Channel::Slack | Channel::Teams => matches!(risk, "read" | "write_reversible"),
@@ -80,7 +71,6 @@ fn approve_allowed(channel: Channel, risk: &str) -> bool {
     }
 }
 
-/// In-memory limiter of failed code attempts per user.
 #[derive(Default)]
 pub struct AttemptLimiter {
     failures: Mutex<HashMap<String, Vec<Instant>>>,
@@ -91,7 +81,6 @@ impl AttemptLimiter {
         now.saturating_duration_since(t) < ATTEMPT_WINDOW
     }
 
-    /// True when `user` used up their attempts (never inserts an entry).
     pub fn is_blocked(&self, user: &str, now: Instant) -> bool {
         let map = self
             .failures
@@ -102,7 +91,6 @@ impl AttemptLimiter {
         })
     }
 
-    /// Atomically checks the limit and reserves an attempt; false when blocked.
     pub fn reserve(&self, user: &str, now: Instant) -> bool {
         let mut map = self
             .failures
@@ -120,7 +108,6 @@ impl AttemptLimiter {
         true
     }
 
-    /// Releases one reserved attempt after a successful code match.
     pub fn refund(&self, user: &str) {
         let mut map = self
             .failures
@@ -143,7 +130,6 @@ fn not_found() -> Status {
     Status::not_found("approval_not_found")
 }
 
-/// Rejects a request user id that is not a ULID or is the system user id (before any DB access).
 fn check_user_id(user_id: &str) -> Result<(), Status> {
     if is_user_id(user_id) {
         Ok(())
@@ -152,7 +138,6 @@ fn check_user_id(user_id: &str) -> Result<(), Status> {
     }
 }
 
-/// Records the decision; approving a card the proxy raised also writes its run grant.
 async fn record_decision(
     d: &Deps,
     actor: &Actor,
@@ -166,7 +151,6 @@ async fn record_decision(
     record_strict(d, actor, ap, (approve, Some(channel.name()))).await
 }
 
-/// Records a channel decision on the approval identified by its code and signals the workflow.
 pub async fn decide(
     d: &Deps,
     limiter: &AttemptLimiter,
@@ -175,7 +159,6 @@ pub async fn decide(
     check_user_id(&req.user_id)?;
     let channel = Channel::parse(&req.channel_kind)
         .ok_or_else(|| Status::invalid_argument("channel_kind_invalid"))?;
-    // Before the attempt is counted or any approval is read, so a refusal changes nothing.
     let actor = approved_actor(d, &req.user_id).await.inspect_err(|s| {
         tracing::warn!(
             user_id = %req.user_id, channel = channel.name(), reason = s.message(),
@@ -191,7 +174,6 @@ pub async fn decide(
         .channel_codes(&req.user_id)
         .await
         .map_err(|e| store_err(&e))?;
-    // Compare every row (no early exit) so timing does not reveal which code matched.
     let mut hits = Vec::new();
     for r in &rows {
         let matched = ct_eq(r.code.as_bytes(), code.as_bytes());

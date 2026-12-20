@@ -22,18 +22,13 @@ import {
   randomUlid,
 } from './__fixtures__/db.js';
 
-/** A type no platform service emits, as a user event trigger may match. */
 const EXT_TYPE = 'ext.ping';
-/** A policy.* type, which no cross-tenant subscriber policy admits. */
 const POLICY_TYPE = 'policy.decision';
-/** An event as agent_worker_writer appends it: its policy pins the source (0239). */
 const WORKER_EVENT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
   VALUES ($1, $2, $3, now(), 'agent-worker', COALESCE($4, 'system'))`;
-/** The one event shape event_ingestion_writer may append (0112). */
 const INGEST_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
   VALUES ($1, $2, 'message.received', now(), 'web-app', 'user')`;
 
-/** Seeds one tenant-A event per type, then returns, sorted, the types `role` reads with no tenant context. */
 async function bareReads(c: pg.Client, role: string, types: readonly string[]): Promise<string[]> {
   const ids = types.map(() => randomUlid());
   await asTenant(c, A);
@@ -68,7 +63,6 @@ async function probeIsolation(client: pg.Client): Promise<number | null> {
   return res.rowCount;
 }
 
-/** Creates the rls_probe role and grants it read on history.interaction_turn, under the migration lock. */
 async function grantProbe(client: pg.Client): Promise<void> {
   await client.query('BEGIN');
   try {
@@ -100,7 +94,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('migrations (integration)', () => 
     }
   });
 
-  // There are no down migrations, so re-applying being a no-op is the supported check.
   it('records every migration file once, in order, and re-applying is a no-op', async () => {
     const url = process.env['DATABASE_URL'] ?? '';
     await migrate(url);
@@ -295,7 +288,6 @@ describe.skipIf(!dbUrl)('service roles, message path and identity link (integrat
   });
 
   it('grants registry_service the AgentAdmin tables from 0011_registry_lifecycle', async () => {
-    // has_table_privilege is true if ANY listed privilege is held, so check one at a time.
     const needed: [string, string[]][] = [
       ['registry.handle', ['SELECT', 'INSERT', 'UPDATE', 'DELETE']],
       ['registry.deployment', ['SELECT', 'INSERT']],

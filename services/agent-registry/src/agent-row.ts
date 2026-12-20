@@ -1,9 +1,3 @@
-/**
- * The registry's runtime view of an agent: the row read for the Agents service (the agent joined
- * with its definition fields) and its mapping to the wire message.
- */
-
-/** Runtime agent row: the agent joined with its definition fields. */
 export interface RuntimeAgentRow {
   id: string;
   handle: string | null;
@@ -44,7 +38,6 @@ function toToolRefs(tools: ToolSpecRow[] | null): ToolRef[] {
   }));
 }
 
-/** Runtime view query: each agent with its active definition; callers append WHERE and ORDER. */
 export const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
   d.version AS definition_version,
   d.spec->>'instructions' AS instructions, d.spec->>'model_class' AS model_class,
@@ -60,17 +53,11 @@ export const SELECT_AGENT = `SELECT a.id, a.handle, a.status,
   LEFT JOIN registry.agent_definition d
     ON d.agent_id = a.id AND d.version = a.active_definition_version`;
 
-/** GetAgent variant: $3 pins the definition version (0 keeps the active one). */
 export const SELECT_AGENT_PINNED = SELECT_AGENT.replace(
   'd.version = a.active_definition_version',
   'd.version = COALESCE(NULLIF($3::int, 0), a.active_definition_version)',
 );
 
-/**
- * Map a runtime agent row to the Agents wire message.
- * @param row - runtime agent row.
- * @returns the Agent message init.
- */
 export function toRuntimeAgent(row: RuntimeAgentRow) {
   return {
     id: row.id,

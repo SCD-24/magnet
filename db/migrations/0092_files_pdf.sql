@@ -1,11 +1,3 @@
--- Owning component: operational-store (schemas tools, registry; in-place update of one seeded row,
--- idempotent).
--- The `files` read and view descriptions say a PDF comes back as extracted text with page numbers.
--- As 0075 and 0091: the row then equals the `files` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. Only description text differs from 0091; the
--- actions, input schemas and risk classes are unchanged, so no agent definition moves. FORCE is
--- lifted for the update, with the system user id set, and the immutability trigger only for the
--- update; both are restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

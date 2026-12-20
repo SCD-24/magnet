@@ -1,7 +1,5 @@
-// Pure verdict helpers for run-shards.js: listing totals, merged-stats checks, stale-report cleanup.
 import { rmSync } from 'node:fs';
 
-/** Reads the final `Total: N tests` line of `playwright test --list`; 0 when absent. */
 export function parseListTotal(text) {
   const matches = [...String(text).matchAll(/^\s*Total:\s*(\d+)\s+tests?\b/gm)];
   const last = matches[matches.length - 1];
@@ -33,10 +31,6 @@ function totalsLine({ passed, failed, skipped, flaky }, shape) {
   return `E2E totals: ${passed} passed, ${failed} failed, ${skipped} skipped, ${flaky} flaky${suffix}`;
 }
 
-/**
- * Pure verdict: `runResults` is [{name, code, expected, blobs}]. Returns the failure labels and
- * the totals line; no totals are ever produced when the merged stats are missing.
- */
 export function summarise(stats, runResults, expectedTotal, shape = '') {
   const failures = runFailures(runResults);
   if (!stats) {
@@ -49,7 +43,6 @@ export function summarise(stats, runResults, expectedTotal, shape = '') {
   return { failures, line: totalsLine(counts, shape) };
 }
 
-/** Removes a stale merged JSON report so a failed merge cannot leave old totals behind. */
 export function prepareMergeOutput(jsonFile) {
   rmSync(jsonFile, { force: true });
 }

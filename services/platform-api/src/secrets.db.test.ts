@@ -1,10 +1,3 @@
-/**
- * /v1/secrets over real Postgres RLS and grants: the routes run as platform_api_secrets, which
- * reads, inserts and updates one user's rows and deletes only revoked ones. A failed value store rolls the
- * created row back, and the value is in no column.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a `_test` database); skipped cleanly without it.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { SecretSummary } from '@magnet/api-contract/secrets';
@@ -34,7 +27,6 @@ const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
 const FAKE_VALUE = 'fake-value-do-not-store-5d2e81';
 const AGENT = '01HZX3K9Q2M8R5T7V0W4Y6B1CD';
-// A secret that lists no agent is nobody's and clashes with nothing (#45 W8): tick one agent.
 const CREATE = {
   ...{ name: 'github', host: 'api.github.com', scheme: 'bearer', value: FAKE_VALUE },
   agentIds: [AGENT],
@@ -87,7 +79,6 @@ describe.skipIf(databaseUrl === undefined)('secret routes RLS (requires DATABASE
     base = `http://127.0.0.1:${server.port}`;
   });
   afterAll(async () => {
-    // The pools and server are unset when beforeAll failed; teardown must not throw over that.
     await server?.close();
     for (const user of [userA, userB]) {
       await withUserContext(admin, user, (c) =>

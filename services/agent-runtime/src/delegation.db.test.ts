@@ -178,7 +178,6 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
           outcome: 'completed' as const,
         },
       };
-      // A room post the delegate makes after its answer has the same type and task_id.
       const post = { ...reply, threadId: ulid(), text: 'posted to a room', via: 'room_post' };
       await query(
         `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -192,7 +191,6 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
       expect(first.content).toContain("This is @worker's result for the task you delegated.");
       expect(first.content).toContain(REPLY_TEXT);
       expect(first.content).not.toContain('Platform note');
-      // Once the coordinator's wait has asked the child to wrap up (0301), its result says so.
       await query('UPDATE runtime.task SET wrap_up_requested_at = now() WHERE id = $1', [
         res.childTaskId,
       ]);
@@ -225,7 +223,6 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
       const res = await prepare({ ...request, requestId: ulid() });
       if (res.status !== 'delegated') throw new Error('not delegated');
       const reply = { taskId: res.childTaskId, threadId: res.messageId, agentId: workerId };
-      // Offsets are database time: the reply rows are placed around the request by the same clock.
       const put = (payload: object, offset: string) =>
         query(
           `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -247,15 +244,11 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
           )
         )[0]?.n;
       await put({ ...reply, text: 'ordinary answer before' }, '-1 minute');
-      // Not asked: the fixed text, whatever replies exist.
       expect(await collect(input)).toEqual({ content: fixed, isError: true });
       await query('UPDATE runtime.task SET wrap_up_requested_at = now() WHERE id = $1', [
         res.childTaskId,
       ]);
-      // Asked, but the only reply is from before the request: the fixed text.
       expect(await collect(input)).toEqual({ content: fixedAsked, isError: true });
-      // Later rows: the newest matching reply counts; a room post, a side reply and another
-      // task's reply never do.
       await put({ ...reply, text: 'older after request' }, '1 minute');
       await put(
         { ...reply, text: 'newest after request', taint: ['web'], origin: ORIGIN },
@@ -270,7 +263,6 @@ describe.skipIf(!DATABASE_URL)('delegation activities against postgres', () => {
       expect(relayed.content).toContain('newest after request');
       expect(relayed.content).not.toMatch(/older after request|ordinary answer before|room post/);
       expect(await collect(input)).toEqual(relayed);
-      // Nothing was written: no delegation_result row for the cancelled task.
       expect(await count()).toBe('0');
     },
     TIMEOUT_MS,

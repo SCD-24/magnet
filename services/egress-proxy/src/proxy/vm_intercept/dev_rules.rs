@@ -1,9 +1,3 @@
-//! Development rules of the VM path: which rule a connection gets, and what an
-//! intercepted request may do under it. An API host of a code host takes reads
-//! only; a git host is closed by default: reads, fetches and checked pushes
-//! pass, nothing else. Every refusal happens before any upstream I/O. Nothing
-//! here logs a ref, a path or a body.
-
 use std::time::Duration;
 
 use bytes::{Bytes, BytesMut};
@@ -26,35 +20,19 @@ use crate::vm::dev_gate::DevMode;
 use crate::vm::gate::Who;
 use crate::vm::policy::HTTPS_PORT;
 
-/// Longest wait for the next body frame while a push's command list is read.
 pub(super) const PUSH_READ_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// Longest the whole read of a push's command list may take, however the
-/// frames are spaced: a sender dripping a frame inside every
-/// [`PUSH_READ_TIMEOUT`] is cut here, and the connection is closed.
 pub(super) const PUSH_READ_TOTAL_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Headers that make a server treat a request as another method.
 const METHOD_OVERRIDES: [HeaderName; 3] = [
     HeaderName::from_static("x-http-method-override"),
     HeaderName::from_static("x-http-method"),
     HeaderName::from_static("x-method-override"),
 ];
 
-/// Body bytes already read from a push, sent upstream ahead of the rest.
 #[derive(Clone)]
 pub(super) struct Replay(pub(super) Bytes);
 
-/// The development rule for `who` on `host`; `DevMode::None` without a call
-/// while the rules are off. While they are on, a caller that is neither a
-/// system caller nor a confirmed agent of a named user is refused
-/// `no_agent_identity` without a call. A system caller gets its user's rule
-/// (the code hosts' rule without a user), and on a git host its pushes are
-/// refused `no_agent_identity` unasked. An IP literal (`Refuse`) is refused
-/// `dev_ip_literal`.
-///
-/// # Errors
-/// `no_agent_identity`, `dev_ip_literal`, or the gate's own reason when it gives no answer.
 pub(in crate::proxy) async fn dev_mode(
     vm: &VmState,
     who: Who<'_>,
@@ -63,8 +41,6 @@ pub(in crate::proxy) async fn dev_mode(
     let (true, Some(gate)) = (vm.config.dev_rules, &vm.config.dev_gate) else {
         return Ok(DevMode::None);
     };
-    // The Guard could not say whether the named agent is here: answered as its outage is, never as
-    // a connection without an agent.
     if who.placement_failure.is_some() {
         return Err(DEV_GATE_UNAVAILABLE);
     }
@@ -77,12 +53,6 @@ pub(in crate::proxy) async fn dev_mode(
     }
 }
 
-/// The rule for a CONNECT to `host:port`. Off 443 an API host is refused and a
-/// git host passes as before; on 443 a ruled host needs the CA, since it is
-/// always intercepted and never a blind tunnel.
-///
-/// # Errors
-/// As [`dev_mode`], `use_connector`, or `dev_gate_unavailable` without a CA.
 pub(in crate::proxy) async fn connect_mode(
     vm: &VmState,
     who: Who<'_>,
@@ -104,8 +74,6 @@ pub(in crate::proxy) async fn connect_mode(
     Ok(mode)
 }
 
-/// Applies the session's rule to one request: the request to forward (a
-/// checked push carries its read bytes as a [`Replay`]), or why it is refused.
 pub(super) async fn screen(
     session: &Session,
     attached: bool,
@@ -123,15 +91,12 @@ pub(super) async fn screen(
     }
 }
 
-/// True when any method-override header is present, whatever its value.
 fn overrides_method(headers: &HeaderMap) -> bool {
     METHOD_OVERRIDES
         .iter()
         .any(|name| headers.contains_key(name))
 }
 
-/// The refusal for `reason`. A push refused unreadable may leave its body
-/// unread, so that answer also ends the connection.
 pub(super) fn refusal(reason: ReasonCode) -> Response<ProxyBody> {
     let mut resp = refuse(reason);
     if reason == PUSH_UNREADABLE {
@@ -141,7 +106,6 @@ pub(super) fn refusal(reason: ReasonCode) -> Response<ProxyBody> {
     resp
 }
 
-/// A git host: reads and fetches pass, a push is checked, the rest is refused.
 async fn git(
     session: &Session,
     attached: bool,
@@ -155,8 +119,6 @@ async fn git(
     }
 }
 
-/// The request's kind; any `Content-Type` naming a push makes it one, and an
-/// unreadable one makes it unreadable.
 fn kind(req: &Request<Incoming>) -> GitRequest {
     let (method, path) = (req.method().as_str(), req.uri().path());
     let mut kind = git_push::classify(method, path, None);
@@ -171,15 +133,12 @@ fn kind(req: &Request<Incoming>) -> GitRequest {
     kind
 }
 
-/// True when every `Content-Encoding` is `identity` (or there is none).
 fn identity_only(headers: &HeaderMap) -> bool {
     let identity = |s: &str| s.trim().eq_ignore_ascii_case("identity");
     let values = headers.get_all(CONTENT_ENCODING);
     values.iter().all(|v| v.to_str().is_ok_and(identity))
 }
 
-/// Reads a push's command list and lets it pass only as a bare probe or with
-/// the Guard's consent; the bytes read are replayed upstream.
 async fn push(
     session: &Session,
     attached: bool,
@@ -201,7 +160,6 @@ async fn push(
     Ok(Request::from_parts(parts, body))
 }
 
-/// A probe passes unchecked only when the body ends right after it.
 async fn probe(alone: bool, body: &mut Incoming) -> Result<(), ReasonCode> {
     if alone && ends_here(body).await? {
         Ok(())
@@ -210,7 +168,6 @@ async fn probe(alone: bool, body: &mut Incoming) -> Result<(), ReasonCode> {
     }
 }
 
-/// Asks the Guard about `updates` pushed to `path` (query already dropped).
 async fn check(
     session: &Session,
     attached: bool,
@@ -238,17 +195,12 @@ async fn check(
     gate.check_push(&who, &session.host, path, &updates).await
 }
 
-/// Reads body frames until the command list can be judged: a complete list,
-/// a probe or a refusal. A body ending first, or a list past
-/// [`MAX_LIST_BYTES`], is unreadable, as is a read still going after
-/// [`PUSH_READ_TOTAL_TIMEOUT`].
 async fn read_list(body: &mut Incoming) -> Result<(BytesMut, Parsed), ReasonCode> {
     timeout(PUSH_READ_TOTAL_TIMEOUT, read_frames(body))
         .await
         .map_err(|_| PUSH_UNREADABLE)?
 }
 
-/// The frame loop of [`read_list`], without the total deadline.
 async fn read_frames(body: &mut Incoming) -> Result<(BytesMut, Parsed), ReasonCode> {
     let mut buf = BytesMut::new();
     loop {
@@ -266,7 +218,6 @@ async fn read_frames(body: &mut Incoming) -> Result<(BytesMut, Parsed), ReasonCo
     }
 }
 
-/// True when the body has no more data.
 async fn ends_here(body: &mut Incoming) -> Result<bool, ReasonCode> {
     loop {
         match next_data(body).await? {
@@ -277,8 +228,6 @@ async fn ends_here(body: &mut Incoming) -> Result<bool, ReasonCode> {
     }
 }
 
-/// The next data frame, `None` at the end of the body (trailers are skipped).
-/// A body error, or no frame within [`PUSH_READ_TIMEOUT`], is unreadable.
 async fn next_data(body: &mut Incoming) -> Result<Option<Bytes>, ReasonCode> {
     loop {
         let frame = timeout(PUSH_READ_TIMEOUT, body.frame()).await;
@@ -309,13 +258,10 @@ mod tests {
 
     use super::*;
 
-    /// A frame spacing inside [`PUSH_READ_TIMEOUT`].
     const GAP: Duration = Duration::from_secs(29);
 
-    /// What reading the command list made of a body, and when it was done.
     type Outcome = (Result<Parsed, ReasonCode>, Duration);
 
-    /// One command pushing `refs/heads/f`, then a flush and a stand-in pack.
     fn body() -> String {
         let line = format!(
             "{} {} refs/heads/f\0report-status\n",
@@ -325,7 +271,6 @@ mod tests {
         format!("{:04x}{line}0000{}", line.len() + 4, "p".repeat(40))
     }
 
-    /// Serves one request over memory; reports the outcome of [`read_list`].
     fn serve(stream: DuplexStream) -> oneshot::Receiver<Outcome> {
         let (tx, rx) = oneshot::channel();
         let (tx, start) = (Arc::new(Mutex::new(Some(tx))), Instant::now());
@@ -346,7 +291,6 @@ mod tests {
         rx
     }
 
-    /// Sends the push body in `frames` chunks, one every [`GAP`].
     async fn drip(frames: usize) -> Outcome {
         let (mut client, server) = duplex(64 * 1024);
         let rx = serve(server);

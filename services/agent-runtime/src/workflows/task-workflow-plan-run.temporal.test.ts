@@ -19,13 +19,11 @@ const STATE = { messages: [], pending: [] };
 const RQ1 = '01K9RQ00000000000000000001';
 const RQ2 = '01K9RQ00000000000000000002';
 const RUN = '01K9RN00000000000000000001';
-/** What the runPlanRun activity answers for a finished run. */
 const PASSED: RunPlanRunResult = { content: 'checks passed: 2 of 2', taint: ['web'] };
 
 type Step = (i: RunAgentStepInput) => Promise<unknown>;
 const replies: Step = (i) => Promise.resolve({ kind: 'replied', replyEventId: i.taskId });
 
-/** A spawn call as the worker's plan executor settles a runtime run: empty input, planRun mark. */
 const planRunCall = (rq: string): SpawnCall => ({
   toolUseId: `toolu_${rq}`,
   requestId: rq,
@@ -58,7 +56,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow plan runs', () => {
     h.planRun.impl = () => Promise.resolve(PASSED);
   });
 
-  /** A ULID-shaped child task id of this test; unique so REJECT_DUPLICATE never trips. */
   const child = (rq: string): string =>
     `01K9CT${String(tag)}X${rq}`.slice(0, ULID_LENGTH - 1) + rq.slice(-1);
   const started = (i: PrepareSubAgentInput): Promise<PrepareSubAgentResult> =>
@@ -72,7 +69,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow plan runs', () => {
       },
     });
 
-  /** The parent's first round suspends with these spawn calls; every other step replies. */
   const parent =
     (...spawnCalls: SpawnCall[]): Step =>
     (i) => {
@@ -148,7 +144,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow plan runs', () => {
     SERVER_TIMEOUT_MS,
   );
 
-  // Last: after a cancellation the test server no longer skips time.
   it(
     'cancels cleanly while the run is going and fails its row once',
     async () => {

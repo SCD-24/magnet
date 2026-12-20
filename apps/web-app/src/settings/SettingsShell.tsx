@@ -1,21 +1,14 @@
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { SETTINGS_PAGES, type SettingsPageId, type SettingsRoute } from './settingsRoutes';
 
-/** Props of {@link SettingsShell}. */
 export interface SettingsShellProps {
-  /** Ids of the pages the viewer may open. */
   pages: ReadonlyArray<SettingsPageId>;
-  /** The page currently open. */
   current: SettingsPageId;
-  /** Called with the target page when a sidebar item is activated. */
   onNavigate: (page: SettingsPageId) => void;
-  /** Called when the back-to-chat link is activated. */
   onChat: () => void;
-  /** The open page. */
   children: ReactNode;
 }
 
-/** Sidebar groups in display order; a group with no label renders its links without a heading. */
 const GROUPS: ReadonlyArray<{
   key: string;
   label?: string;
@@ -38,20 +31,17 @@ function intercept(event: MouseEvent, action: () => void): void {
   action();
 }
 
-/** Which edges of a horizontally scrolling element have content hidden beyond them. */
 interface NavFades {
   start: boolean;
   end: boolean;
 }
 
-/** Measures hidden content on each horizontal edge; both false when nothing overflows. */
 function measureFades(nav: HTMLElement): NavFades {
   const max = nav.scrollWidth - nav.clientWidth;
   if (max <= 1) return { start: false, end: false };
   return { start: nav.scrollLeft > 1, end: nav.scrollLeft < max - 1 };
 }
 
-/** Scrolls the current link into view; a no-op where scrollIntoView is unavailable (jsdom). */
 function revealCurrent(nav: HTMLElement): void {
   const link = nav.querySelector<HTMLElement>('[aria-current="page"]');
   if (link && typeof link.scrollIntoView === 'function') {
@@ -59,10 +49,6 @@ function revealCurrent(nav: HTMLElement): void {
   }
 }
 
-/**
- * Keeps the current link visible in the narrow-screen nav row and tracks which edges still
- * have links beyond them, so the stylesheet can show a fade hint there.
- */
 function useScrollingNav(current: SettingsPageId) {
   const ref = useRef<HTMLElement>(null);
   const [fades, setFades] = useState<NavFades>({ start: false, end: false });
@@ -110,7 +96,6 @@ function NavGroup(props: {
   );
 }
 
-/** Renders every group that has at least one available page. */
 function NavGroups(props: {
   pages: ReadonlyArray<SettingsPageId>;
   current: SettingsPageId;
@@ -124,13 +109,6 @@ function NavGroups(props: {
   });
 }
 
-/**
- * Two-column settings layout: a grouped navigation sidebar and the open page beside it.
- * Items are real links, so middle-click and copy-link keep working; plain clicks navigate in-app.
- * Groups with no available page are not rendered. On narrow screens the sidebar becomes one
- * horizontally scrolling row above the page that keeps the current link in view and fades the
- * edge(s) with more links beyond them.
- */
 export function SettingsShell(props: SettingsShellProps) {
   const { pages, current, onNavigate, onChat, children } = props;
   const { ref, fades } = useScrollingNav(current);

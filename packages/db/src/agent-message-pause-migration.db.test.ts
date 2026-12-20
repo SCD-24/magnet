@@ -1,4 +1,3 @@
-// Integration half of agent-message-pause-migration.test.ts; needs DATABASE_URL (test:integration).
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -37,34 +36,31 @@ describe.skipIf(!dbUrl)('agent.message.dropped pause uniqueness (0055, integrati
     await inTx(async (c) => {
       await lockMigrationDdl(c);
       const sql = readFileSync(resolve(migrationsDir, PAUSE_FILE), 'utf8');
-      // Recreate the pre-0055 state: no index, duplicates present.
       await c.query('DROP INDEX event_log.agent_message_pause_uq');
       const rows: [string, string, string][] = [
         ['1', drop('hop_limit', 'c1', 't1', 'm1'), '2026-01-02T00:00:00Z'],
-        ['2', drop('hop_limit', 'c1', 't1', 'm1'), '2026-01-01T00:00:00Z'], // earliest of c1/t1/hop/m1
-        ['3', drop('hop_limit', 'c1', 't1', 'm2'), '2026-01-03T00:00:00Z'], // other message: kept
-        ['4', drop('wake_limit', 'c1', 't1'), '2026-01-04T00:00:00Z'], // other reason: kept
-        ['5', drop('hop_limit', 'c1', 't2'), '2026-01-05T00:00:00Z'], // other thread: kept
-        ['6', drop('wake_limit', 'c2', null), '2026-01-06T00:00:00Z'], // no thread: '' key
+        ['2', drop('hop_limit', 'c1', 't1', 'm1'), '2026-01-01T00:00:00Z'],
+        ['3', drop('hop_limit', 'c1', 't1', 'm2'), '2026-01-03T00:00:00Z'],
+        ['4', drop('wake_limit', 'c1', 't1'), '2026-01-04T00:00:00Z'],
+        ['5', drop('hop_limit', 'c1', 't2'), '2026-01-05T00:00:00Z'],
+        ['6', drop('wake_limit', 'c2', null), '2026-01-06T00:00:00Z'],
         ['7', drop('wake_limit', 'c2', null), '2026-01-07T00:00:00Z'],
-        ['8', drop('fanout_limit', 'c1', 't1'), '2026-01-08T00:00:00Z'], // not a pause
+        ['8', drop('fanout_limit', 'c1', 't1'), '2026-01-08T00:00:00Z'],
         ['9', drop('fanout_limit', 'c1', 't1'), '2026-01-09T00:00:00Z'],
-        ['A', drop('hop_limit', null, 't1'), '2026-01-10T00:00:00Z'], // no correlationId
+        ['A', drop('hop_limit', null, 't1'), '2026-01-10T00:00:00Z'],
         ['B', drop('hop_limit', null, 't1'), '2026-01-11T00:00:00Z'],
-        ['E', drop('hop_limit', 'c3', 't1'), '2026-01-12T00:00:00Z'], // no messageId: '' key
+        ['E', drop('hop_limit', 'c3', 't1'), '2026-01-12T00:00:00Z'],
         ['F', drop('hop_limit', 'c3', 't1'), '2026-01-13T00:00:00Z'],
-        // One reply past the wake cap: one wake_limit row per held recipient.
         ['J', drop('wake_limit', 'c4', 't1', 'm1', 'rb'), '2026-01-14T00:00:00Z'],
-        ['K', drop('wake_limit', 'c4', 't1', 'm1', 'rc'), '2026-01-15T00:00:00Z'], // other recipient: kept
-        ['M', drop('wake_limit', 'c4', 't1', 'm1', 'rb'), '2026-01-16T00:00:00Z'], // same recipient: collapses
-        ['N', drop('wake_limit', 'c4', 't1', 'm1'), '2026-01-17T00:00:00Z'], // no recipient: '' key, kept
-        ['P', drop('wake_limit', 'c4', 't1', 'm1'), '2026-01-18T00:00:00Z'], // collapses into N
+        ['K', drop('wake_limit', 'c4', 't1', 'm1', 'rc'), '2026-01-15T00:00:00Z'],
+        ['M', drop('wake_limit', 'c4', 't1', 'm1', 'rb'), '2026-01-16T00:00:00Z'],
+        ['N', drop('wake_limit', 'c4', 't1', 'm1'), '2026-01-17T00:00:00Z'],
+        ['P', drop('wake_limit', 'c4', 't1', 'm1'), '2026-01-18T00:00:00Z'],
       ];
       await asTenant(c, user);
       for (const [suffix, payload, at] of rows) {
         await c.query(insert, [fixture(`PQ${suffix}`), payload, at, user]);
       }
-      // The migrator runs without a tenant.
       await asTenant(c, '');
       await reapplyMigrationSql(c, sql);
       await reapplyMigrationSql(c, sql);
@@ -86,27 +82,22 @@ describe.skipIf(!dbUrl)('agent.message.dropped pause uniqueness (0055, integrati
           AND payload->>'reason' IN ('hop_limit', 'wake_limit')
           AND payload->>'correlationId' IS NOT NULL
         DO NOTHING`;
-      // The same message of the same chain conflicts.
       const dup = await c.query(conflict, [
         fixture('PQC'),
         drop('hop_limit', 'c1', 't1', 'm1'),
         user,
       ]);
       expect(dup.rowCount).toBe(0);
-      // A different message in the same chain records its own pause.
       const other = await c.query(conflict, [
         fixture('PQD'),
         drop('hop_limit', 'c1', 't1', 'm3'),
         user,
       ]);
       expect(other.rowCount).toBe(1);
-      // A messageId-less repeat is still once per chain.
       const bare = await c.query(conflict, [fixture('PQG'), drop('hop_limit', 'c3', 't1'), user]);
       expect(bare.rowCount).toBe(0);
       const fresh = await c.query(conflict, [fixture('PQH'), drop('hop_limit', 'c9', 't1'), user]);
       expect(fresh.rowCount).toBe(1);
-      // The same message and recipient conflicts; another recipient of that message records its
-      // own pause, and replaying that one conflicts.
       const sameRecipient = await c.query(conflict, [
         fixture('PQQ'),
         drop('wake_limit', 'c4', 't1', 'm1', 'rb'),

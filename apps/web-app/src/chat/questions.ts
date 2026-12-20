@@ -3,14 +3,12 @@ import { ApiError, HTTP_FORBIDDEN, isUnauthorized, type Api, type ThreadItem } f
 import type { QuestionOption, QuestionPhase } from './QuestionCard';
 import type { ThreadAction } from './threadReducer';
 
-/** Stream event types that concern a question (`question.asked`, `.answered`, `.expired`). */
 export const QUESTION_EVENT_PREFIX = 'question.';
 export const TYPE_QUESTION_ASKED = 'question.asked';
 export const TYPE_QUESTION_ANSWERED = 'question.answered';
 export const TYPE_QUESTION_EXPIRED = 'question.expired';
 const MESSAGE_FORBIDDEN = 'You are not allowed to answer this question.';
 
-/** A question an agent asked in a thread, as the `question.asked` event carries it. */
 export interface PendingQuestion {
   id: string;
   threadId: string;
@@ -18,30 +16,22 @@ export interface PendingQuestion {
   question: string;
   options: QuestionOption[];
   multiple: boolean;
-  /** ISO time the question closes, as the event carries it; absent when missing or unreadable. */
   expiresAt?: string;
-  /** Task that asked, when the event names it; its clock waits while the question is open. */
   taskId?: string;
 }
 
-/** UI state of one question card. */
 export interface QuestionUi {
   phase: QuestionPhase;
-  /** Ids chosen, once answered here or elsewhere. */
   answeredIds?: string[];
-  /** Sentence for the error alert; absent shows the card's default. */
   error?: string;
 }
 
-/** Questions of a thread in the order asked, with the UI state of each. */
 export interface QuestionsState {
   questions: PendingQuestion[];
   ui: Record<string, QuestionUi>;
-  /** Ids settled: not added again by a later ask or replay (expired, or answered before a reload). */
   done: string[];
 }
 
-/** Empty state. */
 export const initialQuestionsState: QuestionsState = { questions: [], ui: {}, done: [] };
 
 type Payload = Record<string, unknown>;
@@ -60,11 +50,6 @@ function parseOption(item: unknown): QuestionOption[] {
   return [description ? { id, label, description } : { id, label }];
 }
 
-/**
- * Reads the payload of a `question.asked` event.
- * @param payload - the event payload: `{ id, threadId, agentId, question, options, multiple? }`.
- * @returns the question, or null when a field is missing or no option is usable.
- */
 export function parseQuestion(payload: Payload): PendingQuestion | null {
   const [id, threadId] = [text(payload, 'id'), text(payload, 'threadId')];
   const [agentId, question] = [text(payload, 'agentId'), text(payload, 'question')];
@@ -90,11 +75,6 @@ function withCard(state: QuestionsState, id: string, ui: QuestionUi): QuestionsS
   return known(state, id) ? { ...state, ui: { ...state.ui, [id]: ui } } : state;
 }
 
-/**
- * The result of an answer request. A card that settled meanwhile (answered elsewhere or expired)
- * keeps that unless the server accepted the answer, so a late failure does not bring its controls
- * back or turn an answered card into an expired one.
- */
 function settled(state: QuestionsState, id: string, ui: QuestionUi): QuestionsState {
   const now = state.ui[id];
   if (!isOpen(now) && ui.phase !== 'answered') return state;
@@ -109,10 +89,6 @@ function without(state: QuestionsState, id: string): QuestionsState {
   return { questions, ui, done: [...state.done, id] };
 }
 
-/**
- * A question that closed unanswered: a card on screen stays, marked expired, so it does not vanish
- * under the user's hands; an answered card keeps its answer; an unknown one is only remembered.
- */
 function expire(state: QuestionsState, id: string): QuestionsState {
   if (!known(state, id)) return without(state, id);
   if (state.ui[id]?.phase === 'answered') return state;
@@ -132,14 +108,6 @@ function asked(state: QuestionsState, payload: Payload, threadId: string): Quest
   return { ...state, questions: [...state.questions, next], ui };
 }
 
-/**
- * Applies one live `question.*` event. A duplicate changes nothing: asking an id already shown or
- * settled keeps the state, and answering or expiring an unknown id is ignored.
- * @param state - current state.
- * @param event - a thread item whose type starts with `question.`.
- * @param threadId - the thread shown; questions of other threads are ignored.
- * @returns the next state, the same object when nothing changed.
- */
 export function applyQuestionEvent(
   state: QuestionsState,
   event: QuestionItem,
@@ -155,15 +123,6 @@ export function applyQuestionEvent(
   return type === TYPE_QUESTION_EXPIRED ? expire(state, id) : state;
 }
 
-/**
- * Applies fetched history (a page, a catch-up or older pages). A question settled anywhere in the
- * batch, or settled before and met again on an older page, is never shown. A card already on
- * screen keeps its place: an answer or an expiry updates it in place.
- * @param state - current state.
- * @param items - the question events of the batch.
- * @param threadId - the thread shown.
- * @returns the next state.
- */
 export function replayQuestionEvents(
   state: QuestionsState,
   items: QuestionItem[],
@@ -180,13 +139,11 @@ export function replayQuestionEvents(
   return settled.reduce((acc, item) => applyQuestionEvent(acc, item, threadId), next);
 }
 
-/** Whether a card still waits for the user: neither answered nor expired. */
 function isOpen(ui: QuestionUi | undefined): boolean {
   const phase = ui?.phase ?? 'idle';
   return phase !== 'answered' && phase !== 'expired' && phase !== 'closed';
 }
 
-/** A 409 (answered elsewhere) must not wipe the ids an answered event already set. */
 function keepAnswer(now: QuestionUi | undefined, next: QuestionUi): QuestionUi {
   const bare = next.phase === 'answered' && next.answeredIds === undefined;
   return bare && now?.phase === 'answered' ? now : next;
@@ -214,11 +171,6 @@ function reduce(state: QuestionsState, action: QuestionsAction): QuestionsState 
   }
 }
 
-/**
- * A failed answer: the card to show, or null when the session expired. A 404 means the question
- * is unknown, not the user's or closed (the route answers all so), so the card says 'closed', not
- * 'expired': the client cannot tell which.
- */
 function afterError(error: unknown): QuestionUi | null {
   if (isUnauthorized(error)) return null;
   if (error instanceof ApiError && error.code === 'not_found') return { phase: 'closed' };
@@ -229,44 +181,23 @@ function afterError(error: unknown): QuestionUi | null {
   return { phase: 'error' };
 }
 
-/** Dependencies of useQuestions. */
 export interface QuestionsDeps {
   api: Api;
   threadId: string;
   onUnauthorized: () => void;
 }
 
-/** What useQuestions returns. */
 export interface Questions {
-  /** The open and answered questions of this thread. */
   state: QuestionsState;
-  /**
-   * Feeds thread items: live ones (the stream) update cards in place; replayed ones (history
-   * pages) show only what is still open. Items that are not `question.*` events are ignored.
-   */
   ingest: (items: ThreadItem[], replay: boolean) => void;
-  /** Sends the answer; the card shows 'Sending…', then answered or an error. */
   answer: (question: PendingQuestion, optionIds: string[]) => void;
 }
 
-/**
- * True while a question waits for the user: the agent is waiting, not stalled.
- * @param questions - the thread's questions.
- * @returns whether one is unanswered.
- */
 export function hasOpenQuestion(questions: Questions): boolean {
   const { questions: list, ui } = questions.state;
   return list.some((one) => isOpen(ui[one.id]));
 }
 
-/**
- * Ids of the tasks that wait on an unanswered question: their clocks do not run. A question that
- * names no task holds every pending task of the agent that asked.
- * @param questions - the thread's questions.
- * @param owners - owner agent of each task, by task id.
- * @param pending - ids of the pending tasks.
- * @returns the task ids.
- */
 export function waitingQuestionTaskIds(
   questions: Questions,
   owners: Record<string, string>,
@@ -279,11 +210,6 @@ export function waitingQuestionTaskIds(
   );
 }
 
-/**
- * Ids of the agents that wait on an unanswered question: a message to one of them is held.
- * @param questions - the thread's questions.
- * @returns the agent ids.
- */
 export function askingAgentIds(questions: Questions): Set<string> {
   const { questions: list, ui } = questions.state;
   return new Set(list.filter((one) => isOpen(ui[one.id])).map((one) => one.agentId));
@@ -319,11 +245,6 @@ function useAnswer(
   );
 }
 
-/**
- * Holds the questions agents ask in a thread, fed by the stream and history, and sends answers.
- * @param deps - backend, thread and unauthorized handler.
- * @returns the state and its actions.
- */
 export function useQuestions(deps: QuestionsDeps): Questions {
   const { threadId } = deps;
   const [all, dispatch] = useReducer(reduce, initialQuestionsState);
@@ -342,12 +263,6 @@ export function useQuestions(deps: QuestionsDeps): Questions {
   return { state, ingest, answer: useAnswer(deps, dispatch) };
 }
 
-/**
- * Wraps the thread's dispatch so every stream event and history page also reaches the questions.
- * @param dispatch - the thread reducer's dispatch.
- * @param ingest - the questions' feed.
- * @returns a stable dispatch to give the stream and the history loader.
- */
 export function useQuestionTap(
   dispatch: Dispatch<ThreadAction>,
   ingest: Questions['ingest'],

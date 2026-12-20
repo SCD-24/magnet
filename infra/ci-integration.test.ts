@@ -36,28 +36,21 @@ const compose = parse(read('../docker-compose.yml')) as {
   services: Record<string, { image?: string }>;
 };
 const pkg = JSON.parse(read('../package.json')) as { scripts: Record<string, string> };
-// ~1.5x what each job needs, measured as the ci.yml comments say (Vitest ~13 min, Rust ~12.5 min).
 const INTEGRATION_JOBS = [
   { id: 'integration', name: 'Integration', part: 'vitest', maxTimeoutMinutes: 20 },
   { id: 'integration-rust', name: 'Integration (Rust)', part: 'rust', maxTimeoutMinutes: 19 },
 ];
 const WORKSPACE_PARENTS = ['apps', 'packages', 'services'];
-// tsc --noEmit invocations across workspace typecheck scripts at the time of writing; a lower
-// count means the directory walk is missing packages.
 const MIN_TSC_INVOCATIONS = 19;
 
 describe('changes jobs fetch only the paths they read', () => {
   const checkoutOf = (workflow: Workflow) =>
     workflow.jobs['changes']?.steps?.find((s) => s.uses?.startsWith('actions/checkout@'));
 
-  // ci.yml: scripts/affected.mjs diffs against the base, so the changes job needs full history
-  // (fetch-depth: 0) rather than a blobless sparse checkout.
   it('ci.yml checks out with full history so affected.mjs can diff against the base', () => {
     expect(checkoutOf(ci)?.with).toEqual({ 'fetch-depth': 0, 'persist-credentials': false });
   });
 
-  // infra.yml: dorny/paths-filter with inline filters reads no files (API on pull_request, git
-  // objects on push).
   it('infra.yml checks out blobless with an exact non-cone sparse list', () => {
     expect(checkoutOf(infraWorkflow)?.with).toEqual({
       filter: 'blob:none',
@@ -75,9 +68,6 @@ describe('changes jobs fetch only the paths they read', () => {
   });
 });
 
-// The pull_request checkout is GitHub's merge of the PR into the current base branch. The event's
-// pull_request.base.sha can be older than that base, and diffing against it counts every later
-// commit on the base branch as a change of the PR (a README-only PR then ran the full suite).
 describe('ci.yml scopes a pull request to its own changes', () => {
   const step = ci.jobs['changes']?.steps?.find((s) => s.name === 'Compute affected packages');
 
@@ -129,16 +119,12 @@ describe('web-e2e.yml runs Playwright only for changes that reach the web app', 
     expect(resolve?.env?.['E2E']).toBe('${{ steps.filter.outputs.e2e }}');
   });
 
-  // A later push to main cancels the earlier run (cancel-in-progress), and its filter sees only
-  // its own commits, so the nightly run is what covers a web change on main.
   it('runs everything nightly and on manual dispatch, on any ref', () => {
     expect(on).toHaveProperty('schedule');
     expect(on).toHaveProperty('workflow_dispatch');
     expect(resolve?.run).toContain(
       'if [ "$EVENT" = schedule ] || [ "$EVENT" = workflow_dispatch ]; then',
     );
-    // A manual run on a branch must not resolve to false: the jobs would report skipped, which
-    // counts as a pass on the head commit.
     expect(resolve?.run).toContain('E2E=true');
     expect(resolve?.run).not.toContain('GITHUB_REF');
     expect(resolve?.run).not.toContain('E2E=false');

@@ -13,7 +13,6 @@ const SUB_ROW = { depth: 1, tools_ceiling: [], skills: [], model_provider: null,
 const MEMORY_REF: ToolRef = { toolId: 'memory', version: 1, actions: ['search'] };
 const ITEM = { kind: 'fact', content: 'likes tea', scope: 'agent' };
 
-/** A pool answering every read with no rows, except the sub-agent row when `subAgent` is set. */
 function pool(subAgent: boolean): pg.Pool {
   const query = (sql: string) => {
     const rows = subAgent && sql.includes(SUB_AGENT_SQL) ? [SUB_ROW] : [];
@@ -32,7 +31,6 @@ const described = (refs: ToolRef[]): DescribedTool[] =>
     })),
   );
 
-/** One buildContext over an agent holding the memory tool; `answer` is memory-engine's reply. */
 async function build(input: { query?: string; taskId?: string }, answer: object, sub = false) {
   const mem = {
     buildContext: vi.fn().mockResolvedValue({ turns: [], memoryItems: [ITEM], ...answer }),

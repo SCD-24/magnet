@@ -1,5 +1,3 @@
-//! Idempotent replay of a recorded request, including the approved-ASK exception.
-
 use guard_proto::guard::v1::{ActionOutcome, Outcome as PbOutcome};
 use tonic::Status;
 
@@ -8,7 +6,6 @@ use super::propose::Call;
 use crate::eval::{Decision, Outcome};
 use crate::store::{ApprovalRow, DecisionRow};
 
-/// Stage reported for approval-derived outcomes.
 const STAGE_APPROVAL: &str = "approval";
 
 enum State {
@@ -35,7 +32,6 @@ fn ask_outcome(prior: &DecisionRow, ap: &ApprovalRow) -> ActionOutcome {
 }
 
 impl Call<'_> {
-    /// Replays the recorded decision for a repeated `request_id`.
     pub(super) async fn resume(&self, prior: DecisionRow) -> Result<ActionOutcome, Status> {
         if prior.action_hash != self.hash {
             return Err(Status::invalid_argument("request_id_conflict"));
@@ -53,8 +49,6 @@ impl Call<'_> {
         };
         match state_of(&ap) {
             State::Pending => Ok(ask_outcome(&prior, &ap)),
-            // A concurrent retry consumed the approval after `prior` was read:
-            // its ALLOW is now the recorded outcome.
             State::Consumed => self.recorded().await,
             State::Denied => Ok(action_outcome(
                 &prior.id,
@@ -72,7 +66,6 @@ impl Call<'_> {
         }
     }
 
-    /// The approval could not be consumed: expired meanwhile, or another call consumed it.
     pub(super) async fn consume_lost(&self) -> Result<ActionOutcome, Status> {
         let found = self
             .d

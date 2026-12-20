@@ -1,5 +1,3 @@
-//! Tests of the minutes a `run_job` asks for and of the user's cap on them.
-
 use serde_json::json;
 
 use super::job::{job_minutes, job_over_cap, RUN_JOB_MINUTES_DEFAULT};

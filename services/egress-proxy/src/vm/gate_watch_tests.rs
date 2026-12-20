@@ -1,5 +1,3 @@
-//! Rechecks of live connections: when a watch cuts, and that it stops with its connection.
-
 use std::time::Duration;
 
 use futures_util::future::join_all;

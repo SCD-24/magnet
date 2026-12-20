@@ -1,6 +1,5 @@
 import type pg from 'pg';
 
-/** Anything that can run a query: a pg.Client, a pool client, or a transaction wrapper. */
 export type Queryable = Pick<pg.ClientBase, 'query'>;
 
 export interface TableWriteAcl {
@@ -24,10 +23,8 @@ export interface TableRlsFlags {
 }
 
 export interface SecurityDefinerFn {
-  /** `schema.fn(argtypes)` as printed by `oid::regprocedure`. */
   identity: string;
   owner: string;
-  /** EXECUTE grantees; the PUBLIC pseudo-role is reported as 'PUBLIC'. */
   executeGrantees: string[];
 }
 
@@ -139,7 +136,6 @@ const LOGIN_SQL = `
 
 const SUPERUSER_SQL = `SELECT rolname AS role FROM pg_roles WHERE rolsuper ORDER BY 1`;
 
-/** Rows of a parameterized catalog query. */
 async function rows<R extends pg.QueryResultRow>(
   db: Queryable,
   sql: string,
@@ -148,47 +144,38 @@ async function rows<R extends pg.QueryResultRow>(
   return (await db.query<R>(sql, params)).rows;
 }
 
-/** INSERT/UPDATE/DELETE/TRUNCATE grants on tables, partitioned tables and views (ACL only, no membership). */
 export function readTableWriteAcls(db: Queryable): Promise<TableWriteAcl[]> {
   return rows<TableWriteAcl>(db, TABLE_ACL_SQL, [WRITE_PRIVILEGES, SYSTEM_SCHEMAS]);
 }
 
-/** Column-level write grants from `pg_attribute.attacl`. */
 export function readColumnWriteAcls(db: Queryable): Promise<ColumnWriteAcl[]> {
   return rows<ColumnWriteAcl>(db, COLUMN_ACL_SQL, [WRITE_PRIVILEGES, SYSTEM_SCHEMAS]);
 }
 
-/** RLS enabled/forced flags for every user table, plus whether it has a `user_id` column. */
 export function readRlsFlags(db: Queryable): Promise<TableRlsFlags[]> {
   return rows<TableRlsFlags>(db, RLS_SQL, [SYSTEM_SCHEMAS]);
 }
 
-/** SECURITY DEFINER functions with owner and EXECUTE grantees ('PUBLIC' for oid 0). */
 export function readSecurityDefinerFns(db: Queryable): Promise<SecurityDefinerFn[]> {
   return rows<SecurityDefinerFn>(db, SECURITY_DEFINER_SQL, [SYSTEM_SCHEMAS]);
 }
 
-/** Every `pg_auth_members` edge: `member` belongs to `role`. */
 export function readRoleMemberships(db: Queryable): Promise<RoleMembership[]> {
   return rows<RoleMembership>(db, MEMBERSHIP_SQL);
 }
 
-/** Owner of every non-system schema. */
 export function readSchemaOwners(db: Queryable): Promise<SchemaOwner[]> {
   return rows<SchemaOwner>(db, SCHEMA_OWNER_SQL, [SYSTEM_SCHEMAS]);
 }
 
-/** Roles named `magnet_*` that can log in, with their superuser flag. */
 export function readMagnetLogins(db: Queryable): Promise<LoginRole[]> {
   return rows<LoginRole>(db, LOGIN_SQL, [MAGNET_LOGIN_PATTERN]);
 }
 
-/** Names of all superuser roles. */
 export async function readSuperusers(db: Queryable): Promise<string[]> {
   return (await rows<{ role: string }>(db, SUPERUSER_SQL)).map((r) => r.role);
 }
 
-/** Reads the whole ownership catalog through one queryable, so a caller can run it in one transaction. */
 export async function readOwnershipCatalog(db: Queryable): Promise<OwnershipCatalog> {
   return {
     tableWriteAcls: await readTableWriteAcls(db),

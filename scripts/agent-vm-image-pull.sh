@@ -1,19 +1,4 @@
 #!/usr/bin/env bash
-# Installs one agent VM image version into a host image dir (the runtime's FIRECRACKER_IMAGE_DIR,
-# AGENT_VM_IMAGE_DIR under Compose). See deploy/agent-vm/firecracker/README.md.
-#
-# Usage: scripts/agent-vm-image-pull.sh <oci-ref | build-dir> <image_dir>
-#   oci-ref    an artifact the agent-vm-image workflow pushed, e.g.
-#              ghcr.io/<owner>/magnet-agent-vm-image:<short sha>-<env>; pulled with oras (log in
-#              first: oras login ghcr.io).
-#   build-dir  a local build, $OUT/<version> of scripts/agent-vm-image.sh.
-#
-# The source holds manifest.json, vmlinux and rootfs.ext4 or rootfs.ext4.zst. Every file's sha256
-# and the digest are checked against manifest.json, the version is assembled sparse in a private
-# <image_dir>/.<version>.XXXXXX dir and renamed to <image_dir>/<version>. An existing version is never
-# replaced: the same digest is a no-op (exit 0), a different one an error (exit 1). Other versions
-# and <image_dir>/bin are never touched. Prints "<version> <digest>" on success.
-# Needs: sha256sum, cp, and zstd for a .zst rootfs, oras for an OCI ref.
 set -euo pipefail
 
 [ "$#" -eq 2 ] || { echo "usage: $0 <oci-ref | build-dir> <image_dir>" >&2; exit 2; }
@@ -42,7 +27,6 @@ else
 fi
 
 [ -f "$src/manifest.json" ] || fail "$source has no manifest.json"
-# The manifest is the one scripts/agent-vm-image.sh writes; read it on one line.
 manifest=$(tr -d '\n' <"$src/manifest.json")
 field() { printf '%s' "$manifest" | sed -nE "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"([^\"]*)\".*/\1/p"; }
 file_sha() {
@@ -83,7 +67,6 @@ fi
 [ -f "$src/vmlinux" ] || fail "$source has no vmlinux"
 cp "$src/vmlinux" "$src/manifest.json" "$stage/"
 
-# Checked on the staged copies, so the hashes cover the transfer and the copy.
 check() {
   local actual
   actual=$(sha256sum "$stage/$1" | awk '{print $1}')
@@ -93,8 +76,6 @@ check rootfs.ext4 "$rootfs_sha"
 check vmlinux "$kernel_sha"
 chmod -R a+rX,go-w "$stage"
 
-# Each run stages in its own dir, so concurrent installs never share files. rename(2) does not replace
-# a non-empty directory, so if another run installed this version first, this mv fails (nothing is replaced).
 mv -T "$stage" "$target"
 stage=""
 echo "$version $digest"

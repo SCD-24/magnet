@@ -10,16 +10,10 @@ import type { RailMenuHandlers } from './RailMenuHost';
 import type { RailSections } from './useRailSections';
 import type { RailDrawer } from './useRailDrawer';
 
-/**
- * The open dialog. `name`: naming a new section (no `id`) or renaming one; `moving` is the agent
- * that goes into the new section. `move`: choosing a section for `agentId`. `back` takes focus
- * when the dialog closes without a better target.
- */
 type Ask =
   | { kind: 'name'; id?: string; moving?: string; back: HTMLElement }
   | { kind: 'move'; agentId: string; back: HTMLElement };
 
-/** Puts focus on the first element found for `selectors` once the dialog has unmounted, else on `fallback`. */
 function focusLater(selectors: string[], fallback: HTMLElement): void {
   window.setTimeout(() => {
     const target = selectors
@@ -29,37 +23,28 @@ function focusLater(selectors: string[], fallback: HTMLElement): void {
   }, 0);
 }
 
-/** How long a result stays in the live region; long enough for a screen reader to take it. */
 const CLEAR_AFTER_MS = 5000;
 
 const headerOf = (id: string): string => `[data-section-id="${CSS.escape(id)}"]`;
 const rowOf = (id: string): string => `[data-agent-id="${CSS.escape(id)}"]`;
 
-/**
- * Text the live region says after an agent moves; `to` is a section name or null for none.
- * A hidden agent stays in the Hidden group, so the text says so.
- */
 export function movedText(handle: string, to: string | null, hidden = false): string {
   const text = `Moved ${handle} to ${to ?? 'Teammates'}.`;
   return hidden ? `${text} It stays under Hidden until you show it.` : text;
 }
 
-/** Text the rail's live region says after a section moves; `position` counts from 1. */
 export function sectionMovedText(name: string, position: number, count: number): string {
   return `Section "${name}" moved to position ${String(position)} of ${String(count)}.`;
 }
 
-/** Text the live region says after a section is renamed. */
 export function sectionRenamedText(name: string): string {
   return 'Section renamed to "' + name + '".';
 }
 
-/** Text the live region says after a section is created. */
 export function sectionCreatedText(name: string): string {
   return 'Section "' + name + '" created.';
 }
 
-/** Moves a section one place and announces its new position; nothing at either end. */
 function reorder(
   control: RailSections,
   id: string,
@@ -78,7 +63,6 @@ interface DialogArgs {
   ask: Ask;
   control: RailSections;
   agents: Agent[];
-  /** Ids of the hidden agents. */
   hiddenIds: ReadonlySet<string>;
   say: (text: string) => void;
   setAsk: (ask: Ask | undefined) => void;
@@ -89,28 +73,24 @@ const handleOf = (agents: Agent[], id: string): string => {
   return agent ? formatHandle(agent.handle) : 'The agent';
 };
 
-/** Moves an agent, opens the destination so the row stays visible, announces it and moves focus. */
 function assignAgent(
   args: DialogArgs & {
     agentId: string;
     to: string | null;
     name: string | null;
     back: HTMLElement;
-    /** Said before the move, e.g. that the section was just created. */
     lead?: string;
   },
 ) {
   const { control, agents, hiddenIds, say, setAsk, agentId, to, name, back, lead = '' } = args;
   control.assign(agentId, to);
   if (to) control.setOpen(to, true);
-  // Hidden wins for display, unless every agent is hidden and the rail then shows them all.
   const hidden = hiddenIds.has(agentId) && agents.some((a) => !hiddenIds.has(a.id));
   say(lead + movedText(handleOf(agents, agentId), name, hidden));
   setAsk(undefined);
   focusLater([rowOf(agentId), to ? headerOf(to) : '[data-teammates-label]'], back);
 }
 
-/** The pick dialog for a move; nothing when the agent is gone. */
 function MoveDialogFor(args: DialogArgs & { ask: Extract<Ask, { kind: 'move' }> }): ReactNode {
   const { ask, control, agents, setAsk } = args;
   if (!agents.some((a) => a.id === ask.agentId)) return null;
@@ -136,11 +116,6 @@ function MoveDialogFor(args: DialogArgs & { ask: Extract<Ask, { kind: 'move' }> 
   );
 }
 
-/**
- * Renames the section `id`, or creates one when there is none, and announces it unless an agent is
- * being moved into it (that announcement says both).
- * @returns the section's id, or null when nothing was created.
- */
 function saveName(
   args: DialogArgs & { ask: Extract<Ask, { kind: 'name' }> },
   id: string | undefined,
@@ -154,7 +129,6 @@ function saveName(
   return saved;
 }
 
-/** The name dialog for an open ask; nothing when the section being renamed is gone. */
 function NameDialogFor(args: DialogArgs & { ask: Extract<Ask, { kind: 'name' }> }): ReactNode {
   const { ask, control, setAsk } = args;
   const section =
@@ -190,11 +164,6 @@ function DialogFor(args: DialogArgs): ReactNode {
   );
 }
 
-/**
- * The polite live region for agent and section results. It is rendered by ChatView, not the rail,
- * so it stays mounted when a phone's drawer closes. The text is cleared after it has been said, so
- * nothing is read again later.
- */
 function SectionLiveRegion({ notice }: { notice: { text: string } | undefined }) {
   const [message, setMessage] = useState('');
   useEffect(() => {
@@ -210,19 +179,12 @@ function SectionLiveRegion({ notice }: { notice: { text: string } | undefined })
   );
 }
 
-/** Whether the visible storage notice shows, and how to dismiss it. */
 interface StorageWarning {
-  /** The text for the storage live region; set once when the failure starts. */
   announce: { text: string } | undefined;
   visible: boolean;
   dismiss: () => void;
 }
 
-/**
- * Warns when the sections cannot be stored. It only shows while there is a section to lose, so a
- * browser that refuses storage but has no sections stays quiet. The live region says it once, when
- * it appears. Dismissing hides it until storage works again and fails again.
- */
 function useStorageWarning(control: RailSections): StorageWarning {
   const [announce, setAnnounce] = useState<{ text: string } | undefined>(undefined);
   const [dismissed, setDismissed] = useState(false);
@@ -234,7 +196,6 @@ function useStorageWarning(control: RailSections): StorageWarning {
   return { announce, visible: warn && !dismissed, dismiss: () => setDismissed(true) };
 }
 
-/** The open dialog, the live region and the storage notice, rendered by ChatView outside the rail. */
 function SectionOutput(props: {
   ask: Ask | undefined;
   notice: { text: string } | undefined;
@@ -252,22 +213,11 @@ function SectionOutput(props: {
   );
 }
 
-/** What the section actions hand to the rail and ChatView. */
 export interface SectionActions {
   handlers: SectionMenuHandlers & Pick<RailMenuHandlers, 'onMoveToSection'>;
-  /** The open dialog, if any, and the live region for results; ChatView renders it outside the rail. */
   dialog: ReactNode;
 }
 
-/**
- * Create, rename, delete, reorder and move-agent actions for the rail's menus, with the dialogs
- * they open. On phones the agent drawer closes first (its Tab trap would pull focus out of a dialog).
- * @param control - the sections and their actions.
- * @param drawer - the phone drawer.
- * @param agents - the active agents, to name the one being moved.
- * @param hiddenIds - ids of the hidden agents.
- * @returns the handlers for the rail, the dialog node to render outside the rail, with the live region that announces the results.
- */
 export function useSectionActions(
   control: RailSections,
   drawer: RailDrawer,

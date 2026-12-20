@@ -23,7 +23,6 @@ const PAUSE_FILE = '0063_room_pause_resumed.sql';
 const INSERT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust, payload)
   VALUES ($1, $2, $3, now(), $4, $5, $6::jsonb) ON CONFLICT DO NOTHING`;
 
-/** Insert one event as the current role; returns how many rows went in. */
 async function append(
   c: pg.Client,
   user: string,
@@ -158,7 +157,6 @@ describe.skipIf(!dbUrl)('room.pause_resumed event (0063, integration)', () => {
   });
 });
 
-/** Positional args for INSERT_SQL with a fixed payload. */
 function args(user: string, type: string, source: string, trust: string): unknown[] {
   return [
     randomUlid(),

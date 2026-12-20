@@ -1,7 +1,3 @@
-//! Pure policy evaluation: no I/O, no clock.
-//!
-//! Stage order: the grant checks (no grant, deny, unlisted action), always-ask, the other hard rules, user rules, mode, destination gate, judge, then taint.
-
 mod ask_user;
 #[cfg(test)]
 mod ask_user_tests;
@@ -123,51 +119,35 @@ pub use work_item::{
 pub(crate) use workspace::RUN_JOB_TOOL_REF;
 pub use workspace::{spawn_repo_ok, workspace_check, Confined, WORKSPACE_REFS};
 
-/// Stage name: always-ask rules.
 pub const STAGE_ALWAYS_ASK: &str = "always_ask";
-/// Stage name: hard rules.
 pub const STAGE_HARD: &str = "hard_rules";
-/// Stage name: user rules.
 pub const STAGE_USER_RULES: &str = "user_rules";
-/// Stage name: agent mode.
 pub const STAGE_MODE: &str = "mode";
-/// Stage name: intent judge.
 pub const STAGE_JUDGE: &str = "judge";
-/// Stage name: taint.
 pub const STAGE_TAINT: &str = "taint";
-/// Stage name: grant (default allow).
 pub const STAGE_GRANT: &str = "grant";
 
-/// Tool-ref prefix of the computer tool: its actions drive the agent's virtual computer.
 pub const COMPUTER_TOOL_PREFIX: &str = "computer@";
 
-/// Tool-ref prefix of the files tool: its actions work on the agent's own shared folder.
 pub const FILES_TOOL_PREFIX: &str = "files@";
 
-/// The only `internal:` destination: the Computer Runtime's `ExecuteFileAction`.
 pub const INTERNAL_FILES_DESTINATION: &str = "internal:files";
 
-/// Whether `tool_ref` names a computer action.
 #[must_use]
 pub fn is_computer_tool(tool_ref: &str) -> bool {
     tool_ref.starts_with(COMPUTER_TOOL_PREFIX)
 }
 
-/// Whether `tool_ref` names a files action.
 #[must_use]
 pub fn is_files_tool(tool_ref: &str) -> bool {
     tool_ref.starts_with(FILES_TOOL_PREFIX)
 }
 
-/// Whether the Computer Runtime executes `tool_ref` itself after re-checking the decision (a
-/// computer or files action): the guard mints no token and dispatches nothing for it.
 #[must_use]
 pub fn is_runtime_executed(tool_ref: &str) -> bool {
     is_computer_tool(tool_ref) || is_files_tool(tool_ref)
 }
 
-/// Whether the agent worker executes `tool_ref` itself after an ALLOW: a routines, skills, rooms,
-/// secrets, plan, memory, ask-user or work-item action.
 #[must_use]
 pub fn is_worker_executed(tool_ref: &str) -> bool {
     routines::is_worker_executed(tool_ref)
@@ -180,14 +160,10 @@ pub fn is_worker_executed(tool_ref: &str) -> bool {
         || work_item::is_worker_executed(tool_ref)
 }
 
-/// The only `internal:` destination of the computer tool: the Computer Runtime's VM actions.
 pub const INTERNAL_COMPUTER_DESTINATION: &str = "internal:computer";
 
-/// Stages before the judge. A tainted computer write stays allowed only when both gates enforce.
 #[must_use]
 pub fn run_stages(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Stage {
-    // The grant checks come before every always-ask: a call the grant blocks must not open an
-    // approval card (#804 L1).
     let early = hard::unattended(ctx)
         .or_else(|| hard::grant_gate(ctx))
         .or_else(|| builtin::desktop_always_ask(ctx));
@@ -218,7 +194,6 @@ fn after_rules(gate_mode: GateMode, vm_gate: GateMode, ctx: &EvalCtx<'_>) -> Sta
     Stage::NeedsJudge(Decision::allow(STAGE_GRANT, "grant_allow"))
 }
 
-/// Judge then taint. An approval satisfies a judge ask or an unavailable judge; a block stands.
 #[must_use]
 pub fn finish(
     gate_mode: GateMode,
@@ -237,20 +212,13 @@ pub fn finish(
     apply_taint_in(gate_mode, vm_gate, ctx, judged)
 }
 
-/// The recipient of a message to another agent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Recipient<'a> {
-    /// An agent owned by the action's user.
     Owned(&'a str),
-    /// An agent that does not exist or belongs to another user.
     NotOwned(&'a str),
-    /// The destination is not a valid agent destination.
     Invalid,
 }
 
-/// Evaluates a message to another agent: hard rules, user rules and mode, then taint.
-/// There is no judge and no grant; the default is ALLOW. A live room-chain scope in `chain`
-/// lifts only the taint ASK (see [`room_chain::lift_taint`]).
 #[must_use]
 pub fn evaluate_message(
     ctx: &EvalCtx<'_>,
@@ -275,7 +243,6 @@ pub fn evaluate_message(
     room_chain::lift_taint(apply_taint(ctx, allow), chain, recipient)
 }
 
-/// Full evaluation. Both gates are off, so a tainted computer write asks, as in [`apply_taint`].
 #[must_use]
 pub fn evaluate(ctx: &EvalCtx<'_>, judge: JudgeResult) -> Decision {
     match run_stages(GateMode::Off, GateMode::Off, ctx) {

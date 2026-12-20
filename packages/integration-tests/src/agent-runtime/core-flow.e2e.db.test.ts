@@ -1,9 +1,3 @@
-/*
- * Core chat turn end to end on the real stack (#261): fresh user -> second agent -> OpenRouter key
- * -> `/v1/stream` -> `POST /v1/messages` -> task -> real agent-runtime and agent-worker `start()`
- * with the manifest-derived env -> model gateway -> stub OpenRouter -> `agent.reply` on the stream.
- * The harness (core-flow-e2e-harness.ts) fails fast when either real service came up idle.
- */
 import { EVENT_TYPES, TASK_FAILURE_CODES } from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -50,7 +44,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('core chat turn on the real s
   }, SERVER_TIMEOUT_MS);
 
   afterAll(async () => {
-    // beforeAll can fail (e.g. waiting for the stack lock) and leave nothing to close.
     await (flow as CoreFlow | undefined)?.close();
   }, SERVER_TIMEOUT_MS);
 
@@ -87,7 +80,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('core chat turn on the real s
     }
   };
 
-  /** Wait for the terminal frame of the task; returns the task id and the frames in arrival order. */
   const turn = async (stream: StreamCapture, threadId: string, last: string): Promise<Turn> => {
     const taskId = await taskCreated(stream, threadId);
     await stream.waitForFrame(isType(last, threadId), FRAME_TIMEOUT_MS);

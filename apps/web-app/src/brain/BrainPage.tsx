@@ -11,20 +11,14 @@ import { useBrain, usePageState, type BrainData, type Context } from './brainSta
 import { FocusLessonContext } from './LessonCard';
 import { useBrainFocus } from './lessonFocus';
 
-/** The line under the page title. */
 export const BRAIN_DESCRIPTION = 'What your agents learned from their own tasks.';
-/** The longer help under the page description, shown under Learn more. */
 export const BRAIN_INTRO =
   'Review, pin, edit or delete a lesson, pause a tool or program, and choose per agent whether lessons are used.';
-/** Shown when the lesson the user came for is not in the loaded lists. */
 export const LESSON_GONE = 'That lesson is no longer available.';
-/** Shown when the lessons cannot be loaded. */
 export const LOAD_FAILED = 'Could not load the lessons.';
 
-/** Props of BrainPage. */
 export interface BrainPageProps {
   api: BrainClient;
-  /** The user's active agents, each with its own brain mode. */
   agents: Agent[];
   onUnauthorized: () => void;
 }
@@ -40,7 +34,6 @@ function LoadError({ retry }: { retry: () => void }) {
   );
 }
 
-/** A plain line when the lesson named in the address is not in the loaded lists. */
 function MissingLesson({ data }: { data: BrainData }) {
   const id = useContext(FocusLessonContext);
   const listed = [...data.tools.lessons, ...data.programs.lessons].some((l) => l.id === id);
@@ -55,7 +48,6 @@ const TABS: ReadonlyArray<{ id: BrainTab; label: string }> = [
   { id: 'advanced', label: 'Advanced' },
 ];
 
-/** The selected tab; a lesson named in the address selects Lessons. */
 function useBrainTab(focusLessonId: string | null) {
   const [tab, setTab] = useState<BrainTab>('lessons');
   useEffect(() => {
@@ -124,12 +116,6 @@ function Lines({ ctx }: { ctx: Context }) {
   );
 }
 
-/**
- * Full-page Lessons view: what the brain learned, grouped by tool then program, with pin, edit and
- * delete per lesson, pause and delete per group, the brain mode per agent, and Start over.
- * @param props - the client, the agents, the expiry callback and the back handler.
- * @returns the page.
- */
 export function BrainPage(props: BrainPageProps) {
   const brain = useBrain(props.api, props.agents, props.onUnauthorized);
   const page = usePageState();

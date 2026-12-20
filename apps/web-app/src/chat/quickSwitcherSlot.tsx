@@ -11,9 +11,7 @@ import type { WorkingStatus } from './WorkingStatus';
 
 const DEFAULT_SCOPE = 'default';
 
-/** Inputs of {@link useQuickSwitcherControl}. */
 export interface QuickSwitcherControlArgs {
-  /** The chat view props the switcher reads. */
   props: { agents: Agent[]; storageScope?: string; onNewAgent?: () => void };
   selection: { agent: Agent; select: (id: string) => void };
   rooms: Pick<RoomsControl, 'list' | 'roomId' | 'selectRoom'>;
@@ -22,20 +20,12 @@ export interface QuickSwitcherControlArgs {
   drawer: RailDrawer;
 }
 
-/** What ChatView needs from the quick switcher: the rail trigger and the dialog element. */
 export interface QuickSwitcherControl {
-  /** Opens the switcher; closes the phone drawer first. */
   onJumpTo: () => void;
   jumpOpen: boolean;
-  /** The dialog while open, else null. */
   node: ReactNode;
 }
 
-/**
- * Quick switcher state plus its wiring to the chat selection, rail flags and phone drawer.
- * @param args - the lists to search and the selection callbacks.
- * @returns the rail trigger props and the dialog element.
- */
 export function useQuickSwitcherControl(args: QuickSwitcherControlArgs): QuickSwitcherControl {
   const { props, drawer } = args;
   const switcher = useQuickSwitcher({ scope: props.storageScope ?? DEFAULT_SCOPE });

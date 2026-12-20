@@ -1,17 +1,9 @@
 import pg from 'pg';
 
-/** NOLOGIN test role standing in for `magnet_platform_api`; shared by every platform-api test. */
 export const API_TEST_ROLE = 'platform_api_e2e_test';
 
-/** The production login role whose memberships the test role must mirror. */
 const PRODUCTION_API_ROLE = 'magnet_platform_api';
 
-/**
- * Creates the test role if missing and grants it every role `magnet_platform_api`
- * holds, directly or through nested membership, so a role added by a future
- * migration reaches the tests without editing a list here. Roles are cluster-wide
- * and test files run in parallel, so the whole check-then-grant is serialized.
- */
 const ENSURE_API_ROLE_SQL = `DO $$
 DECLARE
   held text;
@@ -46,11 +38,6 @@ BEGIN
   END LOOP;
 END $$`;
 
-/**
- * Ensure the platform-api test role exists with all of `magnet_platform_api`'s roles.
- * @param url - connection string of a login role allowed to create and grant roles.
- * @returns the role name to `SET ROLE` to on every platform-api test connection.
- */
 export async function ensureApiTestRole(url: string): Promise<string> {
   const login = new pg.Pool({ connectionString: url });
   try {

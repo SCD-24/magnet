@@ -1,4 +1,3 @@
-// Integration half of the 0069 agent delegation migration; needs DATABASE_URL (test:integration).
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type pg from 'pg';
@@ -33,7 +32,6 @@ const a2 = fixture('A2');
 const thread = fixture('F');
 const event = fixture('E');
 
-/** Seed user A with agents a1 and a2 (as the tenant, so the RLS checks pass). */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `ad-${A}`]);
@@ -41,7 +39,6 @@ async function seed(c: pg.Client): Promise<void> {
   await c.query(AGENT_SQL, [a2, A]);
 }
 
-/** Insert a message from a1 to a2; omitting kind exercises the column default. */
 const send = (c: pg.Client, id: string, key: string, kind?: string): Promise<unknown> =>
   kind === undefined
     ? c.query(MESSAGE_SQL, [id, A, a1, a2, thread, key, event])

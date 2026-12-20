@@ -1,5 +1,3 @@
-//! Tests of `layout.rs`: id and version validation, and the host and API paths.
-
 use super::super::config::tests::{base_env, parse};
 use super::*;
 
@@ -86,9 +84,6 @@ fn a_state_dir_too_deep_for_unix_sockets_is_refused() {
     assert!(VmLayout::new(&cfg, ID).is_err());
 }
 
-/// The check covers the pending relay paths, the longest: a relay socket of exactly
-/// `MAX_SOCKET_PATH` bytes is refused (its pending path does not fit); a layout whose
-/// pending path is exactly that long is accepted, and every listed path fits.
 #[test]
 fn the_socket_path_check_covers_the_relay_sockets() {
     let mut cfg = cfg(false);

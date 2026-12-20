@@ -8,8 +8,6 @@ import { listedConnectorSchema } from './listed-connectors.js';
 import { logger, ulid } from './test-support.js';
 import { createGetToolRisk, createGetToolRisks, registerToolRisk } from './tool-risk.js';
 
-// Same key as MIGRATION_LOCK_KEY (packages/db/src/migrate.ts): each transaction here takes the
-// migration lock before it touches a table, as packages/db/src/__fixtures__/db.ts lockMigrationDdl.
 const MIGRATION_LOCK_KEY = 7_421_001;
 const ENDPOINT = 'https://mcp.example.org/mcp/';
 
@@ -76,7 +74,6 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
     });
   }
 
-  // Commits an active mcp server at `url` with one approved tool for the remote tool `mcpTool`.
   async function seed(url: string, listedId: string | null, mcpTool: string): Promise<string> {
     const n = serverIds.length;
     const serverId = `srv-dev-${run}-${n}`;
@@ -108,7 +105,6 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
     return `${toolId}@1:call`;
   }
 
-  // tools.tool_version rows cannot be deleted (migration 0011), so the seeded servers are revoked.
   afterAll(async () => {
     await locked((c) =>
       c.query("UPDATE tools.mcp_server SET status = 'revoked' WHERE id = ANY($1)", [serverIds]),
@@ -189,7 +185,6 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk dev roles against Postgres'
     });
   });
 
-  // Runs the handler registered for ListCodeHosts through registerToolRisk.
   async function listCodeHosts(ctx: typeof dev): Promise<unknown> {
     let impl: { listCodeHosts: () => unknown } | undefined;
     const router = {

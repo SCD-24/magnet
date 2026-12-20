@@ -19,14 +19,12 @@ const SECOND_SUB_AGENT_SQL = `INSERT INTO runtime.sub_agent (id, user_id, agent_
     root_task_id, child_task_id, depth, name, brief, tools_ceiling, status, plan_id, plan_task_id)
   VALUES ($1, $2, $3, $4, $4, $5, 1, 'n', 'b', '[]', 'running', $6, 't1')`;
 
-/** Creates a plan from a fresh lead task of AGENT under U; returns the plan. */
 async function createPlan(c: pg.Client): Promise<PlanSummary> {
   const lead = await seedTask(c, U, AGENT);
   const res = await callPlan<{ plan: PlanSummary }>(c, U, 'create', lead, createArgs());
   return res.plan;
 }
 
-/** Adds a second sub-agent row, under its own parent, for the child task `child`. */
 async function addSecondSubAgent(c: pg.Client, child: string, planId: string): Promise<void> {
   await asOwner(c, U, SECOND_SUB_AGENT_SQL, [randomUlid(), U, AGENT, randomUlid(), child, planId]);
 }

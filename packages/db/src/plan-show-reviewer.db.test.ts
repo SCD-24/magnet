@@ -42,7 +42,6 @@ const AGE_SQL = `UPDATE runtime.plan_review SET created_at = now() - make_interv
 type Shown = Record<string, unknown> & { tainted: boolean };
 type Ids = { id: string }[];
 
-/** Creates a plan of AGENT with a base commit (t1 in wave 1, t2 in wave 2 unless `extra` says). */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<ReviewPlan> {
   const lead = await seedTask(c, U, AGENT);
   const args = createArgs({ base_sha: BASE_SHA, ...extra });
@@ -50,12 +49,10 @@ async function start(c: pg.Client, extra: PlanArgs = {}): Promise<ReviewPlan> {
   return { lead, planId: plan.id };
 }
 
-/** Shows `plan` to the runtime task `task`. */
 function show(c: pg.Client, task: string, plan: ReviewPlan, args: PlanArgs = {}): Promise<Shown> {
   return showPlan<Shown>(c, U, task, { plan: plan.planId, ...args });
 }
 
-/** Expects a show of `plan` to `task` to be refused with `code`. */
 function refused(
   c: pg.Client,
   task: string,
@@ -66,7 +63,6 @@ function refused(
   return expectShowRefused(c, U, { taskId: task, args: { plan: plan.planId, ...args } }, code);
 }
 
-/** Seeds a review of `plan` with one finding as the table owner; returns the finding id. */
 async function seedFinding(
   c: pg.Client,
   plan: ReviewPlan,

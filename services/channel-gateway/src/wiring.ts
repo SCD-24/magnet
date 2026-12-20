@@ -48,11 +48,6 @@ function smsAdapter(c: Config): ChannelAdapter {
   });
 }
 
-/**
- * Build the adapters whose secrets are all configured.
- * @param c - parsed configuration.
- * @param logger - service logger.
- */
 export function buildAdapters(c: Config, logger: Logger): AdapterMap {
   const adapters: AdapterMap = {};
   for (const kind of enabledChannels(c)) {
@@ -64,13 +59,6 @@ export function buildAdapters(c: Config, logger: Logger): AdapterMap {
   return adapters;
 }
 
-/**
- * Wire the inbound and notify pipelines.
- * @param c - parsed configuration.
- * @param clients - downstream clients.
- * @param adapters - enabled adapters.
- * @param logger - service logger.
- */
 export function buildHandlers(
   c: Config,
   clients: Clients,

@@ -43,7 +43,6 @@ const held = roomWakeHeldPayloadSchema.parse({
   sourceEventId: fixture('RP4'),
   agentId: fixture('RP5'),
 });
-/** A user pause resumed with no held agent. */
 const resumed = {
   roomId: room,
   threadId: room,
@@ -76,13 +75,11 @@ const HELD: Appended = {
 };
 const RESUMED: Appended = { ...PAUSED, type: EVENT_TYPES.roomPauseResumed, payload: resumed };
 
-/** Positional args for INSERT_SQL; a fresh id unless the event names one. */
 function args(e: Appended): unknown[] {
   const payload = JSON.stringify(e.payload);
   return [e.id ?? randomUlid(), e.owner ?? user, e.type, e.source, e.trust, payload];
 }
 
-/** Insert one event as `role`; returns how many rows went in. */
 async function appendAs(c: pg.Client, role: string, e: Appended): Promise<number | null> {
   await c.query(`SET LOCAL ROLE ${role}`);
   const res = await c.query(INSERT_SQL, args({ ...e, id: e.id ?? randomUlid() }));
@@ -90,21 +87,18 @@ async function appendAs(c: pg.Client, role: string, e: Appended): Promise<number
   return res.rowCount;
 }
 
-/** Assert `role` is refused every one of `events` by row-level security. */
 async function refusedAs(c: pg.Client, role: string, events: Appended[]): Promise<void> {
   await c.query(`SET LOCAL ROLE ${role}`);
   for (const e of events) await expectDenied(c, INSERT_SQL, args(e), PG_RLS_VIOLATION);
   await c.query('RESET ROLE');
 }
 
-/** Wrong trust, wrong source and another tenant, each otherwise allowed. */
 const forged = (e: Appended): Appended[] => [
   { ...e, id: randomUlid(), trust: 'untrusted' },
   { ...e, id: randomUlid(), source: 'web-app' },
   { ...e, id: randomUlid(), owner: fixture('RP9') },
 ];
 
-/** Seed the pause, one held wake and the empty resume through their writer roles. */
 async function seedPause(c: pg.Client): Promise<string[]> {
   const ids = [pauseId, fixture('RP6'), fixture('RP7')];
   await asTenant(c, user);

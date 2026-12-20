@@ -1,5 +1,3 @@
-//! Pushing the public key set to the egress proxy.
-
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,11 +7,8 @@ use exec_token::SigningKey;
 use super::{sign_key_set, unix_now, Keyring, SharedKeyring};
 use crate::clients::{ClientError, KeyDistribution};
 
-/// Longest a single `PublishKeys` call may take before it counts as a failure.
 pub const PUSH_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Pushes the current unexpired key set once, signed with `root` when one is configured (a
-/// signing failure pushes it unsigned); returns the accepted count.
 pub async fn push_once(
     dist: &dyn KeyDistribution,
     keyring: &Keyring,
@@ -30,7 +25,6 @@ pub async fn push_once(
     dist.publish_keys(set).await
 }
 
-/// [`push_once`] bounded by `limit`; a timeout is an `Unavailable` failure.
 pub async fn push_bounded(
     dist: &dyn KeyDistribution,
     keyring: &Keyring,
@@ -43,7 +37,6 @@ pub async fn push_bounded(
         .unwrap_or_else(|_| Err(ClientError::Unavailable("publish timed out".into())))
 }
 
-/// Delay before the next push: `interval` after success, doubling backoff after failure.
 #[must_use]
 pub fn next_delay(
     failed_before: Option<Duration>,
@@ -57,10 +50,6 @@ pub fn next_delay(
     failed_before.map_or(min, |d| (d * 2).min(max))
 }
 
-/// Pushes at startup and then forever on a timer, reloading `key_dir` before each push so
-/// rotation is picked up (a failed reload keeps the previous keyring). Failures back off
-/// but never stop signing. `target` names the receiver in log lines so loops are distinguishable.
-/// Every push re-signs the set with `root` (fresh `iat`) when one is configured.
 pub async fn run_push_loop(
     target: &'static str,
     dist: Arc<dyn KeyDistribution>,

@@ -2,9 +2,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { signIn } from './support/a11y';
 import { AGENT_HANDLE } from './support/visual';
 
-// Touch long-press (the fourth way to open the menu) is covered by Jest only: it needs
-// PointerEvent pointerType 'touch' and fake timers, which Playwright's desktop project lacks.
-
 const ROW_NAME = `@${AGENT_HANDLE}`;
 const PANEL_NAME = `${ROW_NAME} details`;
 const OPEN_DETAILS = 'Open details';
@@ -15,25 +12,21 @@ const MARK_READ = 'Mark read';
 const HIDE = 'Hide from sidebar';
 const ARCHIVE = 'Archive agent';
 const DELETE = 'Delete permanently…';
-// Archive and Delete are off for the only (first) agent, so their rows also carry the reason.
 const ITEMS = [OPEN_DETAILS, EDIT_PROFILE, RENAME, MOVE, MARK_READ, HIDE, ARCHIVE, DELETE].map(
   (name) => new RegExp(`^${name}`),
 );
 const ELSEWHERE = { x: 900, y: 500 };
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
 }
 
-/** The agent's row in the 'Agents' nav. */
 function agentRow(page: Page): Locator {
   return page.getByRole('navigation', { name: 'Agents' }).getByRole('button', { name: ROW_NAME });
 }
 
-/** Opens the menu with a right-click and waits for it. */
 async function openByRightClick(page: Page): Promise<Locator> {
   await agentRow(page).click({ button: 'right' });
   const menu = page.getByRole('menu');

@@ -22,7 +22,6 @@ const step = (extra: Partial<RunStep> = {}): RunStep => ({
 const use = (action = 'verify', input: Record<string, unknown> = { plan: PLAN }) => ({
   ...{ toolUseId: 'tu1', action, input },
 });
-/** The query mock answers the role statement, then the function result. */
 const answer = (result: Record<string, unknown>) =>
   mocks.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ result }] });
 

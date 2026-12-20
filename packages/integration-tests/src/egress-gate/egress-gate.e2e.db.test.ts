@@ -1,13 +1,3 @@
-/**
- * The first proof that the egress proxy and the Policy Guard work together: both real binaries, their
- * real gRPC client path, real mutual TLS with test-generated certificates and a real database. With
- * DATABASE_URL set every dependency is required: a missing binary or tool fails this file, it never
- * skips. Without DATABASE_URL the suites skip like every other `*.db.test.ts`, and the integration
- * runner (REQUIRE_INTEGRATION_SERVICES=1, see vitest.shared.ts) fails before this file loads.
- *
- * Reason codes are read from the proxy's 403 JSON body (`{"reason": ...}`, `refuse` in vm_serve.rs).
- * Modes are set only on these child processes.
- */
 import { createServer } from 'node:net';
 import type { AddressInfo, Server } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -29,11 +19,8 @@ import { waitUntil } from './egress-gate-e2e-processes.js';
 import { connectThroughProxy } from './egress-gate-e2e-vm-client.js';
 import type { Tunnel, VmAnswer } from './egress-gate-e2e-vm-client.js';
 
-/** RECHECK_EVERY in services/egress-proxy/src/vm/gate.rs; it has no runtime knob. */
 const RECHECK_MS = 30_000;
-/** A recheck's own bound: up to 2 s queueing plus a 2 s check, plus scheduling. */
 const RECHECK_BOUND_MS = 5_000;
-/** How long a control tunnel is watched after the other tunnel's cut, to see that it is not cut. */
 const CONTROL_WATCH_MS = 1_500;
 const LOG_MS = 5_000;
 const WORLD_TIMEOUT_MS = 600_000;
@@ -92,7 +79,6 @@ function logged(proxy: ProxyHandle, matches: (line: LogLine) => boolean, what: s
   return waitUntil(() => proxy.process.logs().find(matches), LOG_MS, what);
 }
 
-/** A new agent whose run holds an approved grant for the upstream, and the attempt that passes. */
 async function approvedAgent(guard: GuardHandle, proxy: ProxyHandle) {
   const w = theWorld();
   const seeded = await seedAgent(w);
@@ -282,7 +268,6 @@ describe.skipIf(!hasDb)('egress gate peer identity over real mTLS', () => {
   );
 });
 
-/** A TCP listener standing where a Guard would be, counting who connects. */
 async function startProbe(): Promise<{ url: string; connections: () => number; server: Server }> {
   let count = 0;
   const server = createServer((socket) => {
@@ -307,7 +292,6 @@ describe.skipIf(!hasDb)('egress gate off', () => {
       tunnel.close();
       expect(probe.connections()).toBe(0);
       expect(await cardsOf(w, seeded)).toHaveLength(0);
-      // The probe can see a call: the same proxy in enforce reaches it and fails closed.
       const enforcing = await startProxy(w, { mode: 'enforce', guardUrl: probe.url });
       expect(await attempt(enforcing, seeded)).toMatchObject(refusal('gate_unavailable'));
       expect(probe.connections()).toBeGreaterThan(0);
@@ -335,7 +319,6 @@ describe.skipIf(!hasDb)('egress gate in shadow', () => {
         'the shadow observation',
       );
       expect(line.fields).toMatchObject({ decision: 'would_ask', reason: 'approval_required' });
-      // The host is not dialed for the assertion: shadow still logs the would-ask.
       const pending = attempt(proxy, seeded, 'computer-runtime', 'attacker.example');
       const denied = await logged(
         proxy,
@@ -346,8 +329,6 @@ describe.skipIf(!hasDb)('egress gate in shadow', () => {
       await pending.catch(() => undefined);
       expect(await cardsOf(w, seeded)).toHaveLength(0);
       await guard.process.kill();
-      // Shadow never refuses for the destination gate, but the dev rules, which come with any Guard
-      // client, fail closed when the Guard cannot answer.
       expect(await attempt(proxy, await seedAgent(w))).toMatchObject(
         refusal('dev_gate_unavailable'),
       );

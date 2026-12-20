@@ -63,7 +63,6 @@ export interface Harness {
   warn: Mock<(obj: object, msg: string) => void>;
 }
 
-/** An adapter over a fake fetch; `calls` records every request. */
 export function setup(
   respond: (url: string, init: RequestInit) => Response | Promise<Response>,
   extra: Partial<GeminiInteractionsOptions> = {},

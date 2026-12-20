@@ -83,12 +83,9 @@ describe('docker-compose.yml', () => {
       'web-app',
       'policy-guard',
       'tls-init',
-      // Web search is on by default (#351): connector-runner runs web_search through egress-proxy.
       'connector-runner',
       'egress-proxy',
-      // Real Firecracker VMs by default (VM_DRIVER=fake in .env without KVM).
       'computer-runtime',
-      // Brokers stored OAuth credentials; mTLS gRPC with Vault-backed storage.
       'oauth-broker',
     ];
     for (const name of defaults) {
@@ -103,10 +100,8 @@ describe('docker-compose.yml', () => {
   it('keeps temporal-ui out of the default stack, behind its own profile (#1017)', () => {
     const ui = services['temporal-ui'] as Service & { profiles?: string[]; ports?: string[] };
     expect(ui.profiles).toEqual(['temporal-ui']);
-    // Still published on the bind address, so the bind-guard check applies when it is started.
     expect(ui.ports).toEqual(['${MAGNET_BIND_ADDR:-127.0.0.1}:8233:8080']);
     expect(ui.depends_on?.['bind-guard']).toEqual({ condition: 'service_completed_successfully' });
-    // Nothing may wait for it, or the default stack would not start without it.
     for (const [name, svc] of Object.entries(allServices)) {
       expect(Object.keys(svc.depends_on ?? {}), name).not.toContain('temporal-ui');
     }
@@ -119,7 +114,6 @@ describe('docker-compose.yml', () => {
     for (const key of ['RUNTIME_TLS_CERT', 'RUNTIME_TLS_KEY', 'RUNTIME_TLS_CA']) {
       expect(env[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
     }
-    // tool-mcp-registry is in the default stack (own DB role, #335), so the tool catalogue is on.
     expect(env.TOOL_REGISTRY_URL).toBe('https://tool-mcp-registry:4111');
     const runtime = generated['agent-runtime'] as Service & {
       depends_on?: Record<string, { condition: string }>;
@@ -128,7 +122,6 @@ describe('docker-compose.yml', () => {
       runtime.volumes?.some((v) => /\/agent-runtime:\/var\/run\/magnet\/tls:ro$/.test(v)),
     ).toBe(true);
     expect(runtime.depends_on?.['policy-guard']).toBeDefined();
-    // Chat must start while the registry is down, so agent-runtime does not wait for it.
     expect(runtime.depends_on).not.toHaveProperty('tool-mcp-registry');
     expect(runtime.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
     const guard = generated['policy-guard'] as Service & {
@@ -155,8 +148,6 @@ describe('docker-compose.yml', () => {
       const env = Object.fromEntries(envEntries(generated[name] as Service));
       expect(env.WEB_SEARCH_PROVIDER, name).toBe('${WEB_SEARCH_PROVIDER:-brave}');
     }
-    // platform-api reports web search available only with its model-gateway client; agent-runtime
-    // needs the same gateway for the key check, else it drops web_search.
     const api = Object.fromEntries(envEntries(generated['platform-api'] as Service));
     const runtime = Object.fromEntries(envEntries(generated['agent-runtime'] as Service));
     expect(runtime.MODEL_GATEWAY_URL).toBe(helmEnv('agent-runtime').MODEL_GATEWAY_URL);
@@ -172,7 +163,6 @@ describe('docker-compose.yml', () => {
     for (const name of ['platform-api', 'agent-runtime', 'connector-runner']) {
       expect(helm.services[name]?.env.WEB_SEARCH_PROVIDER, name).toBe('brave');
     }
-    // Helm agent-runtime reaches the same model-gateway as agent-worker for the key check.
     expect(helm.services['agent-runtime']?.env.MODEL_GATEWAY_URL).toBe(
       helm.services['agent-worker']?.env.MODEL_GATEWAY_URL,
     );
@@ -190,18 +180,15 @@ describe('docker-compose.yml', () => {
     const guard = generated['policy-guard'] as Service & { depends_on?: Record<string, unknown> };
     const env = Object.fromEntries(envEntries(guard));
     expect(env.COMPUTER_KEYS_URL).toBe('https://computer-runtime:4241');
-    // The key push retries; the guard must start while KVM or the VM image is missing.
     expect(guard.depends_on).not.toHaveProperty('computer-runtime');
   });
 
   it('keeps the egress-proxy VM listener (4213) off the host and points computer-runtime at it', () => {
     const egress = generated['egress-proxy'] as Service & { ports?: string[] };
-    // 4211 (gRPC) and 4212 (HTTP proxy) are unpublished (compose.unpublish); in-network clients reach them.
     expect(egress.ports).toEqual(['${MAGNET_BIND_ADDR:-127.0.0.1}:4210:4210']);
     expect(Object.fromEntries(envEntries(egress)).EGRESS_VM_PROXY_PORT).toBe('4213');
     const runtime = Object.fromEntries(envEntries(generated['computer-runtime'] as Service));
     expect(runtime.FIRECRACKER_EGRESS_PROXY_ADDR).toBe('egress-proxy:4213');
-    // Compose only: the Helm egress-proxy env must not carry the VM listener port.
     const helm = parse(read('../deploy/helm/magnet/values.yaml')) as {
       services: Record<string, { env: Record<string, string> }>;
     };
@@ -269,7 +256,6 @@ describe('docker-compose.yml', () => {
     expect(Number(env.FIRECRACKER_JAILER_UID)).toBeGreaterThan(0);
     expect(Number(env.FIRECRACKER_JAILER_GID)).toBeGreaterThan(0);
     const mounts = runtime.volumes ?? [];
-    // The source may hold `${VAR:-default}`, so split at the container path, not the first `:`.
     const mountOf = (dir: string) => {
       const mount = mounts.find((v) => v.endsWith(`:${dir}`) || v.endsWith(`:${dir}:ro`));
       return mount?.slice(0, mount.lastIndexOf(`:${dir}`));
@@ -282,7 +268,6 @@ describe('docker-compose.yml', () => {
     expect(state).toBeTruthy();
     expect(archive).toBeTruthy();
     expect(archive).not.toBe(state);
-    // The runtime never creates the cold-tier marker: a one-shot does, before it starts.
     expect(runtime.depends_on?.['computer-cold-tier-init']).toEqual({
       condition: 'service_completed_successfully',
     });
@@ -341,7 +326,6 @@ describe('docker-compose.yml', () => {
     for (const key of ['privileged', 'volumes', 'target']) {
       expect(k8s, key).not.toHaveProperty(key);
     }
-    // The only Helm secret file is the VM CA certificate guests are to trust (no key).
     expect(k8s).toHaveProperty('secretFiles', [
       {
         mountPath: '/var/run/magnet/vm-ca',
@@ -377,7 +361,6 @@ describe('docker-compose.yml', () => {
     }
     expect(registry.depends_on?.migrate?.condition).toBe('service_completed_successfully');
     expect(registry.depends_on?.['tls-init']?.condition).toBe('service_completed_successfully');
-    // policy-guard reaches ToolRisk over mTLS now that the server requires it.
     const guard = Object.fromEntries(envEntries(generated['policy-guard'] as Service));
     expect(guard.TOOL_RISK_URL).toBe('https://tool-mcp-registry:4111');
   });
@@ -390,7 +373,6 @@ describe('docker-compose.yml', () => {
       };
       const env = Object.fromEntries(envEntries(svc));
       expect(env.TOOL_REGISTRY_URL, name).toBe('https://tool-mcp-registry:4111');
-      // Both must start while the registry is down or unhealthy, so neither waits for it.
       expect(svc.depends_on, name).not.toHaveProperty('tool-mcp-registry');
       expect(svc.depends_on?.['tls-init']?.condition, name).toBe('service_completed_successfully');
       expect(
@@ -398,8 +380,6 @@ describe('docker-compose.yml', () => {
         name,
       ).toBe(true);
     }
-    // platform-api presents its GUARD_TLS_* client certificate (SPIFFE id platform-api, the
-    // caller Policy Guard's approval and policy-rule RPCs and tool-mcp-registry's ToolAdmin allow).
     const apiSvc = generated['platform-api'] as Service & {
       depends_on?: Record<string, unknown>;
     };
@@ -407,7 +387,6 @@ describe('docker-compose.yml', () => {
     for (const key of ['GUARD_TLS_CERT', 'GUARD_TLS_KEY', 'GUARD_TLS_CA']) {
       expect(api[key], key).toMatch(/^\/var\/run\/magnet\/tls\//);
     }
-    // GUARD_URL builds the Policy Guard client; it connects lazily, so no dependsOn.
     expect(api.GUARD_URL).toBe('https://policy-guard:4201');
     expect(apiSvc.depends_on ?? {}).not.toHaveProperty('policy-guard');
   });
@@ -436,7 +415,6 @@ describe('docker-compose.yml', () => {
         name,
       ).toBe(true);
     }
-    // The channel listener is internal to the compose network.
     expect(JSON.stringify(ingestion.ports ?? [])).not.toContain('4011');
   });
 
@@ -454,7 +432,6 @@ describe('docker-compose.yml', () => {
         v.endsWith('/agent-worker:/var/run/magnet/tls:ro'),
       ),
     ).toBe(true);
-    // The internal listener is reachable on the compose network only, never published.
     expect(JSON.stringify(apiSvc.ports ?? [])).toContain('4000');
     expect(JSON.stringify(apiSvc.ports ?? [])).not.toContain('4001');
   });
@@ -467,7 +444,6 @@ describe('docker-compose.yml', () => {
   });
 
   it('gives every long-running service MAGNET_RESTART_POLICY; one-shots keep their fixed policy', () => {
-    // Restarting a one-shot would re-run its job, so these never follow the variable.
     const fixed: Record<string, string> = {
       migrate: 'no',
       'tls-init': 'no',
@@ -485,9 +461,7 @@ describe('docker-compose.yml', () => {
       'temporal-schema': 'no',
       'temporal-init': 'no',
     };
-    // Long-running services that follow the variable with their own default.
     const ownDefault: Record<string, string> = {
-      // Bounded while the variable is unset: a persistent failure stops after 5 retries.
       'spire-agent': '${MAGNET_RESTART_POLICY:-on-failure:5}',
     };
     for (const [name, svc] of Object.entries(allServices)) {
@@ -511,13 +485,10 @@ describe('docker-compose.yml', () => {
     for (const name of ['db-bootstrap', 'computer-cold-tier-init']) {
       expect(services[name]?.image, name).toBe(image);
     }
-    // PGDATA is /var/lib/postgresql/18/docker; a mount at the old .../data path would not hold it.
     expect(services['postgres']?.volumes).toContain('postgres18-data:/var/lib/postgresql');
     const declared = Object.keys((parse(composeText) as { volumes: object }).volumes);
     expect(declared).toContain('postgres18-data');
-    // The stack no longer uses the PG16 volume. Undeclared does not keep `down -v` from deleting it.
     expect(declared).not.toContain('postgres-data');
-    // The first-time init server listens on the Unix socket only; a socket probe reads it as healthy.
     expect(services['postgres']?.healthcheck?.test?.join(' ')).toMatch(
       /pg_isready -h 127\.0\.0\.1 -p 5432 /,
     );
@@ -532,7 +503,6 @@ describe('docker-compose.yml', () => {
       /^docker\.io\/pgsty\/silo:RELEASE\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z@sha256:[0-9a-f]{64}$/,
     );
     expect(init?.image).toBe(minio?.image);
-    // CI runs the same image for its scoped-user and bootstrap steps.
     expect(read('../.github/workflows/ci.yml')).toContain(`MINIO_MC_IMAGE: ${minio?.image}`);
     expect(minio?.healthcheck?.test).toEqual(['CMD', 'silo', 'healthcheck', 'ready']);
     expect(minio?.ports).toEqual([
@@ -592,13 +562,11 @@ describe('docker-compose.yml', () => {
     expect(script).not.toMatch(/set -\w*x|echo .*PASSWORD/);
     expect(script).toContain('mc admin user add local "$user" "$password"');
     expect(script).toContain('mc admin policy create local "$user"');
-    // attach is skipped only when the user already carries the policy; other failures stop the script
     expect(script).toContain('info="$(mc admin user info local "$user")"');
     expect(script).toContain('*"PolicyName: $user") return 0 ;;');
     expect(script).toContain('mc admin policy attach local "$user" --user "$user"');
     expect(script).not.toMatch(/attach[^\n]*\|\|/);
     expect(script).not.toMatch(/mc (rb|rm)\b/);
-    // agent-worker: its checkpoint prefix only
     const worker = script.slice(
       script.indexOf('worker_policy()'),
       script.indexOf('platform_policy()'),
@@ -606,8 +574,6 @@ describe('docker-compose.yml', () => {
     expect(worker).toContain('arn:aws:s3:::$SHARED_BUCKET/$CHECKPOINT_PREFIX/*');
     expect(worker).not.toContain('Deny');
     expect(worker.match(/"Resource"/g)).toHaveLength(2);
-    // computer-runtime may read the bucket's versioning state (the sweep's R8 check, #1430); no
-    // other service policy names the action
     const runtimePolicy = script.slice(
       script.indexOf('runtime_policy()'),
       script.indexOf('memory_policy()'),
@@ -625,15 +591,12 @@ describe('docker-compose.yml', () => {
     const adds = script.match(/^.*mc ilm rule add.*$/gm) ?? [];
     expect(adds).toHaveLength(1);
     const rule = script.slice(script.indexOf('mc ilm rule add'));
-    // the rule is scoped to the checkpoint prefix, with the trailing slash, and expires only
     expect(rule).toContain('--prefix "$CHECKPOINT_PREFIX/"');
     expect(rule).toContain('--expire-days "$CHECKPOINT_EXPIRE_DAYS"');
     expect(rule).toContain('"local/$SHARED_BUCKET"');
     expect(rule).not.toMatch(/--prefix ""|--prefix "\/"/);
-    // re-running adds no second rule: the add sits in the branch where the prefix is not listed
     expect(script).toContain('rules="$(mc ilm rule ls "local/$SHARED_BUCKET"');
     expect(script).toContain('*"$CHECKPOINT_PREFIX/"*) ;;');
-    // no other lifecycle command: nothing removes or rewrites rules
     expect(script).not.toMatch(/mc ilm (rule (rm|remove|edit)|import|export)\b/);
     expect(script.match(/mc ilm /g)).toHaveLength(2);
   });
@@ -712,7 +675,6 @@ describe('docker-compose.yml', () => {
     expect(Object.keys(declared)).toEqual(
       expect.arrayContaining(['vault-data', 'vault-init-data']),
     );
-    // The storage path in the config is the mounted data volume.
     expect(read('../infra/vault/config.hcl')).toContain('path = "/vault/file"');
   });
 
@@ -734,7 +696,6 @@ describe('docker-compose.yml', () => {
       'vault-data:/vault/file',
       '${MAGNET_TLS_DIR:-./infra/tls/dev}/vault:/vault/tls',
     ]);
-    // Only the volume-init and vault-init one-shots keep root; the server itself must not.
     const roots = Object.entries(services)
       .filter(([, s]) => (s as { user?: string }).user === '0:0')
       .map(([n]) => n)
@@ -759,11 +720,9 @@ describe('docker-compose.yml', () => {
     const env = Object.fromEntries(envEntries(init));
     expect(env.VAULT_ADDR).toBe('https://vault:8210');
     expect(env.VAULT_CACERT).toBe('/vault/tls/ca.crt');
-    // The server container's own auto-unseal (entrypoint.sh) uses the TLS listener too.
     const server = Object.fromEntries(envEntries(services.vault as Service));
     expect(server.VAULT_ADDR).toBe('https://127.0.0.1:8210');
     expect(server.VAULT_CACERT).toBe('/vault/tls/ca.crt');
-    // Never switch verification off on the way.
     expect(composeText).not.toMatch(/VAULT_SKIP_VERIFY/);
   });
 
@@ -791,7 +750,6 @@ describe('docker-compose.yml', () => {
     for (const name of ['model-gateway', 'oauth-broker', 'egress-proxy']) {
       const env = Object.fromEntries(envEntries(generated[name] as Service));
       expect(env.VAULT_ADDR, name).toBe('https://vault:8210');
-      // The CA is the mTLS bundle tls-init already mounts; its dev CA signed Vault's certificate.
       const bundle = '/var/run/magnet/tls/bundle.pem';
       if (name === 'model-gateway') expect(env.NODE_EXTRA_CA_CERTS, name).toBe(bundle);
       else expect(env.VAULT_CACERT, name).toBe(bundle);
@@ -799,7 +757,6 @@ describe('docker-compose.yml', () => {
         'service_completed_successfully',
       );
     }
-    // No Compose service talks plain HTTP to Vault any more (the 8200 listener is gone).
     expect(generatedText).not.toMatch(/http:\/\/vault:8200/);
     expect(generatedText).not.toMatch(/NODE_TLS_REJECT_UNAUTHORIZED/);
   });
@@ -838,7 +795,6 @@ describe('docker-compose.yml', () => {
       expect(envEntries(init)).toContainEqual([variable, `\${${variable}:?set in .env}`]);
       expect(envText).toMatch(new RegExp(`^${variable}=$`, 'm'));
     }
-    // No service gets the deprecated shared token, and no two services share a VAULT_TOKEN.
     const used: string[] = [];
     for (const [name, svc] of Object.entries(allServices)) {
       const token = envEntries(svc).find(([k]) => k === 'VAULT_TOKEN')?.[1];
@@ -906,7 +862,6 @@ describe('docker-compose.yml', () => {
       './infra/postgres/init/01-databases.sh:/bootstrap/01-databases.sh:ro',
     );
     expect(boot?.entrypoint?.join(' ')).toContain('/bootstrap/01-databases.sh');
-    // Runs as the superuser over TCP, with every variable the script requires.
     const env = Object.fromEntries(envEntries(boot as Service));
     expect(env.PGHOST).toBe('postgres');
     expect(env.PGPASSWORD).toContain('${POSTGRES_PASSWORD');
@@ -922,8 +877,6 @@ describe('docker-compose.yml', () => {
   it('mounts the spire-server volume at its data_dir, a path the image owns', () => {
     const conf = read('../infra/spire/server.conf');
     const dataDir = /data_dir\s*=\s*"([^"]+)"/.exec(conf)?.[1] ?? '';
-    // /opt/spire/data is absent from the image: Docker makes that mount root-owned and the
-    // non-root server cannot mkdir inside it. /var/lib/spire/server is pre-created for uid 1000.
     expect(dataDir).toBe('/var/lib/spire/server');
     expect(services['spire-server']?.volumes).toContain(`spire-server-data:${dataDir}`);
     const paths = [/connection_string\s*=\s*"([^"]+)"/, /keys_path\s*=\s*"([^"]+)"/];
@@ -933,9 +886,6 @@ describe('docker-compose.yml', () => {
   });
 
   it('shares the SPIRE sockets with the node-service uid via a setgid group, never world-writable', () => {
-    // node-service.Dockerfile runs agent-worker and agent-runtime as app 10001:10001. The sockets are
-    // created by root (agent) and uid 1000 (server) with a 0770 mode, so group 10001 on a setgid
-    // parent directory is what lets those services connect.
     const dockerfile = read('../deploy/docker/node-service.Dockerfile');
     const appGid = /USER (\d+):\d+/.exec(dockerfile)?.[1] ?? '';
     const init = services['spire-socket-init'];
@@ -963,10 +913,8 @@ describe('docker-compose.yml', () => {
     const withHostPid = Object.keys(all).filter((n) => all[n]?.pid === 'host');
     expect(withSocket).toEqual(['spire-agent']);
     expect(withHostPid).toEqual(['spire-agent']);
-    // The accepted-risk note sits directly above the service, so the next edit sees it.
     expect(composeText).toMatch(/ACCEPTED RISK \(#819\)[^]*?\n {2}spire-agent:\n/);
     expect(read('../infra/spire/agent.conf')).toContain('docker_socket_path');
-    // The image that holds the socket is pinned by digest, and the decision is in the release notes.
     expect(all['spire-agent']?.image).toMatch(
       /^ghcr\.io\/spiffe\/spire-agent:[\w.]+@sha256:[0-9a-f]{64}$/,
     );
@@ -984,13 +932,9 @@ describe('docker-compose.yml', () => {
   it('sources secret-like env values from variables', () => {
     for (const [name, svc] of Object.entries(allServices)) {
       for (const [key, value] of envEntries(svc)) {
-        // File paths under /var/run/magnet (mTLS PEMs, signing key dir) are not secret values.
         if (value.startsWith('/var/run/magnet/')) continue;
-        // Keycloak's https certificate and key files (tls-init, mounted at /opt/keycloak/tls; #919, #933), same rule.
         if (name === 'keycloak' && value.startsWith('/opt/keycloak/tls/')) continue;
-        // Plain endpoint URLs (e.g. EGRESS_KEYS_URL, the mTLS endpoint policy-guard pushes signing keys to) carry no credentials.
         if (key.endsWith('_URL') && /^https?:\/\/[^@/]+(\/|$)/.test(value)) continue;
-        // The S3 access key id is the fixed, non-secret name of the service's MinIO user.
         if (key === 'SHARED_FILES_S3_ACCESS_KEY') continue;
         if (/PASSWORD|TOKEN|SECRET|KEY/.test(key)) expect(value, `${name}.${key}`).toContain('${');
       }
@@ -1000,19 +944,16 @@ describe('docker-compose.yml', () => {
   it('declares every referenced variable in .env.example', () => {
     const text = `${composeText}\n${generatedText}`.replace(/\$\$\{/g, '');
     const refs = [...text.matchAll(/\$\{([A-Z0-9_]+)/g)].map((m) => m[1]);
-    // Set by deploy/compose/production.env, documented as comment lines in .env.example.
     const declared = [
       ...envLines().map((l) => l.split('=')[0]),
       'MAGNET_NODE_ENV',
       'MAGNET_INSECURE_DEV_AUTH',
       'MAGNET_KEYCLOAK_COMMAND',
       'KC_ALLOW_WEAKER',
-      // PQC-5c: documented as comment lines in .env.example (see infra/compose-database-tls.test.ts).
       'MAGNET_PG_SSL',
       'MAGNET_PG_SSL_GROUPS',
       'MAGNET_DB_SSLMODE',
-      'MAGNET_PG_HBA_FILE', // PQC-5d: same, see infra/postgres-hba.test.ts
-      // PQC-3: optional switch for the Rust services (`classical` drops the hybrid group); unset by default.
+      'MAGNET_PG_HBA_FILE',
       'MAGNET_TLS_KX',
     ];
     for (const ref of refs) expect(declared, ref).toContain(ref);

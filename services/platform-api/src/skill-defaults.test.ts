@@ -14,9 +14,6 @@ import { createRoutes } from './routes.js';
 import { isHiddenSkill } from './skill-defaults.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
-/**
- * Stand-in: the shipped web-research needs no tool action, so it needs `web_search:search` here.
- */
 vi.mock('@magnet/api-contract/skills', async (original) => {
   const real = await original<typeof import('@magnet/api-contract/skills')>();
   const standIn = (s: (typeof real.BUILTIN_SKILLS)[number]) =>
@@ -35,7 +32,6 @@ const USER = ulid();
 const CUSTOM = { key: 'code-review', builtin: false, name: 'Code review' };
 const TEXTS = { description: 'Review a diff.', instructions: 'Review it.' };
 
-/** One runtime.skill_setting row as @magnet/db reads it; `agent_id` null for a user default. */
 interface Setting {
   agent_id: string | null;
   skill_key: string;
@@ -43,7 +39,6 @@ interface Setting {
   source: string;
 }
 
-/** In-memory runtime.user_skills (custom rows) and runtime.skill_setting of one user. */
 const db = { customs: [] as (typeof CUSTOM)[], settings: [] as Setting[] };
 const seenSql: string[] = [];
 const rowsOf = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length });

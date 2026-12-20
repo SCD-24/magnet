@@ -1,5 +1,3 @@
-//! Tests of the `exec` with `with_secret` checks, which need no database.
-
 use serde_json::json;
 
 use super::*;
@@ -107,7 +105,6 @@ fn a_secret_that_is_missing_revoked_or_not_set_is_reported_as_such() {
         check(Some(&secret("pending", &[AGENT], false))),
         Err(REASON_NOT_SET.into())
     );
-    // Revoked is reported before attachment, as for a send.
     assert_eq!(
         check(Some(&secret("revoked", &[OTHER], false))),
         Err(REASON_REVOKED.into())
@@ -171,7 +168,6 @@ fn an_ask_each_time_secret_still_fails_the_plain_checks_first() {
     }
 }
 
-/// A set secret that lists the agent, with the owner's `allow_unattended` as given.
 fn allowing(allow: bool) -> UserSecret {
     UserSecret {
         allow_unattended: allow,
@@ -213,7 +209,6 @@ fn an_allowed_secret_still_fails_every_plain_check_for_a_routine() {
 
 #[test]
 fn ask_each_time_wins_over_allow_unattended_even_if_a_row_held_both() {
-    // The table forbids the pair; a row that somehow held it must still not pass unattended.
     let both = UserSecret {
         ask_each_time: true,
         ..allowing(true)

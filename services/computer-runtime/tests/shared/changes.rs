@@ -14,7 +14,6 @@ async fn changes_page_oldest_first_and_stay_inside_the_users_rows() {
     svc.commit(&other, "theirs", &sha(7), 1, "", None)
         .await
         .unwrap();
-    // A rewrite moves the file to the end of the feed.
     svc.commit(&c, "a", &sha(5), 1, "", None).await.unwrap();
 
     let first = svc.changes(&c, "", 2).await.unwrap();
@@ -77,11 +76,9 @@ async fn deletes_and_moves_reach_the_feed_as_tombstones_in_commit_order() {
             ("b", true, 1, sha(2), true),
         ]
     );
-    // Seen once: nothing follows the last tombstone, and another user sees none of it.
     assert_eq!(feed(&svc, &c, &page.next_cursor).await, []);
     assert_eq!(feed(&svc, &other, "").await, []);
 
-    // Writing a deleted path again replaces its tombstone by the new file.
     svc.commit(&c, "b", &sha(3), 1, "", Some(0)).await.unwrap();
     assert_eq!(
         feed(&svc, &c, &before).await,
@@ -95,7 +92,6 @@ async fn a_write_that_commits_late_is_listed_after_a_cursor_taken_before_its_com
     let c = caller(&e).await;
     let svc = service(&e, 1, 1_000);
 
-    // The platform API stamps updated_at = now(), the start of its transaction.
     let mut slow = scoped(&e.admin, "platform_api_files", &c.user_id).await;
     sqlx::query("SELECT now()")
         .execute(&mut *slow)

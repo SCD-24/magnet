@@ -1,6 +1,3 @@
-//! The worker-executed `routines` tool: the guard decides, records and returns an empty result;
-//! it dispatches nothing and mints no execution token (DB-gated on `DATABASE_URL`; the risk
-//! registry and the judge are fakes).
 mod common;
 
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -19,7 +16,6 @@ use std::sync::atomic::Ordering::SeqCst;
 
 const ROUTINES_DESTINATION: &str = "internal:routines";
 
-/// Registry fake reporting `internal:routines` for the routines tool at a settable risk class.
 struct RoutinesRisk(AtomicU8);
 
 impl RoutinesRisk {

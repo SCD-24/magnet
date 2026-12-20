@@ -1,5 +1,3 @@
-//! Tests of `wait_for`: its arguments, the helper it polls, its result, timeout and `gone`.
-
 use std::time::Duration;
 
 use serde_json::{json, Value};

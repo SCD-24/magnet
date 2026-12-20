@@ -14,32 +14,19 @@ const TYPE_APPROVAL_DECIDED = 'approval.decided';
 const TYPE_QUESTION_ASKED = 'question.asked';
 const TYPE_QUESTION_ANSWERED = 'question.answered';
 const TYPE_QUESTION_EXPIRED = 'question.expired';
-/** Prefix of the key of a question that names no task. */
 const QUESTION_KEY = 'question:';
-/** Finished tasks remembered so a task.created that arrives after its own end adds nothing. */
 const MAX_ENDED = 100;
-/** How long `done` stays on a rail row before it goes still. `blocked` stays until the agent's next task or the user selects it. */
 export const SETTLE_MS = 4000;
 
-/** What one running task is doing. */
 type TaskPhase = 'thinking' | 'working' | 'waiting';
 
-/** Per-agent tracking of what each agent is doing, built from the stream. */
 export interface AgentActivityState {
-  /** Running tasks and open questions by key, with the owner agent and phase of each. */
   running: Record<string, { agentId: string; phase: TaskPhase }>;
-  /** Owner agent of each task seen, by task id, for events that do not name the agent. */
   owners: Record<string, string>;
-  /**
-   * Agents whose latest task just ended, until the next task of theirs; `done` also drops on
-   * `settle`, `blocked` when the agent is selected (and survives a reset).
-   */
   ended: Record<string, 'done' | 'blocked'>;
-  /** Recently ended task ids. */
   closed: string[];
 }
 
-/** Tracker with every agent idle. */
 export const initialAgentActivity: AgentActivityState = {
   running: {},
   owners: {},
@@ -47,11 +34,8 @@ export const initialAgentActivity: AgentActivityState = {
   closed: [],
 };
 
-/** Action that forgets what was running, because stream events may have been missed; `blocked` stays. */
 export const ACTIVITY_RESET = 'reset' as const;
-/** Action that drops `done`, so those rows go still. `blocked` stays. */
 export const ACTIVITY_SETTLE = 'settle';
-/** Action saying the user selected an agent, which drops its `blocked`. */
 export interface ActivitySelect {
   selectedAgentId: string;
 }
@@ -76,7 +60,6 @@ function taskIdOf(event: { payload: Payload; task_id?: string | null }): string 
   return str(event.payload, 'taskId') || (event.task_id ?? '');
 }
 
-/** The agent an event is about: the task's known owner, else what the event itself names. */
 function agentOf(
   state: AgentActivityState,
   event: { payload: Payload; agent_id?: string | null },
@@ -125,7 +108,6 @@ function onTool(state: AgentActivityState, event: ApiEvent) {
   const taskId = taskIdOf(event);
   const known = state.running[taskId];
   if (!known && !state.owners[taskId] && !agentOf(state, event, taskId)) return state;
-  // A tool starting is work; its outcome hands the turn back to the model.
   const phase = event.type === TYPE_TOOL_STARTED ? 'working' : 'thinking';
   return setPhase(state, taskId, agentOf(state, event, taskId), phase);
 }
@@ -134,7 +116,6 @@ function onApproval(state: AgentActivityState, event: ApiEvent) {
   const taskId = taskIdOf(event);
   const agentId = agentOf(state, event, taskId);
   const phase = event.type === TYPE_APPROVAL_REQUESTED ? 'waiting' : 'working';
-  // A decision only moves a task that is waiting; a denial's outcome follows as tool.outcome.
   if (phase === 'working' && state.running[taskId]?.phase !== 'waiting') return state;
   return setPhase(state, taskId, agentId, phase);
 }
@@ -154,7 +135,6 @@ function onQuestion(state: AgentActivityState, event: ApiEvent) {
   return state;
 }
 
-/** Keeps only the `blocked` entries. */
 function onlyBlocked(ended: AgentActivityState['ended']): AgentActivityState['ended'] {
   return Object.fromEntries(Object.entries(ended).filter(([, outcome]) => outcome === 'blocked'));
 }
@@ -176,7 +156,6 @@ const OUTCOMES = new Map<string, 'done' | 'blocked' | undefined>([
   [TYPE_TASK_CANCELLED, undefined],
 ]);
 
-/** A task ending: done, blocked or (cancelled) quietly. Any other type changes nothing. */
 function onEnd(state: AgentActivityState, event: ApiEvent): AgentActivityState {
   return OUTCOMES.has(event.type) ? end(state, taskIdOf(event), OUTCOMES.get(event.type)) : state;
 }
@@ -202,23 +181,10 @@ function onEvent(state: AgentActivityState, event: ApiEvent) {
   }
 }
 
-/**
- * Folds one stream item into the per-agent activity tracker. A task starts as `thinking`, is
- * `working` while a tool runs, `waiting` while an approval or question is open, and ends as
- * `done` (task.completed, fades after SETTLE_MS) or `blocked` (task.failed); a cancel ends it
- * quietly. `blocked` stays, also through a reset, until the agent is selected or starts another
- * task. Agent messages
- * change nothing. A task seen only through a later event (the page opened mid-task) is tracked
- * from that event on.
- * @param state - current tracker state.
- * @param action - a stream item, an ActivitySelect, or ACTIVITY_RESET / ACTIVITY_SETTLE.
- * @returns the next state (the same object when nothing changed).
- */
 export function agentActivityReducer(
   state: AgentActivityState,
   action: ActivityAction,
 ): AgentActivityState {
-  // A reset forgets what was running, but a failure the user has not seen yet stays.
   if (action === ACTIVITY_RESET) {
     const blocked = onlyBlocked(state.ended);
     return Object.keys(blocked).length === 0
@@ -233,32 +199,20 @@ export function agentActivityReducer(
 
 const PRIORITY: readonly TaskPhase[] = ['thinking', 'working', 'waiting'];
 
-/**
- * The mark state of every agent that is doing something, by agent id; idle agents are absent.
- * Waiting beats working beats thinking when an agent runs several tasks; an agent that just
- * finished shows `done` until the tracker settles, or `blocked` until it is selected or its next task.
- * @param state - tracker state.
- * @returns state per agent id.
- */
 export function activityStates(state: AgentActivityState): Record<string, AgentMarkState> {
   const states: Record<string, AgentMarkState> = { ...state.ended };
   const entries = Object.values(state.running);
-  // Lowest priority first, so a higher one overwrites it.
   for (const phase of PRIORITY) {
     for (const entry of entries) if (entry.phase === phase) states[entry.agentId] = phase;
   }
   return states;
 }
 
-/** What one running task is doing now and when anything last happened to it. */
 export interface TaskTrace {
-  /** Label of the tool it runs; absent while it thinks. */
   step?: string;
-  /** ISO time of its latest event. */
   lastAt?: string;
 }
 
-/** Traces of the running tasks, by task id. */
 export type TaskTraces = Readonly<Record<string, TaskTrace>>;
 
 function traceOf(previous: TaskTrace | undefined, event: ApiEvent): TaskTrace {
@@ -267,19 +221,10 @@ function traceOf(previous: TaskTrace | undefined, event: ApiEvent): TaskTrace {
   if (event.type === TYPE_TOOL_STARTED) {
     return { step: toolLabel(str(event.payload, 'toolRef'), str(event.payload, 'action')), ...at };
   }
-  // A tool's outcome hands the turn back to the model: it thinks again.
   if (event.type === TYPE_TOOL_OUTCOME) return at;
   return { ...previous, ...at };
 }
 
-/**
- * Folds one stream item into the per-task traces: the running tool's label as the step (none
- * while the task thinks) and the time of the task's latest event. A task's trace goes when the
- * task ends, cancelled ones included; a reset forgets all of them.
- * @param state - current traces.
- * @param action - the same actions as agentActivityReducer.
- * @returns the next traces (the same object when nothing changed).
- */
 export function taskTraceReducer(state: TaskTraces, action: ActivityAction): TaskTraces {
   if (action === ACTIVITY_RESET) return {};
   if (action === ACTIVITY_SETTLE || 'selectedAgentId' in action) return state;

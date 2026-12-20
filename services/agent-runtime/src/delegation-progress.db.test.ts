@@ -7,10 +7,6 @@ import { collectDelegationResult } from './delegation-result.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * #884 B: a delegate cancelled at the wait limit reports how far it got, read from its own
- * tool.outcome rows as runtime_service under row-level security (the unit tests use a fake pool).
- */
 describe.skipIf(!DATABASE_URL)('timed-out delegation progress (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -43,8 +39,6 @@ describe.skipIf(!DATABASE_URL)('timed-out delegation progress (postgres)', () =>
     await admin.end();
   });
 
-  // `id` and `at` default to a fresh ulid and the database clock; a test that must not depend on
-  // either (ulid() order is random within one millisecond) passes both.
   const outcome = (
     owner: string,
     taskId: string,
@@ -92,7 +86,6 @@ describe.skipIf(!DATABASE_URL)('timed-out delegation progress (postgres)', () =>
     'names the tool that finished last by time, whatever order the event ids sort in',
     async () => {
       const child = ulid();
-      // Ids as ulid() can mint them within one millisecond: the later call has the smaller id.
       const [high, low] = [ulid(), ulid()].sort().reverse() as [string, string];
       await outcome(userId, child, 'ok', 'read', { id: high, at: '2026-01-01T00:00:00Z' });
       await outcome(userId, child, 'error', 'write', { id: low, at: '2026-01-01T00:00:01Z' });

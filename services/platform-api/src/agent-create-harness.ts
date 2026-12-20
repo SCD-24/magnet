@@ -74,16 +74,10 @@ export const defaultSpec = {
 export const specBytes = (spec: unknown): Uint8Array =>
   new TextEncoder().encode(JSON.stringify(spec));
 
-/** A pool whose every query returns no rows: no stored tool preferences, so today's defaults. */
 export const emptyPool = {
   connect: () => Promise.resolve({ query: () => Promise.resolve({ rows: [] }), release: vi.fn() }),
 } as unknown as pg.Pool;
 
-/**
- * Pads DEFAULT_AGENT_TOOLS so a new agent without preferences starts with `total` tool actions.
- * @param total - the action total to reach.
- * @returns the undo, which the caller must run.
- */
 export function padDefaultTools(total: number): () => void {
   const defaults = DEFAULT_AGENT_TOOLS as AgentToolGrant[];
   const length = total - countAgentToolActions(defaults);
@@ -95,12 +89,6 @@ export function padDefaultTools(total: number): () => void {
 let server: HttpServer;
 let base = '';
 
-/**
- * Starts a platform-api test server, with or without the AgentAdmin and model clients.
- * @param withAdmin - whether the AgentAdmin client is configured.
- * @param withModels - whether the model gateway client is configured.
- * @param extra - route dependencies that replace the defaults (pool, tool registry, flag, logger).
- */
 export function start(
   withAdmin: boolean,
   withModels = true,
@@ -140,13 +128,8 @@ export const sentSpec = (): unknown =>
     new TextDecoder().decode((createAgent.mock.calls[0]?.[0] as { specJson: Uint8Array }).specJson),
   );
 
-/** Base URL of the shared test server. */
 export const baseUrl = (): string => base;
 
-/**
- * Registers the server and mock-reset hooks for the calling test file.
- * @param extra - route dependencies that replace the defaults of the shared server.
- */
 export function installHarness(extra: Partial<RoutesDeps> = {}): void {
   beforeAll(async () => {
     server = await start(true, true, extra);

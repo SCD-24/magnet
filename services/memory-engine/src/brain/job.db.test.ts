@@ -16,7 +16,6 @@ const NOW = new Date('2026-06-01T00:00:00Z');
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const USUAL_RUNS = 10;
-/** Successes that keep a clone's base rate surprising against the fifteen teaching failures. */
 const BUSY_RUNS = 50;
 const logger = createLogger('memory-engine-test', 'silent');
 const FAIL: CallShape = { tool: 'shell', program: 'git', subcommand: 'clone', names: ['url'] };
@@ -35,7 +34,6 @@ interface Call {
   shape: CallShape;
   ok: boolean;
   at: number;
-  /** A call that never ran: its tool.outcome status, with a not_run errorClass. */
   notRun?: 'error' | 'denied' | 'expired';
 }
 
@@ -71,7 +69,6 @@ async function seedCalls(pool: pg.Pool, user: string, agent: string, calls: read
 
 const at = (day: number, hour: number): number => NOW.getTime() - day * DAY_MS + hour * HOUR_MS;
 
-/** A task that fails the clone on that day and recovers an hour later by adding one name. */
 function recovery(task: string, name: string, day: number): Call[] {
   return [
     { task, shape: FAIL, ok: false, at: at(day, 0) },
@@ -79,15 +76,10 @@ function recovery(task: string, name: string, day: number): Call[] {
   ];
 }
 
-/** Clones that just work, one an hour from that day on, so failures stay surprising. */
 function usual(task: string, runs: number, day: number): Call[] {
   return Array.from({ length: runs }, (_, i) => ({ task, shape: FAIL, ok: true, at: at(day, i) }));
 }
 
-/**
- * Ten usual successes, two tasks that fail and recover by adding -c, one that fails for good, and
- * calls that never ran, which the job must neither count nor learn from.
- */
 function history(tasks: readonly string[]): Call[] {
   const [usual, first, second, third] = tasks as [string, string, string, string];
   const calls: Call[] = Array.from({ length: USUAL_RUNS }, (_, i) => ({
@@ -146,7 +138,6 @@ describe.skipIf(!hasDb)('brain job (requires DATABASE_URL)', () => {
     for (const user of [shadowUser, offUser]) await seedCalls(pool, user, agent, history(tasks));
     await setMode(pool, shadowUser, 'shadow');
     await setMode(pool, offUser, 'off');
-    // The system id passes the ulid domain but withUserContext refuses it, so this user fails.
     await setMode(pool, SYSTEM_USER_ID, 'shadow');
     first = await run();
   });

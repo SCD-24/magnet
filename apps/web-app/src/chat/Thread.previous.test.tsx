@@ -101,10 +101,8 @@ describe('Thread: Load previous', () => {
     const ROW_PX = 100;
     const CONTENT_PX = 2000;
 
-    // Every list item is one row tall, laid out in order and moved by the scroller's offset.
     beforeEach(() => {
       let offset = 0;
-      // A tall thread, so a view near the top is not pinned to the bottom.
       Object.defineProperty(HTMLElement.prototype, 'scrollHeight', {
         configurable: true,
         get: () => CONTENT_PX,

@@ -23,7 +23,6 @@ const ADMIN_USERS_PATH = '/v1/admin/users';
 const BRAIN_MODE = 'shadow';
 const NO_LESSONS = 0;
 
-/** A signed-up account waiting for approval, in the shape of the admin API (`PendingUser`). */
 const PENDING_USER = {
   id: 'e2e-pending-user-id',
   username: 'e2e-pending',
@@ -33,7 +32,6 @@ const PENDING_USER = {
   status: 'pending',
 };
 
-/** Three pending sign-ups, so the row spacing of the People list can be checked. */
 const PENDING_USERS = [
   PENDING_USER,
   {
@@ -53,7 +51,6 @@ const PENDING_USERS = [
   },
 ];
 
-/** The shared computer of a user who has none yet (`SharedComputerStatus` with `exists: false`). */
 const NO_SHARED_COMPUTER = {
   exists: false,
   vm_id: '',
@@ -64,7 +61,6 @@ const NO_SHARED_COMPUTER = {
   root_agents: [],
 };
 
-/** Lesson counts of a brain that has learned nothing (`BrainStats`). */
 const EMPTY_BRAIN_STATS = {
   lessons_by_state: {
     candidate: NO_LESSONS,
@@ -101,7 +97,6 @@ const BRAIN_THRESHOLDS = [
   },
 ];
 
-/** Fixed GET answers by path; each body passes the parser of the page's own *Api.ts. */
 const STATIC_READS: Record<string, unknown> = {
   '/v1/admin/feedback': { reports: [], nextBefore: null },
   '/v1/computer': NO_SHARED_COMPUTER,
@@ -140,7 +135,6 @@ async function saveGuidance(req: IncomingMessage, res: ServerResponse, key: stri
   sendJson(res, STATUS_OK, sectionOf(def, parsed.data.text, true));
 }
 
-/** PUT and DELETE of one guidance section; the mock keeps no text, so a reset has nothing to do. */
 function handleGuidanceWrite(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   const key = GUIDANCE_KEY.exec(pathname)?.[1];
   if (key === undefined || (req.method !== 'PUT' && req.method !== 'DELETE')) return false;
@@ -149,7 +143,6 @@ function handleGuidanceWrite(req: IncomingMessage, res: ServerResponse, pathname
   return true;
 }
 
-/** The body a GET answers, or undefined when the path is not one of these pages'. */
 function readBodyFor(url: URL): unknown {
   const { pathname } = url;
   if (pathname === GUIDANCE_PATH) return guidanceList();
@@ -162,15 +155,6 @@ function readBodyFor(url: URL): unknown {
   return STATIC_READS[pathname];
 }
 
-/**
- * Serves the settings pages the other mock modules leave out: system guidance, People (admin
- * users), Lessons (brain), Connections and the shared computer. Reads answer empty or default
- * payloads that pass the web app's own parsers; guidance saves echo the saved section.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to these pages.
- */
 export const handleSettingsPages: Handler = (req, res, url) => {
   const mine = handleGuidanceWrite(req, res, url.pathname);
   if (mine) return true;

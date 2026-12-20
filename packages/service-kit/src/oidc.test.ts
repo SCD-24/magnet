@@ -109,10 +109,6 @@ describe('createBearerVerifier', () => {
     expect(await reasonOf(v.verify(await sign({ exp: '-2s' })))).toBe('ok');
   });
 
-  /**
-   * Verifies a token made by `makeToken` against a JWKS holding `jwk`, served by a throwaway issuer.
-   * The key carries no `alg`, so only the verifier's algorithm list can refuse the token.
-   */
   const verifyAgainst = async (
     jwk: Record<string, unknown>,
     makeToken: (url: string) => Promise<string>,

@@ -19,7 +19,6 @@ const SECRET_QUERY = 'where is the harbour key';
 const ATTACHMENTS = [{ path: `uploads/${THREAD}/a.txt`, sha256: 'a'.repeat(64) }];
 const FILES = { sharedAllowed: true, attachments: ATTACHMENTS };
 
-/** A pool whose client answers every statement with no rows (no retrieval_setting row). */
 function fakePool(): { pool: pg.Pool; statements: string[] } {
   const statements: string[] = [];
   const client = {

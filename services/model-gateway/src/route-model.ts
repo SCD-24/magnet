@@ -22,20 +22,16 @@ import type { GenerateDeps } from './deps.js';
 import { createDecisionRunner, decisionState, parseDecider } from './route-decision.js';
 import type { Decider, DecisionRun } from './route-decision.js';
 
-/** A decider answer below this confidence is ignored in favour of the hint rule. */
 export const MIN_DECISION_CONFIDENCE = 0.5;
 
-/** Longest accepted complexity hint, in characters. */
 export const MAX_HINT_CHARS = 32;
 
-/** Tier picked by the complexity-hint rule, per hint. */
 export const HINT_TIERS: Readonly<Record<string, string>> = Object.freeze({
   low: 'fast',
   medium: 'balanced',
   high: 'deep',
 });
 
-/** Response shape of the RouteModel RPC; `source` is 'decision', 'rule' or 'parent'. */
 export interface RouteModelOut {
   provider: string;
   model: string;
@@ -54,11 +50,9 @@ interface Tier {
   ref: ModelRef;
 }
 
-/** One validated request plus what its routing needs. */
 interface Route {
   req: RouteModelRequest;
   decider: Decider | undefined;
-  /** Every requested tier, used to name the parent's tier. */
   all: { name: string; provider: string; model: string }[];
 }
 
@@ -119,7 +113,6 @@ function priceOf(ref: ModelRef, connected: Connected, deps: GenerateDeps) {
   return cred === undefined ? undefined : deps.catalog?.priceOf(ref.provider, cred, ref.model);
 }
 
-/** Tiers priced no higher than the parent (input and output); unknown prices never pass. */
 function withinParentPrice(tiers: Tier[], parent: ModelRef, c: Connected, deps: GenerateDeps) {
   const cap = priceOf(parent, c, deps);
   if (cap === undefined) return [];
@@ -159,7 +152,6 @@ function parentOut(route: Route, parent: ModelRef): RouteModelOut {
   return out(parent, named?.name ?? '', 'parent');
 }
 
-/** The hint rule: the hint's tier when it survived filtering, else the parent's pair. */
 function ruleOut(route: Route, tiers: Tier[], parent: ModelRef): RouteModelOut {
   const want = Object.hasOwn(HINT_TIERS, route.req.complexityHint)
     ? HINT_TIERS[route.req.complexityHint]
@@ -183,7 +175,6 @@ function decisionMeta(run: DecisionRun) {
   };
 }
 
-/** Log metadata only: never the brief, the tool names or the decider's input. */
 function logRoute(deps: GenerateDeps, route: Route, res: RouteModelOut, run?: DecisionRun) {
   deps.logger.info(
     {
@@ -216,18 +207,6 @@ async function decide(route: Route, tiers: Tier[], parent: ModelRef, runner: Run
   return { res: { ...base, ...decisionMeta(run) }, run };
 }
 
-/**
- * Build the RouteModel RPC implementation. Tiers whose provider is not usable or whose model is
- * not allowed for the user are dropped; unless `allow_stronger`, so is any tier priced above
- * the parent's model (or with an unknown price). The decider then picks among the survivors in
- * its own concurrency pool with a timeout; with no decider, a failure, a timeout or confidence
- * under {@link MIN_DECISION_CONFIDENCE} the complexity-hint rule applies, and with nothing to
- * pick the parent's pair is returned. The decider's answer is only ever one of the tier names.
- * @param deps - gateway dependencies (`decision`, `routeMaxConcurrency`, `routeDecisionTimeoutMs`).
- * @returns an async handler from request to routed model.
- * @throws ConnectError InvalidArgument for a bad request; Unavailable when Vault fails;
- *   FailedPrecondition when no parent pair is given and no class default is connected.
- */
 export function createRouteModel(deps: GenerateDeps) {
   const adapters = deps.decision;
   const runner = createDecisionRunner({

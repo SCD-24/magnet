@@ -1,6 +1,3 @@
-//! A scope refusal moves the file to the writer's `misplaced/` folder and restores what the
-//! server holds, against a small fake server that allows only `agents/<writer>/`.
-
 use std::collections::BTreeMap;
 use std::os::unix::fs::{symlink, PermissionsExt};
 use std::path::PathBuf;
@@ -16,7 +13,6 @@ mod fake;
 
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAA";
 const UID: u32 = 20_001;
-/// Debounce windows run by [`Env::settle`]: the event, then the upload a refusal queues.
 const ROUNDS: u32 = 4;
 
 struct Agents(bool);
@@ -95,7 +91,6 @@ impl Env {
         std::fs::rename(self.path(from), self.path(to)).unwrap();
     }
 
-    /// Feeds one event and runs the debounce windows it and its follow-ups need.
     async fn settle(&mut self, change: FsChange) {
         let uid = Some(UID);
         self.syncer.ingest(FsEvent { change, uid }, self.now);
@@ -115,7 +110,6 @@ impl Env {
         self.settle(FsChange::Moved { from, to }).await;
     }
 
-    /// Puts `rel` on the server and on disk, as synced, whatever the scope.
     async fn synced(&mut self, rel: &str, content: &str) {
         self.server.write(rel, content);
         self.syncer.pull().await.unwrap();

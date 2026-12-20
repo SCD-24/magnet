@@ -8,13 +8,11 @@ const DESCRIPTION = 'The guidance every agent gets, which you can edit or reset 
 const LEARN_MORE = 'Edit any part to fit how you work, or reset it to the default.';
 const FACTS_TITLE = 'What agents know about their computer (read-only)';
 
-/** Props of SystemPage. */
 export interface SystemPageProps {
   api: SystemApi;
   onUnauthorized: () => void;
 }
 
-/** A heading with a bullet list under it. */
 function FactList({ heading, items }: { heading?: string; items: readonly string[] }) {
   return (
     <>
@@ -32,7 +30,6 @@ const COMMANDS = VM_BASE_COMMANDS.map(({ command, package: pkg }) =>
   pkg ? `${command} (${pkg})` : command,
 );
 
-/** Read-only facts about the agent's computer: collapsed, since they describe the machine and cannot be edited. */
 function Facts() {
   return (
     <details className="system-facts">
@@ -78,11 +75,6 @@ function Sections({ state }: { state: GuidanceState }) {
   );
 }
 
-/**
- * Full-page System view: the guidance every agent gets, plus the facts about their computer.
- * @param props - the system-guidance client, the expiry callback and the back handler.
- * @returns the page.
- */
 export function SystemPage({ api, onUnauthorized }: SystemPageProps) {
   const state = useSystemGuidance(api, onUnauthorized);
   return (

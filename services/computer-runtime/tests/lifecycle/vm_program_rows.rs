@@ -1,7 +1,3 @@
-//! The durable record of the programs an agent started (`computer.vm_program`): an executed
-//! `start_program` writes it, an executed `stop_program` removes it, a cold boot keeps it, and the
-//! program sweep removes it once the program exited with status 0.
-
 use computer_runtime::config::IdleTimers;
 use computer_runtime::execute::Decision;
 use computer_runtime::vm_programs::{VmProgram, VmProgramStore};
@@ -10,14 +6,12 @@ use serde_json::{json, Value};
 use crate::common::actions::{decision, env, run_tool, run_tool_decided, Env, TASK};
 use crate::common::{shared, Fixture, AGENT, T0, USER};
 
-/// Timers no idle tick of these tests reaches.
 const TIMERS: IdleTimers = IdleTimers {
     pause_after: 600,
     hibernate_after: 7_200,
     archive_after: 2_592_000,
 };
 
-/// Makes the fake daemon answer an input with an error of its own.
 const ANSWERS_FAILED: &str = "agent_input_answer";
 
 fn web_args() -> Value {
@@ -56,7 +50,6 @@ async fn an_executed_start_records_its_exact_arguments() {
     assert_eq!((row.restart_count, row.restarts_window_start), (0, None));
 }
 
-/// The reason the Policy Guard writes on an agent's own restart of a program in a continuation.
 const RESTART_CONTINUATION: &str = "restart_continuation";
 
 async fn start_web_as(e: &Env<Fixture>, reason: Option<&str>) {

@@ -9,12 +9,6 @@ const SWITCH_LABEL = 'Follow it up: read the checks and review comments and fix 
 const DAYS_LABEL = 'for how many days';
 const DAYS_ERROR = `Enter a whole number of days from ${DAYS_MIN} to ${FOLLOW_UP_DAYS_MAX}.`;
 
-/**
- * Reads the follow-up settings once.
- * @param gate - the gate client.
- * @returns the settings and their setter: undefined while reading, null when the read failed (a
- * 404 means the deployment has not switched native development on).
- */
 export function useDevSettings(
   gate: GateApi,
 ): [
@@ -35,23 +29,15 @@ export function useDevSettings(
   return [settings, setSettings];
 }
 
-/** The draft of the follow-up group: what the user typed, and the body that saves it. */
 export interface FollowUpDraft {
   follow: boolean;
   days: string;
   setFollow: (next: boolean) => void;
   setDays: (next: string) => void;
-  /** True while the days field holds anything but a whole number from 1 to 30. */
   invalid: boolean;
-  /** The body to save: set only when the draft is valid and differs from `saved`. */
   body: PutDevUserSettingsBody | undefined;
 }
 
-/**
- * The draft of the follow-up group over the saved settings.
- * @param saved - the saved settings, or null when the group is not shown.
- * @returns the draft.
- */
 export function useFollowUpDraft(saved: DevUserSettings | null): FollowUpDraft {
   const [follow, setFollow] = useState(saved?.follow_up ?? true);
   const [days, setDays] = useState(String(saved?.follow_up_days ?? FOLLOW_UP_DAYS_DEFAULT));
@@ -84,11 +70,6 @@ function DaysInput({ id, draft }: { id: string; draft: FollowUpDraft }) {
   );
 }
 
-/**
- * The follow-up group: a switch and the number of days it lasts.
- * @param props - the draft.
- * @returns the fieldset.
- */
 export function FollowUpGroup({ draft }: { draft: FollowUpDraft }) {
   const id = useId();
   return (

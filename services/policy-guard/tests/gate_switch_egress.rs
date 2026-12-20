@@ -1,6 +1,3 @@
-//! `CheckEgress` and `RaiseEgressApproval` with a gate switch on: the proxy gets an ALLOW with a
-//! distinct reason in enforce mode, writing no grant. Also the egress key of a non-web port, which
-//! no bare-host row, grant or card reaches and which only a skip-all lifts. Owner of the other answers: `check_egress.rs`.
 #![allow(clippy::result_large_err)]
 mod common;
 

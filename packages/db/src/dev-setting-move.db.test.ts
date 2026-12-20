@@ -43,25 +43,18 @@ const MAX_KEYS = 32;
 type Row = Record<string, unknown>;
 type Put = [scope: string, scopeId: string, set: Row, clear?: unknown[]];
 
-/**
- * 0218 dropped the three old settings tables and the mirror; an installation upgrading from
- * before 0207 still runs 0207 and 0208 with them. Each case runs on that state, rebuilt in its
- * transaction.
- */
 const oldTx = (fn: (c: pg.Client) => Promise<void>): Promise<void> =>
   planTx(async (c) => {
     await restoreOldDevSettings(c);
     await fn(c);
   });
 
-/** Runs `sql` as the owner with app.user_id empty and FORCE RLS lifted: no mirror fires. */
 async function bare(c: pg.Client, sql: string, params: unknown[] = []): Promise<void> {
   await asRole(c, PLAN_OWNER_ROLE, NO_TENANT);
   for (const t of TABLES) await c.query(`ALTER TABLE runtime.${t} NO FORCE ROW LEVEL SECURITY`);
   await c.query(sql, params);
 }
 
-/** Seeds the old rows of U the move copies: agents off, gated, and gated with lease. */
 async function seedOld(c: pg.Client): Promise<void> {
   await bare(c, AGENT_ROW_SQL, [U, OFF, false, false]);
   await bare(c, AGENT_ROW_SQL, [U, GATED, true, false]);
@@ -74,7 +67,6 @@ async function seedOld(c: pg.Client): Promise<void> {
   await bare(c, user, [U]);
 }
 
-/** Re-applies 0208 as the migrator, with no app.user_id; returns its NOTICE. */
 async function move(c: pg.Client): Promise<string> {
   await c.query('RESET ROLE');
   await asTenant(c, NO_TENANT);
@@ -91,7 +83,6 @@ async function move(c: pg.Client): Promise<string> {
   return notes.find((m) => m.startsWith('dev settings moved')) ?? '';
 }
 
-/** The store rows of U as [scope, scope_id, key, value]. */
 async function store(c: pg.Client): Promise<unknown[][]> {
   const rows = await asOwner(c, U, STORE_SQL, [U]);
   return rows.map((r) => [r['scope'], r['scope_id'], r['key'], r['value']]);
@@ -159,9 +150,6 @@ describe.skipIf(!dbUrl)('dev setting move (0208, integration)', () => {
         'LOCK TABLE runtime.dev_agent_setting, runtime.dev_user_setting, runtime.repo_setting,' +
           '   runtime.dev_setting IN ACCESS EXCLUSIVE MODE;',
       );
-      const header = MIGRATION.replace(/\n-- /g, ' ');
-      expect(header).toContain('On a lock timeout or a deadlock error nothing has changed; run');
-      expect(header).toContain('CAN cross with this lock: it waits behind it, or the two deadlock');
       await bare(c, 'SELECT 1');
       await move(c);
       const sql = `SELECT bool_and(relforcerowsecurity) AS f, count(*)::int AS n FROM pg_class
@@ -293,7 +281,6 @@ describe.skipIf(!dbUrl)('dev_setting_put (0208, integration)', () => {
 });
 
 describe.skipIf(!dbUrl)('plan_gate_finish reads the store (0208, integration)', () => {
-  /** Finishes a clean gate of a new plan of AGENT. */
   async function finish(c: pg.Client): Promise<Row> {
     const p = await seedGatePlan(c, U, AGENT);
     const run = await seedGateRun(c, U, { agentId: AGENT, planId: p.planId });

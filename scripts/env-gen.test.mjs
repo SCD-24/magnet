@@ -17,10 +17,6 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
-// deploy/env-gen.sh: the .env generator. The REAL script runs in a scratch directory; nothing here starts Docker.
-// What is proven: the keys it writes, that a second run and an upgrade never change a value that is there, that no
-// secret reaches the output, and that the keys match what the Compose files require. Not proven: that Compose
-// accepts the file (needs Docker).
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DOMAIN = 'magnet.example.com';
 
@@ -29,7 +25,6 @@ after(() => {
   for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
 });
 
-/** A scratch directory holding a copy of the script (so ROOT is the scratch dir). */
 function scratch() {
   const dir = mkdtempSync(join(tmpdir(), 'magnet-envgen-'));
   tmpDirs.push(dir);
@@ -49,7 +44,6 @@ function scratch() {
   };
 }
 
-/** KEY=VALUE lines of an env text as a Map (the last line of a key wins, like Compose). */
 function envMap(text) {
   const m = new Map();
   for (const l of text.split('\n')) {
@@ -279,7 +273,6 @@ describe('env-gen.sh: an existing file is only ever added to', () => {
           ),
       );
     s.write([...odd, ...lines, 'TEMPORAL_DB_PASSWORD=keep-me', ''].join('\n'));
-    // remove the generated TEMPORAL_DB_PASSWORD so the manual line is the only one, then run
     const before = s.text();
     const r = s.run('--file', s.file);
     assert.equal(r.status, 0, r.stderr);
@@ -412,7 +405,6 @@ describe('env-gen.sh: an existing file is only ever added to', () => {
   });
 
   test('an empty key line led or spaced by a form feed or vertical tab is filled with its key name kept', () => {
-    // grep's [[:space:]] matches \f and \v; the awk that rewrites the line must too, or the line becomes a bare value.
     const s = fresh();
     const lines = s.text().split('\n');
     const i = lines.findIndex((l) => l.startsWith('POSTGRES_PASSWORD='));
@@ -497,7 +489,6 @@ describe('env-gen.sh: an existing file is only ever added to', () => {
     const domain = scratch();
     assert.equal(domain.run('--file', domain.file, '--domain', DOMAIN).status, 0);
     assert.ok(!envMap(domain.text()).get('MAGNET_FIRST_USER_ADMIN'));
-    // An older local install that lacks the key keeps the rule off: an upgrade never switches access rules on.
     local.write(
       local
         .text()
@@ -510,7 +501,6 @@ describe('env-gen.sh: an existing file is only ever added to', () => {
   });
 
   test('a newer key that an old install lacks is added without touching the old values', () => {
-    // An .env of an older release: only a handful of keys.
     const s = scratch();
     const old =
       'MAGNET_DOMAIN=magnet.example.com\nPOSTGRES_USER=postgres\nPOSTGRES_PASSWORD=old-pg\nKEYCLOAK_ADMIN_USER=root\n';
@@ -597,7 +587,6 @@ describe('env-gen.sh: --check and refusals', () => {
 });
 
 describe('env-gen.sh: the keys the Compose files require', () => {
-  /** Every ${VAR:?...} (required, non-empty) of a Compose or env file. */
   const required = (rel) =>
     [...readFileSync(join(root, rel), 'utf8').matchAll(/\$\{([A-Z][A-Z0-9_]*):\?/g)].map(
       (m) => m[1],
@@ -612,7 +601,6 @@ describe('env-gen.sh: the keys the Compose files require', () => {
       ...required('deploy/compose/services.generated.yml'),
     ]);
     assert.ok(need.size > 20, 'found only a few required variables: has the syntax changed?');
-    // The realm directory belongs to the proxy overlay, which a local install does not use.
     for (const k of need)
       assert.ok(m.get(k), `${k} is required by Compose and is missing or empty`);
   });
@@ -626,7 +614,6 @@ describe('env-gen.sh: the keys the Compose files require', () => {
   });
 
   test('production.env keeps the values the local install relies on', () => {
-    // The local file leaves MAGNET_NODE_ENV=production and the http OIDC opt-in to work together.
     const prod = envMap(readFileSync(join(root, 'deploy/compose/production.env'), 'utf8'));
     assert.equal(prod.get('MAGNET_NODE_ENV'), 'production');
     const s = scratch();

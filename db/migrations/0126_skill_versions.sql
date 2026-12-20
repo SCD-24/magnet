@@ -1,9 +1,3 @@
--- Owning component: operational-store (append-only history of each user skill's texts; additive,
--- idempotent). One runtime.skill_version row is one saved version of one skill (user_id, key):
--- origin says how it came to be (a user edit, an agent proposal, a rollback or a reset to the
--- built-in text). proposal_id has no foreign key yet: the proposals table arrives in a later
--- migration. Platform API appends rows; no role can update or delete them. The agent runtime
--- (runtime_service) and the agent worker (agent_worker_skills) read them.
 CREATE TABLE IF NOT EXISTS runtime.skill_version (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,
@@ -30,9 +24,6 @@ GRANT USAGE ON SCHEMA runtime TO platform_api_skills, runtime_service, agent_wor
 GRANT SELECT, INSERT ON runtime.skill_version TO platform_api_skills;
 GRANT SELECT ON runtime.skill_version TO runtime_service, agent_worker_skills;
 
--- Version 1 of every skill that already exists, from its current texts. As in 0064 and 0087,
--- FORCE RLS is lifted only for the backfill (the migrator has no app.user_id) on the two tables
--- touched, and restored in this same transaction.
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text
 LANGUAGE plpgsql VOLATILE
 AS $$

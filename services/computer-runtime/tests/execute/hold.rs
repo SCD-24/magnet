@@ -1,6 +1,3 @@
-//! A control-free input during a hold uses the VM as it is: it never wakes, renews or resets the
-//! machine the user is working on.
-
 use super::*;
 use common::actions::{run_tool, start_web, Env};
 use computer_runtime::machine::VmState;
@@ -11,7 +8,6 @@ async fn take_over(e: &Env<Fixture>) {
     c.apply(USER, AGENT, Action::TakeOver, None).await.unwrap();
 }
 
-/// The three control-free inputs run, and the VM and its program are left exactly as they were.
 async fn assert_runs_and_disturbs_nothing(e: &Env<Fixture>) {
     let before = e.f.store.rows().remove(0);
     let inputs = e.desktops.inputs().len();
@@ -41,7 +37,6 @@ async fn a_hold_with_renewal_due_leaves_the_vm_and_its_programs_untouched() {
     assert_runs_and_disturbs_nothing(&e).await;
 }
 
-/// The renewal stays for after the hold: the same input outside a hold renews as it always did.
 #[tokio::test]
 async fn outside_a_hold_the_same_input_still_renews() {
     let e = env();

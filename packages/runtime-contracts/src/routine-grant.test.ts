@@ -43,7 +43,6 @@ function call(over: Partial<RoutineGrantCall> = {}): RoutineGrantCall {
     command: 'ls -la',
     display: false,
     desktop: false,
-    // Only an `exec` carries `timeout_s`.
     timeoutS: (over.action ?? 'exec') === 'exec' ? 60 : undefined,
     ...over,
   };
@@ -342,7 +341,6 @@ describe('routine grant contract (#860 F3)', () => {
       expect(run(job(600), 0)).toEqual(over);
       expect(run(job(600), 1.5)).toEqual(over);
       expect(run(job(600), Number.NaN)).toEqual(over);
-      // minutes left out: the tool runs the job 30 minutes, so 10 minutes of grant is too little.
       expect(run(job(600))).toEqual(over);
       expect(run(job(1800))).toEqual({ ok: true });
       expect(run(job(1799))).toEqual(over);

@@ -5,27 +5,15 @@ import { roleLogoSrc, type StartOption } from './agentRoles';
 const NEXT_KEYS = new Set(['ArrowRight', 'ArrowDown']);
 const PREV_KEYS = new Set(['ArrowLeft', 'ArrowUp']);
 
-/** Props of RoleCards. */
 export interface RoleCardsProps {
-  /** Id of the element that names the group. */
   labelledBy: string;
-  /** The cards, in order: the user's agent definitions, then Start from scratch. */
   options: readonly StartOption[];
-  /** Key of the picked card, or null. */
   value: string | null;
   disabled?: boolean;
   onChange: (key: string) => void;
-  /** Titles of the listed setups by key; a card whose setup is not General names it. */
   setupTitles?: Readonly<Record<string, string>>;
 }
 
-/**
- * Index the arrow key moves to, wrapping at the ends; null for any other key.
- * @param key - the pressed key.
- * @param index - the current card.
- * @param count - number of cards.
- * @returns the target index or null.
- */
 export function arrowTarget(key: string, index: number, count: number): number | null {
   if (NEXT_KEYS.has(key)) return (index + 1) % count;
   if (PREV_KEYS.has(key)) return (index + count - 1) % count;
@@ -34,7 +22,6 @@ export function arrowTarget(key: string, index: number, count: number): number |
 
 interface RoleCardProps {
   option: StartOption;
-  /** Title of the card's setup, shown when it is not General. */
   setupTitle?: string;
   checked: boolean;
   tabStop: boolean;
@@ -67,7 +54,6 @@ function RoleCard(props: RoleCardProps) {
   );
 }
 
-/** Arrow keys move focus and selection between the cards, wrapping at the ends. */
 function useArrowKeys(options: readonly StartOption[], onChange: (key: string) => void) {
   const group = useRef<HTMLDivElement>(null);
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number): void => {
@@ -80,15 +66,9 @@ function useArrowKeys(options: readonly StartOption[], onChange: (key: string) =
   return { group, onKeyDown };
 }
 
-/**
- * Definition cards as one radio group: a single tab stop, arrow keys move and select.
- * @param props - group label id, the cards, the picked key, change handler and setup titles.
- * @returns the radio group.
- */
 export function RoleCards(props: RoleCardsProps) {
   const { labelledBy, options, value, disabled, onChange, setupTitles } = props;
   const { group, onKeyDown } = useArrowKeys(options, onChange);
-  // The first card is the tab stop until a listed card is picked.
   const picked = options.some((option) => option.key === value);
   return (
     <div ref={group} role="radiogroup" aria-labelledby={labelledBy} className="role-cards">

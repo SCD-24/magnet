@@ -12,7 +12,6 @@ import type { Credential } from './vault.js';
 const SECRET = 'sk-ant-super-secret';
 const UID = '01HZX3K8M2N4P5Q6R7S8T9V0WX';
 const CRED: Credential = { kind: 'api_key', apiKey: SECRET, keyHint: '…cret', connectedAt: 1 };
-/** As toSubscription (subscription-oauth.ts) writes it. */
 const SUB: Credential = {
   kind: 'subscription',
   accessToken: 'at-secret',
@@ -40,7 +39,6 @@ function setup(body: unknown = { data: { data: CRED } }) {
   return { store, fetchMock, advance: (ms: number) => (t += ms) };
 }
 
-/** A real store over an in-memory KV v2 holding one secret; `stored()` is its current data. */
 function memVault(initial?: unknown) {
   let data = initial;
   let version = initial === undefined ? 0 : 1;
@@ -283,7 +281,6 @@ describe('credential store', () => {
       await store.put(`01HZX3K8M2N4P5Q6R7S8${String(i).padStart(6, '0')}`, 'openai', CRED);
     }
     await store.get('01HZX3K8M2N4P5Q6R7S8000000', 'openai');
-    // Each put reads the stored document before writing it.
     expect(fetchMock).toHaveBeenCalledTimes(2 * (CACHE_MAX_ENTRIES + 1) + 1);
   });
 

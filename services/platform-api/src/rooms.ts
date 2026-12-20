@@ -29,12 +29,9 @@ import {
 } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 
-/** Path of the rooms collection (GET list, POST create). */
 export const ROOMS_PATH = '/v1/rooms';
-/** Path of one room; capture 1 is the room id (GET, PATCH, DELETE). */
 export const ROOM_PATH = /^\/v1\/rooms\/([^/]+)$/;
 
-/** Dependencies of the room endpoints. */
 export interface RoomsDeps {
   pool: pg.Pool;
 }
@@ -54,7 +51,6 @@ const LIST_SQL = `SELECT ${COLUMNS} FROM runtime.room
   WHERE user_id = $1 AND ($2::text IS NULL OR id < $2)
     AND ($3::boolean OR archived_at IS NULL)
   ORDER BY id DESC LIMIT $4`;
-/** LIST_SQL narrowed to the rooms agent $5 is a member of (see agent-worker rooms LIST_SQL). */
 const AGENT_LIST_SQL = `SELECT r.id, r.title, r.lead_agent_id, r.archived_at, r.version,
     r.created_at FROM runtime.room r
   JOIN runtime.room_member m ON m.room_id = r.id AND m.user_id = r.user_id
@@ -80,24 +76,14 @@ const UPDATE_SQL = `UPDATE runtime.room
   SET title = $2, lead_agent_id = $3, archived_at = $4, version = version + 1
   WHERE id = $1 RETURNING ${COLUMNS}`;
 
-/** The version of the room the caller last saw; the update is refused if it has moved on. */
 const expectedVersion = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
 
-/**
- * Whether a request is one of the room routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isRoomRoute(method: string | undefined, path: string): boolean {
   if (path === ROOMS_PATH) return method === 'GET' || method === 'POST';
   if (ROOM_PATH.test(path)) return method === 'GET' || method === 'PATCH' || method === 'DELETE';
   return ROOM_MEMBER_PATH.test(path) && (method === 'PUT' || method === 'DELETE');
 }
 
-/**
- * The public JSON shape of a room.
- * @param row - stored room.
- */
 const roomJson = (row: RoomRow): Room => ({
   id: row.id,
   title: row.title,
@@ -168,7 +154,6 @@ async function getRoom(deps: RoomsDeps, userId: string, roomId: string): Promise
 
 type Patch = UpdateRoom;
 
-/** Validate an update body: the contract's editable fields plus `expected_version`. */
 function parsePatch(raw: unknown): Outcome | { patch: Patch; expected: number } {
   const { expected_version: version, ...fields } =
     typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
@@ -184,7 +169,6 @@ function parsePatch(raw: unknown): Outcome | { patch: Patch; expected: number } 
   return { patch: patch.data, expected: expected.data };
 }
 
-/** Resolve the archived_at the patch asks for (an archived room keeps its original instant). */
 function nextArchivedAt(row: RoomRow, patch: Patch): Date | null {
   if (patch.archived === undefined) return row.archived_at;
   if (!patch.archived) return null;
@@ -199,7 +183,6 @@ async function checkLead(c: pg.PoolClient, userId: string, row: RoomRow, lead: s
   return null;
 }
 
-/** Check the lead a patch asks for: clearing needs a 1-agent room, a new lead must be a member. */
 async function validateLead(
   c: pg.PoolClient,
   userId: string,
@@ -245,7 +228,6 @@ async function update(
   return withUserContext(deps.pool, userId, (c) => applyPatch(c, userId, target, patch));
 }
 
-/** Permanently delete an archived room; the SQL function re-checks tenant and archived state. */
 async function remove(deps: RoomsDeps, userId: string, roomId: string): Promise<Outcome> {
   if (!ULID.test(roomId)) return invalidId('room');
   return withUserContext(deps.pool, userId, async (c): Promise<Outcome> => {
@@ -274,18 +256,6 @@ function route(
   return req.method === 'PATCH' ? update(deps, userId, roomId, req) : getRoom(deps, userId, roomId);
 }
 
-/**
- * Handle the room routes: GET and POST /v1/rooms, GET, PATCH and DELETE (permanent, archived
- * rooms only) /v1/rooms/:id, PUT and DELETE
- * /v1/rooms/:id/members/:agentId. Every query runs under the caller's tenant context, so
- * another user's room or agent is indistinguishable from a missing one (404).
- * @param deps - database pool.
- * @param caller - authenticated caller and its default agent (a 2+ agent room's default lead).
- * @param req - request.
- * @param path - request path.
- * @param q - query parameters.
- * @param res - response.
- */
 export async function handleRooms(
   deps: RoomsDeps,
   caller: RoomCaller,

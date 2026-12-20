@@ -18,7 +18,6 @@ const SWITCHED_OFF_SQL = `INSERT INTO runtime.skill_setting (user_id, agent_id, 
 
 describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
-  // The worker's own role cannot read the skill tables; the executor switches role itself.
   const worker = new pg.Pool({ connectionString: dbUrl });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   const seededUsers: string[] = [];
@@ -37,7 +36,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSkills (integration)', () 
     }
   });
 
-  /** A fresh user with a custom skill and agents `a` and `optedOut` (switched off for it). */
   async function seed() {
     const [userId, a, optedOut] = [ulid(), ulid(), ulid()] as const;
     seededUsers.push(userId);

@@ -1,7 +1,3 @@
-//! The idle loop's keep-awake hold: a running program with a check time keeps its RUNNING VM awake
-//! until the check, the check is asked once with a `computer.keep_awake_check_due` event when its
-//! owner has no unfinished task, and a check left unanswered for the grace time ends the hold.
-
 use std::sync::Arc;
 
 use computer_runtime::clock::Clock;
@@ -15,12 +11,10 @@ use crate::common::actions::{run_tool, Env, TASK};
 use crate::common::{Fixture, AGENT, USER};
 use crate::keep_awake_actions::keep_awake_env;
 
-/// A second agent of `USER`.
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 const START: &str = "computer@1:start_program";
 const KEEP: &str = "computer@1:keep_program_awake";
 const STOP: &str = "computer@1:stop_program";
-/// The keep-awake minutes of `web`; its check comes long after the idle timer runs out.
 const MINUTES: i64 = 30;
 const SECS_PER_MINUTE: i64 = 60;
 const TIMERS: IdleTimers = IdleTimers {
@@ -29,7 +23,6 @@ const TIMERS: IdleTimers = IdleTimers {
     archive_after: 2_592_000,
 };
 
-/// An env in which `AGENT` started `web` with [`MINUTES`], and when its check is due.
 async fn started() -> (Env<Fixture>, Arc<MemKeepAwake>, i64) {
     let (e, rows) = keep_awake_env();
     start(&e, "web", Some(MINUTES)).await;
@@ -69,7 +62,6 @@ fn grace() -> i64 {
     KeepAwakeLimits::default().grace_secs
 }
 
-/// `AGENT`'s `web` row on the VM with check time `check_at`, asked at `notified_at`.
 fn web_row(e: &Env<Fixture>, check_at: i64, notified_at: i64) -> KeepAwakeRow {
     KeepAwakeRow {
         vm_id: e.f.store.rows()[0].id.clone(),

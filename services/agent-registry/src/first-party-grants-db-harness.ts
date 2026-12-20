@@ -29,7 +29,6 @@ export const specWith = (tools: object[]): object => ({
   tools,
 });
 
-/** Helpers bound to one pool and one user, shared by the first-party grant DB test files. */
 export const grantHelpers = (pool: pg.Pool, user: string) => {
   const run = <T>(u: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     withUserContext(pool, u, fn);

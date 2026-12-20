@@ -10,7 +10,6 @@ import {
 } from './support/long-thread';
 import { MOCK_URL } from './support/visual';
 
-/** Debounce before the count is announced (ANNOUNCE_DEBOUNCE_MS in src/chat/useThreadScroll.ts). */
 const ANNOUNCE_DEBOUNCE_MS = 1000;
 
 test.afterEach(async ({ request }) => {

@@ -4,10 +4,6 @@ import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../scripts/dev-all-env.mjs';
 
-/**
- * PQC-5d: the opt-in pg_hba.conf for the Compose Postgres. No socket is opened: the file is parsed as text.
- * A wrong rule order or path locks every client out, so the shape is pinned here.
- */
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
@@ -19,7 +15,6 @@ interface Rule {
   method: string;
 }
 
-/** Rules of a pg_hba.conf: comments and blank lines dropped, `local` lines have no address. */
 const rules = (text: string): Rule[] =>
   text
     .split('\n')
@@ -43,7 +38,6 @@ const compose = (
   }
 ).services;
 
-/** Roles `infra/postgres/init/01-databases.sh` creates with LOGIN. */
 const bootstrapRoles = (): string[] =>
   [
     ...read('./postgres/init/01-databases.sh').matchAll(

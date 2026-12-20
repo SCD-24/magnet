@@ -1,7 +1,3 @@
-/**
- * About section: a short description of Magnet.
- * @returns the about section.
- */
 export function AboutSection() {
   return (
     <>
@@ -16,7 +12,6 @@ export function AboutSection() {
   );
 }
 
-/** How a self-hosted stack is brought up to date, matching the README's self-host steps. */
 function UpdateSteps() {
   return (
     <section id="about-update" className="settings-section" aria-labelledby="about-update-heading">

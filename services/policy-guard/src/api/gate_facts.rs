@@ -1,6 +1,3 @@
-//! Loading the destination gate's facts and applying its verdict. Nothing here runs while the mode
-//! is off, and in shadow mode nothing but a log line comes out of it.
-
 use guard_proto::guard::v1::{Grant as PbGrant, GrantMode as PbGrantMode, ListGrantsRequest};
 use serde_json::json;
 use tonic::Status;
@@ -13,24 +10,16 @@ use crate::eval::gate::{gated_host, verdict, DestinationFacts};
 use crate::eval::{Decision, EvalCtx, Outcome, RiskClass, Stage};
 use crate::store;
 
-/// Event noting that the gate failed an action in a run nobody attends.
 const EVENT_DESTINATION_REFUSED: &str = "policy.destination_refused";
-/// Byte Postgres text cannot hold; such a host matches no row.
 const NUL: char = '\0';
 
-/// What the gate needs besides the evaluation context.
 #[derive(Debug, Clone, Copy)]
 pub struct GateInput<'a> {
-    /// Owning user, from the guard's own task lookup.
     pub user_id: &'a str,
-    /// Task of the action.
     pub task_id: &'a str,
-    /// The agent's grants when a batch already holds them; otherwise they are listed if needed.
     pub grants: Option<&'a [PbGrant]>,
 }
 
-/// The tool ids a grant list gives access to; a denied tool gives none, and neither does a row
-/// with an empty tool id (it matches no tool, see `pick_grant`).
 fn usable_tools(grants: &[PbGrant]) -> Vec<String> {
     let usable = grants
         .iter()
@@ -38,7 +27,6 @@ fn usable_tools(grants: &[PbGrant]) -> Vec<String> {
     usable.map(|g| g.tool_id.clone()).collect()
 }
 
-/// The agent's usable tool ids; `None` when the registry cannot say.
 async fn agent_tools(d: &Deps, input: &GateInput<'_>, ctx: &EvalCtx<'_>) -> Option<Vec<String>> {
     if let Some(grants) = input.grants {
         return Some(usable_tools(grants));
@@ -54,8 +42,6 @@ async fn agent_tools(d: &Deps, input: &GateInput<'_>, ctx: &EvalCtx<'_>) -> Opti
     listed.ok().map(|res| usable_tools(&res.grants))
 }
 
-/// Whether the agent has no tool that can reach private data. A failed registry lookup is treated
-/// as not research-only: the action asks, and nothing is skipped on an unknown.
 async fn research_only(d: &Deps, input: &GateInput<'_>, ctx: &EvalCtx<'_>) -> Result<bool, Status> {
     let Some(tools) = agent_tools(d, input, ctx).await else {
         return Ok(false);
@@ -89,8 +75,6 @@ pub(super) async fn load_facts(
     })
 }
 
-/// Appends the event that tells the user an unattended run failed on a host. Best effort: the
-/// refusal stands and is recorded either way.
 pub(super) async fn note_refused(
     d: &Deps,
     (user_id, agent_id, task_id): (&str, &str, &str),
@@ -111,9 +95,6 @@ pub(super) async fn note_refused(
     }
 }
 
-/// [`note_refused`] for a proxy refusal: a retrying client refuses over and over, and the log is
-/// append-only, so a task gets one event per host. The lock makes concurrent refusals write one.
-/// Best effort, the same.
 pub(super) async fn note_refused_once(
     d: &Deps,
     (user_id, agent_id, task_id): (&str, &str, &str),
@@ -160,7 +141,6 @@ fn log_shadow(
     );
 }
 
-/// Applies the gate in `d.gate_mode` to the stage the evaluation reached. Off returns at once.
 pub async fn apply_gate(
     d: &Deps,
     input: &GateInput<'_>,
@@ -193,7 +173,6 @@ pub async fn apply_gate(
     Ok(Stage::Done(decision))
 }
 
-/// What the gate would rule on `stage`, with no side effect; `None` when it would not stop it.
 pub(super) async fn gate_verdict(
     d: &Deps,
     input: &GateInput<'_>,
@@ -208,7 +187,6 @@ pub(super) async fn gate_verdict(
 }
 
 impl Call<'_> {
-    /// What the gate needs of this proposal.
     pub(super) fn gate_input(&self) -> GateInput<'_> {
         GateInput {
             user_id: &self.tp.user_id,
@@ -217,7 +195,6 @@ impl Call<'_> {
         }
     }
 
-    /// [`apply_gate`] for this proposal.
     pub(super) async fn gated(&self, ctx: &EvalCtx<'_>, stage: Stage) -> Result<Stage, Status> {
         apply_gate(self.d, &self.gate_input(), ctx, stage).await
     }

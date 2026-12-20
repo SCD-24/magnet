@@ -1,6 +1,3 @@
-//! `ListAgentPrograms` behind the real mTLS listener: what it answers, and that only the Computer
-//! Runtime gets an answer.
-
 use std::sync::Arc;
 
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
@@ -40,7 +37,6 @@ fn unit_of(name: &str) -> String {
     format!("magnet-prog-{id}-0123456789abcdef-{name}")
 }
 
-/// The `systemctl show` line that reads how the program `name` ended.
 fn show(name: &str) -> String {
     let unit = unit_of(name);
     format!("systemctl show --property=Result --property=ExecMainStatus {unit}.service")
@@ -239,8 +235,6 @@ async fn every_caller_but_the_runtime_is_refused() {
             "{uri}"
         );
     }
-    // A local process in the guest trusts the CA at best, but holds no client certificate: the
-    // listener ends the handshake before any handler runs.
     let anonymous = ClientTlsConfig::new()
         .ca_certificate(Certificate::from_pem(ca.ca_pem()))
         .domain_name(TEST_DNS_NAME);

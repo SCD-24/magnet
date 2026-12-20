@@ -7,11 +7,9 @@ import { ViewableImage } from './ImageViewer';
 import { isImageType, useSharedImage } from './SharedImage';
 import { useSharedImageAccess } from './sharedImageContext';
 
-/** Alt text of a thumbnail whose file has no usable name. */
 const GENERIC_ALT = 'Attached image';
 const CHIP_FALLBACK = 'Attachment';
 
-/** Saves the file through the browser's download flow; `failed` is true after a failed attempt. */
 function useDownload(api: SharedFilesApi, path: string): { run: () => void; failed: boolean } {
   const [failed, setFailed] = useState(false);
   const run = (): void => {
@@ -39,7 +37,6 @@ function Chip({ api, file }: { api: SharedFilesApi; file: AttachmentRef }) {
 }
 
 function Thumb({ api, file }: { api: SharedFilesApi; file: AttachmentRef }) {
-  // A deleted upload is final, so unlike an agent's fresh file it is not retried.
   const state = useSharedImage(api, file.path, 0);
   if (state?.kind !== 'image') return <Chip api={api} file={file} />;
   const label = attachmentLabel(file);
@@ -57,18 +54,10 @@ function Attachment({ file }: { file: AttachmentRef }) {
   const access = useSharedImageAccess();
   if (!access)
     return <span className="attachment-name">{attachmentLabel(file) || CHIP_FALLBACK}</span>;
-  // The ref's type is client-supplied: only an allowlisted one is fetched for embedding, and the
-  // fetched blob's own type is checked again before it becomes an object URL.
   if (isImageType(file.mediaType)) return <Thumb api={access.api} file={file} />;
   return <Chip api={access.api} file={file} />;
 }
 
-/**
- * The files sent with a user message: allowlisted images (png, jpeg, gif, webp) as thumbnails
- * that open a viewer, everything else as download chips. Names render as plain text and never form a link.
- * @param props - the turn's attachments.
- * @returns the list of attachments.
- */
 export function TurnAttachments({ attachments }: { attachments: AttachmentRef[] }) {
   return (
     <ul className="turn-attachments" aria-label="Attachments">

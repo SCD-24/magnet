@@ -1,7 +1,3 @@
-//! `devflow secrets <range>`: likely secrets in the added lines of a diff.
-//!
-//! Findings are `path:line rule`; the matched text is never printed or stored.
-
 use std::collections::HashMap;
 
 use regex::Regex;
@@ -11,19 +7,14 @@ use crate::changes;
 use crate::cli::Ctx;
 use crate::out::{Fail, Report};
 
-/// Bits per character at or above which a 32+ character assigned string is flagged.
 const ENTROPY_MIN_BITS: f64 = 3.5;
 
-/// Rule name of the high-entropy check.
 const ENTROPY_RULE: &str = "high-entropy-assignment";
 
-/// A `@@ -old[,n] +new[,m] @@` hunk header: old count, new start, new count.
 const HUNK: &str = r"^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@";
 
-/// A 32+ character token-like literal on the right of an assignment.
 const ENTROPY_ASSIGNMENT: &str = r#"[:=]\s*["']?([A-Za-z0-9+/=_-]{32,})["']?"#;
 
-/// Rule name and pattern of every pattern rule.
 const RULES: &[(&str, &str)] = &[
     (
         "private-key-block",
@@ -46,17 +37,12 @@ const RULES: &[(&str, &str)] = &[
     ),
 ];
 
-/// One added line of the diff.
 pub(crate) struct Added {
-    /// Path of the file in the new tree.
     pub(crate) path: String,
-    /// Line number in the new file.
     pub(crate) line: usize,
-    /// The line without its leading `+`.
     pub(crate) text: String,
 }
 
-/// Where the diff reader is: the current file, line number and hunk lines still due.
 #[derive(Default)]
 struct Reader {
     path: Option<String>,
@@ -65,7 +51,6 @@ struct Reader {
     new_left: usize,
 }
 
-/// `devflow secrets <range>`.
 pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let [range] = args else {
         return Err(Fail::usage("usage: devflow secrets <range>"));
@@ -132,7 +117,6 @@ fn compiled_rules() -> Vec<(&'static str, Regex)> {
         .collect()
 }
 
-/// Names of the rules the line breaks.
 fn matched_rules(
     text: &str,
     rules: &[(&'static str, Regex)],
@@ -152,7 +136,6 @@ fn matched_rules(
     names
 }
 
-/// Shannon entropy of the text, in bits per character.
 fn shannon_bits(text: &str) -> f64 {
     let mut counts: HashMap<char, usize> = HashMap::new();
     for ch in text.chars() {
@@ -172,7 +155,6 @@ fn as_f64(count: usize) -> f64 {
     f64::from(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
-/// Every added line of a `--unified=0` diff with its file and new line number.
 pub(crate) fn added_lines(diff: &str) -> Vec<Added> {
     let hunk = Regex::new(HUNK).expect("hunk pattern is valid");
     let mut reader = Reader::default();
@@ -186,7 +168,6 @@ pub(crate) fn added_lines(diff: &str) -> Vec<Added> {
 }
 
 impl Reader {
-    /// Takes one diff line; returns it when it is an added line.
     fn feed(&mut self, line: &str, hunk: &Regex) -> Option<Added> {
         if self.old_left == 0 && self.new_left == 0 {
             self.header(line, hunk);
@@ -208,7 +189,6 @@ impl Reader {
         None
     }
 
-    /// Outside a hunk: reads the new file path or the next hunk header.
     fn header(&mut self, line: &str, hunk: &Regex) {
         if let Some(name) = line.strip_prefix("+++ ") {
             let name = unquote(name.trim_end_matches('\t'));
@@ -225,8 +205,6 @@ impl Reader {
     }
 }
 
-/// A path as git prints it: C-quoted (`"b/a\"b"`) when it holds a quote, a
-/// backslash or a control character, else as is.
 fn unquote(name: &str) -> String {
     let Some(inner) = name.strip_prefix('"').and_then(|n| n.strip_suffix('"')) else {
         return name.to_owned();
@@ -254,7 +232,6 @@ fn unquote(name: &str) -> String {
     String::from_utf8_lossy(&bytes).into_owned()
 }
 
-/// The byte of a three-digit octal escape whose first digit is `first`.
 fn octal(first: u8, rest: &mut impl Iterator<Item = u8>) -> u8 {
     let digits = [
         first,

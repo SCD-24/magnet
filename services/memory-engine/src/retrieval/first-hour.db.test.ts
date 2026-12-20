@@ -1,10 +1,3 @@
-/**
- * The FIRST HOUR of a user at run level: a delete that left no tombstone is swept by the next run
- * without any other index work, because memory.list_index_users lists the user for their first
- * hour; after that hour, with nothing to do, nobody is listed. The runs commit through a pool, so
- * the test holds the migration lock on a guard connection (withGuard), uses a fresh user id and
- * the guard's cleanup deletes the committed rows. Skipped without DATABASE_URL.
- */
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';

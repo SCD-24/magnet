@@ -39,7 +39,6 @@ describe('chatWithSubAgents', () => {
     expect(tool.subAgents).toEqual({ [TASK]: 2 });
     const ended = run([replied({ sub_agents: 1 })], tool);
     expect(ended.subAgents).toEqual({ [TASK]: 3 });
-    // The task is over: nothing changes its sub-agents any more.
     const late = run([event('E4', 'task.completed', TASK), { type: 'alive', taskId: TASK }], ended);
     expect(late.subAgents).toEqual({ [TASK]: 3 });
   });
@@ -52,7 +51,6 @@ describe('chatWithSubAgents', () => {
   });
 
   it('marks a task once when a seen event is read again, now with a count', () => {
-    // The stream reconnected and repeats `task.created`, which by now carries the count.
     const working = run([created()]);
     expect(working.subAgents).toBeUndefined();
     const replayed = run([created({ sub_agents: 2 })], working);
@@ -63,7 +61,6 @@ describe('chatWithSubAgents', () => {
   });
 
   it("ignores a notice or a count for a task that is not this thread's", () => {
-    // A sub-agent's child task runs on its own private thread.
     const elsewhere = (id: string, type: string, extra?: Partial<ApiEvent>) => {
       const action = event(id, type, CHILD, extra);
       action.event.payload.threadId = '01HZX3Q8V0K6M2N4P5R7S9T1ZZ';

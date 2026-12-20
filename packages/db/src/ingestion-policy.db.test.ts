@@ -15,7 +15,6 @@ const EVENT_SQL = `INSERT INTO event_log.event
   VALUES ($1, $2, $3, $4, now(), $5, $6, $7)`;
 const GRANT_SQL = `INSERT INTO policy."grant" (agent_id, tool_id, mode, limits, user_id)
   VALUES ($1, 'files', $2, $3::jsonb, $4)`;
-/** Every source event-ingestion writes: WEB_SOURCE and each channel kind. */
 const SOURCES = ['web-app', 'slack', 'teams', 'email', 'sms'];
 
 interface EventShape {

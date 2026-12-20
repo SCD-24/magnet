@@ -1,6 +1,3 @@
-//! Tests of `channel_cache.rs` over a dialer whose channels never connect: what is cached, what
-//! a forget and a transport failure drop, and which calls are repeated on a fresh dial.
-
 use std::io;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -13,13 +10,9 @@ use super::*;
 use crate::desktop::{AgentInput, DesktopDriver, DesktopSpec, GrpcDesktopDriver, InputError};
 use crate::machine::VmKind;
 
-/// The VM under test.
 const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
-/// Another VM.
 const OTHER_VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCE";
-/// A cache size small enough to fill.
 const SMALL_CAP: usize = 2;
-/// A pause that orders two uses of the cache under paused time.
 const TICK: Duration = Duration::from_millis(1);
 
 fn vm(id: &str) -> VmSpec {
@@ -34,7 +27,6 @@ fn vm(id: &str) -> VmSpec {
     }
 }
 
-/// A channel whose every connect is refused, so each call on it fails in transport.
 fn dead_channel() -> Channel {
     let refuse = tower::service_fn(|_: Uri| async {
         Err::<TokioIo<UnixStream>, _>(io::Error::new(io::ErrorKind::ConnectionRefused, "dead"))
@@ -42,7 +34,6 @@ fn dead_channel() -> Channel {
     Endpoint::from_static("http://vm-daemon").connect_with_connector_lazy(refuse)
 }
 
-/// A dialer that counts its dials and hands out [`dead_channel`]s.
 #[derive(Default)]
 struct CountingDialer(AtomicUsize);
 
@@ -60,12 +51,10 @@ impl DaemonDialer for CountingDialer {
     }
 }
 
-/// A status as tonic makes it from a lost connection: it has a source.
 fn lost() -> Status {
     Status::from_error(Box::new(io::Error::new(io::ErrorKind::BrokenPipe, "lost")))
 }
 
-/// Runs a call through `cache` that answers `answers` in turn (then `Ok`), and how many ran.
 async fn run(
     cache: &ChannelCache,
     dialer: &CountingDialer,
@@ -161,7 +150,6 @@ async fn a_full_cache_drops_the_channel_unused_the_longest_and_an_idle_one_expir
     assert!(cache.get(VM_ID).is_none(), "an idle channel stayed cached");
 }
 
-/// A driver over a [`CountingDialer`] with a dead channel cached for [`VM_ID`].
 fn driver_with_cached_dead_channel() -> (GrpcDesktopDriver, Arc<CountingDialer>) {
     let dialer = Arc::new(CountingDialer::default());
     let driver = GrpcDesktopDriver::with_dialer(dialer.clone(), Arc::new(KeyState::new()));
@@ -169,8 +157,6 @@ fn driver_with_cached_dead_channel() -> (GrpcDesktopDriver, Arc<CountingDialer>)
     (driver, dialer)
 }
 
-/// The cached channel is dead: the key push is repeated on one fresh dial, the input itself is
-/// sent once and its failure answered as before, and the failed channel is not kept.
 #[tokio::test]
 async fn an_input_is_never_repeated_on_a_fresh_dial() {
     let (driver, dialer) = driver_with_cached_dead_channel();
@@ -193,8 +179,6 @@ async fn an_input_is_never_repeated_on_a_fresh_dial() {
     assert!(driver.channels.get(VM_ID).is_none());
 }
 
-/// The same dead channel under `EnsureDesktop`, which is safe to repeat: one more try on one
-/// fresh dial, then the error.
 #[tokio::test]
 async fn an_ensure_on_a_dead_cached_channel_is_repeated_once() {
     let (driver, dialer) = driver_with_cached_dead_channel();

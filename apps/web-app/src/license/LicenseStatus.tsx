@@ -11,7 +11,6 @@ import {
   type KeyProblem,
 } from './licenseModel';
 
-/** A date in bold inside a sentence; "an unknown date" when the server gave none. */
 function When({ iso }: { iso: string | undefined }) {
   const text = formatDate(iso);
   if (text === undefined) return <>an unknown date</>;
@@ -41,7 +40,6 @@ function Active({ license }: { license: License }) {
 
 const LIMITED = 'This server is limited to 1 account (only the admin).';
 
-/** One sentence per reason: what is wrong, and what to do. */
 const REASON_TEXT: Readonly<Record<LicenseInvalidReason, ReactNode>> = {
   malformed_key:
     'The key is not a Magnet license key. Copy the whole key from the license server and give it to this server again.',
@@ -57,7 +55,6 @@ const REASON_TEXT: Readonly<Record<LicenseInvalidReason, ReactNode>> = {
     "This server's clock went back by more than 5 minutes since the last license check. Set the correct time on this server, for example with time synchronisation. The license is checked again at the next renewal.",
 };
 
-/** The first sentence about a key the counting lease was not issued for. */
 function problemLead(license: License, problem: KeyProblem): ReactNode {
   const key = isNewKey(license) ? 'new license key' : 'license key';
   if (problem === 'no_key') return 'No license key is set.';
@@ -71,7 +68,6 @@ function problemLead(license: License, problem: KeyProblem): ReactNode {
   );
 }
 
-/** An active lease of an earlier key: what is wrong with the key in use, and until when it counts. */
 function KeyNotInUse({ license, problem }: { license: License; problem: KeyProblem }) {
   return (
     <>
@@ -109,9 +105,7 @@ function Sentence({ license }: { license: License }): ReactNode {
   }
 }
 
-/** The warning after a failed lease request; nothing when it does not apply. */
 function ReachWarning({ license }: { license: License }) {
-  // A rejection is an answer, not a failure to reach the server.
   const problem = keyProblem(license);
   const reached = problem !== undefined && problem !== 'not_accepted';
   const stillValid = license.state === 'active' && license.lastRenewalOk === false && !reached;
@@ -131,12 +125,6 @@ function ReachWarning({ license }: { license: License }) {
   );
 }
 
-/**
- * The Status section: a text badge, one sentence and, after a failed lease request, a warning.
- * The badge and the warning always have words.
- * @param props - the license.
- * @returns the section.
- */
 export function LicenseStatus({ license }: { license: License }) {
   return (
     <SettingsSection title="Status" headingId="license-status">

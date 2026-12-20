@@ -1,7 +1,6 @@
 import { toReasoningReply } from './gemini-interactions-reasoning.js';
 import type { ProviderReply, ReplyBlock } from './types.js';
 
-/** Most unparsed bytes (characters) one SSE event may hold before the stream is refused. */
 export const MAX_EVENT_CHARS = 33_554_432;
 
 const HTTP_BAD_REQUEST = 400;
@@ -13,7 +12,6 @@ const HTTP_SERVER_ERROR = 500;
 const HTTP_UNAVAILABLE = 503;
 const HTTP_GATEWAY_TIMEOUT = 504;
 
-/** HTTP status of an in-stream `error` event code (https://aistudio.google.com/docs/api-errors). */
 const ERROR_CODE_STATUS: Readonly<Record<string, number>> = {
   invalid_request: HTTP_BAD_REQUEST,
   failed_precondition: HTTP_BAD_REQUEST,
@@ -31,25 +29,14 @@ const ERROR_CODE_STATUS: Readonly<Record<string, number>> = {
   gateway_timeout: HTTP_GATEWAY_TIMEOUT,
 };
 
-/** One parsed SSE message. */
 export interface SseMessage {
   event?: string;
   data: string;
 }
 
-/**
- * Incremental Server-Sent Events parser: feed decoded text, get complete messages back. Comment
- * lines (keep-alives) produce no message.
- */
 export class SseParser {
   private buffer = '';
 
-  /**
-   * Add decoded text and return the messages it completed.
-   * @param chunk - decoded response text.
-   * @returns complete messages, in order.
-   * @throws Error when one event grows past {@link MAX_EVENT_CHARS}.
-   */
   push(chunk: string): SseMessage[] {
     this.buffer = (this.buffer + chunk).replace(/\r\n/g, '\n');
     const out: SseMessage[] = [];
@@ -78,21 +65,11 @@ type Json = Record<string, unknown>;
 
 const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-/**
- * Largest token count taken from one usage field. Far above any real context window or output
- * limit, so a larger value is a provider fault, not usage; it is clamped so it can never
- * overflow the cost arithmetic or the usage record.
- */
 export const MAX_TOKEN_COUNT = 10_000_000;
 
-/**
- * A usage field as a token count: a non-negative safe integer, clamped to {@link MAX_TOKEN_COUNT}.
- * Anything else (missing, negative, fractional, NaN, infinite, not a number) counts as 0.
- */
 const count = (v: unknown): number =>
   typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? Math.min(v, MAX_TOKEN_COUNT) : 0;
 
-/** An error that carries only an HTTP-style status (never provider text). */
 function statusError(message: string, status: number | undefined): Error {
   return Object.assign(new Error(message), status === undefined ? {} : { status });
 }
@@ -134,7 +111,6 @@ function applyDelta(acc: StepAcc, delta: Json): void {
   }
 }
 
-/** Raw usage fields read from the interaction. */
 interface RawUsage {
   total_input_tokens?: unknown;
   total_output_tokens?: unknown;
@@ -142,15 +118,10 @@ interface RawUsage {
   total_cached_tokens?: unknown;
 }
 
-/** Logger slice used for warnings (never receives argument text). */
 export interface FoldLogger {
   warn(obj: object, msg: string): void;
 }
 
-/**
- * Folds Interactions API stream events (`interaction.*`, `step.*`, `error`) into one neutral
- * reply: steps in index order, function-call arguments accumulated from their deltas.
- */
 export class InteractionFolder {
   private readonly steps = new Map<number, StepAcc>();
   private status = '';
@@ -158,11 +129,6 @@ export class InteractionFolder {
 
   constructor(private readonly logger: FoldLogger | undefined) {}
 
-  /**
-   * Apply one event.
-   * @param ev - the parsed JSON of one SSE message.
-   * @throws Error carrying only a `status` for an `error` event or a failed interaction.
-   */
   handle(ev: unknown): void {
     if (!isObj(ev)) return;
     const type = ev.event_type;
@@ -185,15 +151,10 @@ export class InteractionFolder {
     }
   }
 
-  /** Whether `interaction.completed` arrived. */
   get completed(): boolean {
     return this.status !== '';
   }
 
-  /**
-   * The folded reply.
-   * @returns the neutral reply.
-   */
   result(): ProviderReply {
     const content = [...this.steps.entries()]
       .sort(([a], [b]) => a - b)
@@ -205,7 +166,6 @@ export class InteractionFolder {
       stopReason: stopReason(this.status, content),
       usage: {
         inputTokens: input,
-        // Thought tokens are billed as output (and are not part of total_output_tokens).
         outputTokens: Math.min(
           count(usage.total_output_tokens) + count(usage.total_thought_tokens),
           MAX_TOKEN_COUNT,
@@ -232,22 +192,18 @@ export class InteractionFolder {
     try {
       const parsed: unknown = JSON.parse(acc.args);
       if (isObj(parsed)) return parsed;
-    } catch {
-      // fall through to the warning below
-    }
+    } catch {}
     this.logger?.warn({ tool: acc.name }, 'unparseable tool call arguments');
     return {};
   }
 }
 
-/** Map the interaction status to the gateway's stop reasons. */
 function stopReason(status: string, content: ReplyBlock[]): string {
   if (content.some((b) => b.type === 'tool_use') || status === 'requires_action') return 'tool_use';
   if (status === 'incomplete' || status === 'requires_continuation') return 'max_tokens';
   return status === 'completed' ? 'end_turn' : status;
 }
 
-/** The failure of an in-stream `error` event: its code becomes a status; its message is dropped. */
 function errorEventFailure(error: unknown): Error {
   const code = isObj(error) && typeof error.code === 'string' ? error.code : '';
   const status = Object.hasOwn(ERROR_CODE_STATUS, code) ? ERROR_CODE_STATUS[code] : undefined;

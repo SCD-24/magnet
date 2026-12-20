@@ -5,17 +5,11 @@ import { optionId } from './quickSwitcherChoose';
 import type { MatchRange, SwitcherItem } from './quickSwitcherMatch';
 import { WorkingDot } from './WorkingStatus';
 
-/** Props of Highlight. */
 export interface HighlightProps {
   text: string;
   ranges: readonly MatchRange[];
 }
 
-/**
- * Text with the matched ranges wrapped in <mark>.
- * @param props - the text and its [start, end) ranges.
- * @returns the marked-up text.
- */
 export function Highlight({ text, ranges }: HighlightProps) {
   const parts: ReactElement[] = [];
   let at = 0;
@@ -58,7 +52,6 @@ function Lead({ item }: { item: SwitcherItem }) {
   );
 }
 
-/** Props of QuickSwitcherRow. */
 export interface QuickSwitcherRowProps {
   item: SwitcherItem;
   active: boolean;
@@ -66,11 +59,6 @@ export interface QuickSwitcherRowProps {
   onChoose: () => void;
 }
 
-/**
- * One agent or room option.
- * @param props - the row, whether it is active and its callbacks.
- * @returns the option element.
- */
 export function QuickSwitcherRow({ item, active, onHover, onChoose }: QuickSwitcherRowProps) {
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- the input handles keys via aria-activedescendant; options stay unfocusable

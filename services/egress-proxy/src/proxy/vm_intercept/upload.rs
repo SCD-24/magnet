@@ -1,6 +1,3 @@
-//! Request-upload helpers of an intercepted connection: the size cap, the VM
-//! byte budget and the idle wait for the response head.
-
 use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -17,26 +14,20 @@ use crate::forward::{json_reason, BoxError, ProxyBody};
 use crate::proxy::vm_serve::refuse;
 use crate::vm::quota::VmSlot;
 
-/// The 413 answer for a request body over the cap.
 pub(super) fn too_large() -> Response<ProxyBody> {
     json_reason(StatusCode::PAYLOAD_TOO_LARGE, "body_too_large")
 }
 
-/// The refusal for a VM whose byte budget is spent.
 pub(super) fn over_budget() -> Response<ProxyBody> {
     refuse(VM_BYTE_BUDGET)
 }
 
-/// Bytes seen so far, when a chunk last moved and why the upload was cut.
 pub(super) struct UploadProgress {
     seen: u64,
     last: Instant,
-    /// The refusal to answer with, once the upload was cut.
     pub(super) stop: Option<fn() -> Response<ProxyBody>>,
 }
 
-/// Counts a request body against the cap and the VM's byte budget, and
-/// remembers when a chunk last moved.
 pub(super) struct Upload {
     cap: u64,
     slot: Arc<VmSlot>,
@@ -44,7 +35,6 @@ pub(super) struct Upload {
 }
 
 impl Upload {
-    /// A fresh counter for a body capped at `cap` bytes.
     pub(super) fn new(cap: u64, slot: Arc<VmSlot>) -> Self {
         let progress = UploadProgress {
             seen: 0,
@@ -58,17 +48,14 @@ impl Upload {
         }
     }
 
-    /// The progress state, recovered from a poisoned lock.
     pub(super) fn lock(&self) -> MutexGuard<'_, UploadProgress> {
         self.progress.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// When a request chunk last moved.
     fn last(&self) -> Instant {
         self.lock().last
     }
 
-    /// Counts `len` bytes against the cap and the byte budget.
     fn admit(&self, len: usize) -> Result<(), BoxError> {
         let n = u64::try_from(len).unwrap_or(u64::MAX);
         let mut progress = self.lock();
@@ -86,7 +73,6 @@ impl Upload {
     }
 }
 
-/// Wraps the request body as a counted stream for the upstream request.
 pub(super) fn upload_body(body: Incoming, upload: Arc<Upload>) -> reqwest::Body {
     if body.is_end_stream() {
         return reqwest::Body::from(Bytes::new());
@@ -99,8 +85,6 @@ pub(super) fn upload_body(body: Incoming, upload: Arc<Upload>) -> reqwest::Body 
     reqwest::Body::wrap_stream(stream)
 }
 
-/// [`upload_body`] for a body whose first bytes, `prefix`, were already read:
-/// they go upstream first and are counted once, with the rest.
 pub(super) fn upload_body_after(
     prefix: Bytes,
     body: Incoming,
@@ -118,8 +102,6 @@ pub(super) fn upload_body_after(
     reqwest::Body::wrap_stream(stream)
 }
 
-/// Waits for the response head while the upload may take long: `None` once
-/// `idle` passes with neither a request chunk moving nor a response.
 pub(super) async fn wait_for_head<F>(
     send: F,
     upload: &Upload,

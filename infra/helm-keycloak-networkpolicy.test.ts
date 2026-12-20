@@ -29,7 +29,6 @@ type Doc = {
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart (the unit job installs helm and builds the chart dependencies).
 const helmRequired = process.env['CI'] === 'true';
 
 const selfhost = [
@@ -74,7 +73,6 @@ describe('Keycloak NetworkPolicy (#933, part of #919)', () => {
     expect(kc.httpPort).toBe(8080);
     expect(kc.extraIngress).toEqual([]);
     expect(kc.ingressController.namespace).toBe('traefik');
-    // The allow list is exactly the services whose OIDC_ISSUER defaults to the in-cluster Keycloak.
     const oidc = Object.entries(values.services)
       .filter(([, s]) => s.env?.OIDC_ISSUER?.startsWith('http://keycloak:8080/'))
       .map(([name]) => name)
@@ -112,7 +110,6 @@ describe('Keycloak NetworkPolicy (#933, part of #919)', () => {
         const [policy, ...rest] = keycloakPolicies(docs, release);
         expect(rest).toHaveLength(0);
         expect(policy?.spec?.policyTypes).toEqual(['Ingress']);
-        // The StatefulSet is found by its image, not by the name the policy would be derived from.
         const sts = docs.filter(
           (d) =>
             d.kind === 'StatefulSet' &&
@@ -163,7 +160,6 @@ describe('Keycloak NetworkPolicy (#933, part of #919)', () => {
         ),
       );
       const rules = policy?.spec?.ingress ?? [];
-      // Every rule has a non-empty `from`: a rule without one would allow every source.
       for (const rule of rules) expect(rule.from?.length ?? 0).toBeGreaterThan(0);
       expect(rules).toHaveLength(3);
       const [controller, clients, self] = rules;
@@ -176,7 +172,6 @@ describe('Keycloak NetworkPolicy (#933, part of #919)', () => {
       ]);
       expect(clients?.ports).toEqual([{ protocol: 'TCP', port: 8080 }]);
       const sel = clients?.from?.[0]?.podSelector;
-      // No namespaceSelector: same namespace only.
       expect(clients?.from?.[0]?.namespaceSelector).toBeUndefined();
       expect(sel?.matchLabels).toEqual({
         'app.kubernetes.io/instance': 'magnet',

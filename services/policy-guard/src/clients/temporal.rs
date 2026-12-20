@@ -1,5 +1,3 @@
-//! Temporal `SignalWorkflowExecution` client: delivers `approvalResolved` to a task workflow.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -15,41 +13,27 @@ use super::payload_codec::PayloadKey;
 use super::{ClientError, WorkflowSignals};
 use crate::config::TemporalTls;
 
-/// Name of the approval signal (matches `runtime-contracts`).
 pub const SIGNAL_APPROVAL_RESOLVED: &str = "approvalResolved";
-/// Identity reported to Temporal.
 const SIGNAL_IDENTITY: &str = "policy-guard";
-/// Payload encoding metadata value for JSON.
 const ENCODING_JSON: &[u8] = b"json/plain";
-/// Start of a PEM certificate block.
 const PEM_CERT_MARKER: &[u8] = b"-----BEGIN CERTIFICATE-----";
 
-/// How often and how fast a failing signal is retried.
 #[derive(Debug, Clone, Copy)]
 pub struct Retry {
-    /// Total attempts (at least one).
     pub attempts: u32,
-    /// Pause between attempts.
     pub delay: Duration,
 }
 
-/// Retry policy used in production.
 pub const DEFAULT_RETRY: Retry = Retry {
     attempts: 4,
     delay: Duration::from_millis(250),
 };
 
-/// Workflow id of a task (matches `runtime-contracts` `workflowIdFor`).
 #[must_use]
 pub fn workflow_id_for(task_id: &str) -> String {
     format!("task-{task_id}")
 }
 
-/// Builds the `approvalResolved` signal; `request_id` is the approval id for server-side dedup.
-/// With a `payload_key` the payload is encrypted like the TypeScript services' payloads
-/// (`binary/encrypted`, #946) and bound to the target workflow (`encryption-aad: wf-v1`, step 6:
-/// the associated data is `magnet/v1|<namespace>|<workflowId>`); without one it stays
-/// `json/plain` (dev and Compose).
 pub fn signal_request(
     namespace: &str,
     task_id: &str,
@@ -64,7 +48,6 @@ pub fn signal_request(
         data: body.to_string().into_bytes(),
     };
     if let Some(key) = payload_key {
-        // The error text names no secret; it is retried like any other signal failure.
         payload = key
             .encrypt_for_workflow(&payload, namespace, &workflow_id)
             .map_err(|e| ClientError::Unavailable(e.to_string()))?;
@@ -84,16 +67,11 @@ pub fn signal_request(
     })
 }
 
-/// PEM material for the Temporal frontend mTLS connection.
 #[derive(Clone)]
 pub struct TemporalTlsMaterial {
-    /// Client certificate chain in PEM.
     pub cert_pem: Vec<u8>,
-    /// Client private key in PEM.
     pub key_pem: Vec<u8>,
-    /// CA bundle in PEM the frontend's certificate must chain to.
     pub ca_pem: Vec<u8>,
-    /// Name the frontend's certificate is verified for; `None` uses the address host.
     pub server_name: Option<String>,
 }
 
@@ -106,7 +84,6 @@ impl std::fmt::Debug for TemporalTlsMaterial {
 }
 
 impl TemporalTlsMaterial {
-    /// Reads the PEM files named by `tls`; the error names the file that could not be read.
     pub fn read(tls: &TemporalTls) -> Result<Self, std::io::Error> {
         let read = |p: &std::path::Path| {
             std::fs::read(p).map_err(|e| {
@@ -122,7 +99,6 @@ impl TemporalTlsMaterial {
     }
 }
 
-/// Lazily connecting Temporal frontend client.
 #[derive(Clone)]
 pub struct TemporalSignals {
     channel: Channel,
@@ -132,7 +108,6 @@ pub struct TemporalSignals {
 }
 
 impl TemporalSignals {
-    /// Builds a lazy channel to the Temporal frontend at `address` (`host:port` or a URL).
     pub fn connect(address: &str, namespace: &str) -> Result<Self, ClientError> {
         let url = if address.contains("://") {
             address.to_string()
@@ -150,9 +125,6 @@ impl TemporalSignals {
         })
     }
 
-    /// Builds a lazy mTLS channel to the Temporal frontend at `address` (`host:port` means
-    /// `https://host:port`), presenting the client certificate of `tls` and trusting only its
-    /// CA. A plaintext `http://` address or unusable PEM material is an error, never a panic.
     pub fn connect_tls(
         address: &str,
         namespace: &str,
@@ -172,8 +144,6 @@ impl TemporalSignals {
                     .to_string(),
             ));
         }
-        // tonic reads a CA bundle without certificates as an empty trust store; refuse it here
-        // so a broken TEMPORAL_TLS_CA fails at startup rather than on every signal.
         if !tls
             .ca_pem
             .windows(PEM_CERT_MARKER.len())
@@ -201,14 +171,12 @@ impl TemporalSignals {
         })
     }
 
-    /// Encrypts every signal payload with `key` (`TEMPORAL_PAYLOAD_KEY`, #946).
     #[must_use]
     pub fn with_payload_key(mut self, key: PayloadKey) -> Self {
         self.payload_key = Some(key);
         self
     }
 
-    /// Replaces the retry policy.
     #[must_use]
     pub fn with_retry(mut self, retry: Retry) -> Self {
         self.retry = retry;
@@ -239,7 +207,6 @@ impl WorkflowSignals for TemporalSignals {
             let mut client = WorkflowServiceClient::new(self.channel.clone());
             match client.signal_workflow_execution(req.clone()).await {
                 Ok(_) => return Ok(()),
-                // The workflow already finished (e.g. timed out): nothing to signal.
                 Err(s) if s.code() == Code::NotFound => return Ok(()),
                 Err(s) => last = format!("{:?}", s.code()),
             }
@@ -280,10 +247,7 @@ mod tests {
         let p = &payloads[0];
         assert_eq!(p.metadata["encoding"], b"binary/encrypted".to_vec());
         assert_eq!(p.metadata["encryption-key-id"], b"k1".to_vec());
-        // Bound to the target workflow (#946 step 6): the Node codec needs the same one to decode.
         assert_eq!(p.metadata["encryption-aad"], b"wf-v1".to_vec());
-        // The plaintext JSON must not show through. A bare "A1" would also match random
-        // ciphertext bytes about once in 600 runs; the quoted value is four bytes, not two.
         let text = String::from_utf8_lossy(&p.data);
         assert!(!text.contains("approvalId") && !text.contains(r#""A1""#));
     }

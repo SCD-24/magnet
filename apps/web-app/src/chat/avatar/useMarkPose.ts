@@ -1,10 +1,4 @@
 // Adapted from Open Bot Avatar (MIT, (c) 2026 Dominik Scholz), packages/core/src/dom/mount.ts at e10afe49.
-/**
- * Moves a live AgentMark: one subscriber on the shared frame clock runs the avatar's animator and
- * writes the frame's transforms straight to the SVG nodes, so React never re-renders per frame.
- * Offscreen marks park, small ones redraw at 30 fps, and under reduced motion a mark draws its
- * still pose once and parks.
- */
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { AgentMarkState } from '../AgentMark';
 import { MOOD_MS, changeMotion, motionPose, startMotion, type AvatarMotion } from './animator';
@@ -17,34 +11,22 @@ import { prefersReducedMotion, subscribeReducedMotion } from './reducedMotion';
 import { RING_STATES, ringPath } from './ring';
 import { slabFrame, type EyeFrame } from './slab';
 
-/** Marks smaller than this (CSS px) redraw at SMALL_FPS. */
 const SMALL_SIZE = 128;
 const SMALL_FPS = 30;
-/** How far outside the viewport (CSS px) marks keep moving, so they already move as they scroll in. */
 const VIEW_MARGIN = 100;
 const MS_PER_S = 1000;
-/** Per-avatar offset of the state marks' clock (Open Bot Avatar, effects.ts): sample and spread, s. */
 const MARK_PHASE = { sample: 9, spreadS: 10 };
-/** A rest between two alarms shorter than this (s) is not worth a timer: keep drawing. */
 const MIN_NAP_S = 0.1;
-/** The clock of a frame written as a mark goes still. */
 const RESTING: MarkClock = { time: 0, still: true };
 
-/** FNV-1a 32-bit constants. */
 const FNV = { offset: 0x811c9dc5, prime: 0x01000193 };
 
-/**
- * A stable seed for a string, so one agent moves the same way wherever it is drawn.
- * @param key - any stable identity, such as the agent id.
- * @returns a 32-bit unsigned seed.
- */
 export function seedOf(key: string): number {
   let h = FNV.offset;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), FNV.prime);
   return h >>> 0;
 }
 
-/** The nodes a frame writes to, found once when the mark goes live. */
 interface MarkNodes {
   root: Element;
   face: Element;
@@ -52,7 +34,6 @@ interface MarkNodes {
   eyes: Element[];
   eyeRects: Element[];
   overlays: OverlayNodes;
-  /** The ring, found when a ring state first draws: React adds and drops it with the state. */
   ring: Element | null;
 }
 
@@ -75,19 +56,11 @@ function setEye(rect: Element | undefined, eye: EyeFrame): void {
   rect?.setAttribute('height', String(eye.height));
 }
 
-/** Moves the ring with the magnet, looking it up again once React has replaced it. */
 function writeRing(nodes: MarkNodes, pose: Pose): void {
   if (!nodes.ring?.isConnected) nodes.ring = nodes.root.querySelector('.agent-mark-ring');
   nodes.ring?.setAttribute('d', ringPath(pose));
 }
 
-/**
- * Writes one pose to the mark's nodes. Attributes only: no filters, no re-render.
- * @param nodes - the mark's nodes.
- * @param pose - the pose to show.
- * @param clock - the state marks' clock.
- * @param ring - whether the state shows the ring.
- */
 function writePose(nodes: MarkNodes, pose: Pose, clock: MarkClock, ring = false): void {
   const frame = slabFrame(pose);
   nodes.root.setAttribute('transform', frame.root);
@@ -102,24 +75,15 @@ function writePose(nodes: MarkNodes, pose: Pose, clock: MarkClock, ring = false)
   }
 }
 
-/** What one live mark keeps between frames. */
 interface Loop {
   motion: AvatarMotion | null;
   reduced: boolean;
   visible: boolean;
-  /** Rendered width (CSS px) from the last intersection entry; 0 until one arrives. */
   size: number;
-  /** An input changed since the last draw: draw once even offscreen or under reduced motion. */
   dirty: boolean;
-  /** Set by a draw that found nothing to move for a while: seconds until the next frame is due. */
   napS: number;
 }
 
-/**
- * Seconds a blocked mark has nothing to move: once its change has eased in, the pose is fixed and
- * the bang only moves during its alarm, once per period.
- * @returns 0 when the mark must keep drawing.
- */
 function napFor(state: AgentMarkState, motion: AvatarMotion, now: number, clock: MarkClock) {
   if (state !== 'blocked' || clock.still || now - motion.changed < MOOD_MS) return 0;
   const rest = alarmRestS(clock.time);
@@ -145,7 +109,6 @@ function drawFrame(
   const clock = { time: time + offset, still: loop.reduced };
   const pose = motionPose(loop.motion, now, seed, loop.reduced);
   writePose(nodes, pose, clock, RING_STATES.has(state));
-  // Reduced motion: the pose is the state's still pose at once, so it has settled.
   if (!loop.visible || loop.reduced) return false;
   loop.napS = napFor(state, loop.motion, now, clock);
   if (loop.napS > 0) return false;
@@ -169,7 +132,6 @@ function observeView(el: Element, loop: Loop, frames: FrameHandle): Intersection
   return observer;
 }
 
-/** A running loop: `poke` redraws after an input changed, `stop` leaves the clock for good. */
 interface Running {
   poke: () => void;
   stop: () => void;
@@ -184,7 +146,6 @@ const freshLoop = (): Loop => ({
   napS: 0,
 });
 
-/** A timer that wakes a parked mark for its next alarm: set after a draw, cleared on any input. */
 function napTimer(wake: () => void) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const clear = () => {
@@ -198,7 +159,6 @@ function napTimer(wake: () => void) {
   return { set, clear };
 }
 
-/** Joins the shared clock; a mark that rests between alarms sleeps on a timer meanwhile. */
 function joinClock(
   loop: Loop,
   nodes: MarkNodes,
@@ -241,13 +201,6 @@ function startLoop(svg: SVGSVGElement, state: RefObject<AgentMarkState | undefin
   return { poke, stop } satisfies Running;
 }
 
-/**
- * Drives a live mark. Without a state it does nothing at all: no clock, no observer, no listener,
- * so hundreds of still marks cost nothing per frame. Going still puts the resting pose back.
- * @param svg - the mark's svg element.
- * @param state - the state to move in; undefined for the still mark.
- * @param seedKey - a stable identity, so several marks do not move in lockstep.
- */
 export function useMarkPose(
   svg: RefObject<SVGSVGElement | null>,
   state: AgentMarkState | undefined,

@@ -1,31 +1,20 @@
-/**
- * Writes a pose's eye look and state marks to the nodes avatar/OverlayShapes.tsx draws.
- * Attributes only, no re-render.
- */
 import { eyeShapeFrame } from './eyes';
 import { marksFrame, type MarkFrame } from './marks';
 import type { Pose } from './pose';
 import type { EyeFrame } from './slab';
 
-/** The shapes of one eye. */
 interface EyeNodes {
   pill: Element | null;
   arc: Element | null;
   slit: Element | null;
 }
 
-/** The nodes of a live mark's eye shapes and state marks. */
 export interface OverlayNodes {
   eyes: EyeNodes[];
   dots: Element | null;
   bang: Element | null;
 }
 
-/**
- * Finds the overlay nodes once, when the mark goes live.
- * @param svg - the mark's svg element.
- * @returns the nodes.
- */
 export function collectOverlays(svg: SVGSVGElement): OverlayNodes {
   const eyes = [...svg.querySelectorAll("[data-layer='eye']")].map((eye) => ({
     pill: eye.firstElementChild,
@@ -39,7 +28,6 @@ export function collectOverlays(svg: SVGSVGElement): OverlayNodes {
   };
 }
 
-/** A fully opaque node carries no opacity, so a pill at rest is as the still mark draws it. */
 function setOpacity(node: Element | null, opacity: number): void {
   if (opacity === 1) node?.removeAttribute('opacity');
   else node?.setAttribute('opacity', String(opacity));
@@ -61,19 +49,11 @@ function writeMark(group: Element | null, frame: MarkFrame): void {
   frame.parts.forEach((part, i) => group.children[i]?.setAttribute('transform', part));
 }
 
-/** When a frame is drawn: the marks' clock (seconds) and whether they hold still. */
 export interface MarkClock {
   time: number;
   still: boolean;
 }
 
-/**
- * Writes one pose's eye shapes and state marks.
- * @param nodes - the overlay nodes.
- * @param pose - the pose to show.
- * @param eyes - the pills' frames, left and right.
- * @param clock - the marks' clock.
- */
 export function writeOverlays(
   nodes: OverlayNodes,
   pose: Pose,

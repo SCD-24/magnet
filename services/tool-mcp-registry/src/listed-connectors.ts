@@ -5,10 +5,8 @@ import { Zod3Url } from '@magnet/api-contract';
 import { z } from 'zod';
 import { lintDescription } from './lint.js';
 
-/** Maximum length of a pinned tool description, in characters. */
 export const MAX_PINNED_DESCRIPTION_LENGTH = 1024;
 
-/** Directory holding the connector data shipped with the release. */
 export const RELEASE_CONNECTORS_DIR = fileURLToPath(new URL('../connectors', import.meta.url));
 
 const JSON_SUFFIX = '.json';
@@ -24,7 +22,6 @@ const POINTER_RE = /^(\/[^/]*)*$/;
 
 const hostSchema = z.string().regex(HOST_RE);
 
-/** Host names of a connector's code host: lower case, no scheme, no path. */
 const codeHostSchema = z.object({
   webHost: hostSchema,
   gitHosts: z.array(hostSchema).min(1).max(MAX_GIT_HOSTS),
@@ -32,7 +29,6 @@ const codeHostSchema = z.object({
   foldCase: z.boolean().optional(),
 });
 
-/** A read tool call and the JSON pointers into its answer; `vars` are the `$` names args may use. */
 function probeSchema(vars: readonly string[]) {
   const arg = z
     .union([z.string(), z.number(), z.boolean(), z.null()])
@@ -71,7 +67,6 @@ const authSchema = z.object({
   writeScopes: z.array(z.string().min(1)),
 });
 
-/** Schema for one listed-connector data file. */
 export const listedConnectorSchema = z
   .object({
     id: z.string().regex(/^[a-z][a-z0-9-]*$/),
@@ -97,16 +92,12 @@ export const listedConnectorSchema = z
     devRoleIssues(c, ctx);
   });
 
-/** A validated listed connector. */
 export type ListedConnector = z.output<typeof listedConnectorSchema>;
 
-/** A validated catalogue tool. */
 export type ListedTool = ListedConnector['tools'][number];
 
-/** The code host of a validated listed connector. */
 export type ListedCodeHost = z.output<typeof codeHostSchema>;
 
-/** A validated probe: a read tool call plus pointers into its answer. */
 export type ListedProbe = NonNullable<ListedTool['headProbe']>;
 
 const REQUIRED_DEV_ARGS: Record<'open_pr' | 'merge_pr', readonly string[]> = {
@@ -135,7 +126,6 @@ function devToolIssues(c: Shape, t: ListedTool, role: 'open_pr' | 'merge_pr'): s
   return issues;
 }
 
-/** Add an issue for every tool whose devRole lacks what the Policy Guard needs to use it. */
 function devRoleIssues(c: Shape, ctx: z.core.$RefinementCtx): void {
   c.tools.forEach((t, i) => {
     if (t.devRole === undefined) return;
@@ -145,13 +135,11 @@ function devRoleIssues(c: Shape, ctx: z.core.$RefinementCtx): void {
   });
 }
 
-/** A data file that was refused, with the reason. */
 export interface RejectedConnectorFile {
   file: string;
   reason: string;
 }
 
-/** Result of loading listed connectors. */
 export interface ListedConnectorsResult {
   connectors: ListedConnector[];
   rejected: RejectedConnectorFile[];
@@ -184,13 +172,6 @@ async function loadOptionalDir(dir: string): Promise<FileOutcome[]> {
   }
 }
 
-/**
- * Load the listed connectors shipped with the release plus any operator entries.
- * A bad operator file is reported in `rejected` and never removes release entries;
- * an operator entry whose id matches an earlier one is rejected.
- * @param operatorDir - LISTED_CONNECTORS_DIR, when configured.
- * @param releaseDir - release data directory (overridable for tests).
- */
 export async function loadListedConnectors(
   operatorDir?: string,
   releaseDir: string = RELEASE_CONNECTORS_DIR,

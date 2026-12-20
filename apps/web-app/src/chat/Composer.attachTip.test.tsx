@@ -13,7 +13,6 @@ function hover(): void {
 }
 
 function focusByKeyboard(): void {
-  // jsdom does not track the input modality: stand in for :focus-visible.
   const button = attach();
   const matches = jest.spyOn(button, 'matches').mockImplementation((s) => s === ':focus-visible');
   fireEvent.focus(button);
@@ -49,7 +48,6 @@ describe('the attach button tooltip', () => {
     fireEvent.pointerLeave(attach());
     act(() => void jest.advanceTimersByTime(ATTACH_TIP_DELAY_MS * 2));
     expect(tip()).toBeNull();
-    // jsdom has no PointerEvent, so the init dictionary would drop pointerType.
     const enter = createEvent.pointerEnter(attach());
     Object.defineProperty(enter, 'pointerType', { value: 'touch' });
     fireEvent(attach(), enter);

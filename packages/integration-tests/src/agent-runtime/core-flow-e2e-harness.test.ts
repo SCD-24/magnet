@@ -1,8 +1,3 @@
-/*
- * Guards for the core-flow harness (#261): the environment each real service is started with is
- * the dev manifest's own (deploy/services.yaml via buildServiceList) with ONLY host:port values
- * (and the scheme of in-process https:// endpoints) rewritten, and the harness starts both services through their real `start()`.
- */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
@@ -23,7 +18,6 @@ const TARGETS: Targets = {
   memory: '127.0.0.1:41003',
   temporal: '127.0.0.1:41004',
 };
-// The in-process listeners are plaintext, so an https:// manifest endpoint is served as http://.
 const HOST_PORT = /(?:https?:\/\/)?(?:localhost|127\.0\.0\.1):\d+/g;
 
 const entries = (env: Record<string, string>): string[] =>
@@ -31,7 +25,6 @@ const entries = (env: Record<string, string>): string[] =>
     .map(([key, value]) => `${key}=${value.replace(HOST_PORT, '<host:port>')}`)
     .sort();
 
-/** Empty string when equal; otherwise the `-expected` / `+actual` lines that differ. */
 function diff(expected: string[], actual: string[]): string {
   const lines = [
     ...expected.filter((line) => !actual.includes(line)).map((line) => `- ${line}`),
@@ -45,11 +38,9 @@ describe('core-flow harness environment', () => {
     '%s starts with the manifest env: its non-empty keys, only host:port rewritten',
     (service) => {
       const { manifest: all, env, rewrites } = deriveEnv(service, DB_URL, TARGETS);
-      // Policy-guard (agent-runtime) and computer-runtime wiring need real peers and certs: left out in-process.
       const manifest = Object.fromEntries(
         Object.entries(all).filter(([key]) => !isWiredOut(service, key)),
       );
-      // The service's own PORT is the one host:port value that is not a URL: ephemeral in-process.
       const expected = entries({
         ...Object.fromEntries(Object.entries(manifest).filter(([, v]) => v !== '')),
         PORT: '0',
@@ -60,7 +51,6 @@ describe('core-flow harness environment', () => {
           .filter((key) => manifest[key] !== '')
           .sort(),
       );
-      // Every rewritten value points at an in-process listener, never a localhost dev default.
       expect(Object.values(env).filter((value) => value.includes('localhost'))).toEqual([]);
       expect(Object.values(rewrites)).toContain(TARGETS.registry);
       expect(env['PORT']).toBe('0');

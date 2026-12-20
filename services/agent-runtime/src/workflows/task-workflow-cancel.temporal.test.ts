@@ -6,7 +6,6 @@ import { CHANNEL, type Harness, startHarness } from './task-workflow-harness.js'
 
 type Started = Awaited<ReturnType<Harness['start']>>;
 
-/** A promise plus its resolver, to learn when an activity was reached. */
 function signalled(): { reached: Promise<void>; reach: () => void } {
   let reach = (): void => undefined;
   const reached = new Promise<void>((resolve) => {
@@ -20,12 +19,9 @@ const CANCELLED_EVENT = {
   type: 'task.cancelled',
   payload: { taskId: 'T', agentId: 'A', threadId: 'TH', reason: 'user' },
 };
-/** Built-in query every workflow answers; used only to wait until the workflow caught up. */
 const STACK_TRACE_QUERY = '__stack_trace';
-/** Longest wait for the workflow to park on its control-wait timer, in milliseconds. */
 const PARK_TIMEOUT_MS = 30_000;
 
-/** Timers a workflow history has started: one per wait that parked on a timeout. */
 function timersStarted(history: unknown): number {
   const events = (history as { events?: { timerStartedEventAttributes?: unknown }[] }).events;
   return (events ?? []).filter((e) => e.timerStartedEventAttributes != null).length;
@@ -55,7 +51,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
     h.failStatus.clear();
   });
 
-  /** Once `reached`, stop the task as the cancel subscriber does: the reason, then the cancel. */
   async function stopAt(handle: Started, reached: Promise<void>) {
     await reached;
     await handle.signal(TASK_CANCEL_SIGNAL, { reason: 'user' });
@@ -64,10 +59,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
     return (await handle.describe()).status.name;
   }
 
-  /**
-   * Stop the task once `reached`, as stopAt does, without waiting for its end. Resolves once the
-   * workflow has applied the cancel: a query is answered only after the pending events are.
-   */
   async function stopLate(handle: Started, reached: Promise<void>): Promise<void> {
     await reached;
     await handle.signal(TASK_CANCEL_SIGNAL, { reason: 'user' });
@@ -75,7 +66,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
     await handle.query(STACK_TRACE_QUERY);
   }
 
-  /** What a task whose reply won the race leaves: done, task.completed, delivered, no cancel. */
   async function expectFinished(handle: Started, result: unknown): Promise<void> {
     expect(result).toEqual({ replyEventId: 'R' });
     expect((await handle.describe()).status.name).toBe('COMPLETED');
@@ -86,7 +76,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
     expect(h.calls).not.toContain('status:failed');
   }
 
-  /** What every user-cancelled task leaves: cancelled, task.cancelled, no failure, no reply. */
   function expectStopped(status: string): void {
     expect(status).toBe('CANCELLED');
     expect(h.calls).toContain('status:cancelled');
@@ -121,7 +110,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
         waiting.reach();
         return Promise.resolve(true);
       };
-      // More failures than any bounded retry used to allow (5 attempts).
       h.cancelFailures.remaining = 6;
       expectStopped(await stopAt(await h.start(), waiting.reached));
       expect(h.cancelFailures.remaining).toBe(0);
@@ -150,7 +138,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
       const release = signalled();
       h.step.impl = () => {
         running.reach();
-        // The worker's reply commits; the activity's own completion is still on its way.
         h.committed.end = { kind: 'replied', replyEventId: 'R' };
         return release.reached.then(() => ({ kind: 'replied', replyEventId: 'R' }));
       };
@@ -190,7 +177,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
   it(
     'completes a task the cancel reached while it was finishing: done, task.completed, delivered',
     async () => {
-      // 'done' is written, but the workflow is still in that activity when the cancel lands.
       const release = h.holdStatus('done');
       const finished = h.statusSeen('done');
       const handle = await h.start(false, { channel: CHANNEL });
@@ -224,11 +210,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow user cancel', () => {
     async () => {
       h.step.impl = () => Promise.resolve({ kind: 'awaiting_control', state: STATE });
       const handle = await h.start();
-      // Stopping at the status write races the entry lock read, and the time-skipping test server
-      // rejects a cancel request for an activity that completed meanwhile and never retries that
-      // workflow task. So the cancel waits for the timer instead; the status-write-to-entry-read
-      // window is no longer hit here (a test-server limit), and the real-server 60/60 run is the
-      // only check on it.
       const parked = vi.waitFor(
         async () => expect(timersStarted(await handle.fetchHistory())).toBe(1),
         {

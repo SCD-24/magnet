@@ -4,7 +4,6 @@ import { accountSuspended, skipIfSuspended } from './account-suspended.js';
 
 const USER = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 
-/** A client whose account-status lookup answers `rows`, or fails with `error`. */
 function client(rows: { status: string }[], error?: Error) {
   const query = vi
     .fn()

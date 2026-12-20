@@ -8,7 +8,6 @@ const RAIL_LOADING = 'nav.rail[aria-busy=true]';
 
 type Mode = 'fail-once' | 'fail' | 'delay';
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -22,7 +21,6 @@ async function fault(request: APIRequestContext, mode: Mode): Promise<void> {
   expect(response.ok()).toBe(true);
 }
 
-/** Opens the app with the live-stream WebSocket stubbed; does not wait for any state. */
 async function open(page: Page): Promise<void> {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
   await page.goto('/');
@@ -40,7 +38,6 @@ function retryButton(page: Page) {
 
 type Box = { x: number; y: number; width: number; height: number } | null;
 
-/** Asserts two bounding boxes match within the layout tolerance. */
 function expectSameBox(before: Box, after: Box): void {
   for (const key of ['x', 'y', 'width', 'height'] as const) {
     const delta = Math.abs((after?.[key] ?? 0) - (before?.[key] ?? 0));
@@ -104,7 +101,6 @@ function errorTests(): void {
   });
 }
 
-/** Asserts a box lies fully inside the mobile viewport. */
 function expectWithinViewport(box: Box): void {
   expect(box?.x).toBeGreaterThanOrEqual(0);
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(MOBILE_VIEWPORT.width);

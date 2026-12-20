@@ -55,7 +55,6 @@ const stored = () =>
     open: boolean;
     agentIds: string[];
   }[];
-/** The text of every polite status region on the page. */
 const said = (): string[] => screen.getAllByRole('status').map((el) => el.textContent ?? '');
 const flush = () =>
   act(async () => {

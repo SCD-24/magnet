@@ -1,5 +1,3 @@
-//! Policy Guard binary: health endpoint plus the mTLS `PolicyGuard` gRPC server.
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -17,21 +15,15 @@ use policy_guard::sweep::run_sweep_loop;
 use policy_guard::token::{load_root_key, run_push_loop, Keyring, SharedKeyring};
 use service_kit::mtls::MtlsConfig;
 
-/// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "policy-guard";
-/// Default health HTTP port.
 const DEFAULT_PORT: u16 = 4200;
-/// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4201;
-/// Production marker: a plaintext gRPC peer refuses to start when this is `production`.
 const NODE_ENV: &str = "NODE_ENV";
 
-/// Whether the stack is marked as production (`NODE_ENV=production`).
 fn is_production() -> bool {
     std::env::var(NODE_ENV).as_deref() == Ok("production")
 }
 
-/// Every outbound gRPC peer as `(setting, url)`; only `COMPUTER_KEYS_URL` may be unset.
 fn grpc_peers(cfg: &Config) -> [(&'static str, Option<&str>); 7] {
     [
         ("PRINCIPALS_URL", Some(cfg.principals_url.as_str())),
@@ -44,8 +36,6 @@ fn grpc_peers(cfg: &Config) -> [(&'static str, Option<&str>); 7] {
     ]
 }
 
-/// Connects to the Temporal frontend: with mTLS when `TEMPORAL_TLS_*` is set (an `http://`
-/// address is then refused), in plaintext otherwise.
 fn connect_temporal(cfg: &Config) -> Result<TemporalSignals, Box<dyn std::error::Error>> {
     let (address, namespace) = (&cfg.temporal_address, &cfg.temporal_namespace);
     let signals = match &cfg.temporal_tls {
@@ -69,7 +59,6 @@ fn connect_temporal(cfg: &Config) -> Result<TemporalSignals, Box<dyn std::error:
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // First: every TLS config below, and tonic, take the process default provider.
     service_kit::tls_provider::install_default()?;
     service_kit::init_tracing_from_env(SERVICE_NAME);
     let port = service_kit::env_or("PORT", DEFAULT_PORT);

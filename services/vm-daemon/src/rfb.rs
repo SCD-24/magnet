@@ -1,13 +1,3 @@
-//! Input filter for the RFB (RFC 6143) client-to-server stream of a desktop viewer.
-//!
-//! The filter follows the handshake, then splits the stream into messages and drops every input
-//! message (key, pointer, clipboard, resize, xvp, QEMU extended key) unless input is allowed when
-//! that message starts; everything else passes through byte-exact. Input that stops being allowed
-//! while an allowed input message's payload is still arriving closes the stream. The stream is parsed, not
-//! pattern-matched, so a message cannot be smuggled across chunk borders. Anything unsupported or
-//! unknown is an [`RfbProtocolError`] and the stream must be closed (fail closed). Mirrors
-//! `services/platform-api/src/rfb-filter.ts`.
-
 use std::fmt;
 
 const MSG_SET_PIXEL_FORMAT: u8 = 0;
@@ -30,13 +20,11 @@ const SUPPORTED_VERSIONS: [&[u8]; 2] = [b"RFB 003.007\n", b"RFB 003.008\n"];
 const QEMU_KEY_BYTES: usize = 12;
 const SET_ENCODING_BYTES: usize = 4;
 const SCREEN_BYTES: usize = 16;
-/// Offsets of the length fields inside message heads.
 const ENCODING_COUNT_AT: usize = 2;
 const CUT_LENGTH_AT: usize = 4;
 const FENCE_LENGTH_AT: usize = 8;
 const SCREEN_COUNT_AT: usize = 6;
 
-/// The viewer's byte stream is not a well-formed RFB client stream the filter supports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RfbProtocolError(pub &'static str);
 
@@ -57,7 +45,6 @@ enum Phase {
     Messages,
 }
 
-/// Bytes of a message needed to know its total length.
 fn head_bytes(kind: u8) -> Option<usize> {
     match kind {
         MSG_SET_PIXEL_FORMAT => Some(20),
@@ -95,7 +82,6 @@ fn is_input(head: &[u8]) -> bool {
     ) || (head[0] == MSG_QEMU && head[1] == QEMU_EXTENDED_KEY)
 }
 
-/// Server-side filter state for one viewer stream.
 #[derive(Debug)]
 pub struct RfbInputFilter {
     phase: Phase,
@@ -118,20 +104,11 @@ impl Default for RfbInputFilter {
 }
 
 impl RfbInputFilter {
-    /// A filter at the start of a stream (before the client's `ProtocolVersion`).
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Feeds viewer bytes and returns the bytes that may be forwarded to the desktop.
-    /// `allow_input` is asked once per input message, when its head is complete, and again for
-    /// each further part of the payload of an input message it allowed.
-    ///
-    /// # Errors
-    /// On an unsupported version, security type, QEMU message or an unknown message type, or
-    /// when input stops being allowed during an allowed input message's payload; the stream must
-    /// then be closed, nothing of `chunk` is to be forwarded.
     pub fn push(
         &mut self,
         chunk: &[u8],

@@ -15,14 +15,12 @@ const COUNT = 'SELECT * FROM registry.count_accounts()';
 
 type Counts = { total: number; approved: number; active_30d: number };
 
-/** Runs the ensure_user sign-in path as the registry service. */
 async function signIn(c: pg.Client, id: string, subject: string): Promise<void> {
   await c.query('SET LOCAL ROLE registry_service');
   await c.query(ensure, [id, 'iss', subject, `u${id.slice(-2)}`, null, false, null, false]);
   await c.query('RESET ROLE');
 }
 
-/** Reads or sets last_seen_at as registry_owner (the table is FORCE RLS). */
 async function seenAt(c: pg.Client, id: string, set?: string): Promise<Date | null> {
   await c.query('SET LOCAL ROLE registry_owner');
   if (set !== undefined) {
@@ -54,19 +52,16 @@ describe.skipIf(!dbUrl)('user last_seen_at and count_accounts (0247) (integratio
       const first = await seenAt(c, fixture('1'));
       expect(first).toBeInstanceOf(Date);
 
-      // Seen an hour ago: a second sign-in leaves the stamp alone.
       const hourAgo = await seenAt(c, fixture('1'), new Date(Date.now() - 3_600_000).toISOString());
       await signIn(c, fixture('1'), 'ls-1');
       expect((await seenAt(c, fixture('1')))?.getTime()).toBe(hourAgo?.getTime());
 
-      // Seen two days ago: the next sign-in moves it to now.
       const old = new Date(Date.now() - 2 * 86_400_000);
       await seenAt(c, fixture('1'), old.toISOString());
       await signIn(c, fixture('1'), 'ls-1');
       const moved = await seenAt(c, fixture('1'));
       expect(moved?.getTime()).toBeGreaterThan(old.getTime() + 86_400_000);
 
-      // A user from before the column (NULL) is stamped on the next sign-in.
       await c.query('SET LOCAL ROLE registry_owner');
       await c.query('UPDATE registry."user" SET last_seen_at = NULL WHERE id = $1', [fixture('1')]);
       await c.query('RESET ROLE');
@@ -81,7 +76,6 @@ describe.skipIf(!dbUrl)('user last_seen_at and count_accounts (0247) (integratio
       await signIn(c, fixture('1'), 'ct-1');
       await signIn(c, fixture('2'), 'ct-2');
       await signIn(c, fixture('3'), 'ct-3');
-      // 1 stays pending, 2 is approved, 3 has no status row (reads as not approved).
       await c.query('SET LOCAL ROLE registry_service');
       await c.query('SELECT registry.decide_account($1, $2, $3)', [
         fixture('9'),
@@ -92,7 +86,6 @@ describe.skipIf(!dbUrl)('user last_seen_at and count_accounts (0247) (integratio
       await c.query('SET LOCAL ROLE registry_owner');
       await c.query('DELETE FROM registry.account_status WHERE user_id = $1', [fixture('3')]);
       await c.query('RESET ROLE');
-      // 1 seen now, 2 seen 29 days ago, 3 seen 31 days ago.
       await seenAt(c, fixture('2'), new Date(Date.now() - 29 * 86_400_000).toISOString());
       await seenAt(c, fixture('3'), new Date(Date.now() - 31 * 86_400_000).toISOString());
 
@@ -120,7 +113,6 @@ describe.skipIf(!dbUrl)('user last_seen_at and count_accounts (0247) (integratio
       await signIn(c, fixture('1'), 'gr-1');
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE registry_service');
-      // The service role sees no rows of the FORCE RLS table directly, so the function is the only way.
       const direct = await c.query('SELECT id FROM registry."user"');
       expect(direct.rows).toEqual([]);
       await c.query('RESET ROLE');

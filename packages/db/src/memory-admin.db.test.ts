@@ -44,15 +44,12 @@ describe.skipIf(!dbUrl)('0047_memory_admin (integration)', () => {
         (await c.query("UPDATE memory.memory_item SET content = 'y' WHERE id = $1", [fixture('1')]))
           .rowCount,
       ).toBe(1);
-      // A direct INSERT carrying A's user_id under B's app.user_id fails the WITH CHECK.
       await asTenant(c, B);
       await expectDenied(c, ITEM_SQL, [fixture('3'), fixture('2'), A], PG_INSUFFICIENT_PRIVILEGE);
-      // B cannot see, update or delete A's row.
       const upd = "UPDATE memory.memory_item SET content = 'z' WHERE id = $1";
       expect((await c.query(upd, [fixture('1')])).rowCount).toBe(0);
       const del = 'DELETE FROM memory.memory_item WHERE id = $1';
       expect((await c.query(del, [fixture('1')])).rowCount).toBe(0);
-      // An UPDATE cannot move a row to another tenant.
       await asTenant(c, A);
       await expectDenied(
         c,

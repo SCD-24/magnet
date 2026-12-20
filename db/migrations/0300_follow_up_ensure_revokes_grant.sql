@@ -1,19 +1,5 @@
--- Owning component: operational-store (the pull request follow-up routine; additive, idempotent).
--- Refs #860 (infosec low on #1333). A routine's grant (0299) is bound by spec_hash to the agent, kind,
--- event filter and prompt; the schedule is not in the hash, so routines-store revokes the active
--- grant whenever a user edit changes cron, timezone or delivery. scheduling.plan_follow_up_ensure
--- (0243) also rewrites cron (v_cron, from the cadence argument) when it switches an off plan routine
--- back on, and did not revoke the grant, so a grant could outlive a change of schedule. ensure now
--- revokes the routine's active grant, in the same transaction, when the cron it writes differs from
--- the stored one. A routine whose cron is unchanged keeps its grant, as in the
--- store. revoked_at is set once (0299 trigger); only an active grant (revoked_at IS NULL) is touched.
--- Nothing else changes from 0243: only the function is replaced, with the owner and grants of 0212
--- and 0243. The four-argument wrapper (0212) calls this function. 0243 itself is not edited.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- ensure with a cadence -> whether the plan's routine is enabled. NULL plan, agent or label, or
--- days outside 1..30: 'plan_invalid'. p_minutes 15 or 60 gives that cadence, anything else 30.
 CREATE OR REPLACE FUNCTION scheduling.plan_follow_up_ensure(
   p_plan_id public.ulid, p_agent_id public.ulid, p_label text, p_days integer, p_minutes integer)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER

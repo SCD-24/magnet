@@ -14,14 +14,12 @@ import type { HostRoute } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { taskCreatedOf } from './task-created.js';
 
-/** Fields of a secret created directly by its owner; the value is not one of them. */
 export interface NewSecret {
   name: string;
   host: string;
   scheme: SecretScheme;
   header?: string | undefined;
   username?: string | undefined;
-  /** The headers of a `headers` secret. */
   injections?: UserSecretRow['injections'] | undefined;
   pathPrefixes: string[];
   agentIds: string[];
@@ -29,7 +27,6 @@ export interface NewSecret {
   respectExistingAuth: boolean;
 }
 
-/** A write that clashes with a live secret's route; the message names that secret. */
 export class RouteConflict extends Error {
   constructor(
     readonly secret: string,
@@ -39,7 +36,6 @@ export class RouteConflict extends Error {
   }
 }
 
-/** The live secret a new one would clash with, and where: a path prefix or the host default. */
 export interface RouteClash {
   name: string;
   where: string;
@@ -49,17 +45,12 @@ const COLUMNS = `id, user_id, name, host, scheme, header, username, status, reas
   requested_by_agent, task_id, created_at, updated_at, set_at,
   path_prefixes, agent_ids, unscoped_default, respect_existing_auth, injections, ask_each_time,
   allow_unattended`;
-/** The route trigger's per-(user, host) advisory lock (migration 0169, seed 169), same key. */
 const HOST_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended($1::text || '|' || $2::text, 169))`;
 const LOCK_SQL = `SELECT ${COLUMNS} FROM runtime.user_secret
   WHERE user_id = $1 AND id = $2 FOR UPDATE`;
 const REPLACE_SQL = `UPDATE runtime.user_secret SET status = 'set', set_at = now(),
   updated_at = now() WHERE user_id = $1 AND id = $2 AND status = 'set' RETURNING ${COLUMNS}`;
 
-/**
- * A row as the API lists it. The row never holds the value, so none can leak through here.
- * @param row - the stored row.
- */
 export function toSummary(row: UserSecretRow): SecretSummary {
   return {
     id: row.id,
@@ -82,12 +73,6 @@ export function toSummary(row: UserSecretRow): SecretSummary {
   };
 }
 
-/**
- * Keep the rows with the given status and task.
- * @param rows - the caller's rows.
- * @param status - keep only this status when given.
- * @param taskId - keep only this task's rows when given.
- */
 export function filterSecrets(
   rows: UserSecretRow[],
   status: SecretStatus | undefined,
@@ -100,16 +85,6 @@ export function filterSecrets(
   );
 }
 
-/**
- * The listed rows ({@link filterSecrets}) as summaries, each with the thread of its task, so a
- * chat shows a pending request whose task is older than the history it loaded. The task.created
- * events are read as the pool's own role (platform_api_reader) under the user's RLS context, in
- * their own transaction: platform_api_secrets may not read the event log.
- * @param pool - connection pool.
- * @param userId - tenant id.
- * @param rows - the caller's rows.
- * @param filters - the list's status and task filters.
- */
 export async function listedSummaries(
   pool: pg.Pool,
   userId: string,
@@ -124,14 +99,6 @@ export async function listedSummaries(
   return listed.map((r) => ({ ...toSummary(r), threadId: threads.get(r.task_id ?? '') ?? null }));
 }
 
-/**
- * Read one of the user's secrets and lock it until the transaction ends, so a concurrent revoke
- * or replace waits for this one.
- * @param client - a client running under the user's RLS context, inside its transaction.
- * @param userId - tenant id.
- * @param id - the secret row id (a uuid).
- * @returns the row, or null when it is unknown or another user's.
- */
 export async function lockUserSecret(
   client: pg.PoolClient,
   userId: string,
@@ -140,13 +107,6 @@ export async function lockUserSecret(
   return (await client.query<UserSecretRow>(LOCK_SQL, [userId, id])).rows[0] ?? null;
 }
 
-/**
- * {@link lockUserSecret} for a write that needs a live row.
- * @param client - a client running under the user's RLS context, inside its transaction.
- * @param userId - tenant id.
- * @param id - the secret row id (a uuid).
- * @returns the locked row, 'unknown' when there is none, or 'revoked'.
- */
 export async function lockLiveSecret(
   client: pg.PoolClient,
   userId: string,
@@ -157,14 +117,6 @@ export async function lockLiveSecret(
   return row.status === 'revoked' ? 'revoked' : row;
 }
 
-/**
- * Insert a secret as already set. The caller then stores the value and lets the transaction
- * roll back when that fails: the role has no DELETE, so a rollback is the only way to undo this.
- * @param client - a client running under the user's RLS context, inside its transaction.
- * @param userId - tenant id.
- * @param input - the secret's metadata.
- * @returns the new row.
- */
 export async function insertSetSecret(
   client: pg.PoolClient,
   userId: string,
@@ -183,12 +135,6 @@ export async function insertSetSecret(
   return set ?? pending;
 }
 
-/**
- * Mark a pending or already set secret as set now, once its value is in Vault.
- * @param client - a client running under the user's RLS context.
- * @param row - the locked row; not revoked.
- * @returns the updated row.
- */
 export async function markValueStored(
   client: pg.PoolClient,
   row: UserSecretRow,
@@ -197,12 +143,6 @@ export async function markValueStored(
   return (await client.query<UserSecretRow>(REPLACE_SQL, [row.user_id, row.id])).rows[0] ?? row;
 }
 
-/**
- * Mark a secret revoked. A row that is already revoked is returned unchanged.
- * @param client - a client running under the user's RLS context.
- * @param row - the locked row.
- * @returns the revoked row.
- */
 export async function markRevoked(
   client: pg.PoolClient,
   row: UserSecretRow,
@@ -210,7 +150,6 @@ export async function markRevoked(
   return (await markSecretRevoked(client, row.user_id, row.id)) ?? row;
 }
 
-/** A row as the gateway's host index stores it; the handle is the secret's `user.<name>`. */
 function toHostRoute(row: UserSecretRow): HostRoute {
   return {
     ...{ handle: `user.${row.name}`, prefixes: row.path_prefixes, agents: row.agent_ids },
@@ -219,20 +158,6 @@ function toHostRoute(row: UserSecretRow): HostRoute {
   } as HostRoute;
 }
 
-/**
- * The routes of the user's set secrets on a row's host once this write is done: every other set
- * secret, plus the row itself when `keep` is true (a value is being stored) and not when it is
- * being revoked. Pending and revoked rows never route.
- *
- * Takes the host's per-(user, host) advisory lock first, held to the end of the transaction, so
- * the read, the gateway write that follows it and the commit are one unit per host: a concurrent
- * writer of the same host waits and then reads what this one committed. The route trigger only
- * takes this lock when a routing column changes, so a write of `ask_each_time` alone, a value
- * upload or a revoke would otherwise read stale routes and the last gateway write would win.
- * @param client - a client running under the user's RLS context.
- * @param row - the locked row the write is about.
- * @param keep - whether the row itself is a route after the write.
- */
 export async function hostRoutes(
   client: pg.PoolClient,
   row: UserSecretRow,
@@ -244,13 +169,6 @@ export async function hostRoutes(
   return routes.map(toHostRoute);
 }
 
-/**
- * What a gateway write for the row's host carries: the host's routes after the write, and a fresh
- * generation. Locks the host ({@link hostRoutes}) first, so the generation is taken under it.
- * @param client - a client running under the user's RLS context.
- * @param row - the locked row the write is about.
- * @param keep - whether the row itself is a route after the write.
- */
 export async function hostWrite(
   client: pg.PoolClient,
   row: UserSecretRow,
@@ -260,7 +178,6 @@ export async function hostWrite(
   return { routes, generation: await hostGeneration(client) };
 }
 
-/** The prefixes in canonical form for the host (the schema already validated them). */
 export function canonicalPrefixes(prefixes: string[], host: string): string[] {
   return prefixes.map((raw) => {
     const res = normalizePrefix(raw, host);
@@ -268,44 +185,18 @@ export function canonicalPrefixes(prefixes: string[], host: string): string[] {
   });
 }
 
-/**
- * The next number of the sequence (migration 0333). A sequence is not undone by a rollback, so a
- * number handed out in a transaction that later rolled back (a gateway call that timed out) is
- * never handed out again, whatever the database clock does.
- */
 const GENERATION_SQL = `SELECT nextval('runtime.user_secret_generation_seq')::bigint AS generation`;
 
-/**
- * The write generation for the gateway call that follows: the next value of
- * `runtime.user_secret_generation_seq`, seeded above the database clock in microseconds and above
- * every generation handed out before (#127). Take it after {@link hostRoutes} has locked the host:
- * writers of one host then run one at a time, so a later lock holder always gets a higher number.
- * The gateway refuses a write that carries a lower number than the host index or credential it
- * finds, so a timed-out request that lands late cannot overwrite a newer change; and because the
- * number survives a rollback and a clock that stepped back, a later write never carries the number
- * of an earlier one that timed out. (About 1.8e15 today; the sequence stops at 2^53 - 1, the
- * largest number the gateway takes, instead of going above it.)
- * @param client - the client that holds the host lock.
- * @returns the generation, above zero.
- */
 export async function hostGeneration(client: pg.PoolClient): Promise<bigint> {
   const { rows } = await client.query<{ generation: string }>(GENERATION_SQL);
   return BigInt(rows[0]?.generation ?? 1);
 }
 
-/** The first key two secrets share: a prefix, else the host default. */
 function sharedKey(input: Pick<NewSecret, 'pathPrefixes'>, other: UserSecretRow): string {
   const prefix = input.pathPrefixes.find((p) => other.path_prefixes.includes(p));
   return prefix === undefined ? 'the host default' : `prefix ${prefix}`;
 }
 
-/**
- * The live secret on the host that a new secret would clash with, if any.
- * @param client - a client running under the user's RLS context.
- * @param userId - tenant id.
- * @param input - the new secret, or the routing a secret would get.
- * @param exceptId - a row to leave out: the secret being changed.
- */
 export async function findRouteClash(
   client: pg.PoolClient,
   userId: string,
@@ -324,14 +215,6 @@ export async function findRouteClash(
   return other === undefined ? null : { name: other.name, where: sharedKey(input, other) };
 }
 
-/**
- * Change the routing of a locked live secret. A clash with another live secret on its host
- * throws a {@link RouteConflict} and nothing is written.
- * @param client - a client running under the user's RLS context, inside its transaction.
- * @param row - the locked row; not revoked.
- * @param patch - the fields to change; prefixes are made canonical for the row's host here.
- * @returns the updated row.
- */
 export async function changeRouting(
   client: pg.PoolClient,
   row: UserSecretRow,

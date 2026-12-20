@@ -12,16 +12,13 @@ const BAD_CRON = 'Not a valid cron expression. Use five fields, for example 0 9 
 const BAD_TIME = 'Choose a time.';
 const BAD_MINUTE = 'Minute must be between 0 and 59.';
 
-/** How often a routine repeats; `custom` is a free-form cron expression. */
 export type PresetId = 'hourly' | 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'custom';
 
-/** A choice of the "Repeats" control. */
 export interface PresetOption {
   id: PresetId;
   label: string;
 }
 
-/** The "Repeats" choices in display order. */
 export const PRESETS: readonly PresetOption[] = [
   { id: 'hourly', label: 'Hourly' },
   { id: 'daily', label: 'Daily' },
@@ -31,7 +28,6 @@ export const PRESETS: readonly PresetOption[] = [
   { id: 'custom', label: 'Custom' },
 ];
 
-/** Weekday names by cron number (0 = Sunday). */
 export const WEEKDAY_NAMES = [
   'Sunday',
   'Monday',
@@ -42,22 +38,15 @@ export const WEEKDAY_NAMES = [
   'Saturday',
 ] as const;
 
-/** A schedule as the form edits it: the preset and the detail fields every preset reads from. */
 export interface Schedule {
   preset: PresetId;
-  /** Minute past the hour; used by Hourly. */
   minute: number;
-  /** Time of day as HH:MM; used by Daily, Weekdays, Weekly and Monthly. */
   time: string;
-  /** Day of the week, 0 = Sunday; used by Weekly. */
   weekday: number;
-  /** Day of the month, 1-28; used by Monthly. */
   monthDay: number;
-  /** Cron text; used by Custom. */
   custom: string;
 }
 
-/** The schedule a new routine starts with: every day at 09:00. */
 export const DEFAULT_SCHEDULE: Schedule = {
   preset: 'daily',
   minute: 0,
@@ -71,7 +60,6 @@ function pad(value: number): string {
   return String(value).padStart(PAD_WIDTH, '0');
 }
 
-/** Hour and minute of an HH:MM string, or null when it is not a valid time. */
 function timeParts(time: string): { hour: number; minute: number } | null {
   const match = /^(\d{1,2}):(\d{2})$/.exec(time);
   if (!match) return null;
@@ -90,11 +78,6 @@ function dailyFields(time: string): string | null {
   return parts && `${parts.minute} ${parts.hour}`;
 }
 
-/**
- * The cron expression of a schedule.
- * @param schedule - the preset and its detail.
- * @returns the cron text; '' when the preset's detail is not valid yet.
- */
 export function buildCron(schedule: Schedule): string {
   const { preset, minute, time, weekday, monthDay, custom } = schedule;
   if (preset === 'custom') return custom.trim();
@@ -107,7 +90,6 @@ export function buildCron(schedule: Schedule): string {
   return `${at} ${monthDay} * *`;
 }
 
-/** Number in [min, max] from a cron field made only of digits, else null. */
 function field(text: string | undefined, max: number, min = 0): number | null {
   if (text === undefined || !/^\d{1,2}$/.test(text)) return null;
   const value = Number(text);
@@ -122,7 +104,6 @@ function customSchedule(cron: string): Schedule {
   return { ...DEFAULT_SCHEDULE, preset: 'custom', custom: cron };
 }
 
-/** Preset for `minute hour * * dow` expressions with a plain minute and hour, else null. */
 function timedSchedule(fields: string[], cron: string): Schedule | null {
   const minute = field(fields[0], MINUTE_MAX);
   const hour = field(fields[1], HOUR_MAX);
@@ -138,12 +119,6 @@ function timedSchedule(fields: string[], cron: string): Schedule | null {
   return null;
 }
 
-/**
- * The form schedule that produces `cron`: a preset when the expression is exactly one, else Custom
- * holding the expression unchanged.
- * @param cron - a stored cron expression.
- * @returns the schedule to edit.
- */
 export function parseCron(cron: string): Schedule {
   const fields = cron.trim().split(/\s+/);
   if (fields.length !== CRON_FIELDS) return customSchedule(cron);
@@ -154,11 +129,6 @@ export function parseCron(cron: string): Schedule {
   return timedSchedule(fields, cron) ?? customSchedule(cron);
 }
 
-/**
- * Validates a cron expression with the same rules the API applies (the CreateRoutine contract).
- * @param cron - the expression.
- * @returns a message for the user, or null when it is valid.
- */
 export function cronError(cron: string): string | null {
   if (cron.trim() === '') return NO_CRON;
   const probe = { agent_id: 'probe', name: 'probe', kind: 'schedule', prompt: 'probe', cron };
@@ -167,18 +137,12 @@ export function cronError(cron: string): string | null {
   return result.error.issues.some((issue) => issue.path[0] === 'cron') ? BAD_CRON : null;
 }
 
-/**
- * Why a schedule cannot be saved yet.
- * @param schedule - the schedule being edited.
- * @returns a message for the user, or null when the schedule is valid.
- */
 export function scheduleError(schedule: Schedule): string | null {
   if (schedule.preset === 'custom') return cronError(schedule.custom);
   if (schedule.preset === 'hourly') return isMinute(schedule.minute) ? null : BAD_MINUTE;
   return timeParts(schedule.time) === null ? BAD_TIME : null;
 }
 
-/** The viewer's timezone, or UTC when the browser does not say. */
 export function browserTimezone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || UTC;
@@ -187,11 +151,6 @@ export function browserTimezone(): string {
   }
 }
 
-/**
- * IANA timezone names for the picker, always including UTC and `current`.
- * @param current - the timezone that must be selectable.
- * @returns sorted distinct names.
- */
 export function timezoneOptions(current: string): string[] {
   const intl = Intl as { supportedValuesOf?: (key: string) => string[] };
   const known = intl.supportedValuesOf ? intl.supportedValuesOf('timeZone') : [];

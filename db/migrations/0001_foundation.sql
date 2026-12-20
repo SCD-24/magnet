@@ -1,4 +1,3 @@
--- Owning component: operational-store (foundation shared by all stores).
 CREATE EXTENSION IF NOT EXISTS vector;
 
 DO $$

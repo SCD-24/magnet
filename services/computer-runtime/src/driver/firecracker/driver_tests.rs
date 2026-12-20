@@ -1,6 +1,3 @@
-//! Tests of `ImageDriver` that need no KVM: observation of the filesystem, refusal paths,
-//! the per-VM lock, archiving, stop and cleanup with stand-in processes. Adoption: `adopt_tests.rs`.
-
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixListener;
 use tokio::task::JoinHandle;
@@ -34,7 +31,6 @@ pub(super) fn layout(env: &Env) -> VmLayout {
     VmLayout::new(&env.cfg, ID).unwrap()
 }
 
-/// Registers `sleep 60` as the VM's VMM, in `state`; returns its pid.
 pub(super) fn register_stand_in(d: &ImageDriver, l: &VmLayout, state: VmmState) -> u32 {
     std::fs::create_dir_all(l.run_dir()).unwrap();
     let child = process::spawn(&["sleep".into(), "60".into()], &l.log()).unwrap();
@@ -44,11 +40,8 @@ pub(super) fn register_stand_in(d: &ImageDriver, l: &VmLayout, state: VmmState) 
     pid
 }
 
-/// The requests a stand-in API received, in order, each as `<request line> <body>`.
 pub(super) type Seen = Arc<std::sync::Mutex<Vec<String>>>;
 
-/// Answers each request on `socket` with the status and body `reply` picks from its request
-/// line, standing in for Firecracker's API.
 pub(super) fn serve(
     socket: &Path,
     reply: impl Fn(&str) -> (u16, &'static str) + Send + 'static,
@@ -56,7 +49,6 @@ pub(super) fn serve(
     serve_seen(socket, reply).0
 }
 
-/// [`serve`], also recording each request it answers.
 pub(super) fn serve_seen(
     socket: &Path,
     reply: impl Fn(&str) -> (u16, &'static str) + Send + 'static,
@@ -84,7 +76,6 @@ pub(super) fn serve_seen(
     (task, seen)
 }
 
-/// One request: its head and `Content-Length` bytes of body; `None` if the client hung up.
 async fn read_request(stream: &mut tokio::net::UnixStream) -> Option<String> {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 1024];
@@ -106,7 +97,6 @@ async fn read_request(stream: &mut tokio::net::UnixStream) -> Option<String> {
     Some(String::from_utf8_lossy(&buf).into_owned())
 }
 
-/// The reply of a running guest: `GET /` reports it running, any other request is a 204.
 pub(super) fn running(line: &str) -> (u16, &'static str) {
     if line.starts_with("GET ") {
         (200, r#"{"state":"Running"}"#)
@@ -115,7 +105,6 @@ pub(super) fn running(line: &str) -> (u16, &'static str) {
     }
 }
 
-/// Answers `GET /` as a running guest and every other request with 204.
 pub(super) fn serve_running(socket: &Path) -> JoinHandle<()> {
     serve(socket, running)
 }
@@ -177,7 +166,6 @@ async fn has_vmm_is_true_for_a_registered_running_or_paused_vmm_or_one_in_flight
     assert!(d.has_vmm(&spec(ID)).await.unwrap(), "registered paused");
     d.stop(&spec(ID)).await.unwrap();
 
-    // An unregistered VMM: live, pidfile naming it, API socket present.
     let (mut child, _stdin) = vmm_like(&l);
     std::fs::write(l.pidfile(), format!("{}\n", child.id())).unwrap();
     let server = serve_running(&l.api_socket());
@@ -324,8 +312,6 @@ async fn a_failed_hibernate_keeps_the_vmm_paused_and_leaves_no_snapshot() {
     d.stop(&spec(ID)).await.unwrap();
 }
 
-/// A dropped operation kills its VMM and keeps every socket of the VM (relay sockets included)
-/// for the next operation, which releases them all.
 #[tokio::test]
 async fn a_dropped_pause_kills_the_vmm() {
     let env = env();
@@ -335,9 +321,7 @@ async fn a_dropped_pause_kills_the_vmm() {
     for socket in l.sockets().iter().filter(|s| **s != l.api_socket()) {
         std::fs::write(socket, b"").unwrap();
     }
-    // Accepts connections into its backlog and never answers.
     let silent = UnixListener::bind(l.api_socket()).unwrap();
-    // Polled once: the request is in flight when the call is dropped.
     tokio::time::timeout(Duration::ZERO, d.pause(&spec(ID)))
         .await
         .expect_err("a silent vmm cannot answer");
@@ -372,9 +356,6 @@ async fn ops_on_one_vm_are_serialised_and_other_vms_proceed() {
         .unwrap();
 }
 
-/// Without the cold-tier marker (an unmounted archive directory) nothing reads or writes cold
-/// storage: a boot with no local volume fails before creating one or deleting anything, and
-/// archive and `restore_archived` fail and remove nothing.
 #[tokio::test]
 async fn a_missing_cold_tier_marker_fails_without_touching_volumes_or_archives() {
     let env = env();

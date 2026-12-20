@@ -25,13 +25,7 @@ import {
   sha256,
 } from './__fixtures__/repo-checks.js';
 
-/**
- * 0197: runtime.plan_record_checks refuses the lead's own results with 'plan_checks_approved'
- * while the repository has an approved check and is not set to no checks, and it takes the
- * repository's advisory lock before the plan row, as the user's check actions (0196) do.
- */
 const U = fixture('GA');
-/** Tenant of the committed rows of the lock tests; removed after the run. */
 const CU = randomUlid();
 const AGENT = fixture('GB');
 const SHA = 'b'.repeat(40);
@@ -46,7 +40,6 @@ interface Lead {
   task: string;
 }
 
-/** A plan of `user` whose wave-1 task t1 is started, and the lead's task. */
 async function startedPlan(c: pg.Client, user: string, agent: string): Promise<Lead> {
   const task = await seedTask(c, user, agent);
   const { plan } = await callPlan<{ plan: PlanSummary }>(c, user, 'create', task, createArgs());
@@ -54,7 +47,6 @@ async function startedPlan(c: pg.Client, user: string, agent: string): Promise<L
   return { planId: plan.id, task };
 }
 
-/** The p_args of a passing self-run verify of the whole plan. */
 const verifyArgs = (lead: Lead): PlanArgs => ({
   plan: lead.planId,
   scope: 'plan',
@@ -62,12 +54,10 @@ const verifyArgs = (lead: Lead): PlanArgs => ({
   checks: [PASS],
 });
 
-/** The plan_check rows of a plan, as the owner. */
 function checkRows(c: pg.Client, user: string, planId: string): Promise<Row[]> {
   return asOwner(c, user, 'SELECT * FROM runtime.plan_check WHERE plan_id = $1', [planId]);
 }
 
-/** Runs `fn` in a transaction of `c` that is committed. */
 async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   await c.query('BEGIN');
   try {
@@ -80,10 +70,6 @@ async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/**
- * Runs `fn` with two open connections, as plan-concurrency.db.test.ts: `a` alone holds the
- * migration lock for its session, before either touches a table; anything left open is rolled back.
- */
 async function withPair(fn: (a: pg.Client, b: pg.Client) => Promise<void>): Promise<void> {
   const a = new pg.Client({ connectionString: dbUrl });
   const b = new pg.Client({ connectionString: dbUrl });
@@ -97,7 +83,6 @@ async function withPair(fn: (a: pg.Client, b: pg.Client) => Promise<void>): Prom
   }
 }
 
-/** Sends `sql` in the open transaction of `c` without waiting: it is expected to wait for a lock. */
 function send<T>(c: pg.Client, sql: string, params: unknown[]): () => Promise<T> {
   const settled = Promise.allSettled([c.query<{ r: T }>(sql, params)]);
   return async () => {
@@ -107,14 +92,12 @@ function send<T>(c: pg.Client, sql: string, params: unknown[]): () => Promise<T>
   };
 }
 
-/** Whether `c` can take the repository's advisory lock now (taken for its transaction if so). */
 async function repoLockFree(c: pg.Client): Promise<boolean> {
   const sql = 'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS free';
   const rows = await c.query<{ free: boolean }>(sql, [`repo_checks:${CU}:${REPO_KEY}`]);
   return rows.rows[0]!.free;
 }
 
-/** Committed: a started plan of CU and a pending proposal of the check `unit`; its hash. */
 async function seedCommitted(a: pg.Client): Promise<Lead & { hash: string }> {
   return committed(a, async () => {
     const agent = randomUlid();
@@ -134,7 +117,6 @@ describe.skipIf(!dbUrl)('plan_record_checks: approved checks guard (0197, integr
   it('refuses a self-run with plan_checks_approved while an approved check exists', async () => {
     await planTx(async (c) => {
       const lead = await startedPlan(c, U, AGENT);
-      // Any tier, switched on or off, counts.
       await seedCheck(c, U, { id: 'e2e', tier: 'slow', enabled: false });
       const call = { fn: 'record_checks' as const, taskId: lead.task, args: verifyArgs(lead) };
       await expectRefused(c, U, call, 'plan_checks_approved');
@@ -147,7 +129,6 @@ describe.skipIf(!dbUrl)('plan_record_checks: approved checks guard (0197, integr
   it('records a self-run when the repository has no approved check', async () => {
     await planTx(async (c) => {
       const lead = await startedPlan(c, U, AGENT);
-      // A check of another repository does not count.
       await seedCheck(c, U, { repo_key: 'git.example.org/team/other' });
       const out = await callPlan(c, U, 'record_checks', lead.task, verifyArgs(lead));
       expect(out).toMatchObject({ passed: true, done: ['t1'] });
@@ -165,7 +146,6 @@ describe.skipIf(!dbUrl)('plan_record_checks: approved checks guard (0197, integr
       const out = await callPlan(c, U, 'record_checks', lead.task, verifyArgs(lead));
       expect(out).toMatchObject({ passed: true, done: ['t1'] });
       expect(await checkRows(c, U, lead.planId)).toHaveLength(1);
-      // Switched back to having checks, the approved check refuses the next self-run.
       await seedRepoSetting(c, U, false);
       const call = { fn: 'record_checks' as const, taskId: lead.task, args: verifyArgs(lead) };
       await expectRefused(c, U, call, 'plan_checks_approved');
@@ -177,7 +157,6 @@ describe.skipIf(!dbUrl)(
   'plan_record_checks: approve and self-run in turn (0197, integration)',
   () => {
     beforeAll(async () => {
-      // Applies the migrations once, as every other DB-gated file does.
       await inTx(() => Promise.resolve());
     });
 
@@ -203,7 +182,6 @@ describe.skipIf(!dbUrl)(
         await a.query('BEGIN');
         await asRole(a, API_ROLE, CU);
         await a.query(DECIDE_SQL, [REPO_KEY, [seeded.hash]]);
-        // The open approve holds the repository's advisory lock.
         await b.query('BEGIN');
         expect(await repoLockFree(b)).toBe(false);
 
@@ -238,7 +216,6 @@ describe.skipIf(!dbUrl)(
         await b.query('BEGIN');
         const out = await callPlan(b, CU, 'record_checks', seeded.task, verifyArgs(seeded));
         expect(out).toMatchObject({ passed: true, done: ['t1'] });
-        // The open self-run holds the repository's advisory lock.
         await a.query('BEGIN');
         expect(await repoLockFree(a)).toBe(false);
 

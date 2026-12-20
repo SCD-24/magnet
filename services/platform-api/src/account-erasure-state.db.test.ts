@@ -1,11 +1,3 @@
-/**
- * The state of an account erasure request can only go pending to cancelled for the API role
- * (Refs #1430 E2 slice 1, infosec L1, migration 0312): the trigger refuses every other change of
- * `state`, so a defect cannot set 'running' or 'done' or reopen a cancelled request without the
- * step-up gate and the audit event. Straight against the table as `platform_api_erasure`.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it.
- */
 import { createPool, migrate } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -27,7 +19,6 @@ describe.skipIf(!databaseUrl)('erasure request state trigger (Refs #1430 E2s1, L
     await admin?.end();
   });
 
-  /** Runs `fn` in a rolled-back transaction as `role` under `user`, with one request in `state`. */
   async function withRequest<T>(
     state: 'pending' | 'cancelled',
     fn: (c: pg.PoolClient, user: string) => Promise<T>,
@@ -63,7 +54,6 @@ describe.skipIf(!databaseUrl)('erasure request state trigger (Refs #1430 E2s1, L
         });
       });
     }
-    // 'cancelled' without cancelled_at is the CHECK's, not the trigger's, to refuse.
     await withRequest('pending', async (c) => {
       await expect(c.query(update("state = 'cancelled'"))).rejects.toMatchObject({
         code: PG_CHECK_VIOLATION,

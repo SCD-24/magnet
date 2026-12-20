@@ -25,13 +25,11 @@ const history = (page: Page): Locator => page.getByRole('list', { name: 'Convers
 const divider = (page: Page): Locator => page.locator(".turn-note[data-reason='thread.compacted']");
 const inherited = (page: Page): Locator => history(page).locator('.turn-inherited');
 
-/** The trailing space (trimmed on send) closes the command and mention popups before Enter. */
 async function send(page: Page, text: string): Promise<void> {
   await box(page).fill(`${text} `);
   await box(page).press('Enter');
 }
 
-/** Signs in with a live stream and waits for the seeded latest chat. */
 async function openChat(page: Page): Promise<PushEvent> {
   const push = await signInWithStream(page);
   await expect(history(page)).toContainText('The release lead signs off.');
@@ -46,7 +44,6 @@ async function openRoom(page: Page): Promise<PushEvent> {
   return push;
 }
 
-/** Runs /compact, checks the request, then delivers thread.compacted on the live stream. */
 async function compact(page: Page, push: PushEvent, threadId: string, command: string) {
   const posted = page.waitForRequest(`**/v1/threads/${threadId}:compact`);
   await send(page, command);
@@ -58,7 +55,6 @@ async function compact(page: Page, push: PushEvent, threadId: string, command: s
   return request.postDataJSON() as unknown;
 }
 
-/** Posts a side question, then delivers its echo, task and answer as the stream would. */
 async function sideQuestion(page: Page, push: PushEvent, threadId: string, command: string) {
   const posted = page.waitForRequest('**/v1/messages');
   await send(page, command);
@@ -77,7 +73,6 @@ async function sideQuestion(page: Page, push: PushEvent, threadId: string, comma
   return body;
 }
 
-/** Sets, shows and clears the goal; the chip follows. */
 async function useGoal(page: Page): Promise<void> {
   const chip = page.locator('.goal-chip');
   await send(page, '/goal Ship on Friday');
@@ -90,7 +85,6 @@ async function useGoal(page: Page): Promise<void> {
   await expect(chip).toHaveCount(0);
 }
 
-/** Opens /resume and returns its card. */
 async function resumeList(page: Page): Promise<Locator> {
   await send(page, '/resume');
   return notice(page, 'Resume a chat');

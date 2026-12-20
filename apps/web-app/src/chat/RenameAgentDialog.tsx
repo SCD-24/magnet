@@ -10,17 +10,14 @@ const NOTE_ID = 'rename-agent-note';
 
 export const NOT_ACTIVE_TEXT = 'This agent is archived, so it cannot be renamed.';
 
-/** Props of RenameAgentDialog. */
 export interface RenameAgentDialogProps {
   agent: Agent;
   api: Pick<Api, 'renameAgentHandle'>;
   onUnauthorized: () => void;
   onClose: () => void;
-  /** Called with the agent the Platform returned once the handle is saved. */
   onRenamed: (agent: Agent) => void;
 }
 
-/** The handle as the API takes it: trimmed, without a leading @. */
 function bare(text: string): string {
   return text.trim().replace(/^@+/, '');
 }
@@ -33,11 +30,9 @@ function failureText(err: unknown, handle: string): string {
   return describeApiError(err);
 }
 
-/** Sends the rename once at a time; a 401 signs out and any other failure is shown inline. */
 function useSave(props: RenameAgentDialogProps, setError: (text: string) => void) {
   const { agent, api, onUnauthorized, onRenamed } = props;
   const [busy, setBusy] = useState(false);
-  // Set synchronously so a second submit in the same tick never sends a second request.
   const sending = useRef(false);
   const failed = (handle: string) => (err: unknown) => {
     sending.current = false;
@@ -112,14 +107,6 @@ function Actions({ busy, onClose }: { busy: boolean; onClose: () => void }) {
   );
 }
 
-/**
- * Modal that changes an agent's @handle: one labelled input holding the current handle, selected.
- * An invalid handle is an inline error, an unchanged one just closes, and a taken one is said so
- * and kept for editing. The note says the old handle keeps working for 30 days and that text
- * mentioning it is not rewritten.
- * @param props - the agent, the rename call and the callbacks.
- * @returns the modal.
- */
 export function RenameAgentDialog(props: RenameAgentDialogProps) {
   const form = useRename(props);
   const old = formatHandle(props.agent.handle);

@@ -1,8 +1,3 @@
-//! OIDC token validation against the Identity Provider's JWKS, and the step-up check.
-//!
-//! The guard validates the user's token itself; it never trusts a caller's assertion of the
-//! acting user. Tokens are never logged.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -18,69 +13,45 @@ use serde::Deserialize;
 #[cfg(test)]
 mod tests;
 
-/// Signature algorithms accepted for user tokens. ES384 and RS384 are accepted so the identity
-/// provider's realm keys can move to a P-384 key or a SHA-384 signature (PQC-6a) without downtime;
-/// nothing signs with them yet. Never add `none` or an HMAC algorithm: the token header decides
-/// which algorithm is tried, and the key set only ever holds public keys.
-/// Keep in step with `ACCEPTED_ALGORITHMS` in `packages/service-kit/src/oidc.ts`.
 const ACCEPTED_ALGS: [Algorithm; 4] = [
     Algorithm::RS256,
     Algorithm::ES256,
     Algorithm::ES384,
     Algorithm::RS384,
 ];
-/// Allowed clock skew when checking `exp`, seconds.
 const CLOCK_LEEWAY_SECS: u64 = 5;
-/// Timeout of one JWKS fetch.
 const JWKS_TIMEOUT: Duration = Duration::from_secs(5);
-/// The RSA key bounds ring enforced for RS256 (`RSA_PKCS1_2048_8192_SHA256`; also applied to
-/// RS384): the modulus length in bits (rounded up to whole bytes) and the range of the public
-/// exponent. The maximum modulus is kept at 4096 bits, below ring's 8192.
 const RSA_MIN_MODULUS_BITS: usize = 2048;
 const RSA_MAX_MODULUS_BITS: usize = 4096;
 const RSA_MIN_EXPONENT: u64 = 3;
 const RSA_MAX_EXPONENT: u64 = (1 << 33) - 1;
 const BITS_PER_BYTE: usize = 8;
 
-/// A validated user identity.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Identity {
-    /// Token issuer.
     pub issuer: String,
-    /// Token subject.
     pub subject: String,
-    /// Authentication context class reference.
     pub acr: Option<String>,
-    /// Time of the last interactive authentication, unix seconds.
     pub auth_time: Option<i64>,
 }
 
-/// Why a token could not be validated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OidcError {
-    /// The token is malformed, expired, foreign or badly signed.
     Invalid,
-    /// The JWKS could not be fetched.
     Unavailable,
 }
 
-/// Validates user OIDC tokens.
 #[async_trait]
 pub trait TokenVerifier: Send + Sync {
-    /// Validates `token` and returns the identity it carries.
     async fn verify(&self, token: &str) -> Result<Identity, OidcError>;
 }
 
-/// Step-up requirements for risky approvals.
 #[derive(Debug, Clone)]
 pub struct StepUp {
-    /// `acr` value that counts as step-up.
     pub acr: String,
-    /// Maximum age of `auth_time`, seconds.
     pub max_age_secs: i64,
 }
 
-/// True when `id` authenticated at the step-up level within the allowed age at `now`.
 #[must_use]
 pub fn step_up_satisfied(id: &Identity, policy: &StepUp, now: i64) -> bool {
     let acr_ok = id.acr.as_deref() == Some(policy.acr.as_str());
@@ -90,14 +61,10 @@ pub fn step_up_satisfied(id: &Identity, policy: &StepUp, now: i64) -> bool {
     acr_ok && fresh
 }
 
-/// Identity Provider settings.
 #[derive(Debug, Clone)]
 pub struct OidcConfig {
-    /// Expected `iss`.
     pub issuer: String,
-    /// Expected `aud`.
     pub audience: String,
-    /// Optional JWKS endpoint override; discovered from the issuer when `None`.
     pub jwks_url: Option<String>,
 }
 
@@ -114,7 +81,6 @@ struct Claims {
     auth_time: Option<i64>,
 }
 
-/// Verifier that fetches signing keys from the identity provider's JWKS endpoint, refetching on unknown `kid`.
 pub struct JwksVerifier {
     cfg: OidcConfig,
     http: reqwest::Client,
@@ -122,7 +88,6 @@ pub struct JwksVerifier {
 }
 
 impl JwksVerifier {
-    /// Creates a verifier; no network access happens until the first token.
     pub fn new(cfg: OidcConfig) -> Result<Self, reqwest::Error> {
         let http = service_kit::http_client::builder()
             .timeout(JWKS_TIMEOUT)
@@ -183,8 +148,6 @@ impl JwksVerifier {
     }
 }
 
-/// The `kid` and decoding key of `jwk`, or `None` for a key without a `kid`, one that does not
-/// decode, or an RSA key ring would have refused.
 fn decoding_key(jwk: &Jwk) -> Option<(String, DecodingKey)> {
     let kid = jwk.common.key_id.clone()?;
     if !ring_would_accept(jwk) {
@@ -194,11 +157,6 @@ fn decoding_key(jwk: &Jwk) -> Option<(String, DecodingKey)> {
     Some((kid, DecodingKey::from_jwk(jwk).ok()?))
 }
 
-/// Keeps ring's RSA key refusals, whichever crate verifies: a modulus with a leading zero byte,
-/// an even one or one under [`RSA_MIN_MODULUS_BITS`], and an exponent with a leading zero byte,
-/// an even one or one outside [`RSA_MIN_EXPONENT`]..=[`RSA_MAX_EXPONENT`]. It also refuses a
-/// modulus over [`RSA_MAX_MODULUS_BITS`], which ring took, on purpose. That fails closed, and
-/// Keycloak issues 2048-bit keys.
 fn ring_would_accept(jwk: &Jwk) -> bool {
     let AlgorithmParameters::RSA(rsa) = &jwk.algorithm else {
         return true;

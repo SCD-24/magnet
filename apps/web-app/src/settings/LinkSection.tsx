@@ -66,11 +66,6 @@ function LinkActions({ flow }: { flow: LinkFlow }) {
   );
 }
 
-/**
- * Link a channel: enter the code, preview what it links, then confirm.
- * @param props - backend, step-up trigger and callbacks.
- * @returns the section.
- */
 export function LinkSection(props: LinkFlowProps) {
   const flow = useLinkFlow(props);
   const submit = (event: { preventDefault: () => void }): void => {

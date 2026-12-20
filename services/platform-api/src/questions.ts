@@ -19,30 +19,17 @@ import {
 } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 
-/**
- * The three question.* event types as an SQL `IN` list, spelled out: the partial indexes of 0233
- * (re-created by 0236) and event_log.thread_event_ids name exactly these types, and a query can use
- * an index only when its type test implies the index predicate. A later question.* type is
- * therefore in no index or history until it is added here, in a migration and in EVENT_TYPES.
- */
 export const QUESTION_TYPES_SQL = "('question.asked', 'question.answered', 'question.expired')";
 
-/** Path of an answer to an agent's question; capture 1 is the question id. */
 export const QUESTION_ANSWER_PATH = /^\/v1\/questions\/([^/]+)\/answer$/;
 
-/** Dependencies of the question answer endpoint. */
 export interface QuestionsDeps {
   pool: pg.Pool;
-  /** Clock in epoch milliseconds, for the expiry check (tests). */
   now?: (() => number) | undefined;
 }
 
 const HTTP_FORBIDDEN = 403;
 
-/**
- * Every question.* event of one question of the caller's. The caller's user_id is part of the
- * query as well as of row-level security, and the partial index of 0233 serves it.
- */
 const QUESTION_SQL = `SELECT type, payload FROM event_log.event
   WHERE type IN ${QUESTION_TYPES_SQL} AND user_id = $2 AND payload->>'id' = $1
   ORDER BY id`;
@@ -59,10 +46,8 @@ interface QuestionRow {
   payload: unknown;
 }
 
-/** What the caller's events say about one question. */
 interface QuestionState {
   asked: QuestionAskedPayload | undefined;
-  /** The option ids of the stored answer, when one exists. */
   answered: string[] | undefined;
   expired: boolean;
 }
@@ -80,7 +65,6 @@ function stringIds(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((one): one is string => typeof one === 'string') : [];
 }
 
-/** Fold a question's events (oldest first) into its state; a malformed asked event is ignored. */
 function foldState(rows: QuestionRow[]): QuestionState {
   const state: QuestionState = { asked: undefined, answered: undefined, expired: false };
   for (const row of rows) {
@@ -100,10 +84,6 @@ function foldState(rows: QuestionRow[]): QuestionState {
 const sameSet = (a: string[], b: string[]): boolean =>
   a.length === b.length && a.every((id) => b.includes(id));
 
-/**
- * The chosen option ids in the question's own option order, or an error outcome: an id that is
- * not an option, or several ids for a single-choice question. Repeated ids count once.
- */
 function chosen(asked: QuestionAskedPayload, requested: string[]): string[] | Outcome {
   const wanted = new Set(requested);
   const known = new Set(asked.options.map((o) => o.id));
@@ -115,7 +95,6 @@ function chosen(asked: QuestionAskedPayload, requested: string[]): string[] | Ou
   return asked.options.map((o) => o.id).filter((id) => wanted.has(id));
 }
 
-/** Whether the caller may answer for this agent in this thread: their agent, and in the room's members. */
 async function mayAnswer(
   c: pg.PoolClient,
   userId: string,
@@ -128,16 +107,10 @@ async function mayAnswer(
   return (await c.query(MEMBER_SQL, [asked.threadId, asked.agentId])).rowCount !== 0;
 }
 
-/** How a repeat or racing answer is told: the stored answer decides and is never overwritten. */
 function againOutcome(stored: string[], requested: string[]): Outcome {
   return sameSet(stored, [...new Set(requested)]) ? done() : conflict();
 }
 
-/**
- * Append the answer as the event-insert role (the grant lives on `platform_api_room_events`, which
- * nothing inherits); false when the question already has an answer. `SET LOCAL` ends with the
- * transaction, so this must be the last statement.
- */
 async function recordAnswer(
   c: pg.PoolClient,
   userId: string,
@@ -156,7 +129,6 @@ async function recordAnswer(
   return (await c.query(INSERT_SQL, params)).rowCount !== 0;
 }
 
-/** Outcome of the first attempt: a final one, or null when a racing answer won the insert. */
 async function attempt(
   c: pg.PoolClient,
   userId: string,
@@ -175,7 +147,6 @@ async function attempt(
   return (await recordAnswer(c, userId, asked, ids)) ? done() : null;
 }
 
-/** After a lost race: the stored answer against this request. */
 async function afterRace(
   c: pg.PoolClient,
   userId: string,
@@ -187,31 +158,10 @@ async function afterRace(
   return againOutcome(state.answered, requested);
 }
 
-/**
- * Whether a request is the question answer route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isQuestionRoute(method: string | undefined, path: string): boolean {
   return method === 'POST' && QUESTION_ANSWER_PATH.test(path);
 }
 
-/**
- * Handle POST /v1/questions/:id/answer `{optionIds}`: record the caller's answer to an agent's
- * option question as one question.answered event, which the stream and the thread history carry
- * to every open client. The question is found through the caller's own question.asked event (row
- * level security plus `user_id`), so an unknown question, another user's and an expired one
- * (past `expiresAt`, or a question.expired event) are all 404. The agent must be the caller's
- * and, for a room thread, a member of that room, else 403. Every option id must be an option and
- * a single-choice question takes one (400 `invalid_argument`). The first answer wins and is never
- * overwritten: repeating it answers 204 again and writes nothing, a different one is 409
- * `already_answered`.
- * @param deps - database pool and clock.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 export async function handleQuestionAnswer(
   deps: QuestionsDeps,
   userId: string,
@@ -234,14 +184,6 @@ export async function handleQuestionAnswer(
   );
 }
 
-/**
- * The question answer handler for a request, or null when the request is not the route.
- * @param deps - database pool and clock.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 export function dispatchQuestions(
   deps: QuestionsDeps,
   userId: string,

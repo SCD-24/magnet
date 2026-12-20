@@ -4,11 +4,6 @@ import { approvalDomId } from './ApprovalCard';
 import type { Approvals } from './approvals';
 import type { Turn } from './chatState';
 
-/**
- * Scrolls to and focuses an approval's card, once, when it is rendered.
- * @param focusId - the approval, if a deep link names one.
- * @param approvals - the thread's approvals.
- */
 export function useFocusApproval(
   focusId: string | undefined,
   approvals: Approvals | undefined,
@@ -25,11 +20,6 @@ export function useFocusApproval(
   }, [focusId, list]);
 }
 
-/**
- * Scrolls to and focuses an agent message, once, when it is rendered.
- * @param focusMessageId - the message, if a deep link names one.
- * @param turns - the thread's turns.
- */
 export function useFocusMessage(focusMessageId: string | undefined, turns: Turn[]): void {
   const done = useRef(false);
   useEffect(() => {

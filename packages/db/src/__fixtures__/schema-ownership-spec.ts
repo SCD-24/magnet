@@ -3,14 +3,12 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
-/** Placeholder for the migrating role; resolves to `current_user`. */
 export const MIGRATOR_PLACEHOLDER = '$migrator';
 
 const reason = z.string().min(1);
 
 const loginSchema = z.object({ memberOf: z.array(z.string()), reason }).strict();
 
-/** Table key meaning "every table of the schema"; must be the only key. */
 export const ALL_TABLES = '*';
 
 const privilege = z.enum(['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']);
@@ -63,15 +61,10 @@ export type SchemaOwnershipSpec = z.infer<typeof specSchema>;
 
 const SPEC_URL = new URL('../../schema-ownership.yaml', import.meta.url);
 
-/** Renders zod issues as `path: message` lines. */
 function describeIssues(error: z.ZodError): string {
   return error.issues.map((i) => `${i.path.join('.') || '<root>'}: ${i.message}`).join('\n');
 }
 
-/**
- * Parses and validates schema-ownership YAML text.
- * @throws Error naming each offending path when the YAML is malformed or the shape is wrong.
- */
 export function parseSchemaOwnership(text: string): SchemaOwnershipSpec {
   let raw: unknown;
   try {
@@ -86,7 +79,6 @@ export function parseSchemaOwnership(text: string): SchemaOwnershipSpec {
   return result.data;
 }
 
-/** Loads and validates packages/db/schema-ownership.yaml. */
 export function loadSchemaOwnership(): SchemaOwnershipSpec {
   return parseSchemaOwnership(readFileSync(fileURLToPath(SPEC_URL), 'utf8'));
 }

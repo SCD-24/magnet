@@ -21,7 +21,6 @@ const KIND_LABELS: Record<ConnectionChange['kind'], string> = {
   removed: 'Removed tool',
 };
 
-/** Short user-facing text per approve error code; the server's own text is never shown. */
 const APPROVE_ERROR_TEXT: Record<string, string> = {
   schema_changed_since_review:
     'This server changed again while you were reviewing. Close this and open the review again.',
@@ -29,24 +28,20 @@ const APPROVE_ERROR_TEXT: Record<string, string> = {
   not_found: 'That connection was not found.',
 };
 
-/** Whether the connection has changes or paused tools that wait for the user. */
 export function needsAttention(item: ConnectionItem): boolean {
   return item.pending_changes > 0 || item.paused_tools > 0;
 }
 
-/** Whether the review action applies: a custom connection with pending changes. Listed apps are never reviewed. */
 export function canReview(item: ConnectionItem): boolean {
   return item.auth_kind !== 'oauth' && item.mcp_server_id !== null && item.pending_changes > 0;
 }
 
-/** The attention badge of a connection row: how many tools changed and how many are paused. */
 function ChangesBadge({ item }: { item: ConnectionItem }) {
   if (!needsAttention(item)) return null;
   const text = `Needs review: ${String(item.pending_changes)} changed, ${String(item.paused_tools)} paused`;
   return <p className="field-error">{text}</p>;
 }
 
-/** Badge and review button of a connection row; nothing when it needs no attention. */
 export function ChangesNotice(props: {
   item: ConnectionItem;
   onReview: (item: ConnectionItem) => void;
@@ -59,7 +54,6 @@ export function ChangesNotice(props: {
   );
 }
 
-/** The Review changes button of a connection row; nothing when the connection cannot be reviewed. */
 function ReviewButton(props: { item: ConnectionItem; onReview: (item: ConnectionItem) => void }) {
   const { item, onReview } = props;
   if (!canReview(item)) return null;
@@ -75,21 +69,14 @@ function ReviewButton(props: { item: ConnectionItem; onReview: (item: Connection
   );
 }
 
-/** The tools that get a risk class on approval: every pending tool except a removed one. */
 function classifiable(changes: ConnectionChange[]): ConnectionChange[] {
   return changes.filter((change) => change.kind !== 'removed');
 }
 
-/**
- * The starting risk class of each classifiable changed tool: always the strictest.
- * @param changes - the pending changes.
- * @returns the risk class by tool name.
- */
 export function strictestChangeClasses(changes: ConnectionChange[]): Record<string, ToolRisk> {
   return Object.fromEntries(classifiable(changes).map((change) => [change.name, STRICTEST_RISK]));
 }
 
-/** The text to show for a failed approve, from its error code only. */
 function approveErrorText(error: unknown): string {
   const code = error instanceof ApiError ? error.reason || error.code : '';
   return Object.hasOwn(APPROVE_ERROR_TEXT, code)
@@ -100,17 +87,14 @@ function approveErrorText(error: unknown): string {
 type Load =
   { phase: 'loading' } | { phase: 'error' } | { phase: 'ready'; data: ConnectionChangesResponse };
 
-/** Props of ConnectionChangesDialog. */
 export interface ConnectionChangesProps {
   item: ConnectionItem;
   api: Pick<ConnectionsApi, 'getConnectionChanges' | 'approveConnectionChanges'>;
   onUnauthorized: () => void;
   onClose: () => void;
-  /** Called after the server accepted the approval. */
   onApproved: () => void;
 }
 
-/** Loads the pending change on mount and holds the chosen classes. */
 function useChangesLoad({ item, api, onUnauthorized }: ConnectionChangesProps) {
   const [load, setLoad] = useState<Load>({ phase: 'loading' });
   const [classes, setClasses] = useState<Record<string, ToolRisk>>({});
@@ -137,7 +121,6 @@ function useChangesLoad({ item, api, onUnauthorized }: ConnectionChangesProps) {
   return { load, classes, setClasses };
 }
 
-/** The approve submit: sends the reviewed hash and classes once at a time. */
 function useApprove(
   props: ConnectionChangesProps,
   data: ConnectionChangesResponse | null,
@@ -164,7 +147,6 @@ function useApprove(
   return { busy, error, submit };
 }
 
-/** The labelled old and new texts that describe one change. */
 function textsOf(change: ConnectionChange): { label: string; text: string }[] {
   if (change.kind === 'schema_changed') {
     return [
@@ -295,12 +277,6 @@ function DialogBody({ load, ...form }: DialogBodyProps) {
   );
 }
 
-/**
- * Modal that shows what changed on a connection's custom server (old and new text of each tool)
- * and approves it with a risk class per tool, each starting on the strictest.
- * @param props - the connection, the client and the close, approved and expiry callbacks.
- * @returns the modal.
- */
 export function ConnectionChangesDialog(props: ConnectionChangesProps) {
   const { load, classes, setClasses } = useChangesLoad(props);
   const approve = useApprove(props, load.phase === 'ready' ? load.data : null, classes);
@@ -317,14 +293,12 @@ export function ConnectionChangesDialog(props: ConnectionChangesProps) {
   );
 }
 
-/** Props of ResolvedReviewSlot. */
 export interface ReviewSlotProps extends Pick<ConnectionChangesProps, 'api' | 'onUnauthorized'> {
   reviewing: ConnectionItem | null;
   setReviewing: (item: ConnectionItem | null) => void;
   reload: () => void;
 }
 
-/** The review dialog of the connection being reviewed; closes and reloads the list on approval. */
 export function ResolvedReviewSlot({ reviewing, setReviewing, reload, ...rest }: ReviewSlotProps) {
   if (!reviewing) return null;
   const approved = (): void => {

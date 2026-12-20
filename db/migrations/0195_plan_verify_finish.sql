@@ -1,21 +1,3 @@
--- Owning component: operational-store (agent-runtime's results of a verify run; additive,
--- idempotent).
--- The only door through which a check result with source 'runtime' is written: agent-runtime
--- finishes a running verify run with what each check did, and SQL decides what that means for the
--- plan's tasks. Everything a check prints is repository-controlled data and is stored tainted;
--- the plan_check rows hold only a command the user approved and a summary built here from numbers.
--- 1. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 2. runtime.plan_verify_finish, SECURITY DEFINER, EXECUTE only for runtime_service.
--- Every function is SET search_path = pg_catalog, runtime, public, pg_temp (pg_temp last) and
--- names every table, type and function of schemas runtime and public schema-qualified; built-in
--- functions and operators resolve in pg_catalog, which comes first.
--- The caller is never an argument: plan_run_lock (0194) takes the user from app.user_id. A refusal
--- is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one code.
--- Lock order: the repository's advisory lock 'repo_checks:<user>:<repo_key>', the runtime.plan
--- row FOR UPDATE, the verify_run row FOR UPDATE, then task, check and proposal rows.
-
--- 1. Helpers. One test of a result: a name of 1..300 characters, an outcome and, when given, a
--- duration; no other key.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_test_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' AND p ?& ARRAY['name', 'outcome'] THEN
@@ -28,9 +10,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   ELSE false END
 $$;
 
--- One result: one attempt of one check, every field within the limits of runtime.verify_result;
--- exit_code, duration_ms, script_text and script_sha256 may be null, output_tail and tests absent.
--- script_sha256 is also allowed to be the empty string: a script that could not be resolved.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_result_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' AND p ?& ARRAY['check_id', 'attempt', 'tier',
@@ -59,11 +38,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   ELSE false END
 $$;
 
--- The results as rows. ok: the attempt ran, did not time out, exited 0 and its script did not
--- change. last: the last attempt of its check. flaky: a second attempt that is ok after a first
--- that is not. sha256 is the one computed here from script_text. unresolved: the script could not
--- be resolved (script_sha256 sent as the empty string); it has no hash and is never proposed.
--- Dropped first: its row type gained a column, which CREATE OR REPLACE cannot change in place.
 DROP FUNCTION IF EXISTS runtime.plan_verify_rows(jsonb);
 CREATE OR REPLACE FUNCTION runtime.plan_verify_rows(p jsonb)
 RETURNS TABLE (check_id text, attempt integer, tier text, command text, exit_code integer,
@@ -87,10 +61,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   FROM k
 $$;
 
--- 'plan_cap' over 34 results; 'plan_invalid' unless p is an array of valid results, one per
--- check and attempt, a second attempt only after a first, and every sha256 sent the one of its
--- script_text (both or neither given), except that an empty sha256 is allowed only with an empty
--- script_text, script_changed true and ran false (an unresolved script, which never ran).
 CREATE OR REPLACE FUNCTION runtime.plan_verify_valid(p jsonb) RETURNS void
 LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 BEGIN
@@ -110,8 +80,6 @@ BEGIN
   END IF;
 END $$;
 
--- The answer of a run that adds no attempt: the shape of plan_checks_apply (0181) with the
--- current counts of p_ids.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_noop(p_plan runtime.plan, p_ids text[])
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT jsonb_build_object('passed', false, 'done', '[]'::jsonb,
@@ -121,8 +89,6 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public,
     'escalate', false, 'plan', runtime.plan_summary(p_plan.id))
 $$;
 
--- For each check whose script changed since it was approved: a pending proposal of the approved
--- check with the new script (none when the script is unresolved), unless one with that hash exists or the repository holds 32 pending.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_changed(
   p_run runtime.verify_run, p_key text, p_results jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -148,7 +114,6 @@ BEGIN
   END LOOP;
 END $$;
 
--- The summary of a check's last attempt, from numbers only.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_summary(
   p_ran boolean, p_changed boolean, p_timed_out boolean, p_flaky boolean, p_exit integer,
   p_ms integer)
@@ -163,7 +128,6 @@ RETURNS text LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, publi
       || to_char(coalesce(p_ms, 0) / 1000.0, 'FM9999990.0') || ' s' END
 $$;
 
--- One runtime plan_check row of the run.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_check(
   p_run runtime.verify_run, p_command text, p_exit integer, p_summary text)
 RETURNS void LANGUAGE sql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -173,7 +137,6 @@ RETURNS void LANGUAGE sql SET search_path = pg_catalog, runtime, public, pg_temp
     p_run.commit_sha, p_command, p_exit, p_summary, 'runtime', false)
 $$;
 
--- The end of the run: its state, and the answer with what only a runtime run reports.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_end(
   p_run runtime.verify_run, p_passed boolean, p_error text, p_out jsonb, p_held text[],
   p_changed jsonb)
@@ -185,8 +148,6 @@ RETURNS jsonb LANGUAGE sql SET search_path = pg_catalog, runtime, public, pg_tem
     'changed', p_changed)
 $$;
 
--- A zero-check run: the user set the repository to have none. Still set: one runtime row, the
--- tasks pass. Switched off since the request: the run fails 'no_checks_changed', nothing applied.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_zero(
   p_run runtime.verify_run, p_plan runtime.plan, p_results jsonb, p_ids text[], p_held text[])
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -203,12 +164,6 @@ BEGIN
     ARRAY(SELECT x FROM unnest(p_ids) x WHERE x <> ALL (p_held)), true), p_held, '[]'::jsonb);
 END $$;
 
--- 2. plan_verify_finish -> the answer of plan_checks_apply (0181) || {run_passed, unmerged,
--- changed}: a running verify run gets its results. The tasks are those of the run still started;
--- on a pass the ones p_facts names as unmerged are left started. A run passes when every
--- non-setup check passed, at least one ran, and the setup check passed or did not run. One
--- 'verify_failed' attempt each only when a non-setup check really ran and failed or timed out
--- after a good setup; any other failure adds none.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_finish(
   p_run_id public.ulid, p_results jsonb, p_facts jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -279,7 +234,6 @@ BEGIN
      FROM runtime.plan_verify_rows(p_results) r WHERE r.script_changed));
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN

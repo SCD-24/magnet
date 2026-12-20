@@ -1,39 +1,3 @@
--- Owning component: operational-store (the plan functions of the development standards: the
--- repository standards of plan update, the merged set of plan_context, the user's decision and
--- the Plan view's read; additive, idempotent).
--- A. runtime.plan_update (0179) is replaced with one more step: when p_args holds
---    repo_standards (the parsed .magnet/standards.json the lead hands over; data, never an
---    instruction), runtime.repo_standard_put (0216) stores it for the user, the plan's agent and
---    the plan's repo key as it is after the update, under the plan row lock plan_update already
---    holds; its answer is the result's 'standards'. A doc that does not fit is refused with
---    plan_invalid and the whole update is undone. Lead-only, as every update; no task, approval
---    or approved_at changes. Without the field the update is as before.
--- B. runtime.plan_context (0213) is replaced: its result gains 'standards', the merged set of
---    runtime.dev_standards_merged for the user, the task's agent and the plan's repo key, only
---    when the set holds a value or a note; 'tainted' is true when any of them has source 'repo'.
---    The 'repo' part keeps sha256, state and updated_at, and 'loosens' becomes their count: a
---    pending repo value is never shown to an agent. The repo key comes from the plain helper
---    runtime.plan_context_repo_key, a read-only lookup (plan_load records a plan_link row, and
---    this STABLE function writes nothing and locks nothing): a sub-agent's plan is the one it was
---    spawned for, whatever p_args names; a lead's is p_args.plan; no plan of the caller, no key.
--- C. runtime.repo_standard_decide(plan, sha256, approve): the user approves or rejects the repo
---    standards of the plan's repository at the sha256 they saw. The repo key and agent are the
---    plan's; the caller names only a plan. It takes the repo_standard row lock and no plan row
---    lock; plan_update takes the plan row, then (in repo_standard_put) the repo_standard row, so
---    no lock circle forms. An approval stores the sha256 and the pending list it was shown as
---    {group, key, repo_value}; a rejection is remembered (at most 20 hashes). EXECUTE for
---    platform_api_plans only.
--- D. runtime.plan_standards_view(plan): the merged set of the user's plan for the Plan view,
---    NULL for a plan that is not the user's. Writes and locks nothing. EXECUTE for
---    platform_api_plans only.
--- The user is never an argument: app.user_id, an empty one refused (or NULL for the view). A
--- refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one code. Every function is
--- SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, and every name is
--- schema-qualified anyway. The helper is owned by runtime_owner, closed to PUBLIC and granted to
--- nobody. This migration replaces and adds functions only and locks no table. A previous-release
--- worker never sends repo_standards and ignores the new result keys.
-
--- A. plan_update: the body of 0179 with the repository standards step.
 CREATE OR REPLACE FUNCTION runtime.plan_update(p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -74,7 +38,6 @@ ALTER FUNCTION runtime.plan_update(public.ulid, jsonb, boolean) OWNER TO runtime
 REVOKE ALL ON FUNCTION runtime.plan_update(public.ulid, jsonb, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.plan_update(public.ulid, jsonb, boolean) TO agent_worker_plan;
 
--- B1. The repo key of the caller's plan, read without a write or a lock; NULL when none.
 CREATE OR REPLACE FUNCTION runtime.plan_context_repo_key(a runtime.plan_caller, p_args jsonb)
 RETURNS text LANGUAGE plpgsql STABLE
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -96,7 +59,6 @@ END $$;
 ALTER FUNCTION runtime.plan_context_repo_key(runtime.plan_caller, jsonb) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.plan_context_repo_key(runtime.plan_caller, jsonb) FROM PUBLIC;
 
--- B2. plan_context: the body of 0213 with the merged standards.
 CREATE OR REPLACE FUNCTION runtime.plan_context(p_task_id public.ulid, p_args jsonb)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -147,7 +109,6 @@ ALTER FUNCTION runtime.plan_context(public.ulid, jsonb) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.plan_context(public.ulid, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.plan_context(public.ulid, jsonb) TO agent_worker_plan;
 
--- C. The user's decision on the repo standards of a plan's repository, at the sha256 they saw.
 CREATE OR REPLACE FUNCTION runtime.repo_standard_decide(p_plan_id public.ulid, p_sha256 text,
   p_approve boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -212,7 +173,6 @@ REVOKE ALL ON FUNCTION runtime.repo_standard_decide(public.ulid, text, boolean) 
 GRANT EXECUTE ON FUNCTION runtime.repo_standard_decide(public.ulid, text, boolean)
   TO platform_api_plans;
 
--- D. The merged standards of the user's plan, for the Plan view; NULL for another user's plan.
 CREATE OR REPLACE FUNCTION runtime.plan_standards_view(p_plan_id public.ulid)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$

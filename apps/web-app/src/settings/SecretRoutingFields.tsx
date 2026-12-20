@@ -6,13 +6,11 @@ import { secretAgentName, secretAgentsText, secretPrefixesText } from '../chat/s
 import type { SecretSummary } from '@magnet/api-contract/secrets';
 import type { SecretFields } from '../secretsApi';
 
-/** The routing part of a secret's form. */
 export type RoutingValue = Pick<
   SecretFields,
   'pathPrefixes' | 'agentIds' | 'unscopedDefault' | 'respectExistingAuth'
 >;
 
-/** No prefixes, no agents checked (no agent can use it yet), no extras. */
 export const NO_ROUTING: RoutingValue = {
   pathPrefixes: [],
   agentIds: [],
@@ -22,10 +20,6 @@ export const NO_ROUTING: RoutingValue = {
 
 const ROOT_WARNING =
   'On a shared computer, an agent with root can pretend to be another of your agents. Only an agent with its own computer is fully separate.';
-/**
- * What ticking agents does (spec 5.1, #45 W8 "no ticks = no agents"): an empty list leaves the
- * secret inert, and a checked agent on the shared computer gets it only during a command.
- */
 const AGENTS_HELP =
   'No agent can use this secret until you check it. On the shared computer, a checked agent gets it only during a command that asks for it. An agent with its own computer has it all the time.';
 const DEFAULT_NEEDS_PREFIX =
@@ -37,19 +31,12 @@ const PREFIX_HELP =
   'Limit this secret to paths on the host that start with a prefix, such as /repos/my-org. With none it serves any path.';
 const filled = (prefixes: string[]): string[] => prefixes.filter((p) => p.trim() !== '');
 
-/** The reason a typed prefix is refused, or null when it is valid or still blank. */
 function prefixProblem(raw: string, host: string): string | null {
   if (raw.trim() === '') return null;
   const result = normalizePrefix(raw.trim(), host.trim());
   return result.ok ? null : result.reason;
 }
 
-/**
- * Whether the routing cannot be sent: a refused prefix or too many of them.
- * @param value - the routing fields.
- * @param host - the typed host, which decides case folding.
- * @returns true when submitting must be blocked.
- */
 export function routingInvalid(value: RoutingValue, host: string): boolean {
   const { pathPrefixes } = value;
   return (
@@ -58,7 +45,6 @@ export function routingInvalid(value: RoutingValue, host: string): boolean {
   );
 }
 
-/** Props of SecretRoutingFields. */
 export interface SecretRoutingFieldsProps {
   host: string;
   agents: Agent[];
@@ -117,7 +103,6 @@ function PrefixEntry(props: EntryProps) {
   );
 }
 
-/** The routing with a new prefix list; the host default only makes sense while a prefix is left. */
 function withPrefixes(value: RoutingValue, list: string[]): RoutingValue {
   const scoped = filled(list).length > 0;
   return { ...value, pathPrefixes: list, unscopedDefault: scoped && value.unscopedDefault };
@@ -153,7 +138,6 @@ function PrefixList({ id, host, value, onChange }: FieldsProps) {
   );
 }
 
-/** The agent ids with one added or removed. */
 function toggled(ids: string[], id: string): string[] {
   return ids.includes(id) ? ids.filter((held) => held !== id) : [...ids, id];
 }
@@ -168,12 +152,10 @@ function AgentOption(props: { agent: Agent; agents: Agent[]; on: boolean; onTogg
   );
 }
 
-/** The ids of the agents that are not archived: what "Check all agents" ticks. */
 export function activeAgentIds(agents: Agent[]): string[] {
   return agents.filter((a) => a.status !== 'archived').map((a) => a.id);
 }
 
-/** Checks every non-archived agent, or unchecks every agent when those are all checked already. */
 function CheckAll({ agents, value, onChange }: Omit<FieldsProps, 'id' | 'host'>) {
   const active = activeAgentIds(agents);
   const all = active.length > 0 && active.every((id) => value.agentIds.includes(id));
@@ -280,12 +262,6 @@ function Switches({ id, value, onChange }: FieldsProps) {
   );
 }
 
-/**
- * The routing fields of a secret: path prefixes, agents and two switches. Controlled; it never
- * touches the secret value.
- * @param props - typed host, agents, current value and change callback.
- * @returns the fields.
- */
 export function SecretRoutingFields(props: SecretRoutingFieldsProps) {
   const shared = { ...props, id: `routing-${useId()}` };
   return (
@@ -297,20 +273,10 @@ export function SecretRoutingFields(props: SecretRoutingFieldsProps) {
   );
 }
 
-/**
- * The routing as the API takes it: blank prefixes dropped, the rest trimmed.
- * @param value - the form's routing fields.
- * @returns the four fields of an update.
- */
 export function routingBody(value: RoutingValue): RoutingValue {
   return { ...value, pathPrefixes: filled(value.pathPrefixes).map((p) => p.trim()) };
 }
 
-/**
- * The Paths and Agents facts of a secret's card.
- * @param props - the secret and the agents this client knows.
- * @returns two term and description pairs for a description list.
- */
 export function RoutingFacts({ row, agents }: { row: SecretSummary; agents: Agent[] }) {
   return (
     <>

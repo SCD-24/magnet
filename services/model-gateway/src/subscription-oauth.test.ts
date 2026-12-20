@@ -63,7 +63,6 @@ function setup(tokenReply: () => Response = () => new Response('{}', { status: 4
   return { oauth, mem, fetchMock, advance: (ms: number) => (t += ms) };
 }
 
-/** A stored document holding only `cred`. */
 const docOf = (cred: Credential): ConnectionDocument => mergePart(undefined, cred);
 
 const json = (body: unknown, status = 200): Response =>
@@ -139,7 +138,7 @@ describe('complete', () => {
       status: 'active',
     });
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(init.redirect).toBe('error'); // 307/308 would resend the code
+    expect(init.redirect).toBe('error');
     expect(JSON.parse(init.body as string)).toMatchObject({
       grant_type: 'authorization_code',
       code: 'abc',
@@ -251,7 +250,7 @@ describe('refresh', () => {
       status: 'active',
     });
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-    expect(init.redirect).toBe('error'); // 307/308 would resend the refresh token
+    expect(init.redirect).toBe('error');
     expect(JSON.parse(init.body as string)).toMatchObject({
       grant_type: 'refresh_token',
       refresh_token: 'rt0',

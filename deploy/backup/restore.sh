@@ -63,16 +63,10 @@ umask 077
 die() { echo "restore: $*" >&2; exit 1; }
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-# Pinned by digest (the multi-arch index of alpine:3.24), so a moved tag cannot change what runs as root
-# on the volumes. Update tag and digest together; MAGNET_BACKUP_IMAGE overrides it.
 IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
-# Backup layout this script understands (FORMAT in backup.sh). A higher number is refused.
 FORMAT=1
 VOLUMES=(postgres18-data vault-data vault-init-data spire-server-data spire-agent-data)
-# The volumes the light override removes (deploy/compose/light.yml, #1017). They are created only when the
-# archive holds them, so a backup of the light stack restores without them.
 LIGHT_VOLUMES=(minio-data computer-runtime-state computer-runtime-cold-tier)
-# In the archive only when the backed-up install used the bundled proxy; mounted only then.
 OPTIONAL_VOLUMES=(proxy-data)
 identity=
 force=0
@@ -107,8 +101,6 @@ fi
 command -v age > /dev/null || die "age is not installed (Debian/Ubuntu: apt install age)"
 command -v docker > /dev/null || die "docker is not installed"
 
-# The ledger of completed erasures (#179, D4), read and checked before anything is changed. A malformed line stops the
-# restore: a ledger that cannot be read in full must not be taken for an empty one.
 ledger=${MAGNET_ERASURE_LEDGER-/var/lib/magnet/erasure-ledger}
 ledger_entries=
 ledger_read=0
@@ -118,7 +110,6 @@ elif [ -L "$ledger" ] || { [ -e "$ledger" ] && [ ! -f "$ledger" ]; }; then
   die "the erasure ledger $ledger is not a regular file. Nothing was changed."
 elif [ -f "$ledger" ]; then
   [ -r "$ledger" ] || die "cannot read the erasure ledger $ledger. Nothing was changed."
-  # Owner and mode (L3): a ledger that another local user could edit could be emptied, which would lift the hold-back.
   lstat=$(stat -c '%u %a' "$ledger" 2> /dev/null || stat -f '%u %Lp' "$ledger" 2> /dev/null) || die "cannot stat the erasure ledger $ledger. Nothing was changed."
   lowner=${lstat%% *}
   lmode=${lstat##* }
@@ -136,12 +127,9 @@ fi
 
 project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
 
-# Refuse while any container of the project runs.
 running=$(cd "$root" && docker compose ps --status running -q)
 [ -z "$running" ] || die "the stack is running; stop it first (docker compose stop)"
 
-# A private copy of the (encrypted) file: the checksum, the listing and the extractions all read this
-# copy, so the file cannot be swapped between the check and the restore. The directory is mode 700.
 tmp=$(mktemp -d "${MAGNET_RESTORE_TMPDIR:-$(dirname "$file")}/.magnet-restore.XXXXXX")
 envtmp=
 cleanup() { rm -rf "$tmp"; if [ -n "$envtmp" ]; then rm -f "$envtmp"; fi; }
@@ -160,13 +148,10 @@ elif [ "$actual" != "$sha256" ]; then
   die "sha256 mismatch: expected $sha256, the file is $actual. Nothing was changed."
 fi
 
-# Check the key opens the file, then check every member, before anything is touched.
 types=$(age -d -i "$identity" "$snap" | tar -tvf -) || die "cannot decrypt or read $file with that identity"
 names=$(age -d -i "$identity" "$snap" | tar -tf -) || die "cannot decrypt or read $file with that identity"
 [ -n "$names" ] || die "the archive is empty"
 
-# Only regular files and directories. The first character of each verbose line is the member type.
-# A line that shows a link target is refused too (other tar formats show links differently).
 if printf '%s\n' "$types" | grep -q -e '^[^-d]' -e ' -> ' -e ' link to '; then
   die "refusing the archive: it holds links, devices or other special members. Nothing was changed."
 fi

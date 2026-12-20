@@ -4,7 +4,6 @@ import { SkeletonRows } from '../states/Skeleton';
 import { PackageOffer } from './PackageOffer';
 import { usePackages, type PackagesControl, type PackagesTarget } from './usePackages';
 
-/** Skeleton rows shown while the packages load. */
 const SKELETON_ROWS = 2;
 const REMOVE_HELP =
   'Removing a package only stops it being reinstalled. It does not uninstall it. ' +
@@ -17,15 +16,9 @@ const EMPTY_TEXT = 'No approved packages yet. Agents ask before installing anyth
 const SHARED_TEXT = 'This computer is shared by all your agents.';
 const LOAD_FAILED = "Couldn't load the packages.";
 
-/**
- * Props of ApprovedPackages: one agent's computer (`api` and `agentId`) or the shared one (the
- * shared api, no `agentId`).
- */
 export type ApprovedPackagesProps = PackagesTarget & {
-  /** True while the packages are showing; they load the first time it is. */
   active: boolean;
   onUnauthorized: () => void;
-  /** Level of the 'Approved packages' heading; h4 inside the Computer tab. */
   headingLevel?: 'h2' | 'h4';
 };
 
@@ -58,17 +51,12 @@ function ApprovedList({ approved, busy, onRemove }: ListProps) {
   );
 }
 
-/** Notice after the switch changed, by the value now stored. */
 function autoNotice(autoReinstall: boolean): string {
   return autoReinstall
     ? 'Approved packages will reinstall automatically after the system disk is reset or updated.'
     : 'Approved packages will not reinstall automatically.';
 }
 
-/**
- * Removes a package or flips the switch, then announces it. A removal also moves focus to the
- * heading (its row is gone).
- */
 function useRemove(control: PackagesControl) {
   const headingRef = useRef<HTMLHeadingElement>(null);
   const [notice, setNotice] = useState('');
@@ -109,11 +97,6 @@ function AutoSwitch(props: { checked: boolean; busy: boolean; onToggle: (next: b
   );
 }
 
-/**
- * The pending (or running, or finished) reinstall offer of the packages control, if any.
- * @param props - the packages control.
- * @returns the offer block, or null without an offer.
- */
 export function OfferBlock({ control }: { control: PackagesControl }) {
   const offer = control.packages?.offer;
   if (!offer) return null;
@@ -151,7 +134,6 @@ function Body({ control, notice, remove, toggle }: { control: PackagesControl } 
 
 type RemoveParts = Pick<ReturnType<typeof useRemove>, 'notice' | 'remove' | 'toggle'>;
 
-/** Says the packages did not load, with a Try again that reads them again. */
 function LoadError({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="inline-error" role="alert">
@@ -163,13 +145,6 @@ function LoadError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/**
- * The Computer tab's packages: a pending reinstall offer (if any) and the approved list with a
- * Remove per package, which only stops future offers. It reads and writes whichever computer the
- * props name: an agent's or the shared one.
- * @param props - api (and agent, for an agent's computer), activity, sign-out callback, heading level.
- * @returns the packages block.
- */
 export function ApprovedPackages(props: ApprovedPackagesProps) {
   const headingId = useId();
   const control = usePackages({ ...props, enabled: props.active });

@@ -1,10 +1,3 @@
-/**
- * #16 P1, P2, P8 at the wire: for every provider adapter, the shared base (`system`) is the first
- * text the model reads, and the agent's profile (`context`) follows it. Two agents with the same
- * base and tools send a byte-identical leading part and differ only after it; editing only the
- * profile moves no byte before the profile. A provider caches a request by its leading bytes, so
- * this is the property the split exists for. No network: the pure request builders only.
- */
 import { describe, expect, it } from 'vitest';
 import { buildAnthropicParams } from './anthropic.js';
 import { buildGeminiBody } from './gemini-interactions-request.js';
@@ -24,7 +17,6 @@ function req(context: string, over: Partial<ProviderRequest> = {}): ProviderRequ
   };
 }
 
-/** Every text the model reads as instructions, in wire order, joined the way the model sees it. */
 type Wire = (r: ProviderRequest) => string;
 
 const text = (blocks: readonly { text: string }[] | undefined): string =>

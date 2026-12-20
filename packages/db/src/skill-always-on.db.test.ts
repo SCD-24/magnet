@@ -6,7 +6,6 @@ import { alwaysOnSkillKeys } from './skills.js';
 
 const WRITER = 'platform_api_skills';
 
-/** Runs `fn` as the skills writer for `user` in a transaction that is always rolled back. */
 function asWriter(user: string, fn: (db: pg.PoolClient) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);
@@ -16,7 +15,6 @@ function asWriter(user: string, fn: (db: pg.PoolClient) => Promise<void>): Promi
   });
 }
 
-/** Stores one custom skill of `user`, scoped to `scope` (null: all agents). */
 async function addSkill(
   db: pg.PoolClient,
   user: string,

@@ -19,7 +19,6 @@ import {
   taskOf,
 } from './__fixtures__/work-item-fn.js';
 
-/** Tables, helpers and runtime-only functions the worker role must not touch. */
 const TABLES = ['work_item', 'work_item_access', 'work_item_fact'];
 
 describe.skipIf(!dbUrl)('work-item functions: create and the caller (0261, integration)', () => {

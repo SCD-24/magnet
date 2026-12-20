@@ -1,11 +1,3 @@
-//! Removing a folder of an agent's home as root without following a symlink.
-//!
-//! The agent owns its home and can swap any name in it for a symlink at any moment. So the walk
-//! never resolves a path: each directory is opened through its parent's fd with
-//! `openat(O_NOFOLLOW | O_DIRECTORY)`, each name is unlinked through the fd of the directory
-//! holding it, and a directory is entered only when its owner is the home's owner and it sits on
-//! the home's filesystem. A symlink is unlinked as a link; what it points at is never touched.
-
 use std::ffi::{CStr, CString, OsStr};
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd, RawFd};
@@ -14,22 +6,15 @@ use std::path::Path;
 use super::super::{check, cstr, dup, fstat, fstatat, open_root, openat, DIR_FLAGS};
 use super::Dir;
 
-/// How deep below the removed folder the walk enters; each level holds one fd open.
 pub const MAX_DEPTH: usize = 128;
-/// How often one name is tried again when it changes under the walk.
 const ATTEMPTS: usize = 3;
 
-/// What [`remove_owned`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Removal {
-    /// The name was there and is gone now.
     Removed,
-    /// The home, the folder holding the name, or the name itself was missing.
     Missing,
 }
 
-/// The walk refused a path: a symlink or a non-directory where a directory must be, a directory
-/// of another owner or filesystem, or a tree deeper than [`MAX_DEPTH`].
 #[derive(Debug)]
 struct Refused(&'static str);
 
@@ -45,27 +30,22 @@ fn refused(why: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, Refused(why))
 }
 
-/// Whether `e` is a refusal of [`remove_owned`], as opposed to an I/O failure worth a retry.
 #[must_use]
-#[allow(clippy::redundant_closure_for_method_calls)] // `dyn Error::is` has no usable path
+#[allow(clippy::redundant_closure_for_method_calls)]
 pub fn is_refused(e: &io::Error) -> bool {
     e.get_ref().is_some_and(|inner| inner.is::<Refused>())
 }
 
-/// Who the walk may enter directories of: the home's owner, on the home's filesystem.
 #[derive(Debug, Clone, Copy)]
 struct Owner {
     uid: u32,
     dev: libc::dev_t,
 }
 
-/// Whether `e` says the name is a symlink or not a directory.
 fn not_a_dir(e: &io::Error) -> bool {
     matches!(e.raw_os_error(), Some(libc::ELOOP | libc::ENOTDIR))
 }
 
-/// Opens the directory `name` in `dir` without following a symlink; `None` when it is missing,
-/// refused when it is anything but a directory.
 fn open_dir_in(dir: RawFd, name: &CStr) -> io::Result<Option<OwnedFd>> {
     match openat(dir, name, DIR_FLAGS, 0) {
         Ok(fd) => Ok(Some(fd)),
@@ -75,7 +55,6 @@ fn open_dir_in(dir: RawFd, name: &CStr) -> io::Result<Option<OwnedFd>> {
     }
 }
 
-/// Refuses the opened directory `fd` unless `owner` owns it on `owner`'s filesystem.
 fn check_owned(fd: RawFd, owner: Owner) -> io::Result<()> {
     let st = fstat(fd)?;
     if st.st_uid != owner.uid || st.st_dev != owner.dev {
@@ -84,13 +63,6 @@ fn check_owned(fd: RawFd, owner: Owner) -> io::Result<()> {
     Ok(())
 }
 
-/// Removes `name` from the folder `parent` of the home `user` under `home_root`, with everything
-/// under it, as described in the module doc. The home is accepted only when `accept` takes its
-/// owner's uid, and `parent` only when that uid owns it. A refusal ([`is_refused`]) leaves the
-/// rest as it is, part of the tree possibly removed already.
-///
-/// # Errors
-/// A refusal, or any I/O error of the walk.
 pub fn remove_owned(
     home_root: &Path,
     user: &str,
@@ -113,8 +85,6 @@ pub fn remove_owned(
     })
 }
 
-/// Opens the home `user` under `home_root` without following a symlink, with its owner; `None`
-/// when it is missing, refused unless `accept` takes the owner's uid.
 fn open_home(
     home_root: &Path,
     user: &str,
@@ -135,9 +105,6 @@ fn open_home(
     Ok(Some((home, owner)))
 }
 
-/// Removes `name` in `dir`, `depth` levels below the removed folder; `false` when it was missing.
-/// A name that changes under the walk (a directory swapped for a link, a folder written to) is
-/// tried again, [`ATTEMPTS`] times in all.
 fn remove_entry(dir: RawFd, name: &CStr, owner: Owner, depth: usize) -> io::Result<bool> {
     for _ in 0..ATTEMPTS {
         let st = match fstatat(dir, name) {
@@ -159,8 +126,6 @@ fn remove_entry(dir: RawFd, name: &CStr, owner: Owner, depth: usize) -> io::Resu
     ))
 }
 
-/// `unlinkat` of `name` in `dir` with `flags`: `Some(true)` once removed, `Some(false)` when it was
-/// gone already, `None` when it changed kind or filled up meanwhile, so the caller tries again.
 fn unlink(dir: RawFd, name: &CStr, flags: libc::c_int) -> io::Result<Option<bool>> {
     // SAFETY: `name` is a valid NUL-terminated string and `dir` a live directory fd.
     match check(unsafe { libc::unlinkat(dir, name.as_ptr(), flags) }) {
@@ -171,7 +136,6 @@ fn unlink(dir: RawFd, name: &CStr, flags: libc::c_int) -> io::Result<Option<bool
     }
 }
 
-/// Whether `e` from `unlinkat` means the name changed kind or a directory filled up meanwhile.
 fn is_changed_kind(e: &io::Error) -> bool {
     matches!(
         e.raw_os_error(),
@@ -179,7 +143,6 @@ fn is_changed_kind(e: &io::Error) -> bool {
     )
 }
 
-/// Empties and removes the directory `name` in `dir`, as [`unlink`] answers.
 fn remove_dir(dir: RawFd, name: &CStr, owner: Owner, depth: usize) -> io::Result<Option<bool>> {
     if depth >= MAX_DEPTH {
         return Err(refused("scratch folder too deep"));
@@ -195,8 +158,6 @@ fn remove_dir(dir: RawFd, name: &CStr, owner: Owner, depth: usize) -> io::Result
     unlink(dir, name, libc::AT_REMOVEDIR)
 }
 
-/// Removes everything in the directory `fd`, `depth` levels below the removed folder. The names
-/// are read first and removed after, so removing never disturbs the reading.
 fn empty(fd: &OwnedFd, owner: Owner, depth: usize) -> io::Result<()> {
     let mut dir = Dir::new(dup(fd.as_raw_fd())?)?;
     let mut names = Vec::new();

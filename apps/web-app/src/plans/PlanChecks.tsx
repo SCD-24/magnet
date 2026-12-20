@@ -7,25 +7,20 @@ import { PlanChecksApproved, ScriptBlock } from './PlanChecksApproved';
 import { PlanChecksRuns } from './PlanChecksRuns';
 import { usePlanChecks } from './usePlans';
 
-/** The honest claim above the buttons; CHECK_BINDING_HELP follows it. */
 export const HONEST_CLAIM =
   "Approved checks run in this agent's computer on a clean copy of the code; the setup command may reach the package registries, the other checks have no network. Approving a command approves the script shown; a script that changes later asks you again.";
-/** Shown on a proposal that replaces an approved check whose script differs. */
 export const SCRIPT_CHANGED_NOTE = 'The script of this approved check changed.';
 
-/** Props of {@link PlanChecks}. */
 export interface PlanChecksProps {
   api: Pick<PlansApi, 'decideChecks' | 'setCheck' | 'removeCheck' | 'setRepoChecks'>;
   planId: string;
   checks: PlanChecksView;
-  /** Receives the fresh checks of every successful action. */
   onChecks: (checks: PlanChecksView) => void;
   onUnauthorized: () => void;
 }
 
 type Shown = { tier: string; command: string; script_text: string; script_bound: boolean };
 
-/** One side of an old-against-new display: tier, command and script under a label. */
 function Side({ label, id, shown }: { label: string; id: string; shown: Shown }) {
   return (
     <div role="group" aria-label={`${label}: ${id}`} className="plan-side">
@@ -39,7 +34,6 @@ function Side({ label, id, shown }: { label: string; id: string; shown: Shown })
   );
 }
 
-/** The difference notes in words: which of command, tier and script differ. */
 function differences(proposal: CheckProposalView): string[] {
   const { previous } = proposal;
   if (!previous) return [];
@@ -50,7 +44,6 @@ function differences(proposal: CheckProposalView): string[] {
   ].filter((note): note is string => note !== false);
 }
 
-/** A proposal that replaces an approved check: the approved one beside the proposed one. */
 function Replacement({ proposal }: { proposal: CheckProposalView }) {
   const notes = differences(proposal);
   const id = proposal.check_id;
@@ -70,7 +63,6 @@ function Replacement({ proposal }: { proposal: CheckProposalView }) {
   );
 }
 
-/** One proposal with its checkbox; a new check shows its tier, command and script. */
 function Proposal(props: { proposal: CheckProposalView; ticked: boolean; onToggle: () => void }) {
   const { proposal } = props;
   return (
@@ -93,7 +85,6 @@ function Proposal(props: { proposal: CheckProposalView; ticked: boolean; onToggl
   );
 }
 
-/** The hashes still ticked (all are, until one is unticked) and the toggle of one. */
 function useTicks(pending: CheckProposalView[]) {
   const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   const toggle = (hash: string): void =>
@@ -108,7 +99,6 @@ function useTicks(pending: CheckProposalView[]) {
 
 type Decide = (approve: string[], reject: string[]) => Promise<void>;
 
-/** The Approve selected and Reject selected buttons; each is one request. */
 function DecisionButtons(props: { selected: string[]; busy: boolean; decide: Decide }) {
   const off = props.busy || props.selected.length === 0;
   return (
@@ -133,7 +123,6 @@ function DecisionButtons(props: { selected: string[]; busy: boolean; decide: Dec
   );
 }
 
-/** The proposals card: the list, the honest claim and the Approve and Reject buttons. */
 function Proposals(props: { pending: CheckProposalView[]; decide: Decide; busy: boolean }) {
   const ticks = useTicks(props.pending);
   return (
@@ -156,12 +145,6 @@ function Proposals(props: { pending: CheckProposalView[]; decide: Decide; busy: 
   );
 }
 
-/**
- * The checks card of the Plan view: the proposals the user approves or rejects, the approved
- * checks, the no-checks switch and the recent runs. Scripts and output are plain text.
- * @param props - the plans client, the plan id, the checks and the callbacks.
- * @returns the checks card.
- */
 export function PlanChecks(props: PlanChecksProps) {
   const { checks } = props;
   const actions = usePlanChecks(props);

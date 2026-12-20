@@ -27,10 +27,6 @@ afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
 beforeEach(() => spy.mockClear());
 
-/**
- * Find the options passed for a service short name.
- * @param name - service name suffix.
- */
 function optsFor(name: string): { baseUrl: string; tls?: Record<string, Buffer> } | undefined {
   const call = spy.mock.calls.find((c) => c[0].name === name);
   return call?.[1] as { baseUrl: string; tls?: Record<string, Buffer> } | undefined;

@@ -1,10 +1,3 @@
-/**
- * Worker-side execution of the `secrets` tool. The Guard only decides (request and list on
- * internal:secrets are worker-executed, no dispatch); after an ALLOW the worker asks for a secret
- * or lists secrets here, always scoped to the calling user. `send` is not run here: the Guard
- * dispatches it to connector-runner like any connector tool, so the value never reaches the worker. The agent never sees a value and never
- * waits for one: a request only stores a pending row for the user to answer in chat.
- */
 import {
   agentSecretsAttachable,
   insertSecretRequest,
@@ -26,50 +19,29 @@ import type { RoutingFields } from '@magnet/api-contract';
 import type { ModelBlock } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 
-/** Tool ref prefix of the first-party `secrets` tool. */
 export const SECRETS_TOOL_PREFIX = 'secrets@';
-/** Tool error when the secret store could not be reached or failed; nothing was changed. */
 export const SECRETS_FAILED_TEXT =
   'secrets_failed: the secret store is unavailable; nothing was changed, try again later';
 const UNKNOWN_ACTION_TEXT = 'invalid: unknown secrets action';
-/** The only role the worker may read and create secret requests with; transaction-local. */
 export const SECRETS_ROLE_SQL = 'SET LOCAL ROLE agent_worker_secrets';
-/** Postgres code of a unique violation: another request took the name or host first. */
 const PG_UNIQUE_VIOLATION = '23505';
-/**
- * Stand-in for each value in the contract's create-secret check, long enough for a secret entry of
- * a `headers` secret. A value is never asked of the agent; the check only needs one to judge the
- * other fields.
- */
 const VALUE_PLACEHOLDER = 'x'.repeat(SECRET_MIN_SECRET_VALUE_LENGTH);
-/** Constraint name the database trigger sets when two secrets of one host overlap. */
 const ROUTE_CONFLICT_CONSTRAINT = 'user_secret_route_conflict';
-/** Longest reason, as the tool schema and the table accept it. */
 const REASON_MAX_LENGTH = 500;
-/** `list` reason for a secret that works only through a secret window (#45). */
 const NEEDS_WINDOW_REASON = 'needs_window';
 
-/** One secrets tool call, with its scope from trusted step state. */
 export interface SecretsCall {
   pool: pg.Pool;
   userId: string;
-  /** The calling agent; recorded as the requester. */
   agentId: string;
-  /** The calling task; recorded on the request. */
   taskId: string;
   action: string;
-  /** Model input, already validated against the action schema. */
   input: Record<string, unknown>;
   logger?: { warn(obj: object, msg: string): void };
 }
 
-/** A secrets result (JSON-serialisable) or a tool error text. */
 export type SecretsOutcome = { ok: true; result: unknown } | { ok: false; text: string };
 
-/**
- * True for a tool ref of the `secrets` tool that the worker executes: every action but `send`,
- * which the Guard dispatches to connector-runner (it must never run in the worker).
- */
 export function isSecretsTool(toolRef: string): boolean {
   return toolRef.startsWith(SECRETS_TOOL_PREFIX) && toolRef !== SECRETS_SEND_TOOL_REF;
 }
@@ -79,55 +51,25 @@ const text = (input: Record<string, unknown>, key: string): string | undefined =
   return typeof v === 'string' ? v : undefined;
 };
 
-/**
- * What the agent is told about a secret: never more than its handle, host, scheme and status, and
- * for `headers` each header's name and secret flag.
- */
 function view(r: UserSecretRow) {
   const base = { name: r.name, host: r.host, scheme: r.scheme, status: r.status };
   if (r.scheme !== 'headers') return base;
   return { ...base, injections: r.injections.map(({ name, secret }) => ({ name, secret })) };
 }
 
-/**
- * Why `list` says `usable_by_you: false`:
- * - `secret_revoked`: the secret is revoked; the proxy never injects it.
- * - `secret_not_set`: the user has not entered the value yet.
- * - `secret_not_attached_to_you` (the Guard's `REASON_NOT_ATTACHED`, one code for the condition everywhere): the secret is attached to other agents and this agent is not ticked.
- * - `needs_window` (#45): the secret is set and the agent may use it, but not directly. Two cases:
- *   - the secret is ticked for the agent and its computer is the shared one (#24). An agent-ticked secret is
- *     never attached directly there, whether or not root is on: another agent's processes run there. It
- *     works only for a command run with `with_secret`, or through `secrets` `send`. Root decides only the
- *     user's warning on the settings page, so it is not a reason here.
- *   - the user chose "ask me each time" (`ask_each_time`): each use is a card the user approves; an
- *     unattended run is refused. This wording wins when both hold, as it is the stricter one.
- *   `withheld_shared_computer` (the old reason for a ticked secret under root) is no longer emitted. The
- *   settings page keeps it in its list for older servers.
- *
- * A secret with no agent ticked is nobody's (#45 W8): `routeEligible` says `secret_not_attached_to_you`.
- * (`no_agents_ticked` is only a row state of the settings page, never a reason here.)
- */
 export type SecretUnusableReason =
   'secret_revoked' | 'secret_not_set' | 'secret_not_attached_to_you' | typeof NEEDS_WINDOW_REASON;
 
-/** What the agent is told next when a ticked secret needs a window on the shared computer. */
 const SHARED_WINDOW_HINT =
   'On the shared computer this secret works only for a command run with `with_secret`, or through `send`. The window ends with the command, at 10 minutes at most.';
 
-/** What the agent is told next when a secret asks the user each time. */
 const NEEDS_WINDOW_HINT =
   'This secret asks the user each time: each use is a card the user approves. Unattended runs are refused.';
 
-/** Whether `r` is set and ticked for `agentId`. */
 function tickedFor(r: UserSecretRow, agentId: string): boolean {
   return r.status === 'set' && r.agent_ids.includes(agentId);
 }
 
-/**
- * The reason `r` is not usable by `agentId`, or undefined when the secret rows alone know of none.
- * `attachable` is whether the proxy attaches ticked secrets on the agent's computer without a window:
- * true only for an agent with its own computer. It only matters for a secret ticked for the agent.
- */
 function unusableReason(
   r: UserSecretRow,
   agentId: string,
@@ -135,22 +77,16 @@ function unusableReason(
 ): SecretUnusableReason | undefined {
   if (r.status === 'revoked') return 'secret_revoked';
   if (r.status !== 'set') return 'secret_not_set';
-  // The proxy's agent gate (`eligible` in route_select.rs), shared with the TS selector.
   if (!routeEligible(r.agent_ids, agentId)) return 'secret_not_attached_to_you';
   if (r.ask_each_time || (tickedFor(r, agentId) && !attachable)) return NEEDS_WINDOW_REASON;
   return undefined;
 }
 
-/** The hint that goes with `reason`: the ask-each-time wording wins over the shared-computer one. */
 function hintFor(reason: SecretUnusableReason, r: UserSecretRow): { hint?: string } {
   if (reason !== NEEDS_WINDOW_REASON) return {};
   return { hint: r.ask_each_time ? NEEDS_WINDOW_HINT : SHARED_WINDOW_HINT };
 }
 
-/**
- * `view` plus where the secret applies, for `list`. `usable_by_you` is true only when the secret
- * is set and the proxy would attach it for the agent; otherwise `reason` says why.
- */
 function listView(r: UserSecretRow, agentId: string, attachable: boolean) {
   const reason = unusableReason(r, agentId, attachable);
   const base = { ...view(r), path_prefixes: r.path_prefixes };
@@ -159,12 +95,10 @@ function listView(r: UserSecretRow, agentId: string, attachable: boolean) {
   return { ...base, usable_by_you: false, reason, ...hint };
 }
 
-/** Tool error for a request whose route overlaps secret `name`; `what` says where. Never a value. */
 function conflictText(host: string, name: string, what: string): string {
   return `conflict: ${host} already has the secret ${name} for ${what}; use it, request a different path prefix, or ask the user to revoke it first`;
 }
 
-/** The routes both secrets claim: shared prefixes, or the host default. */
 function clash(a: RoutingFields, b: RoutingFields): string {
   const shared = a.pathPrefixes.filter((p) => b.pathPrefixes.includes(p));
   const bothDefault = (f: RoutingFields) => f.pathPrefixes.length === 0 || f.unscopedDefault;
@@ -177,18 +111,12 @@ const routing = (r: UserSecretRow): RoutingFields => ({
   unscopedDefault: r.unscoped_default,
 });
 
-/** The placeholder value fields the contract expects for the input's scheme. */
 function placeholders(input: Record<string, unknown>): { value?: string; values?: string[] } {
   if (input['scheme'] !== 'headers') return { value: VALUE_PLACEHOLDER };
   const list = input['injections'];
-  // Without a list there is nothing to match: the contract then names the missing injections.
   return Array.isArray(list) ? { values: list.map(() => VALUE_PLACEHOLDER) } : {};
 }
 
-/**
- * The tool error for input the contract rejects; otherwise the request's injections as the
- * contract reads them (only a `headers` request has any).
- */
 function checkRequest(
   input: Record<string, unknown>,
 ): { problem: string } | { injections: SecretInjection[] | undefined } {
@@ -208,7 +136,6 @@ function checkRequest(
   return { injections: parsed.data.injections };
 }
 
-/** The canonical, de-duplicated prefixes of a request, or the tool error for a bad one. */
 function prefixesOf(input: Record<string, unknown>): { prefixes: string[] } | { error: string } {
   const raw = input['path_prefixes'] ?? [];
   const host = text(input, 'host') ?? '';
@@ -228,7 +155,6 @@ function prefixesOf(input: Record<string, unknown>): { prefixes: string[] } | { 
   return { prefixes: [...out] };
 }
 
-/** What a set secret means for the agent: usable at once, or only on the user's approval each time. */
 function setStanding(row: UserSecretRow): string {
   if (row.ask_each_time) {
     return `The secret is already set, but the user chose to be asked each time, so it is not ready to use on its own. Each use (secrets send, or exec with with_secret) raises a card the user approves for that one call; in unattended runs (routines) it is refused. You never handle the value or a handle.`;
@@ -236,7 +162,6 @@ function setStanding(row: UserSecretRow): string {
   return `The secret is already set, so you can use it now. Requests to ${row.host} from your computer carry it automatically. You never handle the value or a handle.`;
 }
 
-/** The text that tells the agent where its request for `row` stands. */
 function standing(row: UserSecretRow, isNew: boolean): string {
   if (row.status === 'revoked') {
     return `The name ${row.name} is taken by a revoked secret and cannot be reused; request another name.`;
@@ -248,7 +173,6 @@ function standing(row: UserSecretRow, isNew: boolean): string {
   return `${lead} You will never be shown the value. Requests to ${row.host} from your computer will carry the secret automatically once it is set. You never handle the value or a handle. Do not wait for it.`;
 }
 
-/** Insert the pending row for a validated request, recording the calling agent and task. */
 function insertPending(
   c: pg.PoolClient,
   call: SecretsCall,
@@ -266,7 +190,6 @@ function insertPending(
   });
 }
 
-/** The refusal naming the active secret on the host whose route the new request would overlap. */
 async function routeConflict(
   c: pg.PoolClient,
   call: SecretsCall,
@@ -287,8 +210,6 @@ async function request(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutc
   const existing = rows.find((r) => r.name === call.input['name']);
   if (existing)
     return { ok: true, result: { ...view(existing), message: standing(existing, false) } };
-  // #45 W8 (Q4): no ticks means no agents, so the request ticks the requesting agent. The user adds
-  // others in Settings. `only_this_agent` is still accepted (older calls) and changes nothing.
   const agentIds = [call.agentId];
   const route = { pathPrefixes: parsed.prefixes, agentIds };
   const refused = await routeConflict(c, call, { ...route, unscopedDefault: false });
@@ -300,8 +221,6 @@ async function request(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutc
 
 async function list(c: pg.PoolClient, call: SecretsCall): Promise<SecretsOutcome> {
   const rows = await listUserSecrets(c, call.userId);
-  // Asked only when a ticked secret needs the answer. A read that fails fails the call: it is
-  // never taken as "attached", which would bring back the silent no-credential request of #24.
   const needsPlacement = rows.some((r) => tickedFor(r, call.agentId));
   const attachable = needsPlacement ? await agentSecretsAttachable(c, call.agentId) : true;
   return { ok: true, result: { secrets: rows.map((r) => listView(r, call.agentId, attachable)) } };
@@ -312,7 +231,6 @@ const HANDLERS: Record<string, (c: pg.PoolClient, call: SecretsCall) => Promise<
   list,
 };
 
-/** A unique violation means another request won the name or host; anything else is hidden. */
 function failed(call: SecretsCall, err: unknown): SecretsOutcome {
   const e = err as { code?: unknown; constraint?: unknown; detail?: unknown } | null;
   const pgCode = e?.code;
@@ -334,13 +252,6 @@ function failed(call: SecretsCall, err: unknown): SecretsOutcome {
   return { ok: false, text: SECRETS_FAILED_TEXT };
 }
 
-/**
- * Run one ALLOWed secrets action as `agent_worker_secrets` in the user's row-level-security
- * context. Never waits for a value and never throws: a database error comes back as a tool error.
- * @param call - action, model input and the trusted scope.
- * @returns the secret's name, host, scheme, status and what to tell the agent (`request`), the
- *   metadata of every secret (`list`), or a tool error text.
- */
 export async function executeSecrets(call: SecretsCall): Promise<SecretsOutcome> {
   const handler = HANDLERS[call.action];
   if (handler === undefined) return { ok: false, text: UNKNOWN_ACTION_TEXT };
@@ -354,7 +265,6 @@ export async function executeSecrets(call: SecretsCall): Promise<SecretsOutcome>
   }
 }
 
-/** The scope a secrets tool use needs from the step. */
 export interface SecretsStep {
   pool: pg.Pool;
   userId: string;
@@ -363,13 +273,6 @@ export interface SecretsStep {
   logger?: { warn(obj: object, msg: string): void } | undefined;
 }
 
-/**
- * Run an ALLOWed secrets tool use and shape its tool result. The result holds only metadata the
- * agent supplied or the user's store holds, never a value, so it is not wrapped as untrusted.
- * @param step - pool, user, agent, task and logger of the step.
- * @param use - the tool use id, its validated input and the tool's action.
- * @returns a tool_result block: the result as JSON, or an error.
- */
 export async function runSecretsCall(
   step: SecretsStep,
   use: { toolUseId: string; input: unknown; action: string },

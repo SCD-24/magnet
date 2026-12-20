@@ -5,12 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_PDF_LIMITS, PDF_CHILD_SOURCE, pdfText } from './pdf-text.js';
 import type { PdfDeps } from './pdf-text.js';
 
-// Byte copies of services/agent-worker/test-fixtures/pdf (reportlab 3-page text PDF and its
-// password-protected twin).
 const fixture = (name: string) => new Uint8Array(readFileSync(`test-fixtures/pdf/${name}.pdf`));
 const SMALL_TIMEOUT_MS = 200;
 
-/** A spawn that records each call and runs the real one. */
 function recordingSpawn() {
   const calls: Array<{ command: string; args: string[]; options: SpawnOptions }> = [];
   const fn: PdfDeps['spawn'] = (command, args, options) => {
@@ -20,7 +17,6 @@ function recordingSpawn() {
   return { calls, fn };
 }
 
-/** A child source that reads the header from stdin and answers `body` (an expression of `w`). */
 const probe = (body: string) => `
 const chunks = [];
 process.stdin.on('data', (c) => chunks.push(c));

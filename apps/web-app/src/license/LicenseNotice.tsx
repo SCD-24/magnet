@@ -3,12 +3,9 @@ import type { License } from '../apiTypes';
 import { openSettingsPage, settingsHref } from '../settings/useSettingsRoute';
 import { licenseNoticeFor } from './licenseNotice';
 
-/** Props of LicenseNotice. */
 export interface LicenseNoticeProps {
-  /** From the session; null when the server does not report license status. */
   license: License | null;
   isAdmin: boolean;
-  /** True while the License page is open, where the link would point at itself. */
   onLicensePage?: boolean;
 }
 
@@ -27,12 +24,6 @@ function Action({ label }: { label: string }) {
   );
 }
 
-/**
- * A one-row notice about the license, in the style of the version banner. It never blocks
- * anything and stays until the license is active.
- * @param props - the license, whether the viewer is an administrator, and where they are.
- * @returns the notice, or nothing.
- */
 export function LicenseNotice({ license, isAdmin, onLicensePage }: LicenseNoticeProps) {
   const notice = licenseNoticeFor(license, isAdmin);
   if (notice === null) return null;

@@ -10,21 +10,10 @@ const WRITE_FAILED = 'Could not start turning on writing. Try again.';
 const NOT_HTTPS = 'The sign-in address was not secure, so it was not opened.';
 const CONSENT_CANCEL_ID = 'enable-write-cancel';
 
-/** Sends the browser to a provider's authorize URL; injectable so tests can observe it. */
 export type Redirect = (url: string) => void;
 
-/**
- * Sends the browser to `url` with `window.location.assign`.
- * @param url - the authorize URL.
- */
 export const assignLocation: Redirect = (url) => window.location.assign(url);
 
-/**
- * Opens a provider's authorize URL, but only an https one.
- * @param url - the authorize URL the API returned.
- * @param redirect - what sends the browser there.
- * @returns true when the browser was sent there.
- */
 export function openAuthorize(url: string, redirect: Redirect): boolean {
   let parsed: URL;
   try {
@@ -37,19 +26,12 @@ export function openAuthorize(url: string, redirect: Redirect): boolean {
   return true;
 }
 
-/** What a sign-in start needs: the call, the redirect and the expiry callback. */
 export interface StartDeps {
   api: Pick<ConnectionsApi, 'startListed'>;
   redirect: Redirect;
   onUnauthorized: () => void;
 }
 
-/**
- * Starts the read-only sign-in to a listed connector and sends the browser to the provider.
- * Used for both connect and reconnect.
- * @param deps - the call, the redirect and the expiry callback.
- * @returns the start action, the listed id in flight and the failure text.
- */
 export function useStartListed({ api, redirect, onUnauthorized }: StartDeps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
@@ -87,7 +69,6 @@ interface ReconnectProps {
   onReconnect: (listedId: string) => void;
 }
 
-/** Notice on a connection that needs reconnecting, with the action that signs in again. */
 export function ReconnectNotice({ item, listed, busy, onReconnect }: ReconnectProps) {
   if (!listed) {
     return (
@@ -141,14 +122,12 @@ function ListedRow({ item, busy, onConnect }: ListedRowProps) {
   );
 }
 
-/** Props of ListedApps. */
 export interface ListedAppsProps {
   listed: ListedConnectorItem[];
   busyId: string | null;
   onConnect: (listedId: string) => void;
 }
 
-/** The reviewed apps a user may connect with one click (read-only first). */
 export function ListedApps({ listed, busyId, onConnect }: ListedAppsProps) {
   return (
     <SettingsSection title="Apps" headingId="listed-heading">
@@ -167,7 +146,6 @@ export function ListedApps({ listed, busyId, onConnect }: ListedAppsProps) {
   );
 }
 
-/** Props of EnableWriteDialog. */
 export interface EnableWriteProps {
   item: ConnectionItem;
   api: Pick<ConnectionsApi, 'enableWrite'>;
@@ -176,7 +154,6 @@ export interface EnableWriteProps {
   onClose: () => void;
 }
 
-/** Busy flag, failure text and the submit that asks for write access once. */
 function useEnableWrite({ item, api, redirect, onUnauthorized }: EnableWriteProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -237,12 +214,6 @@ function ConsentActions({
   );
 }
 
-/**
- * Consent for write access on a connection; only Continue asks the API, then the browser goes to
- * the provider's consent screen. Cancel takes focus first.
- * @param props - the connection, the call, the redirect and the close callbacks.
- * @returns the modal.
- */
 export function EnableWriteDialog(props: EnableWriteProps) {
   const { busy, error, onSubmit } = useEnableWrite(props);
   const { name } = props.item;

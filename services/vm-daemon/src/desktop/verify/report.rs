@@ -1,7 +1,3 @@
-//! The report file a check of a checked run leaves in the tree: read as root without following
-//! a link, capped per check and per run, and kept beside the run's status file until the same
-//! prune removes it. The status file itself records only whether a report was cut.
-
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::os::fd::AsFd;
@@ -14,13 +10,8 @@ use super::tree::Job;
 use super::Status;
 use crate::sync::safe_fs;
 
-/// Most bytes of one check's report.
 pub(crate) const REPORT_MAX_BYTES: usize = 131_072;
-/// Most bytes of the reports of one run, together.
 pub(crate) const RUN_REPORT_BUDGET: usize = 1_048_576;
-/// Reads the report `rel` under the tree `tree_root`: at most `REPORT_MAX_BYTES` and
-/// `budget` bytes, and whether it held more. A path with a symlink anywhere, a file that is not
-/// regular, not `owner`'s or has another link, a missing file and an unsafe path give no bytes.
 #[must_use]
 pub(crate) fn read_report(
     tree_root: &Path,
@@ -42,9 +33,6 @@ pub(crate) fn read_report(
     (bytes, truncated)
 }
 
-/// Like [`read_report`], owned by whoever owns the tree: the verify unit's user made the tree
-/// (`install -o VERIFY_USER`), so the uid is the image's own and is never repeated here. A tree
-/// that cannot be read gives no bytes.
 #[must_use]
 pub(crate) fn read_tree_report(tree_root: &Path, rel: &str, budget: usize) -> (Vec<u8>, bool) {
     match std::fs::metadata(tree_root) {
@@ -53,8 +41,6 @@ pub(crate) fn read_tree_report(tree_root: &Path, rel: &str, budget: usize) -> (V
     }
 }
 
-/// The report opened through the no-follow walk, when it is a regular file of `owner` with
-/// one link, as the opened inode says.
 fn open_report(tree_root: &Path, rel: &str, owner: u32) -> Option<File> {
     let opened = safe_fs::open_read(tree_root, rel).ok()??;
     let file = File::from(opened.as_fd().try_clone_to_owned().ok()?);
@@ -63,20 +49,16 @@ fn open_report(tree_root: &Path, rel: &str, owner: u32) -> Option<File> {
     fits.then_some(file)
 }
 
-/// Where the report of check `id` of `run` is kept under the status root `root`.
 fn report_file(root: &Path, run: &str, id: &str) -> PathBuf {
     root.join(run).join(format!("report-{id}"))
 }
 
-/// Writes `bytes` as the report of check `id`: root's, `0600`, beside the status file.
 fn save_report(root: &Path, run: &str, id: &str, bytes: &[u8]) -> io::Result<()> {
     let mut options = OpenOptions::new();
     options.write(true).create(true).truncate(true).mode(0o600);
     options.open(report_file(root, run, id))?.write_all(bytes)
 }
 
-/// After a check of `job` that ran and names a report: reads it within `budget`, which it
-/// lowers, keeps the bytes under `root` and flags `result` when the report was cut.
 pub(super) fn keep_report(
     root: &Path,
     job: &Job,
@@ -99,7 +81,6 @@ pub(super) fn keep_report(
     }
 }
 
-/// Fills the `report` of every check of `status` from the reports kept for `run`.
 pub(super) fn fill_reports(root: &Path, run: &str, status: &mut Status) {
     for result in &mut status.results {
         let Ok(file) = File::open(report_file(root, run, &result.id)) else {

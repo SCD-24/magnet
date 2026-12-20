@@ -1,6 +1,3 @@
-//! The guard-to-runtime chain shared by `guard_chain` and `guard_chain_race`: the real Policy
-//! Guard `ProposeAction` handler and the real Computer Runtime service over one database and
-//! mTLS gRPC.
 #![allow(dead_code)]
 
 use std::sync::Arc;
@@ -39,9 +36,7 @@ pub fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
 pub struct Chain {
     pub seed: Seed,
     pub guard: Harness,
-    /// The runtime's action store (as `computer_service`).
     pub store: PgStore,
-    /// The runtime's clock: it judges the action tokens' expiry on arrival.
     pub clock: Arc<FakeClock>,
     pub desktops: Arc<FakeDesktopDriver>,
     pub ca: TestCa,
@@ -49,7 +44,6 @@ pub struct Chain {
 }
 
 impl Chain {
-    /// The agent worker's client of the Computer Runtime.
     pub fn worker(&self) -> ComputerClient<Channel> {
         self.client("spiffe://magnet.local/agent-worker")
     }
@@ -63,7 +57,6 @@ impl Chain {
         ComputerClient::new(channel)
     }
 
-    /// A click proposal for the seeded task with a fresh request id.
     pub fn click(&self) -> ActionRequest {
         let mut req = self.seed.request();
         req.tool_ref = "computer@1:click".into();
@@ -77,7 +70,6 @@ impl Chain {
             .unwrap()
     }
 
-    /// Proposes `req` and expects an ALLOW with an action token.
     pub async fn allowed(&self, req: &ActionRequest) -> ActionOutcome {
         let out = self.propose(req).await;
         assert_eq!(out.outcome(), Outcome::Allow);
@@ -86,7 +78,6 @@ impl Chain {
         out
     }
 
-    /// Executes `req` as agent-worker does: under the decision and with the token of `out`.
     #[allow(clippy::result_large_err)]
     pub async fn execute(
         &self,
@@ -99,7 +90,6 @@ impl Chain {
             .map(tonic::Response::into_inner)
     }
 
-    /// Moves every decision of the task `secs` into the past.
     pub async fn age_decisions(&self, secs: f64) {
         let mut tx = self.seed.tx().await;
         sqlx::query(
@@ -114,7 +104,6 @@ impl Chain {
         tx.commit().await.unwrap();
     }
 
-    /// The request the runtime claims for `req` under `out` once its token verified unexpired.
     pub fn runtime_request(&self, out: &ActionOutcome, req: &ActionRequest) -> RuntimeRequest {
         let arguments: serde_json::Value = serde_json::from_slice(&req.arguments).unwrap();
         RuntimeRequest {
@@ -151,8 +140,6 @@ impl Chain {
         self.seed.cleanup().await;
     }
 
-    /// The `computer.action_execution` rows of the user and the audit events of the agent, as
-    /// text: none may carry the action's arguments or its `token`.
     pub async fn assert_no_arguments_stored(&self, token: &str) {
         let mut tx = scoped("computer_service", &self.seed.user).await;
         let rows: Vec<(String,)> =
@@ -181,9 +168,6 @@ impl Chain {
     }
 }
 
-/// A transaction as `role` with `app.user_id` set to `user`, so grants and row-level security
-/// apply as for the service that owns `role`. It runs on a migrator connection from
-/// `DATABASE_URL`: the Guard login of `Seed.pool` is not a member of the service roles.
 pub async fn scoped(role: &'static str, user: &str) -> sqlx::Transaction<'static, sqlx::Postgres> {
     let url = service_kit::test_db::database_url();
     let pool = PgPoolOptions::new()
@@ -223,8 +207,6 @@ pub fn exec_request(
     }
 }
 
-/// The runtime's key state holding the guard harness's published keys, as `PublishKeys` would
-/// leave it.
 pub fn runtime_keys(guard: &Harness) -> Arc<KeyState> {
     let published = guard.deps.keyring.current().key_set(unix_now());
     let mut set = KeySet::new();
@@ -238,8 +220,6 @@ pub fn runtime_keys(guard: &Harness) -> Arc<KeyState> {
     Arc::new(state)
 }
 
-/// Registers the seeded user and agent in the registry, which the runtime resolves placement
-/// and ownership from.
 pub async fn register(seed: &Seed) {
     let mut tx = seed.tx().await;
     sqlx::query("INSERT INTO registry.\"user\" (id, username) VALUES ($1::text, $2)")
@@ -263,9 +243,6 @@ pub async fn register_agent(tx: &mut sqlx::Transaction<'static, sqlx::Postgres>,
     .unwrap();
 }
 
-/// A guard and a runtime over one database; the computer grant has `mode`, and the guard mints
-/// action tokens that live `ttl` seconds. The runtime's clock starts at the wall clock and moves
-/// only when a test advances it. `None` without `DATABASE_URL`.
 pub async fn chain(mode: GrantMode, ttl: i64) -> Option<Chain> {
     let url = service_kit::test_db::database_url();
     let pool = guard_common::connect().await?;

@@ -39,7 +39,6 @@ describe.skipIf(!DATABASE_URL)('wake fired subscriber against postgres', () => {
       return r.rows[0];
     });
 
-  /** The registering task: a root task in `threadId` stored with PARENT_TAINT. */
   const registeringTask = async (): Promise<Lineage> => {
     const row: EventRow = { id: ulid(), user_id: userId, payload: {} };
     await createTaskFromSeed(deps, {

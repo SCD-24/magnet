@@ -64,10 +64,8 @@ function delegations(res: StepResult) {
 }
 
 const EXHAUSTED = { daily: '100', monthly: null, today: '200', month: '200' };
-/** Longer than the worker keeps a spend read, so every budget check reads the spend again. */
 const PAST_SPEND_REFRESH_MS = 20_000;
 
-/** A pool whose budget query answers `rows` per call number (default: no budget row). */
 function budgetPool(rowsFor: (n: number) => unknown[]) {
   let n = 0;
   return sharedFakePool({

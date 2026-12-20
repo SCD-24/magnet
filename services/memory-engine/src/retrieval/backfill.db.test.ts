@@ -1,7 +1,3 @@
-/**
- * backfillStep over real Postgres. Every test runs in one transaction that takes the migration
- * lock first and is rolled back (inTx of retrieval-harness.ts). Skipped without DATABASE_URL.
- */
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { BACKFILL_STEP_ROWS, backfillStep } from './backfill.js';

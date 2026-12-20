@@ -81,7 +81,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     });
 
     it("refuses another tenant's connection id and writes nothing", async () => {
-      // A caller with no servers yet, so no other check (such as prefix_in_use) can answer first.
       const caller = newUlid();
       const foreign = await createConnection(other);
       const err = await admin

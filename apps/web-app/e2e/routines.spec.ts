@@ -36,7 +36,6 @@ async function control(request: APIRequestContext, data: object): Promise<void> 
   expect(response.ok()).toBe(true);
 }
 
-/** Opens the agent panel Routines tab; returns the Routines section. */
 async function openRoutines(page: Page): Promise<Locator> {
   await page.locator('.chat-header-toggle').click();
   const panel = page.getByRole('complementary', { name: PANEL_NAME });
@@ -184,7 +183,6 @@ function conflictTests(): void {
     await expect(switchOf(section, WEEKDAYS)).not.toBeChecked();
     await expect(rowOf(section, WEEKDAYS)).toContainText('Paused');
     await expect(section.getByRole('status')).toHaveText(`${WEEKDAYS} was changed elsewhere.`);
-    // The refetched version lets the next toggle through.
     await switchOf(section, WEEKDAYS).click();
     await expect(switchOf(section, WEEKDAYS)).toBeChecked();
   });

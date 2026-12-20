@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-// #823 item A: the realm security script runs by itself in the Compose and Helm bring-up.
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(`../${rel}`, import.meta.url)), 'utf8');
 const abs = (rel: string): string => fileURLToPath(new URL(`../${rel}`, import.meta.url));
@@ -16,7 +15,6 @@ const SCRIPT = 'infra/keycloak-upgrade/apply-realm-security.sh';
 const scratch = mkdtempSync(join(tmpdir(), 'kc-wiring-'));
 afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
-// The wrapper next to a fake apply script that logs each call and exits with the next code of $CODES.
 const fakeDir = join(scratch, 'fake');
 const counter = join(scratch, 'count');
 function setupFake(): void {
@@ -60,9 +58,7 @@ function runWrapper(
   try {
     calls = Number(readFileSync(counter, 'utf8').trim());
     argv = readFileSync(`${counter}.log`, 'utf8').trim().split('\n');
-  } catch {
-    // never reached the script
-  }
+  } catch {}
   return { status: r.status, calls, stderr: r.stderr, argv };
 }
 
@@ -123,7 +119,6 @@ describe('apply-realm-security-retry.sh keeps the script fail-closed', () => {
   });
 
   it('with the real script and an unreadable realm: exit 4, one kcadm update never made', () => {
-    // fake kcadm: login works, `get` prints an error text (not the pretty JSON), so the script exits 4.
     const kcadm = join(scratch, 'kcadm.sh');
     const log = join(scratch, 'kcadm.log');
     writeFileSync(
@@ -156,7 +151,6 @@ describe('apply-realm-security-retry.sh keeps the script fail-closed', () => {
   });
 
   it('never takes the password as an argument or prints it', () => {
-    // Comments may name the variables; the code must not touch them.
     const text = read(WRAPPER).replace(/^\s*#.*$/gm, '');
     expect(text).not.toMatch(/--password|--secret|KC_ADMIN_PASSWORD|_PASSWORD/);
   });
@@ -200,7 +194,6 @@ describe('Compose one-shot keycloak-realm-security', () => {
     expect(svc?.environment?.KC_BOOTSTRAP_ADMIN_PASSWORD).toBe(
       '${KEYCLOAK_ADMIN_PASSWORD:?set in .env}',
     );
-    // https over the Compose network, trusting only the dev CA from tls-init (#919, #933).
     expect(svc?.environment?.KC_URL).toBe('https://keycloak:8443');
     expect(svc?.environment?.KC_CA_FILE).toBe('/keycloak-ca/ca.crt');
   });
@@ -271,8 +264,6 @@ describe('Helm post-install/post-upgrade hook keycloak-realm-security', () => {
     expect(read('docker-compose.yml')).toContain(`keycloak:${values.keycloak.image.tag}`);
   });
 
-  // #933: the admin lockout the script sets lasts up to maxFailureWaitSeconds. Anyone who can reach
-  // the master login can trigger it, so a retry window that is not longer fails the install.
   describe('retry window against the admin lockout (#933)', () => {
     const lockout = Number(/-s maxFailureWaitSeconds=(\d+)/.exec(read(SCRIPT))?.[1]);
     const wrapperDefault = (rel: string): { attempts: number; interval: number } => {
@@ -300,7 +291,6 @@ describe('Helm post-install/post-upgrade hook keycloak-realm-security', () => {
       const attempts = Number(/name: KC_WAIT_ATTEMPTS\s+value: "(\d+)"/.exec(job)?.[1]);
       const { interval } = wrapperDefault(WRAPPER);
       expect(attempts * interval).toBeGreaterThan(lockout);
-      // The Job dies at the deadline, whatever the wrapper still has left to retry.
       for (const rel of ['deploy/helm/magnet/values.yaml', 'deploy/helm/values.base.yaml']) {
         const values = parse(read(rel)) as { realmSecurity: { activeDeadlineSeconds: number } };
         expect(values.realmSecurity.activeDeadlineSeconds).toBeGreaterThan(attempts * interval);

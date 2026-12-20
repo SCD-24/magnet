@@ -15,7 +15,6 @@ const daily = (limit: number, today: number): BudgetSpendRow => ({
   month: String(today),
 });
 
-/** A fake pool answering the spend read with `row()`, counting the reads. */
 function spendPool(row: () => BudgetSpendRow | undefined) {
   const isRead = (sql: string) => sql.includes('agent_period_spend');
   const { pool, calls } = fakePool({
@@ -28,7 +27,6 @@ function spendPool(row: () => BudgetSpendRow | undefined) {
   return { pool, reads: () => calls.filter((c) => isRead(c.sql)).length };
 }
 
-/** A budget guard over `row()` with a settable clock. */
 function guard(row: () => BudgetSpendRow | undefined) {
   const { pool, reads } = spendPool(row);
   const clock = { ms: 0 };
@@ -37,7 +35,6 @@ function guard(row: () => BudgetSpendRow | undefined) {
   return { budget, reads, clock };
 }
 
-/** The budget failure a check throws, or undefined when it passes. */
 async function failureOf(check: Promise<void>): Promise<ApplicationFailure | undefined> {
   return check.then(
     () => undefined,
@@ -71,7 +68,6 @@ describe('step budget spend reads', () => {
     await budget.check(0n);
     await budget.check(10_000n);
     expect(reads()).toBe(1);
-    // 850k + 60k is within 10% of the limit: each check now reads, as an uncached check would.
     await budget.check(60_000n);
     await budget.check(70_000n);
     expect(reads()).toBe(3);
@@ -98,7 +94,6 @@ describe('step budget spend reads', () => {
         failure = await failureOf(budget.check(BigInt(made * cost)));
         if (failure === undefined) made++;
       }
-      // Same point as a read before every call: the first check whose total reaches the limit.
       expect(made).toBe(calls);
       const spent = start + calls * cost;
       expect(failure?.details).toEqual([{ period: 'daily', limit, spent }]);

@@ -1,5 +1,3 @@
-//! `SharedStore` over `computer.shared_file`, plus the helpers `files` shares with it.
-
 use async_trait::async_trait;
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -45,11 +43,6 @@ fn change_of(r: &PgRow) -> Result<Change, sqlx::Error> {
     })
 }
 
-/// Serialises one user's shared-file writers until the transaction ends. Held before any read,
-/// so quota and version checks see every earlier writer's result. It is the very lock the
-/// platform API's `putSharedFile` takes for its quota check (`packages/db/src/shared-files.ts`),
-/// so both writers exclude each other; the unique `(user_id, path)` index still keeps paths
-/// consistent for any writer that does not take it.
 pub(super) async fn lock_user(tx: &mut Tx, user_id: &str) -> Result<(), sqlx::Error> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('shared_file_quota:' || $1::text, 0))",
@@ -60,22 +53,12 @@ pub(super) async fn lock_user(tx: &mut Tx, user_id: &str) -> Result<(), sqlx::Er
     Ok(())
 }
 
-/// The release upsert. The platform API writes the same statement (`RELEASE_SQL` in
-/// `packages/db/src/shared-files-core.ts`); the `release_sql_matches_the_platform_api` test fails
-/// when the two drift apart.
 const RELEASE_SQL: &str =
     "INSERT INTO computer.shared_object_release (user_id, object_key, released_at) \
      VALUES ($1::text, $2, clock_timestamp()) \
      ON CONFLICT (user_id, object_key) DO UPDATE SET released_at = EXCLUDED.released_at, \
      delete_after = EXCLUDED.delete_after";
 
-/// Refuses a write by an agent that is archived or gone (#1430 E1). A permanent agent delete
-/// needs the agent archived first and releases its folder (`agents/<agent>/`) afterwards under
-/// this same `lock_user`; a write that passes this check under the lock commits before that
-/// release takes the lock, so the release sees its row, and a write that takes the lock later
-/// reads the agent as archived and is refused. So nothing lands in a deleted agent's folder after
-/// the release. Answers [`SharedError::Denied`]; the answer is the one of
-/// `computer.agent_programs_should_stop` (0102, tenant-checked, no other agent data).
 pub(super) async fn refuse_stopped_agent(tx: &mut Tx, agent_id: &str) -> Result<(), SharedError> {
     let stopped: bool = sqlx::query_scalar("SELECT computer.agent_programs_should_stop($1::text)")
         .bind(agent_id)
@@ -88,12 +71,6 @@ pub(super) async fn refuse_stopped_agent(tx: &mut Tx, agent_id: &str) -> Result<
     Ok(())
 }
 
-/// Records, in the caller's transaction and under its `lock_user`, that a row of `user_id` stopped
-/// referring to `key` (migrations 0305 and 0306): an upsert, so a repeated release moves
-/// `released_at` and `delete_after` forward (`delete_after` is the column default, the database
-/// clock plus the 7-day window, so the window runs from the last release). Both times are the
-/// database clock, never a value from a request. It says only that `key` was released, never that
-/// nothing references it now: the retention sweep (#1430) re-checks the rows under the same lock.
 pub(super) async fn record_release(
     tx: &mut Tx,
     user_id: &str,
@@ -135,7 +112,6 @@ pub(super) async fn used_bytes(tx: &mut Tx, user_id: &str) -> Result<i64, sqlx::
     .await
 }
 
-/// Appends the untrusted audit event of a change made by `caller`'s agent.
 pub(super) async fn insert_shared_event(
     tx: &mut Tx,
     caller: &Caller,
@@ -171,9 +147,6 @@ pub(super) fn check_quota(
     }
 }
 
-/// Ends a writer's transaction on purpose: commit on `Ok`, roll back on `Err`. A dropped pooled
-/// transaction is rolled back later, and until then its advisory lock may still be held on an idle
-/// connection, so the same user's next writer or sweep would find it busy (#1461).
 pub(super) async fn end_tx<T>(tx: Tx, done: Result<T, SharedError>) -> Result<T, SharedError> {
     match done {
         Ok(v) => {
@@ -187,9 +160,6 @@ pub(super) async fn end_tx<T>(tx: Tx, done: Result<T, SharedError>) -> Result<T,
     }
 }
 
-/// `commit` after the transaction is open: takes the user's lock and writes the row. It never ends
-/// `tx`; the caller commits on `Ok` and rolls back on `Err`, so no early return leaves the lock to
-/// a drop.
 async fn commit_locked(
     tx: &mut Tx,
     caller: &Caller,
@@ -214,17 +184,6 @@ async fn commit_locked(
         quota,
     )?;
     let key = object_key(user, &caller.agent_id, &file.sha256);
-    // Under the lock, so nothing that takes the lock first can remove the object between this
-    // check and the row's commit. That holds only if a remover keeps `lock_user` until its
-    // `delete_object` has returned, which the #1430 sweep (`pg/sweep.rs`) does. Today's files
-    // tool and web delete decide under the lock but delete after their transaction ends, so
-    // they would not give this guarantee. Cost: one HEAD (5 s timeout) with the lock and a
-    // connection held.
-    //
-    // The sweep may have left a delete without a clear result (timeout, reset, 5xx; #1450):
-    // the store can still carry it out after the lock is free. A key whose release row is
-    // marked and that no file references is treated as missing, so the VM uploads again once
-    // a sweep run has got a clear result and removed the row.
     if delete_attempted(tx, user, &key)
         .await
         .map_err(|e| shared_err(&e))?
@@ -283,15 +242,12 @@ async fn commit_locked(
     insert_shared_event(tx, caller, EVENT_WRITTEN, payload)
         .await
         .map_err(|e| shared_err(&e))?;
-    // The overwritten row's object is released unless the new row still has that very key
-    // (the same bytes written again).
     if let Some(old) = current.as_ref().filter(|f| f.object_key != row.object_key) {
         record_release(tx, user, &old.object_key).await?;
     }
     Ok(row)
 }
 
-/// `rename` after the transaction is open; it never ends `tx` (see [`end_tx`]).
 async fn rename_locked(
     tx: &mut Tx,
     caller: &Caller,
@@ -344,7 +300,6 @@ async fn rename_locked(
     Ok(row)
 }
 
-/// `remove` after the transaction is open; it never ends `tx` (see [`end_tx`]).
 async fn remove_locked(
     tx: &mut Tx,
     caller: &Caller,
@@ -375,8 +330,6 @@ async fn remove_locked(
     Ok(current)
 }
 
-/// What `check_write` reads under the user's lock: the bytes used and the current file. The caller
-/// rolls `tx` back on every exit (see [`end_tx`]).
 async fn check_write_locked(
     tx: &mut Tx,
     user_id: &str,
@@ -523,8 +476,6 @@ mod tests {
             .join(" ")
     }
 
-    /// Both writers must upsert the same way: a second release moves `released_at` and
-    /// `delete_after` forward. A drift in either statement fails here.
     #[test]
     fn release_sql_matches_the_platform_api() {
         let ts = include_str!("../../../../packages/db/src/shared-files-core.ts");

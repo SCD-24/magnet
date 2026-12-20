@@ -8,17 +8,14 @@ import {
   type RefObject,
 } from 'react';
 
-/** Lines shown before Show all; the CSS clamp (.profile-clamp) uses the same count. */
 const CLAMP_LINES = 4;
 
-/** Whether the text is taller than the clamp; false where layout cannot be measured. */
 function overflowsClamp(element: HTMLElement): boolean {
   const lineHeight = Number.parseFloat(window.getComputedStyle(element).lineHeight);
   if (!Number.isFinite(lineHeight)) return false;
   return element.scrollHeight > lineHeight * CLAMP_LINES + 1;
 }
 
-/** Re-measures when the element's width changes, so a reflow keeps the clamp right. */
 function useRemeasure(body: { current: HTMLElement | null }, measure: () => void): void {
   useEffect(() => {
     const element = body.current;
@@ -35,7 +32,6 @@ interface Clamp {
   full: number;
 }
 
-/** Measures the text against the clamp on every text change and width change. */
 function useClamp(text: string): Clamp {
   const body = useRef<HTMLDivElement>(null);
   const [overflows, setOverflows] = useState(false);
@@ -71,12 +67,6 @@ function Toggle({ open, controls, onToggle }: ToggleProps) {
   );
 }
 
-/**
- * Long text clamped to four lines with a Show all / Show less button, which appears only when the
- * text overflows. The height animates on the fast motion token (none under reduced motion).
- * @param props - the text to show.
- * @returns the clamped text and its toggle.
- */
 export function ClampedText({ text }: { text: string }) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);

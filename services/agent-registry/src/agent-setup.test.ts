@@ -17,7 +17,6 @@ import {
 } from './test-support.js';
 
 const MAX_TOOLS = 20;
-// Input is refused before the client is used, so no database is needed.
 const noClient = {} as pg.PoolClient;
 const valid = {
   userId: unique(),

@@ -1,11 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- The secrets tool's request action accepts the scheme 'headers' with injections (2 to 4 header
--- names, each with a secret flag; never a value).
--- As 0170: the row then equals the `secrets` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. The tool description and risk classes are
--- unchanged, so no agent definition moves (a definition lists actions, not their schemas). FORCE is
--- lifted for the update, with the system user id set, and the immutability trigger only for the
--- update; both are restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

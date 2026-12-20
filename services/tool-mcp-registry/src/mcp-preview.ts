@@ -16,21 +16,16 @@ import type { ToolRiskLogger } from './tool-risk.js';
 
 export const CALLERS = [spiffeId('platform-api')];
 
-/** Longest description, in characters, a preview shows and a register pins. */
 const MAX_DESCRIPTION_CHARS = 1024;
-/** Class proposed for every MCP tool and given to every action the request leaves unclassified. */
 export const STRICTEST_CLASS = 'spend';
 
-/** Egress refusal reason of a private destination, as it surfaces in an introspection error. */
 const PRIVATE_DESTINATION = 'destination_private';
 
 type PreviewInit = MessageInitShape<typeof PreviewMcpServerResponseSchema>;
 type ToolPreviewInit = MessageInitShape<typeof McpToolPreviewSchema>;
 
-/** ConnectError InvalidArgument carrying the given message. */
 export { invalidArgument as invalid } from '@magnet/service-kit';
 
-/** @throws ConnectError InvalidArgument when url is not an http(s) URL. */
 export function assertUrl(url: string): void {
   let protocol: string;
   try {
@@ -41,7 +36,6 @@ export function assertUrl(url: string): void {
   if (protocol !== 'https:' && protocol !== 'http:') throw invalidArgument('url must be http(s)');
 }
 
-/** Introspect; an egress refusal of a private destination becomes FailedPrecondition 'mcp_server_private'. */
 export async function fetchTools(
   introspect: McpIntrospector,
   req: IntrospectRequest,
@@ -61,10 +55,6 @@ interface Reviewed {
   findings: string[];
 }
 
-/**
- * Cut every description to MAX_DESCRIPTION_CHARS and lint it. `pinnable` holds the tools that
- * pass lint, without annotations: exactly what Register pins, and what `hash` covers.
- */
 export function review(tools: readonly McpToolInfo[]) {
   const reviewed: Reviewed[] = tools.map((t) => {
     const tool = {
@@ -90,7 +80,6 @@ function previewOf({ tool, findings }: Reviewed): ToolPreviewInit {
   };
 }
 
-/** Preview an MCP server: introspect, lint and hash its tools; writes nothing. */
 export function createPreview(introspect: McpIntrospector, logger: ToolRiskLogger) {
   return async (req: Req<PreviewMcpServerRequest>, ctx: HandlerContext): Promise<PreviewInit> => {
     requireCaller(ctx, CALLERS);

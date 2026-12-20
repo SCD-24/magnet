@@ -322,7 +322,6 @@ fn labels_to_write_leaves_everything_else_untainted() {
     }
 }
 
-/// A `computer@1:cancel_wake` by agent `A` with `args`, tainted by `taint`.
 fn cancel_wake<'a>(args: &'a Value, taint: &'a [String]) -> EvalCtx<'a> {
     EvalCtx {
         tool_ref: "computer@1:cancel_wake",
@@ -346,7 +345,6 @@ fn a_tainted_cancel_of_another_agents_wake_asks_in_every_mode() {
             assert_eq!(d, Decision::ask(STAGE_TAINT, "tainted_input"), "{gate:?}");
         }
     }
-    // A malformed agent_id is not the caller's own either.
     let args = json!({"agent_id": null, "wake_id": "w"});
     let c = cancel_wake(&args, &labels);
     assert!(!is_taint_exempt(GateMode::Enforce, GateMode::Enforce, &c));
@@ -366,8 +364,6 @@ fn no_lift_applies_to_a_cancel_of_another_agents_wake() {
     for facts in [ALLOWLISTED, GRANTED] {
         assert_eq!(lift_approved_host(e, &c, &facts, taint_ask()), taint_ask());
     }
-    // A tool call reaches lift_handoff only through lift_room_post (above): lift_handoff itself is
-    // applied to agent hand-offs (message, delegate, spawn) alone, which a cancel_wake never is.
 }
 
 #[test]

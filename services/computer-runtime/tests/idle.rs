@@ -1,4 +1,3 @@
-//! The idle loop, driven by a fake clock.
 mod common;
 
 use std::sync::{Arc, Mutex};
@@ -25,12 +24,10 @@ fn reasons(f: &Fixture) -> Vec<String> {
     f.store.events().into_iter().map(|e| e.reason).collect()
 }
 
-/// Driver operations in completion order.
 fn ops(f: &Fixture) -> Vec<&'static str> {
     f.driver.calls().into_iter().map(|c| c.op).collect()
 }
 
-/// Asserts the VM was failed by the sweep (`timeout`) and holds no claim.
 fn assert_timed_out(f: &Fixture) {
     let row = f.store.rows().remove(0);
     assert_eq!((row.state, row.pending), (VmState::Failed, None));
@@ -53,7 +50,6 @@ async fn running_vm_pauses_after_ten_minutes_idle_and_hibernates_after_two_hours
     assert_eq!(f.store.events().len(), base + 1);
     assert_eq!(f.driver.count("pause"), 1);
 
-    // A second scan with nothing newly idle changes nothing.
     assert_eq!(f.lifecycle.idle_tick(&TIMERS).await, 0);
 
     f.clock.advance(7_200 - 600);
@@ -122,7 +118,6 @@ async fn a_failed_vm_is_retired_after_the_archive_timer_from_its_failure() {
     assert_eq!(f.store.rows()[0].state, VmState::Archived);
     assert_eq!(f.store.rows()[0].pending, None);
     assert_eq!(reasons(&f).last().map(String::as_str), Some("retire"));
-    // Retiring stops the failed VM's VMM, then archives its volume.
     assert_eq!(ops(&f), ["start", "stop", "archive"]);
 }
 
@@ -137,7 +132,6 @@ async fn ensure_running_resumes_from_each_idle_step_and_restarts_the_timer() {
     assert_eq!(f.store.rows()[0].state, VmState::Running);
     assert_eq!(f.driver.count("resume"), 1);
 
-    // Activity restarted the idle clock: another 599s keeps it running.
     f.clock.advance(599);
     assert_eq!(f.lifecycle.idle_tick(&TIMERS).await, 0);
 
@@ -194,8 +188,6 @@ async fn a_long_hibernated_vm_that_fails_to_wake_is_retired_from_its_failure_not
     assert_eq!(f.store.rows()[0].state, VmState::Archived);
 }
 
-/// A start whose holder stopped renewing is failed by the sweep; when the start then succeeds
-/// on the driver, its final write loses against the FAILED row and only logs: no driver call.
 #[tokio::test(start_paused = true)]
 async fn the_sweep_fails_a_lapsed_start_and_the_late_start_only_logs() {
     let f = Fixture::new();
@@ -266,8 +258,6 @@ async fn the_sweep_fails_an_expired_hibernate_and_the_late_hibernate_stays() {
     assert_eq!(ops(&f), ["start", "pause", "hibernate"]);
 }
 
-/// A STARTING row without a claim (from an instance older than claims, mid-rollout) is only
-/// stale once it has been starting for the claim timeout.
 #[tokio::test]
 async fn the_sweep_leaves_an_unclaimed_starting_vm_alone_until_the_claim_timeout() {
     let f = Fixture::new();
@@ -285,7 +275,6 @@ async fn the_sweep_leaves_an_unclaimed_starting_vm_alone_until_the_claim_timeout
     assert_timed_out(&f);
 }
 
-/// Delegates to the fake driver, except that a pause of the VM named in `hang` never returns.
 struct HangingDriver {
     inner: Arc<FakeDriver>,
     hang: Mutex<Option<String>>,
@@ -329,8 +318,6 @@ impl VmDriver for HangingDriver {
     }
 }
 
-/// One hung driver call does not stop the idle loop: the call is abandoned at its deadline
-/// (three leases), its VM failed (`driver_timeout`), and the scan goes on to the next VM.
 #[tokio::test(start_paused = true)]
 async fn a_hung_driver_call_does_not_stop_the_idle_scan() {
     let store = Arc::new(MemStore::new());
@@ -348,7 +335,6 @@ async fn a_hung_driver_call_does_not_stop_the_idle_scan() {
         .ensure_running(&isolated(USER, AGENT))
         .await
         .unwrap();
-    // The hung VM is the older one, so the scan reaches it first.
     store.set_last_active(&hung.id, T0 - 1);
     *driver.hang.lock().unwrap() = Some(hung.id.clone());
     clock.advance(TIMERS.pause_after);
@@ -377,7 +363,6 @@ async fn a_hung_driver_call_does_not_stop_the_idle_scan() {
     );
     assert_eq!(inner.count("pause"), 1);
 
-    // The next scan carries on.
     clock.advance(TIMERS.hibernate_after);
     assert_eq!(lifecycle.idle_tick(&TIMERS).await, 1);
     assert_eq!(row(&other.id).state, VmState::Hibernated);

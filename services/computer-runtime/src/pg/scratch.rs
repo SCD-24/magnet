@@ -1,6 +1,3 @@
-//! `ScratchClearStore` over `computer.scratch_clear_pending` (migration 0318). Every statement runs
-//! under the user's `app.user_id`, as the table's row-level security requires.
-
 use async_trait::async_trait;
 use sqlx::Row;
 
@@ -8,7 +5,6 @@ use crate::store::{ScratchClear, ScratchClearStore, StoreError};
 
 use super::{backend, PgStore};
 
-/// A clear already owed for the agent's task keeps its row (and its VM).
 const QUEUE_SQL: &str = "INSERT INTO computer.scratch_clear_pending \
      (user_id, vm_id, agent_id, task_id) VALUES ($1::text, $2::text, $3::text, $4::text) \
      ON CONFLICT (agent_id, task_id) DO NOTHING";

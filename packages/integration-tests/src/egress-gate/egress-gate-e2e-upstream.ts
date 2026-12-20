@@ -1,11 +1,3 @@
-/**
- * The "internet" of the egress gate end-to-end test: a TCP echo server on port 443 at an address the
- * proxy classes as public. The shipped proxy refuses every loopback and private destination on the
- * VM path and has no test route outside `cfg(test)`, so the upstream cannot sit on loopback. Instead
- * a throw-away Docker bridge routes one subnet of 198.20.0.0/16, which is outside the proxy's blocked
- * table, to a container on this machine. No proxy check is changed or bypassed, and the traffic never
- * leaves the host. Docker is already required by the CI Integration job (MinIO).
- */
 import { execFile } from 'node:child_process';
 import { connect as netConnect } from 'node:net';
 import { promisify } from 'node:util';
@@ -22,11 +14,8 @@ const PROBE_MS = 1_000;
 const DOCKER_MS = 120_000;
 const OVERLAP = 'overlap';
 
-/** The running upstream. */
 export interface Upstream {
-  /** IP literal to CONNECT to; the Guard treats it as an exact host. */
   host: string;
-  /** Remove the container and the network. */
   stop(): Promise<void>;
 }
 
@@ -41,7 +30,6 @@ async function docker(args: string[]): Promise<void> {
   }
 }
 
-/** Create a bridge on a random subnet, retrying when another run holds that subnet. */
 async function createNetwork(name: string): Promise<number> {
   for (let tries = SUBNET_TRIES; ; tries -= 1) {
     const octet = 1 + Math.floor(Math.random() * MAX_OCTET);
@@ -72,11 +60,6 @@ async function removeAll(container: string, network: string): Promise<void> {
   await docker(['rm', '--force', container]).finally(() => docker(['network', 'rm', network]));
 }
 
-/**
- * Start the upstream.
- * @returns its address and how to stop it.
- * @throws Error when docker is missing or the upstream never echoes.
- */
 export async function startUpstream(): Promise<Upstream> {
   const id = `egress-gate-e2e-${String(process.pid)}-${String(Date.now())}`;
   const octet = await createNetwork(id);

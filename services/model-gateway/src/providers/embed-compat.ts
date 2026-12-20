@@ -1,10 +1,8 @@
 import { apiKeyOf } from './openai-compat.js';
 import type { EmbedReply, ProviderAdapter } from './types.js';
 
-/** The embed method of a provider adapter. */
 export type EmbedFn = NonNullable<ProviderAdapter['embed']>;
 
-/** An embeddings endpoint failure; `.status` is the HTTP status the retry loop reads. */
 export class EmbedHttpError extends Error {
   constructor(readonly status: number) {
     super(`embeddings request failed with status ${status}`);
@@ -30,10 +28,6 @@ function toItem(v: unknown): EmbeddingItem {
   return { index: v.index as number, embedding: v.embedding };
 }
 
-/**
- * Order the answer's vectors by `index` and check there is exactly one per input, all of one
- * length.
- */
 function orderedVectors(data: unknown, count: number): number[][] {
   if (!Array.isArray(data) || data.length !== count) {
     throw new Error('embeddings answer does not hold one vector per input');
@@ -54,25 +48,11 @@ function inputTokensOf(usage: unknown): number {
   return typeof tokens === 'number' && Number.isFinite(tokens) ? tokens : 0;
 }
 
-/**
- * Parse an embeddings answer for `count` inputs.
- * @param body - the decoded JSON answer.
- * @param count - number of inputs sent.
- * @returns the vectors in input order and the billed input tokens.
- * @throws Error (without a status) when the answer is malformed.
- */
 export function parseEmbeddings(body: unknown, count: number): EmbedReply {
   if (!isRecord(body)) throw new Error('embeddings answer is not an object');
   return { vectors: orderedVectors(body.data, count), inputTokens: inputTokensOf(body.usage) };
 }
 
-/**
- * The embed method for a chat-completions-compatible provider: POSTs `{model, input}` to
- * `<baseUrl>/embeddings` with the api key as bearer token.
- * @param baseUrl - the same API base the provider's chat adapter uses.
- * @param fetchImpl - fetch implementation.
- * @returns the embed method; a non-2xx answer throws {@link EmbedHttpError}.
- */
 export function embedCompat(baseUrl: string, fetchImpl: typeof fetch): EmbedFn {
   const url = `${baseUrl.replace(/\/+$/, '')}/embeddings`;
   return async (auth, req) => {

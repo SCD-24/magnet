@@ -1,16 +1,10 @@
-//! Which inputs need a VM on the target image: an older daemon does not know them.
-
 use token_verify::input::is_home_file;
 
 use super::action::EXEC_KIND;
 use super::programs::RUN_JOB_KIND;
 
-/// Fewest arguments of an `exec` that carries an option: a plain one has only its command and
-/// timeout.
 const EXEC_PLAIN_ARGS: usize = 2;
 
-/// Whether an input of `kind` with `args` needs a daemon of the target image: a home input, a
-/// `run_job`, or an `exec` with options (more than its command and timeout).
 pub(super) fn needs_current_image(kind: &str, args: &[String]) -> bool {
     is_home_file(kind)
         || kind == RUN_JOB_KIND

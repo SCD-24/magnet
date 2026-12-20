@@ -45,7 +45,6 @@ const removeButton = (): HTMLElement =>
 const keyInput = (label = 'Brave Search API key'): HTMLElement => screen.getByLabelText(label);
 const opener = (name: 'Add key' | 'Replace key'): HTMLElement =>
   within(section()).getByRole('button', { name: new RegExp('^' + name) });
-/** Opens the entry (Add key when Off, Replace key when On) and returns its input. */
 async function openEntry(label = 'Brave Search API key'): Promise<HTMLElement> {
   fireEvent.click(await within(section()).findByRole('button', { name: /^(Add|Replace) key/ }));
   return screen.findByLabelText(label);

@@ -24,7 +24,7 @@ const PARENT = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
 const ASKER_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
 const ANSWERER_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
-const PARTIES = { sender_agent_id: RECIPIENT, recipient_agent_id: SENDER }; // of PARENT
+const PARTIES = { sender_agent_id: RECIPIENT, recipient_agent_id: SENDER };
 const ID0 = '01ARZ3NDEKTSV4RRFFQ69G5FM0';
 const ID1 = '01ARZ3NDEKTSV4RRFFQ69G5FM1';
 const TEXT = 'SECRET-BODY-do not leak';
@@ -33,7 +33,6 @@ interface TaskRow {
   correlation_id: string | null;
 }
 
-/** Stateful fake pool emulating the tables the activity touches. */
 function fakeDb(
   task: TaskRow | null = { hop: 0, correlation_id: null },
   counts: { task: number; user: number } = { task: 0, user: 0 },
@@ -84,10 +83,8 @@ function setup(opts: {
   outcomes?: ActionOutcome[];
   resolve?: () => unknown;
   counts?: { task: number; user: number };
-  /** The parent message row (thread_id, agent ids, sender_thread_id) for PARENT. */
   parent?: Record<string, string | null>;
   limits?: AgentMessageLimits;
-  /** Makes the Guard reject every proposal with this error. */
   guardError?: Error;
 }) {
   const db = fakeDb(opts.task, opts.counts, opts.parent);
@@ -139,8 +136,6 @@ describe('sendAgentMessage allowed', () => {
     expect(s.messages).toHaveLength(1);
     expect(s.events).toHaveLength(1);
     const p = s.messages[0]?.params;
-    // id, user, sender, recipient, thread, correlation, in_reply_to, key, hop, task, text, prio,
-    // event, room (null for a direct message), kind
     expect(p).toEqual([
       ...[ID0, USER, SENDER, RECIPIENT, ID0, ID0, null],
       ...[REQ, 0, TASK, TEXT, 'normal', ID1, null, 'message'],
@@ -167,7 +162,6 @@ describe('sendAgentMessage allowed', () => {
   });
 
   it('routes a reply to a returned answer to the answering task thread', async () => {
-    // A return row sits in the asker's thread, stamped with the answerer's thread.
     const parent = { thread_id: ASKER_THREAD, sender_thread_id: ANSWERER_THREAD };
     const s = setup({ parent });
     await s.send(input({ in_reply_to: PARENT }));
@@ -318,7 +312,6 @@ describe('sendAgentMessage approval', () => {
   });
 });
 
-/** The agent.message.dropped event written by the fake db, parsed. */
 function droppedOf(s: { events: { params: unknown[] }[] }) {
   const params = s.events[0]?.params ?? [];
   expect(params[3]).toBe(EVENT_TYPES.agentMessageDropped);

@@ -1,5 +1,3 @@
-//! Computer Runtime: lifecycle of the per-user shared VM and per-agent isolated VMs.
-
 pub mod api;
 pub mod clock;
 pub mod config;

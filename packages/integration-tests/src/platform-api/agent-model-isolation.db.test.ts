@@ -1,10 +1,3 @@
-/**
- * Cross-user isolation of the agent model endpoints against real Postgres RLS.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. It runs in the DB CI
- * job (issue #15). platform-api routes are wired to the real agent-registry handlers, so a
- * dropped `tenant_isolation` policy on registry.agent / registry.agent_definition fails here.
- */
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
@@ -65,7 +58,6 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
   const putModel = (id: string, user: Caller, model: object): Promise<Response> =>
     http('PUT', `/v1/agents/${id}/model`, user, model);
 
-  /** Everything the registry stores about A's agent, read as A. */
   const snapshotA = (): Promise<unknown> =>
     withUserContext(pool, USER_A, async (c) => {
       const agent = await c.query(
@@ -89,8 +81,6 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
   beforeAll(async () => {
     vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
-    // Pin every connection to the non-bypass service role so RLS binds even when the
-    // migrator role used by CI is a superuser.
     pool.on('connect', (c) => {
       void c.query('SET ROLE registry_service');
     });
@@ -132,7 +122,6 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
         ]),
       );
     }
-    // No cleanup: agent_definition rows are undeletable (0011); ids are unique per run.
     const created = await admin.createAgent({
       userId: USER_A,
       handle: `@t${ulid().slice(-HANDLE_SUFFIX_LEN).toLowerCase()}`,
@@ -257,8 +246,6 @@ describe.skipIf(!hasDb)('cross-user agent model isolation (requires DATABASE_URL
     });
   });
 
-  // The HTTP GET path also filters `owner_id` in SQL (agents.ts `one`), so only AgentAdmin
-  // (loadAgent has no owner filter) depends on the tenant_isolation policy alone.
   it('registry RLS alone denies B (AgentAdmin has no owner filter)', async () => {
     const before = await snapshotA();
     const get = await errOf(admin.getAgent({ userId: USER_B, agentId: agentA }));

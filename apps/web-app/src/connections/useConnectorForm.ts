@@ -12,7 +12,6 @@ import { strictestClasses } from './ToolReviewList';
 
 const PREFIX_MAX = 24;
 const NAME_MAX = 128;
-/** A pasted key: printable ASCII without spaces, as the contract allows. */
 const KEY_PATTERN = /^[\x21-\x7e]{1,4096}$/;
 
 const PREVIEW_FAILED = 'Could not read the tools of that server. Check the address and try again.';
@@ -23,7 +22,6 @@ const NOTHING_TO_REGISTER = 'No tool can be registered: every tool has lint find
 const KEY_REJECTED = 'The key can only use printable characters without spaces.';
 const KEY_REQUIRED = 'Paste the key to continue. This server does not work without one.';
 
-/** Plain-language name of each connect or disconnect step. */
 export const STEP_LABELS: Record<ConnectionStep, string> = {
   put_api_key: 'store the key',
   preview_server: 'read the server tools',
@@ -33,27 +31,19 @@ export const STEP_LABELS: Record<ConnectionStep, string> = {
   revoke_connection: 'revoke the connection',
 };
 
-/** What the connector form needs: the client and the expiry and registered callbacks. */
 export interface ConnectorFormProps {
   api: Pick<ConnectionsApi, 'previewConnector' | 'registerConnector' | 'deleteConnection'>;
   onUnauthorized: () => void;
-  /** Called once the connector is registered. */
   onRegistered: () => void;
 }
 
 interface Fields {
-  /** Id of the vendor template the form started from; empty for a blank form. */
   template: string;
   url: string;
   name: string;
   key: string;
 }
 
-/**
- * The tool prefix a connector name gives: lowercase letters, digits and `_`, starting with a letter.
- * @param name - the connector name.
- * @returns the prefix.
- */
 export function prefixFrom(name: string): string {
   const slug = name
     .toLowerCase()
@@ -70,7 +60,6 @@ function detailsProblem(fields: Fields): string {
   return '';
 }
 
-/** A template's vendor server has no sign-in but a token, so the key is required for it. */
 function keyProblem(key: string, template: string): string {
   if (key !== '' && !KEY_PATTERN.test(key)) return KEY_REJECTED;
   return key === '' && findTemplate(template) ? KEY_REQUIRED : '';
@@ -95,7 +84,6 @@ function registerFailure(error: unknown): string {
   return REGISTER_FAILED;
 }
 
-/** Busy flag, form-level error and a runner that sends one request at a time. */
 function useRequest(onUnauthorized: () => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -117,10 +105,6 @@ function useRequest(onUnauthorized: () => void) {
   return { busy, error, setError, run };
 }
 
-/**
- * The connection a keyed preview created: it holds the pasted key until the connector is
- * registered, so it is deleted when the form goes back, previews again or closes.
- */
 function useCreatedConnection(api: ConnectorFormProps['api']) {
   const id = useRef<string | null>(null);
   const closed = useRef(false);
@@ -152,19 +136,15 @@ interface SubmitParts {
   connection: ReturnType<typeof useCreatedConnection>;
   props: ConnectorFormProps;
   done: (result: PreviewConnectorResponse) => void;
-  /** Called each time the key is refused before anything is sent. */
   keyRefused: () => void;
 }
 
-/** The details submit: clears the key input, then previews with the key when one was pasted. */
 function useSubmitDetails(parts: SubmitParts) {
   const { fields, setFields, request, connection, props, done, keyRefused } = parts;
   return (): void => {
     const { key } = fields;
-    // The key never stays in the input once the form is submitted.
     setFields((all) => ({ ...all, key: '' }));
     const keyIssue = keyProblem(key, fields.template);
-    // A refused key marks the key field invalid and moves focus to it (see CustomConnectorDialog).
     if (keyIssue) keyRefused();
     const problem = keyIssue || detailsProblem(fields);
     if (problem) return request.setError(problem);
@@ -179,19 +159,10 @@ function useSubmitDetails(parts: SubmitParts) {
   };
 }
 
-/**
- * The value a field has after the template changes: the new template's value, or empty for the
- * blank form. A value the user typed is kept; only an empty one or the previous template's own
- * value is replaced.
- */
 function afterTemplate(current: string, previous: string | undefined, next: string): string {
   return current === '' || current === previous ? next : current;
 }
 
-/**
- * The field setters: `set` changes one field; `startFrom` picks a vendor template, which fills its
- * address and name unless the user typed their own, and clears a key typed for another server.
- */
 function useSetters(setFields: Dispatch<SetStateAction<Fields>>, clearKeyRefusal: () => void) {
   const set = (field: keyof Fields) => (value: string) => {
     if (field === 'key') clearKeyRefusal();
@@ -214,7 +185,6 @@ function useSetters(setFields: Dispatch<SetStateAction<Fields>>, clearKeyRefusal
   return { set, startFrom };
 }
 
-/** The tool preview and the risk class chosen for each tool; `done` fills both from a preview. */
 function usePreview() {
   const [preview, setPreview] = useState<PreviewConnectorResponse | null>(null);
   const [classes, setClasses] = useState<Record<string, ToolRisk>>({});
@@ -225,19 +195,11 @@ function usePreview() {
   return { preview, setPreview, classes, setClasses, done };
 }
 
-/** How many times the key was refused since it was last edited; above zero marks the field invalid. */
 function useKeyRefusals() {
   const [count, setCount] = useState(0);
   return { count, add: () => setCount((n) => n + 1), clear: () => setCount(0) };
 }
 
-/**
- * State of the connector form: the fields, the preview, the chosen risk classes and the details
- * submit, which clears the key input and previews the server. A pasted key goes in the preview
- * request, which creates the connection that holds it.
- * @param props - the client and the callbacks.
- * @returns the form.
- */
 export function useConnectorForm(props: ConnectorFormProps) {
   const [fields, setFields] = useState<Fields>({ template: '', url: '', name: '', key: '' });
   const { preview, setPreview, classes, setClasses, done } = usePreview();
@@ -264,15 +226,8 @@ export function useConnectorForm(props: ConnectorFormProps) {
   };
 }
 
-/** State and actions of the connector form. */
 export type ConnectorForm = ReturnType<typeof useConnectorForm>;
 
-/**
- * Back to the details; `refocus` tells the details to give the address focus once they show again.
- * The connection a keyed preview created is deleted, so the key is typed again.
- * @param form - the connector form.
- * @returns the refocus flag and the back handler.
- */
 export function useBack(form: ConnectorForm) {
   const refocus = useRef(false);
   const back = (): void => {
@@ -284,13 +239,6 @@ export function useBack(form: ConnectorForm) {
   return { refocus, back };
 }
 
-/**
- * The register submit: carries the reviewed schema hash and the chosen risk classes, and the id of
- * the connection a keyed preview created.
- * @param form - the connector form.
- * @param props - the client and the callbacks.
- * @returns the submit handler.
- */
 export function useRegister(form: ConnectorForm, props: ConnectorFormProps) {
   return (): void => {
     const { preview, classes, fields, connection, request } = form;

@@ -27,7 +27,6 @@ const pool = (() => {
 
 type Search = SkillSearchClient['search'];
 
-/** A search client answering with these refs (or the given behaviour). */
 function client(answer: Search | string[]) {
   const search = vi.fn<Search>(
     typeof answer === 'function'

@@ -7,23 +7,10 @@ import type { RuntimeConfig, RuntimeOverrides } from './runtime.js';
 
 const SERVICE_NAME = 'agent-runtime';
 
-/**
- * Reason the runtime is idle, naming (never printing) the unset keys.
- * @param missing - unset core key names.
- */
 export function idleReason(missing: readonly string[]): string {
   return `agent-runtime is not routing messages: ${missing.join(', ')} unset`;
 }
 
-/**
- * Start agent-runtime: the health server, plus the Temporal worker and subscribers when
- * DATABASE_URL, REGISTRY_URL and MEMORY_ENGINE_URL are all set. Without them the runtime never
- * runs silently idle: it logs `runtime.disabled` (error) and /healthz answers 503 (#234).
- * @param config - parsed service configuration.
- * @param logger - service logger; created from LOG_LEVEL when omitted.
- * @param overrides - test seam: clients to use instead of the configured ones.
- * @returns the running health server handle (close also stops the runtime).
- */
 export async function start(
   config: Config,
   logger: Logger = createLogger(SERVICE_NAME, config.LOG_LEVEL),
@@ -44,7 +31,6 @@ export async function start(
   return withRuntime(server, config, logger, overrides);
 }
 
-/** Start the runtime behind a running health server; close stops both. */
 async function withRuntime(
   server: HealthServer,
   config: RuntimeConfig,
@@ -69,13 +55,6 @@ async function withRuntime(
   };
 }
 
-/**
- * Load the configuration, logging an invalid one as `config.invalid` (error) before throwing,
- * so a startup refusal (for example a partly set RUNTIME_TLS_* trio) is clear in the logs.
- * @param env - environment source.
- * @param logger - service logger.
- * @returns the parsed configuration.
- */
 export function loadRuntimeConfig(
   env: Record<string, string | undefined> = process.env,
   logger: Logger = createLogger(SERVICE_NAME, env['LOG_LEVEL'] ?? 'info'),

@@ -1,9 +1,3 @@
-//! The pull-request stage of a tool call with a role in shipping code. The stage and the existing
-//! pipeline (hard rules first, skip-all included) are each worked out on their own and the stricter
-//! answer wins: the stage is never put in front of the hard rules, and its ASK is never passed
-//! through a skip-all. A BLOCK of the stage is returned at once. Every read is required: a failed
-//! or empty one fails the call closed.
-
 use tonic::Status;
 
 use super::convert::{new_ulid, store_err};
@@ -14,36 +8,21 @@ use crate::eval::pr::{self, BranchGate, DevCall, DevInfo, PrCtx, PrRole, PrStage
 use crate::eval::{Decision, EvalCtx, Outcome, STAGE_HARD};
 use crate::store::PrBlockNotice;
 
-/// Whether the Guard's own head probe showed the branch is the gate's commit. The probe runs at
-/// dispatch, before the call leaves (`pr_probe`): an `auto` ALLOW whose head is not the gate's
-/// commit, or whose probe fails, is turned into the stage's ASK there, so the stored gate is
-/// never trusted without the head.
 const HEAD_VERIFIED: bool = true;
 
-/// The pull-request marks of a call: stored on its approval and on its block notice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct PrMark {
-    /// The tool's role.
     pub role: PrRole,
-    /// Whether the stage's ASK asks once.
     pub ask_once: bool,
-    /// The gate commit of the branch's plan, when there is one.
     pub gate_commit: Option<String>,
-    /// The repository's key, when readable.
     pub repo_key: Option<String>,
-    /// The head branch, when readable.
     pub branch: Option<String>,
-    /// The tool's registry facts.
     pub dev: DevInfo,
-    /// The branch's gate as read for the decision.
     pub facts: BranchGate,
-    /// Whether the stage let the call through on the user's `auto` (no approval was given).
     pub auto_allowed: bool,
 }
 
 impl Call<'_> {
-    /// The decision of a call with a role in shipping code: the gate rule, then the approval
-    /// stage, then the pipeline; the stricter of the stage and the pipeline wins.
     pub(super) async fn pr_staged(
         &self,
         ctx: &EvalCtx<'_>,
@@ -79,9 +58,6 @@ impl Call<'_> {
         Ok((decision, mark, reason))
     }
 
-    /// The gate of the branch an opened pull request comes from. Without a readable repository
-    /// and branch the gate counts required when any agent of the user requires it. A merge reads
-    /// no gate here.
     async fn pr_branch_gate(
         &self,
         call: &DevCall,
@@ -107,8 +83,6 @@ impl Call<'_> {
         read.map_err(|e| store_err(&e))
     }
 
-    /// Whether the gate's commit was seen pushed to the opened branch. Read only for a required,
-    /// passed gate, the one case the gate rule asks it; `false` otherwise.
     async fn pr_gate_pushed(
         &self,
         call: &DevCall,
@@ -130,7 +104,6 @@ impl Call<'_> {
         read.await.map_err(|e| store_err(&e))
     }
 
-    /// The `pr_approval` stage with the user's setting, the switches and the approval's commit.
     async fn pr_approval_stage(
         &self,
         ctx: &EvalCtx<'_>,
@@ -164,9 +137,6 @@ impl Call<'_> {
         Ok(stage)
     }
 
-    /// Whether this request's approval was raised by the stage for `role` on the gate commit the
-    /// branch has now (both without a commit counts equal). A merge's stored commit is the head
-    /// the Guard probed when it asked; it is compared with a new probe at dispatch (`pr_probe`).
     async fn pr_approval_holds(&self, role: PrRole, facts: &BranchGate) -> Result<bool, Status> {
         let found = self
             .d
@@ -179,9 +149,6 @@ impl Call<'_> {
         Ok(ap.stage.as_deref() == Some(role.as_str()) && commit_holds)
     }
 
-    /// Tells the user why a pull-request step of an unattended task was held back: the stage's
-    /// `pr_needs_user`, or the hard rules' block of a merge. One notice row in its own
-    /// transaction; a failed write is logged and never changes the decision.
     pub(super) async fn note_pr_block(&self, ev: &Evaluated) {
         let (Some(mark), d) = (&ev.pr, &ev.decision) else {
             return;

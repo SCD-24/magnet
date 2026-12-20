@@ -30,7 +30,6 @@ const FOR_SQL = 'SELECT runtime.dev_settings_for($1, $2) AS r';
 type Scope = 'user' | 'agent' | 'repo';
 type View = Record<string, { value: unknown; source: string }>;
 
-/** Writes one store row of `user` as the owner. */
 async function put(
   c: pg.Client,
   user: string,
@@ -42,7 +41,6 @@ async function put(
   await c.query(PUT_SQL, [user, scope, scopeId, key, JSON.stringify(value)]);
 }
 
-/** Runs `sql` as the store's owner under `user` and returns the single value `r`. */
 async function one<T>(c: pg.Client, user: string, sql: string, params: unknown[]): Promise<T> {
   await asRole(c, PLAN_OWNER_ROLE, user);
   return (await c.query<{ r: T }>(sql, params)).rows[0]!.r;

@@ -15,7 +15,6 @@ function handleOf(rail: AgentRailProps, id: string): string {
   return agent ? formatHandle(agent.handle) : 'Agent';
 }
 
-/** `Section "Work" deleted. 3 agents moved to Teammates.`; the count is the agents the rail showed. */
 export function sectionDeletedText(name: string, count: number): string {
   if (count === 0) return `Section "${name}" deleted.`;
   const noun = count === 1 ? 'agent' : 'agents';
@@ -34,7 +33,6 @@ function announcedDelete(
   };
 }
 
-/** Wraps Show in sidebar, Archive and Delete section so the rail's live region announces their result. */
 export function withAnnouncements(
   rail: AgentRailProps,
   say: (text: string) => void,
@@ -58,26 +56,12 @@ export function withAnnouncements(
   };
 }
 
-/**
- * The sentence a live region says when an agent starts waiting for the user or fails; nothing for
- * the other states, which are not worth interrupting for.
- * @param handle - the agent's display handle, such as '@bolt'.
- * @param state - the agent's new state.
- * @returns the sentence, or undefined.
- */
 export function activityAnnouncement(handle: string, state?: AgentMarkState): string | undefined {
   if (state === 'waiting') return handle + ' is waiting for you.';
   if (state === 'blocked') return handle + ' failed.';
   return undefined;
 }
 
-/**
- * Says through the rail's live region when an agent other than the open one starts waiting for the
- * user or fails. The open agent is announced by the chat header, so nothing is said twice. Only
- * a change is said: states present at mount are not.
- * @param rail - the rail props (activity, selection and the agent lists).
- * @param say - sets the live region text.
- */
 export function useActivityAnnouncements(rail: AgentRailProps, say: (text: string) => void): void {
   const { activity, selectedId } = rail;
   const previous = useRef(activity);

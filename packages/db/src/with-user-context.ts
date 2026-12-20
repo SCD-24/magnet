@@ -1,10 +1,8 @@
 import { SYSTEM_USER_ID } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 
-/** Crockford base32 ULID; the first char is 0-7 because a ULID is 128 bits. */
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/** True when `id` is the reserved system user id. */
 export function isSystemUserId(id: string): boolean {
   return id === SYSTEM_USER_ID;
 }
@@ -22,7 +20,6 @@ async function runInContext<T>(
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    // A failed ROLLBACK (e.g. dead connection) must not mask the original error.
     await client.query('ROLLBACK').catch(() => undefined);
     throw error;
   } finally {
@@ -30,15 +27,6 @@ async function runInContext<T>(
   }
 }
 
-/**
- * Run `fn` in a transaction with `app.user_id` set (transaction-local) so
- * row-level security applies. Commits on success, rolls back and rethrows on
- * error; the client is always released.
- * @param pool - connection pool.
- * @param userId - tenant ULID; anything else (including the reserved system
- *   id) throws before connecting.
- * @param fn - work to run on the scoped client.
- */
 export async function withUserContext<T>(
   pool: pg.Pool,
   userId: string,
@@ -53,13 +41,6 @@ export async function withUserContext<T>(
   return runInContext(pool, userId, fn);
 }
 
-/**
- * Run `fn` in the server-side catalogue context (`app.user_id` = the system
- * id). The only way into the exempt context; never call it with anything
- * derived from a request.
- * @param pool - connection pool.
- * @param fn - work to run on the scoped client.
- */
 export function withSystemContext<T>(
   pool: pg.Pool,
   fn: (client: pg.PoolClient) => Promise<T>,

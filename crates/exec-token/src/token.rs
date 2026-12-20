@@ -1,5 +1,3 @@
-//! Minting and verification.
-
 use std::fmt;
 
 use pasetors::token::UntrustedToken;
@@ -10,25 +8,18 @@ use pasetors::Public;
 use crate::claims::{Claims, AUDIENCE_EGRESS_PROXY, MAX_TOKEN_TTL_SECS};
 use crate::keys::{KeySet, SigningKey};
 
-/// Allowed clock skew in seconds when checking `exp`.
 pub const CLOCK_SKEW_SECS: u64 = 5;
 
-/// Reason code for malformed or unverifiable tokens.
 const REASON_INVALID: &str = "token_invalid";
-/// Reason code for expired tokens.
 const REASON_EXPIRED: &str = "token_expired";
 
-/// Verification failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TokenError {
-    /// Bad structure, kid, window, signature or audience.
     Invalid,
-    /// Expired beyond the allowed skew.
     Expired,
 }
 
 impl TokenError {
-    /// The proxy 403 reason code.
     #[must_use]
     pub fn reason_code(&self) -> &'static str {
         match self {
@@ -46,12 +37,9 @@ impl fmt::Display for TokenError {
 
 impl std::error::Error for TokenError {}
 
-/// Minting failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MintError {
-    /// `exp - iat` exceeds the maximum lifetime (or exp < iat).
     TtlTooLong,
-    /// Serialization or signing failed.
     Sign,
 }
 
@@ -66,7 +54,6 @@ impl fmt::Display for MintError {
 
 impl std::error::Error for MintError {}
 
-/// Mints a PASETO `v4.public` token with the `kid` in the footer.
 pub fn mint(key: &SigningKey, claims: &Claims) -> Result<String, MintError> {
     let ttl = claims
         .exp
@@ -90,8 +77,6 @@ fn kid_from_footer(footer: &[u8]) -> Result<String, TokenError> {
         .ok_or(TokenError::Invalid)
 }
 
-/// Checks structure, `kid`, key window (widened by `leeway`) and signature,
-/// and returns the signed payload. Shared by `verify` and `verify_action`.
 pub(crate) fn open_payload(
     token: &str,
     keys: &KeySet,
@@ -114,7 +99,6 @@ pub(crate) fn open_payload(
     Ok(trusted.payload().to_string())
 }
 
-/// Verifies a token against the key set at `now` (unix seconds).
 pub fn verify(token: &str, keys: &KeySet, now: u64) -> Result<Claims, TokenError> {
     let payload = open_payload(token, keys, now, 0)?;
     let claims: Claims = serde_json::from_str(&payload).map_err(|_| TokenError::Invalid)?;

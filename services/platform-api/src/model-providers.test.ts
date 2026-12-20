@@ -51,7 +51,6 @@ async function serve(
   return `http://127.0.0.1:${server.port}`;
 }
 
-/** The model providers, in the order the listing returns them. */
 const ORDER = ['anthropic', 'openai', 'openrouter', 'gemini'];
 const headers = { authorization: 'Bearer good-a', 'content-type': 'application/json' };
 const conn = {

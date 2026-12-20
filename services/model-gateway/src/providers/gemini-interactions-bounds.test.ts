@@ -77,7 +77,6 @@ describe('gemini interactions adapter: usage bounds', () => {
   });
 });
 
-/** A body that yields `chunk`-byte pieces forever and records how much was pulled and cancelled. */
 function endlessBody(chunk: number, prefix = '') {
   const state = { pulled: 0, cancelled: false };
   const enc = new TextEncoder();
@@ -104,7 +103,6 @@ describe('gemini interactions adapter: error body bound', () => {
     const err = await errOf(adapter.generate(auth, req()));
     expect(err.status).toBe(400);
     expect(state.cancelled).toBe(true);
-    // the stream machinery may read a few chunks ahead, but never an unbounded amount
     expect(state.pulled).toBeLessThanOrEqual(MAX_ERROR_BODY_BYTES + 4 * 1024);
   });
 

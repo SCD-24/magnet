@@ -51,7 +51,6 @@ const routine = (
   agent = a1,
 ): Promise<unknown> => c.query(ROUTINE_SQL, [id, user, agent, author, requestId]);
 
-/** requested_by task_principal reports for a task spawned by `routineId`, read as policy_owner. */
 async function principalRequester(
   c: pg.Client,
   routineId: string,
@@ -130,7 +129,6 @@ describe.skipIf(!dbUrl)('routine authorship (0071, integration)', () => {
         [fixture('3')],
       );
       expect(row.rows).toEqual([{ prompt_author: agentAuthor }]);
-      // Another user's agent is refused by the WITH CHECK, even under its own user_id.
       await expectDenied(
         c,
         ROUTINE_SQL,

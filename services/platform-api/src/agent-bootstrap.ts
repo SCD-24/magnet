@@ -19,37 +19,22 @@ import { readTemplate } from './agent-templates-store.js';
 import type { ModelPick } from './agent-create.js';
 import { clientToolGrants } from './tool-defaults.js';
 
-/** Dependencies of the first-agent bootstrap. */
 export interface BootstrapDeps {
   pool: pg.Pool;
   agents: Client<typeof Agents>;
-  /** Registry AgentAdmin client; without it the bootstrap is unavailable and does nothing. */
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
-  /** ModelGateway client for the catalogue default model; the agent has no model pin without it. */
   models?: Client<typeof ModelGateway> | undefined;
-  /** Receives one warning when a bootstrap fails; without it the failure is still answered. */
   logger?: Logger | undefined;
 }
 
-/**
- * What the bootstrap did for a user.
- * - `created`: the user's first agent was created now; `agentId` is its id.
- * - `done`: nothing to do (already bootstrapped, or the user already had agents).
- * - `unavailable`: the registry admin client is not configured.
- * - `failed`: a step failed; the marker was not written, so a later call retries.
- */
 export type BootstrapStatus = 'created' | 'done' | 'unavailable' | 'failed';
 
-/** Result of {@link ensureFirstAgent}. */
 export interface BootstrapOutcome {
   status: BootstrapStatus;
-  /** The new agent's id when `status` is `created`, else null. */
   agentId: string | null;
-  /** The starting tools, when the bootstrap `failed` because they are over the action limit. */
   overLimit?: AgentToolGrant[];
 }
 
-/** The first agent's starting tools are over the action limit, so nothing was created. */
 class StartingToolsOverLimit extends Error {
   override readonly name = 'StartingToolsOverLimit';
   constructor(readonly tools: AgentToolGrant[]) {
@@ -57,22 +42,16 @@ class StartingToolsOverLimit extends Error {
   }
 }
 
-/** Retry path of the first-agent bootstrap (the web app's Try again). */
 export const BOOTSTRAP_PATH = '/v1/agents:bootstrap';
 const HTTP_OK = 200;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const FIRST_FALLBACK_N = 2;
-/** Deadline of each registry call made while the per-user lock is held, in milliseconds. */
 const REGISTRY_TIMEOUT_MS = 4000;
-/** Deadline of the model catalogue lookup, in milliseconds. */
 const MODELS_TIMEOUT_MS = 1500;
-/** Longest handle the create API accepts. */
 const HANDLE_MAX = 32;
-/** How many handle variants are tried before giving up. */
 const HANDLE_ATTEMPTS = 6;
 const FALLBACK_BASE = 'user';
-/** Key of the built-in template the first agent is made from. */
 const ASSISTANT_TEMPLATE = 'assistant';
 
 const MARKER_SQL = 'SELECT 1 FROM runtime.agent_bootstrap WHERE user_id = $1';
@@ -80,12 +59,6 @@ const INSERT_MARKER_SQL = `INSERT INTO runtime.agent_bootstrap (user_id, agent_i
   VALUES ($1, $2) ON CONFLICT (user_id) DO NOTHING`;
 const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
-/**
- * The handle candidates for a username: `<name>-agent`, then `<name>-agent-2`, and so on. The
- * name is lowercased, reduced to letters, digits and hyphens, and cut so every candidate fits.
- * @param username - the caller's username.
- * @returns candidates in the order to try them (bare handles, no `@`).
- */
 export function handleCandidates(username: string): string[] {
   const room = HANDLE_MAX - `-${FIRST_AGENT_HANDLE_SUFFIX}-${String(HANDLE_ATTEMPTS)}`.length;
   const cleaned = username
@@ -103,7 +76,6 @@ export function handleCandidates(username: string): string[] {
   return [first, ...numbered];
 }
 
-/** The caller's COORDINATOR default model from the catalogue; null when unknown (never throws). */
 async function catalogueDefault(deps: BootstrapDeps, userId: string): Promise<ModelPick | null> {
   if (deps.models === undefined) return null;
   try {
@@ -118,13 +90,6 @@ async function catalogueDefault(deps: BootstrapDeps, userId: string): Promise<Mo
   }
 }
 
-/**
- * The Assistant's encoded spec: the user's effective `assistant` template (their override, else
- * the built-in title and default instructions), catalogue model, the user's tool defaults. The
- * template and tool defaults are read on `client`, the locked transaction's connection, so the
- * bootstrap never holds one pool connection while waiting for a second.
- * @throws StartingToolsOverLimit when the tool defaults are over the action limit.
- */
 async function assistantSpecJson(
   deps: BootstrapDeps,
   user: { userId: string; username: string },
@@ -146,12 +111,6 @@ async function assistantSpecJson(
   return new TextEncoder().encode(JSON.stringify(spec));
 }
 
-/**
- * Create the Assistant under the first free handle.
- * @param client - the locked transaction's client (runs under the user's RLS context).
- * @returns the new agent id.
- * @throws ConnectError when the registry fails or every candidate handle is taken.
- */
 async function createAssistant(
   deps: BootstrapDeps,
   admin: Client<typeof AgentAdmin>,
@@ -178,11 +137,6 @@ async function hasMarker(pool: pg.Pool, userId: string): Promise<boolean> {
   return (res.rowCount ?? 0) > 0;
 }
 
-/**
- * The locked part: under a per-user transaction lock, create the Assistant when the user has no
- * agents and no marker, and record the marker in the same transaction. A throw rolls the marker
- * back, so the next call retries.
- */
 async function bootstrapLocked(
   deps: BootstrapDeps,
   admin: Client<typeof AgentAdmin>,
@@ -207,12 +161,6 @@ async function bootstrapLocked(
   });
 }
 
-/**
- * The loggable fields of a caught error: its class name and its code (a Postgres SQLSTATE or a
- * Connect code). Never the message, stack or SQL, which can carry user content.
- * @param err - the caught value.
- * @returns `errName` and `errCode`; `errCode` is null when the error has no string or number code.
- */
 function errorFields(err: unknown): { errName: string; errCode: string | number | null } {
   const errName = err instanceof Error ? err.name : typeof err;
   const code = (err as { code?: unknown } | null)?.code;
@@ -220,17 +168,6 @@ function errorFields(err: unknown): { errName: string; errCode: string | number 
   return { errName, errCode };
 }
 
-/**
- * Make sure a user's first agent exists: a user with no agents and no bootstrap marker gets an
- * Assistant (handle `<username>-agent`, the user's effective `assistant` template, the
- * catalogue's COORDINATOR default model), which the registry also makes their default agent.
- * Concurrent calls for one user are serialized by a transaction-scoped advisory lock, so exactly
- * one agent is created.
- * The marker survives deleting every agent, so the Assistant is never created twice. Never
- * throws: a failure answers `failed`.
- * @param deps - pool and registry/gateway clients.
- * @param user - the caller's id and username.
- */
 export async function ensureFirstAgent(
   deps: BootstrapDeps,
   user: { userId: string; username: string },
@@ -250,15 +187,6 @@ export async function ensureFirstAgent(
   }
 }
 
-/**
- * Answer POST /v1/agents:bootstrap: run the first-agent bootstrap again (the web app's Try
- * again). Idempotent and marker-respecting: `{status, agentId}` with status `created` or `done`;
- * 503 when the registry admin client is absent, 400 `too_many_actions` when the starting tools
- * are over the action limit, 502 when the bootstrap failed otherwise.
- * @param deps - pool and registry/gateway clients.
- * @param user - the authenticated caller.
- * @param res - response.
- */
 export async function handleBootstrap(
   deps: BootstrapDeps,
   user: { userId: string; username: string },

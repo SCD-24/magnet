@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { generateOrFail } from './step-checkpoint.js';
 import type { ActivityDeps, GenerateRequest } from './step.js';
 
-/** A user cancel must stop the gateway call itself, not only the worker's wait for it. */
 describe('a model call aborted over a Connect transport', () => {
   it('reaches the gateway handler as a cancelled call and ends the worker call as Canceled', async () => {
     let reached: () => void = () => undefined;
@@ -13,7 +12,6 @@ describe('a model call aborted over a Connect transport', () => {
     const cancelled = new Promise<void>((resolve) => (sawCancel = resolve));
     const transport = createRouterTransport(({ service }) => {
       service(ModelGateway, {
-        // Never answers: it ends only when the caller cancels the call.
         generate: (_req, ctx) =>
           new Promise((_resolve, reject) => {
             reached();
@@ -37,7 +35,6 @@ describe('a model call aborted over a Connect transport', () => {
     await received;
     abort.abort();
     await cancelled;
-    // generateOrFail wraps a gateway error; its cause keeps the Connect code.
     const err = (await call) as { cause?: { code?: Code } };
     expect(err.cause?.code).toBe(Code.Canceled);
   });

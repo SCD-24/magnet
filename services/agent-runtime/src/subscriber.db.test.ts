@@ -36,7 +36,6 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
     await admin.end();
   });
 
-  // runtime_service has no DELETE on the cursor table; the migrator role resets it.
   const resetCursor = async (): Promise<void> => {
     await admin.query('DELETE FROM runtime.subscription_cursor WHERE name = $1', [cursorName]);
   };
@@ -58,7 +57,6 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
 
   const countCreated = (): Promise<number> =>
     withUserContext(runtime, userId, async (c) => {
-      // runtime_service reads other tenants' events of the 8 runtime_subscriber_read types; scope.
       const r = await c.query(
         "SELECT 1 FROM event_log.event WHERE type = 'task.created' AND user_id = $1",
         [userId],
@@ -77,7 +75,6 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
         createSubscriber({
           pool: scopePoolToTenant(runtime, userId),
           listenClientFactory: () => Promise.reject(new Error('unused')),
-          // Only this tenant's agents exist: foreign events of a fresh cursor are skipped (#192).
           agents: scopeAgentsToTenant(userId, {
             getAgent: vi.fn().mockResolvedValue({ id: agentId, definitionVersion: '1' }),
             resolveHandle: vi.fn().mockResolvedValue({ id: agentId }),
@@ -90,21 +87,15 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
       const sub = newSubscriber();
       await sub.drain();
       expect(await countTasks()).toBe(1);
-      // The stored run is the user message's event id: event_log.event.id and runtime.task.run_id
-      // are both public.ulid, so the insert would fail if an event id could not be a run id.
       expect(await runIdsOfTasks()).toEqual([eventId]);
       expect(await countCreated()).toBe(1);
-      // A fresh cursor also routes other tests' leftover events; count only this tenant's starts.
       const ours = () =>
         start.mock.calls.filter(
           (call) => (call[1] as { args: [{ userId: string }] }).args[0].userId === userId,
         );
-      // The same instance re-reads the event but already handled it: no workflow start.
       await resetCursor();
       await sub.drain();
       expect(ours()).toHaveLength(1);
-      // A restart forgets what it handled: the event is handled again and stays idempotent, so
-      // a task inserted before an interrupted workflow start is healed.
       await resetCursor();
       await newSubscriber().drain();
       expect(await countTasks()).toBe(1);
@@ -114,8 +105,6 @@ describe.skipIf(!DATABASE_URL)('subscriber against postgres', () => {
         'SELECT last_event_id FROM runtime.subscription_cursor WHERE name = $1',
         [cursorName],
       );
-      // Other packages' DB tests append events concurrently (pnpm -r runs packages in
-      // parallel), so the cursor may legitimately advance past ours; ULIDs sort by time.
       const lastEventId = String(cursor.rows[0]?.last_event_id ?? '');
       expect(lastEventId >= eventId).toBe(true);
     },
