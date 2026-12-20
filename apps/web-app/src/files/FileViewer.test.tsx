@@ -20,7 +20,6 @@ const row = (path: string, version = 3, size = 10): SharedFile => ({
 
 const read = (blob: Blob): Promise<string> => blob.text();
 
-/** Like the server, the list `prefix` is a folder: 'a/b' (or 'a/b/') lists only paths under 'a/b/'. */
 const inFolder = (path: string, prefix?: string): boolean => {
   const folder = prefix?.replace(/\/+$/, '') ?? '';
   return folder === '' || path.startsWith(`${folder}/`);
@@ -31,12 +30,10 @@ interface Options {
   type?: string;
   content?: BlobPart;
   missing?: boolean;
-  /** Version the list reports when it lags behind the bytes' ETag version. */
   listed?: number;
 }
 
 function setup(path: string, options: Options = {}) {
-  /** `listed` is the version the list reports; `version` is the one the download's ETag names. */
   const current = {
     version: 3,
     listed: options.listed,

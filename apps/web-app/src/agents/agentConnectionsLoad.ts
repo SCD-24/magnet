@@ -3,18 +3,15 @@ import { z } from 'zod';
 import type { AgentsApi } from '../agentsApi';
 import type { ConnectionsApi } from '../connections/connectionsApi';
 
-/** The connections client calls the section reads with. */
 export type AgentConnectionsReads = Pick<
   ConnectionsApi,
   'listConnections' | 'listConnectors' | 'getAgentToolPermissions'
 >;
 
-/** The agent allowlist call the section reads with. */
 export type AgentToolsRead = Pick<AgentsApi, 'getAgentTools'>;
 
 const LeanItem = ConnectionItem.omit({ pending_changes: true, paused_tools: true });
 
-/** Drops the two change counts from a raw item; any other key is left for the strict parse. */
 function withoutCounts(raw: unknown): unknown {
   if (typeof raw !== 'object' || raw === null) return raw;
   const rest = { ...(raw as Record<string, unknown>) };
@@ -23,26 +20,16 @@ function withoutCounts(raw: unknown): unknown {
   return rest;
 }
 
-/**
- * The list item without the change counts, as `GET /v1/connections?counts=0` answers it. A server
- * that ignores `counts=0` still sends the counts: they are dropped, every other unknown key is refused.
- */
 const LeanConnection = z.preprocess(withoutCounts, LeanItem);
-/** Inferred type of {@link LeanConnection}. */
 export type LeanConnection = z.infer<typeof LeanItem>;
 
-/** One of the user's connections and what the agent holds from it. */
 export interface ConnectionRow {
   connection: LeanConnection;
-  /** Names of the tools of the connection's server. */
   tools: string[];
-  /** The agent has tools of this connection on its allowlist. */
   granted: boolean;
-  /** Some granted action is not a read. */
   write: boolean;
 }
 
-/** Whether a risk class lets the agent change data; an unknown class counts as a change. */
 function changesData(riskClass: string): boolean {
   return riskClass !== 'read';
 }
@@ -69,14 +56,6 @@ async function rowOf(
   return { connection, tools: tools.map((t) => t.name), granted: held.length > 0, write };
 }
 
-/**
- * Reads the agent's connections: each active connection with a server, its tool names, whether the
- * agent holds any of those tools, and whether a held action can change data.
- * @param api - the connections client.
- * @param tools - the client that reads the agent's allowlist.
- * @param agentId - the agent.
- * @returns one row per connection.
- */
 export async function loadConnectionRows(
   api: AgentConnectionsReads,
   tools: AgentToolsRead,

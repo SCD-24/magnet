@@ -5,7 +5,6 @@ import { SKILLS_TOOL_ID, useNoSkillsTool } from './useSkills';
 const agentsOf = (...ids: string[]) => ids.map((id) => ({ id }) as Agent);
 const toolsOf = (...toolIds: string[]) => ({ tools: toolIds.map((tool_id) => ({ tool_id })) });
 
-/** A reader answering per agent id from `byId`; a value of 'fail' rejects. */
 function readerOf(byId: Record<string, string[] | 'fail'>) {
   return jest.fn(async (id: string) => {
     const answer = byId[id];

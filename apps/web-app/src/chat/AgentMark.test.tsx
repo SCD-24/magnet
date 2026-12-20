@@ -16,7 +16,6 @@ const CSS = readFileSync(join(__dirname, 'agentMark.css'), 'utf8').replace(/\/\*
 const THEME = readFileSync(join(__dirname, '..', 'theme.css'), 'utf8');
 const FRAME_MS = 100;
 
-/** The SVG file's role colours: the svg's `color`, then each `color` of its style, in order. */
 function colorsOf(variant: AgentLogoVariant): string[] {
   const svg = readFileSync(join(BRAND_DIR, logoSrc(variant)), 'utf8');
   return [...svg.matchAll(/\bcolor(?:="|: )(#[0-9a-f]{6})/g)].map((m) => m[1] ?? '');
@@ -28,7 +27,6 @@ let observers: number;
 
 const attrs = (n: Element, ...names: string[]) => names.map((a) => n.getAttribute(a));
 
-/** Runs the queued animation frames, FRAME_MS after the previous ones. */
 function step(): void {
   clock += FRAME_MS;
   const callbacks = [...frames.values()];
@@ -36,7 +34,6 @@ function step(): void {
   act(() => callbacks.forEach((callback) => callback(clock)));
 }
 
-/** What a frame writes: the root's, the face's and every copy's transform, the eyes. */
 const transforms = (container: HTMLElement) =>
   [...container.querySelectorAll('[data-layer] , [data-layer] rect')].map(
     (n) => `${n.getAttribute('transform')} ${n.getAttribute('height')} ${n.getAttribute('d')}`,
@@ -191,7 +188,6 @@ describe('AgentMark motion', () => {
 });
 
 describe('AgentMark state marks and eyes', () => {
-  /** Opacity as painted: a node without the attribute is opaque. */
   const opacity = (c: HTMLElement, selector: string) =>
     [...c.querySelectorAll(selector)].map((n) => Number(n.getAttribute('opacity') ?? 1));
   const shown = (c: HTMLElement) => ({
@@ -303,7 +299,6 @@ describe('AgentMark ring', () => {
       const rest = shape();
       step();
       expect(shape()[0]).not.toBe(rest[0]);
-      // Blocked keeps the resting view, so only waiting's lean turns the magnet.
       if (state === 'waiting') expect(shape()[1]).not.toBe(rest[1]);
     },
   );
@@ -314,7 +309,6 @@ describe('AgentMark ring', () => {
   });
 
   it('styles the ring and the role colour outside any media query, with no CSS motion', () => {
-    // color-mix() is newer than the build targets, so the base copy's shade is worked out ahead.
     expect(CSS).not.toMatch(/@media|animation|@keyframes|transition|color-mix/);
     expect(CSS).toContain('light-dark(var(--agent-mark-strong), var(--agent-mark-light))');
     expect(CSS).toMatch(/'base'\] \{\s*color: light-dark\(var\(--agent-mark-strong-side\), var\(/);
@@ -324,7 +318,6 @@ describe('AgentMark ring', () => {
   });
 });
 
-/** Custom properties of one theme block of theme.css. */
 function themeProps(block: string): Record<string, string> {
   const stripped = block.replace(/\/\*[\s\S]*?\*\//g, '');
   return Object.fromEntries(
@@ -366,7 +359,6 @@ describe('AgentMark ring contrast', () => {
     VARIANTS.flatMap((variant) => pages.map((bg) => [theme, variant, bg] as const)),
   );
 
-  // The role colour keeps 5:1. The white shows against its outline (light) or the page (dark).
   it.each(colourRows)('%s %s role colour is 5:1 and its white 3:1 on %s', (theme, v, bg) => {
     const page = themes[theme][bg] ?? '';
     const role = MARK_PALETTES[v][theme === 'light' ? 'strong' : 'light'];

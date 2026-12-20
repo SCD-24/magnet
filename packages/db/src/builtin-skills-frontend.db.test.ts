@@ -29,7 +29,6 @@ const CUSTOM_SQL = `INSERT INTO runtime.user_skills (user_id, key, builtin, name
   VALUES ($1, $2, false, 'n', 'd', 'i')`;
 const SKILL_SQL = `INSERT INTO runtime.user_skills (user_id, key, builtin, name, description, instructions)
   VALUES ($1, $2, true, 'n', 'd', 'i')`;
-/** The keys user A holds, per table. */
 const KEYS_SQL = `SELECT 'user_skills' AS t, key FROM runtime.user_skills WHERE user_id = $1
   UNION ALL SELECT 'skill_version', key FROM runtime.skill_version WHERE user_id = $1
   UNION ALL SELECT 'skill_proposal', key FROM runtime.skill_proposal WHERE user_id = $1
@@ -37,14 +36,12 @@ const KEYS_SQL = `SELECT 'user_skills' AS t, key FROM runtime.user_skills WHERE 
   ORDER BY 1, 2`;
 const TABLES = ['skill_proposal', 'skill_setting', 'skill_version', 'user_skills'];
 
-/** The pre-0221 state: dev-frontend-design was a valid custom key, so the constraint omits it. */
 async function beforeReservedKey(c: pg.Client): Promise<void> {
   await lockMigrationDdl(c);
   await c.query('ALTER TABLE runtime.user_skills DROP CONSTRAINT user_skills_builtin_keys');
   await asTenant(c, A);
 }
 
-/** One row keyed `key` in each dependent table. */
 async function addDependents(c: pg.Client, key: string): Promise<void> {
   const agent = randomUlid();
   await c.query(VERSION_SQL, [randomUlid(), A, key]);
@@ -52,7 +49,6 @@ async function addDependents(c: pg.Client, key: string): Promise<void> {
   await c.query(PROPOSAL_SQL, [randomUlid(), A, agent, randomUlid(), key]);
 }
 
-/** `table:key` for every row of user A in the four tables. */
 async function heldKeys(c: pg.Client): Promise<string[]> {
   const res = await c.query<{ t: string; key: string }>(KEYS_SQL, [A]);
   return res.rows.map((row) => `${row.t}:${row.key}`);

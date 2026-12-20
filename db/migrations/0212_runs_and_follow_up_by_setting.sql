@@ -1,36 +1,3 @@
--- Owning component: operational-store (verify requests and the pull request follow-up read the
--- settings store, and the follow-up cadence is a setting; additive, idempotent).
--- Every setting is read from runtime.dev_setting (0207) only through its helpers: a row whose value
--- does not fit its key reads as the default, so a bad row never switches anything.
--- A. runtime.plan_verify_request (0193) replaced: "this repository has no checks" is read with
---    runtime.dev_setting_bool(user, NULL, repo key, 'no_checks') instead of the table
---    runtime.repo_setting. Nothing else changes.
--- A2. The same one read in runtime.plan_verify_zero (0195) and runtime.plan_record_checks (0197).
---    plan_record_checks keeps its lock_timeout, its repo_checks advisory lock and plan_load; its
---    search_path gains pg_temp, last. Nothing else changes.
--- B. scheduling.plan_follow_up_ensure gains a five-argument overload whose last argument is the
---    follow-up cadence in minutes: 15 -> '*/15 * * * *', 60 -> '0 * * * *', anything else ->
---    '*/30 * * * *'. When it re-enables the plan's routine, the cron is set too. The four-argument
---    function (0205) becomes a wrapper with 30 minutes, so a previous-release caller keeps working.
---    Both are owned by scheduling_owner, closed to PUBLIC and run only by runtime_owner.
--- C. runtime.plan_ship_result (0205) replaced: follow_up, follow_up_days (1..30) and
---    follow_up_minutes (15, 30 or 60) are read from the store, and the five-argument ensure is
---    called. Nothing else changes.
--- Plain helpers are owned by runtime_owner, closed to PUBLIC and granted to nobody; a SECURITY
--- DEFINER function is closed to PUBLIC and granted to exactly the role named. Every function is
--- SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, so no temporary object a
--- caller creates can shadow a name, and every table, type and function is named schema-qualified
--- anyway. Reading runtime.dev_setting takes no row lock; this migration replaces functions only and
--- locks no table. Previous-release pods get the same answers under the same settings.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
-
--- A. plan_verify_request -> {mode: 'runtime', run_id} or {mode: 'self'}: the lead asks for the
--- verify of the started tasks of one wave or of the plan. 'plan_branch_unmerged' first when one
--- of them has a sub-agent worktree still to be merged (as plan_record_checks, 0191). Then:
--- the user set no checks for the repository -> a run with args {no_checks: true}; an approved
--- check of any tier, on or off -> a run, which needs the plan branch; a pending proposal ->
--- 'plan_checks_pending'; else the lead runs the checks itself and nothing is written. A run
--- holds the ids of the tasks in scope at request time.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_request(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -83,8 +50,6 @@ REVOKE ALL ON FUNCTION runtime.plan_verify_request(public.ulid, jsonb, boolean) 
 GRANT EXECUTE ON FUNCTION runtime.plan_verify_request(public.ulid, jsonb, boolean)
   TO agent_worker_plan;
 
--- A2. A zero-check run: the user set the repository to have none. Still set: one runtime row, the
--- tasks pass. Switched off since the request: the run fails 'no_checks_changed', nothing applied.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_zero(
   p_run runtime.verify_run, p_plan runtime.plan, p_results jsonb, p_ids text[], p_held text[])
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -104,10 +69,6 @@ ALTER FUNCTION runtime.plan_verify_zero(runtime.verify_run, runtime.plan, jsonb,
 REVOKE ALL ON FUNCTION runtime.plan_verify_zero(runtime.verify_run, runtime.plan, jsonb, text[],
   text[]) FROM PUBLIC;
 
--- A2. plan_record_checks -> {passed, done, attempts, escalate, plan}: the `verify` action. The
--- lead stores the checks it ran itself on the started tasks of one wave or of the whole plan.
--- 'plan_branch_unmerged' when one of those tasks has a sub-agent worktree still to be merged.
--- 'plan_checks_approved' when the repository has an approved check and is not set to no checks.
 CREATE OR REPLACE FUNCTION runtime.plan_record_checks(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -158,8 +119,6 @@ ALTER FUNCTION runtime.plan_record_checks(public.ulid, jsonb, boolean) OWNER TO 
 REVOKE ALL ON FUNCTION runtime.plan_record_checks(public.ulid, jsonb, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.plan_record_checks(public.ulid, jsonb, boolean) TO agent_worker_plan;
 
--- B1. ensure with a cadence -> whether the plan's routine is enabled. NULL plan, agent or label, or
--- days outside 1..30: 'plan_invalid'. p_minutes 15 or 60 gives that cadence, anything else 30.
 CREATE OR REPLACE FUNCTION scheduling.plan_follow_up_ensure(
   p_plan_id public.ulid, p_agent_id public.ulid, p_label text, p_days integer, p_minutes integer)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
@@ -239,7 +198,6 @@ REVOKE ALL ON FUNCTION scheduling.plan_follow_up_ensure(public.ulid, public.ulid
 GRANT EXECUTE ON FUNCTION scheduling.plan_follow_up_ensure(public.ulid, public.ulid, text, integer,
   integer) TO runtime_owner;
 
--- B2. ensure without a cadence (0205): the 30-minute cadence, for a previous-release caller.
 CREATE OR REPLACE FUNCTION scheduling.plan_follow_up_ensure(
   p_plan_id public.ulid, p_agent_id public.ulid, p_label text, p_days integer)
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
@@ -254,11 +212,6 @@ REVOKE ALL ON FUNCTION scheduling.plan_follow_up_ensure(public.ulid, public.ulid
 GRANT EXECUTE ON FUNCTION scheduling.plan_follow_up_ensure(public.ulid, public.ulid, text, integer)
   TO runtime_owner;
 
--- C. plan_ship with a result: what the lead reports for a ready_to_ship plan, stored. Every field
--- given is tested here, so no constraint of the plan row is ever the one that refuses: mode pr
--- needs an https pr_url with no credentials in it, push-only a pushed_sha, else 'plan_invalid'.
--- Then, in mode pr with the user's follow-up on, the pull request is open and followed up at the
--- user's cadence for the user's days.
 CREATE OR REPLACE FUNCTION runtime.plan_ship_result(
   p_plan runtime.plan, p_result jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$

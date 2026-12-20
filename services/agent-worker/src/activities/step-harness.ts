@@ -58,7 +58,6 @@ export const useRes = (...names: string[]): GenerateResult => ({
 const turnHandler = (sql: string): unknown[] =>
   sql.includes('INSERT INTO history.interaction_turn') ? [{ role: 'agent' }] : [];
 
-/** Shared fake pool whose `INSERT INTO history.interaction_turn` answers a row, as the activities expect. */
 export function fakePool() {
   const { pool, calls } = sharedFakePool({ handler: turnHandler });
   return { pool, queries: calls };
@@ -66,13 +65,8 @@ export function fakePool() {
 
 export type OutcomeInit = MessageInitShape<typeof ActionOutcomeSchema>;
 
-/** A harness response: a model reply, or an error the gateway call fails with. */
 export type Response = GenerateResult | Error;
 
-/**
- * Deps to override, plus what the fake Guard answers GetGateMode with (default `off`) and what its
- * CloseSecretWindows does (default: closes 0 windows).
- */
 export type HarnessExtra = Partial<ActivityDeps> & {
   gateMode?: () => Promise<string>;
   closeSecretWindows?: (input: CloseSecretWindowsInput) => Promise<number>;
@@ -119,7 +113,6 @@ export function harness(
       },
       getGateMode: gateMode,
     }),
-    // Last, so a test can replace (or unset) the default Guard client.
     ...extra,
   });
   return { acts, queries, requests, proposed, closed };
@@ -129,7 +122,6 @@ export const allow = (text: string): OutcomeInit => ({
   outcome: Outcome.ALLOW,
   result: new TextEncoder().encode(text),
 });
-/** A real ALLOW for a runtime tool: the Guard also returns a decision id and an execution token. */
 export const decided = (text: string): OutcomeInit => ({
   ...allow(text),
   decisionId: 'dec1',
@@ -137,7 +129,6 @@ export const decided = (text: string): OutcomeInit => ({
 });
 export const ask = (approvalId: string): OutcomeInit => ({ outcome: Outcome.ASK, approvalId });
 
-/** A cancel source the test trips by hand, as a workflow cancel reaching the activity would. */
 export function cancelSwitch() {
   const abort = new AbortController();
   const source: CancelSource = { signal: abort.signal, requested: () => abort.signal.aborted };
@@ -151,15 +142,12 @@ const later = <T>(ms: number, value: T) =>
   new Promise<T>((resolve) => setTimeout(() => resolve(value), ms));
 const alive = (h: Recorded) => h.queries.filter((q) => q.sql.includes("pg_notify('task_alive'"));
 
-/** Narrows a step result to `awaiting_approval`, failing the test otherwise. */
 export function awaiting(res: StepResult) {
   if (res.kind !== 'awaiting_approval') throw new Error('expected awaiting_approval');
   return res;
 }
 
-/** Helpers for the `task_alive` liveness-ping tests; all timing runs on the test's fake timers. */
 export const liveness = {
-  /** Registers hooks that run each test in the enclosing `describe` on fake timers. */
   useFakeClock() {
     beforeEach(() => {
       vi.useFakeTimers();
@@ -168,28 +156,20 @@ export const liveness = {
       vi.useRealTimers();
     });
   },
-  /** One second, in ms. */
   SECOND_MS,
-  /** The longest span a running step may go without a `task_alive` notify. */
   WINDOW_MS,
-  /** The `task_alive` notify queries a harness pool has recorded. */
   alive,
-  /** Every INSERT into the event log a harness pool has recorded; a healthy step writes none while its model call is in flight. */
   eventInserts: (h: Recorded) =>
     h.queries.filter((q) => q.sql.includes('INSERT INTO event_log.event')),
-  /** The pings a step sends `elapsedMs` after it starts: one at once, then one per interval. */
   expectedPings: (elapsedMs: number) => 1 + Math.floor(elapsedMs / TASK_ALIVE_INTERVAL_MS),
-  /** `n` queries, each exactly the pg_notify statement carrying only the step's user and task ids. */
   pings: (n: number) =>
     Array.from({ length: n }, () => ({
       sql: "SELECT pg_notify('task_alive', $1)",
       params: [JSON.stringify({ user_id: base.userId, task_id: base.taskId })],
     })),
-  /** Deps whose model takes `ms` to answer with a text reply. */
   slowModel: (ms: number): HarnessExtra => ({
     model: { generate: () => later(ms, textRes('x')) },
   }),
-  /** Deps whose Guard takes `ms` to allow a proposal, so a tool round runs long. */
   slowGuard: (ms: number): HarnessExtra => ({
     guardClientFor: () => ({
       proposeAction: () => later(ms, create(ActionOutcomeSchema, allow('ok'))),
@@ -197,21 +177,17 @@ export const liveness = {
       getGateMode: () => Promise.resolve('off'),
     }),
   }),
-  /** Starts a step whose model call takes `ms`, returning its harness and the running step. */
   startSlowStep(ms: number) {
     const h = harness([], [], undefined, liveness.slowModel(ms));
     return { h, run: h.acts.runAgentStep(base) };
   },
-  /** A harness whose first model call outlasts `ms` because the Guard is slow; the step then replies. */
   slowToolRound: (ms: number) =>
     harness([useRes('echo'), textRes('done')], [], undefined, liveness.slowGuard(ms)),
-  /** Runs one step to its end (a thrown error is swallowed) and returns its harness. */
   async endedStep(response: Response) {
     const h = harness([response], []);
     await h.acts.runAgentStep(base).catch(() => undefined);
     return h;
   },
-  /** A harness whose `pg_notify` fails while turn inserts still answer a row, with its warn spy. */
   notifyFailingStep(): { h: ReturnType<typeof harness>; warn: Mock } {
     const warn = vi.fn();
     const pool = sharedFakePool({
@@ -219,7 +195,6 @@ export const liveness = {
     }).pool;
     return { h: harness([textRes('x')], [], undefined, { pool, logger: { warn } }), warn };
   },
-  /** Advances fake time one window at a time, returning how many pings each window added, then lets pending work settle. */
   async pingsPerWindow(h: Recorded, windows: number): Promise<number[]> {
     const added: number[] = [];
     for (let w = 0; w < windows; w++) {

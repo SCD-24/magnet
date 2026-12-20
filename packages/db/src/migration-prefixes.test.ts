@@ -1,19 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { files } from './migrations.fixtures.js';
 
-/**
- * Prefixes that two migration files already share. They were applied before this rule existed.
- * `applyPending` records the full file name in `public.schema_migrations`, so renaming an applied
- * file would apply it a second time on every deployed database: never rename one of these.
- * Do not add to this list. A new migration takes the next free number.
- */
 const LEGACY_DUPLICATE_PREFIXES = ['0136', '0222', '0239', '0241', '0303', '0304'];
 
 const FIX = 'Rename the new file to the next free number before it merges (see merge-gate.md).';
 
 const prefixOf = (file: string): string => file.slice(0, 4);
 
-/** Files grouped by their four-digit prefix. */
 const byPrefix = (names: readonly string[]): Map<string, string[]> => {
   const groups = new Map<string, string[]>();
   for (const name of names) {

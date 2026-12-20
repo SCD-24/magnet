@@ -4,7 +4,6 @@ import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 const PASSWORD = 's3cretpw';
-/** Port 1 so nothing can accept a connection even if the guard were bypassed. */
 const LIVE_URL = `postgres://u:${PASSWORD}@127.0.0.1:1/magnet`;
 const TEST_URL = `postgres://u:${PASSWORD}@127.0.0.1:1/magnet_test`;
 const NO_DB_URL = `postgres://u:${PASSWORD}@127.0.0.1:1`;
@@ -17,18 +16,12 @@ const DB_PACKAGE = resolve(here, '../packages/db');
 
 let assertTestDatabaseUrl: (url: string | undefined) => void;
 
-// The guard module checks process.env.DATABASE_URL when imported, so import it with that unset.
 beforeAll(async () => {
   vi.stubEnv('DATABASE_URL', '');
   ({ assertTestDatabaseUrl } = await import('../scripts/test-db-guard.mjs'));
   vi.unstubAllEnvs();
 });
 
-/**
- * Run `assertTestDatabaseUrl` and return the thrown message.
- * @param url - connection URL.
- * @returns the error message.
- */
 function messageFor(url: string): string {
   try {
     assertTestDatabaseUrl(url);
@@ -38,10 +31,6 @@ function messageFor(url: string): string {
   throw new Error('expected assertTestDatabaseUrl to throw');
 }
 
-/**
- * Assert the message names the rule and the fix and carries no part of the URL.
- * @param message - thrown message.
- */
 function expectSafeMessage(message: string): void {
   expect(message).toContain('_test');
   expect(message).toContain('pnpm test:integration');

@@ -37,10 +37,8 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agent merge', () => {
     h.mergeWorkspaces.impl = () => Promise.resolve({ notes: [], extra: '' });
   });
 
-  /** A ULID-shaped id of this test and spawn; unique so REJECT_DUPLICATE never trips. */
   const idOf = (kind: 'SA' | 'CT', rq: string): string =>
     `01K9${kind}${String(tag)}X${rq}`.slice(0, ULID_LENGTH - 1) + rq.slice(-1);
-  /** The started result prepareSubAgent returns, `workspace: 'pending'` for an isolated spawn. */
   const started =
     (pending: boolean) =>
     (i: PrepareSubAgentInput): Promise<PrepareSubAgentResult> =>

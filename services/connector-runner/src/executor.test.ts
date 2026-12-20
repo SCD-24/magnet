@@ -52,7 +52,6 @@ async function clientFor(connectors: Map<string, Connector>) {
 
 const GRPC_HEADER_BYTES = 5;
 
-/** Minimal gRPC unary client (connect-node is not a dependency of this package). */
 function callExecute(port: number, fields: Record<string, unknown>) {
   const msg = toBinary(ExecuteRequestSchema, create(ExecuteRequestSchema, fields));
   const frame = Buffer.alloc(GRPC_HEADER_BYTES + msg.length);

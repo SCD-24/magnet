@@ -23,9 +23,7 @@ import { syncTriggers } from './sync.js';
 
 const SERVICE_NAME = 'task-scheduler';
 
-/** Handle to the running scheduler. */
 export interface Running {
-  /** HTTP health port. */
   port: number;
   close(): Promise<void>;
 }
@@ -54,8 +52,6 @@ function buildLoops(
   registry: ReturnType<typeof registryClient>,
 ): Loop[] {
   const { logger, pool } = deps;
-  // The event drain waits for the first complete sync so its cursor never passes events
-  // while the trigger table is unpopulated. The sweep is independent of sync success.
   let synced = false;
   const sync = async (): Promise<void> => {
     const result = await syncTriggers({ pool, registry, logger });
@@ -72,7 +68,6 @@ function buildLoops(
   ];
 }
 
-/** Build the shutdown function: stop loops first, then release Temporal, pool and health. */
 function closer(
   loops: Loop[],
   connection: Connection,
@@ -99,7 +94,6 @@ function fireDeps(
   };
 }
 
-/** The Temporal client with the payload codec; it counts plaintext payloads it decodes (#946 step 2). */
 function temporalClient(config: Configured, connection: Connection, logger: Logger): Client {
   return new Client({
     connection,
@@ -125,7 +119,6 @@ async function startScheduler(
     for (const loop of loops) loop.start();
     return { port: health.port, close: closer(loops, connection, pool, health) };
   } catch (error) {
-    // Release everything opened so far; the original error is what matters.
     await connection?.close();
     await pool.end();
     await health.close();
@@ -133,13 +126,6 @@ async function startScheduler(
   }
 }
 
-/**
- * Start task-scheduler: the health server, plus the sync, cron, event and sweep loops
- * when DATABASE_URL, REGISTRY_URL and TEMPORAL_ADDRESS are configured.
- * @param config - parsed service configuration.
- * @returns the running scheduler handle.
- * @throws Error when DATABASE_URL is unset and NODE_ENV is production.
- */
 export async function start(config: Config): Promise<Running> {
   if (config.DATABASE_URL === undefined && config.NODE_ENV === 'production') {
     throw new Error('DATABASE_URL is required when NODE_ENV is production');

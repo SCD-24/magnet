@@ -18,19 +18,15 @@ import { fail, invalidBody, invalidField, readBody, send } from './rooms-http.js
 import type { Outcome } from './rooms-http.js';
 import type { RoutinesDeps } from './routines.js';
 
-/** Path of one routine's grant; capture 1 is the routine id (GET, PUT, DELETE). */
 export const ROUTINE_GRANT_PATH = /^\/v1\/routines\/([^/]+)\/grant$/;
 
-/** The authenticated caller as far as the grant routes care (step-up claims). */
 export interface RoutineGrantCaller {
   userId: string;
   acr?: string | undefined;
   authTime?: number | undefined;
 }
 
-/** Dependencies of the grant endpoints. */
 export interface RoutineGrantDeps extends RoutinesDeps {
-  /** Clock in epoch milliseconds, for the step-up age; defaults to `Date.now`. */
   now?: (() => number) | undefined;
 }
 
@@ -42,15 +38,9 @@ const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const MS_PER_SEC = 1000;
-/** 32 commands of 4096 characters (4 bytes each) plus the other fields. */
 const MAX_BODY_BYTES = 600_000;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
-/**
- * The body of `PUT`: what the user chose and the spec hash they saw. There is no `created_at`,
- * `expires_at`, `routine_id` or `revoked_at`: the server sets them, and the schema is strict, so
- * a request that names one is refused.
- */
 const putBody = z
   .object({
     spec_hash: z.string().regex(SHA256_HEX),
@@ -61,11 +51,6 @@ const putBody = z
   })
   .strict();
 
-/**
- * Whether a request is a routine grant route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isRoutineGrantRoute(method: string | undefined, path: string): boolean {
   return (
     ROUTINE_GRANT_PATH.test(path) && (method === 'GET' || method === 'PUT' || method === 'DELETE')
@@ -75,7 +60,6 @@ export function isRoutineGrantRoute(method: string | undefined, path: string): b
 const invalidId = (): Outcome => fail(HTTP_BAD_REQUEST, 'invalid_id', 'invalid routine id');
 const routineNotFound = (): Outcome => fail(HTTP_NOT_FOUND, 'not_found', 'routine not found');
 
-/** Map a store failure to the API's error body; anything else is rethrown. */
 function grantFailure(err: unknown): Outcome {
   if (!(err instanceof RoutineGrantError)) throw err;
   if (err.code === 'invalid') return invalidField(err.field ?? 'body', err.message);
@@ -110,7 +94,6 @@ async function put(
   rid: string,
   req: IncomingMessage,
 ): Promise<Outcome> {
-  // A grant is what the user decides while present: it needs a fresh step-up, like turning root on.
   const nowS = Math.floor((deps.now ?? Date.now)() / MS_PER_SEC);
   if (!hasFreshStepUp(caller, nowS)) {
     return fail(HTTP_FORBIDDEN, 'step_up_required', 'step-up required');
@@ -138,19 +121,6 @@ async function remove(deps: RoutineGrantDeps, userId: string, rid: string): Prom
   );
 }
 
-/**
- * Handle the grant routes of one routine: `GET` reads the active grant with its `state` (`active`,
- * `expired` or `spec_changed`) and the server's `now`, `PUT` issues one (a fresh
- * step-up is required; the server sets `created_at` and `expires_at`, and any active grant is
- * revoked first), `DELETE` revokes it. These are user routes: agents reach the platform only
- * through the Policy Guard's routine actions, which have no grant action. Another user's routine
- * is a 404 like a missing one. Nothing reads a grant to allow a call yet.
- * @param deps - database pool and clock.
- * @param caller - authenticated caller with step-up claims.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 export async function handleRoutineGrant(
   deps: RoutineGrantDeps,
   caller: RoutineGrantCaller,

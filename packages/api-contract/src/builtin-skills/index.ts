@@ -12,7 +12,6 @@ import { DEV_TEST_HEALTH } from './dev-test-health.js';
 import { DEV_TESTS } from './dev-tests.js';
 import { DEV_WORKFLOW } from './dev-workflow.js';
 
-/** The development-workflow built-in skills, in list order. */
 export const DEV_BUILTIN_SKILLS: readonly DevSkill[] = [
   DEV_WORKFLOW,
   DEV_SETUP,

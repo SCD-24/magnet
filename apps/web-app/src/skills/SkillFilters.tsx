@@ -1,6 +1,5 @@
 import type { SkillItem } from './skillsApi';
 
-/** The filter a chip applies to the skill list. */
 export type SkillFilter = 'all' | 'builtin' | 'own' | 'scoped';
 
 const CHIPS: ReadonlyArray<{ filter: SkillFilter; label: string }> = [
@@ -10,12 +9,6 @@ const CHIPS: ReadonlyArray<{ filter: SkillFilter; label: string }> = [
   { filter: 'scoped', label: 'Limited to one agent' },
 ];
 
-/**
- * Whether a skill passes a filter.
- * @param skill - the skill.
- * @param filter - the active filter.
- * @returns true when the skill is listed.
- */
 export function matchesFilter(skill: SkillItem, filter: SkillFilter): boolean {
   if (filter === 'builtin') return skill.builtin;
   if (filter === 'own') return !skill.builtin;
@@ -23,17 +16,11 @@ export function matchesFilter(skill: SkillItem, filter: SkillFilter): boolean {
   return true;
 }
 
-/** Props of SkillFilters. */
 export interface SkillFiltersProps {
   active: SkillFilter;
   onChange: (filter: SkillFilter) => void;
 }
 
-/**
- * Filter chips above the skill list, as toggle buttons.
- * @param props - the active filter and its change handler.
- * @returns the chip group.
- */
 export function SkillFilters({ active, onChange }: SkillFiltersProps) {
   return (
     <div className="skill-filters" role="group" aria-label="Filter skills">

@@ -1,6 +1,3 @@
-//! `RestartToApply`: refused while it would hurt running work on the VM, for any agent on it, and
-//! otherwise a cold boot at the stored size.
-
 #![allow(clippy::result_large_err)]
 
 use std::time::Duration;
@@ -20,9 +17,7 @@ use crate::wake_sleep::syncs;
 
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
 const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
-/// How long each fake driver call of a slow boot takes: far past the Platform API's 5 s deadline.
 const BOOT: Duration = Duration::from_secs(60);
-/// Driver calls a slow boot waits out, with room to spare, before it settles.
 const BOOT_CALLS: u32 = 4;
 const BIG: SizeRequest = SizeRequest {
     vcpus: Some(4),
@@ -61,7 +56,6 @@ fn assert_refused(result: Result<(), tonic::Status>, message: &str) {
     );
 }
 
-/// Records a program of `agent` on `vm`, ended as a start the daemon answered.
 async fn program(e: &Env<Fixture>, vm: &computer_runtime::store::VmRow, agent: &str) {
     e.programs.record_owner(vm, agent, T0, T0).await.unwrap();
     e.programs.end_start(vm, agent).await.unwrap();
@@ -82,8 +76,6 @@ async fn a_restart_cold_boots_at_the_stored_size_keeping_the_vm() {
     assert_eq!(e.f.driver.boots()[1].unwrap().vcpus, Some(4));
 }
 
-/// A restart of a RUNNING VM flushes its guest's filesystems before the reset deletes its
-/// snapshot; one of a PAUSED VM has no running guest and syncs nothing more than its pause did.
 #[tokio::test]
 async fn a_restart_syncs_the_guest_filesystems_only_of_a_running_vm() {
     let e = env();
@@ -98,8 +90,6 @@ async fn a_restart_syncs_the_guest_filesystems_only_of_a_running_vm() {
     assert_eq!(syncs(&e.desktops), 2, "restart of a paused VM");
 }
 
-/// The detached restart (the RPC's) answers once the reset is claimed, with the boot still running
-/// on its own task, and a second restart meanwhile is refused instead of booting the VM again.
 #[tokio::test(start_paused = true)]
 async fn a_detached_restart_answers_once_claimed_and_refuses_another_while_booting() {
     let e = env();

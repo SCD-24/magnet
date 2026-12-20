@@ -1,11 +1,3 @@
-/**
- * The thread routes (state, patch, fork, compact, context) over real Postgres RLS, with the pool
- * as a role holding what the deployed platform-api role holds: thread state is per user, a fork's
- * cutoff keeps exactly the history turns up to the chosen message, and compaction is visible in
- * thread history.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it.
- */
 import { withUserContext } from '@magnet/db';
 import { monotonicFactory } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -26,7 +18,6 @@ const EVENT_SQL = `INSERT INTO event_log.event
 const TURN_SQL = `INSERT INTO history.interaction_turn
   (id, user_id, thread_id, agent_id, role, content, task_id, created_at)
   VALUES ($1, $2, $3, $4, $5, 'x', $6, $7)`;
-/** memory-engine's parent window (services/memory-engine/src/thread-turns.ts). */
 const KEPT_TURNS_SQL = `SELECT task_id, role FROM history.interaction_turn
   WHERE thread_id = $1 AND date_trunc('milliseconds', created_at) <= $2 ORDER BY created_at, role`;
 
@@ -35,7 +26,6 @@ describe.skipIf(databaseUrl === undefined)('thread routes (requires DATABASE_URL
 
   beforeAll(async () => {
     h = await startRoomsHarness(databaseUrl ?? '');
-    // Like the deployed role: SET-only on the event-insert role, nothing inherited from it.
     await h.admin.query(`DO $$ BEGIN
       IF NOT pg_has_role('platform_api_rooms_test', 'platform_api_room_events', 'SET') THEN
         GRANT platform_api_room_events TO platform_api_rooms_test WITH INHERIT FALSE, SET TRUE;
@@ -58,12 +48,6 @@ describe.skipIf(databaseUrl === undefined)('thread routes (requires DATABASE_URL
     return (await res.json()) as T;
   };
 
-  /**
-   * One answered message as the worker writes it: the message, its task, then the user and agent
-   * turns and the agent.reply in one transaction (one now(): `replyAt`). With `postedAt`, the task
-   * first posts to a room on its way (an agent.reply via room_post in the room's thread). Returns
-   * the event ids.
-   */
   const step = async (thread: string, sentAt: string, replyAt: string, postedAt?: string) => {
     const message = await event({
       type: 'message.received',
@@ -96,7 +80,6 @@ describe.skipIf(databaseUrl === undefined)('thread routes (requires DATABASE_URL
 
   const fork = (thread: string, atMessageId: string, user: 'a' | 'b' = 'a') =>
     h.call('POST', `/v1/threads/${thread}:fork`, user, { agentId: h.agentA, atMessageId });
-  /** The tasks whose turns memory-engine keeps from `thread` for the fork `forked`. */
   const keptTasks = async (thread: string, forked: string): Promise<string[]> => {
     const state = await json<{ parent_cutoff_at: string; parent_thread_id: string; title: string }>(
       await h.call('GET', `/v1/threads/${forked}/state`, 'a'),
@@ -122,17 +105,14 @@ describe.skipIf(databaseUrl === undefined)('thread routes (requires DATABASE_URL
       const body = await json<{ threadId: string }>(await fork(thread, messageId), HTTP_CREATED);
       return keptTasks(thread, body.threadId);
     };
-    // A user message's turns are written with its reply, so both come along; the next step's do not.
     expect(await forkAt(one.message)).toEqual([one.task, one.task]);
     expect(await forkAt(one.reply)).toEqual([one.task, one.task]);
     expect(await forkAt(two.reply)).toEqual([one.task, one.task, two.task, two.task]);
-    // A message with no turn yet cuts at its own time: everything before it.
     expect(await forkAt(unanswered)).toEqual([one.task, one.task, two.task, two.task]);
   });
 
   it('cuts a message whose task posted to a room on its way at its own reply', async () => {
     const thread = ulid();
-    // Sent at :00, posted to the room at :04, answered at :09.
     const posted = await step(
       thread,
       '2026-11-30T10:30:00Z',
@@ -165,7 +145,6 @@ describe.skipIf(databaseUrl === undefined)('thread routes (requires DATABASE_URL
     expect(await json<object>(await h.call('GET', page, 'a'), HTTP_OK)).toMatchObject({
       events: [],
     });
-    // Before its first message it is listed, and renamed and archived like any 1:1 thread.
     const listPath = `/v1/agents/${h.agentA}/threads`;
     const threads = async () =>
       (await json<{ threads: object[] }>(await h.call('GET', listPath, 'a'), HTTP_OK)).threads;
@@ -265,7 +244,6 @@ describe.skipIf(databaseUrl === undefined)('thread routes (requires DATABASE_URL
       agent_ids: [h.agentA],
     });
     const room = await json<{ id: string; version: number }>(created, HTTP_CREATED);
-    // What the log keeps of the room: a routine delivery, a /btw message and a task's model call.
     const delivery = { taskId: ulid(), threadId: room.id, agentId: h.agentA, text: 'r' };
     await event({
       type: 'agent.reply',

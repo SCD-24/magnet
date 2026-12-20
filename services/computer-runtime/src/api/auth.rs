@@ -1,5 +1,3 @@
-//! Caller and id checks of the `Computer` service.
-
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
 use tonic::{Request, Status};
 
@@ -8,10 +6,8 @@ use crate::config::{
     VM_WORKLOAD_PREFIX,
 };
 
-/// The system user id: server-side context only; it must never come from a request.
 const SYSTEM_USER_ID: &str = "00000000000000000000000000";
 
-/// Refuses every workload except the Platform API and the Agent Runtime.
 pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
     if ALLOWED_CALLERS.contains(&peer.workload()) {
         Ok(())
@@ -20,8 +16,6 @@ pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
     }
 }
 
-/// Refuses every workload except the Agent Worker, the only caller of `ExecuteComputerAction`
-/// and `EraseUserComputers`.
 pub fn check_executor(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == AGENT_WORKER_WORKLOAD {
         Ok(())
@@ -30,7 +24,6 @@ pub fn check_executor(peer: &SpiffeId) -> Result<(), Status> {
     }
 }
 
-/// Refuses every workload except the Platform API, the only caller of `DeleteOwnComputer`.
 pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == PLATFORM_API_WORKLOAD {
         Ok(())
@@ -39,8 +32,6 @@ pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
     }
 }
 
-/// Refuses every workload except the Agent Runtime, the only caller of the sub-agent workspace
-/// RPCs.
 pub fn check_agent_runtime(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == AGENT_RUNTIME_WORKLOAD {
         Ok(())
@@ -49,7 +40,6 @@ pub fn check_agent_runtime(peer: &SpiffeId) -> Result<(), Status> {
     }
 }
 
-/// Refuses every workload except the VM `vm_id` itself (`/vm/<vm_id>`).
 pub fn check_vm_caller(peer: &SpiffeId, vm_id: &str) -> Result<(), Status> {
     match peer.workload().strip_prefix(VM_WORKLOAD_PREFIX) {
         Some(id) if !id.is_empty() && id == vm_id => Ok(()),
@@ -63,7 +53,6 @@ pub(super) fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
 
 pub(crate) use service_kit::mtls::is_ulid;
 
-/// Validates the `user_id` of a request: a ULID, never the system user.
 pub(super) fn user_id(user_id: &str) -> Result<(), Status> {
     if !is_ulid(user_id) || user_id == SYSTEM_USER_ID {
         return Err(Status::invalid_argument("user_id must be a ULID"));
@@ -71,7 +60,6 @@ pub(super) fn user_id(user_id: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the `(user_id, agent_id)` of a request.
 pub(super) fn ids(user_id: &str, agent_id: &str) -> Result<(), Status> {
     self::user_id(user_id)?;
     if !is_ulid(agent_id) {
@@ -193,7 +181,6 @@ mod tests {
         }
     }
 
-    /// The shared-computer RPCs over a real mTLS channel, so each handler sees the peer's SVID.
     mod shared_computer {
         use std::sync::Arc;
 
@@ -215,9 +202,7 @@ mod tests {
         use crate::lifecycle::Lifecycle;
         use crate::memory::MemStore;
 
-        /// How many shared-computer RPCs there are.
         const SHARED_RPCS: usize = 4;
-        /// The fake clock's start, in Unix seconds.
         const START: i64 = 1_000_000;
 
         fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
@@ -225,7 +210,6 @@ mod tests {
             MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
         }
 
-        /// Serves the service over an in-memory lifecycle on a loopback port.
         async fn serve() -> (TestCa, u16) {
             let ca = TestCa::new();
             let lifecycle = Lifecycle::new(
@@ -254,7 +238,6 @@ mod tests {
             ComputerClient::new(channel)
         }
 
-        /// The status code each shared-computer RPC answers `c`; `OK` for an answer.
         async fn codes(mut c: ComputerClient<Channel>) -> [Code; SHARED_RPCS] {
             let user_id = || USER.to_owned();
             let get = GetSharedComputerRequest { user_id: user_id() };
@@ -288,7 +271,6 @@ mod tests {
         async fn only_the_platform_api_gets_past_the_caller_check() {
             let (ca, port) = serve().await;
             let api = codes(client(&ca, port, "spiffe://magnet.local/platform-api")).await;
-            // No shared VM: an empty read, no VM to restart; no package store configured.
             let no_packages = Code::Unavailable;
             assert_eq!(api, [Code::Ok, Code::NotFound, no_packages, no_packages]);
             for uri in [

@@ -60,10 +60,6 @@ interface Answer {
   plan: { id: string };
 }
 
-/**
- * A plan of `agent` with t1 and t2 started in wave 1 and t3 open in wave 2, and a running verify
- * run of wave 1 over t1 and t2 with `args`.
- */
 async function start(c: pg.Client, args: Row = {}, agent = AGENT): Promise<Run> {
   const task = await seedTask(c, U, agent);
   const tasks = [taskItem('t1'), taskItem('t2'), taskItem('t3', { wave: 2 })];
@@ -75,7 +71,6 @@ async function start(c: pg.Client, args: Row = {}, agent = AGENT): Promise<Run> 
   return { plan: res.plan.id, run };
 }
 
-/** One attempt of a check that passed in 12.3 s unless `extra` says otherwise. */
 const result = (id: string, extra: Row = {}): Row => ({
   check_id: id,
   attempt: 1,
@@ -93,7 +88,6 @@ const result = (id: string, extra: Row = {}): Row => ({
   ...extra,
 });
 
-/** A result whose script changed to `text` since it was approved; it did not run. */
 const changed = (id: string, text: string): Row =>
   result(id, {
     ran: false,
@@ -122,14 +116,12 @@ const statuses = async (c: pg.Client, r: Run): Promise<unknown[]> =>
 const runOf = async (c: pg.Client, r: Run): Promise<Row> =>
   (await readRuns(c, U, r.plan)).find((x) => x['id'] === r.run)!;
 
-/** A new running verify run of the plan of `r` over t1 and t2, once the run of `r` finished. */
 async function again(c: pg.Client, r: Run): Promise<Run> {
   const run = randomUlid();
   await seedRunning(c, U, { id: run, agentId: AGENT, planId: r.plan }, { task_ids: ['t1', 't2'] });
   return { plan: r.plan, run };
 }
 
-/** Expects a failed run that added no attempt and left t1 and t2 started. */
 async function expectNoAttempt(c: pg.Client, r: Run, res: Answer): Promise<void> {
   expect(res).toMatchObject({ passed: false, done: [], escalate: false, run_passed: false });
   expect(res.attempts).toEqual({ t1: 0, t2: 0 });

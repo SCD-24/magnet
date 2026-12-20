@@ -7,7 +7,6 @@ import { A, asTenant, dbUrl, randomUlid } from './__fixtures__/db.js';
 import { migrate, migrationsDir } from './migrate.js';
 
 const MIGRATION_FILE = '0101_program_actions.sql';
-/** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const BASE = { instructions: 'Serve the report.', model_class: 'coordinator' };
 const PROGRAM_ACTIONS = ['start_program', 'list_programs', 'program_logs', 'stop_program'];

@@ -9,9 +9,7 @@ import type { Mock } from 'vitest';
 import { createRoutes } from './routes.js';
 import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
-/** Shared test kit for the agent notifications endpoint tests: stubs, request helpers, hooks. */
 export const USER = '01J00000000000000000000USR';
-/** A syntactically valid agent ULID (the contract fixtures' agent id). */
 export const AGENT = '01J0000000000000000000AGNT';
 export const getAgentNotificationPrefs: Mock = vi.fn();
 export const setAgentNotificationPrefs: Mock = vi.fn();
@@ -22,7 +20,6 @@ const channels = {
 let server: HttpServer;
 const env = { base: '' };
 
-/** Starts a platform-api test server, with or without the ChannelLinks client. */
 export function start(withChannels: boolean): Promise<HttpServer> {
   return startHttpServer({
     service: 'platform-api',
@@ -40,7 +37,6 @@ export function start(withChannels: boolean): Promise<HttpServer> {
   });
 }
 
-/** Sends a request to the shared test server (or to `origin`) as user `a`. */
 export const call = (
   method: string,
   path: string,
@@ -52,21 +48,16 @@ export const call = (
     headers: { authorization: 'Bearer good-a', 'content-type': 'application/json' },
     ...(raw === undefined ? {} : { body: raw }),
   });
-/** The notifications path of an agent. */
 export const notificationsPath = (id = AGENT): string => `/v1/agents/${id}/notifications`;
-/** PUTs a JSON body to the notifications endpoint. */
 export const putJson = (b: unknown, id = AGENT): Promise<Response> =>
   call('PUT', notificationsPath(id), JSON.stringify(b));
-/** A rejected promise carrying a ConnectError. */
 export const reject = (code: Code, msg = 'x'): Promise<never> =>
   Promise.reject(new ConnectError(msg, code));
-/** Reads a response as [status, json]. */
 export const result = async (res: Response): Promise<[number, unknown]> => [
   res.status,
   await res.json(),
 ];
 
-/** Registers the server and mock-reset hooks for the calling test file. */
 export function installHarness(): void {
   beforeAll(async () => {
     server = await start(true);

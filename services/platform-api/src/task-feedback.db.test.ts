@@ -1,11 +1,3 @@
-/**
- * Task feedback over real Postgres RLS: the first vote is stored once, a repeat or concurrent vote
- * answers the first verdict without a second row, and unknown, other users' and unfinished tasks
- * are refused.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
- * the DB CI job.
- */
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -36,7 +28,6 @@ describe.skipIf(databaseUrl === undefined)('task feedback (requires DATABASE_URL
         [ulid(), type, JSON.stringify(payload), h.userA],
       ),
     );
-  /** A task of user A's agent; finished with `task.completed` unless `end` says otherwise. */
   const task = async (end: string | null = 'task.completed'): Promise<string> => {
     const taskId = ulid();
     const threadId = ulid();

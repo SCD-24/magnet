@@ -50,7 +50,6 @@ async function gotoSettingsPage(page: Page, route: SettingsRoute): Promise<void>
   await expect(page.getByRole('heading', { name: route.label, level: 1 })).toBeVisible();
 }
 
-/** Test body that scans one settings page, then each of its in-page tabs. */
 function settingsPageScan(route: SettingsRoute) {
   return async ({ page }: { page: Page }): Promise<void> => {
     const errors = collectPageErrors(page);
@@ -128,7 +127,6 @@ test.describe('axe: room members', () => {
 
 const PANEL_TABS = ['Overview', 'Routines', 'Computer'];
 
-/** Test body that opens the agent panel on a tab and scans it with axe. */
 function panelTabScan(tab: string) {
   return async ({ page }: { page: Page }): Promise<void> => {
     const errors = collectPageErrors(page);

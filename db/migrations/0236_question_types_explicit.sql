@@ -1,26 +1,3 @@
--- Owning component: event-log (schema event_log; question.* event indexes and thread history lookup; idempotent).
--- Follow-up of 0233 and 0234 (#964, from the review of #957): they matched the agent option
--- question events with `type LIKE 'question.%'`, so a later question.* type would enter the
--- thread history and the two indexes without anyone deciding so. This migration lists the three
--- types, question.asked, question.answered and question.expired, explicitly:
--- 1. event_user_question_thread_idx and event_user_question_id_idx are re-created with the
---    predicate `type IN (the three types)`. A partial index is not altered in place: each is
---    dropped and built again, in this transaction.
--- 2. event_log.thread_event_ids is re-created from its 0234 definition with every arm kept; only
---    the question arm's type test changes to the same IN list, verbatim, so the planner can prove
---    the re-created index usable. Owner, policy and EXECUTE grants are as in 0234.
--- question_answered_once_idx (0233) already names its one type and is untouched. Keep the list in
--- step with EVENT_TYPES in packages/runtime-contracts/src/index.ts and with 0235's lists.
--- Locks: DROP INDEX takes ACCESS EXCLUSIVE and CREATE INDEX (not CONCURRENTLY: the migrator runs
--- every file inside a transaction) a SHARE lock on event_log.event until this migration commits,
--- so appends and reads of that table wait for the two builds; both indexes hold only question.*
--- events, of which none can exist yet (no role may insert question.asked or question.expired,
--- and the one question.answered writer is the answer route), so the builds are near instant.
--- lock_timeout bounds only the wait for the lock; on a timeout the transaction rolls back and the
--- next migrate run retries the file.
--- Membership: as in 0232 and 0234, owning the function needs INHERIT and SET on
--- event_log_thread_lookup, so the migrator grants itself both here and revokes that grant at the
--- end; when this migration ends, the role's only membership is again the ADMIN-only grant.
 SET LOCAL lock_timeout = '5s';
 
 DROP INDEX IF EXISTS event_log.event_user_question_thread_idx;

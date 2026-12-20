@@ -1,5 +1,3 @@
-//! `DecideApproval` scope and `RaiseEgressApproval`: run grants written by a decision, and the
-//! approval card the egress proxy raises for a refused host.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -296,7 +294,6 @@ async fn marked(f: &Fixture, approval_id: &str) -> bool {
         .destination_gate
 }
 
-/// A rule ask on a `files` read: an approval the gate did not ask for.
 async fn rule_ask(f: &Fixture) -> String {
     f.seed.add_rule("ask", false).await;
     let grants = &f.h.principals.extra_grants;

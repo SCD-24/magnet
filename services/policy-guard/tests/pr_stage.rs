@@ -1,7 +1,3 @@
-//! The pull-request stage through the public handler: the `pr_approval` ask that skip-all does not
-//! lift, the block of an unattended pull-request step, the dev gate's rule on opening a pull
-//! request, and an approval honoured only on the gate commit it was given on (DB-gated on
-//! `DATABASE_URL`; the registry, the executor and the judge are fakes).
 mod common;
 
 use common::dev::{pr_arguments, BRANCH, COMMIT_A, COMMIT_B, REPO_KEY};
@@ -14,7 +10,6 @@ const MERGE_TOOL: &str = "mcp_code_merge";
 const PLAIN_TOOL: &str = "mcp_code_plain";
 const STAGE: &str = "pr_approval";
 
-/// A fixture in `mode` whose open and merge tools have their registry roles.
 async fn fixture(mode: GateMode) -> Option<Fixture> {
     let f = Fixture::new(mode).await?;
     f.h.risk.dev_roles.set(OPEN_TOOL, "open_pr");
@@ -50,14 +45,12 @@ fn assert_pr_ask(out: &ActionOutcome) {
     assert!(!out.approval_id.is_empty(), "{out:?}");
 }
 
-/// A plan on the call's branch whose gate passed on `commit`; returns the plan id.
 async fn passed_plan(f: &Fixture, commit: &str) -> String {
     let plan = f.seed.add_plan("ready_to_ship").await;
     f.seed.set_gate(&plan, "passed", commit, false).await;
     plan
 }
 
-/// The Guard saw `commit` pushed to `refs/heads/<branch>` of the fixture's repository.
 async fn pushed(f: &Fixture, branch: &str, commit: &str) {
     let update = RefUpdate {
         r#ref: format!("refs/heads/{branch}"),
@@ -70,7 +63,6 @@ async fn pushed(f: &Fixture, branch: &str, commit: &str) {
     insert.await.unwrap();
 }
 
-/// `cleanup_dev`, plus the user's observed pushes.
 async fn cleanup(f: &Fixture) {
     let mut tx = f.seed.pool.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -86,7 +78,6 @@ async fn cleanup(f: &Fixture) {
     f.seed.cleanup_dev().await;
 }
 
-/// Proposes `req`, approves its ASK and returns the approval id.
 async fn asked_and_approved(f: &Fixture, req: &ActionRequest) -> String {
     let out = f.propose(req.clone()).await;
     assert_pr_ask(&out);
@@ -136,7 +127,6 @@ async fn skip_all_does_not_lift_an_open_it_asks_once_and_the_approval_dispatches
     f.seed.cleanup_dev().await;
 }
 
-/// The one notice a fresh unattended block of `role` writes on the fixture's repository.
 fn notice(role: &str, branch: Option<&str>) -> (String, String, Option<String>, Option<String>) {
     let reason = "pr_needs_user".to_string();
     (
@@ -153,7 +143,6 @@ async fn a_fresh_unattended_merge_is_blocked_for_every_setting_and_writes_one_no
         return;
     };
     let mut want = Vec::new();
-    // A merge has no `auto` (the column refuses it), so the third case stores `auto` for opening.
     for skip_all in [false, true] {
         if skip_all {
             f.skip_all_on().await;
@@ -169,7 +158,6 @@ async fn a_fresh_unattended_merge_is_blocked_for_every_setting_and_writes_one_no
                 want,
                 "{skip_all} {open:?} {merge:?}"
             );
-            // The replay of the recorded block writes no second notice.
             assert_answer(&f.propose(req).await, Outcome::Block, "pr_needs_user");
             assert_eq!(f.seed.pr_notices().await.len(), want.len());
         }

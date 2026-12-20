@@ -15,7 +15,6 @@ const EXPIRES_IN = 3600;
 const SUBJECT = 'e2e-user';
 const MS_PER_SECOND = 1000;
 
-/** Nonce remembered per authorization code. */
 const nonces = new Map<string, string | null>();
 
 function discovery(): Record<string, unknown> {
@@ -41,17 +40,14 @@ function idToken(clientId: string, nonce: string | null): string {
   return `${b64url({ alg: 'none', typ: 'JWT' })}.${b64url(payload)}.`;
 }
 
-/** One recorded end-session request. */
 interface LogoutRecord {
   id_token_hint: string | null;
   post_logout_redirect_uri: string | null;
 }
 
 let logouts: LogoutRecord[] = [];
-/** True while the mock IdP session is active (silent sign-in); false after a logout. */
 let sessionActive = true;
 
-/** Empties the logout log and restores the silent sign-in session. */
 export function resetOidc(): void {
   logouts = [];
   sessionActive = true;
@@ -103,13 +99,6 @@ function logout(res: ServerResponse, url: URL): void {
   redirect(res, url.searchParams.get('post_logout_redirect_uri') ?? '/');
 }
 
-/**
- * Serves the stubbed OIDC provider under /oidc.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the provider.
- */
 export const handleOidc: Handler = (req, res, url) => {
   const route = `${req.method} ${url.pathname}`;
   if (route === 'GET /oidc/.well-known/openid-configuration') sendJson(res, STATUS_OK, discovery());

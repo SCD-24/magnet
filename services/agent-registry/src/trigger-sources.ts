@@ -2,14 +2,11 @@ import type pg from 'pg';
 import { ulidSchema, parseInput } from './common.js';
 import { z } from 'zod';
 
-/** Default ListTriggerSources page size. */
 export const DEFAULT_PAGE_SIZE = 200;
-/** Maximum ListTriggerSources page size. */
 export const MAX_PAGE_SIZE = 500;
 
 const tokenSchema = z.union([z.literal(''), ulidSchema]);
 
-/** ListTriggerSources request fields. */
 export interface ListTriggerSourcesInput {
   pageSize: number;
   pageToken: string;
@@ -22,7 +19,6 @@ interface SourceRow {
   triggers: unknown;
 }
 
-/** One active agent's triggers at its active definition version. */
 export interface TriggerSourceRow {
   agentId: string;
   userId: string;
@@ -44,14 +40,6 @@ function toSource(row: SourceRow): TriggerSourceRow {
   };
 }
 
-/**
- * List the triggers of every active, deployed agent across all tenants (page by agent id).
- * Uses the SECURITY DEFINER function `registry.list_trigger_sources`, so no user context.
- * @param pool - pg pool connecting as a role granted registry_service.
- * @param req - page size (<= 0 = default, capped at 500) and page token (last agent_id).
- * @returns the page of sources and the next page token ('' on the final page).
- * @throws ConnectError InvalidArgument for a malformed page token.
- */
 export async function listTriggerSources(
   pool: pg.Pool,
   req: ListTriggerSourcesInput,

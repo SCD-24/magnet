@@ -260,7 +260,6 @@ describe('ProfileSection', () => {
       expect(savedStatus()).toBe(status);
       expect(status).toBeEmptyDOMElement();
       fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Lead' } });
-      // switching agents leaves edit mode and keeps the draft
       rerender(<ProfileSection {...props} agent={other} />);
       expect(status).toBeEmptyDOMElement();
       rerender(<ProfileSection {...props} agent={ATLAS} />);
@@ -319,7 +318,6 @@ describe('ProfileSection', () => {
       jest.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
         const style = real(element, pseudo);
         if (!element.classList.contains('profile-clamp')) return style;
-        // jsdom loads no stylesheet, so the clamp's 24px line height is given here
         return new Proxy(style, {
           get(target, prop) {
             if (prop === 'lineHeight') return '24px';

@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 const css = readFileSync(join(__dirname, 'markdown.css'), 'utf8');
 
-/** The `@media (pointer: coarse)` block that mentions the pill. */
 function coarseBlock(): string {
   const start = css.indexOf('@media (pointer: coarse) {\n  .agent-pill');
   return start < 0 ? '' : css.slice(start, css.indexOf('\n}\n', start));

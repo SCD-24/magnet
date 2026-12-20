@@ -1,6 +1,3 @@
-//! Per-agent computer settings: the Computer Runtime owns them (`computer.agent_settings`) and
-//! resolves from them which VM hosts an agent's desktop. Callers never choose a VM kind.
-
 use async_trait::async_trait;
 use tonic::Status;
 
@@ -8,30 +5,19 @@ use crate::machine::VmKind;
 use crate::size::{SizeFailure, SizeRequest};
 use crate::store::{StoreError, VmKey};
 
-/// Event appended with every settings change.
 pub const EVENT_TYPE: &str = "computer.settings_changed";
 
-/// The settings of one agent's computer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
-    /// The agent works in an isolated VM of its own instead of the user's shared VM.
     pub isolated: bool,
-    /// An isolated VM mounts the user's /shared folder (a shared VM always has it).
     pub shared_enabled: bool,
-    /// The agent may run `exec_root` actions (commands as root in its VM).
     pub root_enabled: bool,
-    /// Optimistic-concurrency version; 0 while nothing was ever saved.
     pub version: i32,
-    /// The size of an isolated VM. A shared VM always uses the defaults. CPU and memory apply at
-    /// the next cold boot only; nothing resets a VM because this changed.
     pub size: SizeRequest,
-    /// Why the last cold boot at `size` failed. While set, boots fall back
-    /// ([`crate::size::boot_size`]). Saving a new size or asking for a restart clears it.
     pub size_failure: Option<SizeFailure>,
 }
 
 impl Settings {
-    /// What an agent that never saved any settings has: the shared VM, version 0.
     pub const DEFAULT: Self = Self {
         isolated: false,
         shared_enabled: false,
@@ -46,18 +32,13 @@ impl Settings {
     };
 }
 
-/// Where a desktop lives: the VM to address and the settings that decided it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placement {
-    /// The VM that hosts the agent's desktop.
     pub key: VmKey,
-    /// The settings it was resolved from.
     pub settings: Settings,
 }
 
 impl Placement {
-    /// Resolves the placement of `agent_id` of `user_id` from its `settings`: the user's shared
-    /// VM unless the agent is isolated.
     #[must_use]
     pub fn resolve(user_id: &str, agent_id: &str, settings: Settings) -> Self {
         let key = if settings.isolated {
@@ -73,7 +54,6 @@ impl Placement {
     }
 }
 
-/// The key of `user_id`'s shared VM, the one VM every non-isolated agent of the user shares.
 #[must_use]
 pub fn shared_vm(user_id: &str) -> VmKey {
     VmKey {
@@ -83,43 +63,27 @@ pub fn shared_vm(user_id: &str) -> VmKey {
     }
 }
 
-/// A requested settings change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Change {
-    /// The new `isolated`.
     pub isolated: bool,
-    /// The new `shared_enabled`.
     pub shared_enabled: bool,
-    /// The new `root_enabled`.
     pub root_enabled: bool,
-    /// The version the caller saw: 0 creates, `n` replaces only version `n`.
     pub expected_version: i32,
-    /// The new size; an unset value is cleared.
     pub size: SizeRequest,
 }
 
-/// One `computer.settings_changed` event, as appended with every saved change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsChange {
-    /// Owning user.
     pub user_id: String,
-    /// The agent whose settings changed.
     pub agent_id: String,
-    /// The saved settings (with the new version).
     pub settings: Settings,
-    /// Unix seconds.
     pub at: i64,
 }
 
-/// Settings persistence. A save also appends one `computer.settings_changed` event in the same
-/// transaction.
 #[async_trait]
 pub trait SettingsStore: Send + Sync {
-    /// The settings of `agent_id`; [`Settings::DEFAULT`] when none were saved.
     async fn get(&self, user_id: &str, agent_id: &str) -> Result<Settings, StoreError>;
 
-    /// Saves `change`. `Ok(None)` when `change.expected_version` is stale (nothing changed).
-    /// `AgentNotOwned` when the user does not own the agent.
     async fn save(
         &self,
         user_id: &str,
@@ -128,8 +92,6 @@ pub trait SettingsStore: Send + Sync {
         now: i64,
     ) -> Result<Option<Settings>, StoreError>;
 
-    /// Records why a cold boot at the stored size failed (`None` clears it), without a new version
-    /// or event, as the user changed nothing. A no-op when the agent saved no settings.
     async fn set_size_failure(
         &self,
         user_id: &str,
@@ -137,18 +99,14 @@ pub trait SettingsStore: Send + Sync {
         failure: Option<SizeFailure>,
     ) -> Result<(), StoreError>;
 
-    /// The agents of `user_id` whose saved settings place them on the shared VM
-    /// (`isolated = false`) and enable root, in id order, whether or not they are on it yet.
     async fn shared_root_agents(&self, user_id: &str) -> Result<Vec<String>, StoreError>;
 }
 
-/// The status of a stale `expected_version`.
 #[must_use]
 pub fn version_conflict() -> Status {
     Status::aborted("version_conflict")
 }
 
-/// A process-local store that owns every agent, used as the lifecycle's default.
 #[derive(Default)]
 pub struct MemSettings(std::sync::Mutex<std::collections::HashMap<(String, String), Settings>>);
 
@@ -204,7 +162,6 @@ impl SettingsStore for MemSettings {
     }
 }
 
-/// [`SettingsStore::shared_root_agents`] over the settings map of an in-memory store.
 pub(crate) fn shared_root_agents_of(
     map: &std::collections::HashMap<(String, String), Settings>,
     user_id: &str,
@@ -218,7 +175,6 @@ pub(crate) fn shared_root_agents_of(
     agents
 }
 
-/// The compare-and-set shared by the in-memory stores.
 pub(crate) fn apply(
     map: &mut std::collections::HashMap<(String, String), Settings>,
     user_id: &str,

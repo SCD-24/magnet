@@ -1,5 +1,3 @@
-//! Why a file stayed on this VM only, and the rescan's count of uploads.
-
 use super::*;
 
 #[tokio::test(start_paused = true)]
@@ -12,7 +10,6 @@ async fn the_rescan_counts_as_uploaded_only_files_the_server_now_holds() {
     assert_eq!(scanned.uploaded, 1, "the refused file is not counted");
     assert!(scanned.error.is_some_and(|e| e.is_refused()));
 
-    // Owned by the test's uid, which is no agent's, and no default agent to fall back to.
     env.write("orphan.txt", "x");
     let mut orphan = syncer(config(env.dir.path()), &env.fake, None);
     let scanned = orphan.rescan_counted().await.unwrap();
@@ -142,7 +139,6 @@ async fn a_multiply_linked_file_is_listed_with_its_own_reason_until_the_link_is_
         ]
     );
 
-    // A waiting write still wins over the record.
     env.event(written("a.txt"), Some(UID_A), 0);
     assert_eq!(listed(&env.syncer)[0].1, LocalOnlyReason::Pending);
 }

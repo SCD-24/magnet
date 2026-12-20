@@ -1,7 +1,3 @@
-/**
- * Guards the Playwright mock's room pause routes against drifting from the contract: what they
- * answer must parse, and GET /v1/rooms/:id must carry the pause in force as RoomDetail does.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CreateRoomPauseResult, ResumeRoomPauseResult } from '@magnet/api-contract';
 import { ORIGIN } from '../../e2e/mock/http.js';
@@ -10,7 +6,6 @@ import { RoomDetail } from '../roomsApi';
 
 const ROOM_PATH = '/v1/rooms/e2e-room-launch';
 
-/** Calls the rooms handler; resolves with the recorded status and parsed JSON body. */
 function call(method: string, path: string) {
   return new Promise<{ status: number; body: unknown }>((resolve) => {
     let status = 0;

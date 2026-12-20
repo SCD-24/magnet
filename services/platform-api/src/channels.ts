@@ -7,32 +7,15 @@ import { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 import { safeParseZod3Refined } from './validation.js';
 
-/** ACR value that proves a recent step-up (WebAuthn) authentication. */
 export const STEP_UP_ACR = 'stepup';
 
-/**
- * Whether an authentication context class reference proves a recent step-up. Pure.
- * @param acr - the caller's `acr` claim.
- */
 export function hasStepUp(acr: string | undefined): boolean {
   return acr === STEP_UP_ACR;
 }
 
-/**
- * Seconds a step-up stays fresh; mirrors policy-guard's `DEFAULT_STEP_UP_MAX_AGE_SECS`.
- * `infra/step-up-max-age.test.ts` pins both values (and the Keycloak realm's) to 300.
- */
 export const STEP_UP_MAX_AGE_SECS = 300;
-/** Clock skew tolerated for an `auth_time` in the future, in seconds. */
 export const STEP_UP_MAX_SKEW_SECS = 60;
 
-/**
- * Whether the caller stepped up recently: `acr` is the step-up value and `auth_time` is at most
- * `maxAgeSec` old (and no more than {@link STEP_UP_MAX_SKEW_SECS} in the future). Pure.
- * @param caller - the caller's `acr` and `auth_time` claims.
- * @param nowSec - current time, epoch seconds.
- * @param maxAgeSec - longest accepted age of the step-up, in seconds.
- */
 export function hasFreshStepUp(
   caller: { acr?: string | undefined; authTime?: number | undefined },
   nowSec: number,
@@ -45,13 +28,10 @@ export function hasFreshStepUp(
   return age <= maxAgeSec && age >= -STEP_UP_MAX_SKEW_SECS;
 }
 
-/** Dependencies of the channel endpoints. */
 export interface ChannelsDeps {
-  /** Registry ChannelLinks client; absent when REGISTRY_MTLS_URL is unset (routes answer 503). */
   channels?: Client<typeof ChannelLinks> | undefined;
 }
 
-/** The authenticated caller as far as channel routes care. */
 export interface ChannelCaller {
   userId: string;
   acr?: string | undefined;
@@ -112,7 +92,6 @@ const prefsBody = z.object({
   timezone: z.string().min(1).max(MAX_TZ_LEN).refine(validZone, 'invalid_timezone'),
   batchWindowSecs: z.number().int().min(MIN_BATCH_SECS).max(MAX_BATCH_SECS),
 });
-/** Quiet bounds are both set or both unset; run with zod 3's refinement rule. */
 const quietTogether = z
   .object({ quietStartMin: z.unknown().optional(), quietEndMin: z.unknown().optional() })
   .refine((p) => (p.quietStartMin == null) === (p.quietEndMin == null), {
@@ -138,11 +117,6 @@ function find(method: string | undefined, path: string): [Handler, string] | und
   return undefined;
 }
 
-/**
- * Whether the request targets a channel-link route.
- * @param method - HTTP method.
- * @param path - URL pathname.
- */
 export function isChannelRoute(method: string | undefined, path: string): boolean {
   return find(method, path) !== undefined;
 }
@@ -297,14 +271,6 @@ async function putPrefs(ctx: Ctx, agentId: string): Promise<void> {
   sendJson(ctx.res, HTTP_OK, prefsView(r.prefs ?? prefs));
 }
 
-/**
- * Handle a channel-link route (the caller has already matched it with {@link isChannelRoute}).
- * @param deps - channel client.
- * @param caller - authenticated caller.
- * @param req - request.
- * @param path - URL pathname.
- * @param res - response.
- */
 export async function handleChannel(
   deps: ChannelsDeps,
   caller: ChannelCaller,

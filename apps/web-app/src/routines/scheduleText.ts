@@ -23,14 +23,12 @@ function pad(value: number): string {
   return String(value).padStart(PAD_WIDTH, '0');
 }
 
-/** A one- or two-digit number within [min, max], else null. */
 function int(text: string, max: number, min = 0): number | null {
   if (!/^\d{1,2}$/.test(text)) return null;
   const value = Number(text);
   return value >= min && value <= max ? value : null;
 }
 
-/** N of an every-N step field (star, slash, N), else null. */
 function step(text: string, max: number): number | null {
   const match = /^\*\/(\d{1,2})$/.exec(text);
   return match ? int(match[1] ?? '', max, 1) : null;
@@ -48,7 +46,6 @@ function hourly(min: string): string | null {
   return minute === 0 ? 'Every hour' : `Every hour at :${pad(minute)}`;
 }
 
-/** Minute and hour intervals; null when the fields are not one of them. */
 function recurring(min: string, hour: string): string | null {
   if (min === '*' && hour === '*') return 'Every minute';
   const minutes = step(min, MINUTE_MAX);
@@ -71,7 +68,6 @@ function expandDays(part: string): number[] | null {
   return Array.from({ length: to - from + 1 }, (_, i) => (from + i) % SUNDAY_ALIAS);
 }
 
-/** Sorted distinct weekday numbers (0 = Sunday) of a day-of-week field. */
 function weekdays(field: string): number[] | null {
   const days = new Set<number>();
   for (const part of field.split(',')) {
@@ -115,23 +111,12 @@ function describe([min, hour, dom, month, dow]: Fields): string | null {
   return dom === '*' ? onWeekdays(dow, at) : onMonthDay(dom, dow, at);
 }
 
-/**
- * Describes a five-field cron expression in plain English; unsupported or invalid expressions come
- * back unchanged.
- * @param cron - the cron expression.
- * @returns for example "Every day at 09:00", "Weekdays at 08:30" or the raw cron.
- */
 export function scheduleText(cron: string): string {
   const fields = cron.trim().split(/\s+/);
   if (fields.length !== FIELD_COUNT) return cron;
   return describe(fields as Fields) ?? cron;
 }
 
-/**
- * The timezone to display: the given IANA name, or UTC when it is not recognised.
- * @param timezone - IANA timezone name.
- * @returns a valid timezone name.
- */
 export function timezoneLabel(timezone: string): string {
   try {
     new Intl.DateTimeFormat(LOCALE, { timeZone: timezone });
@@ -141,12 +126,6 @@ export function timezoneLabel(timezone: string): string {
   }
 }
 
-/**
- * Formats an instant in a routine's timezone, for example "Mon 9 Jun, 09:00".
- * @param iso - ISO timestamp.
- * @param timezone - IANA timezone name; UTC is used when it is not recognised.
- * @returns the formatted time, or `iso` unchanged when it is not a date.
- */
 export function formatNextFire(iso: string, timezone: string): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;

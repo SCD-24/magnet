@@ -6,7 +6,6 @@ import { A, B, asTenant, dbUrl, inTx } from './__fixtures__/db.js';
 const WRITER = 'platform_api_skills';
 const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
-/** The caller's part of the contract: take the per-user lock, then append. */
 async function appendAs(
   c: pg.ClientBase,
   user: string,

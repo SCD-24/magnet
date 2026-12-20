@@ -3,7 +3,6 @@ import { BUILTIN_SETUPS } from '@magnet/api-contract/setups';
 
 const NO_LIMITS = { daily_usd_micros: null, monthly_usd_micros: null };
 
-/** A budget never saved, with no default: what GET /v1/agents/:id/budget returns for a new agent. */
 export const NO_BUDGET = {
   ...NO_LIMITS,
   ...{ source: 'none', effective: NO_LIMITS, timezone: 'UTC', version: 0 },
@@ -11,18 +10,10 @@ export const NO_BUDGET = {
   ...{ estimated_today_usd_micros: 0, estimated_month_usd_micros: 0, cost_complete: true },
 };
 
-/** A thread with no history: the latest page of GET /v1/threads/:id/events is empty. */
 export const NO_HISTORY = { events: [], prevBefore: null, openTasks: [] };
 
-/** A default never saved, with no deployment default. */
 const NO_BUDGET_DEFAULT = { ...NO_LIMITS, version: 0, saved: false, deployment: NO_LIMITS };
 
-/**
- * A full api stub for `<App>` with every method mocked; reads resolve empty.
- * @param agents - the agents `listAgents` resolves.
- * @param defaultAgentId - the default agent `getMe` reports.
- * @returns the api object.
- */
 export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
   return {
     getMe: jest.fn().mockResolvedValue({ userId: 'U', username: 'sam', defaultAgentId }),

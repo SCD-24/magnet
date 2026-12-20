@@ -41,32 +41,20 @@ import {
   type ThreadHistoryArgs,
 } from './useThreadHistory';
 
-/** Dependencies of a conversation. */
 export interface ChatDeps {
   agent: Agent;
   api: Api;
   stream: StreamFactory;
   newId: () => string;
-  /** Starts the step-up re-authentication for an approval. */
   stepUp: (state: StepUpState) => Promise<void>;
-  /** Called when the backend or stream reports the session is no longer valid. */
   onUnauthorized: () => void;
-  /** Step-up state returned by the redirect: reopens that thread and marks the card verified. */
   resume?: StepUpState;
-  /** Deep-linked approval: reopens its thread without marking it verified. */
   focus?: StepUpState;
-  /** An agent message opened from a card: reopens its thread and loads the history. */
   reopen?: ReopenTarget;
-  /**
-   * Room to chat in: its id is the thread id, history is loaded, and messages carry no target
-   * agent (the Platform routes them by mention and lead).
-   */
   room?: { id: string };
-  /** Start a new thread instead of reopening the agent's latest one (the New chat action). */
   fresh?: boolean;
 }
 
-/** Thread to reopen and the message to scroll to in it. */
 export interface ReopenTarget {
   threadId: string;
   messageId: string;
@@ -74,35 +62,22 @@ export interface ReopenTarget {
 
 export { STALLED_AFTER_MS, STILL_WORKING_AFTER_MS };
 
-/** What useChat returns. */
 export interface Chat {
   state: ChatState;
   posting: boolean;
-  /** Thread id to upload attachments to; undefined until the thread lookup settled. */
   threadId?: string;
   send: (text: string, attachments?: Turn['attachments']) => void;
-  /** The pending row's phase while a turn is pending; undefined otherwise. */
   pending?: PendingView;
-  /** Retries the message of a failure card (or the stalled row) as a new attempt, once. */
   retry: (turnId: string) => void;
-  /** Asks the server to stop the running task; the row says 'Stopping…' until it is cancelled. */
   cancel: StopActions['cancel'];
-  /** Asks the server to stop one task of a room (one woken agent); the others keep going. */
   cancelTask: StopActions['cancelTask'];
-  /** Stops every pending task of the thread, then sends; resolves false when nothing was sent. */
   sendNow: StopActions['sendNow'];
   approvals: Approvals;
-  /** Questions agents asked in the thread, answered with option cards. */
   questions: Questions;
-  /** Status of loading a reopened thread's history ('idle' for a fresh thread). */
   history: HistoryStatus;
-  /** Reloads the history after an error; no-op for a fresh thread. */
   retryHistory: () => void;
-  /** The thread's older history: whether some is left, its load status, and Load previous. */
   previous: PreviousPages;
-  /** Posts a side question (`/btw`); rejects when the post failed. */
   sendSide: SendSide;
-  /** True once a post was refused because the thread is archived. */
   archived: boolean;
 }
 
@@ -124,11 +99,9 @@ interface SendArgs {
   threadId: string;
   dispatch: Dispatch<ChatAction>;
   setPosting: (posting: boolean) => void;
-  /** Called when a post was refused because the thread is archived. */
   onArchived: () => void;
 }
 
-/** Reports a failed post: the session ended, or the failure (an archived chat says so). */
 function sendFailed(a: SendArgs, error: unknown, report: (message: string) => void): void {
   if (isUnauthorized(error)) return a.deps.onUnauthorized();
   if (isThreadArchived(error)) a.onArchived();
@@ -156,12 +129,10 @@ function useSend(args: SendArgs): Chat['send'] {
   );
 }
 
-/** Whether a retry adds nothing to wait for: in a room (per agent) or of a side question. */
 function quietRetry(deps: ChatDeps, card: Turn | undefined): boolean {
   return deps.room !== undefined || card?.side === true;
 }
 
-/** Posts the message again (a side question as one); a failed post brings the card back. */
 function resend(a: SendArgs, id: string, user: Turn, card: Turn | undefined): Promise<void> {
   const { deps, threadId, dispatch } = a;
   const quiet = quietRetry(deps, card);
@@ -178,7 +149,6 @@ function resend(a: SendArgs, id: string, user: Turn, card: Turn | undefined): Pr
     );
 }
 
-/** Resends the message of a failed or stalled turn once, without a second user bubble. */
 function useRetry(args: SendArgs, state: ChatState) {
   const { dispatch, setPosting } = args;
   const latest = useRef(state);
@@ -203,17 +173,11 @@ function useRetry(args: SendArgs, state: ChatState) {
   );
 }
 
-/** True while an approval of the thread is open: the turn waits on the user, not on the agent. */
 function isWaiting(approvals: Approvals, working: boolean): boolean {
   const { approvals: list, ui } = approvals.state;
   return working && list.some((approval) => (ui[approval.id]?.phase ?? 'idle') !== 'resolved');
 }
 
-/**
- * Moves a pending turn from thinking to still working to stalled when nothing happens. The clock
- * restarts on every event (the reducer bumps `activity`), when the send POST returns and when an
- * approval stops waiting; it is paused while the send is in flight or an approval is open.
- */
 function usePendingTimers(state: ChatState, paused: boolean, dispatch: Dispatch<ChatAction>): void {
   const { working, phase, activity } = state;
   const status = pendingStatus(state);
@@ -239,12 +203,10 @@ interface ActionsArgs {
   approvals: Approvals;
   questions: Questions;
   dispatch: Dispatch<ChatAction>;
-  /** The older pages: a failure card whose message is older than them loads it first. */
   previous: OlderRetryArgs['previous'];
   onArchived: () => void;
 }
 
-/** Send, retry and cancel, plus the pending-row view with its timers running. */
 function useActions(input: ActionsArgs) {
   const { deps, threadId, state, approvals, dispatch, previous } = input;
   const [posting, setPosting] = useState(false);
@@ -269,7 +231,6 @@ function useActions(input: ActionsArgs) {
   };
 }
 
-/** How the history loads: the stream mode, and the message a reopened thread opens at. */
 function historyMode(choice: ThreadChoice, reopen: ReopenTarget | undefined) {
   const target = reopen?.threadId === choice.threadId ? reopen.messageId : undefined;
   return { mode: streamMode(choice), target };
@@ -282,7 +243,6 @@ interface FeedExtras {
   approvals: Approvals;
 }
 
-/** Streams the thread and loads its history; approvals and questions are fed from the same items. */
 function useFeed(
   base: Omit<ThreadHistoryArgs, 'mode' | 'target' | 'refreshApprovals'>,
   x: FeedExtras,
@@ -297,7 +257,6 @@ function useFeed(
   });
 }
 
-/** The thread the conversation shows: a room's, a reopened one, a fresh one or the latest. */
 function useChoice(deps: ChatDeps): ThreadChoice {
   const { api, newId, onUnauthorized, resume, focus, reopen } = deps;
   return useThreadChoice({
@@ -311,13 +270,6 @@ function useChoice(deps: ChatDeps): ThreadChoice {
   });
 }
 
-/**
- * Drives one conversation with one agent: the thread reopened after step-up, a room's thread, or
- * (for a plain 1:1 chat) the agent's latest existing thread, else a fresh one. Sending waits for
- * that lookup.
- * @param deps - agent, backend, stream, id generator and unauthorized handler.
- * @returns state plus a send function.
- */
 export function useChat(deps: ChatDeps): Chat {
   const { api, stream, stepUp, onUnauthorized, resume, reopen } = deps;
   const choice = useChoice(deps);

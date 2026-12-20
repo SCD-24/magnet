@@ -1,11 +1,3 @@
-/**
- * /v1/me/preferences over real Postgres RLS (pool = a test role inheriting
- * platform_api_preferences, like the deployed service role): a user's theme is stored and read
- * back, defaults to `auto`, and is never visible to or writable for another user.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import { UserPreferences } from '@magnet/api-contract';
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import { createLogger, startHttpServer } from '@magnet/service-kit';

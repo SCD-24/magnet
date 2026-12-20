@@ -1,5 +1,3 @@
-//! Desktop operations of the orchestrator, and the gate that pushes control locks to the daemon.
-
 use std::sync::Arc;
 
 use tonic::Status;
@@ -17,7 +15,6 @@ mod verify;
 #[path = "workspace.rs"]
 mod workspace;
 
-/// Pushes lock changes to the VM daemon that hosts the agent's desktop.
 pub(super) struct DaemonGate {
     pub(super) store: Arc<dyn VmStore>,
     pub(super) desktops: Arc<dyn DesktopDriver>,
@@ -47,8 +44,6 @@ impl ControlSink for DaemonGate {
                     return;
                 }
             };
-            // A VM without this agent's desktop has nothing to gate; the lock is pushed again
-            // when the desktop starts.
             if !matches!(self.store.desktop(&vm, agent_id).await, Ok(Some(_))) {
                 continue;
             }
@@ -64,11 +59,6 @@ impl ControlSink for DaemonGate {
 }
 
 impl Lifecycle {
-    /// Brings up `agent_id`'s desktop on the VM for `key` and records it in `computer.desktop`
-    /// as `active`. The VM must be RUNNING and not held by a driver call (`UNAVAILABLE`,
-    /// `vm_busy`); one whose guest identity is due for renewal is reset first
-    /// ([`Self::renew_if_due`]). An isolated VM only hosts its own agent. The display number is allocated
-    /// once per agent and VM and stays stable across restarts.
     pub async fn ensure_desktop(
         &self,
         key: &VmKey,
@@ -81,7 +71,6 @@ impl Lifecycle {
         if let Some(renewed) = self.renew_if_due(key, &vm).await? {
             vm = renewed;
         }
-        // The live setting decides the mount, not the value cached on the VM row at its last wake.
         let shared = shared_access(self.store.as_ref(), &vm, agent_id).await?;
         self.apply_shared(&mut vm, shared).await?;
         let desktop = self.store.open_desktop(&vm, agent_id).await?;
@@ -95,7 +84,6 @@ impl Lifecycle {
         self.time_desktop(Phase::EnsureDesktop, since, &ensured);
         match ensured {
             Ok(handle) => {
-                // A restarted daemon forgot who holds the lock.
                 self.control.resync(&vm.user_id, agent_id).await;
                 let reconciled = if handle.display == desktop.display {
                     desktop
@@ -121,10 +109,6 @@ impl Lifecycle {
         }
     }
 
-    /// Opens a byte relay to `agent_id`'s desktop on the VM for `key`, starting the desktop if
-    /// needed. The VM must be RUNNING (`FAILED_PRECONDITION` otherwise) and not held by a driver
-    /// call such as a pause (`UNAVAILABLE`, `vm_busy`); opening counts as VM activity so the idle
-    /// loop does not pause a VM someone just opened.
     pub async fn open_stream(&self, key: &VmKey, agent_id: &str) -> Result<DesktopStream, Status> {
         let vm = self.running_vm(key, agent_id).await?;
         if vm.pending.is_some_and(|p| p.live(self.clock.now_secs())) {
@@ -138,14 +122,11 @@ impl Lifecycle {
         opened.map_err(|e| driver_status(&e))
     }
 
-    /// Records the daemon call of `phase` that began at `since` and ended with `r`.
     fn time_desktop<T, E>(&self, phase: Phase, since: tokio::time::Instant, r: &Result<T, E>) {
         let series = Series::new(phase).outcome(Outcome::of(r));
         self.metrics.observe(series, since.elapsed());
     }
 
-    /// Stops `agent_id`'s desktop and records it as `closed`. Idempotent; `NOT_FOUND` when the
-    /// agent never had a desktop on that VM.
     pub async fn stop_desktop(&self, key: &VmKey, agent_id: &str) -> Result<DesktopRow, Status> {
         let vm = self.running_vm(key, agent_id).await?;
         let Some(desktop) = self.store.desktop(&vm, agent_id).await? else {
@@ -164,7 +145,6 @@ impl Lifecycle {
         })
     }
 
-    /// The RUNNING VM a desktop of `agent_id` may live in.
     async fn running_vm(&self, key: &VmKey, agent_id: &str) -> Result<VmRow, Status> {
         if key.kind == VmKind::Isolated && key.agent_id.as_deref() != Some(agent_id) {
             return Err(Status::invalid_argument(
@@ -178,8 +158,6 @@ impl Lifecycle {
         Ok(vm)
     }
 
-    /// The RUNNING VM for `key` with activity recorded on it; `UNAVAILABLE` (`vm_busy`) while a
-    /// driver call holds it, so nothing is opened under an in-flight pause.
     async fn active_vm(&self, key: &VmKey, agent_id: &str) -> Result<VmRow, Status> {
         for _ in 0..MAX_ATTEMPTS {
             let vm = self.running_vm(key, agent_id).await?;
@@ -187,7 +165,6 @@ impl Lifecycle {
             if vm.pending.is_some_and(|p| p.live(now)) {
                 return Err(vm_busy());
             }
-            // `None`: the row moved since the read (or holds an expired claim); look again.
             if let Some(active) = self.store.mark_active(&vm, now).await? {
                 return Ok(active);
             }
@@ -195,7 +172,6 @@ impl Lifecycle {
         Err(conflict())
     }
 
-    /// A failed start must not leave the row claiming an active desktop.
     async fn close_desktop_best_effort(&self, vm: &VmRow, agent_id: &str) {
         if let Err(e) = self
             .store

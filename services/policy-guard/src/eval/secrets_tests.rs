@@ -1,5 +1,3 @@
-//! Evaluation tests for the worker-executed `secrets@` tool on `internal:secrets`.
-
 use serde_json::json;
 
 use super::*;
@@ -8,7 +6,6 @@ const SECRETS_DEST: &str = "internal:secrets";
 const REQUEST: &str = "secrets@1:request";
 const LIST: &str = "secrets@1:list";
 
-/// A secrets action; `destination` and `domains` default to the legitimate pairing.
 struct SecretsCase {
     tool_ref: &'static str,
     destination: &'static str,

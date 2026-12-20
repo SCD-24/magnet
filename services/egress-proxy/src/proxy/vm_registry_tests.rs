@@ -1,7 +1,3 @@
-//! The registries path end to end: a `nocred` guest connection through the
-//! proxy to a local TLS upstream, with a stored credential route for the same
-//! host and a fake Guard that must never be asked.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -19,7 +15,6 @@ use crate::vm::policy::HostList;
 use crate::vm::shadow::ShadowChecker;
 use crate::vm::{GateMode, VmConfig, DEFAULT_REGISTRY_ALLOWLIST, VM_REGISTRY_ALLOWLIST_ENV};
 
-/// Headers a client may send that must never reach a registry.
 const CREDENTIAL_HEADERS: [&str; 5] = [
     "authorization",
     "cookie",
@@ -28,32 +23,26 @@ const CREDENTIAL_HEADERS: [&str; 5] = [
     "fake-secret-value",
 ];
 
-/// Connection head of a `nocred` agent with a user id.
 fn nocred() -> String {
     format!("{V2}MAGNET-AGENT {AGENT} nocred\r\n")
 }
 
-/// Connection head of the same agent without the suffix.
 fn plain_agent() -> String {
     format!("{V2}MAGNET-AGENT {AGENT}\r\n")
 }
 
-/// Lists [`UP`] as the only registry.
 fn listed(c: &mut ProxyConfig) {
     c.vm.registry_allowlist = HostList::parse(UP).unwrap();
 }
 
-/// One request on a fresh `nocred` connection to [`UP`].
 async fn fetch(r: &Rig, request: &str) -> String {
     through(r.vm, &nocred(), &r.proxy_root, request).await
 }
 
-/// A request to `/x` with `method` and extra header lines, then `body`.
 fn request(method: &str, extra: &str, body: &str) -> String {
     format!("{method} /x HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\n{extra}\r\n{body}")
 }
 
-/// A raw request on a `nocred` connection that never gets past the first line.
 fn first_line(line: &str) -> String {
     format!(
         "{}{line} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
@@ -108,7 +97,6 @@ async fn connection_without_nocred_is_served_as_before() {
     assert_has(&up[0], format!("authorization: {FAKE_SECRET_LOWER}"));
     assert_has(&up[0], "cookie: vm=1");
     assert_eq!(store_reads(&r), (1, 1));
-    // The same host is outside the default registry list for a `nocred` caller.
     assert_refused(&r, &format!("CONNECT {UP}:443"), "registry_not_allowed").await;
 }
 
@@ -121,7 +109,6 @@ async fn only_bodyless_get_and_head_reach_the_registry() {
             request("POST", "Content-Length: 0\r\n", ""),
             "method_not_allowed",
         ),
-        // Head only: the declared size alone refuses, no body byte is awaited.
         (
             request("GET", "Content-Length: 5\r\n", ""),
             "registry_body_not_allowed",
@@ -152,7 +139,6 @@ async fn plain_http_other_ports_and_unlisted_or_denied_hosts_are_refused() {
     let r = rig_cfg(|c| {
         c.vm.registry_allowlist = HostList::parse("up.test,bad.test").unwrap();
         c.vm.denylist = HostList::parse("bad.test").unwrap();
-        // Neither of these opens anything for a `nocred` caller.
         c.vm.allowlist = HostList::parse("other.test,up.test,bad.test").unwrap();
         c.vm.system_allowlist = HostList::parse("other.test").unwrap();
     })
@@ -207,7 +193,6 @@ async fn enforcing_gate_is_never_asked_for_a_nocred_connection() {
     assert_refused(&r, "CONNECT other.test:443", "registry_not_allowed").await;
     assert_eq!(FakeGuard::count(&guard.checks), 0);
     assert_eq!(FakeGuard::count(&guard.raises), 0);
-    // The same agent without the suffix is put to the Guard and refused.
     let gated = format!(
         "{}CONNECT {UP}:443 HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n",
         plain_agent()
@@ -234,7 +219,6 @@ async fn shadow_observer_is_never_called_for_a_nocred_connection() {
     })
     .await;
     assert_status(&fetch(&r, &request("GET", "", "")).await, 200);
-    // Without a user id an observation would be reported before the answer.
     let v1 = format!("MAGNET-VM 1 VM01\r\nMAGNET-AGENT {AGENT} nocred\r\n");
     let (_s, head) = guest_connect(r.vm, &v1, UP).await;
     assert_status(&head, 200);
@@ -242,7 +226,6 @@ async fn shadow_observer_is_never_called_for_a_nocred_connection() {
         tokio::task::yield_now().await;
     }
     assert_eq!(seen_events.load(Ordering::SeqCst), 0);
-    // The observer is wired: the same agent without the suffix is observed.
     let (_s, head) = guest_connect(r.vm, &plain_agent(), UP).await;
     assert_status(&head, 200);
     for _ in 0..32 {
@@ -259,7 +242,6 @@ async fn redirect_is_relayed_and_not_followed() {
     assert_status(&text, 302);
     assert_has(&text, "https://elsewhere.test/x");
     assert_eq!(seen(&r.log).len(), 1);
-    // The client's next CONNECT is checked against the list again.
     assert_refused(&r, "CONNECT elsewhere.test:443", "registry_not_allowed").await;
 }
 

@@ -30,7 +30,6 @@ const secretsTool = {
 const input = { name: 'github', host: 'api.github.com', scheme: 'bearer', reason: 'read repos' };
 const use = (id: string) => ({ type: 'tool_use', id, name: 'secrets_request', input }) as const;
 
-/** A cancel source the test trips by hand: as an abandoned attempt, or as a user Stop. */
 function switchOf(kind: 'abandoned' | 'requested') {
   const abort = new AbortController();
   const source: CancelSource = {
@@ -41,7 +40,6 @@ function switchOf(kind: 'abandoned' | 'requested') {
   return { source, trip: () => abort.abort() };
 }
 
-/** Event types and statuses of the event_log rows inserted so far, in order. */
 function insertedEvents(): unknown[][] {
   return mocks.query.mock.calls
     .filter(([sql]) => typeof sql === 'string' && sql.includes('event_log.event'))
@@ -52,7 +50,6 @@ function insertedEvents(): unknown[][] {
     });
 }
 
-/** A round of three calls whose first call trips `kind` while it runs. */
 async function runRound(kind: 'abandoned' | 'requested') {
   mocks.query.mockResolvedValue({ rows: [] });
   mocks.list.mockResolvedValue([]);

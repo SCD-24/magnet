@@ -1,5 +1,3 @@
-//! The object store seam: moves file bytes to and from presigned URLs.
-
 use std::path::Path;
 use std::time::Duration;
 
@@ -7,11 +5,8 @@ use async_trait::async_trait;
 
 use super::SyncError;
 
-/// Moves file bytes to and from presigned URLs.
 #[async_trait]
 pub trait ObjectStore: Send + Sync {
-    /// `PUT`s `body` to `url` with its `Content-Length`; `sha256` is the lowercase hex digest
-    /// of `body`, sent as `x-amz-content-sha256` when the presigned link signs that header.
     async fn upload(
         &self,
         url: &str,
@@ -19,18 +14,13 @@ pub trait ObjectStore: Send + Sync {
         sha256: &str,
         content_type: &str,
     ) -> Result<(), SyncError>;
-    /// `GET`s `url`.
     async fn download(&self, url: &str) -> Result<Vec<u8>, SyncError>;
 }
 
-/// Longest wait for a TCP connection to the object store.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Longest wait for the next bytes of a transfer, so a stalled peer fails the call.
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
-/// Longest a whole transfer may take.
 const TOTAL_TIMEOUT: Duration = Duration::from_mins(15);
 
-/// [`ObjectStore`] over HTTP(S).
 #[derive(Debug, Clone)]
 pub struct HttpObjectStore {
     client: reqwest::Client,
@@ -38,28 +28,16 @@ pub struct HttpObjectStore {
 }
 
 impl HttpObjectStore {
-    /// A store whose client gives up on a stalled connect, read or transfer.
     #[must_use]
     pub fn new() -> Self {
         Self::with_timeouts(CONNECT_TIMEOUT, READ_TIMEOUT, TOTAL_TIMEOUT)
     }
 
-    /// A store with the given connect, per-read and whole-request timeouts.
-    ///
-    /// # Panics
-    /// When the TLS backend cannot initialise, as `reqwest::Client::new` does.
     #[must_use]
     pub fn with_timeouts(connect: Duration, read: Duration, total: Duration) -> Self {
         Self::build(service_kit::http_client::builder(), connect, read, total)
     }
 
-    /// A store that carries every request over the unix socket at `path` (in a Firecracker VM,
-    /// the relay to the object-store vsock port) instead of a TCP connection to the URL's host.
-    /// The `Host` header, path, query and TLS server name stay those of the URL; an `https`
-    /// URL is TLS end to end. Same timeouts as [`HttpObjectStore::new`].
-    ///
-    /// # Panics
-    /// When the TLS backend cannot initialise, as `reqwest::Client::new` does.
     #[must_use]
     pub fn over_unix_socket(path: &Path) -> Self {
         let builder = service_kit::http_client::builder().unix_socket(path.to_path_buf());
@@ -88,8 +66,6 @@ impl Default for HttpObjectStore {
     }
 }
 
-/// The error's text without its URL: a presigned URL carries the signature, and the text is
-/// logged.
 fn describe(e: reqwest::Error) -> String {
     e.without_url().to_string()
 }
@@ -98,8 +74,6 @@ fn transfer(e: reqwest::Error) -> SyncError {
     SyncError::Transfer(describe(e))
 }
 
-/// Whether the presigned `url` signs `x-amz-content-sha256`. A link from an older runtime
-/// signs only `host` with an unsigned payload, and the store refuses an unsigned header.
 fn signs_content_sha256(url: &str) -> bool {
     reqwest::Url::parse(url).is_ok_and(|u| {
         u.query_pairs().any(|(k, v)| {
@@ -119,7 +93,6 @@ impl ObjectStore for HttpObjectStore {
         sha256: &str,
         content_type: &str,
     ) -> Result<(), SyncError> {
-        // Set explicitly: reqwest omits `Content-Length` for an empty body, but it is signed.
         let mut req = self
             .client
             .put(url)
@@ -147,8 +120,6 @@ impl ObjectStore for HttpObjectStore {
             });
         }
         let body = res.bytes().await.map_err(|e| {
-            // The store answered, so a body still arriving at the whole-transfer limit is
-            // this object's failure (too large for the link), not an outage.
             if e.is_timeout() && started.elapsed() >= self.total {
                 SyncError::TransferTimedOut(describe(e))
             } else {
@@ -167,12 +138,10 @@ mod tests {
 
     use super::*;
 
-    /// Answers one request with 200 and returns its head (lowercased) and body.
     async fn capture_one(listener: TcpListener) -> (String, Vec<u8>) {
         capture(listener.accept().await.unwrap().0).await
     }
 
-    /// Answers the request on `sock` with 200 and returns its head (lowercased) and body.
     async fn capture(mut sock: impl AsyncRead + AsyncWrite + Unpin) -> (String, Vec<u8>) {
         let mut buf = Vec::new();
         let mut chunk = [0u8; 4096];
@@ -202,7 +171,6 @@ mod tests {
         (head, buf[head_end..].to_vec())
     }
 
-    /// Uploads `body` to a local listener at `/b/k?{query}`; returns the request head and body.
     async fn upload_to(query: &str, body: &[u8]) -> (String, Vec<u8>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}/b/k?{query}", listener.local_addr().unwrap());
@@ -327,7 +295,6 @@ mod tests {
             sock.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\npart")
                 .await
                 .unwrap();
-            // The rest of the body never comes; the socket stays open.
             std::future::pending::<()>().await;
         });
         let store = HttpObjectStore::with_timeouts(

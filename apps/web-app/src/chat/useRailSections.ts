@@ -21,31 +21,18 @@ import {
   type RailSectionsState,
 } from './railSections';
 
-/** The sections of the rail and the actions that change them. */
 export interface RailSections {
   state: RailSectionsState;
-  /** Checks a name for a new section, or for renaming `ignoreId`. */
   check: (name: string, ignoreId?: string) => NameCheck;
-  /** Adds a section; returns its id, or null when the name or the count is not allowed. */
   create: (name: string) => string | null;
   rename: (id: string, name: string) => void;
   remove: (id: string) => void;
   move: (id: string, direction: 'up' | 'down') => void;
   setOpen: (id: string, open: boolean) => void;
-  /** Puts an agent in a section, or in none when `sectionId` is null. */
   assign: (agentId: string, sectionId: string | null) => void;
-  /** True while the browser refuses to store the sections: they last for this session only. */
   saveFailed: boolean;
 }
 
-/**
- * Client-only user-made sections of the agent rail, persisted per user in localStorage.
- * @param scope - who the sections belong to (the username).
- * @param agentIds - ids of the active agents (hidden ones included).
- * @param archivedIds - ids of the archived agents. An id in neither list is dropped from its section;
- * while both lists are empty (agents not loaded yet) nothing is dropped.
- * @returns the state and the actions.
- */
 export function useRailSections(
   scope: string,
   agentIds: ReadonlySet<string>,
@@ -65,7 +52,6 @@ export function useRailSections(
 type SetState = Dispatch<SetStateAction<RailSectionsState>>;
 type Edits = Pick<RailSections, 'rename' | 'remove' | 'move' | 'setOpen' | 'assign'>;
 
-/** The actions that do not depend on the current state; the setter is stable, so these are too. */
 function useEdits(setState: SetState): Edits {
   return useMemo(
     () => ({

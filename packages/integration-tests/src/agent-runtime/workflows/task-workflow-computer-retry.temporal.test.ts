@@ -1,8 +1,3 @@
-/*
- * At-most-once computer actions across Temporal activity retries (issue #264): the real taskWorkflow
- * and the real agent-worker `createActivities`, with a Guard stub that keeps decisions by request id
- * and a Computer Runtime stub that executes a request id once and replays its record afterwards.
- */
 import { fileURLToPath } from 'node:url';
 import type { ActionOutcome } from '@magnet/guard-proto';
 import { Outcome } from '@magnet/guard-proto';
@@ -68,7 +63,6 @@ const done: GenerateResult = {
 interface Rig {
   guardCalls: ProposeInput[];
   decisions: Map<string, string>;
-  /** Times the stub desktop really performed an action, per request id. */
   performed: Map<string, number>;
   executeCalls: ExecuteInput[];
   requests: GenerateRequest[];
@@ -106,8 +100,6 @@ async function startRig(): Promise<Rig> {
   const acts = createActivities({
     pool: fakePool().pool,
     computerClient: computer,
-    // These tests model a loss inside a round, before any checkpoint of it exists (#270 covers
-    // the checkpointed path in task-workflow-checkpoint.test.ts).
     checkpoint: () => undefined,
     model: {
       generate: (req) => {
@@ -138,7 +130,6 @@ async function startRig(): Promise<Rig> {
     runAgentStep: async (input: RunAgentStepInput) => {
       attempts += 1;
       const out = await acts.runAgentStep(input);
-      // A failure outside `guarded`: the work finished, then the activity attempt is lost.
       if (failAfterStep && attempts === 1) throw new Error('worker lost after the step');
       return out;
     },
@@ -228,14 +219,11 @@ describe.skipIf(!temporalEnabled)('computer actions across activity retries', ()
       rig = await startRig();
       const result = await rig.run({ failAfterStep: true, failSecondModelCall: false });
       expect(result).toEqual({ replyEventId: expect.any(String) as unknown });
-      // Two attempts proposed the same tool use under one request id and shared one decision.
       expect(rig.guardCalls).toHaveLength(2);
       expect(new Set(rig.guardCalls.map((c) => c.requestId)).size).toBe(1);
       expect(rig.decisions.size).toBe(1);
       expect(new Set(rig.executeCalls.map((c) => c.decisionId)).size).toBe(1);
-      // The desktop acted once; the retry only replayed the record.
       expect([...rig.performed.values()]).toEqual([1]);
-      // Both attempts handed the model the recorded outcome as a successful tool result.
       for (const req of rig.requests.filter((r) => r.messages.length > 1)) {
         const block = req.messages.at(-1)?.blocks?.[0]?.block.value as {
           content: string;

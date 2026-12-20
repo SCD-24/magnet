@@ -1,5 +1,3 @@
-//! Table-driven tests for token verification and the replay cache.
-
 use std::sync::Arc;
 
 use exec_token::{body_hash, mint, Claims, Destination, KeySet, SigningKey};

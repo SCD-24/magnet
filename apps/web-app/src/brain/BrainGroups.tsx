@@ -36,7 +36,6 @@ function LessonRow({ lesson, ctx }: { lesson: BrainLesson; ctx: Context }) {
   );
 }
 
-/** Click handler of the Pause/Resume button: one toggle call, then a line saying which way it went. */
 function usePauseToggle(group: BrainLessonGroup, paused: boolean, ctx: Context) {
   const { api, brain, page } = ctx;
   const flight = useRef(false);
@@ -88,7 +87,6 @@ function ActionButton({ label, text, busy, onClick }: ActionButtonProps) {
   );
 }
 
-/** Pause or Resume, and delete, for one tool or program; delete asks first. */
 function GroupActions({ group, paused, ctx }: GroupActionsProps) {
   const verb = paused ? 'Resume' : 'Pause';
   const { busy, toggle } = usePauseToggle(group, paused, ctx);
@@ -135,7 +133,6 @@ function GroupSection({ index, totals, lessons, ctx }: GroupProps) {
   );
 }
 
-/** Props of Groups. */
 export interface GroupsProps {
   heading: string;
   kind: BrainLessonGroup['kind'];
@@ -143,11 +140,6 @@ export interface GroupsProps {
   ctx: Context;
 }
 
-/**
- * The groups of one kind (tools or programs), each with its totals, actions and lessons.
- * @param props - the heading, the kind, the listing and the page context.
- * @returns the section.
- */
 export function Groups({ heading, kind, list, ctx }: GroupsProps) {
   const groups = list.groups.filter((totals) => totals.group.kind === kind);
   const headingId = `brain-${kind}-groups`;

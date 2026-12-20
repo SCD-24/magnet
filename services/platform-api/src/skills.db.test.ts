@@ -1,13 +1,3 @@
-/**
- * runtime.user_skills and runtime.skill_setting over real Postgres RLS: platform_api_skills
- * writes one user's skills and skill settings, which another user never sees and cannot forge; the
- * agent runtime (runtime_service) and agent worker (agent_worker_skills) read the effective
- * skills of an agent through the @magnet/db helpers and cannot write. An agent switched back to
- * the user's default over the routes follows later changes of that default.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import type { Client } from '@connectrpc/connect';
 import { BUILTIN_SKILL_KEYS, builtinSkill } from '@magnet/api-contract/skills';
 import {
@@ -40,7 +30,6 @@ const READER_WRITE_SQL = `INSERT INTO runtime.skill_setting
 const TEXTS = { name: 'Mine only', description: 'Mine.', instructions: 'Only mine.' };
 const OVERRIDE = { name: 'research', description: 'Look it up.', instructions: 'Cite.' };
 
-/** A pool whose connections act as `role`. */
 function poolAs(role: string): pg.Pool {
   const pool = createPool(databaseUrl ?? '');
   pool.on('connect', (c) => void c.query(`SET ROLE ${role}`));
@@ -59,7 +48,6 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
   let server: HttpServer | undefined;
   let base: string;
 
-  /** A request of user B to the routes. */
   const callB = (method: string, path: string, body: unknown): Promise<Response> =>
     fetch(`${base}${path}`, {
       method,
@@ -70,7 +58,6 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
     callB('PUT', `/v1/agents/${agentB}/skills/${key}`, { enabled });
   const putDefault = (key: string, enabled: boolean) =>
     callB('PUT', `/v1/me/skills/${key}/default`, { enabled });
-  /** Agent B's view of one skill as [enabled, source], and whether it has a row of its own. */
   const viewB = async (key: string): Promise<unknown[]> =>
     withUserContext(api, userB, async (c) => {
       const skill = (await agentSkills(c, userB, agentB)).find((s) => s.key === key);
@@ -108,8 +95,6 @@ describe.skipIf(databaseUrl === undefined)('skills RLS (requires DATABASE_URL)',
     );
   });
   afterAll(async () => {
-    // The pools are unset when beforeAll failed (e.g. DATABASE_URL unreachable or not bootstrapped);
-    // teardown must not throw over that setup error.
     await server?.close();
     const pools = [admin, api, ...(readers ?? [])] as (pg.Pool | undefined)[];
     if (pools[0] !== undefined) {

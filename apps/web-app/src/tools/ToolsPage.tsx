@@ -3,15 +3,12 @@ import { ToolCard } from './ToolCard';
 import type { ToolsApi } from './toolsApi';
 import { LOAD_FAILED, useToolDefaults, type ToolsState } from './useToolDefaults';
 
-/** The longer help under the description, shown under Learn more. */
 const LEARN_MORE =
   'Choose which ones new agents get. Changing this does not change agents you already have.';
 
-/** Props of ToolsPage. */
 export interface ToolsPageProps {
   api: ToolsApi;
   onUnauthorized: () => void;
-  /** Where the "Request a tool" link goes; it opens in a new tab. */
   requestUrl: string;
 }
 
@@ -51,11 +48,6 @@ function Cards({ state }: { state: ToolsState }) {
   );
 }
 
-/**
- * Full-page Tools view: every tool, which ones new agents get, and a link to request another.
- * @param props - the tool-defaults client, the expiry callback, the request URL and the back handler.
- * @returns the page.
- */
 export function ToolsPage({ api, onUnauthorized, requestUrl }: ToolsPageProps) {
   const state = useToolDefaults(api, onUnauthorized);
   return (

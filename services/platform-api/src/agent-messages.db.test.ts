@@ -31,7 +31,6 @@ describe.skipIf(databaseUrl === undefined)(
   'agent messages in thread history (requires DATABASE_URL)',
   () => {
     const admin = createPool(databaseUrl ?? '');
-    // Reads run as platform_api_reader, so the 0025 column grant and RLS are exercised for real.
     const reader = createPool(databaseUrl ?? '');
     reader.on('connect', (c) => void c.query('SET ROLE platform_api_reader'));
     let server: HttpServer;

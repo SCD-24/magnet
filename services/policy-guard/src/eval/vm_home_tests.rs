@@ -1,6 +1,3 @@
-//! Tests of `~/` home paths of `files@1`: reads, writes and edits skip the judge, a home write or
-//! edit takes the computer write's taint rule, a home delete is unchanged, and home content taints.
-
 use serde_json::{json, Value};
 
 use super::taint::TAINT_LABEL_WEB;
@@ -18,7 +15,6 @@ const WRITES: [&str; 2] = ["files@1:write", "files@1:edit"];
 const DELETE: &str = "files@1:delete";
 const HOME: &str = "~/repos/app/src/a.ts";
 
-/// The arguments of `tool_ref` naming `path` (a list names it as its prefix).
 fn args(tool_ref: &str, path: &str) -> Value {
     if tool_ref == "files@1:list" {
         return json!({"prefix": path});
@@ -26,7 +22,6 @@ fn args(tool_ref: &str, path: &str) -> Value {
     json!({"path": path, "content": "x", "old_string": "x", "new_string": "y"})
 }
 
-/// One files call, as the handlers build it.
 struct Call<'a> {
     tool_ref: &'a str,
     risk: RiskClass,
@@ -51,12 +46,10 @@ impl<'a> Call<'a> {
         self
     }
 
-    /// The stages before the judge, under the Guard gate `gate` and the VM gate `vm`.
     fn stages(&self, gate: GateMode, vm: GateMode) -> Stage {
         self.with_ctx(|ctx| run_stages(gate, vm, ctx))
     }
 
-    /// The decision through the stages and an agreeing judge.
     fn decide(&self, gate: GateMode, vm: GateMode) -> Decision {
         self.with_ctx(|ctx| match run_stages(gate, vm, ctx) {
             Stage::Done(d) => d,
@@ -64,7 +57,6 @@ impl<'a> Call<'a> {
         })
     }
 
-    /// Runs `f` on the call's context, granted and bound to `internal:files`.
     fn with_ctx<R>(&self, f: impl FnOnce(&EvalCtx<'_>) -> R) -> R {
         let domains = [INTERNAL_FILES_DESTINATION.to_string()];
         let grant = Grant {

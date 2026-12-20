@@ -12,15 +12,6 @@ import type { StopActions } from './useStop';
 
 const bare = (handle: string): string => handle.replace(/^@/, '').toLowerCase();
 
-/**
- * The members a message posted to the room now would wake, by the server's rule. A paused room
- * holds every wake. A server that overrides the wake cap or follows a renamed agent's old handle
- * can differ.
- * @param text - the message text.
- * @param room - the room and its members.
- * @param agents - the active agents, which handles resolve against.
- * @returns the woken member agent ids.
- */
 export function roomWakeTargets(text: string, room: RoomDetail, agents: Agent[]): string[] {
   if (room.active_pause) return [];
   const addressing = roomAddressing({ mentions: extractMentions(text.trim()) });
@@ -36,24 +27,10 @@ export function roomWakeTargets(text: string, room: RoomDetail, agents: Agent[])
   return pickRoomTargets(target, addressing, mentions, DEFAULT_ROOM_MAX_WAKES_PER_MESSAGE).targets;
 }
 
-/**
- * The pending tasks of the given agents; a task whose owner is unknown is left running.
- * @param state - the conversation state.
- * @param agentIds - the agents.
- * @returns their pending task ids.
- */
 export function targetedTaskIds(state: ChatState, agentIds: string[]): string[] {
   return state.pending.filter((id) => agentIds.includes(state.owners[id] ?? ''));
 }
 
-/**
- * The room composer's Send now: offered while a member the draft wakes has a pending task; it
- * stops only those members' tasks, then posts.
- * @param chat - the room's conversation.
- * @param room - the room and its members.
- * @param agents - the active agents.
- * @returns the composer props; none while nothing is pending.
- */
 export function roomSendNow(
   chat: { state: ChatState; sendNow: StopActions['sendNow'] },
   room: RoomDetail,

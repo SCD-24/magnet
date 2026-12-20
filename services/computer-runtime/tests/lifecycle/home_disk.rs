@@ -1,6 +1,3 @@
-//! The in-memory `HomeDiskStore` mirrors Postgres: the default placement for a VM nobody wrote
-//! to, what was set otherwise, and `None` for another user's or an unknown VM.
-
 use computer_runtime::home_disk::{HomeDisk, HomeDiskStore};
 
 use crate::common::{shared, Fixture, USER};

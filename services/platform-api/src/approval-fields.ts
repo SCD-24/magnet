@@ -4,21 +4,10 @@ import type { PolicyGuard } from '@magnet/guard-proto';
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 
-/**
- * Origin of an approval: a list of {host, firstSeen, via} objects, or null when unknown.
- * It is untrusted display data; it is returned as data and nothing branches on its contents.
- * @param value - the parsed value (a jsonb column, or JSON.parse output).
- * @returns the list, or null for anything that is not a list.
- */
 export function normalizeOrigin(value: unknown): unknown[] | null {
   return Array.isArray(value) ? (value as unknown[]) : null;
 }
 
-/**
- * Parse the guard's `origin_json`. Absent and malformed both mean unknown (null), never `[]`.
- * @param json - origin_json as sent by the guard.
- * @returns the origin list, or null when unknown.
- */
 export function parseOriginJson(json: string | undefined): unknown[] | null {
   if (json === undefined) return null;
   try {
@@ -30,22 +19,11 @@ export function parseOriginJson(json: string | undefined): unknown[] | null {
 
 const TASKS_SQL = 'SELECT id, run_id, status FROM runtime.task WHERE id = ANY($1)';
 
-/** What one page of approvals needs from its tasks. */
 export interface PageTasks {
-  /** Run id by task id; a task with no run, or none found, is absent. */
   runs: Map<string, string>;
-  /** Ids of the tasks whose status is cancelled. */
   cancelled: Set<string>;
 }
 
-/**
- * Look up the run id and status of each task in one query, scoped to the caller by row-level
- * security.
- * @param pool - connection pool.
- * @param userId - tenant ULID.
- * @param taskIds - task ids of one page.
- * @returns run ids and cancelled task ids.
- */
 export async function pageTasks(
   pool: pg.Pool,
   userId: string,
@@ -65,14 +43,8 @@ export async function pageTasks(
   return out;
 }
 
-/** Decision scopes a client may name; a missing scope means once. */
 export const SCOPES = ['once', 'run'] as const;
 
-/**
- * Map the API scope to the guard's.
- * @param scope - the body's scope; undefined means once.
- * @returns the guard enum value.
- */
 export function guardScope(scope: (typeof SCOPES)[number] | undefined): ApprovalScope {
   return scope === 'run' ? ApprovalScope.RUN : ApprovalScope.ONCE;
 }
@@ -100,12 +72,6 @@ function parseArguments(json: string): unknown {
   }
 }
 
-/**
- * Shape one guard-listed approval for the API.
- * @param a - the guard's approval.
- * @param runId - the run of its task, when it has one.
- * @returns the API approval.
- */
 export function toAgentApproval(
   a: GuardApproval,
   runId: string | undefined,

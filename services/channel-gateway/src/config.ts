@@ -1,18 +1,14 @@
 import { z } from 'zod';
 import type { ChannelKind } from '@magnet/runtime-contracts';
 
-/** Default HTTP port for channel-gateway. */
 export const DEFAULT_PORT = 4020;
-/** Default port of the internal mTLS server (POST /internal/notify). */
 export const DEFAULT_INTERNAL_PORT = 4021;
 
-/** Optional string; blank values count as unset. */
 const optionalString = z
   .string()
   .transform((v) => v.trim() || undefined)
   .optional();
 
-/** Environment schema for channel-gateway. */
 export const configSchema = z.object({
   PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
   INTERNAL_PORT: z.coerce.number().int().min(0).default(DEFAULT_INTERNAL_PORT),
@@ -21,7 +17,6 @@ export const configSchema = z.object({
   SLACK_BOT_TOKEN: optionalString,
   TEAMS_APP_ID: optionalString,
   TEAMS_APP_PASSWORD: optionalString,
-  /** Comma-separated allowed Teams serviceUrl hosts (`*.x` wildcards); default Bot Framework hosts. */
   TEAMS_SERVICE_URL_HOSTS: optionalString,
   MAILGUN_SIGNING_KEY: optionalString,
   SMTP_URL: optionalString,
@@ -39,18 +34,12 @@ export const configSchema = z.object({
   GATEWAY_TLS_CA: optionalString,
 });
 
-/** Parsed channel-gateway configuration. */
 export type Config = z.output<typeof configSchema>;
 
 function allSet(...values: (string | undefined)[]): boolean {
   return values.every((v) => v !== undefined);
 }
 
-/**
- * Channels whose secrets are all configured.
- * @param c - parsed configuration.
- * @returns enabled channel kinds.
- */
 export function enabledChannels(c: Config): ChannelKind[] {
   const enabled: [ChannelKind, boolean][] = [
     ['slack', allSet(c.SLACK_SIGNING_SECRET, c.SLACK_BOT_TOKEN)],

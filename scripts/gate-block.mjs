@@ -1,8 +1,3 @@
-/**
- * The PR block of `pnpm gate`: rendering from a result, parsing back, and splicing into a PR body.
- * Shared by gate.mjs and gate-verify.mjs.
- */
-
 export const MARKER_START = '<!-- magnet-gate:start -->';
 export const MARKER_END = '<!-- magnet-gate:end -->';
 const FAIL_EXIT = 1;
@@ -10,11 +5,6 @@ const HEX_SHA = '[0-9a-f]{40}';
 
 export const oneLine = (text) => String(text).replace(/\s+/g, ' ').trim();
 
-/**
- * One-line text of what the gate tested.
- * @param {{full: boolean, pnpm: string[], cargo: string[], integration: boolean, reason: string}} affected - affected set of the result.
- * @returns {string} `full (reason)` or the affected packages and crates with the reason.
- */
 export function affectedText(affected) {
   const reason = oneLine(affected.reason);
   if (affected.full) return `full (${reason})`;
@@ -22,11 +12,6 @@ export function affectedText(affected) {
   return `pnpm ${list(affected.pnpm)}; cargo ${list(affected.cargo)}; integration ${affected.integration ? 'yes' : 'no'} (${reason})`;
 }
 
-/**
- * Reduce a gate result to what the PR block carries.
- * @param {object} result - gate result (schema 1).
- * @returns {object} sha, verdict, finishedAt, dirty, steps and tests.
- */
 export function blockData(result) {
   const steps = result.steps.map((s) => {
     const step = { name: s.name, status: s.status };
@@ -37,7 +22,6 @@ export function blockData(result) {
   });
   const ok = steps.every((s) => s.status === 'passed' || s.status === 'skipped');
   return {
-    // Results written before affected scoping carry no affected set; their block has no such line.
     ...(result.affected ? { affected: affectedText(result.affected) } : {}),
     sha: result.sha,
     verdict: ok ? 'PASS' : 'FAIL',
@@ -48,11 +32,6 @@ export function blockData(result) {
   };
 }
 
-/**
- * Render one step line of the block.
- * @param {{name: string, status: string, exitCode?: number, reason?: string}} s - step from blockData.
- * @returns {string} markdown list line.
- */
 function stepLine(s) {
   let note = '';
   if (s.status === 'failed') note = ` (exit ${s.exitCode}${s.reason ? `; ${s.reason}` : ''})`;
@@ -60,11 +39,6 @@ function stepLine(s) {
   return `  - \`${s.name}\`: ${s.status}${note}`;
 }
 
-/**
- * Render the PR block (markers included) from a result only.
- * @param {object} result - gate result (schema 1).
- * @returns {string} the block, without a trailing newline.
- */
 export function renderBlock(result) {
   const data = blockData(result);
   const deploy = data.steps.find((s) => s.name === 'deploy:check');
@@ -92,11 +66,6 @@ export function renderBlock(result) {
   ].join('\n');
 }
 
-/**
- * Parse one step line.
- * @param {string} line - a "  - `name`: status" line.
- * @returns {object | undefined} step, or undefined when the line is not a step.
- */
 function parseStep(line) {
   const m = /^ {2}- `([^`]+)`: (passed|failed|skipped|not_run)(?: \((.*)\))?$/.exec(line);
   if (!m) return undefined;
@@ -111,11 +80,6 @@ function parseStep(line) {
   return step;
 }
 
-/**
- * Parse one test-count line.
- * @param {string} line - a "  - unit: passed 1, skipped 0, failed 0" line.
- * @returns {[string, object] | undefined} suite name and counts.
- */
 function parseTests(line) {
   const m =
     /^ {2}- (unit|integration|cargo): passed (\d+), (skipped|ignored) (\d+), failed (\d+)$/.exec(
@@ -125,12 +89,6 @@ function parseTests(line) {
   return [m[1], { passed: Number(m[2]), [m[3]]: Number(m[4]), failed: Number(m[5]) }];
 }
 
-/**
- * Parse the block out of a PR body.
- * @param {string} text - PR body (or a bare block).
- * @returns {object | null} data equal to blockData of the result, or null when there is no block (or an empty one).
- * @throws {Error} with message MALFORMED when a block is present but unreadable.
- */
 export function parseBlock(text) {
   const start = text.indexOf(MARKER_START);
   const end = start < 0 ? -1 : text.indexOf(MARKER_END, start);
@@ -173,12 +131,6 @@ export function parseBlock(text) {
   return data;
 }
 
-/**
- * Replace the block in a PR body, or append it when the markers are missing.
- * @param {string} body - current PR body.
- * @param {string} block - rendered block (markers included).
- * @returns {string} new body; applying it twice changes nothing.
- */
 export function spliceBlock(body, block) {
   const start = body.indexOf(MARKER_START);
   const end = start < 0 ? -1 : body.indexOf(MARKER_END, start);

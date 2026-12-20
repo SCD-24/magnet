@@ -16,11 +16,8 @@ import { invalidRequest } from './shared-files-http.js';
 import type { SharedFilesService } from './shared-files.js';
 
 const HTTP_OK = 200;
-/** Item cap of the request schema, repeated to size the body limit. */
 const MAX_ITEMS = 500;
-/** Most JSON bytes one path byte can take (`\u00XX` escaping). */
 const JSON_ESCAPE_FACTOR = 6;
-/** Room per item for the keys, version, punctuation and whitespace. */
 const ITEM_OVERHEAD_BYTES = 128;
 const BODY_MAX_BYTES =
   MAX_ITEMS * (MAX_SHARED_PATH_BYTES * JSON_ESCAPE_FACTOR + ITEM_OVERHEAD_BYTES);
@@ -29,7 +26,6 @@ const fallbackLogger = createLogger('platform-api', 'info');
 
 type Item = BatchDeleteSharedFilesRequest['items'][number];
 
-/** Turn a failed delete into its item result; an unexpected error is logged, never returned. */
 function failed(
   svc: SharedFilesService,
   userId: string,
@@ -46,7 +42,6 @@ function failed(
   return { path, status: 'error', error: 'internal_error' };
 }
 
-/** Delete one item exactly as `DELETE /v1/shared-files/{path}` does (same db call and actor). */
 async function deleteItem(
   svc: SharedFilesService,
   userId: string,
@@ -65,15 +60,6 @@ async function deleteItem(
   }
 }
 
-/**
- * Handle `POST /v1/shared-files:batchDelete`. Items are deleted one after another, each in its own
- * transaction, so audit events and object release match the single delete and one failure does not
- * stop the rest. Answers 400 / 413 for a bad body, else 200 with one result per item.
- * @param svc - pool and object store.
- * @param userId - authenticated user (the tenant).
- * @param req - request.
- * @param res - response.
- */
 export async function batchDelete(
   svc: SharedFilesService,
   userId: string,

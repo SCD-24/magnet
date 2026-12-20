@@ -5,29 +5,19 @@ import { RESUME_COPY, type Turn } from './chatState';
 import { isContinuablePause, resumedTurn } from './droppedNotes';
 import { formatHandle } from './handle';
 
-/** Resumes a room's hop_limit pause by its correlation id. */
 export type ResumePause = (correlationId: string) => Promise<ResumeRoomPauseResult>;
 
-/** Where one pause's Continue request stands. */
 type ResumeEntry = { phase: 'pending' } | { phase: 'error' } | { phase: 'done'; skipped: string[] };
 
-/** What the Continue control of a pause shows, and how to send its request. */
 export interface PauseControl {
-  /** 'pending' while the request is in flight, 'error' after it failed, else 'idle'. */
   phase: (correlationId: string) => 'idle' | 'pending' | 'error';
-  /** Sends the resume request; a second call while one is in flight is ignored. */
   resume: (correlationId: string) => void;
 }
 
-/**
- * The DOM id of a continuable pause note, which its Continue button is described by.
- * @param turn - the pause note.
- */
 export function pauseNoteDomId(turn: Turn): string {
   return `pause-note-${turn.correlationId ?? ''}`;
 }
 
-/** The turns with each pause resumed through Continue marked resumed (the event may come later). */
 function withResumes(turns: Turn[], entries: Record<string, ResumeEntry>): Turn[] {
   const resumed = (turn: Turn): Turn => {
     const entry = isContinuablePause(turn) ? entries[turn.correlationId ?? ''] : undefined;
@@ -57,12 +47,6 @@ function useResumeRequest(onResumePause: ResumePause | undefined) {
   return { entries, resume };
 }
 
-/**
- * The Continue requests of a room's pause notes: the turns with each pause resumed through
- * Continue shown resumed, and the control the notes render (undefined without onResumePause).
- * @param turns - the thread's turns.
- * @param onResumePause - resumes a pause; unset outside an active room.
- */
 export function usePauseResume(turns: Turn[], onResumePause: ResumePause | undefined) {
   const { entries, resume } = useResumeRequest(onResumePause);
   const shown = useMemo(() => withResumes(turns, entries), [turns, entries]);
@@ -77,9 +61,7 @@ export function usePauseResume(turns: Turn[], onResumePause: ResumePause | undef
   return { turns: shown, control };
 }
 
-/** Props of PauseContinue. */
 export interface PauseContinueProps {
-  /** A continuable hop_limit pause note. */
   turn: Turn;
   agents: Agent[];
   control: PauseControl;
@@ -114,12 +96,6 @@ function ContinueButton({ turn, control }: Omit<PauseContinueProps, 'agents'>) {
   );
 }
 
-/**
- * The rows under a room's hop_limit pause note: a Continue button that resumes the pause, then
- * 'Resumed' and one line per held agent that left the room and was skipped.
- * @param props - the note, the agents to name the skipped ones and the resume control.
- * @returns the rows.
- */
 export function PauseContinue({ turn, agents, control }: PauseContinueProps) {
   return (
     <>

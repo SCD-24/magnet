@@ -95,7 +95,6 @@ describe('SharedComputerPage restart', () => {
   });
 });
 
-/** Opens the reset dialog the way a keyboard user does: focus the button, then press it. */
 function openReset(): HTMLElement {
   resetButton().focus();
   fireEvent.click(resetButton());

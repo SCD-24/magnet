@@ -17,10 +17,6 @@ const BUILTIN = 'web-research';
 const CUSTOM = 'triage-inbox';
 const HIDDEN = 'dev-setup';
 
-/**
- * Runs `fn` as the skills writer for user A in a transaction that is always rolled back. It holds
- * the migration lock first: other files re-apply migration 0175 on the tables these tests touch.
- */
 function asWriter(fn: (db: pg.PoolClient) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);
@@ -30,7 +26,6 @@ function asWriter(fn: (db: pg.PoolClient) => Promise<void>): Promise<void> {
   });
 }
 
-/** Stores one unscoped custom skill of user A. */
 async function addCustom(db: pg.PoolClient, key: string): Promise<void> {
   await db.query(
     `INSERT INTO runtime.user_skills (user_id, key, builtin, name, description, instructions)
@@ -39,13 +34,11 @@ async function addCustom(db: pg.PoolClient, key: string): Promise<void> {
   );
 }
 
-/** The agent's view of one skill as [enabled, source]. */
 async function viewOf(db: pg.PoolClient, agent: string, key: string): Promise<unknown[]> {
   const skill = (await agentSkills(db, A, agent)).find((s) => s.key === key);
   return [skill?.enabled, skill?.source];
 }
 
-/** One stored row with its physical position, which any write of the row would change. */
 async function storedRow(db: pg.PoolClient, agent: string, key: string): Promise<unknown[]> {
   const res = await db.query(
     `SELECT ctid::text AS position, * FROM runtime.skill_setting
@@ -55,7 +48,6 @@ async function storedRow(db: pg.PoolClient, agent: string, key: string): Promise
   return res.rows;
 }
 
-/** The agent's own rows as [key, enabled, source]. */
 async function ownRows(db: pg.PoolClient, agent: string): Promise<unknown[][]> {
   const rows = await skillSettingRows(db, A, agent);
   return rows.filter((r) => r.agentId === agent).map((r) => [r.key, r.enabled, r.source]);

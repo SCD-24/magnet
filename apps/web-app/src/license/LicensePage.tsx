@@ -7,22 +7,16 @@ import { LicenseDetails } from './LicenseDetails';
 import { LicenseStatus } from './LicenseStatus';
 import { offersKeySection } from './licenseModel';
 
-/** Props of LicensePage. */
 export interface LicensePageProps {
-  /** From GET /v1/me; null when the server does not report license status. */
   license: License | null;
-  /** Saves a key; without it the page has no paste field. */
   api?: LicenseApi | undefined;
-  /** A key was saved: reload the session so the page shows the new state. */
   onChanged?: (() => void) | undefined;
-  /** The server rejected the token. */
   onUnauthorized?: (() => void) | undefined;
 }
 
 const TITLE = 'License';
 const DESCRIPTION = 'Whether this server is registered, and how to register it.';
 
-/** Shown when the server is older than the web app, or could not read its license. */
 function NotReported() {
   return (
     <SettingsSection title="Status" headingId="license-status">
@@ -36,14 +30,6 @@ function NotReported() {
   );
 }
 
-/**
- * The License page of Settings, for administrators: the status, the details, how to get or renew
- * a key, the field to save it and a note on usage reporting. The key is saved on the server, which
- * asks the license server for a lease; MAGNET_LICENSE_KEY, when set, wins and the field is not shown. A missing license
- * shows that the server does not report it.
- * @param props - the license from the session, the client and the handlers.
- * @returns the page.
- */
 export function LicensePage({ license, api, onChanged, onUnauthorized }: LicensePageProps) {
   return (
     <SettingsPage title={TITLE} description={DESCRIPTION}>

@@ -15,7 +15,6 @@ const PINS = [
 
 const SUB_ROW = { depth: 1, tools_ceiling: [], skills: [] };
 
-/** A pool whose reads find a sub-agent row for the task only when `sub` is set. */
 function poolFor(sub: boolean): pg.Pool {
   const query = vi.fn((sql: string) => {
     const found = sub && sql.includes('FROM runtime.sub_agent WHERE child_task_id');

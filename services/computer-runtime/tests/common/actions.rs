@@ -1,7 +1,3 @@
-//! Fixtures for `Lifecycle::execute_action`: one ALLOW decision for a click, a fake desktop,
-//! in-memory action and lock stores, and the test Policy Guard key that signs every request's
-//! action token.
-
 use std::sync::Arc;
 
 use computer_runtime::clock::Clock;
@@ -28,12 +24,9 @@ pub const REQUEST: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC1";
 pub const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC2";
 pub const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC3";
 pub const TOOL: &str = "computer@1:click";
-/// Key id of the test Policy Guard signing key.
 pub const TOKEN_KID: &str = "test-guard";
-/// Lifetime of the tokens [`Call::token`] mints.
 pub const TOKEN_TTL: i64 = 60;
 
-/// A lifecycle that executes actions, over the stores, driver and clock of `f`.
 pub struct Env<F> {
     pub f: F,
     pub desktops: Arc<FakeDesktopDriver>,
@@ -48,7 +41,6 @@ pub fn args() -> Value {
     json!({ "button": "1" })
 }
 
-/// The live ALLOW decision `DECISION` of `USER`, which `request()` names.
 pub fn decision() -> Decision {
     Decision {
         superseded: false,
@@ -56,17 +48,14 @@ pub fn decision() -> Decision {
     }
 }
 
-/// The click `DECISION` allows, as `request()` sends it.
 pub fn request() -> ActionRequest {
     signed_request(&Call::click())
 }
 
-/// The test Policy Guard signing key.
 pub fn token_key() -> SigningKey {
     SigningKey::from_secret_bytes(TOKEN_KID, &[9u8; 32]).unwrap()
 }
 
-/// A key state holding the public half of [`token_key`], valid at any time.
 pub fn token_keys() -> Arc<KeyState> {
     let mut set = KeySet::new();
     assert!(set.insert(TOKEN_KID, &token_key().public_key_bytes(), 0, u64::MAX));
@@ -75,7 +64,6 @@ pub fn token_keys() -> Arc<KeyState> {
     Arc::new(state)
 }
 
-/// Everything an action token binds, and when it was minted.
 #[derive(Debug, Clone)]
 pub struct Call {
     pub decision_id: String,
@@ -87,12 +75,10 @@ pub struct Call {
     pub destination: String,
     pub credential_handle: String,
     pub arguments: Value,
-    /// Unix seconds the token was minted; it expires `TOKEN_TTL` later.
     pub iat: i64,
 }
 
 impl Call {
-    /// The click of `USER`'s `AGENT` that `DECISION` allows, minted at `T0`.
     pub fn click() -> Self {
         Self {
             decision_id: DECISION.into(),
@@ -108,7 +94,6 @@ impl Call {
         }
     }
 
-    /// The Action Hash of this call.
     pub fn hash(&self) -> [u8; 32] {
         hash_of(
             &self.user_id,
@@ -121,12 +106,10 @@ impl Call {
         )
     }
 
-    /// An action token for exactly this call, signed by [`token_key`].
     pub fn token(&self) -> String {
         self.token_signed_by(&token_key())
     }
 
-    /// An action token for exactly this call, signed by `key`.
     pub fn token_signed_by(&self, key: &SigningKey) -> String {
         let iat = u64::try_from(self.iat).unwrap();
         let claims = ActionClaims {
@@ -148,7 +131,6 @@ impl Call {
     }
 }
 
-/// The request the runtime builds for `call` once its (valid, unexpired) token was verified.
 pub fn signed_request(call: &Call) -> ActionRequest {
     ActionRequest {
         decision_id: call.decision_id.clone(),
@@ -166,14 +148,12 @@ pub fn signed_request(call: &Call) -> ActionRequest {
     }
 }
 
-/// An `Env` over a `Fixture` (a clock that moves only when told).
 pub fn env() -> Env<Fixture> {
     let f = Fixture::new();
     let (store, driver, clock) = (f.store.clone(), f.driver.clone(), f.clock.clone());
     build(f, &store, &driver, clock, DEFAULT_VM_CLAIM_TIMEOUT_SECS)
 }
 
-/// An `Env` over a `TimedFixture` (a clock on tokio time) whose claims live `secs` seconds.
 pub fn timed_env(secs: i64) -> Env<TimedFixture> {
     let f = TimedFixture::with_claim_timeout(secs);
     let (store, driver, clock) = (f.store.clone(), f.driver.clone(), f.clock.clone());
@@ -226,7 +206,6 @@ pub async fn run<F>(e: &Env<F>, req: &ActionRequest) -> Result<(), tonic::Status
     run_outcome(e, req).await.map(|_| ())
 }
 
-/// Runs `tool_ref` with `arguments` under a fresh ALLOW decision of `AGENT`.
 #[allow(clippy::result_large_err)]
 pub async fn run_tool<F>(
     e: &Env<F>,
@@ -236,7 +215,6 @@ pub async fn run_tool<F>(
     run_tool_decided(e, tool_ref, arguments, decision()).await
 }
 
-/// Runs `tool_ref` with `arguments` under a fresh decision of `AGENT` stored as `decision`.
 #[allow(clippy::result_large_err)]
 pub async fn run_tool_decided<F>(
     e: &Env<F>,
@@ -258,13 +236,11 @@ pub async fn run_tool_decided<F>(
         .await
 }
 
-/// `AGENT` starts a program called `web` on the VM its settings place it on.
 pub async fn start_web<F>(e: &Env<F>) {
     let args = json!({ "name": "web", "command": "python3 -m http.server" });
     run_tool(e, "computer@1:start_program", args).await.unwrap();
 }
 
-/// The reasons of every `computer.action_refused` event so far.
 pub fn refusal<F>(e: &Env<F>) -> Vec<String> {
     e.actions
         .events()

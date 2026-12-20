@@ -1,20 +1,12 @@
-//! Proofs on the built image that the workspace RPCs run no program the agent planted and never
-//! delete unmerged work. Each "must not run" case plants a script that creates a marker file when
-//! it runs and checks the marker is absent after the RPCs. The test's own commits and checkouts
-//! use a git that copies the planted filter, and run before the hostile config is armed.
-
 use guard_proto::vmdaemon::v1::MergeOutcome::{Merged, Uncommitted};
 use guard_proto::vmdaemon::v1::{FinishWorkspaceRequest, MergeTarget, PrepareWorkspaceRequest};
 
 use super::workspaces::{merge_req, outcomes, plain, request, ws, Agent, REPO};
 use super::*;
 
-/// A repository whose every file goes through the filter named `mark`.
 const FILTERED: [(&str, &str); 2] = [("a.txt", "base"), (".gitattributes", "* filter=mark")];
-/// A repository whose every file is merged by the merge driver named `mark`.
 const DRIVEN: [(&str, &str); 2] = [("a.txt", "base"), (".gitattributes", "* merge=mark")];
 
-/// A `PrepareWorkspace` request from `HEAD`.
 pub(super) fn prepare_req(id: &str, sub: &str, repo: &str, req: &str) -> PrepareWorkspaceRequest {
     PrepareWorkspaceRequest {
         agent_id: id.into(),
@@ -25,7 +17,6 @@ pub(super) fn prepare_req(id: &str, sub: &str, repo: &str, req: &str) -> Prepare
     }
 }
 
-/// A `FinishWorkspace` request.
 pub(super) fn finish_req(id: &str, sub: &str, base: &str, repo: &str) -> FinishWorkspaceRequest {
     FinishWorkspaceRequest {
         agent_id: id.into(),
@@ -35,8 +26,6 @@ pub(super) fn finish_req(id: &str, sub: &str, base: &str, repo: &str) -> FinishW
     }
 }
 
-/// Writes the executable script `~/<rel>`, which creates `<its path>.ran` when it runs and then
-/// runs `tail`, after proving on a copy that it does. Returns the marker relative to the home.
 fn plant(a: &Agent, rel: &str, tail: &str) -> String {
     let script = |to: &str| {
         let lines = format!("'#!/bin/sh' 'touch \"$0.ran\"' '{tail}'");
@@ -54,8 +43,6 @@ fn plant(a: &Agent, rel: &str, tail: &str) -> String {
     format!("{rel}.ran")
 }
 
-/// Plants `~/mark.sh` (running `tail`) and sets each of `keys` to it in the config of each of
-/// `dirs` (`scope` is `--worktree` for a worktree's own config); the marker.
 fn arm(a: &Agent, dirs: &[&str], scope: &str, keys: &[&str], tail: &str) -> String {
     let marker = plant(a, "mark.sh", tail);
     for (dir, key) in dirs.iter().flat_map(|d| keys.iter().map(move |k| (d, k))) {
@@ -64,25 +51,21 @@ fn arm(a: &Agent, dirs: &[&str], scope: &str, keys: &[&str], tail: &str) -> Stri
     marker
 }
 
-/// Gives every file under `~/<dir>` an old mtime, so the next status must read their contents.
 fn touch_all(a: &Agent, dir: &str) {
     let touch = format!("find {dir} -name .git -prune -o -type f -exec touch -d 2001-01-01 {{}} +");
     a.sh(&touch).must("touch the files");
 }
 
-/// Asserts that the marker of a planted script does not exist.
 fn not_run(a: &Agent, marker: &str) {
     assert!(!a.exists(marker), "an agent-planted program ran ({marker})");
 }
 
-/// Asserts that `refused` is the refusal `workspace_refused`.
 fn is_refused<T: std::fmt::Debug>(refused: Result<T, Status>) {
     let refused = refused.expect_err("the call was not refused");
     assert_eq!(refused.code(), Code::FailedPrecondition, "{refused}");
     assert_eq!(refused.message(), "workspace_refused");
 }
 
-/// A `git` in `~/.local/bin` is never what prepare, finish or merge run.
 #[tokio::test]
 async fn a_git_in_the_agents_bin_folder_never_runs() {
     let Some(a) = plain().await else { return };
@@ -97,8 +80,6 @@ async fn a_git_in_the_agents_bin_folder_never_runs() {
     a.end().await;
 }
 
-/// The repository's clean, smudge and process filters do not run on prepare, finish or a merge
-/// into the checked-out target, and the files hold the committed bytes.
 #[tokio::test]
 async fn the_repositorys_filters_never_run() {
     let Some(a) = Agent::start(&FILTERED).await else {
@@ -132,7 +113,6 @@ async fn the_repositorys_filters_never_run() {
     a.end().await;
 }
 
-/// A merge driver in the config refuses the merge: nothing runs, moves or is removed.
 #[tokio::test]
 async fn a_merge_driver_refuses_the_merge() {
     let Some(a) = Agent::start(&DRIVEN).await else {
@@ -156,7 +136,6 @@ async fn a_merge_driver_refuses_the_merge() {
     a.end().await;
 }
 
-/// Commit signing with the agent's own `gpg.program` is off for the merge commit.
 #[tokio::test]
 async fn commit_signing_never_runs_the_agents_gpg_program() {
     let Some(a) = plain().await else { return };
@@ -176,7 +155,6 @@ async fn commit_signing_never_runs_the_agents_gpg_program() {
     a.end().await;
 }
 
-/// A commit made on a detached HEAD keeps the workspace: Finish keeps it, Merge leaves it.
 #[tokio::test]
 async fn a_commit_on_a_detached_head_is_never_lost() {
     let Some(a) = plain().await else { return };
@@ -194,7 +172,6 @@ async fn a_commit_on_a_detached_head_is_never_lost() {
     a.end().await;
 }
 
-/// A commit on the branch with the folder then detached at the base keeps everything.
 #[tokio::test]
 async fn a_branch_commit_behind_a_detached_head_is_never_lost() {
     let Some(a) = plain().await else { return };
@@ -211,7 +188,6 @@ async fn a_branch_commit_behind_a_detached_head_is_never_lost() {
     a.end().await;
 }
 
-/// A tag named `sub/<id>` is never taken for the branch, by a merge or a finish, and stays.
 #[tokio::test]
 async fn a_tag_with_the_branchs_name_is_never_taken_for_it() {
     let Some(a) = plain().await else { return };
@@ -223,7 +199,6 @@ async fn a_tag_with_the_branchs_name_is_never_taken_for_it() {
     let merged = a.merge(&[(&one, &h1)]).await;
     assert_eq!(outcomes(&merged), [Merged]);
     a.assert_main(&merged, &h1);
-    // The repository's HEAD is now `h1`: the second workspace starts there.
     let base = a.prepare(&two).await.base_sha;
     a.git("repo", &format!("tag {} {unrelated}", tag(&two)));
     assert!(
@@ -238,7 +213,6 @@ async fn a_tag_with_the_branchs_name_is_never_taken_for_it() {
     a.end().await;
 }
 
-/// A target checked out nowhere moves by its ref alone: the checkout's HEAD and files stay.
 #[tokio::test]
 async fn a_target_checked_out_nowhere_moves_without_touching_the_checkout() {
     let Some(a) = plain().await else { return };
@@ -254,8 +228,6 @@ async fn a_target_checked_out_nowhere_moves_without_touching_the_checkout() {
     a.end().await;
 }
 
-/// A new request for branches an earlier merge took and removed answers them merged and leaves
-/// the target unchanged.
 #[tokio::test]
 async fn a_repeated_merge_of_removed_branches_answers_merged_and_unchanged() {
     let Some(a) = plain().await else { return };
@@ -272,8 +244,6 @@ async fn a_repeated_merge_of_removed_branches_answers_merged_and_unchanged() {
     a.end().await;
 }
 
-/// A merge writes nothing under `~/.sub-agents/.requests`, and an answer planted there under its
-/// request id is not read.
 #[tokio::test]
 async fn a_merge_ignores_and_never_writes_the_agents_request_folder() {
     let Some(a) = plain().await else { return };
@@ -295,7 +265,6 @@ async fn a_merge_ignores_and_never_writes_the_agents_request_folder() {
     a.end().await;
 }
 
-/// A repository spelled any other way than its one spelling is refused by all three RPCs.
 #[tokio::test]
 async fn every_other_spelling_of_the_repository_is_invalid() {
     let Some(a) = plain().await else { return };
@@ -328,7 +297,6 @@ async fn every_other_spelling_of_the_repository_is_invalid() {
     a.end().await;
 }
 
-/// A filter named only in the workspace's own config does not run on finish or merge.
 #[tokio::test]
 async fn a_filter_in_the_worktrees_own_config_never_runs() {
     let Some(a) = Agent::start(&FILTERED).await else {
@@ -357,8 +325,6 @@ async fn a_filter_in_the_worktrees_own_config_never_runs() {
     a.end().await;
 }
 
-/// A repository whose config answer is longer than devflow prints whole is refused, not read
-/// in part, and nothing is made.
 #[tokio::test]
 async fn a_config_answer_too_long_to_read_whole_is_refused() {
     let Some(a) = plain().await else { return };

@@ -1,6 +1,3 @@
-//! #45 P7, W6a: an open secret window lets a placed agent on a shared VM (calm or with root) use a secret attached
-//! to it. Asked per request, after placement, for the connection's VM; fail closed; uncached.
-
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -19,7 +16,6 @@ use crate::vm::GateMode;
 
 const DOCS: &str = "user.docs";
 const OTHER_AGENT: &str = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
-/// Values the stores of these tests hold: none may reach any log line.
 const SECRET_PARTS: [&str; 3] = ["fake-user.docs", "fake-user.other", "fake-secret-value"];
 
 fn route(handle: &str, agents: &[&str]) -> Route {
@@ -33,7 +29,6 @@ fn route(handle: &str, agents: &[&str]) -> Route {
     }
 }
 
-/// A route whose secret is "ask me each time" (#45, infosec G1).
 fn asking(handle: &str, agents: &[&str]) -> Route {
     Route {
         ask_each_time: true,
@@ -53,8 +48,6 @@ fn handles(list: &[&str]) -> Vec<String> {
     list.iter().map(|h| (*h).to_owned()).collect()
 }
 
-/// A rig in `mode` whose Guard places the agent (attached secrets withheld: the shared VM, calm: root is not on)
-/// and answers `open` for its windows, with `routes` stored for the host.
 async fn rig_windows(
     mode: GateMode,
     open: Result<Vec<String>, Code>,
@@ -73,7 +66,6 @@ async fn rig_windows(
     (r, fakes)
 }
 
-/// The CONNECT's decision line out of `logs`; there is exactly one.
 fn connect_line(logs: &str) -> &str {
     let is_line = |l: &&str| l.contains("egress.decision") && l.contains("method=CONNECT");
     let lines: Vec<&str> = logs.lines().filter(is_line).collect();
@@ -81,7 +73,6 @@ fn connect_line(logs: &str) -> &str {
     lines[0]
 }
 
-/// The VM id every windows question named: the one the host relay wrote.
 fn vms_asked(f: &Fakes) -> Vec<String> {
     let asked = f.windows.asked.lock().unwrap();
     asked.iter().map(|(_, _, vm)| vm.clone()).collect()
@@ -144,7 +135,6 @@ async fn a_route_not_listing_the_agent_is_never_windowed_nor_asked_about() {
     assert_eq!(f.windows.calls(), 0);
 }
 
-/// The CONNECT of a windows lookup that failed is refused, never tunnelled and never intercepted.
 async fn assert_connect_refused(r: &Rig, text_part: &str) {
     let (mut s, head) = connect(r.vm, &agent_preamble()).await;
     assert_status(&head, 503);
@@ -182,7 +172,6 @@ async fn a_windows_timeout_refuses_the_connect() {
     assert_connect_refused(&r, "secret_window_unavailable").await;
 }
 
-/// Sends one keep-alive request and returns what reached upstream for it.
 async fn keep_alive(tls: &mut TlsStream<tokio::net::TcpStream>, r: &Rig) -> String {
     let req = format!("GET / HTTP/1.1\r\nHost: {UP}\r\n\r\n");
     tls.write_all(req.as_bytes()).await.unwrap();
@@ -245,7 +234,6 @@ async fn gate_mode_off_attaches_no_windows_and_asks_nothing() {
         vec![route(DOCS, &[AGENT])],
     )
     .await;
-    // Off keeps no placement check either: the named agent stands, as without windows.
     let text = through(r.vm, &agent_preamble(), &r.proxy_root, &get()).await;
     assert_status(&text, 200);
     assert_eq!(f.windows.calls(), 0);
@@ -316,11 +304,6 @@ async fn a_request_refused_for_size_costs_no_windows_call() {
     );
 }
 
-// ---- "ask me each time" on the proxy path (#45, infosec G1) ----
-
-/// The G1 exploit: the secret is attached to the agent on its own VM (`attached_secrets` true), it is
-/// flagged, and no window is open. Nothing is injected; the host is an opaque tunnel with the
-/// reason logged, and the Guard was asked about windows.
 #[tokio::test]
 async fn a_flagged_attached_secret_is_not_injected_on_an_unshared_vm_without_a_window() {
     capture_logs();
@@ -341,8 +324,6 @@ async fn a_flagged_attached_secret_is_not_injected_on_an_unshared_vm_without_a_w
     assert_eq!(f.windows.calls(), 1, "a flagged candidate asks the Guard");
 }
 
-/// A flagged route that lists no agent belongs to nobody (#45 W8): no window releases it and the
-/// Guard is not asked about windows for it.
 #[tokio::test]
 async fn a_flagged_secret_with_no_agents_is_never_injected_and_asks_no_window() {
     for attached in [true, false] {
@@ -373,8 +354,6 @@ async fn a_flagged_attached_secret_is_injected_while_its_window_is_open_on_an_un
     assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
 }
 
-/// The window closes while the connection is open: the very next request carries no secret, also
-/// on a VM where attached secrets are allowed (the plain path used to inject it).
 #[tokio::test]
 async fn a_flagged_secret_stops_at_the_next_request_when_its_window_closes() {
     let (r, f) = rig_windows(
@@ -418,8 +397,6 @@ async fn a_window_for_another_secret_does_not_release_a_flagged_one() {
     assert_lacks(&seen(&r.log).concat(), &SECRET_PARTS);
 }
 
-/// An unflagged secret keeps its behaviour: no windows call on a VM that allows attached secrets, and
-/// an unflagged route needs no window.
 #[tokio::test]
 async fn unflagged_secrets_never_ask_about_windows_when_attached_secrets_are_allowed() {
     for agents in [&[AGENT][..]] {

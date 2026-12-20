@@ -15,9 +15,6 @@ import { dirname, join } from 'node:path';
 import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// deploy/install.sh --pull (prebuilt ghcr images). The REAL script runs against a scratch copy of the repository
-// with a fake `docker` (and `ss`, `uname`) first on PATH. The fake answers the preflight, records every call
-// and can fail a `docker pull`. Nothing here proves that Docker, Compose or ghcr behave that way.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const DOMAIN = 'magnet.example.com';
 const TAG = 'a'.repeat(40);
@@ -40,7 +37,6 @@ after(() => {
   for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
 });
 
-/** A scratch repository with the files install.sh reads and the fakes. */
 function harness() {
   const dir = mkdtempSync(join(tmpdir(), 'magnet-pull-'));
   tmpDirs.push(dir);

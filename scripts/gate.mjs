@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Local merge gate: runs the whole gate in a fixed order, fails fast, writes a result tied to the
- * commit (test-results/gate/<sha>.json and latest.json) and renders a SHA-bound block for the PR body.
- * Usage: pnpm gate [--pr <n>] [--allow-dirty]   (see docs/conventions/merge-gate.md)
- * Every subprocess, git and gh call goes through an injectable runner.
- */
 import console from 'node:console';
 import { spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -30,7 +24,6 @@ export const SCHEMA = 1;
 const SHORT_SHA = 7;
 const ARGS_OFFSET = 2;
 const FAIL_EXIT = 1;
-/** Service variables cleared for the unit `test` step (undefined removes the variable). */
 const UNIT_ENV_CLEARED = {
   DATABASE_URL: undefined,
   TEMPORAL_TEST_SERVER: undefined,
@@ -49,11 +42,9 @@ const UNIT_ENV_CLEARED = {
   VITEST_SUITE: 'unit',
 };
 const USAGE_EXIT = 2;
-/** Branch whose gate always runs everything. */
 const MAIN_BRANCH = 'main';
 const DEPLOY_PATHS = ['deploy/', 'docker-compose.yml', 'scripts/gen-deploy.mjs'];
 
-/** Environment the gate needs, with the README "Integration tests" fix for each. */
 export const REQUIRED_ENV = [
   [
     'DATABASE_URL',
@@ -87,10 +78,6 @@ export const REQUIRED_ENV = [
     'set it explicitly, e.g. TEMPORAL_TEST_SERVER=1; the gate does not use the silent default',
   ],
 ];
-/**
- * Tools that must be on PATH. buf is not listed: `pnpm install` provides it through the
- * `@bufbuild/buf` devDependency of packages/guard-proto, and `lint:buf` runs it from there.
- */
 export const REQUIRED_TOOLS = [['cargo', 'install the Rust toolchain (rustup)']];
 
 const zeroCounts = () => ({
@@ -99,13 +86,6 @@ const zeroCounts = () => ({
   cargo: { passed: 0, ignored: 0, failed: 0 },
 });
 
-/**
- * Real runner: spawn a command, capture stdout/stderr and optionally echo them.
- * @param {string} cmd - executable.
- * @param {string[]} args - arguments.
- * @param {{cwd?: string, env?: NodeJS.ProcessEnv, tee?: boolean}} [opts] - options.
- * @returns {Promise<{status: number | null, stdout: string, stderr: string}>} result.
- */
 export function execRunner(cmd, args, opts = {}) {
   return new Promise((done) => {
     const child = spawn(cmd, args, {
@@ -128,11 +108,6 @@ export function execRunner(cmd, args, opts = {}) {
   });
 }
 
-/**
- * Parse the CLI arguments.
- * @param {string[]} argv - arguments after the script name.
- * @returns {{pr?: string, allowDirty: boolean, error?: string}} options or a usage error.
- */
 export function parseArgs(argv) {
   const out = { allowDirty: false };
   const args = argv.filter((a) => a !== '--');
@@ -149,12 +124,6 @@ export function parseArgs(argv) {
   return out;
 }
 
-/**
- * Check the environment and tools. Names every missing item in one message.
- * @param {NodeJS.ProcessEnv} env - environment to check.
- * @param {(cmd: string, args: string[]) => Promise<{status: number | null, stdout: string}>} probe - runs a tool.
- * @returns {Promise<{missing: string[], message: string, cargo: string}>} result; message is empty when nothing is missing.
- */
 export async function preflight(env, probe) {
   const lines = REQUIRED_ENV.filter(([name]) => !env[name]).map(([n, hint]) => `${n}: ${hint}`);
   let cargo = 'unknown';
@@ -170,21 +139,10 @@ export async function preflight(env, probe) {
   return { missing: lines, message, cargo };
 }
 
-/**
- * Whether a changed-file list touches the deploy manifests.
- * @param {string[]} files - repo-relative changed paths.
- * @returns {boolean} true when deploy:check applies.
- */
 export function touchesDeploy(files) {
   return files.some((f) => DEPLOY_PATHS.some((p) => (p.endsWith('/') ? f.startsWith(p) : f === p)));
 }
 
-/**
- * Read the PR head and body through gh.
- * @param {object} d - gate dependencies.
- * @param {string} pr - PR number.
- * @returns {Promise<{headRefOid: string, body: string}>} PR head and body.
- */
 async function fetchPr(d, pr) {
   const res = await d.runner('gh', ['pr', 'view', pr, '--json', 'headRefOid,body'], {
     cwd: d.root,
@@ -193,25 +151,11 @@ async function fetchPr(d, pr) {
   return JSON.parse(res.stdout);
 }
 
-/**
- * Describe why a PR head does not match the commit the gate ran on.
- * @param {string} pr - PR number.
- * @param {string} head - PR head sha.
- * @param {string} sha - HEAD sha.
- * @returns {string | undefined} refusal message, or undefined when they match.
- */
 function headMismatch(pr, head, sha) {
   if (head === sha) return undefined;
   return `gate: PR #${pr} head ${head.slice(0, SHORT_SHA)} differs from HEAD ${sha.slice(0, SHORT_SHA)}; push your commits (or check out the PR head) and rerun pnpm gate --pr ${pr}`;
 }
 
-/**
- * Splice the block into the PR body with gh, after re-checking the PR head.
- * @param {object} d - gate dependencies.
- * @param {string} pr - PR number.
- * @param {object} result - finished, clean gate result.
- * @returns {Promise<number>} exit code.
- */
 async function updatePr(d, pr, result) {
   const view = await fetchPr(d, pr);
   const mismatch = headMismatch(pr, view.headRefOid, result.sha);
@@ -240,11 +184,6 @@ async function updatePr(d, pr, result) {
   return 0;
 }
 
-/**
- * Read the current commit, branch, merge-base, dirtiness and changed files through git.
- * @param {object} d - gate dependencies.
- * @returns {Promise<{sha: string, branch: string, baseSha: string | null, dirty: boolean, changed: string[] | null}>} git state.
- */
 async function gitInfo(d) {
   const git = async (args) => d.runner('git', args, { cwd: d.root });
   const sha = (await git(['rev-parse', 'HEAD'])).stdout.trim();
@@ -257,11 +196,6 @@ async function gitInfo(d) {
   return { sha, branch, baseSha, dirty, changed };
 }
 
-/**
- * Count one directory of Vitest reports, zeros when it holds none.
- * @param {string} dir - report directory.
- * @returns {{passed: number, skipped: number, failed: number}} counts.
- */
 function vitestCounts(dir) {
   try {
     const { passed, skipped, failed } = summarizeDir(dir);
@@ -271,13 +205,6 @@ function vitestCounts(dir) {
   }
 }
 
-/**
- * Check the collected counts for skipped, ignored, failed or missing tests.
- * @param {ReturnType<typeof zeroCounts>} tests - counts collected so far.
- * @param {{unit: boolean, integration: boolean}} required - suites that must report at least one
- *   test. An affected run may legitimately report none (no Vitest package affected).
- * @returns {string} problems joined, empty when there are none.
- */
 function skippedProblems(tests, required) {
   const problems = [];
   for (const k of ['unit', 'integration']) {
@@ -291,14 +218,6 @@ function skippedProblems(tests, required) {
   return problems.join('; ');
 }
 
-/**
- * Decide what the gate tests: everything on main (or when no merge-base is known), otherwise what
- * scripts/affected.mjs says the branch affects - which is itself everything on a trigger path, an
- * unknown path or a git / cargo failure.
- * @param {object} d - gate dependencies.
- * @param {{branch: string, baseSha: string | null}} git - git state.
- * @returns {object} affected set: full, pnpm, cargo, integration, deploy, reason.
- */
 function resolveScope(d, git) {
   if (git.branch === MAIN_BRANCH)
     return { ...d.affected(['--full']), reason: `on ${MAIN_BRANCH}: full run` };
@@ -306,14 +225,6 @@ function resolveScope(d, git) {
   return d.affected(['--base', git.baseSha]);
 }
 
-/**
- * Build the fixed step list after the preflight.
- * @param {object} git - result of gitInfo.
- * @param {{unit: string, integration: string}} dirs - Vitest report directories.
- * @param {ReturnType<typeof zeroCounts>} tests - counts, filled in by the test steps.
- * @param {{full: boolean, integration: boolean}} scope - affected set from resolveScope.
- * @returns {object[]} step specs.
- */
 function planSteps(git, dirs, tests, scope) {
   const collect = (key, dir) => (res) => {
     tests[key] = vitestCounts(dir);
@@ -326,8 +237,6 @@ function planSteps(git, dirs, tests, scope) {
     { name: 'install', cmd: 'pnpm', args: ['install', '--frozen-lockfile'] },
     ...LINT_STEPS.map((s) => ({ name: `lint:${s.name}`, cmd: s.cmd, args: s.args })),
     { name: 'typecheck', cmd: 'pnpm', args: ['typecheck'] },
-    // The `test:integration` suites reach the base DATABASE_URL, so a fresh database must be
-    // migrated before them (idempotent: applied migrations are skipped).
     { name: 'db:migrate', cmd: 'pnpm', args: ['db:migrate'] },
     {
       name: 'test',
@@ -363,12 +272,6 @@ function planSteps(git, dirs, tests, scope) {
   ];
 }
 
-/**
- * Run one planned step and record it.
- * @param {object} d - gate dependencies.
- * @param {object} spec - step spec from planSteps.
- * @returns {Promise<object>} step record.
- */
 async function runStep(d, spec) {
   const started = d.now().getTime();
   const done = (status, exitCode, reason) => {
@@ -385,19 +288,12 @@ async function runStep(d, spec) {
     mkdirSync(spec.reports, { recursive: true });
   }
   const env = { ...d.env, REQUIRE_INTEGRATION_SERVICES: '1', ...spec.env };
-  // A step env value of undefined removes the variable (the unit `test` step runs without services).
   for (const [key, value] of Object.entries(env)) if (value === undefined) delete env[key];
   const res = await d.runner(spec.cmd, spec.args, { cwd: d.root, env, tee: true });
   spec.collect?.(res);
   return res.status === 0 ? done('passed', 0) : done('failed', res.status ?? FAIL_EXIT);
 }
 
-/**
- * Write the result to test-results/gate/<sha>.json and latest.json.
- * @param {string} root - repo root.
- * @param {object} result - gate result.
- * @returns {void}
- */
 function writeResult(root, result) {
   const dir = join(root, 'test-results', 'gate');
   mkdirSync(dir, { recursive: true });
@@ -406,11 +302,6 @@ function writeResult(root, result) {
   writeFileSync(join(dir, 'latest.json'), text);
 }
 
-/**
- * Build the result object.
- * @param {object} parts - pieces collected during the run.
- * @returns {object} gate result (schema 1).
- */
 function buildResult({ git, d, startedAt, versions, steps, tests, affected }) {
   return {
     schema: SCHEMA,
@@ -427,13 +318,6 @@ function buildResult({ git, d, startedAt, versions, steps, tests, affected }) {
   };
 }
 
-/**
- * Run the planned steps in order; the first failure stops the run and the rest become not_run.
- * @param {object} d - gate dependencies.
- * @param {object[]} specs - step specs.
- * @param {object[]} steps - records so far (mutated).
- * @returns {Promise<object | undefined>} the failed step record, if any.
- */
 async function runPlan(d, specs, steps) {
   let failed;
   for (const spec of specs) {
@@ -455,11 +339,6 @@ async function runPlan(d, specs, steps) {
   return failed;
 }
 
-/**
- * Fill in defaults for the injectable dependencies.
- * @param {object} opts - caller options.
- * @returns {object} full dependencies.
- */
 function withDefaults(opts) {
   return {
     affected: (argv) => resolveAffectedHere(argv, opts.env ?? process.env),
@@ -475,14 +354,6 @@ function withDefaults(opts) {
   };
 }
 
-/**
- * Finish a run: write the result, print the outcome and optionally post it to the PR.
- * @param {object} d - gate dependencies.
- * @param {object} args - parsed arguments.
- * @param {object} result - finished result.
- * @param {object | undefined} failed - failed step, if any.
- * @returns {Promise<{exitCode: number, result: object, block: string}>} outcome.
- */
 async function finish(d, args, result, failed) {
   writeResult(d.root, result);
   const block = renderBlock(result);
@@ -493,13 +364,6 @@ async function finish(d, args, result, failed) {
   return { exitCode, result, block };
 }
 
-/**
- * Decide whether the gate must refuse before running any step (dirty worktree, PR head mismatch).
- * @param {object} d - gate dependencies.
- * @param {{pr?: string, allowDirty: boolean}} args - parsed arguments.
- * @param {{sha: string, dirty: boolean}} git - git state.
- * @returns {Promise<string | undefined>} refusal message, or undefined to go ahead.
- */
 async function refusal(d, args, git) {
   if (git.dirty && !args.allowDirty) {
     return 'gate: refusing to run on a dirty worktree (the result must describe the commit); commit or stash, or pass --allow-dirty (the result is then marked dirty and can never verify)';
@@ -511,13 +375,6 @@ async function refusal(d, args, git) {
   return headMismatch(args.pr, view.headRefOid, git.sha);
 }
 
-/**
- * Record the preflight as the first step; when it failed, every other step is not_run.
- * @param {object} d - gate dependencies.
- * @param {{missing: string[], message: string}} pre - preflight outcome.
- * @param {object[]} specs - the remaining step specs.
- * @returns {{steps: object[], failed: object | undefined}} step records and the failed step.
- */
 function preflightSteps(d, pre, specs) {
   const ok = pre.missing.length === 0;
   const first = {
@@ -539,12 +396,6 @@ function preflightSteps(d, pre, specs) {
   return { steps: [first, ...rest], failed: first };
 }
 
-/**
- * Run the gate.
- * @param {object} [opts] - dependencies: argv, env, runner, root, now, nodeVersion, log, err,
- *   affected (resolves the affected set from scripts/affected.mjs arguments).
- * @returns {Promise<{exitCode: number, result?: object, block?: string}>} outcome.
- */
 export async function runGate(opts = {}) {
   const d = withDefaults(opts);
   const args = parseArgs(d.argv);

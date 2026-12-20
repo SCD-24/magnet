@@ -2,17 +2,13 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, signIn } from './support/a11y';
 import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
-/** Header buttons: the agent-panel toggle and the model badge. */
 const HEADER_BUTTONS = 2;
 const PAGE_NAMES = ['Account', 'Appearance', 'About'];
 const LOGIN_HEADING = 'Mock identity provider login';
 const DESKTOP = { width: 1280, height: 800 };
-/** Tablet width, where the rail is a 64px icon rail. */
 const COLLAPSED = { width: 700, height: 800 };
 const MOBILE = { width: 390, height: 844 };
-/** The avatar must sit in this lowest fraction of the rail on desktop. */
 const BOTTOM_FRACTION = 0.25;
-/** Horizontal slack for the avatar being at the left of the rail. */
 const LEFT_SLACK = 64;
 
 const trigger = (page: Page): Locator => page.getByRole('button', { name: MENU_TRIGGER });
@@ -187,13 +183,11 @@ async function signOut(page: Page): Promise<void> {
   await expect(page.getByRole('heading', { name: LOGIN_HEADING })).toBeVisible();
 }
 
-/** Reads the app origin's storage from a static JSON file, which never boots the app (no sign-in). */
 async function storageAfterSignOut(page: Page): Promise<string[]> {
   await page.goto('/healthz.json');
   return storageKeys(page);
 }
 
-/** Restores the mock IdP session so later specs still sign in silently. */
 test.afterEach(async ({ request }) => {
   await request.post(`${MOCK_URL}/__mock/reset`);
 });

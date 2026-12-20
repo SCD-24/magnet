@@ -1,5 +1,3 @@
-//! OAuth provider settings: listed-connector files plus the client registration held for each.
-
 use std::collections::HashMap;
 use std::error::Error;
 use std::path::Path;
@@ -9,40 +7,26 @@ use serde::Deserialize;
 
 use crate::vault::Secret;
 
-/// Redirect URI registered with every provider.
 pub const REDIRECT_URI_ENV: &str = "OAUTH_REDIRECT_URI";
-/// Directory of listed-connector JSON files (`services/tool-mcp-registry/connectors`).
 pub const CONNECTORS_DIR_ENV: &str = "OAUTH_CONNECTORS_DIR";
-/// `auth.type` of listed connectors that sign in with OAuth.
 const OAUTH2_AUTH_TYPE: &str = "oauth2";
-/// Scheme every provider endpoint must use.
 const HTTPS: &str = "https";
 
 pub type BoxError = Box<dyn Error>;
-/// Reads one environment variable; injected so tests need no process environment.
 pub type Env<'a> = &'a dyn Fn(&str) -> Option<String>;
 
-/// OAuth settings of one listed connector, plus the client registration held for it.
 #[derive(Debug, Clone)]
 pub struct Provider {
-    /// Authorization endpoint the user is sent to.
     pub authorize_url: Url,
-    /// Token endpoint the code is exchanged at.
     pub token_url: Url,
-    /// Scopes always requested.
     pub read_scopes: Vec<String>,
-    /// Scopes added when writing is enabled.
     pub write_scopes: Vec<String>,
-    /// The only host the access token may be sent to: the connector endpoint's host.
     pub host: String,
-    /// Client id of the app registration.
     pub client_id: String,
-    /// Client secret of the app registration.
     pub client_secret: Secret,
 }
 
 impl Provider {
-    /// Read scopes, plus write scopes when `write` is set, each once, space separated.
     fn scopes(&self, write: bool) -> String {
         let extra: &[String] = if write { &self.write_scopes } else { &[] };
         let mut out: Vec<&str> = Vec::new();
@@ -54,7 +38,6 @@ impl Provider {
         out.join(" ")
     }
 
-    /// The URL the user visits to grant access; `challenge` is the PKCE S256 challenge.
     pub fn authorize_url(
         &self,
         redirect_uri: &str,
@@ -75,18 +58,13 @@ impl Provider {
     }
 }
 
-/// Settings of the `OAuthFlow` service.
 #[derive(Debug, Clone)]
 pub struct FlowConfig {
-    /// Listed connectors that can sign in, by listed id.
     pub providers: HashMap<String, Provider>,
-    /// Redirect URI registered with every provider.
     pub redirect_uri: String,
 }
 
 impl FlowConfig {
-    /// Reads `OAUTH_REDIRECT_URI` and the listed connectors in `OAUTH_CONNECTORS_DIR`;
-    /// `None` when either is unset.
     pub fn from_env(env: Env<'_>) -> Result<Option<Self>, BoxError> {
         let (Some(redirect_uri), Some(dir)) = (env(REDIRECT_URI_ENV), env(CONNECTORS_DIR_ENV))
         else {
@@ -100,7 +78,6 @@ impl FlowConfig {
     }
 }
 
-/// A listed-connector file; only the fields the broker needs.
 #[derive(Deserialize)]
 struct Listed {
     id: String,
@@ -123,7 +100,6 @@ struct ListedAuth {
     write_scopes: Vec<String>,
 }
 
-/// `OAUTH_CLIENT_<kind>_<LISTED_ID>`, e.g. `OAUTH_CLIENT_SECRET_GITHUB`.
 fn client_env(kind: &str, listed_id: &str) -> String {
     let id = listed_id.to_ascii_uppercase().replace('-', "_");
     format!("OAUTH_CLIENT_{kind}_{id}")
@@ -137,7 +113,6 @@ fn https_url(s: &str) -> Result<Url, BoxError> {
     Ok(url)
 }
 
-/// `host` or `host:port` of `endpoint`.
 fn endpoint_host(endpoint: &str) -> Result<String, BoxError> {
     let url = https_url(endpoint)?;
     let host = url.host_str().unwrap_or_default();
@@ -146,7 +121,6 @@ fn endpoint_host(endpoint: &str) -> Result<String, BoxError> {
         .map_or(host.to_owned(), |port| format!("{host}:{port}")))
 }
 
-/// The provider of `listed`; `None` when it does not use OAuth or has no client registration.
 fn provider(listed: Listed, env: Env<'_>) -> Result<Option<Provider>, BoxError> {
     if listed.auth.kind != OAUTH2_AUTH_TYPE {
         return Ok(None);
@@ -169,7 +143,6 @@ fn provider(listed: Listed, env: Env<'_>) -> Result<Option<Provider>, BoxError> 
     }))
 }
 
-/// Every OAuth listed connector in `dir` that has a client registration in `env`.
 fn load_providers(dir: &Path, env: Env<'_>) -> Result<HashMap<String, Provider>, BoxError> {
     let mut providers = HashMap::new();
     for entry in std::fs::read_dir(dir)? {

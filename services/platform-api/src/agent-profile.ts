@@ -9,7 +9,6 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
-// Instructions may be 32768 characters (up to 4 bytes each as UTF-8) plus JSON escaping.
 const MAX_BODY_BYTES = 262_144;
 const MAX_INT32 = 2_147_483_647;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
@@ -37,17 +36,6 @@ function validate(res: ServerResponse, raw: unknown): ProfileInput | undefined {
   };
 }
 
-/**
- * Handle PATCH /v1/agents/:id: change the agent's title, description and/or instructions.
- * Answers 200 with the agent as GET returns it, 400 `invalid_body`/`invalid_id`, 404 for an agent
- * the caller does not own, 409 `version_conflict` (carrying the current agent) when
- * `expected_version` is stale, and 503 `registry_unavailable`/`agent_admin_unavailable`.
- * @param deps - registry clients.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param req - request.
- * @param res - response.
- */
 export async function patchAgentProfile(
   deps: AgentModelDeps,
   userId: string,
@@ -85,7 +73,6 @@ function request(userId: string, agentId: string, input: ProfileInput) {
   };
 }
 
-// The save is committed: a read-back failure must not be reported as a failed save.
 async function sendSaved(
   deps: AgentModelDeps,
   userId: string,

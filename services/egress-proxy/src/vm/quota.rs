@@ -1,6 +1,3 @@
-//! Per-VM limits: concurrent connections and bytes in a rolling 24 h window.
-//! Counters are in-memory per proxy process and reset on restart.
-
 use std::collections::HashMap;
 use std::io;
 use std::pin::Pin;
@@ -13,24 +10,18 @@ use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
 use crate::decision::{ReasonCode, VM_BYTE_BUDGET, VM_CONNECTION_CAP};
 
-/// Number of buckets in the byte window.
 const BUCKET_COUNT: usize = 24;
-/// [`BUCKET_COUNT`] as a bucket-hour span.
 const BUCKETS: u64 = BUCKET_COUNT as u64;
-/// Width of one bucket (one hour).
 const BUCKET_SECS: u64 = 3_600;
 
-/// Monotonic time since an arbitrary origin; injectable for tests.
 pub type Clock = Arc<dyn Fn() -> Duration + Send + Sync>;
 
-/// The process clock: time since this call.
 #[must_use]
 pub fn monotonic() -> Clock {
     let origin = Instant::now();
     Arc::new(move || origin.elapsed())
 }
 
-/// One VM's usage: open connections and `(hour, bytes)` buckets.
 #[derive(Default)]
 struct Usage {
     conns: usize,
@@ -65,7 +56,6 @@ struct Table {
     swept: u64,
 }
 
-/// Per-VM connection and byte limits, keyed by the preamble `vm_id`.
 pub struct VmQuota {
     max_conns: usize,
     budget: u64,
@@ -74,7 +64,6 @@ pub struct VmQuota {
 }
 
 impl VmQuota {
-    /// Limits of `max_conns` open connections and `budget` bytes per window.
     #[must_use]
     pub fn new(max_conns: usize, budget: u64, clock: Clock) -> Self {
         Self {
@@ -93,11 +82,6 @@ impl VmQuota {
         self.table.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Takes a connection slot for `vm_id`, released when the slot drops.
-    ///
-    /// # Errors
-    /// `vm_byte_budget` once the window total reached the budget, else
-    /// `vm_connection_cap` when `vm_id` already holds the maximum.
     pub fn try_acquire(self: &Arc<Self>, vm_id: &str) -> Result<VmSlot, ReasonCode> {
         let hour = self.hour();
         let mut table = self.lock();
@@ -119,7 +103,6 @@ impl VmQuota {
         })
     }
 
-    /// Number of VMs currently tracked.
     #[must_use]
     pub fn tracked(&self) -> usize {
         self.lock().vms.len()
@@ -146,14 +129,12 @@ impl VmQuota {
     }
 }
 
-/// One open connection of a VM; dropping it frees the slot.
 pub struct VmSlot {
     quota: Arc<VmQuota>,
     vm_id: String,
 }
 
 impl VmSlot {
-    /// Counts `n` bytes; false once the window total is over the budget.
     #[must_use]
     pub fn charge(&self, n: u64) -> bool {
         self.quota.charge(&self.vm_id, n)
@@ -166,7 +147,6 @@ impl Drop for VmSlot {
     }
 }
 
-/// A tunnel's slot plus whether the budget or the gate cut it.
 pub struct TunnelMeter {
     slot: VmSlot,
     cut: AtomicBool,
@@ -174,7 +154,6 @@ pub struct TunnelMeter {
 }
 
 impl TunnelMeter {
-    /// Meters a tunnel holding `slot`.
     #[must_use]
     pub fn new(slot: VmSlot) -> Self {
         Self {
@@ -184,12 +163,10 @@ impl TunnelMeter {
         }
     }
 
-    /// Fails every later read and write, which ends the tunnel with its byte counts intact.
     pub fn sever(&self, cause: &'static str) {
         let _ = self.severed.set(cause);
     }
 
-    /// Why the tunnel was severed, if it was.
     #[must_use]
     pub fn severed(&self) -> Option<&'static str> {
         self.severed.get().copied()
@@ -199,22 +176,18 @@ impl TunnelMeter {
         self.severed().map(io::Error::other)
     }
 
-    /// True once a read was refused because the budget is spent.
     #[must_use]
     pub fn was_cut(&self) -> bool {
         self.cut.load(Ordering::Relaxed)
     }
 }
 
-/// Stream adapter charging every byte read to a [`TunnelMeter`]; a read
-/// that crosses the budget fails, which ends the tunnel.
 pub struct Metered<S> {
     inner: S,
     meter: Arc<TunnelMeter>,
 }
 
 impl<S> Metered<S> {
-    /// Wraps `inner`.
     pub fn new(inner: S, meter: Arc<TunnelMeter>) -> Self {
         Self { inner, meter }
     }

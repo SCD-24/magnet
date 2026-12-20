@@ -1,5 +1,3 @@
-//! Approved retries against a judge that answers ASK or BLOCK (DB-gated on `DATABASE_URL`).
-//! Judge-down and new-deny-rule retries live in `approvals.rs`.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -21,7 +19,6 @@ impl IntentJudge for FixedJudge {
     }
 }
 
-/// Asks via the grant, approves, then retries against a judge answering `verdict`.
 async fn approved_retry(verdict: JudgeVerdict) -> Option<(Seed, Harness, String, Outcome)> {
     let pool = connect().await?;
     let seed = Seed::new(pool.clone()).await;

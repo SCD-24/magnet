@@ -1,20 +1,15 @@
-//! In-memory `jti` use counter with expiry eviction.
-
 use std::collections::HashMap;
 use std::sync::Mutex;
 
 use exec_token::CLOCK_SKEW_SECS;
 
-/// Default upper bound on tracked `jti`s; beyond it new tokens are refused.
 pub const DEFAULT_MAX_ENTRIES: usize = 1_000_000;
 
 struct State {
-    /// jti -> (uses, retain-until unix seconds).
     entries: HashMap<String, (u32, u64)>,
     last_sweep: u64,
 }
 
-/// Concurrency-safe replay cache (per replica).
 pub struct ReplayCache {
     state: Mutex<State>,
     max_entries: usize,
@@ -27,7 +22,6 @@ impl Default for ReplayCache {
 }
 
 impl ReplayCache {
-    /// Creates a cache holding at most `max_entries` live `jti`s.
     #[must_use]
     pub fn new(max_entries: usize) -> Self {
         Self {
@@ -39,12 +33,6 @@ impl ReplayCache {
         }
     }
 
-    /// Atomically consumes one use of `jti` if fewer than `max_uses` were made.
-    ///
-    /// Returns false when exhausted, or when the cache is full (fail closed).
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     #[must_use]
     pub fn try_use(&self, jti: &str, max_uses: u32, exp: u64, now: u64) -> bool {
         let mut st = self.state.lock().expect("replay lock");
@@ -67,16 +55,11 @@ impl ReplayCache {
         true
     }
 
-    /// Number of tracked entries (after the last sweep).
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     #[must_use]
     pub fn len(&self) -> usize {
         self.state.lock().expect("replay lock").entries.len()
     }
 
-    /// True when nothing is tracked.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.len() == 0

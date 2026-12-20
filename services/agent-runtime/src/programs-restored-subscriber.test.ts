@@ -43,16 +43,13 @@ const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 const VM = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 const THREAD = 'thread-1';
 const RUN = 'RUN-1';
-/** Position of requested_by in the INSERT INTO runtime.task params. */
 const REQUESTED_BY_PARAM = 6;
 const RUN_PARAM = 11;
 
-/** The agent as the registry holds it; null when deleted. */
 interface Agent {
   archived?: boolean;
 }
 
-/** A pool answering the previous task's thread and run, with ON CONFLICT on the task insert. */
 function fakePool(archivedThreads: string[] = [], archivedRooms: string[] = []) {
   const tasks = new Map<string, string>();
   const inserts: unknown[][] = [];

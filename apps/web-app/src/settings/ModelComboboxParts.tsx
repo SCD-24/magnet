@@ -11,7 +11,6 @@ interface OptionRowProps {
 
 function OptionRow({ id, item, active, selected, onPick }: OptionRowProps) {
   return (
-    // Keyboard handling lives on the combobox input (aria-activedescendant); rows stay unfocusable.
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- input handles keys via aria-activedescendant
     <div
       id={id}
@@ -33,7 +32,6 @@ function OptionRow({ id, item, active, selected, onPick }: OptionRowProps) {
   );
 }
 
-/** Props shared by every group of rows. */
 export interface RowProps {
   id: string;
   view: View;
@@ -59,7 +57,6 @@ function ItemRows({ items, ...p }: RowProps & { items: Item[] }) {
   );
 }
 
-/** The listbox with the lead rows and the provider groups. */
 export function Listbox(props: { label: string; open: boolean; rows: RowProps }) {
   const { label, open, rows } = props;
   const { id, view } = rows;
@@ -85,7 +82,6 @@ export function Listbox(props: { label: string; open: boolean; rows: RowProps })
   );
 }
 
-/** The editable combobox input. */
 export function ComboInput(props: ModelComboboxProps & { combo: Combobox; active?: Item }) {
   const { id, models, value, disabled, invalid, describedBy, combo, active } = props;
   const { nav, view, handlers } = combo;

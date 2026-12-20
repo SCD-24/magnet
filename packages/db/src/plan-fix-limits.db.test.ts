@@ -15,9 +15,7 @@ import {
 const U = fixture('NA');
 const AGENT = fixture('NB');
 const OTHER_AGENT = fixture('NC');
-/** PLAN_MAX_OPEN_PLANS of the plan contract. */
 const MAX_OPEN_PLANS = 20;
-/** PLAN_MAX_REPO_MAPS of the plan contract. */
 const MAX_REPO_MAPS = 50;
 const COUNTS_SQL = `SELECT (SELECT count(*)::int FROM runtime.plan WHERE agent_id = $1) AS plans,
     (SELECT count(*)::int FROM runtime.plan_link) AS links,
@@ -32,12 +30,10 @@ const create = (c: pg.Client, task: string, i: number): Promise<Created> =>
 const writeMap = (c: pg.Client, task: string, i: number, map: string): Promise<unknown> =>
   callPlan(c, U, 'map', task, { op: 'write', repo_key: key(i), map });
 
-/** The rows AGENT holds: its plans, the plan links of the tenant and its repo maps. */
 async function counts(c: pg.Client): Promise<unknown> {
   return (await asOwner(c, U, COUNTS_SQL, [AGENT]))[0];
 }
 
-/** Sets the status of one plan as the table owner. */
 async function setStatus(c: pg.Client, plan: string, status: string): Promise<void> {
   await asOwner(c, U, 'UPDATE runtime.plan SET status = $2 WHERE id = $1', [plan, status]);
 }

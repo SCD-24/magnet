@@ -24,18 +24,11 @@ const APPROVE_PATH = /^\/v1\/connections\/([^/]+)\/changes\/approve$/;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
-/** Auth kind of a connection made from a listed connector; its tools are never reviewed. */
 const LISTED_AUTH_KIND = 'oauth';
 const LISTED_NOT_REVIEWABLE = 'listed_server_not_reviewable';
 
-/** The pending-change counts a connection carries on its list item. */
 export type ChangeCounts = { pending_changes: number; paused_tools: number };
 
-/**
- * Whether a request is one of the connection change routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isConnectionChangesRoute(method: string | undefined, path: string): boolean {
   if (CHANGES_PATH.test(path)) return method === 'GET';
   return APPROVE_PATH.test(path) && method === 'POST';
@@ -53,11 +46,6 @@ const countsOf = (changes: readonly McpToolChange[]): ChangeCounts => ({
   paused_tools: changes.filter((x) => x.paused).length,
 });
 
-/**
- * Pending-change counts per connection id, from registry GetMcpServerChanges for each connection
- * of a custom server. Connections of listed connectors are skipped (never reviewed). A failed
- * lookup counts as zero and is logged with the connection id only.
- */
 export async function changeCounts(
   c: Ctx,
   connections: readonly ToolConnection[],
@@ -79,7 +67,6 @@ export async function changeCounts(
   return new Map(entries);
 }
 
-/** Answer a failed registry call: listed server 409, unknown connection or server 404, else shared. */
 function failChanges(res: ServerResponse, err: unknown): void {
   if (err instanceof ConnectError && err.rawMessage === LISTED_NOT_REVIEWABLE) {
     return sendError(
@@ -95,7 +82,6 @@ function failChanges(res: ServerResponse, err: unknown): void {
   failRegistry(res, err);
 }
 
-/** The caller's connection `id`, or undefined after answering 404. */
 async function ownConnection(c: Ctx, id: string): Promise<ToolConnection | undefined> {
   const r = await c.tools.listConnections({ userId: c.userId });
   const conn = r.connections.find((x) => x.id === id);
@@ -138,15 +124,6 @@ async function approve(c: Ctx, id: string): Promise<void> {
   }
 }
 
-/**
- * Handle `GET /v1/connections/:id/changes` and `POST /v1/connections/:id/changes/approve`.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when no change route matches.
- */
 export function dispatchConnectionChanges(
   deps: ConnectorsDeps,
   userId: string,

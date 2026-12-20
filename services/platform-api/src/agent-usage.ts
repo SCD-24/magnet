@@ -13,14 +13,11 @@ import { sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 import { sendUpstreamError } from './upstream-errors.js';
 
-/** Path of the per-agent usage endpoint; capture 1 is the agent id. */
 export const AGENT_USAGE_PATH = /^\/v1\/agents\/([^/]+)\/usage$/;
 
-/** Dependencies of the agent usage endpoint. */
 export interface AgentUsageDeps {
   pool: pg.Pool;
   agents: Client<typeof Agents>;
-  /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
 }
 
@@ -30,15 +27,8 @@ const HTTP_NOT_FOUND = 404;
 const MS_PER_DAY = 86_400_000;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/** Result of {@link resolveUsageRange}: a validated window or the message of a 400. */
 export type UsageRange = { from: Date; to: Date } | { error: string };
 
-/**
- * Validate the query and resolve the half-open window `[from, to)`: `to` defaults to now, `from`
- * to 30 days before `to`; the window must be positive and at most 93 days.
- * @param params - the raw query parameters.
- * @param nowMs - the current time in epoch milliseconds.
- */
 export function resolveUsageRange(params: URLSearchParams, nowMs: number): UsageRange {
   const parsed = AgentUsageQuery.safeParse(Object.fromEntries(params));
   if (!parsed.success) {
@@ -61,7 +51,6 @@ export function resolveUsageRange(params: URLSearchParams, nowMs: number): Usage
   return { from: start, to: end };
 }
 
-/** Aggregates per provider and model; sums arrive as strings (bigint) and are converted by {@link toModel}. */
 interface UsageRow {
   provider: string;
   model: string;
@@ -74,13 +63,6 @@ interface UsageRow {
   cost_complete: boolean;
 }
 
-/**
- * Sums step.model_call summaries per (provider, model). Payload fields are written by the Agent
- * Worker (camelCase). Each event expands to its `byModel` entries (each with its own provider
- * call count); an event without them, written before they existed, is one entry of its own
- * model and provider counted as 1 call. An entry without `pricingKnown: true` makes the row's
- * cost a floor.
- */
 export const USAGE_SQL = `SELECT coalesce(m.entry->>'provider', '') AS provider,
     coalesce(m.entry->>'model', 'unknown') AS model,
     coalesce(sum(coalesce((m.entry->>'calls')::int, 1)), 0)::int AS calls,
@@ -115,11 +97,6 @@ function toModel(r: UsageRow): AgentUsageModel {
   };
 }
 
-/**
- * Sum per-(provider, model) rows into the totals; cost is complete only when every model's is (vacuously
- * true with no calls).
- * @param models - per-model usage.
- */
 export function sumTotals(models: AgentUsageModel[]): AgentUsageTotals {
   const total: AgentUsageTotals = {
     calls: 0,
@@ -142,13 +119,6 @@ export function sumTotals(models: AgentUsageModel[]): AgentUsageTotals {
   return total;
 }
 
-/**
- * Aggregate an agent's step.model_call events in `[from, to)` under the user's RLS context.
- * @param pool - connection pool (platform_api_reader).
- * @param userId - tenant ULID.
- * @param agentId - agent ULID.
- * @param range - the window.
- */
 export async function queryAgentUsage(
   pool: pg.Pool,
   userId: string,
@@ -168,12 +138,6 @@ export async function queryAgentUsage(
   };
 }
 
-/**
- * The agent is the caller's own iff the registry returns it (others' agents are NotFound).
- * @param deps - registry agents client.
- * @param userId - authenticated caller.
- * @param agentId - agent ULID.
- */
 export async function isOwnAgent(
   deps: AgentUsageDeps,
   userId: string,
@@ -188,15 +152,6 @@ export async function isOwnAgent(
   }
 }
 
-/**
- * Handle GET /v1/agents/:id/usage: tokens and cost by provider and model for one of the caller's agents.
- * 400 for a bad id or window, 404 for an unknown agent or one owned by another user.
- * @param deps - pool and registry agents client.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param q - query string: from, to.
- * @param res - response.
- */
 export async function handleAgentUsage(
   deps: AgentUsageDeps,
   userId: string,

@@ -8,7 +8,6 @@ const MIGRATION_FILE = '0118_connection_write_enabled.sql';
 const INSERT_CONNECTION = `INSERT INTO tools.oauth_connection
   (id, user_id, provider, scopes, vault_ref, status) VALUES ($1, $2, 'github', ARRAY['repo'], 'vault://x', 'active')`;
 
-/** Runs as tool_registry_service for `user` (RLS reads app.user_id). */
 async function asRegistry(c: import('pg').Client, user: string): Promise<void> {
   await asTenant(c, user);
   await c.query('SET LOCAL ROLE tool_registry_service');

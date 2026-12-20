@@ -22,7 +22,6 @@ import { TEST_SELECTION } from './test-selection.js';
 import { TESTS_WHEN_BEHAVIOUR_CHANGES } from './tests-when-behaviour-changes.js';
 import { VALUE_OBJECTS } from './value-objects.js';
 
-/** The engineering pattern built-in skills, in list order. */
 export const ENGINEERING_BUILTIN_SKILLS: readonly EngineeringSkill[] = [
   TEST_BUILDERS,
   ADAPTERS_FOR_UNOWNED_CLASSES,

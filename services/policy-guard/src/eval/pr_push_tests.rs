@@ -1,13 +1,9 @@
-//! The pull-request rule's observed-push clause: a required, passed gate also needs its commit
-//! seen pushed to the plan's branch.
-
 use super::pr::{
     gate_rule, BranchGate, DevCall, PrRole, REASON_GATE_NOT_PASSED, REASON_GATE_PUSH_MISSING,
     STAGE_PR,
 };
 use super::Decision;
 
-/// An opened pull request with a readable repository and branch.
 fn open() -> DevCall {
     DevCall {
         role: PrRole::OpenPr,
@@ -16,7 +12,6 @@ fn open() -> DevCall {
     }
 }
 
-/// A gate in `state` of a plan on the branch, required when `required`.
 fn gate(required: bool, state: &str) -> BranchGate {
     BranchGate {
         required,

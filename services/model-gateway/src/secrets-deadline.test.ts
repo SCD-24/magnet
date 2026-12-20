@@ -16,11 +16,9 @@ import {
   setup,
 } from './secrets.test.helpers.js';
 
-/** The deadline platform-api puts on a gateway write (SECRET_WRITE_TIMEOUT_MS there). */
 const CALLER_DEADLINE_MS = 10_000;
 const realTimeout = AbortSignal.timeout.bind(AbortSignal);
 
-/** Make the write budget a signal the test fires; any other timeout stays real. */
 function controlBudget(): AbortController {
   const budget = new AbortController();
   vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) =>
@@ -40,7 +38,6 @@ describe('UserSecrets write deadline', () => {
 
   it('stops the Vault calls of a PutSecret whose budget runs out and answers DeadlineExceeded', async () => {
     const budget = controlBudget();
-    // The budget runs out after the credential is written, before the host index is.
     const { kv, fetchFn, logger, impl } = setup((url, init) => {
       if (init.method === 'POST' && url.includes('/creds/')) queueMicrotask(() => budget.abort());
     });
@@ -86,8 +83,6 @@ describe('UserSecrets write deadline', () => {
   });
 
   it('answers Unavailable, with the credential already written, when one call passes its own 5 s limit inside the budget', async () => {
-    // The per-call deadline of the host index write fires; the 8 s budget has not. platform-api sees
-    // `unavailable` and must still clean up, because the credential is in Vault (#121, M1).
     const perCall = new AbortController();
     const budget = new AbortController();
     vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => {

@@ -10,19 +10,15 @@ const MENU_GAP = 4;
 const VIEWPORT_MARGIN = 8;
 const CAP_ID = 'room-members-cap';
 
-/** Props of RoomMembersList. */
 export interface RoomMembersListProps {
   views: MemberView[];
   membership: RoomMembership;
   readOnly: boolean;
-  /** Whether some agent could still be added. */
   hasCandidates: boolean;
-  /** Focus "+ Add agents" on mount (coming back from the add view) instead of the first row. */
   focusAdd: boolean;
   onOpenAdd: () => void;
   onNewAgent?: () => void;
   onOpenAgent: (agentId: string) => void;
-  /** Phone layout: the row menu opens as a sheet. */
   mobile: boolean;
 }
 
@@ -39,7 +35,6 @@ function menuPosition(opener: HTMLElement): { x: number; y: number } {
   return { x: Math.max(VIEWPORT_MARGIN, rect.right - MENU_WIDTH), y: rect.bottom + MENU_GAP };
 }
 
-/** The roving tab stop and the row and More elements, by agent id. */
 function useRowFocus(views: MemberView[]) {
   const [activeId, setActiveId] = useState(views[0]?.agent.id ?? '');
   const rows = useRef<Elements>(new Map());
@@ -65,7 +60,6 @@ function rowKeys(focus: RowFocus, agentId: string) {
   };
 }
 
-/** Puts focus back after the row menu closes: on its More button, else on a row that is left. */
 function restoreFocus(focus: RowFocus, agentId: string, reason: MenuCloseReason): void {
   if (reason === 'outside') return;
   const more = focus.mores.current.get(agentId);
@@ -177,21 +171,18 @@ interface RowMenuProps extends RoomMembersListProps {
   onClose: (reason: MenuCloseReason) => void;
 }
 
-/** Moves focus on mount: to "+ Add agents" when returning from the add view, else the first row. */
 function useInitialFocus(props: RoomMembersListProps, focus: RowFocus, add: RowsAddRef) {
   const { focusAdd, views } = props;
   useEffect(() => {
     const first = focus.rows.current.get(views[0]?.agent.id ?? '');
     const target = focusAdd && add.current ? add.current : first;
     target?.focus();
-    // Runs once, when the list view opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 }
 
 type RowsAddRef = React.RefObject<HTMLButtonElement | null>;
 
-/** Row menu state and its close handler, which puts focus back. */
 function useRowMenu(views: MemberView[], focus: RowFocus) {
   const [menu, setMenu] = useState<MenuState | null>(null);
   const open = views.find((view) => view.agent.id === menu?.agentId);
@@ -202,11 +193,6 @@ function useRowMenu(views: MemberView[], focus: RowFocus) {
   return { menu, setMenu, open, close };
 }
 
-/**
- * The member rows with their row menu, the inline notice and the footer that opens Add agents.
- * @param props - the rows, the membership changes and the footer actions.
- * @returns the list view of the members popover.
- */
 export function RoomMembersList(props: RoomMembersListProps) {
   const { views, membership, readOnly, hasCandidates, onOpenAdd, onNewAgent } = props;
   const focus = useRowFocus(views);

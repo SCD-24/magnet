@@ -1,5 +1,3 @@
-//! Startup reconcile: fails the RUNNING VMs the driver holds no VMM for.
-
 use tonic::Status;
 
 use crate::machine::{next, Transition, VmState};
@@ -7,21 +5,13 @@ use crate::store::VmRow;
 
 use super::{driver_status, Lifecycle, REASON_VMM_LOST};
 
-/// Rows listed per state by `reconcile_vmms`: every row in one page (`list_idle` has no offset).
 const RECONCILE_LIMIT: i64 = i32::MAX as i64;
 
 impl Lifecycle {
-    /// Startup reconcile: fails (reason `vmm_lost`, one `computer.state_changed` event each)
-    /// every RUNNING VM the driver holds no VMM for, e.g. one `adopt` declined after a restart.
-    /// PAUSED rows are left to the idle sweep: one with a complete snapshot can still hibernate.
-    /// Rows holding a claim are left to their holder. Errors are logged and the row skipped.
-    /// Returns the number of VMs failed.
     pub async fn reconcile_vmms(&self) -> usize {
         self.reconcile_lost_vmms().await.len()
     }
 
-    /// [`Self::reconcile_vmms`], returning the rows it failed, for
-    /// [`Self::recover_lost_programs`].
     pub async fn reconcile_lost_vmms(&self) -> Vec<VmRow> {
         let now = self.clock.now_secs();
         let rows = match self
@@ -42,8 +32,6 @@ impl Lifecycle {
         failed
     }
 
-    /// Fails VM `id` of `user_id` when it is still RUNNING, unclaimed and without a VMM; the
-    /// failed row, if so.
     async fn fail_if_vmm_lost(&self, user_id: &str, id: &str) -> Option<VmRow> {
         let row = match self.store.get_by_id(user_id, id).await {
             Ok(Some(row)) if row.state == VmState::Running && row.pending.is_none() => row,
@@ -62,10 +50,6 @@ impl Lifecycle {
         }
     }
 
-    /// Fails `row` (`vmm_lost`) when the driver holds neither a VMM nor a local snapshot for it,
-    /// so the next use resets it. A VM with a snapshot is never failed here: a reset would
-    /// delete the snapshot. `Ok(None)` when it was not failed (it has a VMM or a snapshot, or
-    /// the row moved since it was read).
     pub(crate) async fn fail_vmm_lost(
         &self,
         row: &VmRow,
@@ -96,8 +80,6 @@ impl Lifecycle {
     }
 }
 
-/// `ensure_running` on a row whose VMM is gone, as a runtime restart leaves it (the driver
-/// adopted nothing), over the strict fake driver, which refuses a resume without a VMM.
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
@@ -112,9 +94,7 @@ mod tests {
     use super::{Lifecycle, REASON_VMM_LOST};
 
     const USER: &str = "user-1";
-    /// How long each fake driver call takes in the race test.
     const DELAY: Duration = Duration::from_secs(5);
-    /// How many callers race in the race test.
     const CALLERS: usize = 6;
 
     struct Fixture {
@@ -131,7 +111,6 @@ mod tests {
         }
     }
 
-    /// A shared VM put to sleep `sleeps` times (1: PAUSED, 2: HIBERNATED).
     async fn slept(sleeps: usize) -> Fixture {
         let store = Arc::new(MemStore::new());
         let driver = Arc::new(FakeDriver::strict());
@@ -149,7 +128,6 @@ mod tests {
         }
     }
 
-    /// A PAUSED VM whose VMM is gone, with no snapshot: the row stays PAUSED.
     async fn paused_without_vmm() -> Fixture {
         let f = slept(1).await;
         let spec = f.store.rows()[0].spec();
@@ -164,8 +142,6 @@ mod tests {
         store.events().into_iter().map(|e| e.reason).collect()
     }
 
-    /// The live failure: the wake resumed a VMM that is gone (`resume ... no vmm`). It cold boots
-    /// once instead, through a `vmm_lost` fail and the reset a FAILED VM gets.
     #[tokio::test]
     async fn a_paused_vm_without_a_vmm_cold_boots_on_its_next_use() {
         let f = paused_without_vmm().await;
@@ -177,7 +153,6 @@ mod tests {
         assert!(reasons(&f.store).contains(&REASON_VMM_LOST.to_string()));
     }
 
-    /// A HIBERNATED VM has no VMM either, but restores from its snapshot: no cold boot.
     #[tokio::test]
     async fn a_hibernated_vm_still_restores_from_its_snapshot() {
         let f = slept(2).await;
@@ -189,7 +164,6 @@ mod tests {
         assert!(!reasons(&f.store).contains(&REASON_VMM_LOST.to_string()));
     }
 
-    /// Callers racing on the VMM-less PAUSED VM boot it once.
     #[tokio::test(start_paused = true)]
     async fn concurrent_uses_of_a_paused_vm_without_a_vmm_boot_it_once() {
         let f = paused_without_vmm().await;
@@ -208,7 +182,6 @@ mod tests {
         assert_eq!(f.store.rows()[0].state, VmState::Running);
     }
 
-    /// A cold boot that fails is reported as today (`driver_failed`, VM FAILED), tried once.
     #[tokio::test]
     async fn a_failing_cold_boot_surfaces_its_error_once() {
         let f = paused_without_vmm().await;

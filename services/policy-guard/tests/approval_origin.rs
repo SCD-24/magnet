@@ -1,4 +1,3 @@
-//! The origin of a proposal on its approval card: stored, listed, display only (DB-gated).
 #![allow(clippy::result_large_err)]
 mod common;
 

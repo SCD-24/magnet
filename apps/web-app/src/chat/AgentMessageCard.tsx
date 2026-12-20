@@ -7,39 +7,29 @@ import type { Turn } from './chatState';
 import { formatHandle } from './handle';
 import { timeOf } from './turnTime';
 
-/** Replies shown before the rest of a chain collapses. */
 export const MAX_VISIBLE_REPLIES = 2;
 
 const UNKNOWN_AGENT = 'an agent';
 
-/** Where the 'View @sender's chat' link goes. */
 export interface AgentChatLink {
   agentId: string;
   threadId: string;
   messageId: string;
 }
 
-/** Props of AgentMessageCard. */
 export interface AgentMessageCardProps {
   chain: MessageChain;
   agents: Agent[];
   onOpenChat?: (link: AgentChatLink) => void;
-  /** Message to expand to (a collapsed reply) when the card first renders. */
   focusMessageId?: string;
 }
 
-/**
- * DOM id of one agent message, used to scroll to and focus it.
- * @param id - the message's turn id.
- * @returns the element id.
- */
 export function agentMessageDomId(id: string): string {
   return `agent-message-${id}`;
 }
 
 interface Endpoint {
   agent: Pick<Agent, 'id' | 'handle'>;
-  /** Handle to show, or undefined when the agent is unknown. */
   handle?: string;
 }
 
@@ -112,7 +102,6 @@ function useOverflow(text: string, expanded: boolean) {
   return { ref, overflows };
 }
 
-/** The message text is LLM-written and untrusted: a plain text node only, clamped to 3 lines. */
 function Body({ text }: { text: string }) {
   const [expanded, setExpanded] = useState(false);
   const { ref, overflows } = useOverflow(text, expanded);
@@ -138,10 +127,6 @@ function Body({ text }: { text: string }) {
   );
 }
 
-/**
- * The link to the sender's chat, or undefined when the sender or its thread is unknown or the
- * sender's thread is the one already open (a card shows only in its recipient's own thread).
- */
 function chatLinkOf(turn: Turn, known: boolean): AgentChatLink | undefined {
   const { senderAgentId, senderThreadId } = turn;
   if (!known || !senderAgentId || !senderThreadId || senderThreadId === turn.threadId) {
@@ -196,7 +181,6 @@ function useReplyExpansion({ replies, focusMessageId }: ReplyChainProps) {
   return { expanded, toggle: () => setExpanded((prev) => !prev) };
 }
 
-/** A chain continuation reads 'replied to', except a delegation result, which keeps its label. */
 function replyVerb(turn: Turn): string {
   return turn.kind === 'delegation_result' ? actionVerb(turn.kind) : REPLY_VERB;
 }
@@ -247,14 +231,6 @@ function ReplyChain(props: ReplyChainProps) {
   );
 }
 
-/**
- * Card for a handoff or delegation between agents: sender and recipient logos with the action
- * verb, a 3-line clamped body with Show more, and a footer with the time and a link to the
- * sender's chat. Messages sharing a correlation id render as an indented reply chain that
- * collapses past two replies. Message text is untrusted and never rendered as markup.
- * @param props - the chain, the agents used to label it and the chat-link callback.
- * @returns the list item holding the card.
- */
 export function AgentMessageCard({
   chain,
   agents,

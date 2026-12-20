@@ -9,7 +9,6 @@ import { collectSubAgentResult } from './sub-agent-lifecycle.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-// Every transaction this file opens takes the migration lock first, so it never runs beside one.
 const MIGRATION_LOCK_KEY = 7_421_001;
 const ANSWER = 'the report is in the shared folder';
 const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
@@ -24,7 +23,6 @@ describe.skipIf(!DATABASE_URL)('a spawn in a room against postgres', () => {
   const roomTaskId = ulid();
   const correlationId = ulid();
 
-  /** Run `fn` as the user in a committed transaction that takes the migration lock first. */
   const tx = <T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     withUserContext(pool, userId, async (c) => {
       await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
@@ -34,7 +32,6 @@ describe.skipIf(!DATABASE_URL)('a spawn in a room against postgres', () => {
   const read = <T extends pg.QueryResultRow>(sql: string, params: unknown[]): Promise<T[]> =>
     tx(runtime, async (c) => (await c.query<T>(sql, params)).rows);
 
-  /** The room's task as the runtime stores it: its task.created event names the room as thread. */
   beforeAll(async () => {
     const sourceEventId = ulid();
     await tx(admin, async (c) => {
@@ -103,7 +100,6 @@ describe.skipIf(!DATABASE_URL)('a spawn in a room against postgres', () => {
       if (res.status !== 'started') throw new Error(`not started: ${JSON.stringify(res)}`);
       expect(res.childInput.threadId).toBe(requestId);
       expect(res.childInput.threadId).not.toBe(roomId);
-      // The workflow input carries the parent task's stored label, the request carrying none.
       expect(res.childInput.taint).toEqual(['web']);
       const rooms = await read('SELECT 1 FROM runtime.room WHERE id = $1', [
         res.childInput.threadId,
@@ -116,7 +112,6 @@ describe.skipIf(!DATABASE_URL)('a spawn in a room against postgres', () => {
       );
       expect(child).toEqual([{ taint: ['web'], corr: correlationId, parent: roomTaskId }]);
 
-      // The child finishes: its own reply, on its own thread, is the answer the parent collects.
       const reply = JSON.stringify({
         ...{ taskId: res.childTaskId, threadId: requestId, agentId, text: ANSWER },
       });

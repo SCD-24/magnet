@@ -1,4 +1,3 @@
-//! `tool.outcome` events of `ProposeAction` (DB-gated on `DATABASE_URL`, fake clients).
 mod common;
 
 use common::{connect, new_id, set_control_lock, Harness, Seed, MESSAGE_TOOL_REF};
@@ -12,7 +11,6 @@ const SECRET_URL: &str = "https://secret-host.invalid/path?sig=SENTINEL-URL-9f3a
 const SECRET_TOKEN: &str = "SENTINEL-TOKEN-b71c";
 const SECRET_PATH: &str = "/home/sentinel/SENTINEL-PATH-4d2e.txt";
 
-/// A request whose argument values are distinctive sentinels (keys deliberately unsorted).
 fn sentinel_request(seed: &Seed) -> guard_proto::guard::v1::ActionRequest {
     let mut req = seed.request();
     req.arguments = serde_json::to_vec(&serde_json::json!({
@@ -22,7 +20,6 @@ fn sentinel_request(seed: &Seed) -> guard_proto::guard::v1::ActionRequest {
     req
 }
 
-/// No sentinel appears in any serialized `tool.outcome` payload of the task.
 async fn assert_value_free(seed: &Seed) {
     for payload in seed.task_events(EVENT).await {
         let text = payload.to_string();
@@ -111,8 +108,6 @@ async fn control_held_block_appends_not_run_control_held_outcome() {
     let Some(pool) = connect().await else { return };
     let seed = Seed::new(pool.clone()).await;
     let h = Harness::new(Store::from_pool(pool));
-    // The grant gate runs before the control-lock check (#804 L1): without a grant the call is
-    // blocked as `no_grant`, so grant the tool to reach the control-held block.
     h.principals
         .extra_grants
         .lock()

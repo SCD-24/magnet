@@ -1,5 +1,3 @@
-//! Tests of agent input validation and the display and control gates of `agent_input`.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -20,12 +18,10 @@ use crate::error::DesktopError;
 use crate::host::{Cmd, FakeHost, Host, HostError, Limited, Limits, Output};
 use crate::shared::VmKind;
 
-/// The `xdotool` line of `AGENT` on display 3 with these arguments.
 fn xdotool_line(xdo: &str) -> String {
     format!("runuser -u {USER} -- env DISPLAY=:3 XAUTHORITY=/run/magnet/{USER}/Xauthority xdotool {xdo}")
 }
 
-/// The JSON result of a successful input, checked to be JSON.
 fn observation(out: &InputOutput) -> Value {
     assert_eq!(out.content_type, CONTENT_TYPE_JSON);
     serde_json::from_slice(&out.result).unwrap()
@@ -138,9 +134,6 @@ async fn after_a_daemon_restart_the_display_is_read_from_the_running_unit() {
     assert_eq!(err, Err(DesktopError::DisplayMismatch));
 }
 
-/// A [`FakeHost`] that holds the first command whose line contains `marker` in flight: it signals
-/// `entered` and runs only once `release` is notified, so a test can act while it runs. Only the
-/// first match is held, so a second match can never wait for a release that is not coming.
 struct GatedHost {
     inner: Arc<FakeHost>,
     marker: &'static str,
@@ -175,7 +168,6 @@ impl Host for GatedHost {
     }
 }
 
-/// `AGENT`'s desktop running on display 3 behind a [`GatedHost`] holding `marker` in flight.
 async fn gated(marker: &'static str) -> (Arc<GatedHost>, DesktopManager, tempfile::TempDir) {
     let host = Arc::new(GatedHost {
         inner: healthy_host(),
@@ -195,8 +187,6 @@ async fn gated(marker: &'static str) -> (Arc<GatedHost>, DesktopManager, tempfil
     (host, m, home)
 }
 
-/// Takes the lock while `host`'s gated command runs, checks that a new input is refused and runs
-/// nothing, then lets the gated command finish. Fails, rather than hangs, when no command matched.
 async fn take_over_mid_flight(host: &GatedHost, m: &DesktopManager) {
     let entered = tokio::time::timeout(TEST_CAP, host.entered.notified()).await;
     assert!(entered.is_ok(), "the gated command never started");
@@ -212,13 +202,11 @@ async fn take_over_mid_flight(host: &GatedHost, m: &DesktopManager) {
     host.release.notify_one();
 }
 
-// In-flight calls finishing after a takeover is the agreed behaviour, not a defect.
 #[tokio::test(start_paused = true)]
 async fn a_running_exec_finishes_after_the_user_takes_over_and_new_input_is_refused() {
     let exec_line = "systemd-run --unit=magnet-exec-";
     let (host, m, _home) = gated(exec_line).await;
     let timeout = token_verify::input::EXEC_TIMEOUT_MAX_S.to_string();
-    // The fake host never runs the command; only the gated `systemd-run` line matters.
     let args = strings(&["true", &timeout]);
     let (out, ()) = tokio::join!(
         m.agent_input(AGENT, 3, "exec", &args),
@@ -241,7 +229,6 @@ async fn a_running_exec_finishes_after_the_user_takes_over_and_new_input_is_refu
     assert!(m.is_held_by_user(AGENT).unwrap());
 }
 
-// In-flight calls finishing after a takeover is the agreed behaviour, not a defect.
 #[tokio::test(start_paused = true)]
 async fn a_running_type_finishes_its_whole_text_after_the_user_takes_over() {
     let (host, m, _home) = gated("xdotool type").await;
@@ -303,7 +290,6 @@ async fn during_a_hold_only_the_program_and_wake_kinds_pass_the_control_gate() {
     }
 }
 
-/// A host where `OTHER`'s desktop unit runs on display 5, left over from before a restart.
 fn host_with_other_on_5() -> Arc<FakeHost> {
     let host = healthy_host();
     let bin = DesktopConfig::default().session_bin;
@@ -342,7 +328,6 @@ async fn after_a_daemon_restart_another_agents_running_display_is_refused() {
     assert_eq!(m.ensure(&on_display(3)).await.unwrap().display, 3);
 }
 
-/// Scripts the host so that reading the running desktops fails one way.
 type Breaker = fn(&FakeHost);
 
 fn list_units(host: &FakeHost, status: i32, listed: &str) {
@@ -354,7 +339,6 @@ fn show_other(host: &FakeHost, status: i32, shown: &str) {
     host.reply(&show, status, shown);
 }
 
-/// Also lists `AGENT`'s unit, started on display 5 like `OTHER`'s.
 fn agent_also_on_5(host: &FakeHost) {
     let unit = format!("magnet-desktop-{}.service", AGENT.to_ascii_lowercase());
     list_units(host, 0, &format!("{OTHER_UNIT} loaded\n{unit} loaded\n"));

@@ -18,11 +18,9 @@ type Activities = Pick<
   | 'mergeSubAgentWorkspaces'
 >;
 
-/** The prepareSubAgent stand-in when sub-agents are not configured. */
 const unavailable: NonNullable<Activities['prepareSubAgent']> = () =>
   Promise.resolve({ status: 'rejected', error: 'sub-agents are not available' });
 
-/** The prepareSubAgentWorkspace activity; it answers failed without a workspace client. */
 function folderActivity(
   lifecycle: WorkspacePrepareDeps,
   logger: WorkspacePrepareDeps['logger'],
@@ -30,7 +28,6 @@ function folderActivity(
   return prepareSubAgentWorkspace(logger === undefined ? lifecycle : { ...lifecycle, logger });
 }
 
-/** The mergeSubAgentWorkspaces activity; it merges nothing without a workspace client. */
 function mergeActivity(
   lifecycle: WorkspaceMergeDeps,
   logger: WorkspaceMergeDeps['logger'],
@@ -38,7 +35,6 @@ function mergeActivity(
   return mergeSubAgentWorkspaces(logger === undefined ? lifecycle : { ...lifecycle, logger });
 }
 
-/** The optional dependencies of prepareSubAgent that the activity deps carry, each only when set. */
 function optionalDeps(deps: RuntimeActivityDeps): Partial<SubAgentDeps> {
   const { alerts, workspaces, modelGateway, logger, computerRuntime } = deps;
   return {
@@ -50,10 +46,6 @@ function optionalDeps(deps: RuntimeActivityDeps): Partial<SubAgentDeps> {
   };
 }
 
-/**
- * The sub-agent activities; prepare refuses unless the Guard and the limits are configured, and
- * prepareSubAgentWorkspace answers failed without a workspace client.
- */
 export function subAgentActivities(
   deps: RuntimeActivityDeps,
   messaging: AgentMessageDeps | undefined,

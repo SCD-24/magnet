@@ -26,7 +26,6 @@ describe('Composer attachments', () => {
     return file;
   };
 
-  /** Uploads that stay in flight until the test settles them. */
   function holdUploads() {
     const held: { resolve: (row: unknown) => void; reject: (e: unknown) => void; file: File }[] =
       [];

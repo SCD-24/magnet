@@ -1,5 +1,3 @@
-//! Egress Proxy: verifies execution tokens, injects credentials and forwards requests.
-
 pub mod addr;
 pub mod credentials;
 pub mod decision;

@@ -1,6 +1,3 @@
-//! How long an owner row lives: the daemon is asked before a row can hold a VM awake, a start in
-//! flight keeps its row through any stop, and a cold boot on any path removes the VM's rows.
-
 use std::time::Duration;
 
 use computer_runtime::clock::Clock;
@@ -15,7 +12,6 @@ use tonic::{Code, Status};
 use crate::common::actions::{env, run_tool, start_web, timed_env, Env};
 use crate::common::{shared, Fixture, AGENT, USER};
 
-/// Timers whose pause comes before a recorded start's mark expires.
 const TIMERS: IdleTimers = IdleTimers {
     pause_after: 60,
     hibernate_after: 7_200,
@@ -23,7 +19,6 @@ const TIMERS: IdleTimers = IdleTimers {
 };
 
 const ASKED: &str = "has_running_programs";
-/// Makes the fake daemon answer a start with an error of its own.
 const ANSWERS_FAILED: &str = "agent_input_answer";
 
 fn count<F>(e: &Env<F>, op: &str) -> usize {
@@ -46,7 +41,6 @@ async fn stop(e: &Env<Fixture>, name: &str) {
     run_tool(e, "computer@1:stop_program", args).await.unwrap();
 }
 
-/// The owner has an unfinished task unrelated to any program, and the VM's idle timer ran out.
 fn unrelated_task_on_an_idle_vm(e: &Env<Fixture>) {
     e.programs.set_unfinished(AGENT, true);
     e.f.clock.advance(TIMERS.pause_after);
@@ -161,8 +155,6 @@ async fn a_start_the_daemon_refused_drops_the_row_unless_another_program_runs() 
     assert_eq!(e.desktops.running_programs(AGENT), ["web"]);
 }
 
-/// A daemon that answered with an error, as when systemd-run fails, will not start the program
-/// later, so no mark is left to wait out.
 #[tokio::test]
 async fn a_start_the_daemon_answered_with_an_error_drops_the_row_unless_another_program_runs() {
     let e = env();
@@ -184,8 +176,6 @@ async fn a_start_the_daemon_answered_with_an_error_drops_the_row_unless_another_
     assert_eq!(e.desktops.running_programs(AGENT), ["web"]);
 }
 
-/// A daemon that did not answer may have started the program, so the row outlives the failure:
-/// it counts as in flight, then the daemon's answer decides.
 #[tokio::test]
 async fn a_start_with_no_answer_stays_in_flight_until_the_daemon_can_tell() {
     let e = env();
@@ -207,9 +197,6 @@ async fn a_start_with_no_answer_stays_in_flight_until_the_daemon_can_tell() {
     assert_eq!(e.programs.rows(), vec![]);
 }
 
-/// The race of a start and a due stop: the agent is archived after the start was recorded and
-/// before it reaches the daemon. The scan between them must not forget the row, and the program
-/// that then appears is stopped by the next scan.
 #[tokio::test(start_paused = true)]
 async fn a_start_racing_a_due_stop_leaves_no_untracked_program() {
     let e = env();
@@ -236,9 +223,6 @@ async fn a_start_racing_a_due_stop_leaves_no_untracked_program() {
     assert_eq!(e.programs.rows(), vec![]);
 }
 
-/// A start that first waits out a pending stop, as of programs that ignore SIGTERM, is on the wire
-/// past 150 s from when it began. A mark timed from before the stop would expire under it: the scan
-/// would forget the row, and the input would then land a program with no row.
 #[tokio::test(start_paused = true)]
 async fn the_mark_of_a_start_is_timed_from_after_the_pending_stop_it_waited_for() {
     const STOP_S: u64 = 30;
@@ -277,8 +261,6 @@ async fn the_mark_of_a_start_is_timed_from_after_the_pending_stop_it_waited_for(
     );
 }
 
-/// A runtime that crashed between the record and the start's end leaves the row in flight. The
-/// mark expires, and the next scan then stops whatever landed and forgets the row.
 #[tokio::test]
 async fn a_crash_between_the_record_and_the_end_of_a_start_clears_by_itself() {
     let e = env();
@@ -342,9 +324,6 @@ async fn a_restore_that_cold_boots_forgets_the_rows_and_their_pending_stops() {
     assert_eq!(count(&e, "stop_programs"), 0, "nothing is left to stop");
 }
 
-/// A restore that cold-boots because its snapshot was unusable (not for a renewal) ends the VM
-/// RUNNING, forgets the program rows and their pending stops like any cold boot, from the local
-/// snapshot and from cold storage alike.
 #[tokio::test]
 async fn a_restore_that_fell_back_to_a_cold_boot_forgets_the_rows() {
     for archived in [false, true] {

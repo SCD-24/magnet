@@ -1,14 +1,3 @@
-/**
- * Shared helpers of the retrieval DB tests: pool, migration-lock wrappers, seeding, reads and a
- * recording pool.
- *
- * Test files run in parallel against one database and other files re-apply migrations, so a test
- * transaction takes the migration lock first (`inTx`). A test whose transactions are the
- * indexer's own (pool, two connections, concurrent runs) cannot do that inside each of them: it
- * holds the migration lock for the session on a guard connection instead (`withGuard`), as
- * withPair of packages/db/src/plan-concurrency.db.test.ts does, and no transaction under the
- * guard takes the lock itself.
- */
 import { withUserContext } from '@magnet/db';
 import { createLogger } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
@@ -17,23 +6,19 @@ import type { Db } from './sources.js';
 
 export const dbUrl = process.env.DATABASE_URL ?? '';
 export const hasDb = dbUrl !== '';
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 export const MIGRATION_LOCK_KEY = 7_421_001;
 export const logger: Logger = createLogger('memory-engine-test', 'silent');
 
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const TAIL_LEN = 25;
-/** A fresh valid ULID (first char 0 keeps it within 128 bits). */
 export const unique = (): string =>
   '0' + Array.from({ length: TAIL_LEN }, () => CROCKFORD[Math.floor(Math.random() * 32)]).join('');
 
 export const openPool = (): pg.Pool => new pg.Pool({ connectionString: dbUrl });
 
-/** RLS policies read `app.user_id`, so tests set it inside the transaction. */
 export const asTenant = (c: Db, user: string): Promise<unknown> =>
   c.query("SELECT set_config('app.user_id', $1, true)", [user]);
 
-/** Runs `fn` as `user` in a transaction that takes the migration lock first and is rolled back. */
 export async function inTx(
   pool: pg.Pool,
   user: string,
@@ -51,10 +36,6 @@ export async function inTx(
   }
 }
 
-/**
- * Holds the migration lock for the session on a guard connection while `fn` runs, then deletes
- * the committed rows of `users`. Transactions under the guard do not take the lock themselves.
- */
 export async function withGuard(
   pool: pg.Pool,
   users: string[],
@@ -72,7 +53,6 @@ export async function withGuard(
   }
 }
 
-/** Deletes everything a test committed for one user: sources first, then the index rows. */
 export async function cleanup(pool: pg.Pool, user: string): Promise<void> {
   await withUserContext(pool, user, async (c) => {
     await c.query('DELETE FROM memory.memory_item WHERE user_id = $1', [user]);
@@ -92,7 +72,6 @@ export interface MemorySeed {
   content?: string;
 }
 
-/** Inserts a memory item and returns its id. */
 export async function seedMemory(c: Db, user: string, seed: MemorySeed = {}): Promise<string> {
   const id = seed.id ?? unique();
   await c.query(
@@ -110,7 +89,6 @@ export async function seedMemory(c: Db, user: string, seed: MemorySeed = {}): Pr
   return id;
 }
 
-/** Inserts many turns in one statement (ids in ascending order). */
 export async function seedTurns(c: Db, user: string, count: number): Promise<void> {
   await c.query(
     `INSERT INTO history.interaction_turn (id, user_id, thread_id, role, content)
@@ -120,10 +98,8 @@ export async function seedTurns(c: Db, user: string, count: number): Promise<voi
   );
 }
 
-/** A built-in skill key of runtime.user_skills (user_skills_builtin_keys). */
 export const BUILTIN_SKILL = 'web-research';
 
-/** Inserts a skill; built-in exactly when the key is BUILTIN_SKILL. */
 export async function seedSkill(
   c: Db,
   user: string,
@@ -154,7 +130,6 @@ export interface ChunkRow {
   embedding: string | null;
 }
 
-/** The user's chunks, optionally of one source id, in a stable order. */
 export async function chunksOf(c: Db, user: string, sourceId?: string): Promise<ChunkRow[]> {
   const res = await c.query<ChunkRow>(
     `SELECT id, source, source_id, chunk_no, agent_id, scope, thread_id, title, content, trust,
@@ -173,7 +148,6 @@ export interface QueueRow {
   last_error: string | null;
 }
 
-/** The user's queue rows in a stable order. */
 export async function queueOf(c: Db, user: string): Promise<QueueRow[]> {
   const res = await c.query<QueueRow>(
     `SELECT source, source_id, attempts, last_error FROM memory.index_queue
@@ -183,12 +157,10 @@ export async function queueOf(c: Db, user: string): Promise<QueueRow[]> {
   return res.rows;
 }
 
-/** Runs a read as `user` on the pool, outside any test transaction. */
 export function readAs<T>(pool: pg.Pool, user: string, fn: (c: Db) => Promise<T>): Promise<T> {
   return withUserContext(pool, user, fn);
 }
 
-/** Resolves once backend `pid` waits for a lock; reads pg_locks on `c`, never the clock. */
 export async function waitBlocked(c: Db, pid: number): Promise<void> {
   for (let tries = 0; tries < 10_000; tries += 1) {
     const res = await c.query('SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted', [pid]);
@@ -197,7 +169,6 @@ export async function waitBlocked(c: Db, pid: number): Promise<void> {
   throw new Error('the backend never waited for a lock');
 }
 
-/** One statement the recording pool saw. `ctx` is app.user_id as the database reported it. */
 export interface Statement {
   tx: number;
   ctx: string | null;
@@ -208,24 +179,17 @@ export interface Statement {
 export interface Recorder {
   pool: pg.Pool;
   log: Statement[];
-  /** `begin`, `end:<user>` per transaction, plus whatever the test pushes. */
   events: string[];
   open: () => number;
 }
 
 export interface RecorderOptions {
-  /** The users memory.list_index_users is narrowed to: other test files commit users too. */
   users: string[];
-  /** Runs before a statement is sent; lets a test interleave another connection. */
   before?: (text: string) => Promise<void>;
 }
 
 const CONTROL = new Set(['BEGIN', 'COMMIT', 'ROLLBACK']);
 
-/**
- * A pool that records every statement of the transactions run through it, each with the
- * app.user_id the database reports right after it, and narrows the user listing to `users`.
- */
 export function recordingPool(pool: pg.Pool, opts: RecorderOptions): Recorder {
   const log: Statement[] = [];
   const events: string[] = [];
@@ -268,14 +232,12 @@ export function recordingPool(pool: pg.Pool, opts: RecorderOptions): Recorder {
   return { pool: recording as unknown as pg.Pool, log, events, open: () => open };
 }
 
-/** The statements of each recorded transaction, in order. */
 export function transactions(log: Statement[]): Statement[][] {
   const byTx = new Map<number, Statement[]>();
   for (const s of log) byTx.set(s.tx, [...(byTx.get(s.tx) ?? []), s]);
   return [...byTx.values()];
 }
 
-/** A NOLOGIN role with exactly memory-engine's two privilege roles, created inside `c`'s transaction. */
 export const ENGINE_ROLE = 'memory_engine_retrieval_test';
 export async function createEngineRole(c: Db): Promise<void> {
   await c.query(
@@ -284,7 +246,6 @@ export async function createEngineRole(c: Db): Promise<void> {
   await c.query(`GRANT ${ENGINE_ROLE} TO CURRENT_USER WITH INHERIT FALSE, SET TRUE`);
 }
 
-/** One index chunk as the indexer stores it; unset fields take the source's usual values. */
 export interface ChunkSeed {
   source: 'memory' | 'turn' | 'skill';
   sourceId?: string;
@@ -306,7 +267,6 @@ const CHUNK_SQL = `INSERT INTO memory.index_chunk (id, user_id, source, source_i
     embedding_model)
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 't', $9, $10, $11, 'v1', $12, $13::vector, $14)`;
 
-/** Stores one index chunk of `user` (app.user_id must be `user`) and returns its source id. */
 export async function seedChunk(c: Db, user: string, seed: ChunkSeed): Promise<string> {
   const sourceId = seed.sourceId ?? unique();
   const vector = seed.vector ? `[${seed.vector.join(',')}]` : null;
@@ -318,7 +278,6 @@ export async function seedChunk(c: Db, user: string, seed: ChunkSeed): Promise<s
   return sourceId;
 }
 
-/** Inserts a task of `agent` (a sub-agent's child task when `sub`) as runtime_owner. */
 export async function seedTask(c: Db, user: string, agent: string, sub = false): Promise<string> {
   const id = unique();
   await asTenant(c, user);
@@ -336,16 +295,10 @@ export async function seedTask(c: Db, user: string, agent: string, sub = false):
   return id;
 }
 
-/**
- * Two users, two agents, two threads. `refs` holds each seeded row's search reference by name;
- * a row's content is `harbour <name>`. The other user's rows reuse this user's agent and thread
- * ids, so only row-level security keeps them apart.
- */
 type WorldId =
   'user' | 'other' | 'agent' | 'peer' | 'thread' | 'elsewhere' | 'task' | 'subTask' | 'otherTask';
 export type World = Record<WorldId, string> & { refs: Record<string, string> };
 
-/** Seeds the world in `c`'s transaction (before any role switch) and leaves app.user_id = user. */
 export async function seedWorld(c: Db): Promise<World> {
   const [user, other, agent, peer, thread, elsewhere] = Array.from({ length: 6 }, unique);
   const [mine, theirs] = [

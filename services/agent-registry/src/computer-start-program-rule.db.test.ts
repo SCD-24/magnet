@@ -51,7 +51,6 @@ describe.skipIf(!hasDb)('default computer start_program rule (requires DATABASE_
     await run((c) =>
       c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [user, user]),
     );
-    // The first agent of a user becomes its default agent, which cannot be archived.
     await create();
   });
 

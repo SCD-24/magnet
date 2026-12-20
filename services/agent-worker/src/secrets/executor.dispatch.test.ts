@@ -61,7 +61,6 @@ describe('tools.ts dispatch of secrets@1', () => {
       expect.anything(),
       expect.objectContaining({ requestedByAgent: 'a1', taskId: 't1' }),
     );
-    // The connector path would wrap the Guard's result as untrusted output; this is plain JSON.
     const block = batch.results[0]!;
     expect(block.isError).toBe(false);
     expect(JSON.parse(block.content as string)).toMatchObject({

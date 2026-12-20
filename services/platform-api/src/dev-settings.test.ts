@@ -10,10 +10,8 @@ const USER = ulid();
 const URL_PATH = '/v1/me/dev-settings';
 const SET_SQL = 'SELECT runtime.dev_user_setting_set($1, $2) AS r';
 
-/** A refusal as the pg driver raises it for RAISE EXCEPTION. */
 const refusal = (message: string) => Object.assign(new Error(message), { code: 'P0001' });
 
-/** A pool that keeps the setting like the table does; no row until the first write. */
 function pool(start?: { follow_up: boolean; follow_up_days: number }) {
   let row = start;
   return fakePool({
@@ -38,7 +36,6 @@ function pool(start?: { follow_up: boolean; follow_up_days: number }) {
   });
 }
 
-/** Sends one request through dispatchDevSettings. */
 async function call(p: ReturnType<typeof fakePool>, method: string, body?: unknown, flag = true) {
   const raw = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
   const req = Object.assign(Readable.from(raw), { method, url: URL_PATH }) as IncomingMessage;

@@ -1,8 +1,3 @@
--- Owning component: operational-store (per-agent spend budgets; additive, idempotent).
--- One optional row per agent with a daily and/or monthly USD limit (micro-dollars) and the IANA
--- timezone that defines "today" and "this month". No row (or a NULL limit) = unlimited. Platform API
--- writes it; the Agent Worker reads it, plus the agent's step.model_call events, before every
--- gateway call (budgets read the same events as GET /v1/agents/{id}/usage).
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_budgets') THEN
@@ -38,7 +33,6 @@ CREATE POLICY tenant_isolation ON runtime.agent_budget
       SELECT id FROM registry.agent WHERE owner_id = current_setting('app.user_id', true))
   );
 
--- The WITH CHECK above reads registry.agent as the invoking role. Budgets are never deleted.
 GRANT USAGE ON SCHEMA runtime TO platform_api_budgets, agent_worker_writer;
 GRANT USAGE ON SCHEMA registry TO platform_api_budgets;
 GRANT SELECT (id, owner_id) ON registry.agent TO platform_api_budgets;
@@ -46,16 +40,12 @@ GRANT SELECT ON runtime.agent_budget TO platform_api_reader, platform_api_budget
   agent_worker_writer;
 GRANT INSERT, UPDATE ON runtime.agent_budget TO platform_api_budgets;
 
--- The Agent Worker sums an agent's spend before calling the gateway, so it may now read
--- model-call summaries (and nothing else) from the event log. Tenant isolation still applies.
 GRANT SELECT ON event_log.event TO agent_worker_writer;
 DROP POLICY IF EXISTS agent_worker_select_types ON event_log.event;
 CREATE POLICY agent_worker_select_types ON event_log.event
   AS RESTRICTIVE FOR SELECT TO agent_worker_writer
   USING (type = 'step.model_call');
 
--- Dev service role inherits the NOLOGIN role, only where it exists (also covers existing volumes,
--- since every migration runs once per database).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

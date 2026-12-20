@@ -6,9 +6,7 @@ import {
 import { describe, expect, it } from 'vitest';
 import { A, EVENT_SQL, NO_TENANT, asTenant, dbUrl, inTx, randomUlid } from './__fixtures__/db.js';
 
-/** services/agent-runtime AGENT_DELETED_EVENT; db cannot import a service package. */
 const AGENT_DELETED_EVENT = 'agent.deleted';
-/** Types runtime_subscriber_read admits across tenants (0110_narrow_event_read.sql, 0148, 0262, 0307, 0315). */
 const RUNTIME_READABLE: readonly string[] = [
   EVENT_TYPES.messageReceived,
   EVENT_TYPES.agentMessage,
@@ -25,9 +23,7 @@ const RUNTIME_READABLE: readonly string[] = [
   EVENT_TYPES.threadCompactRequested,
   EVENT_TYPES.accountErasureRequested,
 ];
-/** Types user event triggers can match: not platform-internal, not policy.*. */
 const EXTERNAL_TYPES: readonly string[] = ['ext.ping', 'webhook.received', 'github.push'];
-/** policy.* types, which scheduler_subscriber_read denies whatever their suffix. */
 const POLICY_TYPES: readonly string[] = ['policy.decision', 'policy.destination_refused'];
 const INTERNAL: readonly string[] = [...INTERNAL_EVENT_TYPES];
 
@@ -47,10 +43,6 @@ const READ_TYPES = 'SELECT type FROM event_log.event WHERE id = ANY($1)';
 const sorted = (types: readonly string[]): string[] =>
   [...types].sort((x, y) => x.localeCompare(y));
 
-/**
- * Seeds one tenant-A event per type, then returns the types `role` reads with no tenant context
- * (app.user_id empty), so only that role's cross-tenant subscriber policy can admit a row.
- */
 async function bareReadableTypes(role: string, types: readonly string[]): Promise<string[]> {
   const ids = types.map(() => randomUlid());
   let visible: string[] = [];

@@ -24,7 +24,6 @@ fn today() -> GuestLimits {
 
 #[test]
 fn a_two_gib_guest_gets_todays_values() {
-    // A real 2 GiB guest reports a little under 2048 MiB.
     assert_eq!(limits(2000, 2), today());
 }
 
@@ -166,7 +165,6 @@ fn the_own_cgroup_is_the_v2_line() {
 
 #[test]
 fn an_ancestors_limit_confines_the_daemon_and_the_tightest_wins() {
-    // As in a systemd container: the unit says max, the engine's scope holds the limit.
     let read = |file: &Path| match file.to_str().unwrap() {
         "/sys/fs/cgroup/docker.scope/vm-daemon.service/memory.max" => Some("max\n".to_string()),
         "/sys/fs/cgroup/docker.scope/memory.max" => Some("2147483648\n".to_string()),
@@ -247,7 +245,6 @@ fn a_big_guest_raises_the_program_unit_task_caps() {
 
 #[test]
 fn the_task_caps_grow_with_the_guest_and_round_up_its_shortfall() {
-    // A real guest reports a little under its nominal size: a 16 GiB VM shows about 16,000 MiB.
     for (mem_mib, tasks_max, program_tasks_max) in [
         (16_000, 2048, 512),
         (8_000, 1024, 256),

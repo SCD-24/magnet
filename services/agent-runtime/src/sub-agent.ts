@@ -32,14 +32,6 @@ import type {
 
 export type { CeilingTool, ModelRouter, SubAgentDeps, SubAgentLimits } from './sub-agent-types.js';
 
-/**
- * Guard arguments: hashes and grants in canonical JSON (RFC 8785), which the Guard requires byte
- * for byte; a granted tool is an object, so its keys are ordered by the canonicalizer and not by
- * hand. The brief never leaves.
- * @param call - the validated spawn input.
- * @param review - the plan review the spawn starts the reviewer of, when it is one.
- * @returns the bytes proposed to the Guard.
- */
 export function guardArguments(call: SpawnToolInput, review?: { reviewId: string }): Uint8Array {
   const args = {
     brief_sha256: sha256(call.brief),
@@ -47,13 +39,10 @@ export function guardArguments(call: SpawnToolInput, review?: { reviewId: string
     name_sha256: sha256(call.name),
     skills: [...call.skills].sort(),
     tools: canonicalTools(call.tools),
-    // Only a call that names a plan task carries it, so any other hashes as before.
     ...(call.plan_task === undefined
       ? {}
       : { plan_task: { plan: call.plan_task.plan, task: call.plan_task.task } }),
-    // Only a review spawn carries its review, so any other hashes as before.
     ...(review === undefined ? {} : { review_id: review.reviewId }),
-    // Only a call that names a repo carries it, so any other hashes as before.
     ...(call.repo === undefined ? {} : { repo: call.repo }),
   };
   return canonicalize(args);
@@ -81,7 +70,6 @@ async function askGuard(
       taskId: input.taskId,
       agentId: input.parentAgentId,
       definitionVersion: input.definitionVersion,
-      // The generated stubs may not carry SPAWN_SUBAGENT yet; the wire value is 8.
       kind: SPAWN_SUBAGENT_ACTION_KIND as ActionKind,
       toolRef: SPAWN_SUBAGENT_TOOL_REF,
       arguments: guardArguments(call, input.review),
@@ -97,10 +85,8 @@ async function askGuard(
   return verdictOf(out);
 }
 
-/** How long the runtime waits for RouteModel before running the sub-agent on its parent's model. */
 export const ROUTE_MODEL_TIMEOUT_MS = 5_000;
 
-/** Tier names in the order they are offered to RouteModel. */
 const TIER_ORDER = ['fast', 'balanced', 'deep'] as const;
 
 const MODEL_SOURCES: readonly string[] = ['decision', 'rule', 'parent'];
@@ -129,19 +115,15 @@ interface RoutingRow {
   allow_stronger: boolean;
 }
 
-/** The parent's effective model: a provider/model pair, or ('', '') and its task class. */
 interface ParentModel {
   provider: string;
   model: string;
   taskClass: TaskClass;
 }
 
-/** What routing reads before it decides. */
 interface RoutingState {
-  /** A sub-agent already exists for the request: the insert returns it, nothing is decided. */
   exists: boolean;
   routing: RoutingRow | undefined;
-  /** The spawning sub-agent's own stored pair, when it has one. */
   stored: { provider: string; model: string } | undefined;
 }
 
@@ -176,7 +158,6 @@ async function readRoutingState(
   return { exists: false, routing, stored };
 }
 
-/** The direct parent's pair: its stored sub-agent pair, else its agent's spec.model, else its class. */
 async function parentModelOf(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -191,7 +172,6 @@ async function parentModelOf(
   return { provider: agent.modelProvider, model: agent.modelId, taskClass };
 }
 
-/** The model of a sub-agent that runs on its parent's model; a class-only parent has no pair. */
 function parentChoice(parent: ParentModel | undefined, hint: string | null): SubAgentModel {
   const provider = filled(parent?.provider) ? parent.provider : null;
   const model = filled(parent?.model) ? parent.model : null;
@@ -201,7 +181,6 @@ function parentChoice(parent: ParentModel | undefined, hint: string | null): Sub
   };
 }
 
-/** RouteModel's decider: `typesafe:<m>`, `openrouter:<m>`, `chat:<p>:<m>`; '' when unset. */
 function deciderOf(row: RoutingRow): string {
   const { decider_source: source, decider_provider: provider, decider_model: model } = row;
   if (!filled(source) || !filled(model)) return '';
@@ -209,7 +188,6 @@ function deciderOf(row: RoutingRow): string {
   return filled(provider) ? `chat:${provider}:${model}` : '';
 }
 
-/** The user's tiers in tier order; entries that are not a provider/model pair are skipped. */
 function tiersOf(raw: unknown): RouteTierInput[] {
   if (typeof raw !== 'object' || raw === null) return [];
   const map = raw as Record<string, unknown>;
@@ -229,7 +207,6 @@ function routeRequest(input: PrepareSubAgentInput, call: SpawnToolInput, r: Rout
   };
 }
 
-/** RouteModel's answer, or undefined (logged, never the brief) when it failed or timed out. */
 async function askRouter(
   deps: SubAgentDeps,
   router: ModelRouter,
@@ -250,13 +227,11 @@ async function askRouter(
 const hasUsage = (a: RouteModelAnswer): boolean =>
   a.decisionInputTokens + a.decisionOutputTokens > 0 || Number(a.decisionCostUsdMicros) > 0;
 
-/** The step.model_call payload of one decision call, in the agent-worker's shape. */
 function modelCallPayload(input: PrepareSubAgentInput, row: RoutingRow, a: RouteModelAnswer) {
   const provider = row.decider_provider ?? row.decider_source ?? '';
   const model = row.decider_model ?? '';
   const usage = { inputTokens: a.decisionInputTokens, outputTokens: a.decisionOutputTokens };
   const tokens = { ...usage, cacheReadTokens: 0, cacheWriteTokens: 0, calls: 1 };
-  // int64 micros are far below 2^53, and bigint cannot be JSON-serialised.
   const cost = {
     costUsdMicros: Number(a.decisionCostUsdMicros),
     pricingKnown: a.decisionPricingKnown,
@@ -265,7 +240,6 @@ function modelCallPayload(input: PrepareSubAgentInput, row: RoutingRow, a: Route
   return { taskId: input.taskId, provider, model, ...tokens, byModel, ...cost };
 }
 
-/** Append the decision's usage on the parent task; a failure is logged and never blocks a spawn. */
 async function recordDecision(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -284,7 +258,6 @@ async function recordDecision(
   });
 }
 
-/** The stored choice of a valid answer; undefined for an answer the row cannot hold. */
 function answerChoice(a: RouteModelAnswer, hint: string | null): SubAgentModel | undefined {
   if (!filled(a.provider) || !filled(a.model) || !MODEL_SOURCES.includes(a.source))
     return undefined;
@@ -307,12 +280,6 @@ async function routed(
   return answerChoice(answer, r.hint) ?? parentChoice(r.parent, r.hint);
 }
 
-/**
- * The model a new sub-agent runs on. No routing row (or no gateway) runs it on its direct
- * parent's pair; otherwise RouteModel decides, capped by that pair. Routing never blocks a spawn:
- * a gateway error or timeout also falls back to the parent's pair. A retry of a request whose
- * sub-agent exists decides nothing (the insert returns the stored row).
- */
 async function chooseModel(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -331,10 +298,6 @@ async function chooseModel(
 
 const REVIEW_REFUSED = 'SELECT runtime.plan_review_refused($1, $2)';
 
-/**
- * Mark the review of a refused review spawn failed, in a user transaction of its own. A failure
- * is logged and never changes the prepare result.
- */
 async function markReviewRefused(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -348,7 +311,6 @@ async function markReviewRefused(
   });
 }
 
-/** One prepare: the checks, the Guard, the model choice and the insert transaction. */
 async function prepared(
   deps: SubAgentDeps,
   input: PrepareSubAgentInput,
@@ -367,22 +329,6 @@ async function prepared(
   return checked.review === undefined ? inserted : inserted.catch(reviewStartRefusal);
 }
 
-/**
- * Build the prepareSubAgent activity: validate the model input, refuse a folder of its own when
- * no workspace client is configured, an unknown task, a room, a spawn past the depth limit, tools
- * or skills outside the parent's current grants and a plan task whose plan has no usable branch
- * for its worktree; ask the Guard (SPAWN_SUBAGENT, hashes only) under the stable request id;
- * choose the sub-agent's model (see chooseModel); then in one transaction under a per-root
- * advisory lock refuse a second sub-agent sharing the parent's files in one repo, re-check the
- * root task's total and running counts (refusing, never queueing, at either limit) and insert the
- * child task and the sub-agent row with its model. No VM call happens here: a sub-agent with a
- * folder of its own is stored 'pending' and its result carries `workspace: 'pending'`, so the
- * parent's workflow has the folder made (prepareSubAgentWorkspace) before it starts the child.
- * Retries with the same request id return the same sub-agent, whatever the counts. The child
- * workflow is started by the parent's workflow. A plan review (`input.review`) is prepared from the review row and
- * never from the model input; a rejected one marks its review failed (plan_review_refused).
- * @param deps - pool, registry, Guard client, id generator, limits and model gateway.
- */
 export function prepareSubAgent(
   deps: SubAgentDeps,
 ): (input: PrepareSubAgentInput) => Promise<PrepareSubAgentResult> {

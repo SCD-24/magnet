@@ -273,7 +273,6 @@ describe('SharedFilesView', () => {
       expect(await screen.findByRole('table')).toBeInTheDocument();
     });
 
-    /** Browser back, settled once jsdom has fired its popstate. */
     const goBack = () =>
       act(
         () =>

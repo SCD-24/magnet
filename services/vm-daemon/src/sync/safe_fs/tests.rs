@@ -96,7 +96,6 @@ fn a_file_with_several_links_is_refused_on_open_and_read() {
     let read = read_file(dir.path(), "single", 1024).unwrap().unwrap();
     assert_eq!(read.bytes, b"fine");
 
-    // Back to one link: the file is usable again.
     fs::remove_file(dir.path().join("link")).unwrap();
     let read = read_file(dir.path(), "own", 1024).unwrap().unwrap();
     assert_eq!(read.bytes, b"secret");
@@ -240,7 +239,6 @@ fn write_file_if_syncs_the_file_before_the_rename_and_the_directory_after_it() {
     assert_eq!(take(), [Step::SyncFile, Step::Rename, Step::SyncDir]);
     assert_eq!(fs::read(dir.path().join("sub/old")).unwrap(), b"y");
 
-    // A refused write never reaches the rename, so it syncs no directory.
     let stale = Expect::Sha(sha_hex(b"stale"));
     let e = write_file_if(dir.path(), "sub/old", b"z", 0o644, 0o755, None, stale).unwrap_err();
     assert!(is_changed(&e), "{e}");

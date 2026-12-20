@@ -23,7 +23,6 @@ interface State {
   cutoff?: Date;
 }
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('selectTurns with thread state (requires DATABASE_URL)', () => {
   const [user, stranger, agent, peer] = [unique(), unique(), unique(), unique()];
   let pool: pg.Pool;
@@ -36,7 +35,6 @@ describe.skipIf(!hasDb)('selectTurns with thread state (requires DATABASE_URL)',
     await pool.end();
   });
 
-  /** Runs `fn` as the user, with both agents registered, in a rolled-back transaction. */
   const scenario = (fn: (c: pg.PoolClient) => Promise<void>): Promise<void> =>
     inTx(pool, user, async (c) => {
       await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [user, user]);
@@ -49,7 +47,6 @@ describe.skipIf(!hasDb)('selectTurns with thread state (requires DATABASE_URL)',
       await fn(c);
     });
 
-  /** A turn `seconds` after BASE, plus `micros` microseconds. */
   async function turn(
     c: pg.PoolClient,
     thread: string,
@@ -230,7 +227,6 @@ describe.skipIf(!hasDb)('selectTurns with thread state (requires DATABASE_URL)',
         },
       ]);
     } finally {
-      // Service roles never delete state rows; the table owner removes the committed one.
       await withUserContext(h.pool, user, async (c) => {
         await c.query('SET LOCAL ROLE runtime_owner');
         await c.query('DELETE FROM runtime.thread_state WHERE thread_id = $1', [thread]);

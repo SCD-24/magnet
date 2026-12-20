@@ -1,5 +1,3 @@
-//! `devflow doctor`: identity, toolchains, hosts, repo state and the single ask block.
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -9,7 +7,6 @@ use tempfile::TempDir;
 
 const ASK_TITLE: &str = "Ask the user for:";
 
-/// Plain git for test setup, with the user's own config kept out.
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
         .args(args)
@@ -21,7 +18,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
-/// A repo with no identity configured, plus a separate HOME.
 fn bare_repo() -> (TempDir, TempDir) {
     let repo = TempDir::new().expect("temp repo");
     let home = TempDir::new().expect("temp home");
@@ -39,7 +35,6 @@ fn track(repo: &Path, name: &str, text: &str) {
     git(repo, &["add", name]);
 }
 
-/// A folder whose only command is git, so the toolchains of the repo are missing.
 fn git_only_path() -> TempDir {
     let path = std::env::var_os("PATH").expect("PATH");
     let real: PathBuf = std::env::split_paths(&path)

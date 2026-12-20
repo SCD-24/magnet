@@ -1,6 +1,5 @@
 import type { RuntimeActivities, TaskWorkflowInput } from '@magnet/runtime-contracts';
 
-/** Step input from the task and its built context; `model` only when the definition pins one. */
 export function toStepInput(
   input: TaskWorkflowInput,
   built: Awaited<ReturnType<RuntimeActivities['buildContext']>>,
@@ -14,7 +13,6 @@ export function toStepInput(
     ...(effort === undefined ? {} : { effort }),
     ...(input.side === true ? { side: true } : {}),
     ...(input.unattended === true ? { unattended: true } : {}),
-    // Taint inherited from the agent turn that woke this task: kept for the whole run.
     ...(input.taint === undefined || input.taint.length === 0 ? {} : { taint: input.taint }),
     ...(input.taintComplete === true ? { taintComplete: true } : {}),
     ...(input.origin === undefined ? {} : { origin: input.origin }),

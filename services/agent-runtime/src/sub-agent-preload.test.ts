@@ -32,11 +32,9 @@ const INPUT: PrepareSubAgentInput = {
   ...{ requestId: REQUEST, input: {} },
 };
 const CALL: SpawnToolInput = { name: 'scout', brief: 'build it', tools: [], skills: [] };
-/** Index of preload_skills ($24) in the sub-agent insert parameters. */
 const PRELOAD_PARAM = 23;
 
 describe('prepareSubAgent preload_skills column', () => {
-  /** The parameters of the sub-agent insert for a spawn with `extra`. */
   const insertParams = async (extra: Partial<SpawnToolInput>) => {
     const inserts: unknown[][] = [];
     const query = vi.fn((text: string, params: unknown[] = []) => {

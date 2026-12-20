@@ -12,22 +12,13 @@ import { agentSkills, skillInstructions, skillsForAgent, userSkills } from './sk
 
 const WRITER = 'platform_api_skills';
 
-/** The first opt-in built-in: off until a row switches it on. */
 const OPT_IN = BUILTIN_SKILLS.find((s) => s.optIn) as BuiltinSkill;
-/** The first built-in on by default with no requirements. */
 const GENERAL = BUILTIN_SKILLS.find((s) => !s.optIn && s.requires.length === 0) as BuiltinSkill;
-/** Every requirement of the opt-in skill. */
 const FULL: ReadonlySet<string> = new Set(OPT_IN.requires);
-/** The requirement left out of {@link PARTIAL}. */
 const DROPPED = OPT_IN.requires.at(-1) as string;
-/** Every requirement of the opt-in skill but one. */
 const PARTIAL: ReadonlySet<string> = new Set(OPT_IN.requires.slice(0, -1));
 const NONE: ReadonlySet<string> = new Set();
 
-/**
- * Runs `fn` as the skills writer for user A in a transaction that is always rolled back. It holds
- * the migration lock first: other files re-apply migration 0175 on the tables these tests touch.
- */
 function asWriter(fn: (db: pg.PoolClient, c: pg.Client) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);
@@ -37,7 +28,6 @@ function asWriter(fn: (db: pg.PoolClient, c: pg.Client) => Promise<void>): Promi
   });
 }
 
-/** The keys an agent of `user` may use with `granted`. */
 async function listed(
   db: pg.PoolClient,
   user: string,
@@ -47,13 +37,11 @@ async function listed(
   return (await skillsForAgent(db, user, agent, granted)).map((s) => s.key);
 }
 
-/** The agent's view of the opt-in skill as [enabled, source]. */
 async function viewOf(db: pg.PoolClient, user: string, agent: string): Promise<unknown[]> {
   const skill = (await agentSkills(db, user, agent, FULL)).find((s) => s.key === OPT_IN.key);
   return [skill?.enabled, skill?.source];
 }
 
-/** Whether the opt-in skill is listed for the agent with every requirement granted. */
 async function onFor(db: pg.PoolClient, agent: string): Promise<boolean> {
   return (await listed(db, A, agent, FULL)).includes(OPT_IN.key);
 }

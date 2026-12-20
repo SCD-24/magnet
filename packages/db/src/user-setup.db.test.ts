@@ -34,7 +34,6 @@ const setupKey = (): string => `custom-${randomUlid().toLowerCase()}`;
 
 const asRole = (c: pg.Client, role: string): Promise<unknown> => c.query(`SET LOCAL ROLE ${role}`);
 
-/** User `user`'s saved setups as [key, title]. */
 async function setups(c: pg.Client, user = A): Promise<unknown[][]> {
   return (await c.query({ text: ROWS_SQL, values: [user], rowMode: 'array' })).rows;
 }

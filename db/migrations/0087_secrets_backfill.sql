@@ -1,23 +1,3 @@
--- Owning component: operational-store (backfill of the registry and policy schemas; idempotent).
--- Gives every existing agent the `secrets` first-party tool. 0086 added the tool but did not put
--- it on existing agents. For each agent, archived ones included so a restored agent has the tool,
--- whose active definition has no `secrets` entry in spec.tools (spec.tools missing or not an
--- array counts as empty):
--- 1. A new definition version at max(version) + 1 (a rollback can leave higher versions than the
---    active one): the active spec with { tool_id: 'secrets', version: 1, actions: ['request',
---    'list'] } appended to spec.tools and every other key kept. risky is true, as for any change
---    to the tool set (setAgentToolsTx); created_by is this migration.
--- 2. registry.agent.active_definition_version moves to it, and a registry.deployment row
---    (kind 'deploy', previous_version = the old active version, eval_status
---    'acknowledged_unevaluated' as an acknowledged tool-set change, deployed_by this migration)
---    records it, as definition-store.ts activate does.
--- Then, for every such agent whose active definition has `secrets` (including one that already had
--- it): the allow grant syncFirstPartyGrants adds, kept as is when a grant exists. `secrets` has no
--- default delete rule, so no policy_rule rows. Old definition versions are never touched (rows are
--- immutable). Tasks pin their own definition version, so a running task keeps the version it
--- started on, as after a normal deploy. No secret value is stored.
--- As in 0064, FORCE RLS is lifted only for the backfill (the migrator has no app.user_id) on the
--- four tables written or read here, and restored in this same transaction.
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text
 LANGUAGE plpgsql VOLATILE
 AS $$

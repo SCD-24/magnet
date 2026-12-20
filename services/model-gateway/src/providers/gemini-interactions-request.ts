@@ -5,17 +5,13 @@ import { isValidGeminiModelId } from './gemini-interactions-url.js';
 import { resultText, usableResultParts } from './types.js';
 import type { NeutralMessage, ParamBlock, ProviderRequest, ToolResultPart } from './types.js';
 
-/** Image types a function result may carry (the API answers 400 for any other). */
 const IMAGE_TYPES: ReadonlySet<string> = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
-/** Placeholder for an image the API cannot take. */
 const IMAGE_UNSUPPORTED_TEXT = '[Image omitted: image type not supported.]';
 
-/** One content part inside a step. */
 export type GeminiContent =
   { type: 'text'; text: string } | { type: 'image'; mime_type: string; data: string };
 
-/** One step of the stateless `input` history. */
 export type GeminiStep =
   | { type: 'user_input'; content: GeminiContent[] }
   | { type: 'model_output'; content: GeminiContent[] }
@@ -29,7 +25,6 @@ export type GeminiStep =
     }
   | GeminiThoughtStep;
 
-/** Body of POST /v1beta/interactions as this adapter sends it. */
 export interface GeminiBody {
   model: string;
   input: GeminiStep[];
@@ -42,7 +37,6 @@ export interface GeminiBody {
 
 const HTTP_BAD_REQUEST = 400;
 
-/** Raised for a request the adapter refuses to send; carries the HTTP-style status only. */
 export class GeminiRequestError extends Error {
   readonly status = HTTP_BAD_REQUEST;
 
@@ -53,7 +47,6 @@ export class GeminiRequestError extends Error {
 }
 
 interface Ctx {
-  /** Function names by call id, so a result step can name the function it answers. */
   names: Map<string, string>;
   supportsImages: boolean;
 }
@@ -106,7 +99,6 @@ function textSteps(role: 'user' | 'assistant', text: string): GeminiStep[] {
   return [{ type: role === 'user' ? 'user_input' : 'model_output', content }];
 }
 
-/** Steps of one message; each run of adjacent text blocks becomes one step, block order is kept. */
 function blockSteps(role: 'user' | 'assistant', blocks: ParamBlock[], ctx: Ctx): GeminiStep[] {
   const out: GeminiStep[] = [];
   let run = '';
@@ -121,13 +113,6 @@ function blockSteps(role: 'user' | 'assistant', blocks: ParamBlock[], ctx: Ctx):
   return [...out, ...textSteps(role, run)];
 }
 
-/**
- * Translate Anthropic-shaped messages to the Interactions API's stateless input history. Thought
- * steps go back exactly as received (signature included); a tool result names its function.
- * @param messages - neutral messages.
- * @param supportsImages - false replaces tool-result images with a text placeholder.
- * @returns input steps.
- */
 export function toGeminiSteps(messages: NeutralMessage[], supportsImages = false): GeminiStep[] {
   const ctx: Ctx = { names: new Map(), supportsImages };
   return messages.flatMap((m) => {
@@ -137,13 +122,6 @@ export function toGeminiSteps(messages: NeutralMessage[], supportsImages = false
   });
 }
 
-/**
- * Build the Interactions request body: stateless (`store: false`) and streamed. A set effort
- * becomes the model's `thinking_level`; an unset one leaves the model's default.
- * @param req - neutral request.
- * @returns JSON-serialisable body.
- * @throws GeminiRequestError for a model id that is not a plain Gemini model id.
- */
 export function buildGeminiBody(req: ProviderRequest): GeminiBody {
   if (!isValidGeminiModelId(req.model)) throw new GeminiRequestError();
   const body: GeminiBody = {

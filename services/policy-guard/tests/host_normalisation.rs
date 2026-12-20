@@ -1,7 +1,3 @@
-//! A destination host with one trailing dot is the same host as its dotless form at every stage:
-//! user and always-ask rules, grant domains, the destination gate, taint lift and the token host.
-//! The host reaches the stages exactly as `api/decide.rs` builds it, from `parse_destination`.
-
 use policy_guard::config::GateMode;
 use policy_guard::eval::gate::gated_host;
 use policy_guard::eval::{
@@ -11,23 +7,17 @@ use policy_guard::eval::{
 };
 use serde_json::{json, Value};
 
-/// The trailing-dot form of the blocked host.
 const DOTTED: &str = "https://evil.com./x";
-/// The dotless form of the blocked host.
 const PLAIN: &str = "https://evil.com/x";
-/// Both destinations, the dotless control first; each must be decided as `evil.com`.
 const BOTH: [&str; 2] = [PLAIN, DOTTED];
-/// A destination whose host ends in an empty DNS label (two trailing dots).
 const DOUBLE_DOTTED: &str = "https://evil.com../x";
 
-/// One evaluation input: the rules and the tool's allowed domains.
 struct Case {
     rules: Vec<Rule>,
     domains: Vec<String>,
 }
 
 impl Case {
-    /// The decision for `url`, with the host parsed the way `api/decide.rs` parses it.
     fn decide(&self, url: &str) -> Decision {
         let host = parse_destination(url, "GET").map(|d| d.host);
         let grant = Grant {
@@ -40,7 +30,6 @@ impl Case {
     }
 }
 
-/// A read by a credential-less tool with an allowing grant and nothing else in the way.
 fn ctx<'a>(
     url: &'a str,
     host: Option<&'a str>,
@@ -71,7 +60,6 @@ fn ctx<'a>(
     }
 }
 
-/// A user-scope rule on `destination_host` = `pattern`.
 fn host_rule(pattern: &str, mode: RuleMode, always_ask: bool) -> Rule {
     Rule {
         scope: Scope::User,
@@ -228,7 +216,6 @@ fn an_empty_trailing_label_is_not_a_host() {
     }
 }
 
-/// Every action name these tests propose: a grant without an action list covers none (#830).
 fn every_test_actions() -> Vec<String> {
     [
         "fetch",

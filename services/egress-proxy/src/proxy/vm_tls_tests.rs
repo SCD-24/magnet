@@ -1,6 +1,3 @@
-//! The VM listener over real mTLS: only computer-runtime gets past the peer
-//! check, and nothing else is read or answered.
-
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,17 +24,14 @@ use crate::vm::route_select::Route;
 
 const UP: &str = "up.test";
 const HANDLE: &str = "user.gh";
-/// Obvious fake credential value.
 const FAKE_SECRET: &str = "Bearer fake-secret-value";
 const RUNTIME_ID: &str = "spiffe://magnet.local/computer-runtime";
 const AGENT_WORKER_ID: &str = "spiffe://magnet.local/agent-worker";
-/// A v2 preamble naming an agent the fake store lists, and the CONNECT that would make the proxy read the store.
 const CLAIM: &str =
     "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\nCONNECT up.test:443 HTTP/1.1\r\nHost: up.test:443\r\n\r\n";
 const GET: &str = "GET /x HTTP/1.1\r\nHost: up.test\r\nConnection: close\r\n\r\n";
 const REFUSED_LOG: &str = "egress.vm_peer_refused";
 
-/// [`FakeStore`] that also counts record reads; its index reads count themselves.
 struct CountingStore {
     inner: FakeStore,
     record_reads: AtomicUsize,
@@ -68,7 +62,6 @@ struct Rig {
     log: Log,
     store: Arc<CountingStore>,
     ca: TestCa,
-    /// Trusted by the guest for intercepted connections.
     proxy_root: String,
 }
 
@@ -114,7 +107,6 @@ async fn rig() -> Rig {
 }
 
 impl Rig {
-    /// A client presenting `svid` and trusting this rig's bundle.
     fn client(&self, svid: TestSvid) -> TlsConnector {
         let mtls = MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, self.ca.ca_pem());
         TlsConnector::from(client_config(&mtls).unwrap())
@@ -131,7 +123,6 @@ fn proxy_name() -> ServerName<'static> {
     ServerName::try_from(TEST_DNS_NAME).unwrap()
 }
 
-/// Reads a response head; a stream that ends or fails first yields what came.
 async fn read_head<S: AsyncRead + Unpin>(s: &mut S) -> String {
     let mut head = Vec::new();
     while !head.ends_with(b"\r\n\r\n") {
@@ -143,8 +134,6 @@ async fn read_head<S: AsyncRead + Unpin>(s: &mut S) -> String {
     String::from_utf8_lossy(&head).to_string()
 }
 
-/// Dials over mTLS, sends `bytes` and returns the answer's head. TLS 1.3: a
-/// server-side rejection only shows up here, on the read after the handshake.
 async fn attempt(vm: SocketAddr, client: TlsConnector, bytes: &str) -> String {
     let tcp = TcpStream::connect(vm).await.unwrap();
     let Ok(mut tls) = client.connect(proxy_name(), tcp).await else {
@@ -196,7 +185,6 @@ async fn no_client_certificate_is_refused() {
     r.assert_no_store_read();
 }
 
-/// The garbage line proves the order: reading it first would log a preamble error.
 #[tokio::test]
 async fn agent_worker_is_refused_before_the_preamble_is_read() {
     capture_logs();

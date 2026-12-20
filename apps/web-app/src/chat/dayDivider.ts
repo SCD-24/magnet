@@ -1,8 +1,5 @@
-/** A calendar day (in the viewer's zone) ready for a <time> element. */
 export interface DayLabel {
-  /** Local calendar day as YYYY-MM-DD; two entries share a day when their keys match. */
   key: string;
-  /** Label shown in the divider: Today, Yesterday or a short date. */
   label: string;
 }
 
@@ -30,13 +27,6 @@ function labelFor(date: Date, now: Date, locale: string | undefined): string {
   });
 }
 
-/**
- * The local calendar day of an ISO timestamp.
- * @param at - ISO time, if the entry carries one.
- * @param now - the current time, which decides Today and Yesterday.
- * @param locale - locale of the date label; defaults to the browser's.
- * @returns the day, or undefined when the time is missing or invalid.
- */
 export function dayOf(
   at: string | undefined,
   now: Date = new Date(),
@@ -48,14 +38,6 @@ export function dayOf(
   return { key, label: labelFor(date, now, locale) };
 }
 
-/**
- * Finds where each local calendar day starts. Entries without a usable timestamp never start a
- * day and never end one.
- * @param stamps - the ISO time of each entry, in order.
- * @param now - the current time.
- * @param locale - locale of the date labels.
- * @returns per entry, the day it starts, or undefined.
- */
 export function dayBreaks(
   stamps: (string | undefined)[],
   now: Date = new Date(),

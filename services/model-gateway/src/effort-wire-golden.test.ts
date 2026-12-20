@@ -13,22 +13,6 @@ import {
 import { buildAdapters } from './main.js';
 import type { Effort, ProviderAdapter, ProviderAuth } from './providers/types.js';
 
-/**
- * Recorded wire bodies of every /effort level (Refs #23). The real adapters and SDK clients send
- * to a loopback fake provider, and the whole JSON body that reached the socket is compared with a
- * checked-in file under `__fixtures__/effort-wire/`: one file per provider flavour and model, one
- * entry per level (`unset`, `low`, `medium`, `high`). Nothing here uses a provider key or the
- * internet.
- *
- * What this proves: the request we send keeps the shape the fixtures record, and a level change
- * moves only the effort fields. What it cannot prove: that a live provider accepts it (no 400).
- * That check needs real keys and stays open on #23.
- *
- * The fixtures are not captures of live traffic: they are what the adapters send today, reviewed
- * against each provider's documented request shape. To change one on purpose, run with
- * `UPDATE_EFFORT_FIXTURES=1` and review the diff.
- */
-
 const wire = useFakeProvider();
 const update = process.env['UPDATE_EFFORT_FIXTURES'] === '1';
 const FIXTURES = new URL('./__fixtures__/effort-wire/', import.meta.url);
@@ -37,12 +21,10 @@ type Body = Record<string, unknown>;
 type Recorded = Record<Effort | 'unset', Body>;
 
 interface Case {
-  /** Fixture file name, without `.json`. */
   name: string;
   adapter: (adapters: ReturnType<typeof buildAdapters>) => ProviderAdapter;
   model: string;
   auth?: ProviderAuth;
-  /** Overrides of the gateway config (for example the Gemini API in use). */
   config?: Record<string, unknown>;
 }
 
@@ -72,14 +54,12 @@ const CASES: Case[] = [
   },
 ];
 
-/** Every key anywhere in a JSON value. */
 function keysOf(value: unknown): string[] {
   if (Array.isArray(value)) return value.flatMap(keysOf);
   if (typeof value !== 'object' || value === null) return [];
   return Object.entries(value).flatMap(([k, v]) => [k, ...keysOf(v)]);
 }
 
-/** Keys that switch thinking on, whatever the provider calls them. */
 const EFFORT_KEY = /reason|think|effort|^include$/i;
 
 async function record(c: Case, effort: Effort | undefined): Promise<Body> {
@@ -96,7 +76,6 @@ async function recordAll(c: Case): Promise<Recorded> {
   return out as Recorded;
 }
 
-/** The body without effort keys and without max_tokens (the budget mode raises it). */
 function withoutEffort(body: Body): Body {
   const effortOnly = (k: string) =>
     EFFORT_KEY.test(k) || k === 'output_config' || k === 'max_tokens';

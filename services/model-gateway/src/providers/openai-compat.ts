@@ -16,13 +16,10 @@ import type {
 } from './types.js';
 import { cacheTiers, resultText, usableResultParts } from './types.js';
 
-/** Which OpenAI-compatible backend to talk to. */
 export type Flavour = 'openai' | 'openrouter' | 'gemini';
 
-/** Model id prefixes for which OpenRouter honours explicit cache_control (see cachePlan). */
 const OPENROUTER_CACHE_PREFIXES = ['anthropic/', 'google/'];
 
-/** Cache lifetimes when none are configured. */
 const DEFAULT_TTLS: CacheTtls = { stable: '5m', conversation: '5m' };
 
 const STOP_REASONS: Record<string, string> = {
@@ -44,7 +41,6 @@ interface ToolCall {
   id: string;
   type: 'function';
   function: { name: string; arguments: string };
-  /** Gemini only: `{ google: { thought_signature } }` on a reply or a replayed tool call. */
   extra_content?: unknown;
 }
 
@@ -54,7 +50,6 @@ interface ImagePart {
   cache_control?: CacheControl;
 }
 
-/** Chat Completions message. */
 export interface OaiMessage {
   role: 'system' | 'user' | 'assistant' | 'tool';
   content: string | (TextPart | ImagePart)[] | null;
@@ -62,10 +57,8 @@ export interface OaiMessage {
   tool_call_id?: string;
 }
 
-/** Chat Completions params (superset across openai, openrouter and gemini). */
 export type OaiParams = Record<string, unknown> & { messages: OaiMessage[] };
 
-/** Chat Completions reply (fields used here). */
 export interface OaiReply {
   choices: {
     message: { content?: string | null; tool_calls?: ToolCall[] | null };
@@ -78,7 +71,6 @@ export interface OaiReply {
   } | null;
 }
 
-/** Minimal structural slice of the OpenAI SDK client. */
 export interface OaiClient {
   chat: {
     completions: {
@@ -92,13 +84,11 @@ export interface OaiClient {
   models: { list(): Promise<unknown> };
 }
 
-/** Options for {@link createOpenAICompatAdapter}. */
 export interface OpenAICompatOptions {
   flavour: Flavour;
   createClient: (apiKey: string) => OaiClient;
   logger: { warn(obj: object, msg: string): void };
   idleTimeoutMs?: number;
-  /** Cache lifetimes for OpenRouter `anthropic/` models (default 5m for both tiers). */
   cacheTtls?: CacheTtls;
 }
 
@@ -125,7 +115,6 @@ function assistantMessage(blocks: ParamBlock[], signed: boolean): OaiMessage {
   return msg;
 }
 
-/** The tool message of one tool result, plus a user message carrying its images (if any). */
 function toolResultMessages(
   b: Extract<ParamBlock, { type: 'tool_result' }>,
   supportsImages: boolean,
@@ -134,7 +123,6 @@ function toolResultMessages(
   const text = resultText(parts);
   const content = b.is_error ? `Error: ${text}` : text;
   const tool: OaiMessage = { role: 'tool', tool_call_id: b.tool_use_id, content };
-  // Tool messages are text-only, so images follow as a user message.
   const imageParts: ImagePart[] = parts.flatMap((p) =>
     p.type === 'image'
       ? [{ type: 'image_url' as const, image_url: { url: dataUrl(p.source) } }]
@@ -160,14 +148,6 @@ function userMessages(blocks: ParamBlock[], supportsImages: boolean): OaiMessage
   return out;
 }
 
-/**
- * Translate Anthropic-shaped messages to Chat Completions messages.
- * @param messages - neutral messages.
- * @param supportsImages - false replaces tool-result images with a text placeholder.
- * @param signed - true sends the Gemini thought signatures kept on an assistant turn back on its
- *   tool calls; every other provider's reasoning blocks are never sent.
- * @returns Chat Completions messages (without system messages).
- */
 export function toOaiMessages(
   messages: NeutralMessage[],
   supportsImages = false,
@@ -181,7 +161,6 @@ export function toOaiMessages(
   });
 }
 
-/** Explicit cache breakpoints for one request; `context` is unset when context stays uncached. */
 interface CachePlan {
   system: CacheControl;
   context?: CacheControl;
@@ -192,10 +171,6 @@ function control(ttl: CacheTtl): CacheControl {
   return ttl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
 }
 
-/**
- * OpenRouter `anthropic/` models take Anthropic's two-tier ttl (stable before conversation);
- * `google/` models take plain breakpoints (Gemini ttl is fixed and only the last one is used).
- */
 function cachePlan(flavour: Flavour, model: string, ttls: CacheTtls): CachePlan | undefined {
   if (flavour !== 'openrouter') return undefined;
   if (model.startsWith('anthropic/')) {
@@ -241,13 +216,6 @@ function toolDefs(req: ProviderRequest): unknown[] {
   }));
 }
 
-/**
- * Build Chat Completions params for a flavour.
- * @param flavour - openai, openrouter or gemini.
- * @param req - neutral request.
- * @param ttls - cache lifetimes for OpenRouter `anthropic/` models.
- * @returns SDK params.
- */
 export function buildOaiParams(
   flavour: Flavour,
   req: ProviderRequest,
@@ -274,14 +242,11 @@ function parseArgs(call: ToolCall, logger: OpenAICompatOptions['logger']): unkno
   try {
     const parsed: unknown = JSON.parse(call.function.arguments);
     if (typeof parsed === 'object' && parsed !== null) return parsed;
-  } catch {
-    // fall through to the warning below
-  }
+  } catch {}
   logger.warn({ tool: call.function.name }, 'unparseable tool call arguments');
   return {};
 }
 
-/** A tool call as a tool_use block, followed by its Gemini thought signature when `signed`. */
 function callBlocks(
   call: ToolCall,
   logger: OpenAICompatOptions['logger'],
@@ -293,13 +258,6 @@ function callBlocks(
   return signature === undefined ? [use] : [use, signature];
 }
 
-/**
- * Map a Chat Completions reply to the neutral reply.
- * @param reply - raw SDK reply.
- * @param logger - logger for warnings (never receives argument text).
- * @param signed - true keeps Gemini thought signatures as reasoning blocks (they come first).
- * @returns neutral reply.
- */
 export function fromOaiReply(
   reply: OaiReply,
   logger: OpenAICompatOptions['logger'],
@@ -326,10 +284,6 @@ export function fromOaiReply(
   };
 }
 
-/**
- * OpenRouter usage does not split cache writes by TTL, so when the request put a 1h breakpoint
- * on the stable prefix every write is counted as 1h: an upper bound, never an under-count.
- */
 function withWriteTier(
   reply: ProviderReply,
   opts: OpenAICompatOptions,
@@ -340,18 +294,11 @@ function withWriteTier(
   return { ...reply, usage: { ...reply.usage, cacheWrite1hTokens: reply.usage.cacheWriteTokens } };
 }
 
-/**
- * The bearer api key of an api-key credential.
- * @param auth - the credential presented to the provider.
- * @returns the api key.
- * @throws Error for an OAuth credential.
- */
 export function apiKeyOf(auth: ProviderAuth): string {
   if (auth.kind !== 'api_key') throw new Error('oauth credentials are not supported here');
   return auth.apiKey;
 }
 
-/** One streamed Chat Completions call; a cancelled request opens no stream, a cancel aborts it. */
 async function generateStreamed(
   opts: OpenAICompatOptions,
   auth: ProviderAuth,
@@ -376,11 +323,6 @@ async function generateStreamed(
   }
 }
 
-/**
- * Create an OpenAI / OpenRouter / Gemini Chat Completions adapter.
- * @param opts - flavour, client factory and logger.
- * @returns the adapter.
- */
 export function createOpenAICompatAdapter(opts: OpenAICompatOptions): ProviderAdapter {
   return {
     generate: (auth, req) => generateStreamed(opts, auth, req),

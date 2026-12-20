@@ -1,7 +1,6 @@
 use super::*;
 use crate::settings::{Change, SettingsStore};
 
-/// Saves `AGENT`'s computer settings.
 async fn configure(e: &Env, isolated: bool, shared_enabled: bool) {
     let change = Change {
         isolated,
@@ -72,10 +71,8 @@ async fn room_writes_and_deletes_follow_the_same_gate() {
     assert_eq!(e.files.files_of(USER).len(), 1);
 }
 
-/// A room `AGENT` is made a member of.
 pub(super) const ROOM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
 
-/// Whether `result` is the write scope's refusal, naming the folders an agent may write.
 fn scope_refused(result: &Value) -> bool {
     let message = result["message"].as_str().unwrap_or_default();
     result["error"] == PATH_OUTSIDE

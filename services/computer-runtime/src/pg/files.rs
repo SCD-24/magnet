@@ -1,5 +1,3 @@
-//! `FileStore` (the agent-facing file tools) over `computer.shared_file`.
-
 use async_trait::async_trait;
 use serde_json::json;
 
@@ -15,7 +13,6 @@ use super::shared::{
 };
 use super::{code_of, PgStore, Tx, UNIQUE_VIOLATION};
 
-/// Whether any row of `user_id` still points at `key`.
 async fn object_in_use(tx: &mut Tx, user_id: &str, key: &str) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM computer.shared_file \
@@ -27,8 +24,6 @@ async fn object_in_use(tx: &mut Tx, user_id: &str, key: &str) -> Result<bool, sq
     .await
 }
 
-/// The object to delete once `key` is no longer the stored file's: never a content-addressed one,
-/// which an upload can still reference without a row, and none another row still uses.
 async fn discard_of(tx: &mut Tx, user_id: &str, key: &str) -> Result<Option<String>, SharedError> {
     if is_content_addressed(key)
         || object_in_use(tx, user_id, key)
@@ -46,7 +41,6 @@ fn file_event_payload(f: &SharedFile) -> serde_json::Value {
     })
 }
 
-/// `write` after the transaction is open; it never ends `tx` (see `end_tx`).
 async fn write_locked(tx: &mut Tx, agent: &Caller, w: &FileWrite) -> Result<Written, SharedError> {
     let user = agent.user_id.as_str();
     lock_user(tx, user).await.map_err(|e| shared_err(&e))?;
@@ -137,7 +131,6 @@ async fn write_locked(tx: &mut Tx, agent: &Caller, w: &FileWrite) -> Result<Writ
     })
 }
 
-/// `remove` after the transaction is open; it never ends `tx` (see `end_tx`).
 async fn remove_locked(
     tx: &mut Tx,
     agent: &Caller,
@@ -230,8 +223,6 @@ impl FileStore for PgStore {
 
 #[async_trait]
 impl RoomMembership for PgStore {
-    /// `computer.agent_in_room` (migration 0318) under the user's `app.user_id`, without which
-    /// the function answers false.
     async fn agent_in_room(
         &self,
         user_id: &str,

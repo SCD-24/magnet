@@ -1,7 +1,3 @@
-//! File operations of the Firecracker driver: sparse-aware copies, the workspace volume,
-//! fsync, hashing and ownership. The host programs that copy and build images are behind
-//! [`HostTools`](crate::driver::host_tools::HostTools).
-
 use std::fs::File;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
@@ -12,13 +8,11 @@ use super::config::FirecrackerConfig;
 use crate::driver::host_tools::HostTools;
 use crate::driver::DriverError;
 
-/// An I/O error on `path` as a driver error.
 #[must_use]
 pub fn io_err(path: &Path, e: &std::io::Error) -> DriverError {
     DriverError::new(format!("{}: {e}", path.display()))
 }
 
-/// Creates an ext4 filesystem of `bytes` in a new sparse file at `path`.
 pub async fn create_volume(
     tools: &dyn HostTools,
     path: &Path,
@@ -27,7 +21,6 @@ pub async fn create_volume(
     make_volume(tools, path, bytes, None).await
 }
 
-/// [`create_volume`] with the filesystem label `label` (at most 16 bytes).
 pub async fn create_labelled_volume(
     tools: &dyn HostTools,
     path: &Path,
@@ -37,7 +30,6 @@ pub async fn create_labelled_volume(
     make_volume(tools, path, bytes, Some(label)).await
 }
 
-/// Creates the sparse file at `path` and has `tools` make the filesystem in it.
 async fn make_volume(
     tools: &dyn HostTools,
     path: &Path,
@@ -50,7 +42,6 @@ async fn make_volume(
     tools.make_ext4(path, label).await
 }
 
-/// `fsync`s each file or directory, off the async runtime.
 pub async fn sync(paths: Vec<PathBuf>) -> Result<(), DriverError> {
     tokio::task::spawn_blocking(move || {
         paths.iter().try_for_each(|p| {
@@ -63,19 +54,14 @@ pub async fn sync(paths: Vec<PathBuf>) -> Result<(), DriverError> {
     .map_err(|e| DriverError::new(format!("fsync task: {e}")))?
 }
 
-/// Writes `data` to `path` and `fsync`s it, off the async runtime.
 pub async fn write_synced(path: &Path, data: &[u8]) -> Result<(), DriverError> {
     write_mode(path, data, 0o666).await
 }
 
-/// [`write_synced`] for a secret: a new file is created with mode 0600 (an existing file keeps
-/// its mode, so write secrets to fresh paths).
 pub async fn write_private(path: &Path, data: &[u8]) -> Result<(), DriverError> {
     write_mode(path, data, 0o600).await
 }
 
-/// Creates (or truncates) `path` with `mode` (before the umask) on creation, writes `data` and
-/// `fsync`s it, off the async runtime.
 async fn write_mode(path: &Path, data: &[u8], mode: u32) -> Result<(), DriverError> {
     let (path, data) = (path.to_path_buf(), data.to_vec());
     tokio::task::spawn_blocking(move || {
@@ -95,15 +81,11 @@ async fn write_mode(path: &Path, data: &[u8], mode: u32) -> Result<(), DriverErr
     .map_err(|e| DriverError::new(format!("write task: {e}")))?
 }
 
-/// Hex SHA-256 of a small file.
 pub fn sha256_file(path: &Path) -> Result<String, DriverError> {
     let data = std::fs::read(path).map_err(|e| io_err(path, &e))?;
     Ok(hex::encode(Sha256::digest(&data)))
 }
 
-/// Removes a file or directory tree, off the async runtime (freeing a multi-GB volume or
-/// snapshot takes a while, and must not stall the lease renewal polled in the same task); a
-/// missing path is fine.
 pub async fn remove(path: &Path) -> Result<(), DriverError> {
     let path = path.to_path_buf();
     tokio::task::spawn_blocking(move || remove_now(&path))
@@ -111,7 +93,6 @@ pub async fn remove(path: &Path) -> Result<(), DriverError> {
         .map_err(|e| DriverError::new(format!("remove task: {e}")))?
 }
 
-/// [`remove`], blocking: for synchronous callers (`Drop`) and small files.
 pub fn remove_now(path: &Path) -> Result<(), DriverError> {
     let result = match std::fs::symlink_metadata(path) {
         Ok(m) if m.is_dir() => std::fs::remove_dir_all(path),
@@ -124,17 +105,14 @@ pub fn remove_now(path: &Path) -> Result<(), DriverError> {
     }
 }
 
-/// Renames `from` to `to`.
 pub fn rename(from: &Path, to: &Path) -> Result<(), DriverError> {
     std::fs::rename(from, to).map_err(|e| io_err(from, &e))
 }
 
-/// Creates `dir` (and its parents).
 pub fn mkdir(dir: &Path) -> Result<(), DriverError> {
     std::fs::create_dir_all(dir).map_err(|e| io_err(dir, &e))
 }
 
-/// Hands `path` to the jailer uid/gid when Firecracker runs jailed.
 pub fn own(cfg: &FirecrackerConfig, path: &Path) -> Result<(), DriverError> {
     match &cfg.jailer {
         Some(j) => {
@@ -152,7 +130,6 @@ pub(crate) mod tests {
     use super::*;
     use crate::driver::host_tools::LinuxHostTools;
 
-    /// A 64 MiB file with 4 KiB of data at its start and end, holes in between.
     pub(crate) fn sparse_file(path: &Path) {
         let mut f = File::create(path).unwrap();
         f.set_len(64 << 20).unwrap();
@@ -162,7 +139,6 @@ pub(crate) mod tests {
         f.sync_all().unwrap();
     }
 
-    /// Allocated 512-byte blocks of `path`.
     pub(crate) fn blocks(path: &Path) -> u64 {
         std::fs::metadata(path).unwrap().blocks()
     }

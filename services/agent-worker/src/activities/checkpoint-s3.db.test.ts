@@ -1,11 +1,3 @@
-/**
- * Checkpointed tool results in a real MinIO `magnet-shared` bucket (issue #270): a result saved by
- * one worker's store client is read back through a fresh client, as a retried activity that lands
- * on another worker would. Runs as agent-worker's own MinIO user (`magnet-agent-worker`, created
- * by infra/minio/bootstrap-buckets.sh), so it also proves the worker's policy covers its real
- * calls. Needs `SHARED_FILES_S3_ENDPOINT` and `MINIO_AGENT_WORKER_PASSWORD`; skipped without
- * them, and failing instead under `REQUIRE_INTEGRATION_SERVICES=1`.
- */
 import { randomUUID } from 'node:crypto';
 import { SHARED_BUCKET, createS3Store } from '@magnet/db';
 import type { StepUsage } from '@magnet/runtime-contracts';
@@ -33,7 +25,6 @@ const usage: StepUsage = {
   pricingKnown: true,
 };
 
-/** A fresh client of the bucket, as each worker process builds its own. */
 const client = () =>
   sharedFilesResultStore(
     createS3Store({

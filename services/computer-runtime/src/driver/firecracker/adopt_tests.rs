@@ -1,5 +1,3 @@
-//! Tests of adoption at startup, with stand-in processes and a stand-in `/proc`.
-
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
@@ -43,8 +41,6 @@ async fn startup_kills_a_vmm_whose_api_is_gone_but_spares_recycled_pids() {
     let env = env();
     let l = layout(&env);
     std::fs::create_dir_all(l.run_dir()).unwrap();
-    // A stand-in with this VM's VMM command line that blocks on stdin without children; its
-    // stdin stays open here, so only a kill ends it.
     let (mut vmm, _stdin) = vmm_like(&l);
     std::fs::write(l.pidfile(), format!("{}\n", vmm.id())).unwrap();
     let reaper = tokio::task::spawn_blocking(move || vmm.wait().unwrap());
@@ -61,15 +57,12 @@ async fn startup_kills_a_vmm_whose_api_is_gone_but_spares_recycled_pids() {
     let d = driver(&env).await;
     assert!(process::alive(other.id()), "not a vmm: must not be killed");
     assert!(!l.pidfile().exists());
-    // The state a restart leaves a VM in: no VMM, so a resume (or a hibernate without a
-    // snapshot) fails; the lifecycle reads `has_vmm` to cold-boot it instead.
     assert!(!d.has_vmm(&spec(ID)).await.unwrap());
     for err in [d.resume(&spec(ID)).await, d.hibernate(&spec(ID)).await] {
         assert!(err.unwrap_err().message().contains("has no vmm"));
     }
     assert!(process::alive(other.id()), "not a vmm: must not be killed");
 
-    // Another VM's VMM (its own API socket) is not this VM's either.
     let o = VmLayout::new(&env.cfg, "01J9ZK3Q4R5S6T7V8W9XYZABCE").unwrap();
     let (mut foreign, _foreign_stdin) = vmm_like(&o);
     std::fs::write(l.pidfile(), format!("{}\n", foreign.id())).unwrap();
@@ -82,10 +75,6 @@ async fn startup_kills_a_vmm_whose_api_is_gone_but_spares_recycled_pids() {
     foreign.wait().unwrap();
 }
 
-/// Jailed, a pidfile pid is this VM's VMM only if its root is the VM's chroot root (the same
-/// device and inode, whatever path `/proc/<pid>/root` reads as) and its start time is the one
-/// seen at adoption. Any other process (one rooted elsewhere, a reused pid) is neither adopted
-/// nor ever signalled, whether its API answers or not.
 #[tokio::test]
 async fn a_pid_that_is_not_this_vms_vmm_is_never_adopted_or_signalled() {
     let env = env();
@@ -106,8 +95,6 @@ async fn a_pid_that_is_not_this_vms_vmm_is_never_adopted_or_signalled() {
     let pid = other.id();
     let open = || ImageDriver::open_in(cfg.clone(), proc.clone());
 
-    // A process rooted elsewhere (the host's root, another VM's root) named by the pidfile,
-    // with an answering API, then a silent one.
     let elsewhere = VmLayout::new(&cfg, "01J9ZK3Q4R5S6T7V8W9XYZABCE").unwrap();
     std::fs::create_dir_all(elsewhere.root()).unwrap();
     for other_root in [Path::new("/"), elsewhere.root()] {
@@ -126,9 +113,6 @@ async fn a_pid_that_is_not_this_vms_vmm_is_never_adopted_or_signalled() {
         }
     }
 
-    // Rooted in the chroot, through a link that does not read as its path (as a pivoted VMM
-    // reads as `/`): adopted. Once its pid names another process (a new start time), stop
-    // treats the VMM as gone and signals nothing.
     let alias = proc.with_file_name("alias");
     std::os::unix::fs::symlink(&root, &alias).unwrap();
     fake_proc(&proc, pid, &alias, 7);
@@ -148,9 +132,6 @@ async fn a_pid_that_is_not_this_vms_vmm_is_never_adopted_or_signalled() {
     other.wait().unwrap();
 }
 
-/// A VMM found paused while a complete snapshot exists is killed and the snapshot kept: its
-/// guest never ran from that snapshot (a restore stopped before consuming it, or a hibernate
-/// before killing it), so the VM is hibernated, never a VMM alongside a restorable snapshot.
 #[tokio::test]
 async fn startup_kills_a_paused_vmm_whose_snapshot_is_still_restorable() {
     let env = env();
@@ -171,11 +152,6 @@ async fn startup_kills_a_paused_vmm_whose_snapshot_is_still_restorable() {
     server.abort();
 }
 
-/// When `/proc` cannot tell whether the pidfile's process is this VM's VMM (without
-/// `CAP_SYS_PTRACE`, `stat /proc/<pid>/root` fails with EACCES; here the stand-in root link is a
-/// loop, which fails the same way as root too), it may be: it is neither adopted, signalled nor
-/// cleaned up after, and the VM's next start, stop, hibernate or archive fails instead of
-/// launching a second VMM on its volume, reporting it hibernated, or moving its volume away.
 #[tokio::test]
 async fn an_unidentifiable_pid_is_left_alone_and_blocks_the_vm() {
     let env = env();
@@ -229,9 +205,6 @@ async fn an_unidentifiable_pid_is_left_alone_and_blocks_the_vm() {
     other.wait().unwrap();
 }
 
-/// This VM's own VMM, alive and answering as running but not registered (startup could not
-/// identify it then, or a kill failed once it left the registry); returns it, its stdin and
-/// its stand-in API.
 fn unregistered(
     l: &VmLayout,
 ) -> (
@@ -246,7 +219,6 @@ fn unregistered(
     (child, stdin, server)
 }
 
-/// Waits, up to 10 s, for `child` to exit and asserts it died of SIGKILL.
 async fn assert_reaped(mut child: std::process::Child) {
     let reaper = tokio::task::spawn_blocking(move || child.wait().unwrap());
     let status = tokio::time::timeout(Duration::from_secs(10), reaper).await;
@@ -254,9 +226,6 @@ async fn assert_reaped(mut child: std::process::Child) {
     assert_eq!(status.signal(), Some(libc::SIGKILL));
 }
 
-/// Adoption binds the VMM's relays afresh (those of the run that launched it stopped with it).
-/// When binding fails (here the run directory turned read-only) the VMM is still registered,
-/// with its host ports closed, rather than killed.
 #[tokio::test]
 async fn adoption_binds_the_relays_and_a_bind_failure_keeps_the_vmm() {
     for bindable in [true, false] {
@@ -297,8 +266,6 @@ async fn adoption_binds_the_relays_and_a_bind_failure_keeps_the_vmm() {
     }
 }
 
-/// Adoption after a runtime restart has only the layout: the owner recorded at bring-up
-/// reaches the egress proxy as a version 2 preamble, over the same mTLS as a boot.
 #[tokio::test]
 async fn adopted_relays_attribute_the_vm_to_its_recorded_owner() {
     let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -323,8 +290,6 @@ async fn adopted_relays_attribute_the_vm_to_its_recorded_owner() {
     server.abort();
 }
 
-/// Stop adopts an unregistered VMM of the VM's own and kills it before releasing its pidfile,
-/// rather than releasing it and leaving the guest running.
 #[tokio::test]
 async fn stop_kills_an_unregistered_vmm_of_its_own_before_releasing_it() {
     let env = env();
@@ -339,7 +304,6 @@ async fn stop_kills_an_unregistered_vmm_of_its_own_before_releasing_it() {
     server.abort();
 }
 
-/// Archive refuses while an unregistered VMM of the VM's own runs, and moves nothing.
 #[tokio::test]
 async fn archive_refuses_an_unregistered_vmm_of_its_own() {
     let env = env();
@@ -358,8 +322,6 @@ async fn archive_refuses_an_unregistered_vmm_of_its_own() {
     server.abort();
 }
 
-/// Start adopts an unregistered VMM of the VM's own that answers instead of booting a second
-/// VMM over its volume.
 #[tokio::test]
 async fn start_adopts_an_unregistered_vmm_of_its_own_instead_of_booting_another() {
     let env = env();
@@ -378,9 +340,6 @@ async fn start_adopts_an_unregistered_vmm_of_its_own_instead_of_booting_another(
     server.abort();
 }
 
-/// A dropped operation SIGKILLs its VMM without waiting and keeps its pidfile and socket: the
-/// VMM may still be exiting. The next operation's reconcile kills it and waits, failing without
-/// launching another VMM while `/proc` still shows it, and releases them once it is gone.
 #[tokio::test(start_paused = true)]
 async fn a_dropped_operation_leaves_its_vmm_to_the_next_reconcile() {
     let env = env();
@@ -402,7 +361,6 @@ async fn a_dropped_operation_leaves_its_vmm_to_the_next_reconcile() {
     let api = ApiClient::new(l.api_socket(), Duration::from_secs(1));
     d.put(ID, Box::new(Vmm::adopted(owner, api)), VmmState::Running);
     std::fs::write(l.pidfile(), format!("{pid}\n")).unwrap();
-    // Accepts connections into its backlog and never answers.
     let silent = tokio::net::UnixListener::bind(l.api_socket()).unwrap();
 
     tokio::time::timeout(Duration::ZERO, d.pause(&spec(ID)))

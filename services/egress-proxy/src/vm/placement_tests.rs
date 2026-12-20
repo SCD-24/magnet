@@ -1,5 +1,3 @@
-//! Placement gate against a fake Guard: what it confirms, drops and caches.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -15,16 +13,11 @@ const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const VM: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
-/// Answers as scripted and records every question.
 pub(crate) struct FakePlacement {
     answer: Mutex<Result<bool, Code>>,
-    /// What a placed answer says of attached secrets.
     attached: Mutex<bool>,
-    /// What a placed answer says of root acting as a sibling on the shared VM.
     shared_root: Mutex<bool>,
-    /// Every call waits forever while set.
     pub(crate) hang: Mutex<bool>,
-    /// Every call waits this long before it answers (a slow Guard).
     pub(crate) delay: Mutex<Duration>,
     pub(crate) asked: Mutex<Vec<(String, String, String)>>,
     calls: AtomicUsize,
@@ -55,12 +48,10 @@ impl FakePlacement {
         *self.answer.lock().unwrap() = answer;
     }
 
-    /// Makes placed answers say whether root can act as a sibling on the shared VM.
     pub(crate) fn say_shared_root(&self, root: bool) {
         *self.shared_root.lock().unwrap() = root;
     }
 
-    /// Makes placed answers say whether attached secrets may be injected.
     pub(crate) fn say_attached(&self, attached: bool) {
         *self.attached.lock().unwrap() = attached;
     }
@@ -123,8 +114,6 @@ async fn every_failure_to_ask_drops_the_claim() {
     assert!(!fake.gate().is_placed(USER, AGENT, VM).await, "timeout");
 }
 
-/// A failure to ask is no answer at all, told apart from a definite "not placed" (#900 fail closed),
-/// and says why as the gate logs a Guard failure.
 #[tokio::test(start_paused = true)]
 async fn a_failure_to_ask_is_no_answer_and_not_placed_is_an_answer() {
     for (code, why) in [
@@ -202,7 +191,6 @@ async fn the_cache_is_bounded() {
     for i in 0..=MAX_CACHE_ENTRIES + 5 {
         assert!(gate.is_placed(USER, &format!("agent{i}"), VM).await);
     }
-    // Entries past the bound are asked again, never wrongly answered.
     let before = fake.calls();
     assert!(
         gate.is_placed(USER, &format!("agent{}", MAX_CACHE_ENTRIES + 5), VM)
@@ -213,7 +201,6 @@ async fn the_cache_is_bounded() {
 
 const _: () = assert!(MAX_CHECKS_PER_VM < MAX_CONCURRENT_CHECKS);
 
-/// Starts `n` checks for `vm` that stay in flight (the fake never answers).
 fn hang_checks(
     gate: &Arc<PlacementGate>,
     vm: &'static str,
@@ -235,7 +222,6 @@ async fn one_vm_cannot_take_the_shared_checks_of_the_others() {
     let fake = FakePlacement::new(Ok(true));
     *fake.hang.lock().unwrap() = true;
     let gate = fake.gate();
-    // A hostile guest opens far more checks than its share, all naming unknown agents.
     let hostile = hang_checks(&gate, VM, MAX_CONCURRENT_CHECKS + 10, "x");
     tokio::task::yield_now().await;
     assert_eq!(
@@ -243,7 +229,6 @@ async fn one_vm_cannot_take_the_shared_checks_of_the_others() {
         MAX_CHECKS_PER_VM,
         "only its share reaches the Guard"
     );
-    // Another VM's first connection is still asked and, once the Guard answers, confirmed.
     *fake.hang.lock().unwrap() = false;
     assert!(gate.is_placed(USER, AGENT, OTHER_VM).await);
     for h in hostile {
@@ -262,7 +247,6 @@ async fn a_vm_past_its_share_loses_the_claim_and_gets_slots_back_when_checks_end
         !gate.is_placed(USER, AGENT, VM).await,
         "share used: claim dropped"
     );
-    // The held checks time out and give their slots back; the next one is asked again.
     for h in held {
         assert!(!h.await.unwrap(), "timed out: dropped");
     }
@@ -337,15 +321,12 @@ async fn an_answer_that_takes_rights_away_keeps_the_long_ttl() {
     assert_eq!(fake.calls(), 2);
 }
 
-/// How many connections a package manager may open at once for one agent.
 const BURST: usize = 16;
 const _: () = assert!(BURST > MAX_CHECKS_PER_VM);
 
-/// A Guard slower than the burst but within `CHECK_TIMEOUT`.
 const SLOW: Duration = Duration::from_secs(1);
 const _: () = assert!(SLOW.as_nanos() < CHECK_TIMEOUT.as_nanos());
 
-/// Starts `n` checks for one key at once.
 fn burst(
     gate: &Arc<PlacementGate>,
     agent: &'static str,
@@ -359,7 +340,6 @@ fn burst(
         .collect()
 }
 
-/// Lets every spawned task run up to its wait (time is paused: it moves only when all are idle).
 async fn settle() {
     tokio::time::sleep(Duration::from_millis(1)).await;
 }
@@ -399,7 +379,6 @@ async fn a_burst_that_gets_no_answer_shares_it_keeps_nothing_and_the_next_asks_a
     assert_eq!(fake.calls(), 2);
 }
 
-/// Waiting on a key's check takes none of the VM's share; distinct keys still take one each.
 #[tokio::test(start_paused = true)]
 async fn waiters_take_no_slot_and_distinct_agents_are_still_capped_per_vm() {
     let fake = FakePlacement::new(Ok(true));
@@ -443,7 +422,6 @@ async fn the_check_outlives_the_connection_that_started_it() {
     assert_eq!(fake.calls(), 1);
     assert_eq!(gate.in_flight(), 0);
 
-    // Every waiter gone: the check still ends, is kept and leaves the map.
     fake.say_attached(false);
     tokio::time::sleep(CACHE_TTL).await;
     let all = burst(&gate, AGENT, BURST);
@@ -459,8 +437,6 @@ async fn the_check_outlives_the_connection_that_started_it() {
     assert_eq!(fake.calls(), 2, "the abandoned check's answer was kept");
 }
 
-/// On a runtime that has shut down, `spawn` drops the check on the calling thread; the gate
-/// must not be holding its in-flight lock then, or that thread deadlocks and shutdown hangs.
 #[test]
 fn a_check_started_after_the_runtime_shut_down_fails_closed_and_returns() {
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -469,7 +445,6 @@ fn a_check_started_after_the_runtime_shut_down_fails_closed_and_returns() {
         .unwrap();
     let handle = rt.handle().clone();
     let gate = FakePlacement::new(Ok(true)).gate();
-    // Blocks until the runtime has closed its task list, so the spawn below is dropped at once.
     rt.shutdown_timeout(Duration::from_secs(5));
     let (done, outcome) = std::sync::mpsc::channel();
     std::thread::spawn(move || {

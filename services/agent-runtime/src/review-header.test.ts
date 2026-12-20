@@ -19,7 +19,6 @@ const FACTS: ReviewHeaderFacts = {
   tasks: [{ id: 'T1', title: 'Parser', doneWhen: 'parser test passes' }],
 };
 
-/** The text between the opening and closing marker (the rules name the opening marker too). */
 function block(header: string): string {
   return header.slice(header.lastIndexOf(OPEN) + OPEN.length, header.lastIndexOf(CLOSE));
 }

@@ -1,6 +1,3 @@
-//! mTLS helpers: PEM-file config, tonic TLS configs and SPIFFE peer identity.
-
-// `tonic::Status` is the mandated error type for `peer_spiffe_id`.
 #![allow(clippy::result_large_err)]
 
 use std::fmt;
@@ -9,23 +6,15 @@ use tonic::transport::{Certificate, ClientTlsConfig, Identity, ServerTlsConfig};
 use tonic::{Request, Status};
 use x509_parser::extensions::GeneralName;
 
-/// The only trust domain accepted for peers.
 pub const TRUST_DOMAIN: &str = "magnet.local";
-/// URI scheme prefix of a SPIFFE ID.
 const SPIFFE_SCHEME: &str = "spiffe://";
-/// Path prefix of agent workloads.
 const AGENT_PREFIX: &str = "/agent/";
-/// Length of a ULID string.
 const ULID_LEN: usize = 26;
-/// Crockford base32 alphabet used by ULIDs.
 const ULID_ALPHABET: &str = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
-/// Errors loading mTLS configuration.
 #[derive(Debug)]
 pub enum MtlsError {
-    /// A required environment variable is unset.
     MissingEnv(String),
-    /// A PEM file could not be read.
     Read(String, std::io::Error),
 }
 
@@ -40,7 +29,6 @@ impl fmt::Display for MtlsError {
 
 impl std::error::Error for MtlsError {}
 
-/// PEM material for mTLS: own certificate, private key and trust bundle.
 #[derive(Clone)]
 pub struct MtlsConfig {
     pub(crate) cert: String,
@@ -60,7 +48,6 @@ fn read_env_file(key: &str) -> Result<String, MtlsError> {
 }
 
 impl MtlsConfig {
-    /// Builds a config from in-memory PEM strings.
     #[must_use]
     pub fn from_pems(cert_pem: String, key_pem: String, bundle_pem: String) -> Self {
         Self {
@@ -70,7 +57,6 @@ impl MtlsConfig {
         }
     }
 
-    /// Reads PEM files named by `<PREFIX>_TLS_CERT`, `<PREFIX>_TLS_KEY`, `<PREFIX>_TLS_BUNDLE`.
     pub fn from_env(prefix: &str) -> Result<Self, MtlsError> {
         Ok(Self::from_pems(
             read_env_file(&format!("{prefix}_TLS_CERT"))?,
@@ -79,7 +65,6 @@ impl MtlsConfig {
         ))
     }
 
-    /// Server TLS config that requires client certificates signed by the bundle.
     #[must_use]
     pub fn server_tls(&self) -> ServerTlsConfig {
         ServerTlsConfig::new()
@@ -87,7 +72,6 @@ impl MtlsConfig {
             .client_ca_root(Certificate::from_pem(&self.bundle))
     }
 
-    /// Client TLS config presenting our identity and trusting the bundle for `domain`.
     #[must_use]
     pub fn client_tls(&self, domain: &str) -> ClientTlsConfig {
         ClientTlsConfig::new()
@@ -97,14 +81,10 @@ impl MtlsConfig {
     }
 }
 
-/// Errors parsing a SPIFFE ID.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SpiffeError {
-    /// Not a `spiffe://<domain>/<path>` URI.
     Malformed(String),
-    /// Trust domain is not [`TRUST_DOMAIN`].
     ForeignTrustDomain(String),
-    /// Path is not `/agent/<ulid>`.
     NotAnAgent(String),
 }
 
@@ -120,13 +100,11 @@ impl fmt::Display for SpiffeError {
 
 impl std::error::Error for SpiffeError {}
 
-/// A validated SPIFFE ID in the `magnet.local` trust domain.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpiffeId {
     path: String,
 }
 
-/// Whether `s` is a canonical uppercase ULID: 26 Crockford base32 characters, first one `0`-`7`.
 #[must_use]
 pub fn is_ulid(s: &str) -> bool {
     s.len() == ULID_LEN
@@ -134,7 +112,6 @@ pub fn is_ulid(s: &str) -> bool {
         && s.starts_with(|c: char| ('0'..='7').contains(&c))
 }
 
-/// A path segment is non-empty, not `.`/`..`, and uses only `[A-Za-z0-9._-]`.
 fn is_valid_segment(seg: &str) -> bool {
     !seg.is_empty()
         && seg != "."
@@ -145,7 +122,6 @@ fn is_valid_segment(seg: &str) -> bool {
 }
 
 impl SpiffeId {
-    /// Parses `spiffe://magnet.local/<path>`.
     pub fn parse(uri: &str) -> Result<Self, SpiffeError> {
         let rest = uri
             .strip_prefix(SPIFFE_SCHEME)
@@ -167,13 +143,11 @@ impl SpiffeId {
         })
     }
 
-    /// The workload path, e.g. `/agent/<ulid>`.
     #[must_use]
     pub fn workload(&self) -> &str {
         &self.path
     }
 
-    /// The agent ULID for `/agent/<ulid>` paths; errors otherwise.
     pub fn agent_id(&self) -> Result<&str, SpiffeError> {
         self.path
             .strip_prefix(AGENT_PREFIX)
@@ -182,7 +156,6 @@ impl SpiffeId {
     }
 }
 
-/// Returns the single URI SAN of a DER certificate (an SVID has exactly one).
 pub(crate) fn single_uri_san(der: &[u8]) -> Result<String, Status> {
     let (_, cert) = x509_parser::parse_x509_certificate(der)
         .map_err(|_| Status::unauthenticated("unparseable peer certificate"))?;
@@ -201,7 +174,6 @@ pub(crate) fn single_uri_san(der: &[u8]) -> Result<String, Status> {
     }
 }
 
-/// Extracts the peer's SPIFFE ID from the leaf certificate's single URI SAN.
 pub fn peer_spiffe_id<T>(request: &Request<T>) -> Result<SpiffeId, Status> {
     let certs = request
         .peer_certs()

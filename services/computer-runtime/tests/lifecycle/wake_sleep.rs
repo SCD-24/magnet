@@ -1,5 +1,3 @@
-//! Ensure, wake and sleep, failed driver calls, isolated VMs and activity.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,7 +11,6 @@ use tonic::Code;
 
 use crate::states;
 
-/// `f` with its lifecycle rebuilt over a desktop driver that records which guests it forgot.
 pub(crate) fn recording_forgets(mut f: Fixture) -> (Fixture, Arc<FakeDesktopDriver>) {
     let desktops = Arc::new(FakeDesktopDriver::new());
     let lifecycle = Lifecycle::new(
@@ -27,18 +24,13 @@ pub(crate) fn recording_forgets(mut f: Fixture) -> (Fixture, Arc<FakeDesktopDriv
     (f, desktops)
 }
 
-/// How long a recorded `sync_filesystems` holds before it answers, when a test watches what
-/// happens while it runs.
 pub(crate) const SYNC_DELAY: Duration = Duration::from_secs(1);
 
-/// How many `sync_filesystems` calls `desktops` has seen.
 pub(crate) fn syncs(desktops: &FakeDesktopDriver) -> usize {
     let calls = desktops.calls();
     calls.iter().filter(|c| c.op == "sync_filesystems").count()
 }
 
-/// A pause flushes the guest's filesystems before the VMM is paused, so the snapshot holds no
-/// half-written file.
 #[tokio::test(start_paused = true)]
 async fn a_pause_syncs_the_guest_filesystems_before_pausing() {
     let (f, desktops) = recording_forgets(Fixture::new());
@@ -56,7 +48,6 @@ async fn a_pause_syncs_the_guest_filesystems_before_pausing() {
     assert_eq!(f.driver.count("pause"), 1);
 }
 
-/// A sync that fails is only logged: the pause goes on.
 #[tokio::test]
 async fn a_pause_goes_on_when_the_sync_fails() {
     let (f, desktops) = recording_forgets(Fixture::new());
@@ -70,9 +61,6 @@ async fn a_pause_goes_on_when_the_sync_fails() {
     assert_eq!(f.driver.count("pause"), 1);
 }
 
-/// Every sleep and wake replaces or stops the guest, so each one forgets it (its daemon channel
-/// and image digest) before anything else reaches the VM; an ensure of a RUNNING VM forgets
-/// nothing.
 #[tokio::test]
 async fn each_sleep_and_wake_forgets_the_guest_and_running_forgets_nothing() {
     let (f, desktops) = recording_forgets(Fixture::new());
@@ -106,8 +94,6 @@ async fn each_sleep_and_wake_forgets_the_guest_and_running_forgets_nothing() {
     assert!(desktops.forgotten().iter().all(|v| *v == id));
 }
 
-/// A VM whose VMM is gone is failed `vmm_lost` and forgotten, then reset (forgotten again by
-/// its bring-up).
 #[tokio::test]
 async fn a_vm_failed_vmm_lost_is_forgotten() {
     let (f, desktops) = recording_forgets(Fixture::strict());
@@ -119,7 +105,6 @@ async fn a_vm_failed_vmm_lost_is_forgotten() {
     let reasons: Vec<_> = states(&f).into_iter().map(|(_, _, r)| r).collect();
     assert!(reasons.iter().any(|r| r == "vmm_lost"), "{reasons:?}");
     assert_eq!(f.driver.count("reset"), 1);
-    // The start, the `vmm_lost` failure, the reset.
     assert_eq!(desktops.forgotten(), vec![row.id.clone(); 3]);
 }
 
@@ -145,7 +130,6 @@ async fn ensure_running_is_idempotent_while_running() {
     let first = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
     let again = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
     assert_eq!(again.id, first.id);
-    // Activity bumps the version so a racing stale-row writer loses its CAS.
     assert_eq!(again.version, first.version + 1);
     assert_eq!(f.driver.count("start"), 1);
     assert_eq!(f.store.events().len(), 2);
@@ -201,7 +185,6 @@ async fn sleep_racing_a_wake_is_busy_and_the_row_and_driver_agree() {
     let wake = tokio::spawn(async move { lc.ensure_running(&shared(USER)).await });
     tokio::time::sleep(Duration::from_secs(1)).await;
 
-    // The driver is still resuming: the row stays paused and a second sleep is refused.
     assert_eq!(f.store.rows()[0].state, VmState::Paused);
     let err = f.lifecycle.sleep(&shared(USER)).await.unwrap_err();
     assert_eq!(err.code(), Code::Unavailable);
@@ -313,7 +296,6 @@ async fn a_failed_pause_leaves_the_state_unchanged_and_releases_its_claim() {
     let row = f.store.rows().remove(0);
     assert_eq!((row.state, row.pending), (VmState::Running, None));
     assert_eq!(f.store.events().len(), 2);
-    // Released, the VM is usable at once.
     f.driver.succeed_on("pause");
     assert_eq!(
         f.lifecycle.sleep(&shared(USER)).await.unwrap().state,
@@ -376,7 +358,6 @@ async fn touch_records_activity_and_bumps_the_version_unless_claimed() {
     assert_eq!(touched.version, row.version + 1);
     assert_eq!(touched.last_active_at, common::T0 + 10);
 
-    // Under a claim (a driver call in flight) touch changes nothing.
     let claim = computer_runtime::store::Pending {
         op: VmOp::Pause,
         until: common::T0 + 1_000,

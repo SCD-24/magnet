@@ -1,26 +1,3 @@
--- Owning component: operational-store (schemas tools and policy; additive, idempotent; issue #332).
--- 1. Seeds the three first-party tools (web_fetch, web_search, files) as global catalogue rows
---    (owner_id / user_id NULL, readable by every tenant) and upgrades rows left by an earlier
---    seed. The rows equal FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts.
--- 2. Closes a tenant hole: the tenant_isolation policies had no WITH CHECK, so their USING
---    expression also admitted a tenant INSERT of a NULL-owner "global" row.
--- 3. Lets the Agent Registry keep each agent's first-party grants in sync with its allowlist
---    (INSERT, DELETE on policy."grant") and lets the SECURITY DEFINER purge delete them. The
---    registry is restricted by RESTRICTIVE policies to the three first-party tool ids, and a
---    partial unique index keeps one first-party grant per (user, agent, tool).
--- 4. Protects the global catalogue rows: RESTRICTIVE UPDATE and DELETE policies on tools.tool and
---    tools.tool_version let a tenant change only rows it owns. A global (NULL-owner) row can be
---    changed only under the system user id, the context RecordRedteamResult runs under.
--- 5. Lets the Agent Registry seed a per-agent default always-ask policy_rule for files@*:delete
---    with its files grant (INSERT, DELETE on policy.policy_rule, restricted by RESTRICTIVE
---    policies to exactly that rule shape; a partial unique index keeps one per agent), and
---    extends the SECURITY DEFINER purge to delete it with the agent.
-
--- 1. Seed. Done before the policies change, so a re-run inserts and updates nothing that a
---    policy would have to check. The upgrade UPDATEs below change global rows, which the section 4
---    policies (present on a re-run) admit only under the system user id (transaction-local, reset
---    at the end of this section). A later global seed must likewise lift FORCE RLS or run under
---    the system id, as 0050 and 0054 do for their backfills.
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 DROP TABLE IF EXISTS pg_temp.first_party_seed;
 CREATE TEMP TABLE first_party_seed (
@@ -53,15 +30,12 @@ INSERT INTO pg_temp.first_party_seed (tool_id, name, description, schema, risk_c
     '{"read":"read","list":"read","write":"write-reversible","delete":"write-irreversible"}'::jsonb
   );
 
--- A tenant-owned tool that already holds one of these ids cannot be replaced: the id is the
--- primary key, so such a row is left alone (DO NOTHING) and the global row is not created.
 INSERT INTO tools.tool (id, owner_id, kind, name)
 SELECT s.tool_id, NULL, 'builtin', s.name
 FROM pg_temp.first_party_seed s
 WHERE NOT EXISTS (SELECT 1 FROM tools.tool t WHERE t.id = s.tool_id)
 ON CONFLICT (id) DO NOTHING;
 
--- Upgrade a global row left by an earlier seed.
 UPDATE tools.tool t SET kind = 'builtin', name = s.name
 FROM pg_temp.first_party_seed s
 WHERE t.id = s.tool_id AND t.owner_id IS NULL
@@ -77,8 +51,6 @@ WHERE EXISTS (SELECT 1 FROM tools.tool t WHERE t.id = s.tool_id AND t.owner_id I
   )
 ON CONFLICT (tool_id, version) DO NOTHING;
 
--- Upgrade a global version 1 left by an earlier seed. Version content is immutable (0011), so
--- the trigger is lifted only for this statement, and only when a row actually differs.
 DO $$
 BEGIN
   IF EXISTS (
@@ -113,10 +85,6 @@ WHERE v.tool_id = s.tool_id AND v.version = 1 AND v.user_id IS NULL
 DROP TABLE pg_temp.first_party_seed;
 SELECT set_config('app.user_id', '', true);
 
--- 2. Tenant writes. A tenant may only create rows it owns: the USING expression above also
---    admitted owner_id / user_id NULL. tools.tool gets a WITH CHECK. tools.tool_version gets a
---    RESTRICTIVE INSERT policy instead, because RecordRedteamResult updates catalogue rows
---    (user_id NULL) under the system user and a WITH CHECK would reject those updates.
 ALTER POLICY tenant_isolation ON tools.tool
   USING (owner_id IS NULL OR owner_id = current_setting('app.user_id', true))
   WITH CHECK (owner_id = current_setting('app.user_id', true));
@@ -125,15 +93,9 @@ DROP POLICY IF EXISTS tenant_insert ON tools.tool_version;
 CREATE POLICY tenant_insert ON tools.tool_version AS RESTRICTIVE FOR INSERT
   WITH CHECK (user_id = current_setting('app.user_id', true));
 
--- 3. Grants. The registry writes an agent's first-party grants in the transaction that changes
---    its allowlist; the purge function (owner registry_owner) deletes them with the agent.
 GRANT INSERT, DELETE ON policy."grant" TO registry_service;
 GRANT DELETE ON policy."grant" TO registry_owner;
 
--- The registry may only insert or delete grants for the three first-party tools. RESTRICTIVE
--- policies are ANDed with tenant_isolation, so a tenant scope is still required. A NULL tool_id
--- is refused too. The list equals FIRST_PARTY_TOOL_SEEDS. registry_owner (purge) is not
--- covered: it must delete all of an agent's grants.
 DROP POLICY IF EXISTS registry_first_party_insert ON policy."grant";
 CREATE POLICY registry_first_party_insert ON policy."grant" AS RESTRICTIVE FOR INSERT
   TO registry_service
@@ -144,10 +106,6 @@ CREATE POLICY registry_first_party_delete ON policy."grant" AS RESTRICTIVE FOR D
   TO registry_service
   USING (tool_id IN ('web_fetch', 'web_search', 'files'));
 
--- One first-party grant per (user, agent, tool): concurrent syncs use ON CONFLICT DO NOTHING.
--- Duplicates left by a race before this index are removed first, keeping the most restrictive
--- mode (deny, then approve, then allow). The index is partial so duplicates of other tools
--- cannot break the migration.
 DELETE FROM policy."grant" g
 USING (
   SELECT ctid AS row_id,
@@ -164,13 +122,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS grant_first_party_key
   ON policy."grant" (user_id, agent_id, tool_id)
   WHERE tool_id IN ('web_fetch', 'web_search', 'files');
 
--- 4. Catalogue protection. tenant_isolation admits every tenant's UPDATE and DELETE of global
---    (NULL-owner) rows because its USING expression also matches them. These RESTRICTIVE
---    policies (no TO clause: they bind every role subject to RLS) narrow UPDATE and DELETE to
---    rows the tenant owns. A global row can be changed only under the system user id
---    00000000000000000000000000 (SYSTEM_USER_ID), the context RecordRedteamResult runs under for
---    catalogue rows; that is the only way a global row can be changed. A later global seed must
---    lift FORCE RLS (or set the system id) as 0050 and 0054 do.
 DROP POLICY IF EXISTS tenant_update ON tools.tool_version;
 CREATE POLICY tenant_update ON tools.tool_version AS RESTRICTIVE FOR UPDATE
   USING (user_id = current_setting('app.user_id', true)
@@ -195,11 +146,6 @@ CREATE POLICY tenant_delete ON tools.tool AS RESTRICTIVE FOR DELETE
   USING (owner_id = current_setting('app.user_id', true)
     OR (owner_id IS NULL AND current_setting('app.user_id', true) = '00000000000000000000000000'));
 
--- 5. Default files.delete rule. When the registry gives an agent its files grant it also seeds a
---    per-agent always-ask rule for files@*:delete. The registry may insert or delete only rows of
---    exactly that shape (RESTRICTIVE policies, ANDed with tenant_isolation); it cannot update
---    rules or touch any other. registry_owner (purge) is not covered by the TO registry_service
---    policies.
 GRANT SELECT, INSERT, DELETE ON policy.policy_rule TO registry_service;
 GRANT SELECT, DELETE ON policy.policy_rule TO registry_owner;
 
@@ -217,8 +163,6 @@ CREATE POLICY registry_default_rule_delete ON policy.policy_rule AS RESTRICTIVE 
     AND created_from_approval_id IS NULL AND expires_at IS NULL
     AND conditions = '{"tool_ref":"files@*:delete"}'::jsonb);
 
--- One default rule per (user, agent): concurrent syncs use ON CONFLICT DO NOTHING. Duplicates of
--- exactly this shape left by a race before the index are removed first.
 DELETE FROM policy.policy_rule r
 USING (
   SELECT ctid AS row_id,

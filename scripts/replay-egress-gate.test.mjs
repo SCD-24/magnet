@@ -1,17 +1,7 @@
-/**
- * Tests for replay-egress-gate.mjs. Run with: node --test scripts/replay-egress-gate.test.mjs
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { normalizeHost, parseAllowFile, replay } from './replay-egress-gate.mjs';
 
-/**
- * Builds one egress.decision line in the default tracing JSON layout.
- * @param {string} timestamp - RFC 3339 timestamp.
- * @param {string} agentId - agent_id field; empty for service callers.
- * @param {string} host - host field, as logged.
- * @returns {string} one JSON line.
- */
 function decisionLine(timestamp, agentId, host) {
   return JSON.stringify({
     timestamp,

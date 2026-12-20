@@ -15,17 +15,14 @@ const DEFAULT_DEV: DevUserSettings = { follow_up: true, follow_up_days: FOLLOW_U
 let openPr: PrApprovalSettings['open_pr'] = null;
 let devSettings: DevUserSettings = { ...DEFAULT_DEV };
 
-/** Forgets the saved choice: opening a pull request is unset again. */
 export function resetPrApproval(): void {
   openPr = null;
 }
 
-/** Forgets the saved follow-up settings: the defaults apply again. */
 export function resetDevSettings(): void {
   devSettings = { ...DEFAULT_DEV };
 }
 
-/** A merge never has `auto`: the mock leaves it unset. */
 function current(): PrApprovalSettings {
   return { open_pr: openPr, merge_pr: null };
 }
@@ -48,13 +45,6 @@ async function put(res: Parameters<Handler>[1], raw: Promise<string>): Promise<v
   sendJson(res, STATUS_OK, current());
 }
 
-/**
- * Serves GET and PUT /v1/gate/pr-approval from an in-memory value.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route is this one.
- */
 export const handlePrApproval: Handler = (req, res, url) => {
   if (url.pathname !== PATH) return false;
   if (req.method === 'PUT') void put(res, readBody(req));
@@ -73,13 +63,6 @@ async function putDev(res: Parameters<Handler>[1], raw: Promise<string>): Promis
   sendJson(res, STATUS_OK, devSettings);
 }
 
-/**
- * Serves GET and PUT /v1/me/dev-settings from an in-memory value: the follow-up switch and days.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route is this one.
- */
 export const handleDevSettings: Handler = (req, res, url) => {
   if (url.pathname !== DEV_PATH) return false;
   if (req.method === 'PUT') void putDev(res, readBody(req));

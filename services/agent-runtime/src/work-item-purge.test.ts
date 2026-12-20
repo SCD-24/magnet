@@ -34,7 +34,6 @@ const logger = {
   debug: vi.fn(),
 } as unknown as Logger;
 
-/** A pool whose lister names USER once, then nobody. */
 function poolListing(): pg.Pool {
   let listed = false;
   return {

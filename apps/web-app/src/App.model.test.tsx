@@ -48,7 +48,6 @@ function renderApp(api: ReturnType<typeof makeApi>, resume?: unknown): void {
   renderHarness({ api, resume });
 }
 
-/** A promise settled from the outside. */
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
@@ -64,25 +63,21 @@ function chooseSettings(): void {
 
 const REFRESHING = 'Refreshing your agents…';
 
-/** Resolves on the Account page heading once the agents refresh is over. */
 async function accountHeading(): Promise<HTMLElement> {
   await waitFor(() => expect(screen.queryByText(REFRESHING)).not.toBeInTheDocument());
   return screen.findByRole('heading', { name: SETTINGS_HEADING, level: 1 });
 }
 
-/** Opens Settings from the account menu; resolves on the Account page heading. */
 async function openSettings(): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole('button', { name: /Account menu for s$/ }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
   return accountHeading();
 }
 
-/** Leaves Settings through the shell's Chat link. */
 function closeSettings(): void {
   fireEvent.click(screen.getByRole('link', { name: '← Chat' }));
 }
 
-/** Clicks the header model badge and resolves on the panel's Model select. */
 async function openPanelFromBadge(): Promise<HTMLElement> {
   fireEvent.click(await screen.findByRole('button', { name: DEFAULT_BADGE }));
   return screen.findByRole('combobox', { name: 'Model' });
@@ -98,7 +93,6 @@ async function pickAndSave(value: string): Promise<HTMLElement> {
   return input;
 }
 
-/** The rail's model badge text for the only agent. */
 function railBadge(): HTMLElement {
   const rail = screen.getByRole('navigation', { name: 'Agents' });
   const item = within(rail).getByRole('button', { name: '@triage-bot' });
@@ -109,7 +103,6 @@ function page(agent: unknown) {
   return { agents: [agent], nextPageToken: null };
 }
 
-/** Queues listAgents results: load, first open refresh, second open refresh, ... */
 function listSequence(api: ReturnType<typeof makeApi>, ...steps: unknown[]): void {
   steps.forEach((step) =>
     step instanceof Error

@@ -1,40 +1,4 @@
 #!/bin/sh
-# Create the Temporal PostgreSQL schemas on a fresh database, and refuse to jump an existing one
-# (compose one-shot `temporal-schema`). Replaces the schema step of the old auto-setup image.
-#
-# Temporal must be upgraded one server minor version at a time (1.25 -> 1.26 -> ... -> 1.32); a
-# jump can leave old data unreadable. So for the main ($DBNAME) and visibility ($VISIBILITY_DBNAME)
-# databases this script first reads the current schema version and compares it (numerically) with
-# the latest versioned directory this admin-tools image ships, and only then acts:
-#   - no readable version, and the database
-#     holds no relations at all (fresh)  -> `setup-schema -v 0.0`, then `update-schema` to the latest.
-#   - no readable version, but the database
-#     holds relations                    -> refuse (exit 1), even with the opt-in below: it cannot be
-#                                           classified safely (version table dropped, version row
-#                                           under another database name, an interrupted setup, ...).
-#   - already at the latest version      -> nothing; exit 0.
-#   - older than the latest              -> refuse (exit 1) and name both versions, unless
-#                                           TEMPORAL_SCHEMA_ALLOW_UPDATE=true, then `update-schema`.
-#                                           Set it for one run only, once the data has been stepped
-#                                           through every earlier server minor.
-#   - newer than the latest              -> refuse (exit 1): the image is older than the database.
-# Both databases are checked before either is changed. Any output that is not understood, and any
-# version that is not numeric X.Y, fails closed (exit 1).
-# temporal-sql-tool has no "show version" command and the image ships no psql, so the version is
-# read from a probe: `update-schema -v 0.0` never changes a schema at or above 0.0, and its log names
-# the current version ("start version 'X.Y' must be less than end version '0.0'"), or says the
-# schema_version table does not exist, has no row for this database, or is at 0.0 ("no readable
-# version"). Emptiness is decided by a second read-only probe, `setup-schema --disable-versioning
-# -f empty-check.sql` (next to this script), which runs only that file: a DO block that raises when
-# any relation exists outside the system schemas.
-# busybox sh does not apply `set -e` inside $(...), so every command substitution that can fail
-# carries an explicit `|| exit 1`.
-# The databases themselves are pre-created by infra/postgres/init; the temporal role has no CREATEDB,
-# so this script never creates or drops a database, and setup-schema never runs with --overwrite.
-# Connection settings come from the standard temporal-sql-tool env vars
-# (SQL_PLUGIN, SQL_HOST, SQL_PORT, SQL_USER, SQL_PASSWORD); the password is never printed.
-# Overrides (tests): TEMPORAL_SCHEMA_ROOT, TEMPORAL_SCHEMA_TRIES (integer >= 1),
-# TEMPORAL_SCHEMA_SLEEP (integer >= 0 seconds); any other value exits 1.
 set -eu
 
 : "${SQL_HOST:?SQL_HOST is required}"
@@ -46,14 +10,11 @@ schema_root="${TEMPORAL_SCHEMA_ROOT:-/etc/temporal/schema/postgresql/v12}"
 tries="${TEMPORAL_SCHEMA_TRIES:-60}"
 pause="${TEMPORAL_SCHEMA_SLEEP:-2}"
 allow_update="${TEMPORAL_SCHEMA_ALLOW_UPDATE:-false}"
-# The schema version before any versioned step: target of the read-only version probe.
 initial_version=0.0
 script_dir=$(dirname "$0") || exit 1
 empty_check_sql="$script_dir/empty-check.sql"
-# Raised by empty-check.sql when the database holds any relation.
 not_empty_marker='temporal-schema: database is not empty'
 
-# require_int <name> <value> <minimum>: exit 1 unless value is a decimal integer >= minimum.
 require_int() {
   case "$2" in
     '' | *[!0-9]*) ;;
@@ -75,13 +36,10 @@ wait_for_postgres() {
   done
 }
 
-# latest_version <versioned dir>: the highest vX.Y directory name, without the "v".
 latest_version() {
   ls "$1" | sed -n 's/^v\([0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' | sort -t . -k 1,1n -k 2,2n | tail -n 1
 }
 
-# current_version <database> <versioned dir>: prints the probed version (validated later by
-# version_cmp), or "unversioned" when the probe finds no readable version.
 current_version() {
   out=$(temporal-sql-tool --db "$1" update-schema -d "$2" -v "$initial_version" 2>&1) || true
   found=$(printf '%s\n' "$out" |
@@ -104,22 +62,17 @@ current_version() {
   exit 1
 }
 
-# is_empty <database>: succeeds only when empty-check.sql ran and found no relation; returns 1 when
-# it found one; exits 1 when the check itself could not run.
 is_empty() {
   status=0
   out=$(temporal-sql-tool --db "$1" setup-schema --disable-versioning -f "$empty_check_sql" 2>&1) ||
     status=$?
   if [ "$status" -eq 0 ]; then return 0; fi
-  # Match the error the RAISE produces, not the bare marker: the tool also logs the SQL itself
-  # (which contains the marker text) at DEBUG before running it.
   case "$out" in *"pq: $not_empty_marker (P0001)"*) return 1 ;; esac
   echo "temporal-schema: $1: cannot check whether the database is empty; temporal-sql-tool said:" >&2
   printf '%s\n' "$out" >&2
   exit 1
 }
 
-# is_version <value>: succeeds for a numeric X.Y version.
 is_version() {
   case "$1" in
     *[!0-9.]* | .* | *. | *.*.* | *..*) return 1 ;;
@@ -128,8 +81,6 @@ is_version() {
   esac
 }
 
-# version_cmp <a> <b>: prints -1, 0 or 1, comparing X.Y versions numerically (1.9 < 1.10).
-# Exits 1 when either is not a numeric X.Y version.
 version_cmp() {
   for v in "$1" "$2"; do
     if ! is_version "$v"; then
@@ -147,7 +98,6 @@ version_cmp() {
   fi
 }
 
-# refuse_unversioned <database>: a database with relations but no readable version. Not overridable.
 refuse_unversioned() {
   echo "temporal-schema: refusing to touch database $1: it has tables (it is not empty) but no" >&2
   echo "  readable Temporal schema version (no schema_version table, no row for this database name," >&2
@@ -157,7 +107,6 @@ refuse_unversioned() {
   exit 1
 }
 
-# refuse_behind <database> <current> <latest>: allowed only with TEMPORAL_SCHEMA_ALLOW_UPDATE=true.
 refuse_behind() {
   if [ "$allow_update" = true ]; then
     echo "temporal-schema: $1: schema $2 is older than $3; TEMPORAL_SCHEMA_ALLOW_UPDATE=true, updating" >&2
@@ -173,7 +122,6 @@ refuse_behind() {
   exit 1
 }
 
-# plan_action <database> <schema subdirectory>: prints setup, skip or update; refuses otherwise.
 plan_action() {
   dir="$schema_root/$2/versioned"
   latest=$(latest_version "$dir") || exit 1
@@ -198,7 +146,6 @@ plan_action() {
   esac
 }
 
-# apply_action <setup|skip|update> <database> <schema subdirectory>
 apply_action() {
   dir="$schema_root/$3/versioned"
   case "$1" in

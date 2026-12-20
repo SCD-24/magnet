@@ -24,7 +24,6 @@ afterAll(async () => {
 });
 
 const rnd = (): string => Math.random().toString(36).slice(2);
-/** A cap above any approved count in the shared test database. */
 const NO_CAP = 1_000_000;
 
 describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
@@ -88,7 +87,6 @@ describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
       const res = await signUp(email.toUpperCase(), true);
       expect(res.status).toBe('approved');
       expect('isAdmin' in res).toBe(false);
-      // Removing the email from the env changes nothing stored, but the actor loses admin rights.
       process.env.MAGNET_ADMIN_EMAILS = 'someone-else@x.com';
       expect((await client.getAccountStatus({ userId: res.userId })).status).toBe('approved');
       expect(
@@ -140,7 +138,6 @@ describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
       const subj = `s-${rnd()}`;
       const err = await client.resolveUser({ issuer, subject: subj }).catch((e: unknown) => e);
       expect(ConnectError.from(err).code).toBe(Code.NotFound);
-      // No user was created for the unknown identity: ensureUser creates it now.
       const created = await client.ensureUser({
         issuer,
         subject: subj,
@@ -224,7 +221,6 @@ describe.skipIf(!hasDb)('UserDirectory (requires DATABASE_URL)', () => {
       const adminEmail = `root-${rnd()}@example.com`;
       const lateAdmin = `late-${rnd()}@example.com`;
       process.env.MAGNET_ADMIN_EMAILS = `${adminEmail},${lateAdmin}`;
-      // At least one approved account exists from here on, so cap 1 is reached.
       const actor = await signUp(adminEmail, true);
       expect(actor.status).toBe('approved');
       const t = await signUp(`t-${rnd()}@example.com`, true);

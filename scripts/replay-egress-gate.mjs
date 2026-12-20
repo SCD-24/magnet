@@ -1,11 +1,4 @@
 #!/usr/bin/env node
-/**
- * Replays the destination gate over an egress decision log and a tasks CSV.
- * Usage: node scripts/replay-egress-gate.mjs <decision-log> <tasks.csv> [--allow-file <path>]
- * Each `egress.decision` line is joined to a run by agent_id and a timestamp inside the task
- * window. Prints the approval cards the gate would show under two cases, or three with an allow
- * file of exact hosts, one per line. The numbers describe the given sample only.
- */
 /* global process, console */
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -22,23 +15,12 @@ const LIMIT =
   'limit: the numbers describe the sample given only, not any other user, system or period.';
 const POSITIONAL_ARGS = 2;
 
-/**
- * Normalizes a hostname as crates/service-kit/src/host.rs does: ASCII letters lower-cased and one
- * trailing dot stripped. Non-ASCII characters are kept.
- * @param {string} host - raw host.
- * @returns {string} normalized host.
- */
 export function normalizeHost(host) {
   return String(host)
     .replace(ASCII_UPPER, (s) => s.toLowerCase())
     .replace(TRAILING_DOT, '');
 }
 
-/**
- * Reads an allow file: one exact host per line. Blank lines are ignored.
- * @param {string} text - the whole allow file.
- * @returns {Set<string>} normalized hosts.
- */
 export function parseAllowFile(text) {
   const hosts = text
     .split('\n')
@@ -48,11 +30,6 @@ export function parseAllowFile(text) {
   return new Set(hosts);
 }
 
-/**
- * Parses a line as JSON, or returns null.
- * @param {string} line - one log line.
- * @returns {object | null} parsed value, or null when the line is not JSON.
- */
 function parseJson(line) {
   try {
     return JSON.parse(line);
@@ -61,13 +38,6 @@ function parseJson(line) {
   }
 }
 
-/**
- * Reads one log line as an egress decision. Fields follow the default tracing JSON layout:
- * the event fields sit under `fields`, and `target` and `timestamp` are top-level.
- * @param {string} line - one log line.
- * @returns {{ ts: number, agentId: string, host: string } | null} the decision, or null when the
- *   line is not JSON, not an egress.decision, or names no host.
- */
 export function parseDecision(line) {
   const entry = parseJson(line);
   if (entry?.target !== DECISION_TARGET) return null;
@@ -77,12 +47,6 @@ export function parseDecision(line) {
   return { ts: Date.parse(entry.timestamp), agentId: String(fields.agent_id ?? ''), host };
 }
 
-/**
- * Splits a log into egress decisions and a count of skipped lines. Blank lines are ignored.
- * @param {string} text - the whole log file.
- * @returns {{ decisions: object[], skipped: number }} decisions in file order, and the number of
- *   non-blank lines that were skipped.
- */
 export function parseLog(text) {
   const decisions = [];
   let skipped = 0;
@@ -95,11 +59,6 @@ export function parseLog(text) {
   return { decisions, skipped };
 }
 
-/**
- * Reads one tasks CSV row.
- * @param {string} row - a non-blank row with the five CSV_COLUMNS, no commas inside fields.
- * @returns {{ runId: string, agentId: string, startMs: number, endMs: number }} the task.
- */
 function parseTaskRow(row) {
   const cells = row.split(',').map((c) => c.trim());
   if (cells.length !== CSV_COLUMNS.length) throw new Error(`bad tasks CSV row: ${row}`);
@@ -112,11 +71,6 @@ function parseTaskRow(row) {
   return { runId, agentId, startMs, endMs };
 }
 
-/**
- * Reads the tasks CSV. The header must be task_id,run_id,agent_id,started_at,finished_at.
- * @param {string} text - the whole CSV file.
- * @returns {{ runId: string, agentId: string, startMs: number, endMs: number }[]} the tasks.
- */
 export function parseTasks(text) {
   const [header, ...rows] = text
     .split('\n')
@@ -128,12 +82,6 @@ export function parseTasks(text) {
   return rows.map(parseTaskRow);
 }
 
-/**
- * Tells whether a decision falls inside a task's window for the same agent.
- * @param {{ ts: number, agentId: string }} decision - a parsed decision.
- * @param {{ agentId: string, startMs: number, endMs: number }} task - a parsed task.
- * @returns {boolean} true when the agent matches and the timestamp is inside the window.
- */
 function matchesTask(decision, task) {
   return (
     decision.agentId !== '' &&
@@ -143,12 +91,6 @@ function matchesTask(decision, task) {
   );
 }
 
-/**
- * Adds a host to the run that a task belongs to, creating the run on first sight.
- * @param {Map<string, object>} runs - runs keyed by agent and run id.
- * @param {{ runId: string, agentId: string, startMs: number }} task - the matched task.
- * @param {string} host - normalized destination host.
- */
 function addHost(runs, task, host) {
   const key = JSON.stringify([task.agentId, task.runId]);
   const run = runs.get(key) ?? {
@@ -162,14 +104,6 @@ function addHost(runs, task, host) {
   runs.set(key, run);
 }
 
-/**
- * Joins each decision to the run whose task has its agent_id and a timestamp inside its window.
- * A decision inside several windows joins the first task in the CSV.
- * @param {{ ts: number, agentId: string, host: string }[]} decisions - parsed decisions.
- * @param {{ runId: string, agentId: string, startMs: number, endMs: number }[]} tasks - tasks.
- * @returns {{ runs: Map<string, object>, unmatched: number }} runs with their distinct hosts, and
- *   the count of decisions that matched no run.
- */
 export function joinRuns(decisions, tasks) {
   const runs = new Map();
   let unmatched = 0;
@@ -181,14 +115,6 @@ export function joinRuns(decisions, tasks) {
   return { runs, unmatched };
 }
 
-/**
- * Counts the approval cards of one run under the cases, and records its hosts as carded
- * for its agent.
- * @param {{ agentId: string, runId: string, hosts: Set<string> }} run - a run.
- * @param {Map<string, Set<string>>} carded - hosts already carded, per agent.
- * @param {Set<string>} allowed - normalized listed hosts; empty when no allow file is given.
- * @returns {object} the run's host counts and cards per case.
- */
 function simulateRun(run, carded, allowed) {
   const known = carded.get(run.agentId) ?? new Set();
   const hosts = [...run.hosts];
@@ -209,25 +135,12 @@ function simulateRun(run, carded, allowed) {
   };
 }
 
-/**
- * Simulates the gate over runs in start order. Memory is per agent: a host carded for an agent
- * in an earlier run is remembered for that agent.
- * @param {Map<string, object>} runs - runs from joinRuns.
- * @param {Set<string>} allowed - normalized listed hosts.
- * @returns {object[]} per-run results in start order.
- */
 export function simulate(runs, allowed) {
   const ordered = [...runs.values()].sort((a, b) => a.startMs - b.startMs);
   const carded = new Map();
   return ordered.map((run) => simulateRun(run, carded, allowed));
 }
 
-/**
- * Renders one run's line of the report.
- * @param {object} run - a result from simulate.
- * @param {boolean} withListed - whether the listed-hosts case is reported.
- * @returns {string} the line.
- */
 function formatRun(run, withListed) {
   const { cards } = run;
   return (
@@ -237,31 +150,14 @@ function formatRun(run, withListed) {
   );
 }
 
-/**
- * Sums one card case over all runs.
- * @param {object[]} runs - results from simulate.
- * @param {'none' | 'remembered' | 'listed'} key - the case.
- * @returns {number} total cards.
- */
 function totalCards(runs, key) {
   return runs.reduce((sum, run) => sum + run.cards[key], 0);
 }
 
-/**
- * Finds the run with the most distinct hosts. The earliest run wins a tie.
- * @param {object[]} runs - results from simulate.
- * @returns {object | null} the worst run, or null when there are no runs.
- */
 function worstRun(runs) {
   return runs.reduce((best, run) => (best === null || run.hosts > best.hosts ? run : best), null);
 }
 
-/**
- * Renders the whole report.
- * @param {{ runs: object[], skipped: number, unmatched: number, withListed: boolean }} summary -
- *   replay results; withListed is true when an allow file was given.
- * @returns {string} the report text.
- */
 export function formatReport({ runs, skipped, unmatched, withListed }) {
   const worst = worstRun(runs);
   const worstLine = worst
@@ -283,13 +179,6 @@ export function formatReport({ runs, skipped, unmatched, withListed }) {
   ].join('\n');
 }
 
-/**
- * Runs the replay over the text of the two inputs.
- * @param {string} logText - the decision log, one JSON object per line.
- * @param {string} tasksText - the tasks CSV.
- * @param {string | null} [allowText] - the allow file text, or null for no allowed hosts.
- * @returns {string} the report text.
- */
 export function replay(logText, tasksText, allowText = null) {
   const { decisions, skipped } = parseLog(logText);
   const { runs, unmatched } = joinRuns(decisions, parseTasks(tasksText));
@@ -298,11 +187,6 @@ export function replay(logText, tasksText, allowText = null) {
   return formatReport({ runs: simulate(runs, allowed), skipped, unmatched, withListed });
 }
 
-/**
- * Command line entry: reads the files named in argv and prints the report.
- * @param {string[]} argv - the decision log path, the tasks CSV path, and optionally
- *   `--allow-file <path>`.
- */
 function main(argv) {
   let parsed;
   try {

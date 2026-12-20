@@ -1,9 +1,5 @@
-//! `IntentJudge` client over a real gRPC wire against a model-gateway-shaped stub, and the
-//! guard's use of it (DB-gated parts need `DATABASE_URL`).
-// tonic stubs return `Result<_, tonic::Status>`; that shape is fixed by tonic.
 #![allow(clippy::result_large_err)]
 mod common;
-// Not in `common`: computer-runtime includes `common/mod.rs` by path and has no tracing-subscriber.
 #[path = "common/log_capture.rs"]
 mod log_capture;
 
@@ -40,7 +36,7 @@ fn request() -> JudgeRequest {
     }
 }
 
-#[allow(clippy::unnecessary_wraps)] // handler closures must return a Result
+#[allow(clippy::unnecessary_wraps)]
 fn reply(verdict: JudgeVerdict) -> Result<JudgeResponse, Status> {
     Ok(JudgeResponse {
         verdict: verdict as i32,
@@ -133,7 +129,6 @@ async fn connection_refused_is_unavailable() {
 
 #[tokio::test]
 async fn tls_failure_is_unavailable() {
-    // An https client against a plaintext server cannot complete the handshake.
     let port = serve::<Judge, _, _>(|_: JudgeRequest| reply(JudgeVerdict::Allow), None).await;
     let ca = TestCa::new();
     let svid = ca.issue("spiffe://magnet.local/policy-guard");
@@ -205,7 +200,6 @@ async fn failures_log_codes_never_request_text() {
         taint: vec![seeds[3].into()],
         ..request()
     };
-    // The server echoes the seeded strings in its error message.
     let client =
         plain_client(|r: JudgeRequest| Err(Status::internal(format!("boom {}", r.task_goal))))
             .await;
@@ -269,8 +263,6 @@ fn peer_check_skips_unset_optional_peer_and_stops_at_plaintext() {
     assert!(take_log().contains("EGRESS_KEYS_URL"));
 }
 
-// ---- the guard's use of the judge (database) ----
-
 async fn setup() -> Option<(Seed, Harness)> {
     let pool = connect().await?;
     let seed = Seed::new(pool.clone()).await;
@@ -305,7 +297,7 @@ async fn judge_receives_goal_and_trust_from_the_task() {
     let Some((seed, h)) = setup().await else {
         return;
     };
-    let long = format!("{}é", "a".repeat(1999)); // 2001 bytes; 'é' straddles the limit
+    let long = format!("{}é", "a".repeat(1999));
     #[allow(clippy::type_complexity)]
     let cases: [(Option<&str>, i32, Option<&str>, &str, bool); 6] = [
         (Some("do the thing"), 0, Some("user"), "do the thing", true),
@@ -332,7 +324,6 @@ async fn judge_receives_goal_and_trust_from_the_task() {
         assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Allow);
         let last = h.judge.last.lock().unwrap().clone().unwrap();
         if want_goal.len() > 1999 || goal.is_some_and(|g| g.len() > 2000) {
-            // Over the cap the goal is cut and marked (#896); the cut text is a prefix of it.
             let cut = last.task_goal.split("\n…[truncated, ").next().unwrap();
             assert!(goal.unwrap().starts_with(cut), "{goal:?}");
             assert!(last.task_goal.ends_with(" bytes omitted]"), "{goal:?}");
@@ -348,8 +339,6 @@ async fn judge_receives_goal_and_trust_from_the_task() {
     seed.cleanup().await;
 }
 
-/// Makes the seeded task a routine task: `routine_id` and the author of its goal as the
-/// scheduler copies them at the fire (`NULL` for a task fired before 0226).
 async fn set_routine_task(seed: &Seed, goal_author: Option<&str>) {
     let mut tx = seed.tx().await;
     sqlx::query(
@@ -365,8 +354,6 @@ async fn set_routine_task(seed: &Seed, goal_author: Option<&str>) {
     tx.commit().await.unwrap();
 }
 
-/// #897: a routine's goal is trusted intent only when the user wrote the prompt. A routine an
-/// agent created or edited, and one with no recorded author, reach the judge as the claimed goal.
 #[tokio::test]
 async fn judge_trusts_a_routine_goal_only_when_the_user_wrote_it() {
     let Some((seed, h)) = setup().await else {
@@ -391,7 +378,6 @@ async fn judge_trusts_a_routine_goal_only_when_the_user_wrote_it() {
     seed.cleanup().await;
 }
 
-/// Puts the seeded task in run `run`.
 async fn set_run(seed: &Seed, run: &str) {
     let mut tx = seed.tx().await;
     sqlx::query("UPDATE runtime.task SET run_id = $1::text WHERE id = $2::text")
@@ -403,7 +389,6 @@ async fn set_run(seed: &Seed, run: &str) {
     tx.commit().await.unwrap();
 }
 
-/// A task of `seed`'s user that is the root user request of run `run`, with goal `message`.
 async fn add_root_request(seed: &Seed, run: &str, message: &str) {
     let root = seed.sibling().await;
     let mut tx = root.tx().await;
@@ -420,15 +405,11 @@ async fn add_root_request(seed: &Seed, run: &str, message: &str) {
     tx.commit().await.unwrap();
 }
 
-/// The last judge request after a judged ALLOW.
 async fn judged(h: &Harness, seed: &Seed) -> JudgeRequest {
     assert_eq!(propose(h, seed).await.outcome(), Outcome::Allow);
     h.judge.last.lock().unwrap().clone().unwrap()
 }
 
-/// A hop 1 task is judged against the root user message of its run, while its own goal stays
-/// untrusted; a routine task and a task whose goal is that message send none, and a long message
-/// is cut like the goal.
 #[tokio::test]
 async fn the_judge_receives_the_runs_original_user_request() {
     let Some((seed, h)) = setup().await else {
@@ -443,13 +424,10 @@ async fn the_judge_receives_the_runs_original_user_request() {
     assert_eq!(last.original_user_request, "please tidy my inbox");
     assert_eq!(last.task_goal, "wired by agent");
     assert!(!last.task_goal_trusted);
-    // The task's goal is the run's request: nothing to add.
     set_task(&seed, Some("please tidy my inbox"), 1, Some(&agent)).await;
     assert_eq!(judged(&h, &seed).await.original_user_request, "");
-    // A routine task in the same run sends none.
     set_routine_task(&seed, Some("user")).await;
     assert_eq!(judged(&h, &seed).await.original_user_request, "");
-    // Over 2000 bytes the request is cut and marked like the goal.
     let long_run = common::new_id();
     let long = format!("{}é", "a".repeat(1999));
     add_root_request(&seed, &long_run, &long).await;
@@ -471,7 +449,6 @@ async fn the_judge_receives_the_runs_original_user_request() {
     seed.cleanup().await;
 }
 
-/// Another user's root request in a run of the same id is never read.
 #[tokio::test]
 async fn another_users_run_request_is_never_sent() {
     let Some((seed, h)) = setup().await else {
@@ -489,7 +466,6 @@ async fn another_users_run_request_is_never_sent() {
     seed.cleanup().await;
 }
 
-/// The Agent Registry's principal with a handle.
 struct HandlePrincipals(Arc<common::FakePrincipals>);
 
 #[async_trait::async_trait]
@@ -528,13 +504,10 @@ async fn non_judged_decisions_never_call_the_judge() {
     let Some((seed, h)) = setup().await else {
         return;
     };
-    // Grant needs approval: ASK before the judge.
     *h.principals.grant_mode.lock().unwrap() = GrantMode::Approve;
     assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Ask);
-    // Denied grant.
     *h.principals.grant_mode.lock().unwrap() = GrantMode::Deny;
     assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Block);
-    // Deny rule.
     *h.principals.grant_mode.lock().unwrap() = GrantMode::Allow;
     seed.add_deny_rule().await;
     assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Block);
@@ -639,7 +612,6 @@ async fn real_client_failures_and_verdicts_map_to_guard_outcomes() {
     seed.cleanup().await;
 }
 
-/// The `judge_reason` key of the task's `policy.decision` events, oldest first.
 async fn judge_reasons(seed: &Seed) -> Vec<Option<String>> {
     let events = seed.task_events("policy.decision").await;
     events
@@ -657,7 +629,6 @@ async fn a_judge_block_and_ask_record_their_reason_only_in_the_decision_event() 
         return;
     };
     start_log_capture();
-    // A control character and a newline are dropped; the rest of the text stays.
     *h.judge.reason.lock().unwrap() = "SEED-REASON-7751\nmore\u{7}".into();
     let mut outs = Vec::new();
     for (verdict, want) in [
@@ -716,7 +687,6 @@ async fn other_decisions_record_no_judge_reason() {
         return;
     };
     *h.judge.reason.lock().unwrap() = "SEED-REASON-7752".into();
-    // Judge allow, judge unavailable (down), and a grant ASK and a deny-rule BLOCK before the judge.
     assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Allow);
     h.judge.down.store(true, Ordering::SeqCst);
     assert_eq!(propose(&h, &seed).await.outcome(), Outcome::Ask);
@@ -768,7 +738,6 @@ async fn a_judge_block_under_skip_all_records_its_reason() {
         judge_reasons(&f.seed).await,
         vec![Some("SEED-REASON-7754".to_string())]
     );
-    // A judge ASK that skip-all lifts to an ALLOW records none.
     *f.h.judge.verdict.lock().unwrap() = Some(JudgeVerdict::Ask);
     assert_eq!(f.propose(f.seed.request()).await.outcome(), Outcome::Allow);
     assert_eq!(judge_reasons(&f.seed).await.len(), 2);

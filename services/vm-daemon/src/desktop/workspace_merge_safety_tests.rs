@@ -1,9 +1,3 @@
-//! Tests of the merges themselves and that they run no agent-controlled code, never delete
-//! unmerged work and keep to their time limits: the commands of a merge and their order, the
-//! probe and its overrides before every command that reads the tree, a folder that is not
-//! committed, a branch that is gone, the full names of the branches, a merge or a move that git
-//! refuses, and the clock.
-
 use std::fs;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -22,11 +16,8 @@ use BranchOutcome::{Conflict, Failed, Merged, Missing, Skipped, Uncommitted};
 use TargetOutcome::{Busy, Unchanged, Updated};
 
 const TIMED_OUT: WorkspaceError = WorkspaceError::TimedOut;
-/// The status asked of the folder a target is checked out in.
 const TARGET_STATUS: &str = " status --porcelain --untracked-files=no --ignore-submodules=all";
 
-/// A host whose commands take time: before the `n`th bounded command answers, the paused clock
-/// moves on by the `n`th of `takes`, in seconds.
 struct SlowHost {
     host: Arc<dyn Host>,
     takes: Vec<u64>,
@@ -51,21 +42,16 @@ impl Host for SlowHost {
     }
 }
 
-/// A fixture whose commands take `takes` seconds, one after the other.
 fn slow(takes: &[u64]) -> Fixture {
     let (takes, seen) = (takes.to_vec(), AtomicUsize::new(0));
     Fixture::over(|host| Arc::new(SlowHost { host, takes, seen }))
 }
 
-/// What each command of `f` was allowed, in seconds.
 fn allowed(f: &Fixture) -> Vec<u64> {
     let limits = f.host.limits();
     limits.iter().map(|l| l.timeout.as_secs()).collect()
 }
 
-/// Two branches with a folder each into a target checked out in the repository: the first a
-/// fast-forward to `b`, the second a merge commit `e` of the tree `d`; then the one move and the
-/// clean-up.
 fn two_branches(f: &Fixture) -> Play {
     let [old, a, b, tree, made] = ['a', 'b', 'c', 'd', 'e'].map(id);
     let mut play = Play::start(f, &old, "main");
@@ -135,7 +121,6 @@ async fn a_merge_driver_or_a_probe_that_cannot_be_read_refuses_the_call_and_noth
         play.probed(&f.repo()).answering(status, said);
         plays(&f, &play, &[""], Err(REFUSED)).await;
     }
-    // The probe before the merge itself names one: no merge runs.
     let f = Fixture::new();
     let [old, a] = ['a', 'b'].map(id);
     let mut play = Play::start(&f, &old, "other");
@@ -149,7 +134,6 @@ async fn a_merge_driver_or_a_probe_that_cannot_be_read_refuses_the_call_and_noth
 async fn every_command_that_reads_the_tree_follows_a_probe_and_carries_its_overrides() {
     let f = Fixture::new();
     let mut play = two_branches(&f);
-    // Every probe names a filter, and every guarded command then makes it harmless.
     let front = format!(
         " git -- {NO_FILTERS} -c filter.big.clean=cat -c filter.big.smudge=cat -c \
          filter.big.process= -c filter.big.required=false "
@@ -169,7 +153,6 @@ async fn every_command_that_reads_the_tree_follows_a_probe_and_carries_its_overr
             assert!(!line.contains(" -c "), "{line}");
             continue;
         }
-        // The config that counts: of the folder the command runs in, or of the one it removes.
         let parts: Vec<&str> = line.split(' ').collect();
         let removes = line.contains(" worktree remove ");
         let config_of = parts[if removes { parts.len() - 1 } else { 2 }];
@@ -177,7 +160,6 @@ async fn every_command_that_reads_the_tree_follows_a_probe_and_carries_its_overr
         assert!(line.contains(&front), "{line}");
         guarded += 1;
     }
-    // Three statuses, a merge-tree, the fast-forward and two removals.
     assert_eq!(guarded, 7);
 }
 
@@ -187,15 +169,11 @@ async fn a_folder_that_is_not_committed_on_its_own_branch_is_left_alone() {
     let on_branch = line(&branch_ref(0));
     let short = on_branch.replace("refs/heads/", "");
     let tag = on_branch.replace("/heads/", "/tags/");
-    // HEAD's exit and answer, then the status's when it is asked.
     let cases = [
-        // A detached HEAD: with commits of its own, or after a commit and `checkout --detach`.
         ((1, ""), None),
-        // HEAD on another branch, or on something with the short name.
         ((0, "refs/heads/main\n"), None),
         ((0, &*short), None),
         ((0, &*tag), None),
-        // Changes that are not committed, and a status that fails.
         ((0, &*on_branch), Some((0, "?? new\n"))),
         ((0, &*on_branch), Some((0, " M file\n"))),
         ((0, &*on_branch), Some((1, ""))),
@@ -210,7 +188,6 @@ async fn a_folder_that_is_not_committed_on_its_own_branch_is_left_alone() {
         if let Some((exit, said)) = status {
             play.guarded(&dir, &dir, &asked).answering(exit, said);
         }
-        // Exactly these commands run: nothing is merged, moved or removed.
         plays(&f, &play, &[""], answer(Unchanged, &old, &[Uncommitted])).await;
     }
 }
@@ -225,8 +202,6 @@ async fn no_command_names_a_branch_by_its_short_name_or_can_discard_work() {
     let words = "--force -f -D branch reset checkout clean push fetch";
     for (call, line) in f.host.calls().iter().zip(play.lines()) {
         for arg in &call.args {
-            // A tag named `sub/<id>` cannot be meant: a branch is named by its full ref or by its
-            // commit id; its short name stands only in the message of a merge commit.
             let named = shorts.iter().find(|short| arg.contains(short.as_str()));
             let full = |short: &String| {
                 let name = format!("refs/heads/{short}");
@@ -252,8 +227,6 @@ async fn no_command_names_a_branch_by_its_short_name_or_can_discard_work() {
 #[tokio::test(start_paused = true)]
 async fn a_target_checked_out_nowhere_moves_by_one_compare_and_swap_on_the_repository() {
     let [old, a] = ['a', 'b'].map(id);
-    // The swap, or its failure: the branch moved meanwhile, the merge is undone in the answer
-    // and nothing is removed.
     let busy = answer(Busy, &old, &[Skipped]);
     for (status, said) in [(0, answer(Updated, &a, &[Merged])), (1, busy)] {
         let f = Fixture::new();
@@ -268,7 +241,6 @@ async fn a_target_checked_out_nowhere_moves_by_one_compare_and_swap_on_the_repos
         let (lines, repo) = (play.lines(), f.repo());
         let swap = format!("update-ref refs/heads/main {a} {old}");
         assert_eq!(lines[6], git(&repo, &swap));
-        // Every command runs on the repository: none in a checkout, and no merge or status.
         let on_repo = |line: &String| line.starts_with(&git(&repo, ""));
         let quiet = |line: &String| !line.contains(" merge ") && !line.contains(" status ");
         assert!(lines.iter().all(|line| on_repo(line) && quiet(line)));
@@ -278,8 +250,6 @@ async fn a_target_checked_out_nowhere_moves_by_one_compare_and_swap_on_the_repos
 #[tokio::test(start_paused = true)]
 async fn a_branch_that_is_gone_is_merged_only_when_its_stored_commit_is_in_the_target() {
     let [old, head] = ['a', 'b'].map(id);
-    // Whether a commit is stored for it, and then the exit of the question whether the target
-    // holds that commit.
     for (known, exit, outcome) in [(true, 0, Merged), (true, 1, Missing), (false, 1, Missing)] {
         let f = Fixture::new();
         let sha = if known { head.as_str() } else { "" };
@@ -288,7 +258,6 @@ async fn a_branch_that_is_gone_is_merged_only_when_its_stored_commit_is_in_the_t
         if known {
             play.ancestor(sha, &old, exit == 0);
         }
-        // Exactly these commands run: nothing is deleted for a branch that is gone.
         plays(&f, &play, &[sha], answer(Unchanged, &old, &[outcome])).await;
     }
 }
@@ -299,12 +268,9 @@ async fn a_merge_that_answers_neither_a_tree_nor_a_conflict_fails_the_branch() {
     let (clean, short) = (line(&tree), line(&tree[..39]));
     let (paths, cut) = (format!("{tree}\nsrc/a.rs\n"), format!("{tree}\n{NOTE}"));
     let blank = format!("{tree}\n\nsrc/a.rs\n");
-    // Exit 1 with no path, no tree, an empty line or only devflow's note for a path; exit 0
-    // with a path, a short tree, only the note or nothing; another exit.
     let conflicts = [&*clean, "not-a-tree\nsrc/a.rs\n", &blank, &cut].map(|said| (1, said));
     let cleans = [&*paths, &short, NOTE, ""].map(|said| (0, said));
     let merges = conflicts.into_iter().chain(cleans).chain([(2, "")]);
-    // A clean merge whose commit cannot be made: no committer identity, or an answer cut short.
     let commits = [(1, ""), (0, "made\n"), (0, NOTE)].map(|commit| ((0, &*clean), Some(commit)));
     for (merge, commit) in merges.map(|merge| (merge, None)).chain(commits) {
         let f = Fixture::new();
@@ -325,15 +291,12 @@ fn the_conflict_paths_are_capped_and_the_unreadable_ones_are_left_out() {
     let read = |paths: &str| conflict_of(format!("{tree}\n{paths}").as_bytes(), false).unwrap();
     let names = |paths: &[&str]| paths.iter().map(ToString::to_string).collect::<Vec<_>>();
     assert_eq!(read("a\nb c\n"), (names(&["a", "b c"]), false));
-    // devflow's note is no path: it says the list is cut.
     assert_eq!(read(&format!("a\n{NOTE}")), (names(&["a"]), true));
-    // A quoted path, a control character, bytes that were not UTF-8, a path over 300 bytes.
     let fits = &long[..300];
     let odd = format!("\"a\\303\\244\"\nb\tc\nd\u{FFFD}\n{long}\nok\n{fits}\n");
     assert_eq!(read(&odd), (names(&["ok", fits]), true));
     let (paths, cut) = read(&"f\n".repeat(51));
     assert_eq!((paths.len(), paths[49].as_str(), cut), (50, "f", true));
-    // An answer that reached the host's cap is no answer.
     let whole = format!("{tree}\na\n");
     assert_eq!(conflict_of(whole.as_bytes(), true), None);
     assert_eq!(tree_of(&whole.as_bytes()[..41], true), None);
@@ -343,13 +306,11 @@ fn the_conflict_paths_are_capped_and_the_unreadable_ones_are_left_out() {
 #[tokio::test(start_paused = true)]
 async fn a_target_or_a_folder_that_git_will_not_move_or_remove_loses_nothing() {
     let [old, a] = ['a', 'b'].map(id);
-    // The fast-forward fails: the merge is undone in the answer and nothing is removed.
     let f = Fixture::new();
     let mut play = Play::start(&f, &old, "main");
     play.branch(0, &a).ahead(&a, &old).forward(&a);
     play.answering(1, "");
     plays(&f, &play, &[""], answer(Busy, &old, &[Skipped])).await;
-    // `worktree remove` fails: the folder and its branch stay, the answer is still merged.
     let f = Fixture::new();
     let mut play = Play::start(&f, &old, "other");
     let dir = play.dir(0);
@@ -364,28 +325,22 @@ async fn a_target_or_a_folder_that_git_will_not_move_or_remove_loses_nothing() {
 #[tokio::test(start_paused = true)]
 async fn a_command_gets_the_time_left_and_the_target_never_moves_after_the_start_deadline() {
     let [old, a] = ['a', 'b'].map(id);
-    // Six commands of 50 s: the deadline has passed when the target would move.
     let f = slow(&[50; 6]);
     let mut play = Play::start(&f, &old, "other");
     play.branch(0, &a).ahead(&a, &old);
     plays(&f, &play, &[""], Err(TIMED_OUT)).await;
     assert_eq!(allowed(&f), [120, 120, 120, 120, 100, 50]);
-    // The probe before a fast-forward ends at the deadline: the fast-forward does not start.
     let f = slow(&[35, 35, 35, 35, 35, 35, 35, 35, 20]);
     let mut play = Play::start(&f, &old, "main");
     play.branch(0, &a).ahead(&a, &old).probed(&f.repo());
     plays(&f, &play, &[""], Err(TIMED_OUT)).await;
     assert_eq!(allowed(&f)[7..], [55, 20]);
-    // An error is not stored.
     assert!(!fs::exists(stored(&f)).unwrap());
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_move_started_before_the_deadline_is_answered_however_slow_the_clean_up_is() {
     let [old, a] = ['a', 'b'].map(id);
-    // The move starts at 299 s with its whole limit and takes 100 s. The first command of the
-    // clean-up gets what is left of 480 s and uses it up: the second one does not start, and
-    // nothing is stored after the hard limit.
     let f = slow(&[49, 50, 50, 50, 50, 50, 100, 81]);
     let mut play = Play::start(&f, &old, "other");
     play.branch(0, &a).ahead(&a, &old);

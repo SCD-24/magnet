@@ -23,7 +23,6 @@ const TOTAL_REACHED =
 const LIMITS: SubAgentLimits = { maxConcurrent: 20, maxDepth: 2, maxTotal: 50 };
 const ENDED = ['completed', 'failed', 'timed_out', 'cancelled'];
 
-/** A stored sub-agent row, with the request that created its child task. */
 interface Row {
   id: string;
   rootTaskId: string;
@@ -32,7 +31,6 @@ interface Row {
   status: string;
 }
 
-/** `n` sub-agents under `rootTaskId`, each with `status` (or cycling through the ended ones). */
 const seeded = (n: number, rootTaskId: string, status?: string): Row[] =>
   Array.from({ length: n }, (_, i) => ({
     ...{ id: `seed-${String(i)}`, rootTaskId, childTaskId: `seed-task-${String(i)}` },
@@ -78,7 +76,6 @@ const input = (requestId: string, taskId: string): PrepareSubAgentInput => ({
   input: {},
 });
 
-/** The insert context of a spawn by `taskId`; `sub` is its own row when it is a sub-agent's task. */
 const ctxOf = (requestId: string, taskId = ROOT, sub?: ParentSubAgent): InsertCtx => ({
   input: input(requestId, taskId),
   call: { name: 'n', brief: 'b', tools: [{ tool_id: 'web', actions: ['read'] }], skills: [] },

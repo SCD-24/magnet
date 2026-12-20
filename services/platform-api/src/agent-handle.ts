@@ -6,7 +6,6 @@ import { failRegistry, toAgentJson } from './agent-model.js';
 import type { AgentModelDeps, FailCtx } from './agent-model.js';
 import { parseBody } from './validation.js';
 
-/** Path of the agent handle endpoint; capture 1 is the agent id. */
 export const AGENT_HANDLE_PATH = /^\/v1\/agents\/([^/]+)\/handle$/;
 
 const HTTP_OK = 200;
@@ -19,19 +18,6 @@ const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const NOT_ACTIVE = 'not_active';
 const READ_BACK_MESSAGE = 'handle saved; re-read the agent with GET /v1/agents/:id';
 
-/**
- * Handle PUT /v1/agents/:id/handle: rename the agent's @handle. The old handle keeps reaching the
- * agent for 30 days (registry). Answers 200 with the agent in the list shape (toAgentJson), not the
- * GET /v1/agents/:id detail shape with `effective_model`, 400
- * `invalid_body`/`invalid_id`, 404 for an agent the caller does not own, 409 `handle_taken` (taken,
- * reserved by the registry) or `not_active` (archived agent), and 503
- * `registry_unavailable`/`agent_admin_unavailable`.
- * @param deps - registry clients.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param req - request.
- * @param res - response.
- */
 export async function putAgentHandle(
   deps: AgentModelDeps,
   userId: string,
@@ -58,7 +44,6 @@ export async function putAgentHandle(
   await sendSaved(deps, userId, agentId, res);
 }
 
-// AlreadyExists is a taken or registry-reserved handle; an archived agent cannot be renamed.
 function failRename(c: Omit<FailCtx, 'err'>, err: unknown): Promise<void> {
   if (err instanceof ConnectError) {
     const { code, rawMessage } = err;
@@ -74,7 +59,6 @@ function failRename(c: Omit<FailCtx, 'err'>, err: unknown): Promise<void> {
   return failRegistry(c, err);
 }
 
-// The rename is committed: a read-back failure must not be reported as a failed rename.
 async function sendSaved(
   deps: AgentModelDeps,
   userId: string,

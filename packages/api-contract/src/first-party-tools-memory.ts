@@ -6,10 +6,6 @@ import {
   SEARCH_QUERY_MAX,
 } from './retrieval.js';
 
-/**
- * The `memory` tool schema: `search` looks through the agent's memory, older conversation, shared
- * files and skills. Its only allowed domain is the internal destination.
- */
 export const MEMORY_SCHEMA: Record<string, unknown> = {
   allowed_domains: [MEMORY_DESTINATION],
   actions: {
@@ -49,11 +45,9 @@ export const MEMORY_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** Model-facing description of the `memory` tool. */
 export const MEMORY_DESCRIPTION =
   'Search what you remember, older conversation, shared files and your skills by meaning or keyword (search). Each result is a snippet with a reference to its source.';
 
-/** Risk class per `memory` action. */
 export const MEMORY_RISK_CLASSES: Record<string, string> = {
   search: 'read',
 };

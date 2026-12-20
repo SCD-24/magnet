@@ -1,6 +1,3 @@
-//! The sweep against an in-memory store that follows the contract of [`ReleaseStore`]: the real
-//! one (`pg/sweep.rs`) is covered by `tests/shared/sweep.rs` against Postgres.
-
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,21 +18,16 @@ fn key(n: u8) -> String {
 
 #[derive(Default)]
 struct State {
-    /// `(user, key)` of every live shared file.
     refs: Vec<(String, String)>,
-    /// `(user, key, delete_after)` of every release row.
     releases: Vec<(String, String, i64)>,
-    /// `(user, key, at)` of every release row marked `delete_attempted_at`.
     attempted: Vec<(String, String, i64)>,
 }
 
-/// `computer.shared_file` and `computer.shared_object_release` with the per-user lock.
 struct MemRelease {
     clock: Arc<FakeClock>,
     state: Mutex<State>,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     discards: AtomicUsize,
-    /// What `release_health` answers; `Err` makes it fail, `None` is a store that cannot tell.
     health: Mutex<Option<Result<ReleaseHealth, ()>>>,
 }
 
@@ -59,7 +51,6 @@ impl MemRelease {
             .clone()
     }
 
-    /// A release at the clock's time: the window runs from the last one.
     fn release(&self, user: &str, key: &str) {
         let due = self.clock.now_secs() + RELEASE_WINDOW_SECS;
         let mut s = self.state.lock().unwrap();
@@ -68,7 +59,6 @@ impl MemRelease {
         s.releases.push((user.into(), key.into(), due));
     }
 
-    /// A row that references `key`, with no check.
     fn reference(&self, user: &str, key: &str) {
         self.state
             .lock()
@@ -77,8 +67,6 @@ impl MemRelease {
             .push((user.into(), key.into()));
     }
 
-    /// What a VM commit does: under the user's lock, the object must exist before a row points
-    /// at it (`ensure_object`, as `PgStore::commit` does).
     async fn commit(
         &self,
         user: &str,
@@ -211,13 +199,11 @@ impl ReleaseStore for MemRelease {
         if before.is_some_and(|at| at > now_s - DELETE_SETTLE_SECS) {
             return Ok(Discarded::Unsettled);
         }
-        // The mark is written, as the real store does, before the request is sent.
         {
             let mut s = self.state.lock().unwrap();
             s.attempted.retain(|(u, k, _)| !(u == user_id && k == key));
             s.attempted.push((user_id.into(), key.into(), now_s));
         }
-        // The lock is held across the delete: `_held` lives to the end of the function.
         match objects.try_delete_object(key, now).await {
             Ok(()) => {}
             Err(DeleteFailure::Refused(e)) => {
@@ -234,21 +220,15 @@ impl ReleaseStore for MemRelease {
     }
 }
 
-/// An object store of one-byte objects. `fail` makes every delete fail; with `gate`, a delete
-/// announces itself and waits to be let go.
 #[derive(Default)]
 struct Bucket {
     objects: Mutex<HashSet<String>>,
     deleted: Mutex<Vec<String>>,
     fail: Mutex<bool>,
-    /// Deletes of these keys fail (500) while the others work.
     fail_keys: Mutex<HashSet<String>>,
-    /// Every delete is refused for good (a 403), not left unclear.
     refuse: Mutex<bool>,
     gate: Option<(Arc<Notify>, Arc<Notify>)>,
-    /// What `bucket_versioning` answers; `None` is an unversioned bucket.
     versioning: Option<BucketVersioning>,
-    /// Makes `bucket_versioning` fail, as a store that denies `s3:GetBucketVersioning` does.
     versioning_fails: bool,
 }
 
@@ -316,7 +296,6 @@ async fn run(store: &MemRelease, bucket: &Bucket, clock: &FakeClock) -> SweepRep
         .unwrap()
 }
 
-/// A store that has an object due for deletion, and a bucket answering as `bucket` is set up.
 async fn sweep_with(bucket: Bucket) -> (Result<SweepReport, SharedError>, Bucket, Arc<MemRelease>) {
     let (clock, store) = setup();
     bucket.objects.lock().unwrap().insert(key(1));
@@ -361,7 +340,6 @@ async fn a_failed_versioning_check_refuses_the_run_and_deletes_nothing() {
     };
     let (out, bucket, store) = sweep_with(bucket).await;
     let err = out.expect_err("the run must be refused");
-    // The message names neither the failure of the store nor any key.
     assert_eq!(
         err.to_string(),
         "shared files backend: sweep refused: bucket versioning could not be checked"
@@ -506,7 +484,6 @@ async fn a_delete_error_keeps_the_row_and_the_next_run_deletes() {
 
     *bucket.fail.lock().unwrap() = true;
     let failed = run(&store, &bucket, &clock).await;
-    // Both keys are tried: one failure does not stop the user's other keys (F3).
     assert_eq!((failed.failed, failed.deleted), (2, 0));
     assert!(bucket.has(&key(1)) && bucket.has(&key(2)));
     assert_eq!(
@@ -538,7 +515,6 @@ async fn a_key_outside_the_users_prefix_is_refused_before_any_store_or_object_ca
     let (clock, store) = setup();
     let foreign = format!("shared/{OTHER}/agent/aa");
     let bucket = Bucket::with(&[foreign.clone(), key(1)]);
-    // What the database constraint makes impossible: a row of USER naming another tenant's key.
     store.release(USER, &foreign);
     store.release(USER, "step-checkpoints/aa");
     store.release(USER, &key(1));
@@ -554,7 +530,6 @@ async fn a_key_outside_the_users_prefix_is_refused_before_any_store_or_object_ca
     assert!(bucket.has(&foreign), "another tenant's object is untouched");
     assert_eq!(*bucket.deleted.lock().unwrap(), vec![key(1)]);
 
-    // The store refuses on its own too, whatever its caller checked.
     let err = store
         .discard_release(USER, &foreign, &bucket, 0)
         .await
@@ -598,7 +573,7 @@ async fn a_commit_racing_a_delete_never_leaves_a_row_on_a_missing_object() {
         let (store, bucket, clock) = (store.clone(), bucket.clone(), clock.clone());
         async move { run(&store, &bucket, &clock).await }
     });
-    entered.notified().await; // the sweep is inside delete_object, holding the lock
+    entered.notified().await;
     let commit = tokio::spawn({
         let (store, bucket) = (store.clone(), bucket.clone());
         async move { store.commit(USER, &key(1), bucket.as_ref()).await }
@@ -613,7 +588,6 @@ async fn a_commit_racing_a_delete_never_leaves_a_row_on_a_missing_object() {
 
     go.notify_one();
     assert_eq!(sweep.await.unwrap().deleted, 1);
-    // The commit now takes the lock, finds the object gone and writes no row.
     assert_eq!(commit.await.unwrap(), Err(SharedError::ObjectMissing));
     assert_eq!(
         store.state.lock().unwrap().refs,
@@ -686,14 +660,12 @@ async fn an_unclear_delete_marks_the_row_and_a_commit_treats_the_key_as_missing(
     *bucket.fail.lock().unwrap() = true;
     assert_eq!(run(&store, &bucket, &clock).await.failed, 1);
     assert!(bucket.has(&key(1)), "the object is still there");
-    // The object exists, but a late DELETE may still remove it: the commit must not trust it.
     assert_eq!(
         store.commit(USER, &key(1), &bucket).await,
         Err(SharedError::ObjectMissing)
     );
     assert_eq!(store.state.lock().unwrap().refs.len(), 0);
 
-    // A later run gets a clear result: the row and the mark go, and the key can be uploaded again.
     *bucket.fail.lock().unwrap() = false;
     clock.advance(DELETE_SETTLE_SECS + 1);
     assert_eq!(run(&store, &bucket, &clock).await.deleted, 1);
@@ -733,8 +705,6 @@ async fn a_marked_key_that_is_referenced_again_loses_row_and_mark() {
     assert_eq!(store.releases_of(USER).len(), 0);
 }
 
-/// F2 of the #1451 review: a clear result right after an unclear one must not drop the mark, as the
-/// earlier DELETE may still arrive within its presign life.
 #[tokio::test]
 async fn a_clear_result_does_not_clear_a_young_mark() {
     let (clock, store) = setup();
@@ -760,7 +730,6 @@ async fn a_clear_result_does_not_clear_a_young_mark() {
     assert_eq!(store.releases_of(USER), Vec::<String>::new());
 }
 
-/// F3: a key the store keeps failing does not hold back the user's other keys.
 #[tokio::test]
 async fn a_failed_key_does_not_stop_the_users_other_keys() {
     let (clock, store) = setup();
@@ -777,7 +746,6 @@ async fn a_failed_key_does_not_stop_the_users_other_keys() {
     assert!(bucket.has(&key(1)) && !bucket.has(&key(2)) && !bucket.has(&key(3)));
 }
 
-/// F3: several failures in a row (a store that is down) end the user's run.
 #[tokio::test]
 async fn a_run_gives_up_on_a_user_after_several_failures_in_a_row() {
     let (clock, store) = setup();
@@ -791,7 +759,6 @@ async fn a_run_gives_up_on_a_user_after_several_failures_in_a_row() {
     assert_eq!(run(&store, &bucket, &clock).await.failed, 3);
 }
 
-/// What a test subscriber writes, one text for all lines.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
@@ -807,7 +774,6 @@ impl std::io::Write for Captured {
 }
 
 impl Captured {
-    /// Installs a subscriber for the current thread that ends with the returned guard.
     fn capture(&self) -> tracing::subscriber::DefaultGuard {
         let lines = self.clone();
         let sub = tracing_subscriber::fmt()
@@ -822,8 +788,6 @@ impl Captured {
     }
 }
 
-/// An S3 client whose endpoint refuses connections: every request fails inside `reqwest`, whose
-/// error text names the request URL, a presigned one with the key and the signature.
 fn refusing_s3() -> crate::shared::S3Objects {
     let port = std::net::TcpListener::bind("127.0.0.1:0")
         .unwrap()
@@ -841,8 +805,6 @@ fn refusing_s3() -> crate::shared::S3Objects {
     .unwrap()
 }
 
-/// What no log line or error of the sweep may carry: a key (or any part of its path), and what a
-/// presigned URL holds.
 fn assert_no_key_or_url(text: &str, keys: &[String]) {
     let lower = text.to_lowercase();
     for part in keys.iter().map(String::as_str).chain([
@@ -857,8 +819,6 @@ fn assert_no_key_or_url(text: &str, keys: &[String]) {
     }
 }
 
-/// An unversioned bucket whose deletes fail at transport: the version check passes, the delete
-/// goes to a real `S3Objects` that cannot connect.
 struct UnversionedUnreachable(crate::shared::S3Objects);
 
 #[async_trait]
@@ -1001,7 +961,6 @@ fn health(stale: i64, overdue: i64) -> ReleaseHealth {
     }
 }
 
-/// Runs a sweep with `answer` as the store's health and returns the report and the log text.
 async fn run_with_health(
     answer: Option<Result<ReleaseHealth, ()>>,
 ) -> (Result<SweepReport, SharedError>, String) {
@@ -1099,7 +1058,6 @@ async fn a_sweep_that_refuses_to_run_still_reports_the_health() {
     assert!(text.contains("bucket is versioned"), "{text}");
 }
 
-/// A store with one object due for deletion, and the bucket that holds it.
 fn due_object() -> (Arc<FakeClock>, Arc<MemRelease>, Bucket) {
     let (clock, store) = setup();
     let bucket = Bucket::with(&[key(1)]);
@@ -1126,7 +1084,6 @@ async fn a_pass_in_mode_off_or_log_deletes_nothing_and_never_touches_the_object_
     for mode in [ReleaseSweepMode::Off, ReleaseSweepMode::Log] {
         let (clock, store, bucket) = due_object();
         *store.health.lock().unwrap() = Some(Ok(ReleaseHealth::default()));
-        // Even handed a bucket, nothing may be deleted and no key may be looked at.
         let out = sweep_pass(
             mode,
             store.as_ref(),

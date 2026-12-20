@@ -3,14 +3,12 @@ import { openSettings } from './support/webSearch';
 
 const USERNAME = 'e2e-user';
 const PAGE_NAMES = ['Account', 'Appearance', 'About'];
-/** The row highlight lasts 2s (HIGHLIGHT_MS in src/settings/useRowHighlight.ts). */
 const HIGHLIGHT_MS = 2000;
 const VIEWPORTS = {
   desktop: { width: 1280, height: 800 },
   phone: { width: 390, height: 844 },
 };
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -104,7 +102,6 @@ test('deep link to the theme row opens Appearance', async ({ page }) => {
   await expect(page.locator('#appearance-theme')).toBeVisible();
 });
 
-/** One provider row as GET /v1/model-providers lists it. */
 interface ProviderRow {
   provider: string;
   connected: boolean;
@@ -118,7 +115,6 @@ interface ProviderRow {
   authMode: 'api_key' | 'subscription' | null;
 }
 
-/** Anthropic connected with a key and no subscription. */
 const ANTHROPIC_KEY_ROW: ProviderRow = {
   provider: 'anthropic',
   connected: true,
@@ -132,13 +128,6 @@ const ANTHROPIC_KEY_ROW: ProviderRow = {
   authMode: 'api_key',
 };
 
-/**
- * Serves the real listing with Anthropic connected, so its Disconnect button shows. The Anthropic
- * row is kept here: GET lists it, and PUT /v1/model-providers/anthropic/auth-mode updates it.
- * @param page - the Playwright page.
- * @param overrides - fields of the Anthropic row to change from a key-connected row.
- * @returns the parsed auth-mode PUT bodies received, in order.
- */
 async function connectAnthropic(
   page: Page,
   overrides: Partial<ProviderRow> = {},

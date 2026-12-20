@@ -1,13 +1,8 @@
-//! Injecting every header of a credential record and the secret values
-//! scrubbed from response headers.
-
 use http::header::{HeaderMap, HeaderName, HeaderValue};
 
 use super::scrub::Matcher;
 use crate::credentials::{Credential, CredentialRecord};
 
-/// Every header of `record` with whether its value is a secret: the
-/// credential (always secret), then the others in stored order.
 pub(crate) fn record_headers(
     record: &CredentialRecord,
 ) -> impl Iterator<Item = (&Credential, bool)> {
@@ -15,7 +10,6 @@ pub(crate) fn record_headers(
     std::iter::once((&record.cred, true)).chain(rest)
 }
 
-/// The secret values of `record`; a response header holding any of them is dropped.
 pub(crate) fn secret_values(record: &CredentialRecord) -> Vec<&str> {
     let secret = record_headers(record).filter(|(_, secret)| *secret);
     secret.map(|(cred, _)| cred.value.as_str()).collect()
@@ -29,12 +23,10 @@ fn inject(headers: &mut HeaderMap, cred: &Credential) -> Result<(), ()> {
     Ok(())
 }
 
-/// Injects every header of `record`, each replacing what `headers` held under its name.
 pub(crate) fn inject_record(headers: &mut HeaderMap, record: &CredentialRecord) -> Result<(), ()> {
     record_headers(record).try_for_each(|(cred, _)| inject(headers, cred))
 }
 
-/// True if `value` contains any pattern of `matcher` (see [`super::scrub::Matcher`]).
 pub(super) fn leaks(value: &HeaderValue, matcher: &Matcher) -> bool {
     matcher.is_match(value.as_bytes())
 }

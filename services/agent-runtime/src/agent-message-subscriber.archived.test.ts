@@ -13,7 +13,6 @@ import {
   ulid,
 } from './agent-message-subscriber-harness.js';
 
-/** A recording logger: only info and warn are read here. */
 function recordingLogger() {
   const info = vi.fn();
   const log = { info, warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as unknown as Logger;
@@ -30,7 +29,6 @@ describe('agent-message subscriber and an archived thread (#1214)', () => {
     expect(db.tasks.size).toBe(0);
     expect(t.start).not.toHaveBeenCalled();
     expect(db.createdEvents()).toBe(0);
-    // Handled, not retried: the cursor moves past the event.
     expect(db.cursors.get(AGENT_MESSAGE_CURSOR_NAME)).toBe(m.eventId);
     const [fields] =
       info.mock.calls.find(([f]) => f.event === 'agent_message.thread_archived') ?? [];
@@ -69,7 +67,6 @@ describe('agent-message subscriber and an archived thread (#1214)', () => {
     const db = fakeDb([m], { archivedThreads: [THREAD] });
     const { log, info } = recordingLogger();
     await subscriber(db, fakeTemporal(), undefined, undefined, log).sub.drain();
-    // Archived at the insert (#1214 L1): no task; the early check did not run.
     expect(db.tasks.size).toBe(0);
     const events = info.mock.calls.map(([f]) => (f as { event?: string }).event);
     expect(events).toContain('task.thread_archived');

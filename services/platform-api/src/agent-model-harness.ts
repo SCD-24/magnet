@@ -10,18 +10,13 @@ import type { Mock } from 'vitest';
 import { createRoutes } from './routes.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 
-/** Shared test kit for the agent model endpoint tests: stubs, request helpers, server hooks. */
 export const USER_A = ulid();
 export const AGENT = ulid();
 export const setAgentModel: Mock = vi.fn();
-/** Mock AgentAdmin.setAgentEffort, wired into the harness server. */
 export const setAgentEffort: Mock = vi.fn();
 export const getAgent: Mock = vi.fn();
-/** Mock AgentAdmin.updateAgentProfile, wired into the harness server. */
 export const updateAgentProfile: Mock = vi.fn();
-/** Mock AgentAdmin.archiveAgent, wired into the harness server. */
 export const archiveAgent: Mock = vi.fn();
-/** Mock AgentAdmin.unarchiveAgent, wired into the harness server. */
 export const unarchiveAgent: Mock = vi.fn();
 const agentAdmin = {
   setAgentModel,
@@ -32,9 +27,7 @@ const agentAdmin = {
 } as unknown as Client<typeof AgentAdmin>;
 export const listAgents: Mock = vi.fn();
 const agents = { getAgent, listAgents } as unknown as Client<typeof Agents>;
-/** Mock ModelGateway.listModels, wired into the harness server. */
 export const listModels: Mock = vi.fn();
-/** Mock ModelGateway.resolveModel, wired into the harness server. */
 export const resolveModel: Mock = vi.fn();
 const models = { listModels, resolveModel } as unknown as Client<typeof ModelGateway>;
 export const good = { provider: 'anthropic', model: 'claude-x', expected_version: 2 };
@@ -70,7 +63,6 @@ const option = (provider: string, model: string): Record<string, unknown> => ({
   defaultFor: [],
   contextLength: 0,
 });
-/** Default gateway catalogue: contains the `good` model and a few others. */
 export const CATALOGUE = [
   option('anthropic', 'claude-x'),
   option('openai', 'gpt-4o'),
@@ -85,7 +77,6 @@ export const UNAVAILABLE = { code: 'registry_unavailable', message: 'registry un
 let server: HttpServer;
 const env = { base: '' };
 
-/** Starts a platform-api test server, with or without the AgentAdmin client. */
 export function start(withAdmin: boolean): Promise<HttpServer> {
   return startHttpServer({
     service: 'platform-api',
@@ -104,7 +95,6 @@ export function start(withAdmin: boolean): Promise<HttpServer> {
   });
 }
 
-/** PUTs a raw body to the model endpoint. */
 export const put = (
   raw: string,
   id = AGENT,
@@ -116,18 +106,14 @@ export const put = (
     headers: { authorization: auth, 'content-type': 'application/json' },
     body: raw,
   });
-/** PUTs a JSON body to the model endpoint. */
 export const putJson = (b: unknown, id = AGENT): Promise<Response> => put(JSON.stringify(b), id);
-/** A rejected promise carrying a ConnectError. */
 export const reject = (code: Code, msg = 'x'): Promise<never> =>
   Promise.reject(new ConnectError(msg, code));
-/** Reads a response as [status, json]. */
 export const result = async (res: Response): Promise<[number, unknown]> => [
   res.status,
   await res.json(),
 ];
 
-/** Registers the server and mock-reset hooks for the calling test file. */
 export function installHarness(): void {
   beforeAll(async () => {
     server = await start(true);
@@ -149,5 +135,4 @@ export function installHarness(): void {
   });
 }
 
-/** Base URL of the shared test server (valid after beforeAll). */
 export const baseUrl = (): string => env.base;

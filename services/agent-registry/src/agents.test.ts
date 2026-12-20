@@ -72,7 +72,6 @@ describe('renameHandleTx', () => {
 });
 
 describe('createAgentTx action total', () => {
-  // Knows no user, so a spec that passes the checks stops at user_unknown.
   const noUser = { query: () => Promise.resolve({ rows: [] }) } as unknown as pg.PoolClient;
   const create = (total: number): Promise<unknown> =>
     createAgentTx(noUser, {

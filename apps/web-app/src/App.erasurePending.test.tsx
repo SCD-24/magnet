@@ -10,7 +10,6 @@ function pending() {
   return new ApiError(403, 'account_erasure_pending');
 }
 
-/** getMe refuses once with the gate code, then answers (the account was restored). */
 function gatedApi(erasure: object) {
   const getMe = jest
     .fn()
@@ -58,7 +57,6 @@ describe('api code for account_erasure_pending', () => {
 });
 
 describe('App erasure pending screen', () => {
-  // Pin the zone and the locale so the asserted text does not depend on the machine running CI.
   const RealFormat = Intl.DateTimeFormat;
   beforeAll(() => {
     jest
@@ -195,7 +193,6 @@ describe('App erasure pending screen', () => {
   });
 
   it('still reloads only once while the gate stays when sessionStorage throws', async () => {
-    // Only the reload guard's key is blocked; the rest of the app keeps its storage.
     const realGet = Storage.prototype.getItem;
     const realSet = Storage.prototype.setItem;
     const storage = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function (
@@ -221,7 +218,6 @@ describe('App erasure pending screen', () => {
       await screen.findByRole('heading', { name: HEADING });
       await waitFor(() => expect(getMe).toHaveBeenCalledTimes(2));
       cleanup();
-      // A fresh mount (a new page load keeps the module state) must not reload again.
       renderApp({ api: baseAppApi({ getMe }), accountErasure: erasure });
       await screen.findByRole('heading', { name: HEADING });
       await new Promise((resolve) => setTimeout(resolve, 50));

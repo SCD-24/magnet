@@ -1,52 +1,19 @@
-//! Encoded spellings of a secret: JSON string escapes (`\/`, `\u002b`) and percent-encoding
-//! (`%2B`, `+` for a space), with upper- and lower-case hex.
-//!
-//! A server that echoes a credential back may have run it through a JSON or URL encoder first.
-//! Encoders differ only in which characters they escape (PHP escapes `/`, .NET escapes `+`, Go
-//! escapes `<>&`, `encodeURIComponent` keeps `!*'()`), and each one treats a given character the
-//! same way every time. So the distinct characters of the secret are tried raw and escaped. A
-//! secret made only of letters and digits has no other spelling, so a typical token costs nothing
-//! extra.
-//!
-//! The spellings are generated in three tiers, each over every form before the next starts, so a
-//! full budget (see [`Patterns`]) drops the least likely spellings first:
-//!
-//! 1. the uniform spellings: every character the same way (all raw, all escaped, ...);
-//! 2. every combination of raw and escaped characters, when there are at most
-//!    [`MAX_COMBINATIONS`] of them for the form, kind and hex case;
-//! 3. every single-character change from the usual spelling.
-//!
-//! A candidate's length is worked out before it is built, and one that no longer fits the budget is
-//! never built, so a long secret with many distinct characters costs time and memory only up to the
-//! budget.
-
 use std::collections::{BTreeMap, HashSet};
 use std::fmt::Write;
 
-/// Most combinations tried per secret, form and hex case. Past it only the uniform spellings and
-/// every single-character change are kept, so the pattern count stays linear in the secret's
-/// distinct special characters (and is cut off by the budget anyway).
 const MAX_COMBINATIONS: usize = 64;
 
-/// How many times the byte budget may be built in all, repeated spellings included.
 const WORK_FACTOR: usize = 4;
 
-/// The patterns to scrub for, within a budget on how many and how many bytes in all.
-///
-/// A [`Self::require`]d pattern (the secret and its derived plain forms) is always kept, whatever
-/// the budget says: dropping it would leave the secret itself unscrubbed. Every other pattern
-/// is kept only while it fits what is left of the budget.
 pub(super) struct Patterns {
     seen: HashSet<Vec<u8>>,
     list: Vec<Vec<u8>>,
     slots_left: usize,
     bytes_left: usize,
-    /// Bytes still allowed to be built, kept or not: a repeated spelling costs work, not budget.
     work_left: usize,
 }
 
 impl Patterns {
-    /// An empty set that may grow to `max_patterns` patterns and `max_bytes` bytes in all.
     pub(super) fn new(max_patterns: usize, max_bytes: usize) -> Self {
         Self {
             seen: HashSet::new(),
@@ -57,7 +24,6 @@ impl Patterns {
         }
     }
 
-    /// Keeps `pattern` whatever the budget; an empty or repeated one is ignored.
     pub(super) fn require(&mut self, pattern: Vec<u8>) {
         if pattern.is_empty() || !self.seen.insert(pattern.clone()) {
             return;
@@ -66,7 +32,6 @@ impl Patterns {
         self.list.push(pattern);
     }
 
-    /// The patterns, in no particular order.
     pub(super) fn into_vec(self) -> Vec<Vec<u8>> {
         self.list
     }
@@ -76,17 +41,14 @@ impl Patterns {
         self.bytes_left = self.bytes_left.saturating_sub(len);
     }
 
-    /// True when no further pattern can fit.
     fn full(&self) -> bool {
         self.slots_left == 0 || self.bytes_left == 0 || self.work_left == 0
     }
 
-    /// True when a pattern of `len` bytes fits what is left.
     fn fits(&self, len: usize) -> bool {
         len > 0 && self.slots_left > 0 && len <= self.bytes_left.min(self.work_left)
     }
 
-    /// Keeps `pattern` if it is new (the caller has checked [`Self::fits`]).
     fn offer(&mut self, pattern: String) {
         let pattern = pattern.into_bytes();
         self.work_left = self.work_left.saturating_sub(pattern.len());
@@ -99,9 +61,6 @@ impl Patterns {
     }
 }
 
-/// Adds the JSON-escaped and percent-encoded spellings of every UTF-8 form in `forms` to `out`,
-/// until the budget of `out` is spent. A form that is not UTF-8 (a decoded Basic value can be
-/// binary) has none: an encoder works on text.
 pub(super) fn add_encoded(forms: &[Vec<u8>], out: &mut Patterns) {
     if out.full() {
         return;
@@ -121,7 +80,6 @@ pub(super) fn add_encoded(forms: &[Vec<u8>], out: &mut Patterns) {
     }
 }
 
-/// Hex digit case of an escape.
 #[derive(Clone, Copy)]
 enum Hex {
     Lower,
@@ -137,10 +95,8 @@ impl Hex {
     }
 }
 
-/// The ways one character may be written, the usual one first.
 type Spellings = fn(char, Hex) -> Vec<String>;
 
-/// Which spellings [`Plan::emit`] generates.
 #[derive(Clone, Copy)]
 enum Tier {
     Uniform,
@@ -148,7 +104,6 @@ enum Tier {
     Single,
 }
 
-/// One distinct character of a form, how often it occurs and its spellings.
 struct Entry {
     ch: char,
     count: usize,
@@ -156,20 +111,16 @@ struct Entry {
 }
 
 impl Entry {
-    /// Bytes this character takes in the form when written as spelling `pick`.
     fn len_as(&self, pick: usize) -> usize {
         self.count * self.spellings[pick].len()
     }
 }
 
-/// A form with the spellings of its distinct characters under one kind of encoding and hex case.
 struct Plan<'a> {
     text: &'a str,
-    /// Sorted by character.
     entries: Vec<Entry>,
 }
 
-/// A plan for each kind of encoding and hex case of `text`.
 fn plans(text: &str) -> Vec<Plan<'_>> {
     let mut counts = BTreeMap::new();
     for c in text.chars() {
@@ -193,7 +144,6 @@ fn plans(text: &str) -> Vec<Plan<'_>> {
 }
 
 impl Plan<'_> {
-    /// Offers the spellings of `tier` to `out`, stopping when it is full.
     fn emit(&self, tier: Tier, out: &mut Patterns) {
         match tier {
             Tier::Uniform => self.uniform(out),
@@ -202,7 +152,6 @@ impl Plan<'_> {
         }
     }
 
-    /// Builds the form with spelling `pick(i)` for the `i`th entry, if its `len` fits `out`.
     fn offer(&self, len: usize, pick: impl Fn(usize) -> usize, out: &mut Patterns) {
         if !out.fits(len) {
             return;
@@ -267,7 +216,6 @@ impl Plan<'_> {
     }
 }
 
-/// `\uXXXX` for `c` (a surrogate pair above U+FFFF).
 fn unicode_escape(c: char, hex: Hex) -> String {
     let mut units = [0u16; 2];
     let units = c.encode_utf16(&mut units);
@@ -278,9 +226,6 @@ fn unicode_escape(c: char, hex: Hex) -> String {
     out
 }
 
-/// A character inside a JSON string. Letters and digits are never escaped; `"` and `\` always
-/// are; a control character has no raw form; `/` may also be `\/`; any other character may be
-/// raw or `\uXXXX` (an encoder escapes some of them: non-ASCII, `<>&`, `+`, `'`, ...).
 fn json(c: char, hex: Hex) -> Vec<String> {
     let raw = c.to_string();
     let escaped = unicode_escape(c, hex);
@@ -299,9 +244,6 @@ fn json(c: char, hex: Hex) -> Vec<String> {
     }
 }
 
-/// A character in a URL or form body. Unreserved characters (`A-Za-z0-9-._~`) are never encoded;
-/// a space may also be `+`; any other character may be raw or `%XX` per UTF-8 byte (an encoder
-/// keeps some of `!*'()/:@` and the like).
 fn percent(c: char, hex: Hex) -> Vec<String> {
     let raw = c.to_string();
     if c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_' | '~') {

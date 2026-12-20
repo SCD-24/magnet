@@ -22,7 +22,6 @@ const payload = (over: object = {}) => ({
 });
 const row = (p: object) => ({ id: 'E', user_id: USER, payload: p });
 
-/** `tasks` = the rows the lookup returns (it filters in SQL); `signal` = the workflow handle's. */
 function setup(tasks: { workflow_id: string }[], signal?: () => Promise<void>) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const client = {

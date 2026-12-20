@@ -44,11 +44,6 @@ function answerCancel(res: ServerResponse, raw: string): void {
   sendJson(res, STATUS_ACCEPTED, { task_ids: parsed.data.task_ids });
 }
 
-/**
- * POST /v1/tasks:cancel: validates the body like platform-api and answers 202 with the ids. The
- * mock has no stream, so a spec pushes each task's task.cancelled (taskCancelledEvent in
- * thread.ts) on the page's stubbed stream once it has seen the request.
- */
 const handleTaskCancel: Handler = (req: IncomingMessage, res, url) => {
   if (req.method !== 'POST' || url.pathname !== '/v1/tasks:cancel') return false;
   void readBody(req).then((raw) => answerCancel(res, raw));

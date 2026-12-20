@@ -1,21 +1,13 @@
-/** Life of a lesson (brain spec section 6): promotion, demotion, archiving, pins, tombstones. Pure. */
 import { identityOf } from './candidates.js';
 import type { Candidate, LessonFix, LessonKind } from './candidates.js';
 import type { Scoring } from './scoring.js';
 import { DEFAULT_THRESHOLDS, MS_PER_DAY } from './thresholds.js';
 import type { Thresholds } from './thresholds.js';
 
-/** Stored state of a lesson; the brain.lesson state CHECK values. Pinned and deleted are flags. */
 export type LessonState = 'candidate' | 'active' | 'strong' | 'archived';
 
-/**
- * What one piece of evidence says: observed (the agent found the fix itself, or the dead end or
- * cheaper run recurred), or a served lesson that was followed and worked or failed, or corrected
- * (its served tasks were corrected, denied or failed clearly more than usual, see signals.ts).
- */
 export type EvidenceOutcome = 'observed' | 'followed_worked' | 'followed_failed' | 'corrected';
 
-/** One brain.lesson_evidence row without its id and user. */
 export interface LessonEvidence {
   readonly taskId: string;
   readonly eventId: string;
@@ -23,12 +15,10 @@ export interface LessonEvidence {
   readonly occurredAt: Date;
 }
 
-/** Evidence on its way in; clean when the outcomes it rests on carried no taint. */
 export interface NewEvidence extends LessonEvidence {
   readonly clean: boolean;
 }
 
-/** A brain.lesson row without its user, edit text and version, plus its evidence rows. */
 export interface Lesson {
   readonly id: string;
   readonly tool: string;
@@ -52,7 +42,6 @@ export interface Lesson {
   readonly evidence: readonly LessonEvidence[];
 }
 
-/** Promotion order; archived sits outside it. */
 const LADDER: readonly LessonState[] = ['candidate', 'active', 'strong'];
 
 function confirming(e: LessonEvidence): boolean {
@@ -63,7 +52,6 @@ function latest(a: Date | undefined, b: Date): Date {
   return a !== undefined && a > b ? a : b;
 }
 
-/** State earned by the confirming runs: active at enough tasks, strong at enough runs and days. */
 function promoted(
   evidence: readonly LessonEvidence[],
   t: Thresholds = DEFAULT_THRESHOLDS,
@@ -98,7 +86,6 @@ function tally(lesson: Lesson, e: LessonEvidence): Tally {
   };
 }
 
-/** Confirming evidence re-derives the state (reviving an archived lesson); followed failures demote. */
 function stateAfter(
   lesson: Lesson,
   e: LessonEvidence,
@@ -112,16 +99,6 @@ function stateAfter(
   return { state: demoted(lesson.state), failedInRow: 0 };
 }
 
-/**
- * Add one piece of evidence to a lesson and move it through its states: active at 2 distinct
- * tasks, strong at 5 confirming runs over at least 3 days, down one state after 2 followed
- * failures in a row (never for a pinned lesson). Clean evidence is sticky. A tombstoned lesson,
- * and evidence the lesson already holds (same event), change nothing, so re-runs are safe.
- * @param lesson - the lesson as stored.
- * @param evidence - the new evidence.
- * @param t - the user's thresholds (default: the starting values).
- * @returns the updated lesson, or the same object when nothing changed.
- */
 export function applyEvidence(
   lesson: Lesson,
   evidence: NewEvidence,
@@ -138,14 +115,6 @@ export function applyEvidence(
   return { ...lesson, ...counted, ...state, tasksSeen, cleanEvidence, evidence: all };
 }
 
-/**
- * Demote a lesson one state for a correction, recording it as evidence so a re-run holding the
- * same evidence changes nothing. Pinned and tombstoned lessons, and a state with nothing below
- * it (candidate, archived), are returned unchanged.
- * @param lesson - the lesson as stored.
- * @param evidence - the correction, outcome corrected.
- * @returns the demoted lesson, or the same object when nothing changed.
- */
 export function applyCorrection(lesson: Lesson, evidence: LessonEvidence): Lesson {
   if (lesson.pinned || lesson.deletedAt !== undefined) return lesson;
   if (lesson.evidence.some((e) => e.eventId === evidence.eventId)) return lesson;
@@ -154,13 +123,6 @@ export function applyCorrection(lesson: Lesson, evidence: LessonEvidence): Lesso
   return { ...lesson, state, evidence: [...lesson.evidence, evidence] };
 }
 
-/**
- * A new lesson from its first candidate, in the candidate state with that one observation.
- * @param id - the new lesson's ULID, minted by the caller.
- * @param candidate - the candidate it starts from.
- * @param t - the user's thresholds (default: the starting values).
- * @returns the lesson.
- */
 export function lessonFromCandidate(
   id: string,
   candidate: Candidate,
@@ -175,16 +137,6 @@ export function lessonFromCandidate(
   return applyEvidence(empty, { ...evidence, outcome: 'observed' }, t);
 }
 
-/**
- * Merge candidates into the stored lessons by identity: same key and same fix adds evidence to
- * the existing lesson, a new identity starts a new lesson. A tombstoned lesson keeps its identity
- * and takes no evidence, so a deleted lesson is never learned again.
- * @param lessons - the user's stored lessons, tombstones included.
- * @param candidates - candidates from extractCandidates().
- * @param nextId - mints a ULID for each new lesson.
- * @param t - the user's thresholds (default: the starting values).
- * @returns every lesson, updated or new.
- */
 export function absorbCandidates(
   lessons: readonly Lesson[],
   candidates: readonly Candidate[],
@@ -202,18 +154,6 @@ export function absorbCandidates(
   return [...byIdentity.values()];
 }
 
-/**
- * Fold scored serves into the lessons they name. A followed serve is evidence in time order:
- * followed and worked counts for the lesson, followed and failed counts against it (2 in a row
- * demote it, see applyEvidence). A serve that was not followed teaches the lesson nothing, and a
- * paused or tombstoned lesson takes nothing. Alternatives that worked instead join as candidates.
- * @param lessons - the user's lessons, tombstones included.
- * @param scoring - from scoreServes().
- * @param paused - the user's paused groups; their lessons and alternatives are left out.
- * @param nextId - mints a ULID for each new lesson.
- * @param t - the user's thresholds (default: the starting values).
- * @returns every lesson, updated or new; untouched lessons are the same objects.
- */
 export function applyScores(
   lessons: readonly Lesson[],
   scoring: Scoring,
@@ -238,29 +178,19 @@ export function applyScores(
   return absorbCandidates([...byId.values()], open, nextId, t);
 }
 
-/** One brain.paused_group row: a tool or program group the user paused, or paused and resumed. */
 export interface PausedRow {
   readonly kind: 'tool' | 'program';
   readonly name: string;
-  /** False once the user resumed the group. */
   readonly paused: boolean;
-  /** When the group was resumed; null while it is paused. */
   readonly learnFrom: Date | null;
 }
 
-/** The tool and program groups a user paused, and when each resumed group learns from again. */
 export interface PausedGroups {
   readonly tools: ReadonlySet<string>;
   readonly programs: ReadonlySet<string>;
-  /** Resumed groups by `kind:name`: their outcomes before this time are never learned from. */
   readonly learnFrom: ReadonlyMap<string, Date>;
 }
 
-/**
- * Index the user's pause rows by kind: rows still paused, and the resume time of resumed ones.
- * @param rows - brain.paused_group rows.
- * @returns the paused tool and program names and the resumed groups' learn-from times.
- */
 export function pausedGroups(rows: readonly PausedRow[]): PausedGroups {
   const names = (kind: PausedRow['kind']) =>
     new Set(rows.filter((r) => r.paused && r.kind === kind).map((r) => r.name));
@@ -272,7 +202,6 @@ export function pausedGroups(rows: readonly PausedRow[]): PausedGroups {
   return { tools: names('tool'), programs: names('program'), learnFrom };
 }
 
-/** Whether a candidate's evidence predates the resume of its tool group or program group. */
 function beforeResume(paused: PausedGroups, c: Candidate): boolean {
   const keys = [`tool:${c.tool}`, ...(c.program === undefined ? [] : [`program:${c.program}`])];
   return keys.some((k) => {
@@ -281,36 +210,18 @@ function beforeResume(paused: PausedGroups, c: Candidate): boolean {
   });
 }
 
-/**
- * Whether a lesson or candidate sits in a paused group, by its tool or by its program.
- * @param paused - the user's paused groups.
- * @param call - the lesson's or candidate's tool and program.
- * @returns true when either group is paused.
- */
 export function isPaused(paused: PausedGroups, call: Pick<Lesson, 'tool' | 'program'>): boolean {
   if (paused.tools.has(call.tool)) return true;
   return call.program !== undefined && paused.programs.has(call.program);
 }
 
-/** What nextLessons needs from the run: ids, the reference time, paused groups and thresholds. */
 export interface LearnRun {
   readonly nextId: () => string;
   readonly now: Date;
   readonly paused: PausedGroups;
-  /** The user's thresholds; the starting values when absent. */
   readonly thresholds?: Thresholds | undefined;
 }
 
-/**
- * One learning pass: absorb the candidates, then decay. A paused group learns nothing: its
- * candidates start no lesson and add no evidence, and its lessons keep their stored state (no
- * promotion, demotion, revival or archiving) until the group is resumed. A resumed group takes
- * no candidate dated before its resume, so the paused period is never learned.
- * @param lessons - the user's stored lessons, tombstones included.
- * @param candidates - candidates from extractCandidates().
- * @param run - id source, reference time, paused groups and thresholds.
- * @returns every lesson, updated or new; a paused lesson is the stored object itself.
- */
 export function nextLessons(
   lessons: readonly Lesson[],
   candidates: readonly Candidate[],
@@ -322,14 +233,6 @@ export function nextLessons(
   return merged.map((l) => (isPaused(run.paused, l) ? l : decay(l, run.now, t)));
 }
 
-/**
- * Archive a lesson unused for 60 days, counting from its last use or last observation, whichever
- * is later. Pinned, tombstoned and already archived lessons are returned unchanged.
- * @param lesson - the lesson.
- * @param now - the reference time.
- * @param t - the user's thresholds (default: the starting values).
- * @returns the lesson, archived when it went unused too long.
- */
 export function decay(lesson: Lesson, now: Date, t: Thresholds = DEFAULT_THRESHOLDS): Lesson {
   if (lesson.pinned || lesson.deletedAt !== undefined || lesson.state === 'archived') return lesson;
   const idleMs = now.getTime() - latest(lesson.lastUsed, lesson.lastSeen).getTime();

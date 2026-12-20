@@ -1,14 +1,3 @@
-/**
- * Schedules the daily usage report (#977 phase 2, slice F2b). Off unless every start rule holds
- * (decision R7): MAGNET_LICENSE_HEARTBEAT_URL is set to an `https://` URL without credentials and
- * NODE_ENV is `production`. Then a `setTimeout` chain wakes every 30 to 90 minutes, never at
- * startup, and each wake makes at most one attempt for the UTC day. The database decides whether
- * the day is taken (`usage-report-store.ts`), so a restart, a second replica or a crash loop
- * cannot send twice. Nothing here runs on the request path, a failed day is not retried, and
- * nothing the receiver says changes the schedule. Logs hold only the outcome, a reason, the HTTP
- * status and the receiver host: not the URL, the body, the key, the key id, the instance id or a
- * database error message (only its Postgres code).
- */
 import type pg from 'pg';
 import type { LicenseStatus, Logger } from '@magnet/service-kit';
 import { readLicenseForReport } from './license-status.js';
@@ -32,7 +21,6 @@ const SECONDS_PER_DAY = 86_400;
 const MS_PER_SECOND = 1000;
 const MS_PER_MINUTE = 60_000;
 const MS_PER_DAY = SECONDS_PER_DAY * MS_PER_SECOND;
-/** The wait before every tick: 30 to 90 minutes. Spreads load only; it is not a security control. */
 const MIN_WAIT_MINUTES = 30;
 const WAIT_SPREAD_MINUTES = 60;
 const MIN_WAIT_MS = MIN_WAIT_MINUTES * MS_PER_MINUTE;
@@ -40,27 +28,18 @@ const WAIT_SPREAD_MS = WAIT_SPREAD_MINUTES * MS_PER_MINUTE;
 const HEX = 16;
 const OFFSET_HEX_DIGITS = 8;
 
-/** Handle to the loop. */
 export interface UsageReportLoop {
-  /** Whether a timer is scheduled. */
   readonly enabled: boolean;
-  /** Cancel the next tick and wait for one in flight. */
   stop(): Promise<void>;
 }
 
-/** Options of {@link startUsageReportLoop}. */
 export interface UsageReportLoopOptions {
   pool: pg.Pool;
-  /** MAGNET_LICENSE_HEARTBEAT_URL; unset or empty means off. */
   url: string | undefined;
-  /** `process.env.NODE_ENV`. */
   nodeEnv: string | undefined;
-  /** MAGNET_VERSION. */
   version: string | undefined;
-  /** What the license check needs besides the pool (the key and the clock). */
   license: Omit<LicenseDeps, 'pool'>;
   logger: Logger;
-  /** Test seams. */
   post?: PostJson | undefined;
   now?: (() => number) | undefined;
   random?: (() => number) | undefined;
@@ -68,23 +47,16 @@ export interface UsageReportLoopOptions {
 
 const DISABLED: UsageReportLoop = { enabled: false, stop: () => Promise.resolve() };
 
-/** The Postgres error code of `err` as a log field, or nothing. Never the message. */
 const codeOf = (err: unknown): { code?: string } => {
   const code = (err as { code?: unknown } | null)?.code;
   return typeof code === 'string' ? { code } : {};
 };
 
-/**
- * Seconds after 00:00 UTC from which this instance may send on a day. It spreads instances over
- * the day; a pod that was down at its moment sends later the same day.
- * @param instanceId - `runtime.instance.instance_id` (a uuid).
- */
 export function sendOffsetSeconds(instanceId: string): number {
   const n = Number.parseInt(instanceId.slice(0, OFFSET_HEX_DIGITS), HEX);
   return Number.isNaN(n) ? 0 : n % SECONDS_PER_DAY;
 }
 
-/** How a finished attempt is written to its row, or undefined for a result that has no row. */
 function finishedOf(
   result: UsageReportResult,
   host: string,
@@ -106,15 +78,9 @@ function finishedOf(
   return undefined;
 }
 
-/** What one tick did, for the tests. */
 export type TickResult =
   UsageReportResult | { attempted: false; reason: 'status_unreadable' | 'too_early' };
 
-/**
- * One tick: read the key status again (R6), wait for this instance's offset, claim the day, count,
- * post, record. Never throws.
- * @param o - the loop options, with the URL already checked.
- */
 export async function usageReportTick(o: UsageReportLoopOptions): Promise<TickResult> {
   const now = o.now ?? Date.now;
   const read = await readLicenseForReport({ ...o.license, pool: o.pool, logger: o.logger });
@@ -126,7 +92,6 @@ export async function usageReportTick(o: UsageReportLoopOptions): Promise<TickRe
   return attemptDay(o, read.status, read.instance);
 }
 
-/** The claimed send and the write of its outcome. */
 async function attemptDay(
   o: UsageReportLoopOptions,
   status: LicenseStatus,
@@ -148,7 +113,6 @@ async function attemptDay(
   return result;
 }
 
-/** Write the outcome; a failure leaves the row `pending`, which still counts as the day's attempt. */
 async function record(
   o: UsageReportLoopOptions,
   id: number,
@@ -168,7 +132,6 @@ async function record(
   }
 }
 
-/** One tick that logs and swallows every error, so the chain goes on (R11). */
 async function safeTick(o: UsageReportLoopOptions): Promise<void> {
   try {
     const result = await usageReportTick(o);
@@ -183,11 +146,9 @@ async function safeTick(o: UsageReportLoopOptions): Promise<void> {
 
 const describe = (r: TickResult): string => (r.attempted ? r.outcome : r.reason);
 
-/** The wait before the next tick: 30 to 90 minutes. */
 const waitMs = (random: () => number): number =>
   MIN_WAIT_MS + Math.floor(random() * WAIT_SPREAD_MS);
 
-/** Whether the loop may start, and the one warning for a URL that is set but unusable (R7). */
 function mayStart(o: UsageReportLoopOptions): boolean {
   if (o.url === undefined || o.url.trim() === '' || o.nodeEnv !== 'production') return false;
   if (httpsUrlOf(o.url) !== undefined) return true;
@@ -195,10 +156,6 @@ function mayStart(o: UsageReportLoopOptions): boolean {
   return false;
 }
 
-/**
- * Start the loop, or return a disabled handle with no timer and no database call.
- * @param o - pool, URL, environment and logger.
- */
 export function startUsageReportLoop(o: UsageReportLoopOptions): UsageReportLoop {
   if (!mayStart(o)) return DISABLED;
   const random = o.random ?? Math.random;

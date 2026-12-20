@@ -15,16 +15,11 @@ import { failRegistry } from './agent-model.js';
 import { actionsWithinLimit, specTools } from './agent-tools.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-/** Path of the agent connection grant (PUT); captures: agent id, connection id. */
 export const AGENT_CONNECTION_PATH = /^\/v1\/agents\/([^/]+)\/connections\/([^/]+)$/;
 
-/** Dependencies of the agent connection route. */
 export interface AgentConnectionsDeps {
-  /** Registry Agents client, used to confirm the caller owns the agent. */
   agents: Client<typeof Agents>;
-  /** Registry AgentAdmin client; absent without REGISTRY_MTLS_URL (route answers 503). */
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
-  /** Tool registry client; absent when TOOL_REGISTRY_URL is unset (route answers 503). */
   toolAdmin?: Client<typeof ToolAdmin> | undefined;
 }
 
@@ -54,20 +49,12 @@ interface Call {
   res: ServerResponse;
 }
 
-/** An app's connections and the tool ids of the servers bound to them. */
 interface App {
   conn: ToolConnection;
-  /** Tool grants the connection offers for this request. */
   grants: AgentToolGrant[];
-  /** Every tool id of every same-app connection's server, by connection id. */
   toolIdsByConn: Map<string, Set<string>>;
 }
 
-/**
- * Whether a request is the agent connection grant route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isAgentConnectionsRoute(method: string | undefined, path: string): boolean {
   return method === 'PUT' && AGENT_CONNECTION_PATH.test(path);
 }
@@ -92,7 +79,6 @@ function notFound(res: ServerResponse): void {
   sendError(res, HTTP_NOT_FOUND, 'not_found', 'not found');
 }
 
-/** Whether the caller owns the agent; answers 404 or the upstream failure otherwise. */
 async function ownAgent(c: Call): Promise<boolean> {
   try {
     await c.deps.agents.getAgent({ userId: c.userId, agentId: c.agentId });
@@ -104,7 +90,6 @@ async function ownAgent(c: Call): Promise<boolean> {
   }
 }
 
-/** The actions of a tool this grant may include: read ones, or all of them with `write`. */
 function actionsFor(riskClasses: Record<string, string>, write: boolean): string[] {
   return Object.entries(riskClasses)
     .filter(([, risk]) => write || risk === READ_RISK)
@@ -118,7 +103,6 @@ async function toGrant(c: Call, t: { toolId: string; version: number }) {
   return actions.length === 0 ? undefined : { tool_id: t.toolId, version: t.version, actions };
 }
 
-/** Every tool id of every bound connection to `conn`'s host, by connection id. */
 function toolIdsByHost(
   conn: ToolConnection,
   connections: ToolConnection[],
@@ -132,13 +116,11 @@ function toolIdsByHost(
   return toolIdsByConn;
 }
 
-/** The connection, the grants of its server and the tool ids of every same-host connection. */
 async function loadApp(c: Call): Promise<App | undefined> {
   const [conns, srvs] = await Promise.allSettled([
     c.tools.listConnections({ userId: c.userId }),
     c.tools.listMcpServers({ userId: c.userId }),
   ]);
-  // The lists are read together; failures keep the serial order (connections, 404, servers).
   if (conns.status === 'rejected') throw conns.reason;
   const { connections } = conns.value;
   const conn = connections.find((x) => x.id === c.connId);
@@ -159,21 +141,18 @@ async function loadApp(c: Call): Promise<App | undefined> {
   return { conn, toolIdsByConn, grants: grants.filter((g) => g !== undefined) };
 }
 
-/** The agent's current grants (version and tool entries) from its active definition. */
 async function currentGrants(c: Call) {
   const def = await c.admin.getDefinition({ ...idsOf(c), version: 0 });
   const spec = specTools.parse(JSON.parse(new TextDecoder().decode(def.specJson)));
   return { version: def.version, tools: spec.tools };
 }
 
-/** Ids of the other same-app connections that had a tool granted in `current`. */
 function replacedIds(c: Call, app: App, current: { tool_id: string }[]): string[] {
   return [...app.toolIdsByConn]
     .filter(([id, ids]) => id !== c.connId && current.some((t) => ids.has(t.tool_id)))
     .map(([id]) => id);
 }
 
-/** Save the allowlist: current grants minus the app's old tools, plus the new grants. */
 async function save(c: Call, app: App): Promise<void> {
   const cur = await currentGrants(c);
   const appTools = new Set([...app.toolIdsByConn.values()].flatMap((s) => [...s]));
@@ -206,26 +185,6 @@ async function put(c: Call): Promise<void> {
   }
 }
 
-/**
- * Handle `PUT /v1/agents/:id/connections/:connId`: grant the agent the tools of the connection's
- * MCP server. Body `{write?: boolean}` (strict; the body is required, `{}` is read-only): the
- * read tools (risk class `read`) are granted by default, the write tools (every other class,
- * including spend) only with `write: true`. An agent holds one connection per app (the
- * connection's host): the tools of any other connection to the same host are removed from its
- * allowlist and listed in `replaced_connection_ids`, and repeating the call replaces the earlier
- * grant (so dropping `write` takes the write tools back). Other tools are kept. Each action is
- * granted at the registry's default level; levels are changed with the tool permissions route.
- * 404 for an agent or connection that is not the caller's, 422 `connection_unbound` (no server) or
- * `too_many_tools`, 409 `version_conflict`, 400 bad id or body or `too_many_actions` (over the
- * action limit and larger than the current allowlist), 503 when a registry is not
- * configured.
- * @param deps - registry clients.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when the request is not this route.
- */
 export function dispatchAgentConnections(
   deps: AgentConnectionsDeps,
   userId: string,

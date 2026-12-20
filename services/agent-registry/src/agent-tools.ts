@@ -21,7 +21,6 @@ type SetToolsInit = MessageInitShape<typeof SetAgentToolsResponseSchema>;
 const MAX_TOOLS = 20;
 const MAX_ACTIONS_PER_TOOL = AGENT_TOOLS_MAX_ACTIONS;
 
-// Duplicate tool_id, version >= 1 and non-empty actions are enforced by parseSpec on the new spec.
 const setToolsSchema = z.object({
   userId: userIdSchema,
   agentId: ulidSchema,
@@ -38,13 +37,6 @@ const setToolsSchema = z.object({
   acknowledge: z.boolean().default(false),
 });
 
-/**
- * The setup with each addition cut to the actions the tools still grant; an addition left with no
- * action is dropped. key and sub_agents are kept as they are.
- * @param setup - the active spec's setup, or undefined for none.
- * @param tools - the new tool allowlist.
- * @returns the reconciled setup, or undefined when there was no setup.
- */
 export function reconcileAdded(
   setup: AgentSetupSpec | undefined,
   tools: AgentSpec['tools'],
@@ -66,20 +58,6 @@ function withTools(spec: AgentSpec, tools: AgentSpec['tools']): AgentSpec {
   return parsed;
 }
 
-/**
- * Replace the tool allowlist (spec.tools) of the active definition: create the next version and
- * deploy it atomically, leaving every other spec field as it was except spec.setup.added, which
- * keeps per tool only the actions the new allowlist still grants (an addition left with no action
- * is dropped). The new spec is re-validated
- * (duplicate tool_id, version >= 1 and at least one action per grant are InvalidArgument; at most
- * 20 grants and 32 actions each, and AGENT_TOOL_ACTIONS_MAX actions in total unless the total
- * does not rise). Any change to the set of tool_id@version:action is risky and deploys with eval status not_required; a change to
- * setup.added alone writes a version that is not risky. The same set in any order with
- * setup.added unchanged is a no-op (changed=false, nothing written).
- * @param client - scoped client.
- * @param req - request.
- * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).
- */
 export async function setAgentToolsTx(client: pg.PoolClient, req: unknown): Promise<SetToolsInit> {
   const { userId, agentId, tools, expectedVersion } = parseInput(setToolsSchema, req);
   const agent = await loadAgent(client, agentId, true);
@@ -87,7 +65,6 @@ export async function setAgentToolsTx(client: pg.PoolClient, req: unknown): Prom
   const activeRow = await findDefinition(client, agentId, active);
   const grants = tools.map((t) => ({ tool_id: t.toolId, version: t.version, actions: t.actions }));
   const spec = withTools(activeRow.spec, grants);
-  // Only tools and setup.added differ from the active spec, so isRisky reports a tool set change.
   const toolsChanged = isRisky(activeRow.spec, spec);
   if (!toolsChanged && setupKey(activeRow.spec.setup) === setupKey(spec.setup)) {
     return { agent: toAgent(agent), definition: toDefinition(activeRow), changed: false };

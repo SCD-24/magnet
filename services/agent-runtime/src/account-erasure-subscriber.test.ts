@@ -28,7 +28,6 @@ const open = (id: string) => ({
   thread_id: 'TH',
 });
 
-/** Pages of unfinished tasks the lookup returns, one page per call, then none. */
 function setup(pages: ReturnType<typeof open>[][]) {
   const queries: { sql: string; params: unknown[] }[] = [];
   let page = 0;
@@ -100,7 +99,6 @@ describe('account.erasure_requested subscriber', () => {
     const update = t.queries.find((q) => q.sql.includes('UPDATE runtime.task'));
     expect(update?.params).toEqual([a]);
     expect(t.getHandle).toHaveBeenCalledTimes(2);
-    // The failed one is not read again: the next page starts after its id.
     expect(t.selects().map((q) => q.params[1])).toEqual(['', b]);
   });
 
@@ -132,7 +130,6 @@ describe('account.erasure_requested subscriber', () => {
 describe('account.erasure_requested subscriber: VMs', () => {
   const [A1, A2] = ['01ARZ3NDEKTSV4RRFFQ69G5FC1', '01ARZ3NDEKTSV4RRFFQ69G5FC2'];
 
-  /** A computer client over per-agent VM states; an agent missing from `states` has no VM. */
   function computerWith(states: Record<string, VmState>) {
     const getStatus = vi.fn<(req: { agentId: string }, o: unknown) => Promise<object>>((req) =>
       states[req.agentId] === undefined
@@ -145,7 +142,6 @@ describe('account.erasure_requested subscriber: VMs', () => {
     return { getStatus, sleep, client: { getStatus, sleep } as unknown as ErasureComputerClient };
   }
 
-  /** The tasks lookup answers nothing; the agent lookup answers `agents`. */
   function withAgents(agents: string[]) {
     const t = setup([]);
     const base = t.deps.pool;
@@ -202,7 +198,6 @@ describe('account.erasure_requested subscriber: VMs', () => {
     expect(c.sleep.mock.calls.map((x) => x[0].agentId)).toEqual([A2]);
   });
 
-  /** Deps whose alerts are recorded. */
   function alerting(agents: string[]) {
     const alerts = { record: vi.fn<(event: string, fields: Record<string, unknown>) => void>() };
     const t = withAgents(agents);
@@ -287,7 +282,6 @@ describe('account.erasure_requested subscriber: VMs', () => {
     const reads = vi.spyOn(t.deps.pool, 'connect');
     await expect(handleAccountErasureRequested(t.deps, event)).resolves.toBe(true);
     const agentRead = reads.mock.results.length;
-    // only the tasks page read ran (one connection), no registry.agent read
     expect(agentRead).toBe(1);
   });
 

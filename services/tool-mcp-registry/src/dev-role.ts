@@ -2,7 +2,6 @@ import type { ListCodeHostsResponseSchema, ToolRiskInfo } from '@magnet/guard-pr
 import type { MessageInitShape } from '@bufbuild/protobuf';
 import type { ListedConnector, ListedProbe, ListedTool } from './listed-connectors.js';
 
-/** The ToolRiskInfo fields that carry a tool's role in shipping code. */
 export type DevRoleFields = Pick<
   Omit<ToolRiskInfo, '$typeName'>,
   'devRole' | 'devArgs' | 'codeWebHost' | 'headProbe' | 'baseProbe' | 'foldRepoCase'
@@ -39,15 +38,6 @@ function fieldsOf(tool: ListedTool, connector: ListedConnector): DevRoleFields |
   };
 }
 
-/**
- * The role of one MCP tool in shipping code. A tool has a role only when its server's registered URL
- * is the endpoint of a catalogue connector (listed or hand-registered) and its remote tool name is
- * a catalogue tool with a devRole; any other server never has one, whatever its tools are called.
- * @param connectors - the loaded catalogue.
- * @param serverUrl - the registered URL of the tool's MCP server.
- * @param mcpTool - the tool's name on the remote server.
- * @returns the role fields, or undefined when the tool has no role.
- */
 export function devRoleFor(
   connectors: readonly ListedConnector[],
   serverUrl: string,
@@ -58,7 +48,6 @@ export function devRoleFor(
   return connector === undefined || tool === undefined ? undefined : fieldsOf(tool, connector);
 }
 
-/** The catalogue the registry answers roles from. */
 export interface DevRoleContext {
   connectors: readonly ListedConnector[];
 }
@@ -72,12 +61,6 @@ const NO_ROLE: DevRoleFields = {
   foldRepoCase: false,
 };
 
-/**
- * The ToolRiskInfo role fields of an MCP tool; empty fields when the tool has none.
- * @param ctx - the catalogue; undefined means no catalogue.
- * @param serverUrl - the registered URL of the tool's MCP server.
- * @param mcpTool - the tool's name on the remote server.
- */
 export function devRoleFields(
   ctx: DevRoleContext | undefined,
   serverUrl: string,
@@ -87,10 +70,6 @@ export function devRoleFields(
   return devRoleFor(ctx.connectors, serverUrl, mcpTool) ?? NO_ROLE;
 }
 
-/**
- * Build the ListCodeHosts answer: the code host of every catalogue connector.
- * @param connectors - the loaded catalogue.
- */
 export function buildCodeHosts(
   connectors: readonly ListedConnector[],
 ): MessageInitShape<typeof ListCodeHostsResponseSchema> {

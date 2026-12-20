@@ -30,7 +30,6 @@ interface Version {
   createdAt: Date;
 }
 
-/** In-memory runtime.user_skills (live keys) and runtime.skill_version of one user. */
 interface FakeDb {
   live: Map<string, boolean>;
   versions: Version[];

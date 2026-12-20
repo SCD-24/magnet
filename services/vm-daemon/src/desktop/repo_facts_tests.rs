@@ -1,6 +1,3 @@
-//! Tests of `RepoFacts`: which commands run as the agent and which as the verify user, on what,
-//! and how their answers are read. A scripted host answers; nothing runs.
-
 use std::collections::HashMap;
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -26,8 +23,6 @@ const CHANGES: &str = r#"{"changes":[]}"#;
 const SECRETS: &str = r#"{"secrets":[]}"#;
 const GRAFTS: WorkspaceError = WorkspaceError::Limit("repo_grafts");
 
-/// Answers each bounded command by the longest key found anywhere in its line (exit 0 and
-/// nothing printed when none is); every other command succeeds. Records every command.
 #[derive(Default)]
 pub(super) struct ScriptHost {
     pub(super) calls: Mutex<Vec<Cmd>>,
@@ -69,8 +64,6 @@ impl Host for ScriptHost {
     }
 }
 
-/// A manager over a temp home root where the agent's home holds the repository `repo`, with
-/// every read and query answered as a clean repository would.
 pub(super) struct Fixture {
     pub(super) host: Arc<ScriptHost>,
     pub(super) m: DesktopManager,
@@ -133,14 +126,12 @@ impl Fixture {
         self.host.calls.lock().unwrap().clone()
     }
 
-    /// The units run as `user`.
     pub(super) fn units_of(&self, user: &str) -> Vec<Cmd> {
         let uid = format!("--uid={user}");
         let calls = self.calls().into_iter();
         calls.filter(|c| c.args.contains(&uid)).collect()
     }
 
-    /// What each unit of the agent ran, as one line.
     fn agent_lines(&self) -> Vec<String> {
         self.units_of(USER)
             .iter()
@@ -148,7 +139,6 @@ impl Fixture {
             .collect()
     }
 
-    /// The stage unit of `step`.
     pub(super) fn stage_unit(&self, step: &str) -> Option<Cmd> {
         let name = format!("-{step}");
         let named = |c: &Cmd| c.args.first().is_some_and(|u| u.ends_with(&name));
@@ -156,16 +146,13 @@ impl Fixture {
     }
 }
 
-/// What a unit executes: everything after `--`.
 pub(super) fn argv(cmd: &Cmd) -> Vec<String> {
     let end = cmd.args.iter().position(|a| a == "--").unwrap();
     cmd.args[end + 1..].to_vec()
 }
 
-/// One change that spoils a request.
 type Change = Box<dyn Fn(&mut RepoFactsRequest)>;
 
-/// A request for every fact, with two ancestors.
 pub(super) fn request() -> RepoFactsRequest {
     RepoFactsRequest {
         agent_id: AGENT.into(),
@@ -179,7 +166,6 @@ pub(super) fn request() -> RepoFactsRequest {
     }
 }
 
-/// The reads of step one in `repo`: the head `head`, then the remote base when `remote`.
 fn reads(repo: &str, head: &str, remote: bool) -> Vec<String> {
     let head = format!("rev-parse --verify --quiet {head}^{{commit}}");
     let shallow = "rev-parse --is-shallow-repository";
@@ -221,7 +207,6 @@ async fn the_reads_run_as_the_agent_and_the_rest_is_computed_on_the_stage() {
     for unit in stage.iter().filter(|c| c.args[0] != fetch.args[0]) {
         assert!(unit.args.iter().all(|a| !a.contains(&repo)), "{unit:?}");
     }
-    // base_on_remote_base asks whether base_sha is an ancestor of remote_base_sha, not the reverse.
     let asked = &argv_of(&f, "remote")[2..];
     assert_eq!(asked, ["merge-base", "--is-ancestor", BASE, REMOTE]);
 }
@@ -250,7 +235,6 @@ fn argv_of(f: &Fixture, step: &str) -> Vec<String> {
     argv(&f.stage_unit(step).unwrap())
 }
 
-/// The run folder of the one facts run, from its removal.
 pub(super) fn run_dir(f: &Fixture) -> String {
     let rm = f.calls().into_iter().find(|c| c.program == "rm").unwrap();
     rm.args.last().unwrap().clone()
@@ -291,7 +275,6 @@ async fn an_empty_branch_asks_for_head_and_with_no_base_only_the_head_is_read_an
 #[tokio::test]
 async fn ancestors_come_back_in_request_order_and_false_when_not_fetched() {
     let f = Fixture::new();
-    // The combined fetch fails, then the fetch of A1 (the fourth commit) alone.
     f.answer("-fetch --slice", 1, "");
     f.answer("-fetch-3 --slice", 1, "");
     let facts = f.facts(&request()).await.unwrap();

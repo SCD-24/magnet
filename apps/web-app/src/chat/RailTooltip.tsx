@@ -2,17 +2,13 @@ import { useCallback, useEffect, useState, type FocusEvent, type PointerEvent } 
 import type { Agent } from '../api';
 import { formatHandle } from './handle';
 
-/** The tooltip being shown: its text and the fixed-position anchor beside the row. */
 export interface RailTip {
   id: string;
   text: string;
-  /** Viewport y of the row's vertical centre. */
   top: number;
-  /** Viewport x of the row's right edge. */
   left: number;
 }
 
-/** Event handlers a rail row takes to show the tooltip on hover and focus. */
 export interface RailTipHandlers {
   onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
   onPointerLeave: () => void;
@@ -20,11 +16,9 @@ export interface RailTipHandlers {
   onBlur: () => void;
 }
 
-/** State and per-row handlers of the rail tooltip. */
 export interface RailTooltipControl {
   tip: RailTip | null;
   handlers: (agent: Agent) => RailTipHandlers;
-  /** Handlers for a row that is not an agent, with its own id and text. */
   labelHandlers: (id: string, text: string) => RailTipHandlers;
 }
 
@@ -40,7 +34,6 @@ function tipFor(id: string, text: string, row: HTMLElement): RailTip {
   };
 }
 
-/** Hides the tooltip on Escape while it is shown. */
 function useEscapeDismiss(shown: boolean, hide: () => void): void {
   useEffect(() => {
     if (!shown) return undefined;
@@ -52,11 +45,6 @@ function useEscapeDismiss(shown: boolean, hide: () => void): void {
   }, [shown, hide]);
 }
 
-/**
- * Hover and focus tooltip state for the rail rows. Touch presses do not show it, and Escape
- * dismisses it.
- * @returns the current tooltip and a handler factory for the rows.
- */
 export function useRailTooltip(): RailTooltipControl {
   const [tip, setTip] = useState<RailTip | null>(null);
   const hide = useCallback(() => setTip(null), []);
@@ -79,17 +67,10 @@ export function useRailTooltip(): RailTooltipControl {
   return { tip, handlers, labelHandlers };
 }
 
-/** Props of RailTooltip. */
 export interface RailTooltipProps {
   tip: RailTip | null;
 }
 
-/**
- * The handle label beside a rail row. It is shown by CSS only where the rail is icons (tablet
- * widths); the row's accessible name already carries the handle.
- * @param props - the tooltip to show, or null.
- * @returns the tooltip, or nothing.
- */
 export function RailTooltip({ tip }: RailTooltipProps) {
   if (!tip) return null;
   return (

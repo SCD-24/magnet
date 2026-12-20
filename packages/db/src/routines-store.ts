@@ -47,10 +47,6 @@ const UPDATE_SQL = `UPDATE scheduling.routine
       delivery = $11, delivery_room_id = $12, paused_by = $13,
       updated_at = clock_timestamp()
   WHERE id = $1 AND user_id = $2 RETURNING ${COLUMNS}`;
-// A grant is bound by spec_hash to the agent, kind, event filter and prompt (routineSpecHash). The
-// schedule, timezone and delivery are not in it, so a change to one of them revokes the active
-// grant here instead (infosec L2). Needs revoked_at UPDATE on routine_grant, which the roles that
-// update a routine through this store have; routine_grant_revoke_once lets only a first revoke by.
 const REVOKE_GRANT_SQL = `UPDATE scheduling.routine_grant
   SET revoked_at = extract(epoch FROM clock_timestamp())::bigint
   WHERE routine_id = $1 AND user_id = $2 AND revoked_at IS NULL`;
@@ -63,62 +59,43 @@ const jsonOrNull = (value: unknown): string | null =>
 const notFound = (what: string): RoutineStoreError =>
   new RoutineStoreError('not_found', `${what} not found`);
 
-/** The room id to store: the given one for `room` delivery, null for any other. */
 const storedRoomId = (
   delivery: RoutineDelivery,
   roomId: string | null | undefined,
 ): string | null => (delivery === 'room' ? (roomId ?? null) : null);
 
-/** Input of {@link createRoutine}. */
 export interface CreateRoutineInput extends RoutineFields {
   userId: string;
   agentId: string;
   promptAuthor: PromptAuthor;
-  /** Idempotency key: a retried create with the same key returns the first routine. */
   requestId?: string;
 }
 
-/** Fields {@link updateRoutine} may change. */
 export type RoutinePatch = Partial<Omit<RoutineFields, 'kind'>>;
 
-/** Input of {@link updateRoutine}. */
 export interface UpdateRoutineInput {
   userId: string;
-  /** When set, only a routine of this agent is visible. */
   agentId?: string;
   routineId: string;
   patch: RoutinePatch;
-  /** Version the caller last saw; a mismatch is a `conflict`. */
   expectedVersion?: number;
-  /**
-   * Who makes the change: recorded as the prompt author when the patch changes the prompt, and
-   * as `paused_by` when it switches the routine off.
-   */
   promptAuthor: PromptAuthor;
-  /**
-   * The caller is an unattended run: it may not switch on a routine that is off unless an agent
-   * switched it off (#544). A routine with no recorded pauser counts as paused by the user.
-   */
   unattended?: boolean;
 }
 
-/** Input of {@link listRoutines}. */
 export interface ListRoutinesInput {
   userId: string;
   agentId?: string;
-  /** Cursor: only routines with an id below this. */
   after?: string;
   limit?: number;
 }
 
-/** Input of {@link deleteRoutine}. */
 export interface DeleteRoutineInput {
   userId: string;
   agentId?: string;
   routineId: string;
 }
 
-/** Throws `invalid` (delivery_room_id) unless the room is the user's and the agent a member. */
 async function assertRoomMember(
   c: pg.PoolClient,
   userId: string,
@@ -137,12 +114,6 @@ async function assertAgentOwned(c: pg.PoolClient, userId: string, agentId: strin
   if ((r.rowCount ?? 0) === 0) throw notFound('agent');
 }
 
-/**
- * List a user's routines, newest first, optionally only one agent's.
- * @param c - client already inside a user-context transaction.
- * @param input - user, optional agent scope, paging.
- * @throws RoutineStoreError `not_found` when the scoped agent is not the user's.
- */
 export async function listRoutines(
   c: pg.PoolClient,
   input: ListRoutinesInput,
@@ -196,13 +167,6 @@ async function insertRow(c: pg.PoolClient, i: CreateRoutineInput): Promise<Routi
   return row;
 }
 
-/**
- * Create a routine. Serialised per user so the cap cannot be exceeded by concurrent creates;
- * a repeated `requestId` returns the routine it created first.
- * @param c - client already inside a user-context transaction.
- * @param input - fields, owner, author and optional idempotency key.
- * @throws RoutineStoreError `invalid`, `not_found` (agent), `limit`, or `conflict` (request id).
- */
 export async function createRoutine(
   c: pg.PoolClient,
   input: CreateRoutineInput,
@@ -212,7 +176,6 @@ export async function createRoutine(
   if (input.delivery === 'room' && input.deliveryRoomId != null) {
     await assertRoomMember(c, input.userId, input.agentId, input.deliveryRoomId);
   }
-  // Serialise a user's creates so the limit cannot be exceeded by concurrent requests.
   await c.query(LOCK_SQL, [input.userId]);
   const existing = await findByRequest(c, input);
   if (existing !== null) return existing;
@@ -236,7 +199,6 @@ function merged(row: RoutineRow, patch: RoutinePatch): RoutineRow {
   };
 }
 
-/** Revoke the routine's active grant when the update changes schedule, timezone or delivery. */
 async function revokeGrantOnTriggerChange(
   c: pg.PoolClient,
   userId: string,
@@ -295,10 +257,8 @@ async function save(
   return toJson(out, new Date());
 }
 
-/** True for a pauser that is an agent (`agent:<id>`); `user` and an unknown pauser are not. */
 const pausedByAgent = (by: string | null): boolean => by?.startsWith('agent:') === true;
 
-/** Throws `paused_by_user` when an unattended run would switch on a routine a user paused. */
 function assertMayEnable(row: RoutineRow, input: UpdateRoutineInput): void {
   const enabling = input.patch.enabled === true && !row.enabled;
   if (input.unattended === true && enabling && !pausedByAgent(row.paused_by)) {
@@ -307,22 +267,11 @@ function assertMayEnable(row: RoutineRow, input: UpdateRoutineInput): void {
   }
 }
 
-/**
- * The `paused_by` to store: none when on; the actor when it switches the routine off now, or when
- * the user pauses a routine an agent paused (an agent never takes over a user's pause); else kept.
- */
 function pausedBy(row: RoutineRow, next: RoutineRow, actor: PromptAuthor): PromptAuthor | null {
   if (next.enabled) return null;
   return row.enabled || actor === 'user' ? actor : row.paused_by;
 }
 
-/**
- * Update a routine. A patch that carries a prompt records `promptAuthor` as the author.
- * @param c - client already inside a user-context transaction.
- * @param input - target, patch, optional expected version and author.
- * @throws RoutineStoreError `invalid`, `not_found`, or `conflict` (stale `expectedVersion`; the
- *   error detail carries the current routine).
- */
 export async function updateRoutine(
   c: pg.PoolClient,
   input: UpdateRoutineInput,
@@ -348,12 +297,6 @@ export async function updateRoutine(
   return save(c, input.userId, next, author, pausedBy(row, next, input.promptAuthor));
 }
 
-/**
- * Delete a routine.
- * @param c - client already inside a user-context transaction.
- * @param input - user, optional agent scope, routine id.
- * @throws RoutineStoreError `not_found` when no such routine is visible.
- */
 export async function deleteRoutine(c: pg.PoolClient, input: DeleteRoutineInput): Promise<void> {
   const r = await c.query(DELETE_SQL, [input.routineId, input.userId, input.agentId ?? null]);
   if ((r.rowCount ?? 0) === 0) throw notFound('routine');

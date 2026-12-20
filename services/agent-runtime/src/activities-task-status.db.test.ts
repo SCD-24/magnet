@@ -42,7 +42,6 @@ describe.skipIf(!DATABASE_URL)('setTaskStatus against postgres', () => {
     await admin.end();
   });
 
-  /** A task of the agent as the runtime writes one, already in `status`. */
   const taskIn = async (status: string | null): Promise<string> => {
     const id = ulid();
     await withUserContext(runtime, userId, (c) =>
@@ -66,7 +65,6 @@ describe.skipIf(!DATABASE_URL)('setTaskStatus against postgres', () => {
       return r.rows[0]?.status;
     });
 
-  /** The status of a task in `from` after the activity wrote `to`. */
   const after = async (from: string | null, to: string): Promise<string | null | undefined> => {
     const taskId = await taskIn(from);
     await acts.setTaskStatus({ userId, taskId, status: to });
@@ -105,7 +103,6 @@ describe.skipIf(!DATABASE_URL)('setTaskStatus against postgres', () => {
       return r.rows.length;
     });
 
-  /** Record a user cancel on a task in `from`; its status and task.cancelled count after. */
   const cancelIn = async (from: string) => {
     const taskId = await taskIn(from);
     const payload = { taskId, agentId, reason: 'user' as const };
@@ -134,7 +131,6 @@ describe.skipIf(!DATABASE_URL)('setTaskStatus against postgres', () => {
     TIMEOUT_MS,
   );
 
-  /** A worker event of the task's step, as its final write commits it. */
   const stepEvent = async (taskId: string, type: string, payload: object) => {
     const id = ulid();
     await withUserContext(admin, userId, (c) =>
@@ -166,7 +162,6 @@ describe.skipIf(!DATABASE_URL)('setTaskStatus against postgres', () => {
     TIMEOUT_MS,
   );
 
-  /** Record a user cancel on a running task; its outcome, status and task.cancelled count after. */
   const cancelRunning = async (taskId: string) => {
     const payload = { taskId, agentId, reason: 'user' as const };
     const recorded = await acts.recordTaskCancelled({ userId, taskId, payload });

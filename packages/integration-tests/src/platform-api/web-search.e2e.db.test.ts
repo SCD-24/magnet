@@ -1,8 +1,3 @@
-/**
- * Web search key end to end on real Postgres: PUT / GET / DELETE of the caller's web-search key
- * through platform-api and the real model-gateway ProviderConnections handler, checked against
- * agent-runtime's web_search gate, which asks the same gateway whether the user has a key.
- */
 import type { AgentTool } from '@magnet/runtime-contracts';
 import {
   DEFAULT_AGENT_TOOLS,
@@ -70,7 +65,6 @@ describe.skipIf(!process.env.DATABASE_URL)('web search key against the agent-run
       tools,
       { userId: user.userId, agentId: String(user.agentId) },
     );
-  /** The tools of the user's default agent, as the registry stores its seeded first-party defaults. */
   const defaultAgentTools = async (user: E2EUser): Promise<AgentTool[]> => {
     if (user.agentId === null) throw new Error('signed-in user has no default agent');
     const agent = await e2e.registry.agents.getAgent({

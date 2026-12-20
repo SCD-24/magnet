@@ -82,7 +82,6 @@ describe('computer tool execution after ALLOW', () => {
     expect(res.state.pending[0]).toMatchObject({ awaitControl: true });
     expect(res.state.pending[0]?.requestId).toMatch(ULID);
     expect(JSON.stringify(res.state.messages)).not.toContain('control_held_by_user');
-    // After the hand-back the action is answered, never re-proposed or executed.
     const back = fake('clicked');
     const h2 = harness([textRes('final')], [decided('g')], back.client);
     const out = await h2.acts.runAgentStep({ ...input, resume: res.state });

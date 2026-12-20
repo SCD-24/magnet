@@ -41,7 +41,6 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
     await c.end();
   });
 
-  /** Seeds one secret of `user` (as the secrets writer) and returns its id. */
   async function seedSecret(user: string, name = 'github'): Promise<string> {
     await c.query('SET LOCAL ROLE platform_api_secrets');
     const { rows } = await c.query<{ id: string }>(
@@ -53,7 +52,6 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
     return rows[0]?.id ?? '';
   }
 
-  /** As the Guard, opens a window; returns the new row id. */
   async function open(user: string, secret: string, agent = AGENT, vm = VM): Promise<string> {
     const { rows } = await c.query<{ id: string }>(INSERT_WINDOW, [user, agent, secret, vm, TASK]);
     return rows[0]?.id ?? '';
@@ -65,7 +63,6 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
       await asTenant(c, A);
       const secret = await seedSecret(A);
       await c.query('SET LOCAL ROLE policy_owner');
-      // The Guard finds the row by name (0326 later granted it `id` too).
       const read = await c.query(
         "SELECT ask_each_time FROM runtime.user_secret WHERE name = 'github'",
       );
@@ -123,7 +120,6 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
       await c.query('SET LOCAL ROLE policy_owner');
       const first = await open(A, secret);
       await expectDenied(c, INSERT_WINDOW, [A, AGENT, secret, VM, TASK], PG_UNIQUE_VIOLATION);
-      // Another agent, another VM and another secret are other windows.
       await open(A, secret, OTHER_AGENT);
       await open(A, secret, AGENT, OTHER_VM);
       await open(A, other);
@@ -163,7 +159,6 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
       const secret = await seedSecret(A);
       await c.query('SET LOCAL ROLE policy_owner');
       const id = await open(A, secret);
-      // Tenant B sees nothing and closes nothing.
       await asTenant(c, B);
       expect((await c.query('SELECT id FROM runtime.secret_window')).rows).toEqual([]);
       const closed = await c.query(
@@ -171,9 +166,7 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
         [id],
       );
       expect(closed.rowCount).toBe(0);
-      // B cannot write a row for A (RLS WITH CHECK) ...
       await expectDenied(c, INSERT_WINDOW, [A, AGENT, secret, VM, TASK], PG_INSUFFICIENT_PRIVILEGE);
-      // ... nor name A's secret in a row of its own (the key carries the tenant).
       await expectDenied(c, INSERT_WINDOW, [B, AGENT, secret, VM, TASK], PG_FK_VIOLATION);
       await asTenant(c, A);
       expect((await c.query('SELECT id FROM runtime.secret_window')).rows).toEqual([{ id }]);
@@ -190,7 +183,6 @@ describe.skipIf(!dbUrl)('secret window table, migration 0324 (integration)', () 
     try {
       await asTenant(c, A);
       const secret = await seedSecret(A);
-      // The owner bypasses nothing under FORCE, so turn RLS off for this transaction only.
       await c.query('ALTER TABLE runtime.secret_window NO FORCE ROW LEVEL SECURITY');
       await c.query('ALTER TABLE runtime.secret_window DISABLE ROW LEVEL SECURITY');
       await expectDenied(c, INSERT_WINDOW, [B, AGENT, secret, VM, TASK], PG_FK_VIOLATION);

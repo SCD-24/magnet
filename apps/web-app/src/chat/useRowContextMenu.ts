@@ -9,21 +9,17 @@ import {
   type PointerEvent,
 } from 'react';
 
-/** How long a touch must be held to open the menu. */
 export const LONG_PRESS_MS = 500;
-/** How far a touch may drift before the long-press is abandoned. */
 export const MOVE_TOLERANCE_PX = 10;
 
 const TOUCH = 'touch';
 
-/** Where and for which agent the context menu is open. */
 export interface RowMenuTarget {
   agentId: string;
   x: number;
   y: number;
 }
 
-/** Event handlers to spread onto a rail row's button. */
 export interface RowMenuProps {
   onContextMenu: (event: MouseEvent<HTMLElement>) => void;
   onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
@@ -48,7 +44,6 @@ function isMenuKey(event: KeyboardEvent): boolean {
   return event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
 }
 
-/** Browsers also fire `contextmenu` after a keyboard open; this flag ignores that echo. */
 function useKeyboardEcho() {
   const active = useRef(false);
   const timer = useRef<number | undefined>(undefined);
@@ -65,7 +60,6 @@ function useKeyboardEcho() {
 
 function pressStart(state: PressRef, cancel: () => void, open: OpenMenu, agentId: string) {
   return (event: PointerEvent<HTMLElement>): void => {
-    // A stale flag (long-press without a following click) must not eat a later mouse click.
     state.current.swallowClick = false;
     if (event.pointerType !== TOUCH) return;
     const { clientX: x, clientY: y } = event;
@@ -139,11 +133,6 @@ function bindRow(
   };
 }
 
-/**
- * Open state of the rail row context menu and the handlers that open it: right-click,
- * Shift+F10, the ContextMenu key and a touch long-press. Focus restoration is up to the caller.
- * @returns the open target (or null), a per-row props factory, a close function and `open`.
- */
 export function useRowContextMenu() {
   const [target, setTarget] = useState<RowMenuTarget | null>(null);
   const echo = useKeyboardEcho();

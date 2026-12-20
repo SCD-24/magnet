@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 const webRoot = join(__dirname, '..', '..');
 const html = readFileSync(join(webRoot, 'index.html'), 'utf8');
-// The theme hint lives in a static file (CSP: script-src 'self', no inline script), see #796.
 const script = readFileSync(join(webRoot, 'public', 'theme-init.js'), 'utf8');
 
 const runHint = (): void => {

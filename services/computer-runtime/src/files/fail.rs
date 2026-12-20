@@ -1,10 +1,5 @@
-//! How a failed `files@1` action ends: as a result, a released claim, or a used-up decision.
-
 use crate::shared::SharedError;
 
-/// An error the model can act on (`Expected`), a failure of the backend before anything was
-/// persisted (`Backend`: the claim is released), or one that may have come after the write
-/// landed or will not pass on a retry (`Consumed`: the decision is used up).
 pub(super) enum Fail {
     Expected(&'static str),
     Backend(SharedError),
@@ -23,8 +18,6 @@ impl From<SharedError> for Fail {
     }
 }
 
-/// A failure of the write or remove transaction: its commit may have landed, so anything but
-/// an expected error consumes the decision.
 pub(super) fn persisted(e: SharedError) -> Fail {
     match Fail::from(e) {
         Fail::Backend(e) => Fail::Consumed(e),

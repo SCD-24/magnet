@@ -1,27 +1,3 @@
--- Owning component: operational-store (the Policy Guard's dev gate answers of 0201 read the one
--- settings store runtime.dev_setting (0207); additive, idempotent).
--- Same three functions, signatures, result columns, owner and grants as 0201; only where the
--- settings come from changes. An agent's setting is its agent row, else the user row, else the
--- default (false); the row pick (dev_setting_row, 0207) skips an invalid value, so an invalid
--- agent value falls through to the user row and an invalid user value reads the default.
--- 1. policy.dev_agent_gate(agent): one row (require_gate, force_with_lease), each read by
---    runtime.dev_setting_bool. A text that is not a ULID: (false, false), as before.
--- 2. policy.dev_branch_gate(agent, repo key, branch, fold case): as 0201, but `required` is
---    runtime.agent_requires_gate (0208) of the calling agent OR of the agent of any non-abandoned
---    plan of the user on that key and branch. A calling agent text that is not a ULID counts as an
---    agent without a row (the user row, else false).
--- 3. policy.dev_any_gate(): the user's own require_gate row is true, or any agent row
---    require_gate of the user is true.
--- The user is never an argument: every function takes it from app.user_id and filters every
--- table by it. With no user, the table functions return no row and dev_any_gate returns NULL;
--- the Guard treats that as an error, never as "not required".
--- Every function is SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, so no
--- temporary object a caller creates can shadow a name inside a SECURITY DEFINER body, and every
--- table, type and function is named schema-qualified anyway. Reading runtime.dev_setting takes no
--- row lock; this migration replaces functions only and locks no table. Previous-release pods call
--- these functions with the same arguments and get rows of the same shape; the agent settings they
--- write to runtime.dev_agent_setting reach the store through the 0207 mirror.
-
 DROP FUNCTION IF EXISTS policy.dev_agent_gate(text);
 CREATE FUNCTION policy.dev_agent_gate(p_agent_id text)
 RETURNS TABLE (require_gate boolean, force_with_lease boolean)

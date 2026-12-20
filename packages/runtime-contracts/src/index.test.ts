@@ -359,7 +359,6 @@ describe('agent message contracts', () => {
   it('bounds text by UTF-8 bytes', () => {
     expect(ok({ text: 'a'.repeat(16384) })).toBe(true);
     expect(ok({ text: 'a'.repeat(16385) })).toBe(false);
-    // 5462 x 3 bytes = 16386 bytes, though only 5462 characters.
     expect(ok({ text: '€'.repeat(5462) })).toBe(false);
     expect(ok({ text: '€'.repeat(5461) })).toBe(true);
     expect(ok({ text: '' })).toBe(false);

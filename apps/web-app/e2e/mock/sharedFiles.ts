@@ -39,7 +39,6 @@ interface SeedFile {
 let files = new Map<string, Stored>();
 let attachmentCount = 0;
 
-/** Forgets every shared file. */
 export function resetSharedFiles(): void {
   files = new Map();
   attachmentCount = 0;
@@ -61,7 +60,6 @@ function row(path: string, stored: Stored): unknown {
   };
 }
 
-/** Like the server, `prefix` is a folder (trailing slashes ignored): 'a/b' lists only paths under 'a/b/'. */
 function inFolder(path: string, prefix: string): boolean {
   const folder = prefix.replace(/\/+$/, '');
   return folder === '' || path.startsWith(`${folder}/`);
@@ -111,7 +109,6 @@ async function upload(req: IncomingMessage, res: ServerResponse, path: string): 
   sendJson(res, STATUS_OK, row(path, stored));
 }
 
-/** A chat attachment: the mock, like the server, picks the path under uploads/<thread>/. */
 async function uploadAttachment(
   req: IncomingMessage,
   res: ServerResponse,
@@ -148,7 +145,6 @@ function remove(req: IncomingMessage, res: ServerResponse, path: string): void {
   }
 }
 
-/** One batch delete item, judged like a single DELETE with If-Match. */
 function deleteItem(path: string, version: number | undefined): string {
   const existing = files.get(path);
   if (!existing) return 'not_found';
@@ -157,7 +153,6 @@ function deleteItem(path: string, version: number | undefined): string {
   return 'deleted';
 }
 
-/** POST :batchDelete: one result per item, in order; a failed item does not stop the rest. */
 async function batchDelete(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const body = JSON.parse((await readBody(req)) || '{}') as {
     items?: { path: string; version?: number }[];
@@ -167,7 +162,6 @@ async function batchDelete(req: IncomingMessage, res: ServerResponse): Promise<v
   sendJson(res, STATUS_OK, { results });
 }
 
-/** The refusal a move earns, or null when it can happen. */
 function moveProblem(
   from: Stored | undefined,
   to: string,
@@ -206,7 +200,6 @@ async function move(req: IncomingMessage, res: ServerResponse): Promise<void> {
   sendJson(res, STATUS_OK, row(body.to, moved));
 }
 
-/** The POST routes on `/v1/shared-files:<verb>`; true when one matched. */
 function handleVerb(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   if (url.pathname === UPLOAD_PATH) void uploadAttachment(req, res, url);
   else if (url.pathname === MOVE_PATH) void move(req, res);
@@ -215,15 +208,6 @@ function handleVerb(req: IncomingMessage, res: ServerResponse, url: URL): boolea
   return true;
 }
 
-/**
- * Serves /v1/shared-files from memory: list, download, upload with If-None-Match / If-Match, chat
- * attachment upload, delete (honours If-Match), batch delete and move. Requests are already
- * authenticated by the caller.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to shared files.
- */
 export const handleSharedFiles: Handler = (req, res, url) => {
   if (url.pathname === '/v1/shared-files' && req.method === 'GET') {
     list(res, url);
@@ -240,7 +224,6 @@ export const handleSharedFiles: Handler = (req, res, url) => {
   return true;
 };
 
-/** Seeding an existing path replaces it as a new version, like a change by someone else. */
 function seedOne(entry: SeedFile): void {
   files.set(entry.path, {
     content: Buffer.from(entry.content ?? entry.path, 'utf8'),
@@ -261,15 +244,6 @@ async function seed(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 }
 
-/**
- * Test-only route: POST /__mock/shared-files with { files: [{ path, content?, actor?, updatedAt? }] }
- * adds files (actor 'agent' = the fixture agent, the default, or 'user'); an existing path gets a new
- * version.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the control.
- */
 export const handleSharedFilesControl: Handler = (req, res, url) => {
   if (req.method !== 'POST' || url.pathname !== '/__mock/shared-files') return false;
   void seed(req, res);

@@ -3,20 +3,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/**
- * #946 step 3 (inventory): two agent-runtime writers do not build a Client. They write through the
- * runtime's one codec-configured Client, handed in as `deps.temporal`. If either one gets its own
- * Client (or Connection) without the data converter, every task start (routing.ts) or control
- * release (control-subscriber.ts) turns into a plaintext payload, which TEMPORAL_PAYLOAD_STRICT
- * refuses: a stuck task, or a control lock that is never released.
- */
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const RUNTIME_WRITERS = {
   'services/agent-runtime/src/routing.ts': /\bdeps\.temporal\.workflow\.start\(/,
   'services/agent-runtime/src/control-subscriber.ts':
     /\bdeps\.temporal\.workflow\.getHandle\??\.\(/,
 };
-/** Values of @temporalio/client that can open a connection or build a client. */
 const CLIENT_MAKERS = ['Client', 'WorkflowClient', 'ScheduleClient', 'Connection'];
 
 function importedFromSdk(text: string): string[] {
@@ -52,7 +44,6 @@ const SDK_ESCAPES: [string, RegExp][] = [
   ['connect call', /\.connect\(/],
 ];
 
-/** Ways to reach the SDK that importedFromSdk (named imports only) does not see. */
 function sdkEscapes(text: string): string[] {
   return SDK_ESCAPES.filter(([, re]) => re.test(text)).map(([label]) => label);
 }

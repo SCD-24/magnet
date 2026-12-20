@@ -25,7 +25,6 @@ const running = {
   lockVersion: 3,
   etaSeconds: 9,
 };
-/** The runtime's answer for a shared placement whose VM was never started, next to an own VM. */
 const neverStartedWithOwn = {
   vmId: '',
   kind: VmKind.SHARED,

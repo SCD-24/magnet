@@ -227,7 +227,6 @@ describe('heartbeat details size', () => {
   });
 });
 
-/** One in-memory bucket behind any number of store clients, like MinIO behind several workers. */
 function fakeBucket(): { objects: Map<string, Buffer>; client(): SharedFilesStore } {
   const objects = new Map<string, Buffer>();
   return {
@@ -329,7 +328,6 @@ describe('round intents', () => {
     expect(await retry.loadIntent(2)).toBeUndefined();
     const other = intents(sharedFilesResultStore(bucket.client()), 'other');
     expect(await other.loadIntent(1)).toBeUndefined();
-    // The retry only looked at rounds 1 and 2, yet removes the intent of round 0 as well.
     await retry.discard();
     expect(bucket.objects.size).toBe(0);
   });

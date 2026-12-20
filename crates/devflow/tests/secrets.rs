@@ -1,6 +1,3 @@
-//! `devflow secrets`: added lines only, rule names and lines, never the value.
-//! Secret-looking text is assembled at run time from parts.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -37,7 +34,6 @@ fn commit(repo: &Path, files: &[(&str, &str)]) {
     git(repo, &["commit", "-q", "-m", "change"]);
 }
 
-/// A repo with an identity, a first commit holding `first`, then a second holding `second`.
 fn repo_with(first: &[(&str, &str)], second: &[(&str, &str)]) -> (TempDir, TempDir) {
     let repo = TempDir::new().expect("temp repo");
     let home = TempDir::new().expect("temp home");

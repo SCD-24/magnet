@@ -1,5 +1,3 @@
-//! Tests of the desktop lifecycle (`ensure` / `stop`), plus the helpers the sibling desktop tests share.
-
 use std::ops::Deref;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,9 +13,7 @@ use crate::transport::Transport;
 
 pub(super) const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 pub(super) const USER: &str = "agent-01arz3ndektsv4rrffq69g5faw";
-/// Cap of every test manager: independent of `VM_DAEMON_DESKTOP_READY_SECS`.
 pub(super) const TEST_CAP: Duration = Duration::from_secs(1);
-/// Connects a never-answering socket costs before the cap: one per 200 ms pause, plus one.
 pub(super) const CAP_POLLS: usize = 6;
 
 pub(super) const OTHER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
@@ -32,7 +28,6 @@ pub(super) fn req(kind: VmKind, shared_enabled: bool) -> DesktopRequest {
     }
 }
 
-/// A manager whose `home_root` is a temp dir that lives as long as it: the uid map is written there.
 pub(super) struct TestManager {
     manager: DesktopManager,
     _home: tempfile::TempDir,
@@ -63,7 +58,6 @@ pub(super) fn manager_with(host: &Arc<FakeHost>, probe: Arc<dyn SocketProbe>) ->
     }
 }
 
-/// A host where the user does not exist until `useradd` ran, then has uid 20001.
 fn fresh_host() -> Arc<FakeHost> {
     let host = Arc::new(FakeHost::new());
     host.reply("id -u", 1, "");
@@ -75,7 +69,6 @@ fn fresh_host() -> Arc<FakeHost> {
 pub(super) fn healthy_host() -> Arc<FakeHost> {
     let host = Arc::new(FakeHost::new());
     host.reply("id -u", 0, "20001\n");
-    // Two agents never share a uid: the uid map refuses that.
     host.reply(
         &format!("id -u {}", user_name(&OTHER.to_ascii_lowercase())),
         0,
@@ -89,7 +82,6 @@ pub(super) fn strings(v: &[&str]) -> Vec<String> {
     v.iter().map(|x| (*x).to_string()).collect()
 }
 
-/// A manager with `AGENT`'s desktop started on display 3, and the number of host lines so far.
 pub(super) async fn running(host: &Arc<FakeHost>) -> (TestManager, usize) {
     let m = manager(host);
     m.ensure(&req(VmKind::Isolated, false)).await.unwrap();
@@ -136,10 +128,8 @@ async fn rejects_ids_that_are_not_ulids_before_touching_the_host() {
 #[tokio::test]
 async fn creates_a_user_in_the_agent_uid_range() {
     let host = fresh_host();
-    // After useradd the lookup succeeds: the longest prefix match wins.
     let m = manager(&host);
     let err = m.ensure(&req(VmKind::Isolated, false)).await.unwrap_err();
-    // The scripted host never reports the user afterwards, which must be a policy error.
     assert!(matches!(err, DesktopError::Policy(_)), "{err}");
     let useradd = host
         .lines()
@@ -307,7 +297,6 @@ async fn a_socket_that_answers_on_the_final_probe_under_the_lock_is_not_stopped(
     assert_eq!(stops(&host), 0);
 }
 
-/// Pauses once at the first pause until released, and never accepts.
 #[derive(Default)]
 struct GatedProbe {
     paused: tokio::sync::Notify,

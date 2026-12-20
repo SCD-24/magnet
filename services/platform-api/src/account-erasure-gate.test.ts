@@ -1,9 +1,3 @@
-/**
- * The login block while an erasure request is open (Refs #1430, E2 slice 2, part 2): an account
- * whose status is `erasure_pending` gets 403 `account_erasure_pending` on every route except
- * `GET` and `DELETE /v1/account/erasure`; no other status gets that exception; the serving
- * replica forgets its cached `approved` answer when a request is filed.
- */
 import type { Client } from '@connectrpc/connect';
 import type { UserDirectory } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
@@ -22,7 +16,6 @@ const HTTP_NOT_FOUND = 404;
 const HTTP_ACCEPTED = 202;
 
 let status = 'approved';
-/** Statements the fake database ran, in order. */
 let ran: string[] = [];
 
 const verifier: Verifier = {
@@ -42,7 +35,6 @@ const directory = {
     Promise.resolve({ userId: USER, username: 'n', defaultAgentId: '', created: false, status }),
 } as unknown as Client<typeof UserDirectory>;
 
-/** A pool whose client answers the erasure statements: no open request, an insert that succeeds. */
 const pool = {
   connect: () =>
     Promise.resolve({
@@ -89,7 +81,6 @@ afterAll(async () => {
   await server.close();
 });
 
-/** Routes that exist: every one but GET and DELETE of the erasure route is refused. */
 const BLOCKED: [string, string][] = [
   ['GET', '/v1/me'],
   ['GET', '/v1/agents'],
@@ -97,7 +88,6 @@ const BLOCKED: [string, string][] = [
   ['GET', '/v1/rooms'],
   ['POST', '/v1/account/erasure'],
 ];
-/** Variants of the erasure path that match no route: 404 before any gate, never an exception. */
 const NOT_ROUTES: [string, string][] = [
   ['GET', '/v1/account/erasure/x'],
   ['DELETE', '/v1/account/erasure/x'],
@@ -134,7 +124,6 @@ describe('platform-api gate for an erasure-pending account', () => {
     status = 'erasure_pending';
     ran = [];
     expect((await call('GET', '/v1/account/erasure')).status).toBe(HTTP_OK);
-    // No pending request in the fake database: the handler's own 404, not the gate's 403.
     expect(await call('DELETE', '/v1/account/erasure')).toEqual({
       status: HTTP_NOT_FOUND,
       code: 'no_pending_request',
@@ -164,9 +153,7 @@ describe('platform-api gate for an erasure-pending account', () => {
 
   it('the serving replica forgets its cached approved answer when a request is filed', async () => {
     status = 'approved';
-    // Cached as approved by this first request (the cache keeps only approved answers).
     expect((await call('GET', '/v1/me')).status).toBe(HTTP_OK);
-    // The fake insert flips the registry status, as the real one does through the derived status.
     expect((await call('POST', '/v1/account/erasure')).status).toBe(HTTP_ACCEPTED);
     expect(await call('GET', '/v1/me')).toEqual({
       status: HTTP_FORBIDDEN,
@@ -177,7 +164,7 @@ describe('platform-api gate for an erasure-pending account', () => {
   it('the status is not cached once it leaves approved, so the first request after a cancel is allowed', async () => {
     status = 'erasure_pending';
     expect((await call('GET', '/v1/me')).status).toBe(HTTP_FORBIDDEN);
-    status = 'approved'; // what the registry answers once the request is cancelled
+    status = 'approved';
     expect((await call('GET', '/v1/me')).status).toBe(HTTP_OK);
   });
 });

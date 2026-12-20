@@ -22,7 +22,6 @@ function paste(text = TEXT): void {
 }
 const view = () => screen.getByRole('button', { name: `View ${LABEL}` });
 const remove = () => screen.getByRole('button', { name: /^Remove / });
-/** Activates a focused native button as Enter does; jsdom does not synthesise the click. */
 function press(button: HTMLElement): void {
   button.focus();
   fireEvent.click(button, { detail: 0 });

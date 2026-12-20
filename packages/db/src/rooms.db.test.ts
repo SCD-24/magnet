@@ -26,10 +26,8 @@ const MEMBER_SQL = `INSERT INTO runtime.room_member (room_id, user_id, agent_id)
 const room = fixture('R1');
 const a1 = fixture('A1');
 const b1 = fixture('B1');
-/** Agents a1..a9 (owned by A) get ids derived from this. */
 const agentN = (n: number): string => fixture(`AA${n}`);
 
-/** Seed users A and B, agent a1 + nine more for A, and b1 for B (as the migrator). */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `rm-${A}`]);
@@ -116,7 +114,6 @@ describe.skipIf(!dbUrl)('rooms (0030, integration)', () => {
       await c.query(MEMBER_SQL, [broom, B, b1]);
       await expectDenied(c, MEMBER_SQL, [broom, B, a1], PG_INSUFFICIENT_PRIVILEGE);
       await expectDenied(c, MEMBER_SQL, [broom, A, a1], PG_INSUFFICIENT_PRIVILEGE);
-      // A foreign agent cannot be lead, and B cannot create a room as A.
       await expectDenied(c, ROOM_SQL, [fixture('R3'), B, 'x', a1], PG_INSUFFICIENT_PRIVILEGE);
       await expectDenied(c, ROOM_SQL, [fixture('R4'), A, 'x', null], PG_INSUFFICIENT_PRIVILEGE);
     });
@@ -166,7 +163,6 @@ describe.skipIf(!dbUrl)('rooms (0030, integration)', () => {
       await c.query('SET LOCAL ROLE platform_api_rooms');
       await c.query(ROOM_SQL, [room, A, 'Led', a1]);
       await c.query(MEMBER_SQL, [room, A, agentN(1)]);
-      // Constraint is deferred: it is checked at commit, or on demand here.
       await expectDenied(c, 'SET CONSTRAINTS ALL IMMEDIATE', [], PG_CHECK_VIOLATION);
     });
     await inTx(async (c) => {
@@ -187,7 +183,6 @@ describe.skipIf(!dbUrl)('rooms (0030, integration)', () => {
       await c.query('SET LOCAL ROLE platform_api_rooms');
       await c.query(ROOM_SQL, [room, A, 'Led', a1]);
       await c.query(MEMBER_SQL, [room, A, a1]);
-      // Deleting the whole room cascades to the lead's membership without tripping the check.
       await c.query('DELETE FROM runtime.room WHERE id = $1', [room]);
       await c.query('SET CONSTRAINTS ALL IMMEDIATE');
     });

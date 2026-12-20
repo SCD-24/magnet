@@ -9,7 +9,6 @@ const USER_FAILING = '01ARZ3NDEKTSV4RRFFQ69G5FA2';
 const EVENT_IDS = ['01ARZ3NDEKTSV4RRFFQ69G5FB0', '01ARZ3NDEKTSV4RRFFQ69G5FB1'];
 const SAVE_CURSOR_SQL = 'INSERT INTO runtime.subscription_cursor';
 
-/** A pool serving one event per user id, failing the trigger read of USER_FAILING. */
 function drainPool(users: string[]) {
   const rows = users.map((user_id, i) => ({
     id: EVENT_IDS[i],

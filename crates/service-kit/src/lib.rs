@@ -1,5 +1,3 @@
-//! Shared helpers for Rust services: tracing, health endpoint, serving.
-
 pub mod ca_cert;
 #[cfg(test)]
 mod ca_cert_tests;
@@ -28,14 +26,10 @@ use axum::{extract::State, http::StatusCode, routing::get, Json, Router};
 use serde_json::{json, Value};
 use tracing_subscriber::EnvFilter;
 
-/// Path of the health endpoint.
 pub const HEALTH_PATH: &str = "/healthz";
-/// Status string reported when healthy.
 pub const STATUS_OK: &str = "ok";
-/// Status string reported by [`health_router_checked`] while its check names a problem.
 pub const STATUS_DEGRADED: &str = "degraded";
 
-/// Initialises JSON tracing with the given default level (overridden by `RUST_LOG`).
 pub fn init_tracing(service: &str, default_level: &str) {
     let filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(default_level));
@@ -46,21 +40,17 @@ pub fn init_tracing(service: &str, default_level: &str) {
     tracing::info!(service, "tracing initialised");
 }
 
-/// Log level used when `LOG_LEVEL` is unset.
 pub const DEFAULT_LOG_LEVEL: &str = "info";
 
-/// [`init_tracing`] with the default level read from `LOG_LEVEL` (default [`DEFAULT_LOG_LEVEL`]).
 pub fn init_tracing_from_env(service: &str) {
     let log_level = std::env::var("LOG_LEVEL").unwrap_or_else(|_| DEFAULT_LOG_LEVEL.to_string());
     init_tracing(service, &log_level);
 }
 
-/// Resolves on Ctrl-C (SIGINT); a failure to install the handler resolves it at once.
 pub async fn shutdown_signal() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
-/// Current unix time in seconds; 0 when the clock is before the epoch.
 #[must_use]
 pub fn unix_now() -> u64 {
     SystemTime::now()
@@ -72,14 +62,12 @@ async fn healthz(State(service): State<&'static str>) -> Json<Value> {
     Json(json!({ "status": STATUS_OK, "service": service }))
 }
 
-/// Builds a router exposing `GET /healthz` for `service`.
 pub fn health_router(service: &'static str) -> Router {
     Router::new()
         .route(HEALTH_PATH, get(healthz))
         .with_state(service)
 }
 
-/// What [`health_router_checked`] asks on every request.
 struct Checked<F> {
     service: &'static str,
     check: F,
@@ -102,9 +90,6 @@ where
     }
 }
 
-/// Like [`health_router`], but `GET /healthz` first asks `check`: `None` answers as
-/// [`health_router`] does, `Some(reason)` answers 503 with status [`STATUS_DEGRADED`] and the
-/// reason, so a part of the service that stopped working is not reported healthy.
 pub fn health_router_checked<F>(service: &'static str, check: F) -> Router
 where
     F: Fn() -> Option<String> + Send + Sync + 'static,
@@ -114,7 +99,6 @@ where
         .with_state(Arc::new(Checked { service, check }))
 }
 
-/// Serves `router` on `addr` until `shutdown` resolves.
 pub async fn serve<F>(addr: SocketAddr, router: Router, shutdown: F) -> std::io::Result<()>
 where
     F: Future<Output = ()> + Send + 'static,
@@ -125,7 +109,6 @@ where
         .await
 }
 
-/// Reads an env var and parses it, falling back to `default`.
 pub fn env_or<T: std::str::FromStr>(key: &str, default: T) -> T {
     std::env::var(key)
         .ok()
@@ -133,19 +116,13 @@ pub fn env_or<T: std::str::FromStr>(key: &str, default: T) -> T {
         .unwrap_or(default)
 }
 
-/// Guard that keeps Rust integration tests off any database that is not a dedicated test one.
 pub mod test_db {
-    /// Required suffix of the database name a test may run against.
     pub const TEST_SUFFIX: &str = "_test";
 
-    /// Query parameter that overrides the path's database name (sqlx-postgres behaviour).
     const DBNAME_PARAM: &str = "dbname";
 
-    /// URL prefixes a test database URL must start with.
     const SCHEME_PREFIXES: [&str; 2] = ["postgres://", "postgresql://"];
 
-    /// Splits `url` into its path and query, dropping scheme and authority (userinfo, host).
-    /// `None` when `url` does not start with a `SCHEME_PREFIXES` entry.
     fn path_and_query(url: &str) -> Option<(&str, &str)> {
         let rest = SCHEME_PREFIXES
             .iter()
@@ -154,18 +131,14 @@ pub mod test_db {
         Some(tail.split_once('?').unwrap_or((tail, "")))
     }
 
-    /// Whether `b` may appear in a database name: ASCII letter, digit or underscore.
     fn is_name_byte(b: u8) -> bool {
         b.is_ascii_alphanumeric() || b == b'_'
     }
 
-    /// Whether `url` has a byte outside printable ASCII (0x21..=0x7E). The url crate strips
-    /// `\t`, `\n` and `\r` before parsing, so such bytes could hide the real name from this check.
     fn has_unprintable(url: &str) -> bool {
         url.bytes().any(|b| !(0x21..=0x7E).contains(&b))
     }
 
-    /// The last `dbname` query value; a pair without `=` is `(key, "")`, as in sqlx.
     fn dbname_param(query: &str) -> Option<&str> {
         query
             .split('&')
@@ -175,9 +148,6 @@ pub mod test_db {
             .next_back()
     }
 
-    /// The database name a client would connect to: the last `dbname` query parameter if any,
-    /// else the path without its leading `/`. Allowlist: only printable ASCII URLs whose name is
-    /// `[A-Za-z0-9_]+` pass. Errors are static text and never echo the URL.
     fn effective_name(url: &str) -> Result<&str, &'static str> {
         if has_unprintable(url) {
             return Err("the URL has whitespace, control or non-ASCII characters");
@@ -201,14 +171,10 @@ pub mod test_db {
         Ok(name)
     }
 
-    /// How to point the tests at a safe database.
     fn hint() -> String {
         format!("Run `pnpm test:integration`, or point DATABASE_URL at a `{TEST_SUFFIX}` database.")
     }
 
-    /// Returns the database name `url` appears to connect to (see `effective_name`), or a static
-    /// error message that never contains any part of the URL, including the parsed name. The
-    /// parse is a pre-check only; `assert_test_database` asks the server.
     pub fn check(url: &str) -> Result<String, String> {
         let why = match effective_name(url) {
             Ok(name) if name.ends_with(TEST_SUFFIX) => return Ok(name.to_owned()),
@@ -218,11 +184,6 @@ pub mod test_db {
         Err(format!("refusing to run tests: {why}. {}", hint()))
     }
 
-    /// Reads `DATABASE_URL` for a test. `None` when unset; panics when the URL's database name
-    /// does not end in `_test`, so a test can never touch a live database.
-    ///
-    /// # Panics
-    /// When `DATABASE_URL` names a database whose name does not end in `_test`.
     #[must_use]
     pub fn database_url() -> Option<String> {
         let url = std::env::var("DATABASE_URL").ok()?;
@@ -232,12 +193,6 @@ pub mod test_db {
         Some(url)
     }
 
-    /// Asserts that `actual`, the database name the server reports (`SELECT current_database()`
-    /// on the live pool), ends in `_test`. Call it right after connecting, before any other query.
-    ///
-    /// # Panics
-    /// When `actual` does not end in `_test`; the message names `actual` (server-reported, not
-    /// a secret).
     pub fn assert_test_database(actual: &str) {
         assert!(
             actual.ends_with(TEST_SUFFIX),

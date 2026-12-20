@@ -2,7 +2,6 @@ import { expect, type APIRequestContext, type Page } from '@playwright/test';
 import { signInWithStream, type PushEvent } from './a11y';
 import { MOCK_URL } from './visual';
 
-/** Agent A (fixture agent) and agent B (second mock agent), as seeded by { agents: 'two' }. */
 export const SENDER_ID = '01J0000000000000000000AGNT';
 export const RECIPIENT_ID = 'agent-2';
 export const SENDER = '@triage-bot';
@@ -26,7 +25,6 @@ export const HANDOFF_TEXT = 'Forwarding the release checklist to you.';
 
 const BASE_TIME = Date.parse('2026-03-04T09:00:00.000Z');
 
-/** One agent-to-agent thread item, as the stream and history deliver it. */
 export interface AgentMessageFixture {
   id: string;
   correlation: string;
@@ -35,20 +33,11 @@ export interface AgentMessageFixture {
   to: string;
   text: string;
   minutes?: number;
-  /** Message kind; absent means a plain message. */
   kind?: 'message' | 'delegation' | 'delegation_result';
   in_reply_to?: string;
-  /** True for a room message (room_id equals the thread id), which keeps the hop wording. */
   room?: boolean;
 }
 
-/**
- * One agent message as the stream and history deliver it. A delegation sent by the open agent is
- * written in a new child thread (its own id) and records the viewed thread as the sender thread.
- * @param threadId - thread the message belongs to.
- * @param m - the message.
- * @returns the thread item.
- */
 export function item(threadId: string, m: AgentMessageFixture) {
   const MINUTE = 60_000;
   const fromViewed = m.kind === 'delegation' && !m.room && m.from === SENDER_ID;
@@ -85,7 +74,6 @@ function reply(n: number): AgentMessageFixture {
   };
 }
 
-/** A delegation (hop 0) from A to B answered by three replies, then a separate room handoff. */
 export function chainFixture(): AgentMessageFixture[] {
   const forward = { from: SENDER_ID, to: RECIPIENT_ID };
   return [
@@ -110,13 +98,9 @@ export function chainFixture(): AgentMessageFixture[] {
   ];
 }
 
-/** Handle on a page showing triage-bot's conversation with a live stream. */
 export interface AgentMessageApp {
-  /** Delivers agent messages on the open thread, as the live stream would. */
   deliver: (messages: AgentMessageFixture[]) => void;
-  /** The same messages as thread-history items, for stubbing GET /v1/threads/:id/events. */
   history: (messages: AgentMessageFixture[]) => unknown[];
-  /** Pushes any raw event on the stream, for items the helpers do not build. */
   push: PushEvent;
   threadId: string;
 }
@@ -135,13 +119,6 @@ async function startThread(page: Page): Promise<string> {
   return threadId;
 }
 
-/**
- * Resets and seeds the mock with two agents, signs in with a controllable stream and opens a
- * thread on the first agent.
- * @param page - the Playwright page.
- * @param request - request context for the mock control routes.
- * @returns a handle to deliver agent messages on that thread.
- */
 export async function openAgentMessageApp(
   page: Page,
   request: APIRequestContext,

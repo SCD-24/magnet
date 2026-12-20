@@ -14,11 +14,6 @@ import type { Stream } from './stream.js';
 import { stubDirectory, stubVerifier } from './test-helpers.js';
 import { memoryViewStore } from './view-store-harness.js';
 
-/**
- * Pushed input-lock changes: an open computer stream starts or stops forwarding viewer input when
- * the control feed says so, not when its (here very slow) safety re-check fires, and only the tab
- * that took the lock forwards.
- */
 const SECRET = 'stream-secret';
 const USER_A = ulid();
 const AGENT = ulid();
@@ -31,18 +26,12 @@ const pointer = (): Buffer => Buffer.from([5, 0, 0, 1, 0, 2]);
 const update = (): Buffer => Buffer.from([3, 0, 0, 0, 0, 0, 0, 10, 0, 10]);
 const handshake = (): Buffer =>
   Buffer.concat([Buffer.from('RFB 003.008\n'), Buffer.from([1]), Buffer.from([0])]);
-/** Retry an assertion until it holds: the hub reaches the asserted state asynchronously. */
 const until = (check: () => void): Promise<void> => vi.waitFor(check, UNTIL);
-/**
- * Let a pushed change settle: with the in-memory store and an ungated runtime stub, the re-read a
- * signal starts resolves within microtasks, so one macrotask turn sees it applied.
- */
 const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
 
 const st = {
   lock: ControlLock.AGENT,
   received: [] as Buffer[],
-  /** When set, getControl answers only after it resolves (a slow runtime). */
   controlGate: undefined as Promise<void> | undefined,
 };
 
@@ -108,13 +97,10 @@ const opened = (v: Viewer): Promise<void> =>
   });
 
 interface FakeFeed extends ControlFeed {
-  /** Handlers currently subscribed. */
   readonly active: () => number;
-  /** Push a change to the given user's desktop. */
   emit: (userId: string, agentId: string, signal: ControlSignal) => void;
 }
 
-/** A control feed that delivers on demand, in place of Postgres LISTEN/NOTIFY. */
 function fakeFeed(): FakeFeed {
   const subs = new Set<{ u: string; a: string; fn: (s: ControlSignal) => void }>();
   return {
@@ -178,11 +164,9 @@ describe('computer stream push', () => {
       if (v.ws.readyState !== WebSocket.CLOSED) v.ws.terminate();
       await v.closed;
     }
-    // The client sees the close before the hub has unsubscribed and dropped the viewer row.
     await until(() => expect([feed.active(), store.sessions.size]).toEqual([0, 0]));
   });
 
-  /** Take the lock for one viewer, the way the control route does, and announce it. */
   async function takeOver(viewerId: string): Promise<void> {
     st.lock = ControlLock.USER;
     await store.claimInput(USER_A, AGENT, viewerId);
@@ -246,13 +230,11 @@ describe('computer stream push', () => {
     st.lock = ControlLock.USER;
     const v = connect(ticket({ s: id }));
     await opened(v);
-    // The first read adopts the input hold for the only viewer.
     await until(() => expect(store.holders.has(id)).toBe(true));
     v.ws.send(Buffer.concat([handshake(), key()]));
     await until(() => expect(st.received).not.toHaveLength(0));
     expect(Buffer.concat(st.received)).toEqual(Buffer.concat([handshake(), key()]));
 
-    // The runtime is slow to answer: the pushed `to` alone must stop input.
     let release: () => void = () => undefined;
     st.controlGate = new Promise<void>((resolve) => (release = resolve));
     st.received = [];

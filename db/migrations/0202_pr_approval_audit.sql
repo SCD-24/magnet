@@ -1,13 +1,5 @@
--- Owning component: operational-store (adds the policy.pr_approval_changed event type to the
--- policy_guard_insert_types policy on event_log.event; idempotent). The policy is re-created from
--- its newest definition (0113) with every type and predicate kept and only the new type added.
--- Policy Guard appends the event in the transaction that changes the user's pull-request approval
--- choices (0198). scheduler_subscriber_read (0113) already hides every policy.% type, so no other
--- policy changes.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- The Guard role is created by the bootstrap, so the policy exists only where the role does.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_policy_guard') THEN

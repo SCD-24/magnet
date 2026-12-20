@@ -1,5 +1,3 @@
-//! Tests of `ca_cert.rs`: the CA our scripts make converts, the forms rcgen 0.13 refused do not.
-
 use rcgen::{BasicConstraints, CertificateParams, CustomExtension, IsCa, KeyPair};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
@@ -11,7 +9,6 @@ const OID_BASIC_CONSTRAINTS: &[u64] = &[2, 5, 29, 19];
 const OID_SUBJECT_ALT_NAME: &[u64] = &[2, 5, 29, 17];
 const OID_NAME_CONSTRAINTS: &[u64] = &[2, 5, 29, 30];
 const OID_EXTENDED_KEY_USAGE: &[u64] = &[2, 5, 29, 37];
-/// DER tags used to build extension contents.
 const SEQUENCE: u8 = 0x30;
 const SET: u8 = 0x31;
 const OID: u8 = 0x06;
@@ -27,12 +24,10 @@ const DIRECTORY_NAME: u8 = 0xa4;
 const URI: u8 = 0x86;
 const IP_ADDRESS: u8 = 0x87;
 const REGISTERED_ID: u8 = 0x88;
-/// Encoded OID bodies: 2.5.4.3 (commonName), 2.5.4.10 (organizationName), 1.2.3.4.
 const CN: &[u8] = &[0x55, 0x04, 0x03];
 const O: &[u8] = &[0x55, 0x04, 0x0a];
 const SOME_OID: &[u8] = &[0x2a, 0x03, 0x04];
 
-/// A DER tag-length-value with a short-form length.
 fn tlv(tag: u8, parts: &[&[u8]]) -> Vec<u8> {
     let body = parts.concat();
     let mut out = vec![tag, u8::try_from(body.len()).expect("short length")];
@@ -44,13 +39,11 @@ fn attribute(oid: &[u8], tag: u8, value: &[u8]) -> Vec<u8> {
     tlv(SEQUENCE, &[&tlv(OID, &[oid]), &tlv(tag, &[value])])
 }
 
-/// A `Name` of one RDN holding every attribute given.
 fn name(attributes: &[Vec<u8>]) -> Vec<u8> {
     let attributes: Vec<&[u8]> = attributes.iter().map(Vec::as_slice).collect();
     tlv(SEQUENCE, &[&tlv(SET, &attributes)])
 }
 
-/// An otherName of `SOME_OID` whose value is "a" with `tag`.
 fn other_name(tag: u8) -> Vec<u8> {
     let value = tlv(EXPLICIT_0, &[&tlv(tag, &[b"a"])]);
     tlv(OTHER_NAME, &[&tlv(OID, &[SOME_OID]), &value])
@@ -61,7 +54,6 @@ fn general_names(names: &[Vec<u8>]) -> Vec<u8> {
     tlv(SEQUENCE, &names)
 }
 
-/// Name constraints permitting exactly `base`.
 fn permitted(base: &[u8]) -> Vec<u8> {
     let subtree = tlv(SEQUENCE, &[base]);
     tlv(SEQUENCE, &[&tlv(PERMITTED_SUBTREES, &[&subtree])])
@@ -75,7 +67,6 @@ fn cert_der(is_ca: IsCa, extensions: Vec<CustomExtension>) -> CertificateDer<'st
     params.self_signed(&key).unwrap().der().clone()
 }
 
-/// A CA carrying the one extension `oid` with `content`.
 fn ca_with(oid: &[u64], content: Vec<u8>) -> CertificateDer<'static> {
     let ca = IsCa::Ca(BasicConstraints::Unconstrained);
     cert_der(ca, vec![CustomExtension::from_oid_content(oid, content)])
@@ -113,7 +104,6 @@ fn the_vm_ca_our_scripts_make_and_the_forms_rcgen_converted_are_accepted() {
             OID_NAME_CONSTRAINTS,
             permitted(&tlv(DIRECTORY_NAME, &[&dn])),
         ),
-        // rcgen 0.13 skipped the subtree forms it had no type for instead of refusing them.
         (OID_NAME_CONSTRAINTS, permitted(&tlv(URI, &[b"x"]))),
         (
             OID_NAME_CONSTRAINTS,

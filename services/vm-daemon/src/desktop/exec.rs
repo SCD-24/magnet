@@ -1,5 +1,3 @@
-//! `exec` inputs and the `systemd-run` units: the exec unit and the desktop unit share one sandbox.
-
 use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -15,22 +13,14 @@ use crate::shared::{self, run_ok};
 use crate::transport::{Transport, EGRESS_PROXY_URL};
 use crate::trust;
 
-/// Longest `exec` command, in bytes.
 pub const EXEC_COMMAND_MAX_BYTES: usize = 65_536;
-/// Bytes of an `exec` command's stdout returned; the rest is dropped and marked truncated.
 pub const EXEC_STDOUT_MAX_BYTES: usize = 64 * 1024;
-/// Bytes of an `exec` command's stderr returned; the rest is dropped and marked truncated.
 pub const EXEC_STDERR_MAX_BYTES: usize = 64 * 1024;
-/// Seconds the `exec` unit's `RuntimeMaxSec` allows beyond the daemon's own timeout: a backstop
-/// in case the daemon dies before it stops the unit.
 pub(super) const EXEC_UNIT_GRACE_S: i64 = 5;
-/// Where tools the agent installs for itself land, relative to its home; first on its `PATH`.
 pub(super) const AGENT_BIN_DIR: &str = ".local/bin";
-/// systemd's default `PATH` for units, which the units' own `Environment=PATH` would replace.
 pub(super) const SYSTEMD_DEFAULT_PATH: &str =
     "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-/// The JSON result of an `exec`, as a value.
 fn exec_json(out: &crate::host::Limited) -> serde_json::Value {
     serde_json::json!({
         "exit_code": out.status,
@@ -42,19 +32,16 @@ fn exec_json(out: &crate::host::Limited) -> serde_json::Value {
     })
 }
 
-/// The JSON result of an `exec`.
 pub(super) fn exec_result(out: &crate::host::Limited) -> Vec<u8> {
     exec_json(out).to_string().into_bytes()
 }
 
-/// The JSON result of a safe `exec`: the plain result plus what [`SafeRun::finish`] reported.
 fn safe_exec_result(out: &crate::host::Limited, discarded: serde_json::Value) -> Vec<u8> {
     let mut json = exec_json(out);
     json["discarded_writes"] = discarded;
     json.to_string().into_bytes()
 }
 
-/// One `exec` about to run: the agent, its unit and display, the command and its timeout.
 struct ExecRun<'a> {
     id: &'a str,
     unit: &'a str,
@@ -64,14 +51,6 @@ struct ExecRun<'a> {
 }
 
 impl DesktopManager {
-    /// Runs `sh -c <command>` as the agent in a transient unit with the desktop's sandbox, in
-    /// its home and on its display. At the timeout the `systemd-run` client's process group is
-    /// killed and the unit is stopped, which kills everything the command started.
-    ///
-    /// `req` may move the run to a folder under the home, make it a safe run (no network, no
-    /// display, writes discarded and listed under `discarded_writes`) or give it registry
-    /// access (vsock transport only). The options are resolved before anything of the run
-    /// reaches the host, and a safe run's overlay is always unmounted once it was mounted.
     pub(super) async fn exec(
         &self,
         id: &str,
@@ -92,7 +71,6 @@ impl DesktopManager {
         };
         let ran = self.run_exec_unit(&run, &opts).await;
         let result = match safe_run {
-            // Before `?`: the overlay is unmounted whether or not the unit ran.
             Some(safe_run) => {
                 let discarded = safe_run.finish(self).await;
                 safe_exec_result(&ran?, discarded)
@@ -105,7 +83,6 @@ impl DesktopManager {
         })
     }
 
-    /// The unit options of `req`, and the mounted overlay when it is a safe run.
     async fn exec_mode(
         &self,
         id: &str,
@@ -113,7 +90,6 @@ impl DesktopManager {
         req: &ExecRequest,
     ) -> Result<(ExecOpts, Option<SafeRun>), DesktopError> {
         let Some(cwd_rel) = req.cwd_rel.as_deref() else {
-            // Safe runs and registries are bound to a folder: without one, refuse.
             return if req.safe || req.registries {
                 Err(bad_input("malformed input arguments"))
             } else {
@@ -144,7 +120,6 @@ impl DesktopManager {
         ))
     }
 
-    /// Prepares the scratch and mounts the overlay of a safe run in the folder `cwd_rel`.
     async fn safe_mode(
         &self,
         id: &str,
@@ -157,7 +132,6 @@ impl DesktopManager {
         Ok((ExecMode::Safe(props), Some(run)))
     }
 
-    /// The registries mode of the folder `cwd_rel`; only the vsock transport has the relay.
     async fn registries_mode(&self, id: &str, cwd_rel: &str) -> Result<ExecMode, DesktopError> {
         if self.cfg.transport != Transport::Vsock {
             return Err(DesktopError::Policy(
@@ -168,7 +142,6 @@ impl DesktopManager {
         Ok(ExecMode::Registries(props))
     }
 
-    /// Caps the agent's slice, runs the unit of `run` and stops it when it timed out.
     async fn run_exec_unit(
         &self,
         run: &ExecRun<'_>,
@@ -178,9 +151,6 @@ impl DesktopManager {
         run_ok(self.host.as_ref(), &self.agent_slice_limits(id)).await?;
         let shared = self.shared_agents.lock().unwrap().contains(id);
         let (display, timeout_s) = (run.display, run.timeout_s);
-        // One line per exec, so a rollout can be checked from the VM's log: a daemon that has
-        // this change logs `unattended` for every exec; one that does not logs nothing here and
-        // ignores the Guard's flag (#860 F3).
         tracing::info!(
             user = %user_name(id),
             unit,
@@ -205,7 +175,6 @@ impl DesktopManager {
         Ok(out)
     }
 
-    /// The `systemd-run` invocation of one `exec`. Public for the tests that pin its sandbox.
     #[must_use]
     pub fn exec_unit(
         &self,
@@ -220,13 +189,11 @@ impl DesktopManager {
         self.exec_unit_with(id, unit, display, command, timeout_s, shared, &opts)
     }
 
-    /// Sandbox, limits and network rules shared by an agent's desktop unit and its `exec` units.
     pub(super) fn sandbox_props(&self, user: &str, shared: bool) -> Vec<String> {
         let ca_env = trust::ca_env(Path::new("/"));
         self.sandbox_props_with(user, shared, ca_env)
     }
 
-    /// [`Self::sandbox_props`] with the VM CA's environment (`ca_env`, empty when none).
     pub(super) fn sandbox_props_with(
         &self,
         user: &str,
@@ -258,7 +225,6 @@ impl DesktopManager {
             format!("TasksMax={}", self.cfg.tasks_max),
             format!("Environment=HOME={home}"),
             format!("Environment=PATH={home}/{AGENT_BIN_DIR}:{SYSTEMD_DEFAULT_PATH}"),
-            // The session script creates the cookie here; exec units connect with it.
             format!("Environment=XAUTHORITY={}", self.xauthority(user)),
         ];
         props
@@ -268,7 +234,6 @@ impl DesktopManager {
             .collect()
     }
 
-    /// `RestrictAddressFamilies` of the unit: IP families only where the egress relay exists.
     pub(super) fn address_families(&self) -> String {
         match self.cfg.transport {
             Transport::Tcp => "RestrictAddressFamilies=AF_UNIX".to_string(),
@@ -276,27 +241,14 @@ impl DesktopManager {
         }
     }
 
-    /// Network rules that apply on the vsock transport only. On tcp the guest has a NIC and the
-    /// IP properties rely on cgroup-BPF, so desktops stay AF_UNIX-only instead.
     pub(super) fn network_props(&self) -> Vec<String> {
         if self.cfg.transport != Transport::Vsock {
             return Vec::new();
         }
         vec![
-            // IP reaches loopback (the egress relay). Chromium is launched with
-            // --proxy-server=http://127.0.0.1:3128 (agent-vm/open-browser) to reach it.
             "IPAddressDeny=any".to_string(),
-            // Loopback plus the fake-IP pool, as one value made only of prefixes: in systemd 252
-            // keywords like `localhost` are valid only as the whole value, so they cannot be mixed.
             ip_allow_property(),
-            // Has no effect in the image: its systemd is built without BPF_FRAMEWORK, so this bind
-            // rule is accepted and not enforced. What keeps a unit off 127.0.0.1:3128 is the port
-            // floor the daemon sets at startup (`programs::raise_port_floor`), and the daemon
-            // holding the port.
             "SocketBindDeny=any".to_string(),
-            // Proxy env points at the relay (see above). NO_PROXY keeps loopback direct, so a test
-            // server on 127.0.0.1 is not sent to the relay. Node 24+ ignores the proxy env unless
-            // told to honour it.
             format!("Environment=HTTP_PROXY={EGRESS_PROXY_URL} HTTPS_PROXY={EGRESS_PROXY_URL} http_proxy={EGRESS_PROXY_URL} https_proxy={EGRESS_PROXY_URL} NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost NODE_USE_ENV_PROXY=1"),
         ]
     }

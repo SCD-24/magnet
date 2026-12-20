@@ -268,14 +268,12 @@ describe('createAnthropicAdapter', () => {
       cacheWrite1hTokens: 8,
     });
     expect(out.stopReason).toBe('tool_use');
-    // A thinking block without a signature cannot go back, so it is dropped.
     expect(out.content).toEqual([
       { type: 'reasoning', text: 'hmm', opaque_state: '{"signature":"sig"}' },
       { type: 'reasoning', text: '', opaque_state: '{"data":"enc"}' },
       { type: 'text', text: 'ok' },
       { type: 'tool_use', id: 'i', name: 'n', input: { a: 1 } },
     ]);
-    // Effort unset: a model that thinks by default returns no reasoning, as before effort existed.
     const plain = await adapter.generate(auth, req());
     expect(plain.content.map((b) => b.type)).toEqual(['text', 'tool_use']);
   });

@@ -19,7 +19,6 @@ const spec = {
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-// Skipped without DATABASE_URL: needs a migrated Postgres (migration 0016).
 describe.skipIf(!hasDb)('listTriggerSources (requires DATABASE_URL)', () => {
   const users = [unique(), unique()];
   const after = newId();

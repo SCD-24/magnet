@@ -1,6 +1,3 @@
-//! The `computer` tool's `run_job` action, a bounded background command seeded `write-reversible`:
-//! the Guard allows it on `internal:computer` without the intent judge, attended or unattended and
-//! with `net: "registries"`, and the user holding control blocks it like any other display action.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -14,27 +11,21 @@ use policy_guard::eval::{
 };
 use serde_json::{json, Value};
 
-/// The `run_job` tool reference the runtime proposes.
 const RUN_JOB: &str = "computer@1:run_job";
 
-/// The catalogue's only destination of the `computer` tool.
 const COMPUTER_DESTINATION: &str = "internal:computer";
 
-/// The reason the Guard refuses a high-risk action of an unattended task.
 const UNATTENDED_HIGH_RISK: &str = "unattended_high_risk";
 
-/// A `run_job` without network options.
 fn job_args() -> Value {
     json!({"name": "build", "command": "cargo test", "minutes": 30})
 }
 
-/// A `run_job` that installs from the package registries in a folder of the home.
 fn registry_job_args() -> Value {
     json!({"name": "build", "command": "cargo test", "minutes": 30,
            "net": "registries", "cwd": "~/project"})
 }
 
-/// The agent's `allow` grant of the `computer` tool.
 fn allow_grant() -> Grant {
     Grant {
         mode: GrantMode::Allow,
@@ -43,7 +34,6 @@ fn allow_grant() -> Grant {
     }
 }
 
-/// A granted, untainted, normal-mode call of `tool_ref` on `internal:computer`.
 fn ctx<'a>(
     tool_ref: &'a str,
     risk: RiskClass,
@@ -73,12 +63,10 @@ fn ctx<'a>(
     }
 }
 
-/// The stages' result for `ctx` with both gates enforcing.
 fn stages(ctx: &EvalCtx<'_>) -> Stage {
     run_stages(GateMode::Enforce, GateMode::Enforce, ctx)
 }
 
-/// The stages' result for `run_job` with `args`, attended or not.
 fn run_job_stage(args: &Value, unattended: bool) -> Stage {
     let grant = allow_grant();
     let domains = [COMPUTER_DESTINATION.to_string()];
@@ -86,7 +74,6 @@ fn run_job_stage(args: &Value, unattended: bool) -> Stage {
     stages(&EvalCtx { unattended, ..base })
 }
 
-/// Asserts `stage` is a final ALLOW that skips the judge and is not the unattended refusal.
 fn assert_allowed_without_judge(stage: &Stage) {
     let Stage::Done(d) = stage else {
         panic!("run_job must not wait on the intent judge: {stage:?}");
@@ -166,12 +153,6 @@ fn the_user_holding_control_blocks_run_job_as_it_blocks_exec() {
     assert_eq!(held(RUN_JOB), exec);
 }
 
-/// Deliberately narrowed: the Guard never reads a tool's risk class from the DB (it arrives over
-/// gRPC through `ToolRisk`, faked here as `write-reversible`, what the registry serves for
-/// `run_job`). The seeded class is covered by the seed-equality DB test
-/// (`packages/db` `first-party-tools.db.test.ts`), `first-party-tool-schemas.test.ts` and
-/// migration 0174, not here. This proves only that a `computer`-granted `run_job` proposed for a
-/// task stored `unattended = true` is not blocked (DB-gated on `DATABASE_URL`).
 #[tokio::test]
 async fn a_stored_unattended_task_proposing_run_job_is_not_blocked() {
     let Some(f) = Fixture::new(GateMode::Enforce).await else {
@@ -197,7 +178,6 @@ async fn a_stored_unattended_task_proposing_run_job_is_not_blocked() {
     f.seed.cleanup().await;
 }
 
-/// Every action name these tests propose: a grant without an action list covers none (#830).
 fn every_test_actions() -> Vec<String> {
     [
         "fetch",

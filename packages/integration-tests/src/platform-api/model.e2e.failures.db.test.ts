@@ -1,8 +1,3 @@
-/**
- * Model selection end to end on real Postgres, failure side: Vault outages, cross-tenant
- * isolation and concurrency. Same stack as model.e2e.db.test.ts (real routes, registry,
- * gateway, Vault store and provider adapters; only Vault and the providers are stubbed).
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ulid } from 'ulid';
 import { NEGATIVE_CACHE_TTL_MS } from '../../../../services/model-gateway/src/vault.js';
@@ -59,7 +54,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
       const user = await e2e.signIn();
       await connect(user, 'anthropic');
       e2e.vault.mode = 'unavailable';
-      // ListModels never trusts a cached miss, so it fails closed at once.
       expect((await e2e.api(user, 'GET', '/v1/models')).status).toBe(503);
       e2e.advanceStoreClock(NEGATIVE_CACHE_TTL_MS + 1);
 
@@ -104,7 +98,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
     });
 
     it('fails closed during an outage when a provider has no cached credential, even if another does', async () => {
-      // A "not connected" miss is trusted for NEGATIVE_CACHE_TTL_MS; once it has expired, an outage fails closed.
       const user = await e2e.signIn();
       await connect(user, 'anthropic');
       expect((await e2e.runStep(user)).error).toBeUndefined();
@@ -190,9 +183,6 @@ describe.skipIf(!process.env.DATABASE_URL)('model selection failures end to end'
       expect((await e2e.runStep(owner)).error).toBeUndefined();
       const before = await e2e.usage(owner);
 
-      // A row naming the owner's agent but belonging to another tenant, written the way
-      // event ingestion writes events: as its service role, under the other tenant's context.
-      // ingestion_insert_types (0112) admits only message.received, so the row is refused.
       const forged = e2e.asRole('event_ingestion_writer', other.userId, (c) =>
         c.query(
           `INSERT INTO event_log.event

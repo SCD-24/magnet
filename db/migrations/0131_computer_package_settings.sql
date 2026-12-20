@@ -1,7 +1,3 @@
--- Owning component: computer-runtime (schema computer; additive, idempotent).
--- One row per user holds the package settings. auto_reinstall says whether packages the user
--- already approved (computer.approved_package, 0077) are reinstalled on a reset VM without
--- asking; a missing row means the default, true.
 CREATE TABLE IF NOT EXISTS computer.user_package_settings (
   user_id public.ulid PRIMARY KEY,
   auto_reinstall boolean NOT NULL DEFAULT true,

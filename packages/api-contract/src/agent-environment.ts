@@ -1,14 +1,5 @@
-/**
- * Facts about the agent VM image (`deploy/docker/agent-vm.Dockerfile`), the source of the
- * generated environment description agents receive. Not user-editable. The command list is
- * mirrored in `fixtures/vm-base-commands.json` (read by the Rust image tests) and kept in sync
- * by `agent-environment.test.ts`; `infra/agent-vm-environment.test.ts` checks it against the Dockerfile.
- */
-
-/** A command agents may rely on. */
 export interface VmBaseCommand {
   readonly command: string;
-  /** Package the Dockerfile installs explicitly; null when no explicit install provides it. */
   readonly package: string | null;
 }
 
@@ -18,7 +9,6 @@ const installed = (command: string, pkg: string = command): VmBaseCommand => ({
   package: pkg,
 });
 
-/** Every command present in the built image. */
 export const VM_BASE_COMMANDS: readonly VmBaseCommand[] = [
   ...[
     'bash',
@@ -61,7 +51,6 @@ export const VM_BASE_COMMANDS: readonly VmBaseCommand[] = [
   installed('import', 'imagemagick'),
 ];
 
-/** Tools that are deliberately absent from the image. */
 export const VM_NOT_INSTALLED: readonly string[] = [
   'gcc',
   'g++',
@@ -77,7 +66,6 @@ export const VM_NOT_INSTALLED: readonly string[] = [
   'sudo',
 ];
 
-/** Short statements about the VM that agents have got wrong without them. */
 export const VM_FACTS: readonly string[] = [
   'Your desktop (Xvfb) is already running and DISPLAY is set for every exec command; start_program programs have no display unless you set display:true or desktop:true. Never install or start Xvfb.',
   'Your home folder (~) survives computer resets; everything outside it is restored from the image.',
@@ -87,10 +75,6 @@ export const VM_FACTS: readonly string[] = [
   "System packages can only be installed with the computer tool's install_packages action, which always needs the user's approval.",
 ];
 
-/**
- * The privilege facts for an agent the user has allowed exec_root, said in place of the
- * no-root fact of {@link VM_FACTS}.
- */
 export const ROOT_FACTS: readonly string[] = [
   'exec and programs run without root and there is no sudo.',
   'The user has allowed exec_root for you: it runs one command as root, asks the user each time unless they skip approvals, and reaches apt mirrors only. Use it only for system changes exec cannot make.',

@@ -37,7 +37,6 @@ describe('rail tooltip', () => {
 
   it('does not show for touch pointers', () => {
     const [atlas] = renderRail();
-    // jsdom has no PointerEvent, so the init dictionary would drop pointerType.
     const enter = createEvent.pointerEnter(atlas);
     Object.defineProperty(enter, 'pointerType', { value: 'touch' });
     fireEvent(atlas, enter);

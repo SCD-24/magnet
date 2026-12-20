@@ -33,7 +33,6 @@ function fakeApi(): Api {
   } as unknown as Api;
 }
 
-/** Keeps the agent lists like the session does, so the rail follows each change. */
 function Harness({ api, onUnauthorized }: { api: Api; onUnauthorized: () => void }) {
   const [active, setActive] = useState<Agent[]>([ATLAS, BOLT]);
   const [archived, setArchived] = useState<Agent[]>([CRUX]);

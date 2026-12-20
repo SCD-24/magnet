@@ -20,16 +20,13 @@ const QUESTION = 'Skip all approvals for this agent?';
 const VERIFIED = 'Verified. You can turn it on now.';
 const STEP_UP = "Confirm it's you to turn this on.";
 
-/** Props of AgentSkipAllSection. */
 export interface AgentSkipAllSectionProps {
   agentId: string;
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
-  /** Back from the step-up: the question opens again, and still needs both presses. */
   resumed: boolean;
 }
 
-/** The agent's outbound tools while the question is open; `failed` keeps the switch off. */
 function useAgentOutbound(gate: GateApi | undefined, agentId: string, open: boolean) {
   const [tools, setTools] = useState<OutboundTool[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -90,7 +87,6 @@ function Buttons(
   );
 }
 
-/** The step-up, verified or error sentence, announced as it appears. */
 function Note({ text }: { text: string }) {
   if (!text) return null;
   return (
@@ -107,7 +103,6 @@ function Question(props: QuestionProps) {
   useEffect(() => cancel.current?.focus(), []);
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
-    // Handled here: the agent panel must not also close on this Escape.
     event.preventDefault();
     event.stopPropagation();
     props.onCancel();
@@ -127,7 +122,6 @@ function Question(props: QuestionProps) {
   );
 }
 
-/** Writes the switch and reads the switches again; a missing step-up offers the redirect. */
 function useAgentSkipAll(props: AgentSkipAllSectionProps) {
   const { gate, status, reload } = useGate();
   const [open, setOpen] = useState(props.resumed);
@@ -159,7 +153,6 @@ interface SwitchProps {
   onOff: () => void;
 }
 
-/** Ticking only opens the question; unticking turns it off at once. */
 function Switch({ on, asking, onAsk, onOff }: SwitchProps) {
   const onChange = (event: ChangeEvent<HTMLInputElement>): void =>
     event.target.checked ? onAsk() : onOff();
@@ -171,13 +164,6 @@ function Switch({ on, asking, onAsk, onOff }: SwitchProps) {
   );
 }
 
-/**
- * The agent's own skip-all switch, in the agent panel while the gate enforces. Unlike the user's
- * switch it lifts the same asks for one agent only. Turning it on needs a ticked
- * acknowledgement and a press; turning it off needs neither.
- * @param props - the agent, step-up trigger, unauthorized handler and whether a step-up returned.
- * @returns the section, or nothing outside enforce mode.
- */
 export function AgentSkipAllSection(props: AgentSkipAllSectionProps) {
   const { gate, status, open, setOpen, note, needsStepUp, change, verify } = useAgentSkipAll(props);
   const on = status.skipAllAgentIds.includes(props.agentId);

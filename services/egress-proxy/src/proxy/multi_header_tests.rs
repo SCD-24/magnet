@@ -1,7 +1,3 @@
-//! Multi-header (`injections`) records on both forward paths: every header is
-//! injected, only secret values are scrubbed from response headers, and
-//! `respect_existing_auth` answers to any of the record's names.
-
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -22,19 +18,16 @@ use crate::proxy::{serve, ProxyState};
 use crate::test_util::{fake_server, http_response, now, raw, test_config, Calls, Harness, Log};
 use crate::vm::route_select::Route;
 
-/// The record's own header; [`FAKE_SECRET`] is its value.
 const KEY: &str = "X-Api-Key";
 const SECOND_SECRET: &str = "second-secret-value";
 const PUBLIC_ID: &str = "app-id-public";
 
 type Extra = Vec<(&'static str, &'static str, bool)>;
 
-/// One public header besides the record's own: two headers in all.
 fn two() -> Extra {
     vec![("X-App-Id", PUBLIC_ID, false)]
 }
 
-/// Three more, `Authorization` among them: four headers in all.
 fn four() -> Extra {
     vec![
         ("X-Api-Secret", SECOND_SECRET, true),
@@ -43,8 +36,6 @@ fn four() -> Extra {
     ]
 }
 
-/// [`FakeStore`] whose records inject [`KEY`] and also carry `extra`, as a
-/// decoded `injections` record does.
 struct Multi {
     inner: FakeStore,
     extra: Extra,
@@ -82,7 +73,6 @@ impl CredentialStore for Multi {
     }
 }
 
-/// Echoes a secret extra value and a public one back in response headers.
 fn echo_reply() -> String {
     let headers = format!(
         "X-Leak: {FAKE_SECRET}\r\nX-Echo-Secret: {SECOND_SECRET}\r\nX-Echo-Public: {PUBLIC_ID}\r\n"
@@ -90,7 +80,6 @@ fn echo_reply() -> String {
     http_response("200 OK", &headers, "ok")
 }
 
-/// Every header of the record, lower-cased as the upstream log is.
 fn wanted(extra: &Extra) -> Vec<String> {
     let own = format!("{KEY}: {FAKE_SECRET}");
     let rest = extra.iter().map(|(n, v, _)| format!("{n}: {v}"));
@@ -106,8 +95,6 @@ fn assert_all_injected(up: &str, extra: &Extra) {
     }
 }
 
-/// Echoes of the record's secret values are dropped, the echo of its public
-/// value kept. [`SECOND_SECRET`] is scrubbed only when `extra` marks it secret.
 fn assert_scrubbed(text: &str, extra: &Extra) {
     let lower = text.to_ascii_lowercase();
     assert_lacks(&lower, &["fake-secret-value", "x-leak"]);
@@ -168,9 +155,6 @@ fn get_with(header: &str) -> String {
     format!("GET / HTTP/1.1\r\nHost: {UP}\r\n{header}Connection: close\r\n\r\n")
 }
 
-/// The client sends one of the record's two names: nothing is injected, the
-/// client's header is kept, secrets are still scrubbed and `cred_match` is
-/// `client_auth`. Sending neither injects both.
 #[tokio::test]
 async fn respect_existing_auth_keeps_the_client_header_when_one_of_two_names_is_sent() {
     capture_logs();
@@ -222,7 +206,6 @@ async fn respect_existing_auth_keeps_the_client_header_when_one_of_two_names_is_
     assert_all_injected(&seen(&r.log)[0], &two());
 }
 
-/// A token-path proxy over `store` in front of an upstream answering `reply`.
 async fn service_over(store: Multi, reply: String) -> Harness {
     let (upstream, log) = fake_server(move |_| reply.clone()).await;
     let sk = SigningKey::generate("k1");
@@ -261,7 +244,6 @@ async fn service_path_injects_two_and_four_headers_and_scrubs_only_secret_values
     }
 }
 
-/// Echoes every secret and the public value in the body and one secret in a header.
 fn body_echo_reply() -> String {
     let body = format!(
         "bad credential {FAKE_SECRET}; key {key}; second {SECOND_SECRET}; app {PUBLIC_ID}; \
@@ -271,7 +253,6 @@ fn body_echo_reply() -> String {
     http_response("200 OK", &format!("X-Leak: {FAKE_SECRET}\r\n"), &body)
 }
 
-/// The body of a raw HTTP/1.1 response with its chunk framing removed.
 fn dechunked(text: &str) -> String {
     let (head, mut rest) = text.split_once("\r\n\r\n").unwrap_or((text, ""));
     let mut body = String::new();
@@ -286,8 +267,6 @@ fn dechunked(text: &str) -> String {
     format!("{head}\r\n\r\n{body}")
 }
 
-/// T7 (M11): on the token path no secret value of the record is in the body or a header of
-/// the response; a `secret: false` value is kept, and the upstream was asked for no coding.
 #[tokio::test]
 async fn service_path_scrubs_secret_values_from_the_response_body() {
     for extra in [two(), four()] {
@@ -314,8 +293,6 @@ async fn service_path_scrubs_secret_values_from_the_response_body() {
     }
 }
 
-/// F1 (Low): a response header echoing only the bare token (no `Bearer `) is dropped too: the
-/// header check uses the same derived forms as the body scrubber. The body still reaches the caller.
 #[tokio::test]
 async fn service_path_drops_a_response_header_that_echoes_the_bare_token() {
     for extra in [two(), four()] {
@@ -338,7 +315,6 @@ async fn service_path_drops_a_response_header_that_echoes_the_bare_token() {
     }
 }
 
-/// A body in a content coding cannot be scrubbed, so it is refused, not relayed.
 #[tokio::test]
 async fn service_path_refuses_an_encoded_body_it_cannot_scrub() {
     let store = multi("127.0.0.1", Some("127.0.0.1"), two());
@@ -351,7 +327,6 @@ async fn service_path_refuses_an_encoded_body_it_cannot_scrub() {
     assert_lacks(&text, &["not-really-gzip"]);
 }
 
-/// Without a credential the body is relayed as is, `Content-Length` and coding included.
 #[tokio::test]
 async fn without_a_credential_the_body_is_relayed_untouched() {
     let reply = http_response(

@@ -1,8 +1,3 @@
--- Owning component: memory-engine (schema brain; additive, idempotent).
--- threshold holds one tunable serving threshold per (user, name) inside a floor/ceiling band;
--- threshold_change is its append-only change log; lesson_link ties a fix's member lessons into a
--- roll-up per (user, fix, error_class). Also adds the tuning cursor, the lesson roll-up marks and
--- the analogy mark on the served log. Every table carries user_id under forced RLS (as 0115).
 CREATE TABLE IF NOT EXISTS brain.threshold (
   user_id public.ulid NOT NULL,
   name text NOT NULL,
@@ -51,7 +46,6 @@ ALTER TABLE brain.threshold_change FORCE ROW LEVEL SECURITY;
 ALTER TABLE brain.lesson_link ENABLE ROW LEVEL SECURITY;
 ALTER TABLE brain.lesson_link FORCE ROW LEVEL SECURITY;
 
--- Explicit WITH CHECK (as in 0115) so a write can never carry another tenant's user_id.
 DROP POLICY IF EXISTS tenant_isolation ON brain.threshold;
 CREATE POLICY tenant_isolation ON brain.threshold
   USING (user_id = current_setting('app.user_id', true))

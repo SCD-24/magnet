@@ -1,12 +1,9 @@
-//! Evaluation tests for the worker-executed `rooms@` tool on `internal:rooms`.
-
 use serde_json::json;
 
 use super::*;
 
 const ROOMS_DEST: &str = "internal:rooms";
 
-/// A rooms action; `destination` and `domains` default to the legitimate pairing.
 struct RoomsCase {
     tool_ref: &'static str,
     destination: &'static str,
@@ -17,7 +14,6 @@ struct RoomsCase {
 }
 
 impl RoomsCase {
-    /// A read-risk case, as list and read are; a write sets `risk` itself.
     fn new(tool_ref: &'static str) -> Self {
         Self {
             tool_ref,
@@ -29,7 +25,6 @@ impl RoomsCase {
         }
     }
 
-    /// A `rooms@1:post` case: a reversible write on the rooms destination.
     fn post() -> Self {
         Self {
             risk: RiskClass::WriteReversible,
@@ -131,9 +126,6 @@ fn a_tainted_post_asks_like_any_hand_off() {
 
 #[test]
 fn a_read_risk_post_gets_no_rooms_read_skip() {
-    // A caller that labels post as READ: the read skip does not apply, so the judge decides.
-    // With a judge ALLOW the guard allows it, and the worker executes it. Tightening past this
-    // needs a catalog check in hard.rs or the caller, outside this file set.
     let c = RoomsCase::new("rooms@1:post");
     let allow = c.eval(JudgeResult::Allow);
     assert_eq!(allow.outcome, Outcome::Allow);

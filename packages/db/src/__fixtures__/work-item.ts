@@ -2,7 +2,6 @@ import type pg from 'pg';
 import { expect } from 'vitest';
 import { fixture, expectDenied, randomUlid } from './db.js';
 
-/** Shared rows and helpers of the DB-gated tests of the work-item store (0260). */
 const GIT_SHA_LENGTH = 40;
 export const STORE_FILE = '0260_work_item_store.sql';
 export const PG_NOT_NULL_VIOLATION = '23502';
@@ -18,7 +17,6 @@ export const TABLES = ['work_item', 'work_item_access', 'work_item_fact'];
 
 export type Row = Record<string, unknown>;
 
-/** The INSERT statement and parameters for `row` into runtime.`table`. */
 export function insertSql(table: string, row: Row): [string, unknown[]] {
   const cols = Object.keys(row);
   const params = cols.map((_, i) => `$${i + 1}`).join(', ');
@@ -28,13 +26,11 @@ export function insertSql(table: string, row: Row): [string, unknown[]] {
   ];
 }
 
-/** Inserts `row` into runtime.`table`. */
 export async function insert(c: pg.Client, table: string, row: Row): Promise<void> {
   const [sql, params] = insertSql(table, row);
   await c.query(sql, params);
 }
 
-/** Expects the insert of `row` into runtime.`table` to fail with `code`. */
 export async function expectInsertRefused(
   c: pg.Client,
   table: string,
@@ -45,7 +41,6 @@ export async function expectInsertRefused(
   await expectDenied(c, sql, params, code);
 }
 
-/** Expects the insert of `row` to fail on the named constraint. */
 export async function expectConstraint(
   c: pg.Client,
   table: string,
@@ -58,7 +53,6 @@ export async function expectConstraint(
   await c.query('ROLLBACK TO refused');
 }
 
-/** A work_item row for `user`; `extra` overrides or adds columns. */
 export function itemRow(user: string, extra: Row = {}): Row {
   return {
     id: randomUlid(),
@@ -69,25 +63,21 @@ export function itemRow(user: string, extra: Row = {}): Row {
   };
 }
 
-/** Inserts an item and returns its id. */
 export async function addItem(c: pg.Client, user: string, extra: Row = {}): Promise<string> {
   const row = itemRow(user, extra);
   await insert(c, 'work_item', row);
   return row['id'] as string;
 }
 
-/** A done item's columns. */
 export const DONE = (at = 'now()'): Row => ({
   state: 'done',
   done_at: new Date(at === 'now()' ? Date.now() : at),
 });
 
-/** A work_item_access row. */
 export function accessRow(user: string, item: string, extra: Row = {}): Row {
   return { item_id: item, user_id: user, agent_id: OTHER, via: 'handoff', ...extra };
 }
 
-/** A work_item_fact row. */
 export function factRow(user: string, item: string, extra: Row = {}): Row {
   return {
     id: randomUlid(),
@@ -100,19 +90,16 @@ export function factRow(user: string, item: string, extra: Row = {}): Row {
   };
 }
 
-/** Row count of a query (`SELECT count(*)::int AS n ...`). */
 export async function count(c: pg.Client, sql: string, params: unknown[] = []): Promise<number> {
   return (await c.query<{ n: number }>(sql, params)).rows[0]?.n ?? -1;
 }
 
-/** Row count of runtime.`table` in the current tenant, for `item` when given. */
 export async function countOf(c: pg.Client, table: string, item?: string): Promise<number> {
   if (item === undefined) return count(c, `SELECT count(*)::int AS n FROM runtime.${table}`);
   const col = table === 'work_item' ? 'id' : 'item_id';
   return count(c, `SELECT count(*)::int AS n FROM runtime.${table} WHERE ${col} = $1`, [item]);
 }
 
-/** Whether `runtime.work_ref_ok` accepts the pair. */
 export async function refOk(
   c: pg.Client,
   kind: string | null,

@@ -1,6 +1,3 @@
-//! Follow-ups to `handoff_lift.rs`, through the public handlers (DB-gated on `DATABASE_URL`):
-//! what a tainted `files@1:write` decides in enforce whatever path it names, and a tainted
-//! hand-off of an unattended run passing while the woken agent's fetch of a new host is refused.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -13,7 +10,6 @@ use policy_guard::config::GateMode;
 use policy_guard::eval::gate::{REASON_UNATTENDED, STAGE_GATE};
 use policy_guard::eval::REASON_HANDOFF_LIFTED;
 
-/// Paths a files write may name: outside the agent's folder, and a folder of that name inside it.
 const PATHS: [&str; 5] = [
     "/shared/x",
     "uploads/x",
@@ -22,7 +18,6 @@ const PATHS: [&str; 5] = [
     "/uploads/x",
 ];
 
-/// A web-tainted `files@1:write` naming `path`.
 fn tainted_write(f: &Fixture, path: &str) -> ActionRequest {
     let mut req = f.seed.request();
     req.taint = vec!["web".into()];
@@ -102,7 +97,6 @@ async fn an_unattended_tainted_hand_off_passes_and_the_woken_agents_new_host_fet
     assert_eq!(handed.reason, REASON_HANDOFF_LIFTED);
     assert_eq!(f.seed.count_rows("policy.approval").await, 0);
 
-    // The woken agent has its own grants (web_fetch), not the sender's delegation targets.
     f.h.deps.principals = f.h.principals.clone();
     f.read_tools();
     let mut fetch = f.fetch();

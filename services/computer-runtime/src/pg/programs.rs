@@ -1,6 +1,3 @@
-//! `ProgramStore` over `computer.vm_program_owner` and the owner-fact functions (migrations
-//! 0102 and 0269). Every tenant-scoped statement runs under the VM user's `app.user_id`.
-
 use async_trait::async_trait;
 use sqlx::Row;
 
@@ -32,7 +29,6 @@ fn holding_of(row: &sqlx::postgres::PgRow) -> Result<HoldingTask, sqlx::Error> {
 }
 
 impl PgStore {
-    /// Runs `sql` under `user_id`, binding `binds` as text.
     async fn program_write(
         &self,
         user_id: &str,
@@ -48,7 +44,6 @@ impl PgStore {
         tx.commit().await.map_err(|e| backend(&e))
     }
 
-    /// The owner rows `filter` selects under `user_id`.
     async fn program_owners(
         &self,
         user_id: &str,
@@ -69,7 +64,6 @@ impl PgStore {
             .map_err(|e| backend(&e))
     }
 
-    /// The boolean `function` answers for `agent_id` under `user_id`.
     async fn owner_fact(
         &self,
         function: &'static str,
@@ -97,8 +91,6 @@ impl ProgramStore for PgStore {
         now: i64,
         until: i64,
     ) -> Result<(), StoreError> {
-        // One statement, so two starts racing each other both count. EXCLUDED.epoch is the value
-        // the column default drew for this statement, on a new row and on an existing one alike.
         let sql = "INSERT INTO computer.vm_program_owner \
                    (vm_id, agent_id, user_id, starts_open, start_until) \
                    VALUES ($1::text, $2::text, $3::text, 1, $5::text::bigint) \
@@ -155,7 +147,6 @@ impl ProgramStore for PgStore {
     }
 
     async fn clear_vm(&self, vm: &VmRow, now: i64) -> Result<(), StoreError> {
-        // In one statement: a read of the version first could pass just before a takeover.
         let sql = "DELETE FROM computer.vm_program_owner WHERE vm_id = $1::text \
                    AND NOT (starts_open > 0 AND start_until > $2::text::bigint) \
                    AND EXISTS (SELECT 1 FROM computer.vm \
@@ -166,7 +157,6 @@ impl ProgramStore for PgStore {
     }
 
     async fn list_vms(&self, after: &str, limit: i64) -> Result<Vec<IdleVm>, StoreError> {
-        // Cross-tenant like `list_idle`: only the SECURITY DEFINER function sees every tenant.
         let rows = sqlx::query(
             "SELECT id::text AS id, user_id::text AS user_id \
              FROM computer.list_program_vms($1::text, $2::bigint::int)",

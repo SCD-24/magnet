@@ -121,7 +121,6 @@ describe.skipIf(!DATABASE_URL)('agent message caps against postgres', () => {
       expect(over.status === 'rejected' ? over.error : '').toContain('fanout_limit');
       expect(await messageCount(fanTaskId)).toBe(MAX_FAN_OUT);
 
-      // A retry of an already-written send is not counted against the cap.
       expect(await send(request(fanTaskId, retryId))).toMatchObject({
         status: 'sent',
         duplicate: true,

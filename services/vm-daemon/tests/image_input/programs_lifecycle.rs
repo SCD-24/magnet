@@ -1,11 +1,7 @@
-//! Proofs on the built image of when a program ends: one that backgrounds or daemonises itself
-//! keeps running, the namespace's first process reaps its orphans, and the status survives.
-
 use serde_json::Value;
 
 use super::*;
 
-/// A real daemon: double fork, new session, standard fds on `/dev/null`, then serves `PORT`.
 const DOUBLE_FORK_DAEMON: &str = r#"
 import http.server, os, sys
 if os.fork(): os._exit(0)
@@ -16,8 +12,6 @@ for fd in (0, 1, 2): os.dup2(null, fd)
 http.server.HTTPServer(("127.0.0.1", PORT), http.server.SimpleHTTPRequestHandler).serve_forever()
 "#;
 
-/// A daemon that keeps asking for threads for 3 s, so it holds the program at `TasksMax`, then says
-/// how many it was refused and stays.
 const CAP_HOG: &str = r#"
 import os, threading, time
 if os.fork(): os._exit(0)
@@ -35,12 +29,9 @@ with open(os.environ["HOME"] + "/capped", "w") as f: f.write(str(refused))
 time.sleep(616)
 "#;
 
-/// Orphans 100 children, each one a zombie unless PID 1 reaps it, then stays running.
 const ORPHAN_MAKER: &str =
     "i=0; while [ $i -lt 100 ]; do (true &); i=$((i+1)); done; echo orphaned; sleep 614";
 
-/// The wrapper's processes and a foreground `sleep`, comfortably: `unshare`, the init, 3 shells
-/// and the logger's shell and `head`, with a margin. 100 unreaped orphans would be far above it.
 const LOW_PIDS: u32 = 16;
 
 fn answers(vm: &Vm, port: u16) -> bool {
@@ -49,7 +40,6 @@ fn answers(vm: &Vm, port: u16) -> bool {
     sh(vm, &probe).ok()
 }
 
-/// What the daemon says about the agent's programs, by name.
 async fn state_of(vm: &Vm, id: &str, name: &str) -> Option<String> {
     let listed = input(vm, id, 0, "list_programs", &[]).await.unwrap();
     let listed: Value = serde_json::from_slice(&listed).unwrap();
@@ -58,14 +48,11 @@ async fn state_of(vm: &Vm, id: &str, name: &str) -> Option<String> {
     Some(found["state"].as_str().unwrap().to_string())
 }
 
-/// The file `name` of the unit's cgroup, read on the VM.
 fn cgroup_read(vm: &Vm, unit: &str, name: &str) -> String {
     let cgroup = show(vm, unit, "ControlGroup");
     sh(vm, &format!("cat /sys/fs/cgroup{cgroup}/{name}")).must("read the cgroup")
 }
 
-/// How many of the agent's processes on the VM are zombies. Scans all of `/proc`, because a zombie
-/// has already left its cgroup's `cgroup.procs`.
 fn zombies_of(vm: &Vm, id: &str) -> usize {
     let uid = exec(vm, &["id", "-u", &user_of(id)]).must("id -u");
     let script = format!(
@@ -75,8 +62,6 @@ fn zombies_of(vm: &Vm, id: &str) -> usize {
     sh(vm, &script).must("count the zombies").parse().unwrap()
 }
 
-/// The server must keep answering after the start returned, be listed as running, and be gone
-/// after `stop_program`.
 async fn assert_stays_up_until_stopped(vm: &Vm, id: &str, name: &str, command: &str, port: u16) {
     let unit = start_program(vm, id, name, command);
     wait_until("the server to answer", || answers(vm, port));

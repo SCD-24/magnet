@@ -1,5 +1,3 @@
-//! The guard's supersede and the runtime's claim of one decision serialize on the decision's
-//! advisory lock, over the guard-to-runtime chain. DB-gated on `DATABASE_URL`.
 mod chain;
 #[path = "../../policy-guard/tests/common/mod.rs"]
 mod guard_common;
@@ -19,7 +17,6 @@ fn the_runtime_claim_takes_the_guards_decision_lock() {
     );
 }
 
-/// How long a claim or supersede that must still be blocked on the decision lock gets to finish.
 const STILL_WAITING: Duration = Duration::from_millis(300);
 
 #[tokio::test]
@@ -29,7 +26,6 @@ async fn a_claim_waits_for_a_supersede_holding_the_decision_lock_and_then_is_exp
     };
     let req = c.click();
     let allow = c.allowed(&req).await;
-    // A supersede in flight: it holds the decision's lock and has not committed yet.
     let mut supersede = c.seed.tx().await;
     sqlx::query(policy_guard::store::DECISION_LOCK_SQL)
         .bind(&allow.decision_id)
@@ -88,7 +84,6 @@ async fn a_supersede_after_a_committed_claim_supersedes_nothing() {
             .unwrap(),
         "a started claim keeps its decision"
     );
-    // The same supersede does take a decision nothing claimed.
     assert!(store
         .supersede_expired_allow(&c.seed.user, &free.decision_id, 0)
         .await
@@ -103,7 +98,6 @@ async fn a_supersede_waits_for_a_claim_holding_the_decision_lock() {
     };
     let req = c.click();
     let allow = c.allowed(&req).await;
-    // A claim in flight: it holds the decision's lock and has not committed its row yet.
     let mut claim = c.seed.tx().await;
     sqlx::query(computer_runtime::pg::DECISION_LOCK_SQL)
         .bind(&allow.decision_id)

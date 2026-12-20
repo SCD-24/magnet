@@ -1,5 +1,3 @@
-//! Temporal signal client and `UserDirectory` client against in-process stub servers.
-// tonic stubs return `Result<_, tonic::Status>`; that shape is fixed by tonic.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -188,7 +186,6 @@ async fn account_status_maps_replies_and_errors() {
     assert!(matches!(down, ClientError::Unavailable(_)));
 }
 
-/// mTLS material for a Temporal client issued by `ca`, verified as `server_name`.
 fn temporal_material(ca: &TestCa, server_name: Option<&str>) -> TemporalTlsMaterial {
     let svid = ca.issue("spiffe://magnet.local/policy-guard");
     TemporalTlsMaterial {
@@ -199,7 +196,6 @@ fn temporal_material(ca: &TestCa, server_name: Option<&str>) -> TemporalTlsMater
     }
 }
 
-/// A stub Temporal frontend that requires a client certificate issued by `ca`.
 async fn temporal_mtls(ca: &TestCa, calls: Arc<AtomicUsize>) -> u16 {
     let svid = ca.issue("spiffe://magnet.local/temporal");
     let server = MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem());
@@ -218,7 +214,6 @@ async fn connect_tls_signals_over_mtls() {
     let ca = TestCa::new();
     let calls = Arc::new(AtomicUsize::new(0));
     let port = temporal_mtls(&ca, calls.clone()).await;
-    // No scheme: https is implied and the host name is verified.
     let client = TemporalSignals::connect_tls(
         &format!("{TEST_DNS_NAME}:{port}"),
         "magnet-ns",
@@ -227,7 +222,6 @@ async fn connect_tls_signals_over_mtls() {
     .unwrap()
     .with_retry(NO_WAIT);
     client.signal_approval("T1", "A1", true).await.unwrap();
-    // An IP address verified against the configured server name.
     let named = TemporalSignals::connect_tls(
         &format!("https://127.0.0.1:{port}"),
         "magnet-ns",
@@ -248,7 +242,6 @@ async fn an_mtls_frontend_rejects_a_client_without_a_trusted_certificate() {
     let calls = Arc::new(AtomicUsize::new(0));
     let port = temporal_mtls(&ca, calls.clone()).await;
     let url = format!("https://{TEST_DNS_NAME}:{port}");
-    // TLS that trusts the server but presents no client certificate.
     let no_cert = Endpoint::from_shared(url.clone())
         .unwrap()
         .tls_config(ClientTlsConfig::new().ca_certificate(Certificate::from_pem(ca.ca_pem())))
@@ -256,14 +249,10 @@ async fn an_mtls_frontend_rejects_a_client_without_a_trusted_certificate() {
         .connect_lazy();
     let req =
         guard_proto::temporal::api::workflowservice::v1::SignalWorkflowExecutionRequest::default();
-    // Under TLS 1.3 the server's refusal may surface as a handshake or a stream error;
-    // either way the call fails and the handler never runs.
     let refused = WorkflowServiceClient::new(no_cert)
         .signal_workflow_execution(req)
         .await;
     assert!(refused.is_err(), "{refused:?}");
-    // A client certificate from another CA (whose CA it also trusts, so the server is refused
-    // too): the handshake fails and the signal is never delivered.
     let other = TestCa::new();
     let mut foreign = temporal_material(&other, None);
     foreign.ca_pem = ca.ca_pem().into_bytes();

@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** Reading the task, starting it and knowing the repository. */
 const START: readonly string[] = [
   'Use this to build one task of a plan: as the lead doing it yourself, or as a sub-agent ' +
     'given that task.',
@@ -30,7 +29,6 @@ const START: readonly string[] = [
     'range is <start>..HEAD.',
 ];
 
-/** The user's settings and standards, as plan__show returns them. */
 const RULES_OF_USER: readonly string[] = [
   'Settings and standards. Call plan__show with view: brief: it returns settings and, when ' +
     'the user has any, standards.',
@@ -47,7 +45,6 @@ const RULES_OF_USER: readonly string[] = [
     'magnet refuses one, ask for fewer minutes or split the work.',
 ];
 
-/** Finding, reading and changing the code. */
 const BUILD: readonly string[] = [
   '5. Find the code. files__grep takes a pattern and a path (the working folder, such as ' +
     '~/src/app) and returns path:line:text. files__glob finds files by name with a pattern ' +
@@ -80,7 +77,6 @@ const BUILD: readonly string[] = [
   '   - Follow the style of the code around you and of the rule files.',
 ];
 
-/** Running checks and reading capped output. */
 const CHECK: readonly string[] = [
   "10. Run the checks: the task's done_when, and the build, test and lint commands that " +
     'cover your files. Run each with computer__exec: command, cwd set to the working folder, ' +
@@ -105,7 +101,6 @@ const CHECK: readonly string[] = [
     'with the same cwd, never with files__read.',
 ];
 
-/** Committing, scanning for secrets, blocking and reporting. */
 const FINISH: readonly string[] = [
   '12. Commit, on the branch of step 4.',
   '   - Look at your change with `devflow git -- diff` and `devflow git -- status --short`.',
@@ -172,7 +167,6 @@ const FINISH: readonly string[] = [
   'Report only what you saw. A check you did not run is not a pass: write it as not run.',
 ];
 
-/** dev-implement: building one plan task, as the lead or as a sub-agent. */
 export const DEV_IMPLEMENT: DevSkill = {
   key: 'dev-implement',
   name: 'dev-implement',

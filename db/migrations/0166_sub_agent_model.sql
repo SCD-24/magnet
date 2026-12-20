@@ -1,8 +1,3 @@
--- Owning component: operational-store (per-sub-agent model choice; additive, idempotent).
--- Records the model tier a sub-agent ran on, who picked it, and what the decision cost. Every
--- column is nullable, so rows written before this migration read as null. platform_api_reader
--- already holds table-level SELECT on runtime.sub_agent (0147), which covers new columns, so
--- no column grant is added here. runtime_service's write grant is also table-level (0147).
 ALTER TABLE runtime.sub_agent
   ADD COLUMN IF NOT EXISTS model_tier text,
   ADD COLUMN IF NOT EXISTS model_provider text,

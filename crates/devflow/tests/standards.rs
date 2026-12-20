@@ -1,5 +1,3 @@
-//! `devflow standards check`: file, function and nesting limits from a rules JSON.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -15,7 +13,6 @@ fn devflow(dir: &Path, home: &Path, args: &[&str]) -> Output {
         .expect("devflow runs")
 }
 
-/// An empty repo (only `.git`), a separate HOME, and the files written into the repo.
 fn repo_with(files: &[(&str, String)]) -> (TempDir, TempDir) {
     let repo = TempDir::new().expect("temp repo");
     let home = TempDir::new().expect("temp home");
@@ -33,7 +30,6 @@ fn check(repo: &TempDir, home: &TempDir, file: &str, rules: &str) -> (i32, Strin
     (out.status.code().expect("exit code"), text)
 }
 
-/// A Rust function of `body` statement lines.
 fn rust_fn(name: &str, body: usize) -> String {
     let lines = "    let _x = 1;\n".repeat(body);
     format!("fn {name}() {{\n{lines}}}\n")

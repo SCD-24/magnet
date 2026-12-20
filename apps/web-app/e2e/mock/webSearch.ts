@@ -19,23 +19,14 @@ const KEY_HINT_LENGTH = 4;
 const BAD_KEY = 'bad-key';
 
 interface State {
-  /** The deployment has a search provider. */
   available: boolean;
-  /** The listing carries no `webSearch` field at all, as an older server's does. */
   legacy: boolean;
-  /** The user stored a key; the last characters of it are the hint. */
   hint: string | null;
-  /** When the stored key was saved (ISO). */
   connectedAt: string;
-  /** GET /v1/agents/:id/tools lists web_search for the agents the mock serves. */
   toolEnabled: boolean;
-  /** The agents' tool list holds routines; PUT /v1/agents/:id/tools switches it. */
   routinesTool: boolean;
-  /** Actions of the agents' skills grant; PUT /v1/agents/:id/tools tracks them (propose included). */
   skillsActions: string[];
-  /** Definition version served by the tools routes; each PUT that changes the tools adds one. */
   toolsVersion: number;
-  /** Every PUT api-key body received, for assertions. */
   saved: string[];
   removals: number;
 }
@@ -55,7 +46,6 @@ const initial = (): State => ({
 
 let state = initial();
 
-/** Restores the default: no search provider, no key, no tool. */
 export function resetWebSearch(): void {
   state = initial();
 }
@@ -153,7 +143,6 @@ async function putKey(req: Parameters<Handler>[0], res: Parameters<Handler>[1]):
   sendJson(res, STATUS_OK, row);
 }
 
-/** Echoes the requested mode as the provider's row. */
 async function putAuthMode(
   req: Parameters<Handler>[0],
   res: Parameters<Handler>[1],
@@ -174,27 +163,12 @@ async function putAuthMode(
   });
 }
 
-/**
- * Serves PUT /v1/model-providers/:provider/auth-mode, the provider's mode switch.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the auth mode.
- */
 export const handleAuthMode: Handler = (req, res, url) => {
   const match = req.method === 'PUT' ? AUTH_MODE_PATH.exec(url.pathname) : null;
   if (match) void putAuthMode(req, res, decodeURIComponent(match[1] as string));
   return Boolean(match);
 };
 
-/**
- * Serves the web search key routes: the model provider listing (with the `webSearch` state when
- * the control made search available), PUT/DELETE of the key, and the agent tool list.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to web search.
- */
 export const handleWebSearch: Handler = (req, res, url) => {
   const { pathname } = url;
   if (req.method === 'GET' && pathname === PROVIDERS) {
@@ -239,16 +213,6 @@ async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1
   res.writeHead(STATUS_NO_CONTENT).end();
 }
 
-/**
- * Test-only routes: POST /__mock/web-search with { available?, connected?, toolEnabled?, routinesTool?, legacy? }
- * sets the web search state (nothing is available by default, so the Settings row is hidden);
- * GET /__mock/web-search returns { saved, removals, connected }. POST /__mock/reset restores the
- * defaults.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the control.
- */
 export const handleWebSearchControl: Handler = (req, res, url) => {
   if (url.pathname !== CONTROL) return false;
   if (req.method === 'GET') {

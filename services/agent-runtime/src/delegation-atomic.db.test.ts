@@ -11,7 +11,6 @@ const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 const INSERT_TASK = /INSERT INTO runtime\.task/;
 
-/** A runtime_service pool; when `failTaskInserts`, every runtime.task insert on it fails. */
 function runtimePool(failTaskInserts: boolean): pg.Pool {
   const pool = new pg.Pool({ connectionString: DATABASE_URL });
   pool.on('connect', (c) => {
@@ -79,7 +78,6 @@ describe.skipIf(!DATABASE_URL)('delegation row, event and child task commit toge
   const query = <R extends pg.QueryResultRow>(sql: string, params: unknown[]) =>
     withUserContext(admin, userId, async (c) => (await c.query<R>(sql, params)).rows);
 
-  /** The delegation rows and agent.message events written under the request id. */
   const writtenFor = async (requestId: string) => ({
     messages: await query<{ id: string }>(
       'SELECT id FROM runtime.agent_message WHERE sender_agent_id = $1 AND idempotency_key = $2',
@@ -114,8 +112,6 @@ describe.skipIf(!DATABASE_URL)('delegation row, event and child task commit toge
   it(
     "never adopts a task another path created for the delegation event's key",
     async () => {
-      // The delegation's message and event ids are the first two ids it draws; a plain wake task
-      // (no parent, depth 0) already holds the key of each, as an older runtime would create.
       const preset = [ulid(), ulid()];
       const queue = [...preset];
       const newId = () => queue.shift() ?? ulid();

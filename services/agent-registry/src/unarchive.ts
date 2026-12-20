@@ -11,14 +11,6 @@ const unarchiveSchema = z.object({
   expectedVersion: z.number().int().min(1),
 });
 
-/**
- * Unarchive an agent: status becomes 'active' and archived_at is cleared, so it receives work
- * again. Unarchiving an agent that is not archived is a no-op that returns it.
- * @param client - scoped client.
- * @param req - request.
- * @returns the restored Agent message init.
- * @throws ConnectError NotFound (unknown or another user's), Aborted version_conflict.
- */
 export async function unarchiveAgentTx(client: pg.PoolClient, req: unknown): Promise<AgentInit> {
   const { agentId, expectedVersion } = parseInput(unarchiveSchema, req);
   const agent = await loadAgent(client, agentId, true);

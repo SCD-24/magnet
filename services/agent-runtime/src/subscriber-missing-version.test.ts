@@ -79,7 +79,6 @@ describe('subscriber: an agent with no active definition version (#678)', () => 
 
   it('gives up at the cap with an alert, then still handles the later event', async () => {
     const t = setup(2);
-    // drain() reports failures through its retry timer, not a rejection: pass until the cap.
     await t.sub.drain();
     await t.sub.drain();
     expect(t.alerts.record).toHaveBeenCalledTimes(1);

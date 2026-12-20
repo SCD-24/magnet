@@ -1,20 +1,14 @@
-//! Tests of the reviewer's fixed tool set: each allowed ref passes, and every other call is
-//! refused with its reason.
-
 use serde_json::{json, Value};
 
 use super::reviewer::review_spawn_check;
 use super::{reviewer_check, Decision, REVIEWER_REFS, STAGE_HARD};
 
-/// The one reviewer ref with argument limits.
 const EXEC: &str = "computer@1:exec";
 
-/// A BLOCK at stage `hard_rules` with `reason`.
 fn refused(reason: &str) -> Decision {
     Decision::block(STAGE_HARD, reason)
 }
 
-/// A safe exec in a named folder, without network.
 fn safe_exec() -> Value {
     json!({"command": "ls", "cwd": "~/repo", "safe": true})
 }
@@ -74,10 +68,8 @@ fn an_exec_that_is_not_a_safe_run_is_refused() {
     }
 }
 
-/// A valid review id: 26 characters.
 const REVIEW_ID: &str = "01JD0000000000000000000000";
 
-/// Spawn arguments with `tools`, and `review_id` when given.
 fn spawn_args(review_id: Option<Value>, tools: &Value) -> Value {
     let mut args = json!({"skills": [], "tools": tools});
     if let Some(id) = review_id {
@@ -86,7 +78,6 @@ fn spawn_args(review_id: Option<Value>, tools: &Value) -> Value {
     args
 }
 
-/// The spawn tools of the eight reviewer actions.
 fn reviewer_tools() -> Value {
     json!([
         {"tool_id": "computer", "actions": ["exec"]},

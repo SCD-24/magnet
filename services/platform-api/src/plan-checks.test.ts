@@ -19,15 +19,12 @@ const CHECK_URL = `/v1/plans/${PLAN}/checks/unit`;
 const SETTING_URL = `/v1/plans/${PLAN}/checks/setting`;
 const ROLE_SQL = 'SET LOCAL ROLE platform_api_plans';
 
-/** A refusal as the pg driver raises it for RAISE EXCEPTION. */
 const refusal = (message: string) => Object.assign(new Error(message), { code: 'P0001' });
 
-/** What `runtime.dev_settings_for` answers for a repository: its no_checks value, if any. */
 function repoValues(noChecks: unknown) {
   return noChecks === undefined ? {} : { no_checks: { value: noChecks, source: 'repo' } };
 }
 
-/** A pool whose plan lookup answers `plan` and whose function call answers `fn`. */
 function pool(
   plan: unknown[] = [{ id: PLAN, repo_key: REPO_KEY }],
   fn: () => unknown = () => [{}],
@@ -47,7 +44,6 @@ function request(method: string, url: string, body: unknown) {
   return Object.assign(Readable.from(raw), { method, url }) as unknown as IncomingMessage;
 }
 
-/** Sends one request through dispatchPlans; the flag is on unless `deps` says otherwise. */
 async function call(
   p: ReturnType<typeof fakePool>,
   method: string,
@@ -71,7 +67,6 @@ async function call(
   };
 }
 
-/** An approved check as the checks query reads it. */
 const approvedRow = (extra: Record<string, unknown> = {}) => ({
   ...{ id: 'unit', tier: 'fast', command: 'pnpm test', script_text: 'vitest run' },
   ...{ script_sha256: HASH_A, approval_hash: HASH_A, paths: ['src'], affected_command: null },
@@ -79,7 +74,6 @@ const approvedRow = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-/** A pending proposal as the proposals query reads it: it replaces the approved `unit`. */
 const proposalRow = (extra: Record<string, unknown> = {}) => ({
   ...{ check_id: 'unit', approval_hash: HASH_B, tier: 'fast', command: 'pnpm test:unit' },
   ...{ script_text: '', paths: [], affected_command: null, report_path: null, timeout_s: 600 },
@@ -99,7 +93,6 @@ const resultRow = {
   ...{ script_changed: false, output_tail: 'FAIL' },
 };
 
-/** The plan row as the detail query reads it. */
 const planRow = {
   ...{ id: PLAN, agent_id: ulid(), repo_key: REPO_KEY, repo_label: 'team/app', status: 'open' },
   ...{ status_reason: null, question: null, request: 'r', goal: 'g', out_of_scope: '' },
@@ -115,7 +108,6 @@ const planRow = {
   ...{ thread_ids: [], created_at: AT, updated_at: AT },
 };
 
-/** The health of a repository whose health queries found no run. */
 const EMPTY_HEALTH = {
   ...{ state: 'ok', slowest_tests: [], flaky_tests: [] },
   ...{ flaky_checks: [], over_budget: [] },
@@ -129,7 +121,6 @@ interface DetailRows {
   results?: unknown[];
 }
 
-/** A pool whose detail and check queries answer by the table they read. */
 function detailPool(rows: DetailRows) {
   return fakePool({
     handler: (sql) => {

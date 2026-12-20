@@ -9,7 +9,6 @@ const NO_CLIENT: ControlHolder = { holder: 'unknown', clientAbsent: true };
 const FAILED_READ: ControlHolder = { holder: 'unknown', clientAbsent: false };
 const SLICES = CONTROL_WAIT_TOTAL_MS / CONTROL_WAIT_MS;
 
-/** A waiter whose slices end as `signals` says (false: timed out), counting them. */
 function waiter(signals: boolean[]): ControlWaiter & { slices: number } {
   const w = {
     slices: 0,
@@ -22,7 +21,6 @@ function waiter(signals: boolean[]): ControlWaiter & { slices: number } {
   return w;
 }
 
-/** A lock reader answering `answers` in order, repeating the last. */
 function reader(answers: ControlHolder[]) {
   let i = 0;
   return () => Promise.resolve(answers[Math.min(i++, answers.length - 1)] ?? NO_CLIENT);

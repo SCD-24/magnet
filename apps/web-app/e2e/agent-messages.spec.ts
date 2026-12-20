@@ -66,7 +66,6 @@ function conversation(page: Page, handle: string): Locator {
   return page.getByRole('region', { name: `Conversation with ${handle}` });
 }
 
-/** Opens triage-bot's conversation with a live stream; logs page errors and dialogs. */
 async function open(page: Page, request: Request) {
   const errors = collectPageErrors(page);
   const dialogs: string[] = [];
@@ -78,11 +77,6 @@ async function open(page: Page, request: Request) {
   return { app, errors, dialogs, page };
 }
 
-/**
- * Seeds the mock's thread history, delivers one live message from the second agent to the open
- * agent, with its own sender thread, to reach the sender link and opens the sender's chat, which
- * loads that history.
- */
 async function openHistory(page: Page, request: Request, seeds: Record<string, unknown>[]) {
   const opened = await open(page, request);
   const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { agentMessages: seeds } });
@@ -215,8 +209,6 @@ async function checkHostile({ page, request }: { page: Page; request: Request })
 }
 
 async function checkUnknown({ app, errors, page }: Opened): Promise<void> {
-  // Unknown senders carry a sender thread, so no link proves the unknown-sender guard. The
-  // known sender's delegation (ghost-2) records the viewed thread as its sender thread, so it links.
   const withThread = (m: AgentMessageFixture) =>
     ({ ...item(app.threadId, m), sender_thread_id: SENDER_THREAD_ID }) as never;
   app.push(withThread(message('ghost-1', 'From nowhere.', { from: 'deleted-agent' })));

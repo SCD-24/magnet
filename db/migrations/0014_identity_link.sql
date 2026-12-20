@@ -1,13 +1,8 @@
--- Owning component: operational-store (schema registry; links users to OIDC subjects).
 ALTER TABLE registry."user" ADD COLUMN IF NOT EXISTS oidc_issuer text;
 ALTER TABLE registry."user" ADD COLUMN IF NOT EXISTS oidc_subject text;
 CREATE UNIQUE INDEX IF NOT EXISTS user_oidc_identity_key
   ON registry."user" (oidc_issuer, oidc_subject);
 
--- registry."user" is FORCE RLS keyed on app.user_id, which is unknown before
--- the identity is resolved. These functions (SECURITY DEFINER, owned by
--- registry_owner) need access first; the current_user check holds only inside
--- them (or an explicit SET ROLE), never in an ordinary tenant session.
 DROP POLICY IF EXISTS identity_link ON registry."user";
 CREATE POLICY identity_link ON registry."user" FOR ALL TO registry_owner
   USING (current_user = 'registry_owner')
@@ -22,8 +17,6 @@ AS $$
   WHERE u.oidc_issuer = p_issuer AND u.oidc_subject = p_subject
 $$;
 
--- Returns the existing user for (issuer, subject) or inserts one. A username
--- collision with another user appends a numeric suffix.
 CREATE OR REPLACE FUNCTION registry.ensure_user(
   p_id public.ulid, p_issuer text, p_subject text, p_username text
 )

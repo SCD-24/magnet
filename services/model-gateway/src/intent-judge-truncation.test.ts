@@ -24,7 +24,6 @@ function req(over: Partial<JudgeRequest> = {}): JudgeRequest {
   } as JudgeRequest;
 }
 
-/** The marker the guard writes when it cuts the action summary (bytes). */
 const GUARD_MARKER = '\n…[truncated, 12 bytes omitted]';
 
 describe('buildJudgePrompt truncation markers (#889)', () => {

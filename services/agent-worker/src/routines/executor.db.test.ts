@@ -16,14 +16,12 @@ const ROUTINES_TOOL = { toolRef: 'routines@1:list' };
 
 describe.skipIf(!process.env['DATABASE_URL'])('routine reads (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
-  // The worker's own role cannot read scheduling.routine; the executor switches role itself.
   const worker = new pg.Pool({ connectionString: dbUrl });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   afterAll(async () => {
     await Promise.all([worker.end(), admin.end()]);
   });
 
-  /** A fresh user owning agents `a` (the caller) and `other`, each with one routine. */
   async function seed() {
     const [userId, a, other] = [ulid(), ulid(), ulid()] as const;
     const mine = await withUserContext(admin, userId, async (c) => {

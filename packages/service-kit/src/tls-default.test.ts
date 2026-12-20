@@ -4,24 +4,11 @@ import { connect, TLSSocket } from 'node:tls';
 import type { ConnectionOptions, TLSSocketOptions } from 'node:tls';
 import { describe, expect, it } from 'vitest';
 
-/**
- * Pins what Node's own TLS offers when no service code sets any TLS option (N1 in
- * docs/security/pqc-status.md): the hybrid key exchange X25519MLKEM768 first, with a classical
- * fallback. Handshakes run in memory over a stream pair, so no socket is bound.
- *
- * If this fails after a Node or dependency change, Node services have stopped offering the hybrid
- * group. Do not edit the expectation: decide whether to set an explicit group list instead.
- *
- * `getEphemeralKeyInfo()` only names a TLS group (instead of returning `{}`) from Node 24.19.0, but
- * the hybrid group is offered and negotiated from 24.5.0 (OpenSSL 3.5). The cases that do not need
- * the name prove the same thing from the ClientHello and from a client restricted to the group.
- */
-
 const HYBRID_GROUP = 'X25519MLKEM768';
-const HYBRID_GROUP_ID = 0x11ec; // IANA TLS supported group X25519MLKEM768
+const HYBRID_GROUP_ID = 0x11ec;
 const X25519_GROUP_ID = 0x001d;
 const CLASSICAL_GROUP = 'X25519';
-const SERVER_NAME = 'localhost'; // a SAN of __fixtures__/test-server.crt
+const SERVER_NAME = 'localhost';
 const NAME_REPORTED_FROM = [24, 19, 0] as const;
 
 const fx = (name: string): Buffer =>
@@ -38,11 +25,9 @@ function reportsGroupName(): boolean {
 interface Negotiated {
   protocol: string | null;
   group: string | undefined;
-  /** First bytes the client wrote: its ClientHello record. */
   clientHello: Buffer;
 }
 
-/** Handshake client and server in memory; options are merged over the bare defaults. */
 async function handshake(
   server: Partial<TLSSocketOptions>,
   client: Partial<ConnectionOptions>,
@@ -68,7 +53,6 @@ async function handshake(
   });
   try {
     await Promise.all([waitFor(serverTls, 'secure'), waitFor(clientTls, 'secureConnect')]);
-    // Only a client socket reports the key exchange; the server returns null.
     const info = clientTls.getEphemeralKeyInfo() as { name?: string } | null;
     return {
       protocol: clientTls.getProtocol(),
@@ -90,15 +74,13 @@ function waitFor(socket: TLSSocket, event: 'secure' | 'secureConnect'): Promise<
   });
 }
 
-/** The group ids in the `supported_groups` and `key_share` extensions of a ClientHello record. */
 function offeredGroups(record: Buffer): { supported: number[]; keyShares: number[] } {
   const SUPPORTED_GROUPS = 10;
   const KEY_SHARE = 51;
-  // record header 5, handshake header 4, version 2, random 32, then the variable-length fields
   let pos = 5 + 4 + 2 + 32;
-  pos += 1 + record.readUInt8(pos); // session id
-  pos += 2 + record.readUInt16BE(pos); // cipher suites
-  pos += 1 + record.readUInt8(pos); // compression methods
+  pos += 1 + record.readUInt8(pos);
+  pos += 2 + record.readUInt16BE(pos);
+  pos += 1 + record.readUInt8(pos);
   const end = pos + 2 + record.readUInt16BE(pos);
   pos += 2;
   const out = { supported: [] as number[], keyShares: [] as number[] };
@@ -119,7 +101,7 @@ function offeredGroups(record: Buffer): { supported: number[]; keyShares: number
 
 describe('Node TLS default key exchange (PQC-4)', () => {
   it('names the hybrid group on a TLS 1.3 handshake when neither side sets a TLS option', async (ctx) => {
-    if (!reportsGroupName()) ctx.skip(); // Node < 24.19.0 returns {}; the next cases cover it
+    if (!reportsGroupName()) ctx.skip();
     const result = await handshake({}, {});
     expect(result.protocol).toBe('TLSv1.3');
     expect(result.group).toBe(HYBRID_GROUP);

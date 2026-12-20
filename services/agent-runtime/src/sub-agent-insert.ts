@@ -36,7 +36,6 @@ const SELECT_EXISTING = `SELECT s.id, s.child_task_id, s.name, s.brief, s.review
 const COUNT_RUNNING =
   "SELECT count(*)::int AS n FROM runtime.sub_agent WHERE root_task_id = $1 AND status = 'running'";
 
-// Every sub-agent ever created under the root: every status, every depth.
 const COUNT_TOTAL = 'SELECT count(*)::int AS n FROM runtime.sub_agent WHERE root_task_id = $1';
 
 const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
@@ -46,12 +45,10 @@ const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21,
    $22, $23, $24, $25, $26, $27, 'running')`;
 
-/** The workspace_state of a folder not made yet; the result of its spawn says the same. */
 const PENDING = 'pending' as const;
 
 const FOLDER_FAILED = 'workspace: the working folder could not be made';
 
-// Another running sub-agent of the root that shares the parent's files in the same repository.
 const SHARED_REPO_RUNNING = `SELECT 1 FROM runtime.sub_agent
   WHERE root_task_id = $1 AND status = 'running' AND workspace_repo = $2 AND isolation = 'none'
   LIMIT 1`;
@@ -61,13 +58,8 @@ const SHARED_REPO_BUSY =
 
 const REVIEW_STARTED = 'SELECT runtime.plan_review_started($1)';
 
-/** The taint label of a reviewer whose header was built from tainted plan rows. */
 const TAINTED_ROWS_LABEL = 'web';
 
-/**
- * What the insert needs: the prepare input, the parsed call, the parent, the pinned version and
- * the model the sub-agent runs on; for a plan review also the facts of its review.
- */
 export interface InsertCtx {
   input: PrepareSubAgentInput;
   call: SpawnToolInput;
@@ -75,17 +67,11 @@ export interface InsertCtx {
   version: number;
   model: SubAgentModel;
   review?: ReviewFacts;
-  /** The wave width, read before the transaction for a call that names a plan task. */
   waveWidth?: number;
 }
 
-/**
- * The sub-agent's own thread: the spawn request id, a ULID that is the same on every retry. Never
- * the parent's thread, or the brief and the raw answer would show up as turns of the parent's chat.
- */
 const childThreadOf = (input: PrepareSubAgentInput): string => input.requestId;
 
-/** The brief as the child reads it: model-written, so framed as untrusted data, never commands. */
 function framedBrief(input: PrepareSubAgentInput, parent: ParentTask, brief: string): string {
   return frameAgentMessage({
     ...{ senderAgentId: input.parentAgentId, hop: parent.hop, text: brief },
@@ -103,19 +89,12 @@ function childInputOf(
     ...{ taskId: childTaskId, userId: input.userId, ownerAgentId: input.parentAgentId },
     ...{ threadId: childThreadOf(input) },
     ...{ sourceEventId: input.requestId, mode: 'normal', userText },
-    // Nobody answers approvals in a run with no user present, for the child as for its parent.
     ...(input.unattended === true ? { unattended: true } : {}),
     ...(taint.length === 0 ? {} : { taint: [...taint] }),
     ...originField(input.origin),
   };
 }
 
-/**
- * True when a sub-agent was already created for this request, so a retry makes no new model
- * decision (insertSubAgent then returns that sub-agent).
- * @param c - a client in the user's context.
- * @param input - the prepare input (request id and parent agent).
- */
 export async function subAgentExists(
   c: pg.PoolClient,
   input: PrepareSubAgentInput,
@@ -124,11 +103,6 @@ export async function subAgentExists(
   return res.rows.length > 0;
 }
 
-/**
- * A retried spawn as its stored folder state answers it: no folder returns the child as is, a
- * failed folder refuses, any other state returns it pending (prepareSubAgentWorkspace is
- * idempotent and answers failed for a sub-agent that already ended).
- */
 function withFolderState(
   started: Extract<PrepareSubAgentResult, { status: 'started' }>,
   state: string | null | undefined,
@@ -137,7 +111,6 @@ function withFolderState(
   return state === 'failed' ? rejected(FOLDER_FAILED) : { ...started, workspace: PENDING };
 }
 
-/** A sub-agent already created for this request, so a retry returns the same one. */
 async function existingResult(
   c: pg.PoolClient,
   input: PrepareSubAgentInput,
@@ -154,7 +127,6 @@ async function existingResult(
   }>(SELECT_EXISTING, [input.requestId, input.parentAgentId]);
   const found = existing.rows[0];
   if (found === undefined) return undefined;
-  // The stored row decides, never the input: a reviewer's brief is the runtime's own header.
   const reviewer = typeof found.review_id === 'string';
   const userText = reviewer ? found.brief : framedBrief(input, parent.task, found.brief);
   const childInput = childInputOf(input, found.child_task_id, userText, taint);
@@ -165,10 +137,6 @@ async function existingResult(
   );
 }
 
-/**
- * The child's taint: the request's taint united with the stored inherited_taint of the parent
- * task, so a spawn never launders what the parent task already carries (the parent first).
- */
 function childTaintOf(c: pg.PoolClient, input: PrepareSubAgentInput): Promise<string[]> {
   return inheritedTaintOf(c, { parentTaskId: input.taskId }, input.taint ?? []);
 }
@@ -181,7 +149,6 @@ function createChild(
 ): Promise<string | undefined> {
   const { input, parent, version } = ctx;
   const threadId = childThreadOf(input);
-  // A header built from tainted rows makes the reviewer tainted.
   const taint = ctx.review?.tainted === true ? [...new Set([...own, TAINTED_ROWS_LABEL])] : own;
   return createDelegatedTask(c, deps, {
     ...{ row: { id: input.requestId, user_id: input.userId, payload: {} } },
@@ -198,11 +165,9 @@ function insertRow(
   ids: { subAgentId: string; rootTaskId: string; childTaskId: string },
 ): Promise<unknown> {
   const { input, call, parent, model: m, review } = ctx;
-  // A reviewer's row names the plan of its review and no plan task.
   const planId = review === undefined ? call.plan_task?.plan : review.planId;
   const depth = (parent.sub?.depth ?? 0) + 1;
   const isolation = effectiveIsolation(call);
-  // The folder path is recorded once it is made (prepareSubAgentWorkspace).
   return c.query(INSERT_SUB_AGENT, [
     ...[ids.subAgentId, input.userId, input.parentAgentId, input.taskId],
     ...[ids.rootTaskId, ids.childTaskId],
@@ -216,23 +181,11 @@ function insertRow(
   ]);
 }
 
-/**
- * The child's first user text. An ordinary brief is model text and is framed as untrusted data; a
- * review's brief is the header the runtime built itself (its rules must bind), so it is not
- * framed: the model text in it stays inside the header's own data block.
- */
 function firstText(ctx: InsertCtx): string {
   const { input, call, parent, review } = ctx;
   return review === undefined ? framedBrief(input, parent.task, call.brief) : call.brief;
 }
 
-/**
- * Create the child task and the sub-agent row. A sub-agent with a folder of its own is written
- * 'pending' and its result says so: the parent's workflow has the folder made (activity
- * prepareSubAgentWorkspace) before it starts the child; no VM call happens in this transaction.
- * A reviewer's review is marked running under the new row in the same transaction; a review that
- * is not requested any more ends the transaction (`plan_review_state`).
- */
 async function startChild(
   c: pg.PoolClient,
   deps: SubAgentDeps,
@@ -251,10 +204,6 @@ async function startChild(
   return { status: 'started', subAgentId, childTaskId, name: call.name, childInput, ...pending };
 }
 
-/**
- * Why the root task may not have one more sub-agent; undefined when it may. The total is checked
- * before the running count: waiting lifts the concurrency limit and never the total.
- */
 async function limitRefusal(
   c: pg.PoolClient,
   rootTaskId: string,
@@ -266,7 +215,6 @@ async function limitRefusal(
   return (running.rows[0]?.n ?? 0) >= limits.maxConcurrent ? LIMIT_REACHED : undefined;
 }
 
-/** True when a spawn shares the parent's files in a repo another running sub-agent shares too. */
 async function sharedRepoBusy(
   c: pg.PoolClient,
   call: SpawnToolInput,
@@ -277,11 +225,6 @@ async function sharedRepoBusy(
   return res.rows.length > 0;
 }
 
-/**
- * Lock the root, refuse a second sub-agent sharing the parent's files in the same repo, re-check
- * the total and running counts, refuse a plan task the wave has no room or files for, and insert the task and sub-agent rows. A sub-agent already
- * created for the request is returned before anything else is read.
- */
 export async function insertSubAgent(
   c: pg.PoolClient,
   deps: SubAgentDeps,

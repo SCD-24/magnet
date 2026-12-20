@@ -2,7 +2,6 @@ type Listener = (event: { matches: boolean }) => void;
 type ReducedMotion = typeof import('./reducedMotion');
 type FrameClock = typeof import('./frameClock');
 
-/** Fresh modules per test: the media query is cached for the life of the page. */
 function load(): ReducedMotion & Pick<FrameClock, 'subscribeFrames'> {
   jest.resetModules();
   const clock = jest.requireActual<FrameClock>('./frameClock');

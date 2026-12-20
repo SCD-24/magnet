@@ -34,7 +34,6 @@ describe.skipIf(!process.env.DATABASE_URL)('re-pin listed servers against Postgr
     await pool.end();
   });
 
-  /** A user with a github server pinned from `connector`. */
   async function pinned(connector: ListedConnector) {
     const userId = newUlid();
     const conn = await conns.createConnection(

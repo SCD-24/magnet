@@ -1,7 +1,5 @@
-/** How long a credential-handle presence lookup is cached (invalidated on put/delete). */
 export const PRESENCE_CACHE_TTL_MS = 30_000;
 
-/** Shape of the KV v2 metadata response fields used for a presence check. */
 export interface KvMeta {
   data?: {
     current_version?: unknown;
@@ -9,11 +7,6 @@ export interface KvMeta {
   };
 }
 
-/**
- * True when the metadata's current version exists, is not destroyed and is not deleted.
- * @param meta - KV v2 metadata response body.
- * @param nowMs - current time in epoch ms (a scheduled future deletion is still live).
- */
 export function isLive(meta: KvMeta | null | undefined, nowMs: number): boolean {
   const current = meta?.data?.current_version;
   if (typeof current !== 'number' || current < 1) return false;
@@ -25,7 +18,6 @@ export function isLive(meta: KvMeta | null | undefined, nowMs: number): boolean 
   return Number.isFinite(at) && at > nowMs;
 }
 
-/** Bounded TTL cache of handle presence; the oldest entry is evicted beyond `max`. */
 export function createPresenceCache(now: () => number, max: number) {
   const map = new Map<string, { present: boolean; expires: number }>();
   const read = (key: string): boolean | undefined => {
@@ -40,7 +32,6 @@ export function createPresenceCache(now: () => number, max: number) {
   };
   return {
     drop: (key: string): boolean => map.delete(key),
-    /** Serve a cached answer, else fetch; the result is cached only if `gen` did not change meanwhile. */
     async load(key: string, gen: () => number, fetchPresent: () => Promise<boolean>) {
       const hit = read(key);
       if (hit !== undefined) return hit;

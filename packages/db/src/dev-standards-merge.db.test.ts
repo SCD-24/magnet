@@ -24,7 +24,6 @@ type Merged = {
   repo: { sha256: string; state: string; loosens: Entry[]; updated_at: string } | null;
 };
 
-/** Runs runtime.dev_standards_effect(base, repo) as the owner. */
 async function effect(c: pg.Client, base: unknown, repo: unknown): Promise<Effect> {
   const rows = await asOwner<{ r: Effect }>(
     c,
@@ -35,7 +34,6 @@ async function effect(c: pg.Client, base: unknown, repo: unknown): Promise<Effec
   return rows[0]!.r;
 }
 
-/** Writes the standards doc of `user` at `scope` ('' for the user, else the agent id). */
 async function setStandards(c: pg.Client, scopeId: string, doc: unknown): Promise<void> {
   await asOwner(c, A, SETTING_SQL, [
     A,
@@ -45,7 +43,6 @@ async function setStandards(c: pg.Client, scopeId: string, doc: unknown): Promis
   ]);
 }
 
-/** Stores `doc` as the repo standards of A through repo_standard_put. */
 async function putRepo(c: pg.Client, doc: unknown): Promise<void> {
   await asOwner(c, A, 'SELECT runtime.repo_standard_put($1, $2, $3, $4::jsonb)', [
     A,
@@ -55,7 +52,6 @@ async function putRepo(c: pg.Client, doc: unknown): Promise<void> {
   ]);
 }
 
-/** Answers runtime.dev_standards_merged for A, AGENT and the repo. */
 async function merged(c: pg.Client, repo: string | null = REPO): Promise<Merged> {
   const rows = await asOwner<{ r: Merged }>(
     c,
@@ -66,7 +62,6 @@ async function merged(c: pg.Client, repo: string | null = REPO): Promise<Merged>
   return rows[0]!.r;
 }
 
-/** Sets the approval columns of A's repo row as the table owner (decide is 0217). */
 async function approve(c: pg.Client, list: Entry[]): Promise<void> {
   await asOwner(
     c,
@@ -290,7 +285,6 @@ describe.skipIf(!dbUrl)('dev_standards_repo_ok (0216, integration)', () => {
   const OK_SQL = `SELECT runtime.dev_standards_repo_ok(r, $1) AS r
     FROM runtime.repo_standard r WHERE r.repo_key = $2`;
 
-  /** Answers repo_ok for A's row and `pending`. */
   async function ok(c: pg.Client, pending: Entry[]): Promise<boolean> {
     const rows = await asOwner<{ r: boolean }>(c, A, OK_SQL, [JSON.stringify(pending), REPO]);
     return rows[0]!.r;

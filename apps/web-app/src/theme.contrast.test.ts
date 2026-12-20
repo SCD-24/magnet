@@ -4,7 +4,6 @@ import { join } from 'node:path';
 const css = readFileSync(join(__dirname, 'theme.css'), 'utf8');
 const settingsCss = readFileSync(join(__dirname, 'settings.css'), 'utf8');
 
-/** Custom properties in a declaration block, comments removed. */
 function customProps(block: string): Record<string, string> {
   const props: Record<string, string> = {};
   const stripped = block.replace(/\/\*[\s\S]*?\*\//g, '');
@@ -21,12 +20,10 @@ function channel(hex: string, offset: number): number {
   return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
 }
 
-/** WCAG relative luminance of a #rrggbb colour. */
 export function luminance(hex: string): number {
   return 0.2126 * channel(hex, 1) + 0.7152 * channel(hex, 3) + 0.0722 * channel(hex, 5);
 }
 
-/** WCAG contrast ratio between two #rrggbb colours. */
 export function contrast(a: string, b: string): number {
   const la = luminance(a);
   const lb = luminance(b);
@@ -50,20 +47,16 @@ describe('theme text contrast (WCAG AA)', () => {
       ['--color-text-2', '--color-surface-2'],
       ['--color-text', '--color-accent-soft'],
       ['--color-text-2', '--color-accent-soft'],
-      // Account page: helper text on a card, and the label of a blocked submit button.
       ['--color-text-2', '--color-border-subtle'],
       ['--color-text', '--color-approval-bg'],
       ['--color-text-2', '--color-approval-bg'],
       ['--color-warning', '--color-surface'],
-      // Markdown replies (#268): link text on the agent bubble, hover link, table header.
       ['--color-accent', '--color-bubble-agent'],
       ['--color-accent-strong', '--color-bubble-agent'],
       ['--color-text', '--color-surface-2'],
       ['--color-text-2', '--color-bubble-agent'],
-      // Gate banner link and the skip-all question's error on the approval background.
       ['--color-accent-strong', '--color-approval-bg'],
       ['--color-destructive', '--color-approval-bg'],
-      // Sub-agent status labels on the sub-agents card.
       ['--color-accent', '--color-surface'],
       ['--color-positive', '--color-surface'],
       ['--color-destructive', '--color-surface'],
@@ -85,7 +78,6 @@ describe('theme text contrast (WCAG AA)', () => {
   });
 });
 
-/** The `{ ... }` body of the rule in `source` whose selector list is exactly `selector`. */
 function ruleBody(source: string, selector: string): string {
   const start = source.indexOf('\n' + selector + ' {');
   if (start < 0) return '';

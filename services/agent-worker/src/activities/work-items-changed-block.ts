@@ -1,7 +1,6 @@
 import { userUlid, workItemStateSchema } from '@magnet/runtime-contracts';
 import type { RunContext, WorkItemChange } from '@magnet/runtime-contracts';
 
-/** Most lines the block shows, whatever the context holds. */
 export const WORK_ITEMS_CHANGED_MAX_LINES = 10;
 
 const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
@@ -13,12 +12,10 @@ const INTRO =
   'Only ids, states and handles are shown here; the items themselves are not.';
 const OUTRO = 'Use work_item show for details.';
 
-/** A handle for the plain line: an allowlist, so no markup, entity, quote or whitespace survives. */
 function plainName(value: string): string {
   return value.replace(/[^A-Za-z0-9._-]/g, '').slice(0, HANDLE_MAX);
 }
 
-/** The change if every field has its expected shape; undefined otherwise (the line is dropped). */
 function checked(change: WorkItemChange): WorkItemChange | undefined {
   const ok =
     userUlid.safeParse(change.itemId).success &&
@@ -32,7 +29,6 @@ function checked(change: WorkItemChange): WorkItemChange | undefined {
   return ok ? change : undefined;
 }
 
-/** One line: ids, enums, the revision, the actor and a time, built from checked fields only. */
 function line(change: WorkItemChange): string {
   const handle = plainName(change.actorHandle ?? '');
   const actor = handle === '' ? `agent ${change.actorId}` : `@${handle}`;
@@ -47,15 +43,6 @@ function line(change: WorkItemChange): string {
   return `- item ${change.itemId} rev ${String(change.rev)}: ${change.from} → ${change.to} by ${actor} at ${change.at}${note}`;
 }
 
-/**
- * The `<work_items_changed>` block: work items another agent changed that this agent is a party
- * to (see agent-runtime context-work-items.ts). Every value is re-checked here (ids as ULIDs,
- * states against the enum, the time as ISO, the handle by allowlist) and the block holds at most
- * WORK_ITEMS_CHANGED_MAX_LINES lines, so a malformed or oversized context cannot put free text or
- * markup in it. It never holds an item's title, ref or fact. Empty when nothing is left to show.
- * @param context - the run context built by agent-runtime.
- * @returns the block, or an empty string.
- */
 export function workItemsChangedBlock(context: RunContext): string {
   const lines = (context.workItemsChanged ?? [])
     .flatMap((c) => checked(c) ?? [])

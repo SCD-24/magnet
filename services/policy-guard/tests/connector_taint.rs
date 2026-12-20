@@ -1,7 +1,3 @@
-//! MCP tool calls and taint: a connector result taints in every gate mode, no approved host lifts
-//! the taint ASK, and an irreversible or spending call always asks; only a skip-all, which counts
-//! the call approved, lets either through. Pure evaluation, no database.
-
 use policy_guard::config::GateMode;
 use policy_guard::eval::gate::DestinationFacts;
 use policy_guard::eval::switches::{skip_all_decision, GateSwitches, REASON_AGENT_SKIP_ALL_LIFTED};
@@ -62,8 +58,6 @@ fn allow_grant() -> Grant {
     }
 }
 
-/// The decision of `risk` for a tainted agent whose grant allows the call, in `mode`, under
-/// `switches` when one skips all.
 fn decide_under(risk: RiskClass, mode: GateMode, switches: GateSwitches) -> Decision {
     let (args, grant) = (Value::Null, allow_grant());
     let (taint, domains) = (vec!["web".to_string()], vec![HOST.to_string()]);
@@ -77,7 +71,6 @@ fn decide_under(risk: RiskClass, mode: GateMode, switches: GateSwitches) -> Deci
     }
 }
 
-/// [`decide_under`] with every switch off.
 fn decide(risk: RiskClass, mode: GateMode) -> Decision {
     decide_under(risk, mode, GateSwitches::default())
 }
@@ -160,7 +153,6 @@ fn a_read_mcp_call_does_not_hit_the_connector_always_ask() {
     }
 }
 
-/// Every action name these tests propose: a grant without an action list covers none (#830).
 fn every_test_actions() -> Vec<String> {
     [
         "fetch",

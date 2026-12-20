@@ -1,16 +1,3 @@
-/**
- * The health of a plan's checks (plan-check-health.ts) over real Postgres RLS, read as a test role
- * that inherits platform_api_plans like the deployed service role. Runs are seeded the way the
- * system writes them: a running verify run finished through runtime.plan_verify_finish as the
- * runtime role, so results, attempts and tests are what that function stores.
- *
- * Each test runs in one transaction that is always rolled back and takes the migration lock first,
- * as planTx (packages/db/src/__fixtures__/plan.ts, not exported to this service) does: other test
- * files re-apply the plan migrations, whose DDL locks the plan tables.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import { createPool, migrate } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -19,7 +6,6 @@ import { loadCheckHealth } from './plan-check-health.js';
 import { loadPlanChecks } from './plan-checks-store.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const OWNER_ROLE = 'runtime_owner';
 const RUNTIME_ROLE = 'runtime_service';
@@ -62,20 +48,17 @@ interface Who {
   repo: string;
   plan: string;
 }
-/** One run to seed: its commit and the results of its checks. */
 interface Spec {
   commit?: string;
   results: Row[];
 }
 
-/** One attempt of the fast check `unit`: it passed in 10 s running the full command by default. */
 const result = (extra: Row = {}): Row => ({
   ...{ check_id: 'unit', attempt: 1, tier: 'fast', command: FULL, exit_code: 0 },
   ...{ duration_ms: 10000, timed_out: false, ran: true, script_changed: false, tests: [] },
   ...extra,
 });
 const test = (name: string, outcome: string, duration_ms = 5) => ({ name, outcome, duration_ms });
-/** A run of one passing `unit` result. */
 const pass = (ms: number, extra: Row = {}): Spec => ({
   commit: sha('a'),
   results: [result({ duration_ms: ms, ...extra })],
@@ -84,7 +67,6 @@ const pass = (ms: number, extra: Row = {}): Spec => ({
 describe.skipIf(databaseUrl === undefined)('Plan check health (requires DATABASE_URL)', () => {
   let admin: pg.Pool;
 
-  /** Runs `fn` in a transaction that takes the migration lock first and is always rolled back. */
   async function planTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {
@@ -97,14 +79,12 @@ describe.skipIf(databaseUrl === undefined)('Plan check health (requires DATABASE
     }
   }
 
-  /** Switches the transaction to `role` under `user`. */
   async function as(c: pg.Client, role: string, user: string): Promise<void> {
     await c.query('RESET ROLE');
     await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
     await c.query(`SET LOCAL ROLE ${role}`);
   }
 
-  /** A user's plan and approved `unit` check in a repository of its own. */
   async function who(
     c: pg.Client,
     user = ulid(),
@@ -117,7 +97,6 @@ describe.skipIf(databaseUrl === undefined)('Plan check health (requires DATABASE
     return w;
   }
 
-  /** Files each spec as a running verify run, oldest first, and finishes it as the runtime. */
   async function seed(c: pg.Client, w: Who, specs: Spec[]): Promise<void> {
     for (const [i, spec] of specs.entries()) {
       const run = ulid();
@@ -129,7 +108,6 @@ describe.skipIf(databaseUrl === undefined)('Plan check health (requires DATABASE
     }
   }
 
-  /** The health of the plan as the user reads it. */
   async function health(c: pg.Client, w: Who) {
     await as(c, TEST_ROLE, w.user);
     return loadCheckHealth(c, { id: w.plan, repo_key: w.repo });
@@ -141,7 +119,6 @@ describe.skipIf(databaseUrl === undefined)('Plan check health (requires DATABASE
     await admin.query(CREATE_ROLE_SQL);
   });
   afterAll(async () => {
-    // The pool is unset when beforeAll failed; teardown must not throw over that setup error.
     await (admin as pg.Pool | undefined)?.end();
   });
 

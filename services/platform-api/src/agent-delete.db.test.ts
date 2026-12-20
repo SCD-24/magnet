@@ -1,10 +1,3 @@
-/**
- * Permanent agent delete against real Postgres (#1430 D1): the agent's own shared folder goes
- * through the normal release path in the cleanup transaction. The registry, memory-engine and
- * computer clients are stubs; the pool is the production login pool (the delete switches to
- * `platform_api_files` itself). Needs a Postgres (`DATABASE_URL`, migrated on start); skipped
- * cleanly without it.
- */
 import type { ServerResponse } from 'node:http';
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import type pg from 'pg';
@@ -46,7 +39,6 @@ function fakeRes(): { res: ServerResponse; sent: Sent } {
   return { res, sent };
 }
 
-/** A fresh ULID (a lead character of 0 keeps it inside 128 bits). */
 const newId = (): string => `0${ulid().slice(1)}`;
 
 describe.skipIf(databaseUrl === undefined)('deleteAgentPermanently shared files (#1430 D1)', () => {
@@ -114,7 +106,6 @@ describe.skipIf(databaseUrl === undefined)('deleteAgentPermanently shared files 
     const mine = await state(user);
     expect(mine.paths).toEqual(['root.txt']);
     expect(mine.releases.map((r) => r.object_key)).toEqual([keyA, keyB].sort());
-    // Nothing is deleted before the window: every release is due in about 7 days, none now.
     for (const r of mine.releases) {
       const window = r.delete_after.getTime() - r.released_at.getTime();
       expect(Math.abs(window - WINDOW_DAYS * DAY_MS)).toBeLessThan(1000);
@@ -142,7 +133,6 @@ describe.skipIf(databaseUrl === undefined)('deleteAgentPermanently shared files 
         user,
       ]);
     });
-    // The stubbed registry says archived (the first check); the database says active.
     const t = depsFor(pool);
     const { res, sent } = fakeRes();
 
@@ -159,8 +149,6 @@ describe.skipIf(databaseUrl === undefined)('deleteAgentPermanently shared files 
   it('rolls the file rows and the releases back when a later cleanup step fails', async () => {
     const [user, agent] = [newId(), newId()];
     await addFile(user, `agents/${agent}/a.txt`, `${user}/${newId()}`);
-    // Fail the room-membership step, which runs after the shared-folder release in the same
-    // transaction.
     const failing = createPool(databaseUrl ?? '');
     const connect = failing.connect.bind(failing) as () => Promise<pg.PoolClient>;
     (failing as unknown as { connect: unknown }).connect = async () => {
@@ -184,7 +172,6 @@ describe.skipIf(databaseUrl === undefined)('deleteAgentPermanently shared files 
     expect(after.paths).toEqual([`agents/${agent}/a.txt`]);
     expect(after.releases).toEqual([]);
 
-    // A retry on the real pool finishes the delete.
     const retry = depsFor(pool);
     const done = fakeRes();
     await deleteAgentPermanently(retry.deps, user, agent, done.res);

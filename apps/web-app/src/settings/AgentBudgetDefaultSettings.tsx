@@ -169,11 +169,6 @@ function BudgetForm(props: BudgetFormProps) {
   );
 }
 
-/**
- * Account settings row: the default daily and monthly budget new agents start with.
- * @param props - backend and unauthorized handler.
- * @returns the section (row id `agent-budget`).
- */
 export function AgentBudgetDefaultSettings(props: { api: Api; onUnauthorized: () => void }) {
   const b = useBudgetDefault(props.api, props.onUnauthorized);
   const { data, form } = b;

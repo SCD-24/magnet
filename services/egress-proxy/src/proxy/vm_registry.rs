@@ -1,11 +1,3 @@
-//! The registries path of the VM listener, for a connection whose agent line
-//! ends in `nocred`: CONNECT to port 443 of a host in the registry list, always
-//! TLS-intercepted, never with a credential and never put to the destination
-//! gate. A host off the list is reached only when the development rules are on
-//! and the Guard's `CheckRegistryHost` allows it for the calling agent (a host
-//! the user added, in an attended run). `EGRESS_VM_ALLOWLIST`, the system
-//! allowlist and the VM private allowlist are not consulted.
-
 use std::sync::Arc;
 
 use http::{Method, Request, Response};
@@ -26,8 +18,6 @@ use crate::vm::policy::HTTPS_PORT;
 use crate::vm::target::resolve_target;
 use crate::vm::VmConfig;
 
-/// The normalized host of a CONNECT to port 443 that is not denied, and
-/// whether it is on the fixed registry list. Asks no one.
 fn registry_host(vm: &VmState, req: &Request<Incoming>) -> Result<(String, bool), ReasonCode> {
     if req.method() != Method::CONNECT {
         return Err(REGISTRY_NOT_ALLOWED);
@@ -44,9 +34,6 @@ fn registry_host(vm: &VmState, req: &Request<Incoming>) -> Result<(String, bool)
     Ok((host, listed))
 }
 
-/// The development gate to ask about a host off the list: only while the
-/// development rules are on, and only for an agent caller (a user and an agent,
-/// not the system marker). The Guard alone judges whether the run is attended.
 fn added_host_gate<'a>(config: &'a VmConfig, who: &Who<'_>) -> Option<&'a Arc<dyn DevGate>> {
     let (true, Some(gate)) = (config.dev_rules, &config.dev_gate) else {
         return None;
@@ -55,10 +42,6 @@ fn added_host_gate<'a>(config: &'a VmConfig, who: &Who<'_>) -> Option<&'a Arc<dy
     agent.then_some(gate)
 }
 
-/// Checks the request (a host off the list is put to the Guard, within the
-/// VM's call bound), takes its per-VM slot and its global permit, then resolves
-/// the host with the public resolver only. No destination gate is asked, so the
-/// tunnel has no watch.
 async fn admit(
     vm: &VmState,
     vm_id: &str,
@@ -72,7 +55,6 @@ async fn admit(
             return Err(REGISTRY_NOT_ALLOWED);
         }
     }
-    // Without a CA the connection could only be a blind tunnel: refused instead.
     if vm.intercept.is_none() {
         return Err(REGISTRY_UNAVAILABLE);
     }
@@ -89,9 +71,6 @@ async fn admit(
     })
 }
 
-/// Handles one request of a `nocred` guest connection. Anything but an
-/// admitted CONNECT is refused; an admitted one is handed to the registry
-/// interceptor, which reads no credential and needs no user id.
 pub(super) async fn handle_registry(
     state: Arc<ProxyState>,
     vm_id: &str,

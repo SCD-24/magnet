@@ -3,29 +3,22 @@ import type { CredentialStore } from '../vault.js';
 import { DecisionError, errorForStatus, throwIfTimedOut } from './types.js';
 import type { DecisionInput } from './types.js';
 
-/** Name of the one question a decision asks; the answer comes back under the same name. */
 export const DECISION_QUESTION = 'decision';
-/** Fixed question text; nothing from a request is ever interpolated into it. */
 export const DECISION_INSTRUCTIONS = 'Choose the option that best fits the content.';
 
-/** Store read used to load the user's own api key. */
 export type KeyStore = Pick<CredentialStore, 'get'>;
 
-/** Where one System One call goes and with which key. */
 export interface SystemOneTarget {
   fetch: typeof fetch;
-  /** Full URL of the System One endpoint. */
   url: string;
   apiKey: string;
 }
 
-/** A parsed, option-checked System One choice answer. */
 export interface SystemOneAnswer {
   choice: string;
   confidence?: number;
   inputTokens: number;
   outputTokens: number;
-  /** Provider-reported charge in USD (OpenRouter `usage.cost`), when present. */
   cost?: number;
 }
 
@@ -44,14 +37,6 @@ const responseSchema = z.object({
   }),
 });
 
-/**
- * The user's api key for a provider, or undefined when none is stored.
- * @param store - credential store.
- * @param userId - owner (validated ULID).
- * @param provider - stored provider name.
- * @returns the api key, if connected with one.
- * @throws DecisionError unavailable when the store cannot be read.
- */
 export async function optionalApiKey(
   store: KeyStore,
   userId: string,
@@ -66,14 +51,6 @@ export async function optionalApiKey(
   return cred?.kind === 'api_key' ? cred.apiKey : undefined;
 }
 
-/**
- * The user's api key for a provider.
- * @param store - credential store.
- * @param userId - owner (validated ULID).
- * @param provider - stored provider name.
- * @returns the api key.
- * @throws DecisionError not_connected when no api key is stored.
- */
 export async function requireApiKey(
   store: KeyStore,
   userId: string,
@@ -84,14 +61,6 @@ export async function requireApiKey(
   return key;
 }
 
-/**
- * The fetch options for one System One request. `redirect: 'error'` refuses a redirect: the
- * request carries the user's api key and must not follow one to another host.
- * @param apiKey - the user's api key.
- * @param signal - abort signal for the call.
- * @param body - JSON body to POST; a GET when absent.
- * @returns the request init.
- */
 function requestInit(apiKey: string, signal: AbortSignal, body: unknown): RequestInit {
   const headers: Record<string, string> = { Authorization: `Bearer ${apiKey}` };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -105,16 +74,6 @@ function requestInit(apiKey: string, signal: AbortSignal, body: unknown): Reques
   return init;
 }
 
-/**
- * Send one authenticated JSON request and read the JSON reply. A redirect is refused
- * (reported as `unavailable`). 401/429/529 and other non-2xx
- * statuses map through {@link errorForStatus}; an abort is `timeout`, a network failure
- * `unavailable` and an unreadable body `invalid_answer`.
- * @param target - endpoint, fetch and api key.
- * @param signal - abort signal for the whole exchange.
- * @param body - JSON body to POST; a GET when absent.
- * @returns the parsed JSON body.
- */
 export async function requestJson(
   target: SystemOneTarget,
   signal: AbortSignal,
@@ -136,24 +95,12 @@ export async function requestJson(
   }
 }
 
-/**
- * The System One request body: one choice question whose criteria are the options.
- * @param input - validated decision input.
- * @returns the JSON body.
- */
 export function choiceBody(input: DecisionInput): object {
   const criteria = Object.fromEntries(input.options.map((o) => [o, null]));
   const question = { type: 'choice', instructions: DECISION_INSTRUCTIONS, criteria };
   return { model: input.model, state: input.state, questions: { [DECISION_QUESTION]: question } };
 }
 
-/**
- * Parse a System One reply strictly: the answer must be a choice that is exactly one of the
- * options, with well-formed usage; anything else is `invalid_answer`.
- * @param raw - the parsed JSON reply.
- * @param options - the allowed answers.
- * @returns the answer and usage.
- */
 export function parseChoiceAnswer(raw: unknown, options: readonly string[]): SystemOneAnswer {
   const parsed = responseSchema.safeParse(raw);
   if (!parsed.success) throw new DecisionError('invalid_answer');
@@ -170,13 +117,6 @@ export function parseChoiceAnswer(raw: unknown, options: readonly string[]): Sys
   return out;
 }
 
-/**
- * Ask one choice question of a System One endpoint.
- * @param target - endpoint, fetch and api key.
- * @param input - validated decision input.
- * @param signal - abort signal (timeout).
- * @returns the option-checked answer and usage.
- */
 export async function decideSystemOne(
   target: SystemOneTarget,
   input: DecisionInput,
@@ -186,9 +126,4 @@ export async function decideSystemOne(
   return parseChoiceAnswer(raw, input.options);
 }
 
-/**
- * Strip trailing slashes from a base URL.
- * @param url - base URL.
- * @returns the URL without trailing slashes.
- */
 export const trimSlash = (url: string): string => url.replace(/\/+$/, '');

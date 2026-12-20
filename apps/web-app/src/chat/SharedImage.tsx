@@ -4,25 +4,18 @@ import type { SharedFilesApi } from '../sharedFilesApi';
 import { ViewableImage } from './ImageViewer';
 import { useSharedImageAccess, type SharedImageAccess } from './sharedImageContext';
 
-/** Prefix of an image src that refers to one of the user's shared files. */
 export const SHARED_SRC_PREFIX = '/shared/';
 
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
-/**
- * True for the image types shown inline (png, jpeg, gif, webp). SVG is excluded: it can carry script.
- * @param type - a media type, as the client or the blob states it.
- */
 export function isImageType(type: string): boolean {
   return IMAGE_TYPES.has(type.toLowerCase());
 }
 
-/** A file the agent just wrote may not have synced yet: 500, 1000, 2000, 4000, 8000 ms (~15 s). */
 const RETRY_BASE_MS = 500;
 const RETRY_FACTOR = 2;
 const MAX_RETRIES = 5;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 
-/** Result of useSharedImage: an object URL, or the signal to show something else. */
 export type ImageState =
   { path: string; kind: 'image'; url: string } | { path: string; kind: 'fallback' };
 
@@ -31,7 +24,6 @@ function isUnsafePath(path: string): boolean {
   return path.split('/').some((segment) => segment === '' || segment === '..');
 }
 
-/** The relative path of a `/shared/<path>` src, or undefined when it is not a safe one. */
 function sharedPathOf(src: string): string | undefined {
   try {
     const raw = src.slice(SHARED_SRC_PREFIX.length);
@@ -42,7 +34,6 @@ function sharedPathOf(src: string): string | undefined {
   }
 }
 
-/** Liveness of one load; `wake` ends a pending backoff wait early. */
 type Live = { on: boolean; wake?: () => void };
 
 function sleep(ms: number, live: Live): Promise<void> {
@@ -55,7 +46,6 @@ function sleep(ms: number, live: Live): Promise<void> {
   });
 }
 
-/** Downloads `path`, retrying only not_found with backoff; undefined once it gives up or is stale. */
 async function fetchWithRetry(
   api: SharedFilesApi,
   path: string,
@@ -74,13 +64,6 @@ async function fetchWithRetry(
   return undefined;
 }
 
-/**
- * Loads the file as an object URL (revoked on unmount or path change); undefined while loading.
- * Only an allowlisted blob type becomes a URL; anything else, or a failure, is a fallback.
- * @param api - the shared-files client.
- * @param path - the file to load.
- * @param maxRetries - how often a not_found is retried; 0 for files that are not being synced.
- */
 export function useSharedImage(
   api: SharedFilesApi,
   path: string,
@@ -148,14 +131,6 @@ function LoadedImage({
   return <ImageButton url={state.url} alt={alt} name={path.slice(path.lastIndexOf('/') + 1)} />;
 }
 
-/**
- * An image written as `/shared/<path>`: the user's own shared file shown inline, loaded through
- * the authenticated shared-files client. Clicking it opens the image in a viewer (Download is a
- * button there). Unsafe paths show as text; without the client, on a non-image file or on a failure
- * it is a link that opens the Shared files view.
- * @param props - the markdown src (starting `/shared/`) and alt text.
- * @returns the image, a placeholder, or the fallback.
- */
 export function SharedImage({ src, alt }: { src: string; alt?: string }) {
   const access = useSharedImageAccess();
   const path = sharedPathOf(src);

@@ -8,10 +8,8 @@ const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const REQ = { userId: USER, agentId: AGENT, threadId: THREAD };
-/** The round-3 guidance read (effectiveGuidance in @magnet/db). */
 const GUIDANCE_SQL = 'FROM runtime.user_system_guidance';
 const REGISTER_FAILED = 'spire.entry.register_failed';
-/** Macrotasks to let every read that could still run finish. */
 const FLUSH_TURNS = 5;
 
 function deferred<T>() {
@@ -29,7 +27,6 @@ const flush = async () => {
   for (let i = 0; i < FLUSH_TURNS; i += 1) await nextTurn();
 };
 
-/** Tracks whether `promise` has settled, without leaving a rejection unhandled. */
 function watch(promise: Promise<unknown>) {
   const state = { settled: false };
   promise.then(
@@ -39,7 +36,6 @@ function watch(promise: Promise<unknown>) {
   return state;
 }
 
-/** Runtime deps with a held SPIRE ensure; `guidanceRead` resolves when round 3 has started. */
 function setup() {
   const guidanceRead = deferred<void>();
   const handler = (sql: string) => {

@@ -3,10 +3,8 @@ import { ApiError, isUnauthorized } from '../api';
 import type { SharedFilesApi } from '../sharedFilesApi';
 import { joinPath } from './folders';
 
-/** Where one upload stands. */
 export type UploadStatus = 'uploading' | 'done' | 'exists' | 'error';
 
-/** One file being uploaded or finished. */
 export interface UploadItem {
   id: number;
   path: string;
@@ -14,16 +12,12 @@ export interface UploadItem {
   loaded: number;
   total: number;
   status: UploadStatus;
-  /** Text for a failed upload. */
   message?: string;
 }
 
-/** Controls of the upload list. */
 export interface Uploads {
   items: UploadItem[];
-  /** Uploads the files into `folder`, never replacing an existing file. */
   start: (files: readonly File[], folder: string) => void;
-  /** Retries an `exists` upload as an overwrite of the file that is there now. */
   replace: (id: number, currentVersion: number) => void;
   dismiss: (id: number) => void;
 }
@@ -48,7 +42,6 @@ function failure(error: unknown): Pick<UploadItem, 'status' | 'message'> {
 
 type Patch = (id: number, change: Partial<UploadItem>) => void;
 
-/** Sends one file and reports progress and the outcome through `patch`. */
 function useRunner(
   api: SharedFilesApi,
   patch: Patch,
@@ -74,7 +67,6 @@ function useRunner(
   );
 }
 
-/** Items of the queue with the files kept for a later Replace. */
 function useQueue() {
   const [items, setItems] = useState<UploadItem[]>([]);
   const next = useRef(0);
@@ -106,7 +98,6 @@ interface ReplaceDeps {
   run: ReturnType<typeof useRunner>;
 }
 
-/** Retries an upload that hit an existing file as an overwrite of `currentVersion`. */
 function useReplace({ items, files, patch, run }: ReplaceDeps): Uploads['replace'] {
   return useCallback(
     (id, currentVersion) => {
@@ -120,13 +111,6 @@ function useReplace({ items, files, patch, run }: ReplaceDeps): Uploads['replace
   );
 }
 
-/**
- * Upload queue with per-file progress.
- * @param api - shared-files client.
- * @param onChanged - called after each successful upload so the list reloads.
- * @param onUnauthorized - called when the session ended.
- * @returns the items and their controls.
- */
 export function useUploads(
   api: SharedFilesApi,
   onChanged: () => void,

@@ -1,5 +1,3 @@
-//! `DecideApproval` / `ConvertApprovalToRule` integration tests (DB-gated, fake clients).
-// Handlers return `Result<_, tonic::Status>`; that shape is fixed by tonic.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -38,7 +36,6 @@ impl Ctx {
             .unwrap()
     }
 
-    /// Proposes a fresh request and returns it with its approval id.
     async fn ask(&self) -> (ActionRequest, String, String) {
         let req = self.seed.request();
         let out = self.propose(&req).await;
@@ -99,7 +96,6 @@ impl Ctx {
         v
     }
 
-    /// True when the guard has recorded a delivered signal for the approval.
     async fn signalled(&self, id: &str) -> bool {
         let sql =
             "SELECT (signalled_at IS NOT NULL)::text FROM policy.approval WHERE id = $1::text";

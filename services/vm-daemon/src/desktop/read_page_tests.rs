@@ -1,6 +1,3 @@
-//! Tests of `read_page`: argument and URL validation, the Markdown window, the conversion of a
-//! dumped DOM, and the units with the temporary profile always removed.
-
 use std::sync::Arc;
 
 use super::input::CONTENT_TYPE_JSON;
@@ -17,8 +14,6 @@ use serde_json::Value;
 const UNIT: &str = "systemd-run --unit=magnet-read-page-";
 const URL: &str = "https://example.com/app";
 
-/// What `chromium --dump-dom` prints for a page whose article was built by its script: the
-/// script is still in the DOM, next to what it rendered.
 const RENDERED_DOM: &str = r#"<!DOCTYPE html><html><head><title>  Rendered
  App </title><style>p{color:red}</style></head><body>
 <nav><a href="/home">Home nav link</a></nav>
@@ -161,7 +156,6 @@ fn without_a_landmark_the_block_with_the_most_paragraph_text_is_taken() {
 #[test]
 fn a_dom_nested_past_the_cap_is_refused_and_one_at_the_cap_converts() {
     let nest = |n: usize| format!("{}text{}", "<div>".repeat(n), "</div>".repeat(n));
-    // html and body are two levels; text adds one more.
     let at_cap = format!("<html><body>{}</body></html>", nest(MAX_DOM_DEPTH - 3));
     assert!(page_of(&at_cap).unwrap().markdown.contains("text"));
     let too_deep = format!("<html><body>{}</body></html>", nest(MAX_DOM_DEPTH));
@@ -171,7 +165,6 @@ fn a_dom_nested_past_the_cap_is_refused_and_one_at_the_cap_converts() {
     ));
 }
 
-/// The temporary profile of the run, read off Chromium's `--user-data-dir`.
 fn profile_dir(calls: &[Cmd]) -> String {
     let dump = unit_of(calls, "dump").unwrap();
     let flag = dump
@@ -181,7 +174,6 @@ fn profile_dir(calls: &[Cmd]) -> String {
     flag.unwrap().to_string()
 }
 
-/// The argv after `--` of the unit of `step`.
 fn step_argv(calls: &[Cmd], step: &str) -> Option<Vec<String>> {
     let unit = unit_of(calls, step)?;
     let at = unit.args.iter().position(|a| a == "--").unwrap();
@@ -195,7 +187,6 @@ fn rendered() -> LimitedReply {
     }
 }
 
-/// Runs a `read_page` of [`RENDERED_DOM`]; the manager, the calls it made and its JSON result.
 async fn read(offset: &str, max_chars: &str, use_login: &str) -> (TestManager, Vec<Cmd>, Value) {
     let host = healthy_host();
     let (m, before) = running(&host).await;
@@ -288,7 +279,6 @@ async fn use_login_copies_the_agent_profile_and_drops_its_locks_before_the_rende
     assert!(order.windows(2).all(|w| w[0] < w[1]), "{order:?}");
 }
 
-/// Runs a `read_page` whose step `step` answers `reply` and returns the error and the calls.
 async fn failing(step: &str, reply: LimitedReply, use_login: &str) -> (DesktopError, Vec<Cmd>) {
     let host = healthy_host();
     let (m, before) = running(&host).await;

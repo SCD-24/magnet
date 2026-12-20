@@ -1,8 +1,3 @@
-/**
- * BrainAdmin threshold RPCs over real Postgres RLS (needs a migrated `DATABASE_URL`, a
- * non-superuser login so RLS applies; the DB suite is skipped without it). The caller check
- * needs no database.
- */
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { createPool, withUserContext } from '@magnet/db';
@@ -204,8 +199,6 @@ describe.skipIf(databaseUrl === undefined)('BrainAdmin thresholds (requires DATA
     expect((await one(a, ACTIVATION)).locked).toBe(true);
   });
 
-  // The job's lock key is `brain.job:<user>`; holding it elsewhere must stall lock and unlock,
-  // so a drifted key here would let the call finish while the lock is still held.
   it.each(['lock', 'unlock'] as const)('%s waits for the per-user job lock', async (which) => {
     const u = newUser();
     const holder = await pool.connect();
@@ -222,7 +215,6 @@ describe.skipIf(databaseUrl === undefined)('BrainAdmin thresholds (requires DATA
       ).finally(() => {
         settled = true;
       });
-      // The call is parked on the lock once another backend waits on an advisory lock.
       let waiting = false;
       for (let i = 0; i < 5000 && !waiting && !settled; i += 1) {
         const r = await holder.query(

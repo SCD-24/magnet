@@ -8,12 +8,9 @@ import { newId, notFound } from './common.js';
 import { syncFirstPartyGrants } from './first-party-grants.js';
 import type { AgentSpec } from './spec/validate.js';
 
-/** Definition message init shape. */
 export type DefinitionInit = MessageInitShape<typeof DefinitionSchema>;
-/** Deployment message init shape. */
 export type DeploymentInit = MessageInitShape<typeof DeploymentSchema>;
 
-/** A registry.agent_definition row. */
 export interface DefinitionRow {
   agent_id: string;
   version: number;
@@ -22,7 +19,6 @@ export interface DefinitionRow {
   created_at: Date | null;
 }
 
-/** A registry.deployment row. */
 export interface DeploymentRow {
   id: string;
   agent_id: string;
@@ -35,11 +31,6 @@ export interface DeploymentRow {
 export const DEF_COLUMNS = 'agent_id, version, spec, risky, created_at';
 export const DEP_COLUMNS = 'id, agent_id, version, kind, previous_version, eval_status';
 
-/**
- * Map a definition row to its message.
- * @param row - definition row.
- * @returns the Definition init.
- */
 export function toDefinition(row: DefinitionRow): DefinitionInit {
   return {
     agentId: row.agent_id,
@@ -50,11 +41,6 @@ export function toDefinition(row: DefinitionRow): DefinitionInit {
   };
 }
 
-/**
- * Map a deployment row to its message.
- * @param row - deployment row.
- * @returns the Deployment init.
- */
 export function toDeployment(row: DeploymentRow): DeploymentInit {
   return {
     id: row.id,
@@ -66,13 +52,6 @@ export function toDeployment(row: DeploymentRow): DeploymentInit {
   };
 }
 
-/**
- * Load one definition version.
- * @param client - scoped client.
- * @param agentId - agent id.
- * @param version - definition version.
- * @returns the row.
- */
 export async function findDefinition(
   client: pg.PoolClient,
   agentId: string,
@@ -87,15 +66,6 @@ export async function findDefinition(
   return row;
 }
 
-/**
- * Insert the next immutable definition version (caller holds the agent row lock).
- * @param client - scoped client.
- * @param agentId - agent id.
- * @param userId - acting user.
- * @param spec - the new spec.
- * @param risky - whether the change is risky.
- * @returns the new row.
- */
 export async function insertNextVersion(
   client: pg.PoolClient,
   agentId: string,
@@ -115,33 +85,12 @@ export async function insertNextVersion(
   return res.rows[0] as DefinitionRow;
 }
 
-/**
- * Check the caller's expected version against the agent's active one.
- * @param active - the agent's active definition version.
- * @param expected - the version the caller last saw.
- * @returns the active version.
- * @throws ConnectError FailedPrecondition no_active_definition, or Aborted version_conflict.
- */
 export function requireActive(active: number | null, expected: number): number {
   if (active === null) throw new ConnectError('no_active_definition', Code.FailedPrecondition);
   if (active !== expected) throw new ConnectError('version_conflict', Code.Aborted);
   return active;
 }
 
-/**
- * Record a deployment and make its version the agent's active one.
- * @param client - scoped client.
- * @param dep - agent, owner, acting user and version to activate.
- * @param dep.agentId - agent id.
- * @param dep.ownerId - agent owner.
- * @param dep.userId - acting user.
- * @param dep.version - version to activate.
- * @param kind - deploy or rollback.
- * @param previous - the previously active version.
- * @param evalStatus - eval status of the deployment.
- * @param renames - renamed first-party actions the sync applies (#835); tests only, the default is the shipped map.
- * @returns the Deployment init.
- */
 export async function activate(
   client: pg.PoolClient,
   dep: { agentId: string; ownerId: string; userId: string; version: number },

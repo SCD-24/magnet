@@ -11,7 +11,6 @@ async fn unknown_and_foreign_decisions_are_refused() {
         run(&e, &missing).await.unwrap_err().message(),
         "decision_not_found"
     );
-    // Another user's id never sees this user's decision.
     let mut foreign = request();
     foreign.user_id = OTHER_USER.into();
     assert_eq!(
@@ -63,7 +62,6 @@ async fn an_expired_token_is_refused_as_decision_expired_and_audited() {
 #[tokio::test]
 async fn the_decision_age_is_judged_by_the_token_alone() {
     let e = env();
-    // Long past the guard's decision lifetime: the token verified on arrival had not expired.
     e.f.clock.advance(600);
     run(&e, &request()).await.unwrap();
 }
@@ -90,14 +88,11 @@ async fn a_user_hold_refuses_every_blocking_state_and_leaves_the_decision_unused
         refusal(&e),
         ["control_held_by_user", "control_held_by_user"]
     );
-    // Once the agent has control again the same decision executes.
     c.apply(USER, AGENT, Action::HandBack, None).await.unwrap();
     run(&e, &request()).await.unwrap();
     assert_eq!(e.locks.events().last().unwrap().to, ControlState::Agent);
 }
 
-/// The three program inputs run during a hold, with a desktop that cannot start, and leave the lock
-/// and the desktop exactly as they were.
 #[tokio::test]
 async fn the_control_free_kinds_run_during_a_hold_and_disturb_nothing() {
     let e = env();

@@ -1,8 +1,3 @@
-/*
- * Round checkpoints across Temporal activity retries (issue #270): the real taskWorkflow and the
- * real agent-worker `createActivities`, with a stub model gateway and a stub desktop that count
- * their calls. A step that fails in round 3 resumes after round 2 on the retry.
- */
 import { fileURLToPath } from 'node:url';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { ActionOutcome } from '@magnet/guard-proto';
@@ -97,7 +92,6 @@ async function startRig(): Promise<Rig> {
           failed = true;
           return Promise.reject(new ConnectError('gateway down', Code.Unavailable));
         }
-        // The question, then an assistant and a tool-result message per finished round.
         const finished = (req.messages.length - 1) / 2;
         return Promise.resolve(finished < 2 ? useClick(`u${String(finished + 1)}`) : done);
       },
@@ -119,7 +113,6 @@ async function startRig(): Promise<Rig> {
     runAgentStep: async (input: RunAgentStepInput) => {
       attempts.push(attempts.length + 1);
       if (silentFirstAttempt && attempts.length === 1) {
-        // A worker that stops heartbeating: the attempt never finishes on its own.
         await new Promise<void>((resolve) => release.push(resolve));
         throw new Error('worker lost');
       }
@@ -210,7 +203,6 @@ describe.skipIf(!temporalEnabled)('step checkpoints across activity retries', ()
       rig = await startRig();
       const result = await rig.run({ failRound: 3 });
       expect(result).toEqual({ replyEventId: expect.any(String) as unknown });
-      // Calls 1 and 2 answered, call 3 failed, and its retry is the only call made again.
       expect(rig.modelCalls).toHaveLength(4);
       expect(rig.attempts).toHaveLength(2);
     },
@@ -222,7 +214,6 @@ describe.skipIf(!temporalEnabled)('step checkpoints across activity retries', ()
     async () => {
       rig = await startRig();
       await rig.run({ failRound: 3 });
-      // The actions of rounds 1 and 2 ran once; the retry did not run them again.
       expect(rig.executeCalls).toHaveLength(2);
     },
     SERVER_TIMEOUT_MS,

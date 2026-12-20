@@ -1,12 +1,9 @@
-//! Evaluation tests for the worker-executed `routines@` tool on `internal:routines`.
-
 use serde_json::json;
 
 use super::*;
 
 const ROUTINES_DEST: &str = "internal:routines";
 
-/// A routines action; `destination` and `domains` default to the legitimate pairing.
 struct RoutinesCase {
     tool_ref: &'static str,
     destination: &'static str,
@@ -63,7 +60,6 @@ impl RoutinesCase {
     }
 }
 
-/// The routines tool's actions the shared test grant does not list.
 fn routine_actions() -> Vec<String> {
     ["update", "pause", "resume"].map(str::to_string).to_vec()
 }
@@ -131,7 +127,6 @@ fn list_skips_the_judge() {
     }
 }
 
-/// #544: an unattended run may not create a routine unless a human says yes.
 #[test]
 fn an_unattended_create_asks_a_human_and_is_not_silently_allowed() {
     for tool_ref in ["routines@1:create", "routines@2:create"] {
@@ -181,8 +176,6 @@ fn an_attended_create_does_not_take_the_unattended_always_ask() {
     assert_eq!((d.outcome, d.stage.as_str()), (Outcome::Allow, "grant"));
 }
 
-/// #544: resuming a routine that was enabled before is allowed with no human present; so are the
-/// other reversible actions. Only create asks.
 #[test]
 fn an_unattended_resume_is_allowed() {
     for tool_ref in ["routines@1:resume", "routines@1:pause", "routines@1:update"] {

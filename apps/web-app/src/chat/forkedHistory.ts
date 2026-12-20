@@ -5,20 +5,15 @@ import { readWholeThread } from './commands/threadExport';
 import { initialThreadState, threadReducer } from './threadReducer';
 import type { ThreadsApi } from './threadsApi';
 
-/** How many forks back the inherited history is followed (a fork of a fork of …). */
 export const MAX_FORK_DEPTH = 5;
-/** Reason of the header note above a fork's inherited messages. */
 export const FORKED_REASON = 'forked';
-/** Name of a parent thread without a title. */
 export const UNTITLED_PARENT = 'an earlier chat';
 const INHERITED_PREFIX = 'inherited-';
 
-/** The header copy above a fork's inherited messages. */
 export function forkedHeaderText(title: string | null): string {
   return `Forked from ${title ?? UNTITLED_PARENT}`;
 }
 
-/** One parent's items that belong to the fork: those at or before the cutoff. */
 interface Segment {
   threadId: string;
   items: ApiEvent[];
@@ -29,7 +24,6 @@ function within(item: ThreadItem, cutoffMs: number): item is ApiEvent {
   return Date.parse(item.occurred_at) <= cutoffMs;
 }
 
-/** The earlier of two cutoffs; the nested parent's history stops at the first fork point. */
 function earlier(cutoff: string, other: string | null): string {
   if (other === null) return cutoff;
   return Date.parse(other) < Date.parse(cutoff) ? other : cutoff;
@@ -50,13 +44,6 @@ async function readParent(api: Api, threads: ThreadsApi, id: string, cutoff: str
   return step;
 }
 
-/**
- * Reads the parents of a fork, nearest first, each cut at the point the fork was made.
- * @param api - backend client (history paging).
- * @param threads - thread state client.
- * @param fork - the fork's state.
- * @returns the segments, oldest ancestor first, and the nearest parent's title.
- */
 export async function readForkParents(
   api: Api,
   threads: ThreadsApi,
@@ -87,13 +74,6 @@ function inherited(turn: Turn): Turn {
   };
 }
 
-/**
- * The inherited turns of a fork: each parent's user messages and replies (side answers left out),
- * muted, under a 'Forked from <title>' header.
- * @param segments - the parents' items, oldest ancestor first.
- * @param title - the nearest parent's title.
- * @returns the turns to show above the fork's own.
- */
 export function forkedTurns(segments: readonly Segment[], title: string | null): Turn[] {
   const turns = segments.flatMap(({ threadId, items }) => {
     const state = threadReducer(initialThreadState, { type: 'page', events: items, threadId });

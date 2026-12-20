@@ -1,45 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Firecracker VM image from deploy/docker/agent-vm.Dockerfile (unchanged): exports the
-# container filesystem, overlays deploy/agent-vm/firecracker/rootfs, packs a sparse ext4 rootfs and
-# fetches the pinned Firecracker release and guest kernel. Not run by the unit suite.
-# Rootless apart from the container engine; needs fakeroot (or run as root), mkfs.ext4 (e2fsprogs),
-# curl, tar, sha256sum. See deploy/agent-vm/firecracker/README.md.
-#
-# Inputs (environment, defaults in brackets):
-#   CONTAINER_ENGINE   engine command, e.g. docker or "podman" [docker]; podman builds use --network=host.
-#   OUT                output root [./.agent-vm-image]
-#   VM_IMAGE_VERSION   output subdirectory, the ImageDriver image_version [git short sha, else dev]
-#   ALLOW_OVERWRITE=1  replace an existing $OUT/$VM_IMAGE_VERSION (local dev only); without it the
-#                      build refuses to start when that directory exists.
-#   SOURCE_DATE_EPOCH  timestamp for every inode and the superblock [commit time of HEAD]
-#   IMAGE_SIZE         sparse rootfs size, passed to truncate -s [4G]
-#   AGENT_VM_IMAGE     tag for the intermediate container image [magnet/agent-vm:firecracker]
-#   AGENT_VM_SKIP_BUILD=1  reuse an image already loaded under AGENT_VM_IMAGE.
-#   BOOT_ARGS          kernel command line recorded in the manifest
-#                      [console=ttyS0 reboot=k panic=1 pci=off root=/dev/vda rw init=/sbin/init]
-#   DOWNLOAD_DIR       cache for downloaded archives [$OUT/dl]
-#   KEYSET_ROOT_PUBKEY key-set root public key, 64 hex chars (raw Ed25519), baked into the image at
-#                      /usr/local/share/magnet/keyset-root.pub. Required unless KEYSET_ROOT_KEY_PEM is set.
-#   KEYSET_ROOT_KEY_PEM  path to the PKCS#8 Ed25519 root private key PEM; the public key is derived
-#                      with openssl when KEYSET_ROOT_PUBKEY is unset. The PEM is only read, never copied.
-#                      With AGENT_VM_SKIP_BUILD=1 the key is only recorded in the manifest: the reused
-#                      image must already have been built with the same key.
-#
-# Outputs:
-#   $OUT/$VM_IMAGE_VERSION/rootfs.ext4     root filesystem (/dev/vda); /dev/vdb is mounted at /home (nofail)
-#   $OUT/$VM_IMAGE_VERSION/vmlinux         Firecracker CI kernel 6.1.155 (sha256 verified)
-#   $OUT/$VM_IMAGE_VERSION/manifest.json   version, git sha, keyset root public key, sha256 of each file, boot_args,
-#                                          and digest: sha256 over the file hashes
-#                                          (computer-runtime cold-boots a VM whose recorded digest differs)
-#
-# Determinism: in a git checkout the ext4 UUID and directory hash seed derive from the commit sha and
-# every timestamp is SOURCE_DATE_EPOCH (honoured by e2fsprogs >= 1.47.1). Two builds of one commit
-# with one key then give one digest as long as the container image is the same (a cached rebuild);
-# a fresh docker build is not bit-for-bit reproducible, so CI builds of one commit can differ.
-#   $OUT/bin/firecracker, $OUT/bin/jailer  Firecracker v1.17.0 (sha256 verified)
 set -euo pipefail
-# Callers such as deploy/install.sh run under umask 077; the image must stay world-readable
-# so a computer-runtime whose root is not the file owner (userns-remap) can still read it.
 umask 022
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -47,7 +7,6 @@ cd "$root"
 
 FC_VER=v1.17.0
 KERNEL_URL=https://s3.amazonaws.com/spec.ccfc.min/firecracker-ci/v1.15/x86_64/vmlinux-6.1.155
-# SHA-256 of the file at KERNEL_URL, taken 2026-12-17 (44,279,576 bytes; the former MD5 matched it). Do not bump the kernel here (#22).
 KERNEL_SHA256=e20e46d0c36c55c0d1014eb20576171b3f3d922260d9f792017aeff53af3d4f2
 
 read -r -a engine <<<"${CONTAINER_ENGINE:-docker}"

@@ -20,7 +20,6 @@ const input: MergeSubAgentWorkspacesInput = {
   requestId: '01K9RQ00000000000000000001',
 };
 
-/** A candidate row as SELECT_CANDIDATES returns it. */
 interface Row {
   id: string;
   plan_id: string;
@@ -42,7 +41,6 @@ const row = (id: string, over: Partial<Row> = {}): Row => ({
   ...over,
 });
 
-/** A pool whose transactions answer the round's plans and the candidates, recording updates. */
 function fakePool(rows: Row[], plans: string[] = [...new Set(rows.map((r) => r.plan_id))]) {
   const updates: unknown[][] = [];
   const query = vi.fn(async (sql: string, params?: unknown[]) => {
@@ -58,7 +56,6 @@ function fakePool(rows: Row[], plans: string[] = [...new Set(rows.map((r) => r.p
 
 type Merge = NonNullable<WorkspaceClient['merge']>;
 
-/** An answer naming every branch with `outcome`. */
 const answer =
   (outcome: WorkspaceMergeAnswer['results'][number]['outcome'] = 'merged', target = 'updated') =>
   async (req: Parameters<Merge>[0]): Promise<WorkspaceMergeAnswer> => ({

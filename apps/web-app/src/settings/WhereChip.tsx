@@ -1,6 +1,5 @@
 import type { ChipIcon, ChipTone } from './secretWhereCopy';
 
-/** Path data of each 12px icon; every shape differs, so the state never rests on colour. */
 const SHAPES: Record<ChipIcon, string[]> = {
   shield: [
     'M6 1 10.5 2.8V6C10.5 8.4 8.6 10.2 6 11 3.4 10.2 1.5 8.4 1.5 6V2.8Z',
@@ -18,11 +17,6 @@ const SHAPES: Record<ChipIcon, string[]> = {
   ],
 };
 
-/**
- * A 12px icon for a state. Decorative: the words next to it carry the meaning.
- * @param props - the shape and the colour family.
- * @returns the SVG, hidden from assistive technology.
- */
 export function WhereIcon({ icon, tone }: { icon: ChipIcon; tone: ChipTone }) {
   return (
     <svg
@@ -45,12 +39,6 @@ export function WhereIcon({ icon, tone }: { icon: ChipIcon; tone: ChipTone }) {
   );
 }
 
-/**
- * The state chip: icon plus words. The text keeps the normal text colour; only the border and
- * the icon take the state's colour.
- * @param props - the chip text, icon and tone.
- * @returns the chip.
- */
 export function WhereChip(props: { text: string; icon: ChipIcon; tone: ChipTone }) {
   return (
     <span className={`where-chip where-tone-${props.tone}`}>

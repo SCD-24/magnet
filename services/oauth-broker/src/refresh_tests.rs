@@ -12,14 +12,12 @@ const LIFETIME: Duration = Duration::from_hours(1);
 const FAR: Duration = Duration::from_mins(30);
 const NEAR: Duration = Duration::from_mins(4);
 const EPOCH_OFFSET: Duration = Duration::from_hours(24 * 365);
-/// Calls of a pass on a [`MemVault`]: 0 lists; then the refresh writes in order.
 const DURING_REFRESH: usize = 1;
 const BEFORE_CRED_WRITE: usize = 2;
 const BEFORE_LAST_WRITE: usize = 3;
 
 type Calls<T> = Arc<Mutex<Vec<T>>>;
 
-/// Answers every refresh with `answer`; records the (listed id, refresh token) it saw.
 struct FakeTokens {
     answer: Result<Refreshed, RefreshError>,
     seen: Calls<(String, String)>,
@@ -36,7 +34,6 @@ impl TokenRefresher for FakeTokens {
     }
 }
 
-/// Records (user, connection, status); fails when `fail` is set.
 #[derive(Default)]
 pub(crate) struct FakeRegistry {
     pub(crate) calls: Calls<(String, String, String)>,
@@ -55,7 +52,6 @@ impl RegistryStatus for FakeRegistry {
     }
 }
 
-/// Lists `tracked`; records (connection id, expiry) of every save and the id of every forget.
 #[derive(Default)]
 struct FakeSource {
     tracked: Vec<Tracked>,
@@ -114,8 +110,6 @@ fn answer() -> Refreshed {
     }
 }
 
-/// One connection per entry of `expiries`, named c0, c1, ...; each expires that long after
-/// `now` (`None`: no expiry).
 fn tracked_at(now: SystemTime, expiries: &[Option<Duration>]) -> Vec<Tracked> {
     let list = expiries.iter().enumerate();
     list.map(|(i, d)| tracked(&format!("c{i}"), d.map(|d| now + d)))
@@ -124,12 +118,10 @@ fn tracked_at(now: SystemTime, expiries: &[Option<Duration>]) -> Vec<Tracked> {
 
 type Answer = Result<Refreshed, RefreshError>;
 
-/// The injected wall-clock time.
 fn now() -> SystemTime {
     SystemTime::UNIX_EPOCH + EPOCH_OFFSET
 }
 
-/// `expiries` as in [`tracked_at`], from [`now`].
 fn harness(expiries: &[Option<Duration>], answer: Answer, fail: bool) -> Harness {
     let source = Arc::new(FakeSource {
         tracked: tracked_at(now(), expiries),
@@ -242,7 +234,6 @@ fn bearer(token: &str) -> ApiKeyRecord {
     bearer_record(&Secret(token.into()), "api.githubcopilot.com")
 }
 
-/// One pass over a [`MemVault`] holding connection c1 of u1, due now; `hook` as in [`MemVault`].
 async fn pass_on_vault(
     answer: Refreshed,
     hook: Option<(usize, Hook)>,
@@ -293,7 +284,6 @@ async fn a_revoke_during_a_refresh_leaves_no_credential_and_no_refresh_state() {
     }
 }
 
-/// `CompleteAuthorization` of a new grant: credential first, then refresh state.
 fn reconnect(kv: &mut Kv) {
     kv.creds
         .insert(key("u1", "c1"), bearer("reconnected-access"));

@@ -3,7 +3,6 @@ import type { FeedbackReport } from '@magnet/api-contract';
 import type { AdminApi } from './adminApi';
 import { useFeedback } from './useFeedback';
 
-/** Props of FeedbackList. */
 export interface FeedbackListProps {
   api: AdminApi;
   onUnauthorized: () => void;
@@ -24,7 +23,6 @@ const DATE_FORMAT: Intl.DateTimeFormatOptions = {
   minute: '2-digit',
 };
 
-/** Where the report came from, as label and value; unknown ones are left out. */
 function factsOf(report: FeedbackReport): [string, string][] {
   const facts: [string, string | null | undefined][] = [
     ['User', report.user_id],
@@ -37,7 +35,6 @@ function factsOf(report: FeedbackReport): [string, string][] {
   return facts.filter((fact): fact is [string, string] => Boolean(fact[1]));
 }
 
-/** One report; everything a user wrote is rendered as plain text. */
 function ReportRow({ report }: { report: FeedbackReport }) {
   const when = new Date(report.created_at).toLocaleString('en-GB', DATE_FORMAT);
   return (
@@ -60,7 +57,6 @@ function ReportRow({ report }: { report: FeedbackReport }) {
 
 type Feedback = ReturnType<typeof useFeedback>;
 
-/** Moves focus to the first report an older page added, as its button may be gone. */
 function useFocusAdded({ reports, added }: Feedback) {
   const list = useRef<HTMLUListElement>(null);
   useEffect(() => {
@@ -85,7 +81,6 @@ function FeedbackStatus({ s }: { s: Feedback }) {
   );
 }
 
-/** Load more, or Retry after a failure; one button, so it keeps focus while a page loads. */
 function PageButton({ s }: { s: Feedback }) {
   const failed = s.phase === 'error';
   if (!failed && s.next === null) return null;
@@ -101,11 +96,6 @@ function PageButton({ s }: { s: Feedback }) {
   );
 }
 
-/**
- * Admin Feedback section: every user's reports, newest first, with Load more.
- * @param props - the admin client and the 401 and 403 handlers.
- * @returns the section.
- */
 export function FeedbackList({ api, onUnauthorized, onForbidden }: FeedbackListProps) {
   const s = useFeedback(api, onUnauthorized, onForbidden);
   const list = useFocusAdded(s);

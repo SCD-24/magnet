@@ -12,7 +12,6 @@ import { withoutDisabledWebSearch } from './web-search-gate.js';
 import { describeOrSkip } from './tool-describe.js';
 import type { DescribedTool, ToolRef } from './tool-describe.js';
 
-/** The agent fields a turn's tools are read from. */
 type TurnAgent = { tools?: ToolRef[] };
 
 function toAgentTool(t: DescribedTool): AgentTool | undefined {
@@ -61,16 +60,10 @@ async function resolveTools(
   return mapped;
 }
 
-/** Tool id of the first-party plan tool. */
 const PLAN_TOOL_ID = 'plan';
 
-/** The plan action only a reviewer sub-agent may call. */
 const RECORD_REVIEW_ACTION = 'record_review';
 
-/**
- * The refs without the plan tool's record_review unless the turn is a reviewer's; a plan ref left
- * with no action is dropped. The Guard refuses that call from anyone else, so it is not offered.
- */
 function withoutForeignReview(refs: ToolRef[], reviewer: boolean): ToolRef[] {
   if (reviewer) return refs;
   return refs.flatMap((r) => {
@@ -80,25 +73,15 @@ function withoutForeignReview(refs: ToolRef[], reviewer: boolean): ToolRef[] {
   });
 }
 
-/** Tool id of the first-party memory tool. */
 const MEMORY_TOOL_ID = 'memory';
 
-/**
- * The refs without the memory tool unless memory-engine answered that retrieval is enabled; an
- * engine that does not say, or has it off, has no memory for the tool to search.
- */
 function withoutDisabledMemory(refs: ToolRef[], retrieval: boolean): ToolRef[] {
   if (retrieval) return refs;
   return refs.filter((r) => r.toolId !== MEMORY_TOOL_ID);
 }
 
-/** Why web_search was dropped for a user who should have it. */
 type WebSearchFlags = { needsKey: boolean; unavailable: boolean };
 
-/**
- * The model tools of a turn: catalog tools (computer ones only when configured) and messaging;
- * `webSearchNeedsKey` is set when web_search was dropped only for want of the user's key.
- */
 async function contextTools(
   deps: RuntimeActivityDeps,
   req: { userId: string; agentId: string },
@@ -118,7 +101,6 @@ async function contextTools(
   };
 }
 
-/** The run-context flags of a turn; a computer tool that survived filtering adds VM guidance. */
 function turnFlags(
   deps: RuntimeActivityDeps,
   messaging: boolean,
@@ -135,10 +117,6 @@ function turnFlags(
   );
 }
 
-/**
- * What a turn may offer (see turnSetup); `retrieval` unset counts as off, and so does
- * `workspaces` (whether working folders can be made for a spawned sub-agent).
- */
 type TurnGates = {
   messaging: boolean;
   solo: boolean;
@@ -148,13 +126,6 @@ type TurnGates = {
   workspaces?: boolean;
 };
 
-/**
- * The tools, delegation offer and flags a turn is built from; `messaging` is off in rooms,
- * `solo` (not a room) gates the rooms tool, `delegateTo` lists the agents delegate_task may
- * name (see delegationTargets), and `spawn` is the gate for spawn_subagent (on in rooms too).
- * A reviewer sub-agent is never offered spawn_subagent, and only a reviewer is offered the plan
- * tool's record_review. The memory tool is offered only when `retrieval` is set.
- */
 export async function turnSetup(
   deps: RuntimeActivityDeps,
   req: { userId: string; agentId: string; threadId: string },
@@ -166,7 +137,6 @@ export async function turnSetup(
   const remembered = withoutDisabledMemory(offered, gates.retrieval === true);
   const bounded = sub === undefined ? remembered : applyCeiling(remembered, sub.ceiling);
   const refs = withoutForeignReview(bounded, sub?.reviewer === true);
-  // A sub-agent never delegates or messages; spawn is withheld at the depth limit.
   const turnMessaging = sub === undefined && gates.messaging;
   const found = await contextTools(deps, req, refs, turnMessaging);
   const delegateTo = sub === undefined ? gates.delegateTo : [];

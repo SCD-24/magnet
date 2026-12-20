@@ -12,22 +12,8 @@ const HTTP_UNAVAILABLE = 503;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const READ_BACK_MESSAGE = 'agent restored; re-read the agent with GET /v1/agents/:id';
 
-/** Path of the unarchive endpoint (POST); capture 1 is the agent id. */
 export const AGENT_UNARCHIVE_PATH = /^\/v1\/agents\/([^/:]+):unarchive$/;
 
-/**
- * Handle `POST /v1/agents/:id:unarchive?expected_version=N`: restore the caller's archived agent
- * so it receives messages, routines and mentions again. Answers 200 with the agent as GET returns
- * it (also for an agent that is not archived, so a retry is safe), 400 `invalid_id`/`invalid_query`,
- * 404 `not_found` for an unknown agent or one owned by another user, 409 `version_conflict`
- * (carrying the current agent) for a stale `expected_version`, and 503
- * `agent_admin_unavailable`/`registry_unavailable`.
- * @param deps - registry clients.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param q - query parameters (`expected_version`).
- * @param res - response.
- */
 export async function unarchiveAgent(
   deps: AgentModelDeps,
   userId: string,
@@ -53,7 +39,6 @@ export async function unarchiveAgent(
   await sendRestored(deps, ids, res);
 }
 
-/** Map a registry unarchive failure to its HTTP answer. */
 function failUnarchive(
   deps: AgentModelDeps,
   ids: { userId: string; agentId: string },
@@ -66,7 +51,6 @@ function failUnarchive(
   return failRegistry({ deps, ...ids, res }, err);
 }
 
-// The restore is committed: a read-back failure must not be reported as a failed restore.
 async function sendRestored(
   deps: AgentModelDeps,
   ids: { userId: string; agentId: string },

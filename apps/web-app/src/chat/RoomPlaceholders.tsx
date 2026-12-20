@@ -12,51 +12,34 @@ import { since } from './statusSnapshot';
 import type { StopPhase } from './stopState';
 import type { WorkingFor } from './workingFor';
 
-/** An agent a room member delegated to and waits on: what it does, and when it last did anything. */
 export interface DelegateView {
   agent: Pick<Agent, 'id' | 'handle'>;
-  /** Label of the tool it runs; absent while it thinks. */
   step?: string;
-  /** ISO time of its latest event, once one was seen. */
   lastAt?: string;
-  /** Its chat, at the delegation. */
   link: AgentChatLink;
 }
 
-/** The rail's trackers of the whole stream, which a room reads its members' delegates from. */
 export interface DelegateSources {
-  /** Agents working for another agent, by agent id. */
   workingFor: Readonly<Record<string, WorkingFor>>;
   taskTraces: TaskTraces;
 }
 
-/** One woken agent's placeholder in a room: its own task and its own clock. */
 export interface AgentPlaceholder {
   taskId: string;
   agent: Pick<Agent, 'id' | 'handle'>;
   phase: PendingView['phase'];
-  /** 'paused': ISO time the user took over this agent's desktop. */
   pausedSince?: string;
-  /** Set while this agent's Stop waits for the server to cancel its task. */
   stop?: StopPhase;
-  /** This agent's own tool lines, in start order; absent until a tool starts. */
   tools?: ToolProgressItem[];
-  /** This agent's task facts, for its 'Ask for status' snapshot. */
   facts?: TaskFacts;
-  /** This agent's live step status; when absent the row falls back to `facts.status`. */
   status?: AliveStatus;
-  /** The agents this member delegated to from this room and still waits on. */
   delegates?: DelegateView[];
 }
 
-/** Props of AgentPlaceholderRow. */
 interface PlaceholderRowProps {
   item: AgentPlaceholder;
-  /** Stops waiting for this agent's task. */
   onCancelTask?: (taskId: string) => void;
-  /** Reads this agent's task status from the server. */
   onAskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
-  /** Opens an agent's chat at a message (a delegate's chat). */
   onOpenChat?: (link: AgentChatLink) => void;
 }
 
@@ -75,17 +58,6 @@ function delegatesOf(
   });
 }
 
-/**
- * Adds to each member's placeholder the agents it delegated to from this room and that still
- * work: a delegation row of the room names the message, the rail's working-for tracker the
- * delegate's task, and the task traces its step and latest event. A delegate whose task ended,
- * also by being cancelled with its parent, is no longer working for anyone and drops out.
- * @param items - the room's placeholders.
- * @param turns - the room's turns, where its delegation rows are.
- * @param agents - the user's agents.
- * @param sources - the rail's trackers; without them the placeholders stay as they are.
- * @returns the placeholders, the ones with delegates replaced.
- */
 export function withDelegates(
   items: AgentPlaceholder[],
   turns: Turn[],
@@ -104,7 +76,6 @@ const TICK_MS = 1000;
 const ticking = new Set<(now: number) => void>();
 let ticker: number | undefined;
 
-/** One interval for every age on screen: it runs while any age is shown, and stops after the last. */
 function onTick(listener: (now: number) => void): () => void {
   ticking.add(listener);
   ticker ??= window.setInterval(() => {
@@ -125,7 +96,6 @@ function useNow(): number {
   return now;
 }
 
-/** 'Last activity 12 s ago.'; it ticks, so it is kept out of any live region. */
 function LastActivity({ lastAt }: { lastAt?: string }) {
   const age = since(lastAt, useNow());
   if (age === undefined) return null;
@@ -155,7 +125,6 @@ function DelegateLine(props: {
   );
 }
 
-/** While a member works: the delegates it waits on, else when its own task last did anything. */
 function WorkLines({ item, onOpenChat }: Pick<PlaceholderRowProps, 'item' | 'onOpenChat'>) {
   if (item.stop || (item.phase !== 'thinking' && item.phase !== 'still')) return null;
   if (item.delegates?.length) {
@@ -185,14 +154,6 @@ function StalledRow({ item, onStop }: { item: AgentPlaceholder; onStop?: () => v
   );
 }
 
-/**
- * One woken agent's row while its task is pending: its own typing indicator, 'Still working…',
- * approval wait or (stalled) failure card. Only the Stop of its own task is offered; once asked
- * for, the row says 'Stopping…' until the server cancels that task. While it works, the row says
- * which delegates it waits on and when anything last happened.
- * @param props - the agent's placeholder, the cancel handler and the chat opener.
- * @returns the row.
- */
 export function AgentPlaceholderRow(props: PlaceholderRowProps) {
   const { item, onCancelTask, onAskStatus } = props;
   const stop = onCancelTask ? () => onCancelTask(item.taskId) : undefined;

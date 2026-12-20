@@ -1,12 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of two seeded descriptions, idempotent).
--- Issue #884 wording. The `files` description now says to use the computer tool's exec action for
--- repository work, and the `rooms` description says the tool is offered on one-to-one chat turns
--- only (offeredRefs in agent-runtime withholds it on room turns; the gating is unchanged).
--- As 0173: the rows then equal the `files` and `rooms` entries of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. Only tools.tool_version.description is
--- written: the schema and risk classes are unchanged, so no agent definition moves. FORCE is
--- lifted for the update, with the system user id set, and the immutability trigger only for the
--- update; both are restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

@@ -31,12 +31,10 @@ const ok: DevSkill = {
   requires: ['files:read'],
 };
 
-/** The problems of `ok` with some fields replaced. */
 function problems(patch: Partial<DevSkill>): string[] {
   return skillProblems({ ...ok, ...patch }, facts);
 }
 
-/** devflow's `COMMANDS`, read from its source as string literals. */
 function devflowCommands(): string[] {
   const file = new URL('../../../../crates/devflow/src/cli.rs', import.meta.url);
   const src = readFileSync(file, 'utf8');

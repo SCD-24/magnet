@@ -17,7 +17,6 @@ import type { FakeLicenseState } from './lease-harness.js';
 
 const URL_OK = 'https://license.example.test';
 
-/** A resolver over a fake pool holding `token`, with a movable clock. */
 function setup(token: string | null, over: Partial<FakeLicenseState> = {}) {
   const { pool, state } = fakeLicensePool({
     lease: token === null ? undefined : activeRow(token),

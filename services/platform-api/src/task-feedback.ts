@@ -17,10 +17,8 @@ import {
 } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 
-/** Path of a task feedback vote; capture 1 is the task id. */
 export const TASK_FEEDBACK_PATH = /^\/v1\/tasks\/([^/]+)\/feedback$/;
 
-/** Dependencies of the task feedback endpoint. */
 export interface TaskFeedbackDeps {
   pool: pg.Pool;
 }
@@ -47,11 +45,6 @@ interface TaskRow {
   finished: boolean;
 }
 
-/**
- * Whether a request is the task feedback route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isTaskFeedbackRoute(method: string | undefined, path: string): boolean {
   return method === 'POST' && TASK_FEEDBACK_PATH.test(path);
 }
@@ -66,11 +59,6 @@ const notFinished = (): Outcome =>
     error: 'task_not_finished',
   });
 
-/**
- * Append the vote as the event-insert role (the grant lives on `platform_api_room_events`, which
- * nothing inherits); false when the task already has feedback. `SET LOCAL` ends with the
- * transaction, so this must be the last statement.
- */
 async function recordVote(
   c: pg.PoolClient,
   userId: string,
@@ -81,7 +69,6 @@ async function recordVote(
   return (await c.query(INSERT_SQL, params)).rowCount !== 0;
 }
 
-/** Look up and validate the task, then try to record the vote; null when feedback already exists. */
 async function tryVote(
   c: pg.PoolClient,
   userId: string,
@@ -95,7 +82,6 @@ async function tryVote(
   return (await recordVote(c, userId, payload)) ? voted(taskId, verdict) : null;
 }
 
-/** Answer a repeat vote with the stored verdict; the role that inserted cannot read it back. */
 async function storedVote(pool: pg.Pool, userId: string, taskId: string): Promise<Outcome> {
   const rows = await withUserContext(pool, userId, (c) =>
     c.query<{ verdict: string }>(STORED_SQL, [taskId, userId]),
@@ -104,16 +90,6 @@ async function storedVote(pool: pg.Pool, userId: string, taskId: string): Promis
   return stored === undefined ? notFound() : voted(taskId, stored.verdict);
 }
 
-/**
- * Handle POST /v1/tasks/:taskId/feedback: record the caller's thumbs up or down on a finished task.
- * The first verdict wins; a repeat answers 200 with the stored verdict. An unknown task or another
- * user's task is a 404, a task with no task.completed or task.failed yet a 409.
- * @param deps - database pool.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 export async function handleTaskFeedback(
   deps: TaskFeedbackDeps,
   userId: string,
@@ -131,14 +107,6 @@ export async function handleTaskFeedback(
   send(res, first ?? (await storedVote(deps.pool, userId, taskId)));
 }
 
-/**
- * The task feedback handler for a request, or null when the request is not the route.
- * @param deps - database pool.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 export function dispatchTaskFeedback(
   deps: TaskFeedbackDeps,
   userId: string,

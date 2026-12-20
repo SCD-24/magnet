@@ -7,7 +7,6 @@ import { CALLER_MARGIN_MS } from './web-fetch.js';
 
 const STATUS_REDIRECT_MIN = 300;
 const STATUS_ERROR_MIN = 400;
-/** Mirror of the egress-proxy default upstream budget (EGRESS_UPSTREAM_TIMEOUT_MS). */
 const DEFAULT_PROXY_TIMEOUT_MS = 20_000;
 const USER_AGENT = 'MagnetBot/1';
 const FINAL_URL_HEADER = 'x-magnet-final-url';
@@ -16,9 +15,7 @@ const ANCHOR = /<a\s[^>]*>/gi;
 const EXTERNAL_LINK_MARK = /data-tracking-control-name\s*=\s*["']external_url_click["']/i;
 const HREF = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
 
-/** Options for {@link createResolveLinkConnector}. */
 export interface ResolveLinkOptions {
-  /** The egress proxy's upstream budget (its EGRESS_UPSTREAM_TIMEOUT_MS, default 20 s). */
   proxyTimeoutMs?: number;
 }
 
@@ -47,7 +44,6 @@ function httpHref(raw: string, base: string): string | undefined {
   }
 }
 
-/** Target of the interstitial's external-link anchor, or undefined when the page has none. */
 function interstitialTarget(html: string, base: string): string | undefined {
   for (const tag of html.match(ANCHOR) ?? []) {
     if (!EXTERNAL_LINK_MARK.test(tag)) continue;
@@ -85,12 +81,6 @@ function summarize(res: EgressResponse, url: URL): object {
   };
 }
 
-/**
- * Create the resolve_link connector: one GET of the given URL, never following a redirect itself
- * and never fetching the target. A 3xx yields its Location; the lnkd.in interstitial page yields
- * the link it points at. Only malformed requests throw; other failures are `{error}` results.
- * @returns a connector whose result is `{final_url, status}` or `{error}`.
- */
 export function createResolveLinkConnector(options: ResolveLinkOptions = {}): Connector {
   const proxyTimeoutMs = options.proxyTimeoutMs ?? DEFAULT_PROXY_TIMEOUT_MS;
   const totalTimeoutMs = proxyTimeoutMs + CALLER_MARGIN_MS;

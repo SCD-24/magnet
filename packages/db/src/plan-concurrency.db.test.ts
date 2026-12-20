@@ -16,10 +16,6 @@ import {
   seedTask,
 } from './__fixtures__/plan.js';
 
-/**
- * Two connections that commit: the locks of the plan functions only show between transactions.
- * The rows are committed under a tenant no other file uses and removed after the run.
- */
 const U = randomUlid();
 const PG_LOCK_NOT_AVAILABLE = '55P03';
 const NOTES_BELOW_CAP = 99;
@@ -29,7 +25,6 @@ const NOTES_SQL = `INSERT INTO runtime.plan_note (id, plan_id, user_id, kind, te
 
 type Created = { plan: PlanSummary; created: boolean };
 
-/** Runs `fn` in a transaction of `c` that is committed. */
 async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   await c.query('BEGIN');
   try {
@@ -42,16 +37,6 @@ async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/**
- * Runs `fn` with two open connections; whatever they left uncommitted is rolled back.
- *
- * Other files re-apply the plan migrations under the migration lock, and that DDL deadlocks with a
- * plan function that runs outside the lock. The two connections here must run at the same time, so
- * they cannot both hold the exclusive lock, and a shared lock on each can hang: with a re-apply
- * queued between the two requests, the second waits for it while the test waits for the second.
- * So `a` alone takes the lock, for its session and before either connection touches a table, and
- * holds it over every transaction of the pair until it closes. `b` takes no migration lock.
- */
 async function withPair(fn: (a: pg.Client, b: pg.Client) => Promise<void>): Promise<void> {
   const a = new pg.Client({ connectionString: dbUrl });
   const b = new pg.Client({ connectionString: dbUrl });
@@ -61,15 +46,10 @@ async function withPair(fn: (a: pg.Client, b: pg.Client) => Promise<void>): Prom
     await fn(a, b);
   } finally {
     await Promise.all([a.query('ROLLBACK'), b.query('ROLLBACK')]);
-    // Closing `a` releases its session lock.
     await Promise.all([a.end(), b.end()]);
   }
 }
 
-/**
- * Sends a plan function call in the open transaction of `c` and does not wait for the answer: the
- * call is expected to wait for a lock the other connection holds.
- */
 async function send<T>(
   c: pg.Client,
   fn: PlanFn,
@@ -88,7 +68,6 @@ async function send<T>(
 
 describe.skipIf(!dbUrl)('plan functions: locks between transactions (integration)', () => {
   beforeAll(async () => {
-    // Applies the migrations once, as every other DB-gated file does.
     await inTx(() => Promise.resolve());
   });
 
@@ -119,7 +98,6 @@ describe.skipIf(!dbUrl)('plan functions: locks between transactions (integration
 
       await a.query('BEGIN');
       await callPlan(a, U, 'note', seeded.tasks[0]!, note);
-      // The first note holds the plan row: a row lock that a foreign key alone would not block.
       await b.query('BEGIN');
       await asRole(b, PLAN_OWNER_ROLE, U);
       const probe = 'SELECT 1 FROM runtime.plan WHERE id = $1 FOR NO KEY UPDATE NOWAIT';
@@ -151,7 +129,6 @@ describe.skipIf(!dbUrl)('plan functions: locks between transactions (integration
       await a.query('BEGIN');
       const first = await callPlan<Created>(a, U, 'create', tasks[0]!, args);
       expect(first.created).toBe(true);
-      // The first create holds the advisory lock of the user, agent and repository key.
       await b.query('BEGIN');
       const key = `plan:${U}:${agent}:${String(args['repo_key'])}`;
       const lock = 'SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0)) AS free';

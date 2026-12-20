@@ -1,8 +1,3 @@
-/**
- * BrainAdmin Stats totals and health comparison over real Postgres RLS. Needs a migrated Postgres
- * (`DATABASE_URL`, a non-superuser login that can SET ROLE brain_writer and memory_engine_reader);
- * the suite is skipped cleanly without it.
- */
 import { createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { createPool, withUserContext } from '@magnet/db';

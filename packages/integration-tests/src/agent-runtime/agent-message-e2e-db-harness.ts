@@ -1,33 +1,16 @@
-/*
- * Database-facing half of the agent-to-agent messaging E2E harness: pools per role, fixture
- * seeding (user U with agents X/Y/Z, user V with agent W), event/task seeding, query helpers,
- * `sendAs`, and the platform-api (routes + stream) wiring. Non-DB blocks live in
- * agent-message-e2e-harness.ts. Never imported by production code (excluded from the build).
- *
- * Fixtures are append-only and use fresh ULIDs per run, so nothing is cleaned up except the
- * subscriber cursors the test itself created (`deleteCursors`).
- */
 import { withUserContext } from '@magnet/db';
 import type { SendAgentMessageInput, SendAgentMessageResult } from '@magnet/runtime-contracts';
 import pg from 'pg';
 import { monotonicFactory, ulid } from 'ulid';
 import { insertAgentRows } from './registry-agent-harness.js';
 
-/* ------------------------------------------------------------------ pools */
-
-/** Pools of the three roles the E2E uses, all against the same `DATABASE_URL`. */
 export interface E2ePools {
-  /** Connection as the migrator/admin role: seeding, cursor resets, assertions on raw rows. */
   admin: pg.Pool;
-  /** `SET ROLE runtime_service`: what the runtime activities and subscribers run as. */
   runtime: pg.Pool;
-  /** `SET ROLE platform_api_reader`: what platform-api routes and the stream read as. */
   reader: pg.Pool;
-  /** End all pools. */
   close(): Promise<void>;
 }
 
-/** The DATABASE_URL, or undefined when DB tests must be skipped (`describe.skipIf(!dbUrl)`). */
 export const e2eDatabaseUrl = (): string | undefined => process.env['DATABASE_URL'] || undefined;
 
 const poolAs = (url: string, role?: string): pg.Pool => {
@@ -37,7 +20,6 @@ const poolAs = (url: string, role?: string): pg.Pool => {
   return pool;
 };
 
-/** Create the admin / runtime_service / platform_api_reader pools. */
 export function createE2ePools(url: string): E2ePools {
   const admin = poolAs(url);
   const runtime = poolAs(url, 'runtime_service');
@@ -50,33 +32,24 @@ export function createE2ePools(url: string): E2ePools {
   };
 }
 
-/* ------------------------------------------------------------------ fixtures */
-
-/** One seeded agent. */
 export interface AgentFixture {
   id: string;
-  /** Registered handle without `@`, lower-case, unique per run (use as `recipient`). */
   handle: string;
   ownerId: string;
 }
 
-/** One seeded user and its agents. */
 export interface UserFixture<A extends string> {
   id: string;
   agents: Record<A, AgentFixture>;
 }
 
-/** The seeded tenants: U owns X, Y, Z (X is U's default agent); V owns W. */
 export interface E2eFixtures {
   u: UserFixture<'x' | 'y' | 'z'>;
   v: UserFixture<'w'>;
-  /** Unique suffix of this run (used in usernames, handles, cursor names). */
   suffix: string;
-  /** Ids of both users: pass as the scope of `createRegistryAgents` / `allowedUserIds`. */
   userIds: [string, string];
 }
 
-/** Insert a user with one active agent (and handle) per name; the first is the default agent. */
 export async function insertUser(
   admin: pg.Pool,
   id: string,
@@ -104,7 +77,6 @@ export async function insertUser(
   return agents;
 }
 
-/** Insert users U (agents X, Y, Z) and V (agent W) with unique ids and handles. */
 export async function seedFixtures(admin: pg.Pool): Promise<E2eFixtures> {
   const suffix = ulid().toLowerCase().slice(-12);
   const [uId, vId] = [ulid(), ulid()];
@@ -118,24 +90,14 @@ export async function seedFixtures(admin: pg.Pool): Promise<E2eFixtures> {
   };
 }
 
-/* ------------------------------------------------------------------ seeding rows */
-
-/** Options of {@link seedUserMessage}. */
 export interface UserMessageSeed {
   userId: string;
-  /** Thread the message belongs to; a fresh ULID when omitted. */
   threadId?: string;
   text?: string;
-  /** Address one agent by id (`targetAgentId`). */
   targetAgentId?: string;
-  /** Address agents by handle (`mentions`, without `@`). */
   mentions?: string[];
 }
 
-/**
- * Insert a user `message.received` event (as the web-app would) for the router to pick up.
- * @returns the event id and the thread id.
- */
 export async function seedUserMessage(
   admin: pg.Pool,
   seed: UserMessageSeed,
@@ -158,20 +120,14 @@ export async function seedUserMessage(
   return { eventId, threadId };
 }
 
-/** Options of {@link seedTask}. */
 export interface TaskSeed {
   userId: string;
   ownerAgentId: string;
-  /** Conversation lineage; defaults to a root task (hop 0, no correlation). */
   hop?: number;
   correlationId?: string | null;
   taskId?: string;
 }
 
-/**
- * Insert a runtime.task row (as runtime_service) so `sendAgentMessage` finds its sender task.
- * @returns the task id.
- */
 export async function seedTask(runtime: pg.Pool, seed: TaskSeed): Promise<string> {
   const id = seed.taskId ?? ulid();
   await withUserContext(runtime, seed.userId, (c) =>
@@ -189,30 +145,17 @@ export async function seedTask(runtime: pg.Pool, seed: TaskSeed): Promise<string
   return id;
 }
 
-/** Goal of the sender tasks {@link seedTask} seeds; no code under test creates them. */
 export const SENDER_TASK_GOAL = 'e2e sender task';
 
-/** A callable `sendAgentMessage` activity (the real one from `createSendAgentMessage`). */
 export type SendActivity = (input: SendAgentMessageInput) => Promise<SendAgentMessageResult>;
 
-/** Options of {@link sendAs}. */
 export interface SendAsOptions {
-  /** Idempotency key / Guard request id; fresh ULID by default. */
   requestId?: string;
-  /** Use an existing sender task (e.g. a descendant task with hop > 0) instead of a new root one. */
   taskId?: string;
-  /** Extra tool input (`priority`, `in_reply_to`). */
   extra?: Record<string, string>;
-  /** `definitionVersion` of the proposal. Default '1'. */
   definitionVersion?: string;
 }
 
-/**
- * Invoke the real send activity as `sender`: creates a sender task row (unless `taskId` is
- * given) and sends `text` to `recipient` (a handle, with or without `@`, or anything the
- * activity should reject).
- * @returns the activity result plus the task and request ids used.
- */
 export async function sendAs(
   ctx: { send: SendActivity; runtime: pg.Pool },
   sender: AgentFixture,
@@ -234,9 +177,6 @@ export async function sendAs(
   return { result, taskId, requestId };
 }
 
-/* ------------------------------------------------------------------ queries (all RLS-scoped) */
-
-/** A runtime.agent_message row (all columns, read as runtime_service). */
 export interface AgentMessageRow {
   id: string;
   user_id: string;
@@ -251,11 +191,9 @@ export interface AgentMessageRow {
   text: string;
   priority: string;
   event_id: string;
-  /** Set for a room message (equals thread_id); null for a direct message. */
   room_id: string | null;
 }
 
-/** An event_log.event row. */
 export interface EventLogRow {
   id: string;
   agent_id: string | null;
@@ -266,7 +204,6 @@ export interface EventLogRow {
   trust: string;
 }
 
-/** A runtime.task row. */
 export interface TaskRow {
   id: string;
   owner_agent_id: string;
@@ -289,7 +226,6 @@ const rowsOf = async <T extends pg.QueryResultRow>(
   return res.rows;
 };
 
-/** The user's agent_message rows, oldest first; optionally only those sent by one agent. */
 export const agentMessages = (
   runtime: pg.Pool,
   userId: string,
@@ -305,7 +241,6 @@ export const agentMessages = (
     [userId, senderAgentId ?? null],
   );
 
-/** The user's events of one type (e.g. 'agent.message', 'agent.message.dropped'), oldest first. */
 export const eventsByType = (
   runtime: pg.Pool,
   userId: string,
@@ -319,7 +254,6 @@ export const eventsByType = (
     [userId, type],
   );
 
-/** The user's tasks owned by one agent, oldest first. */
 export const tasksOwnedBy = (
   runtime: pg.Pool,
   userId: string,
@@ -334,7 +268,6 @@ export const tasksOwnedBy = (
     [userId, ownerAgentId],
   );
 
-/** Tasks created from one source event (the recipient task of an agent.message event, say). */
 export const tasksFromEvent = (
   runtime: pg.Pool,
   userId: string,
@@ -349,7 +282,6 @@ export const tasksFromEvent = (
     [userId, sourceEventId],
   );
 
-/** Subscriber cursor position (runtime.subscription_cursor has no RLS); null if unset. */
 export async function cursorOf(pool: pg.Pool, name: string): Promise<string | null> {
   const r = await pool.query<{ last_event_id: string | null }>(
     'SELECT last_event_id FROM runtime.subscription_cursor WHERE name = $1',
@@ -358,22 +290,15 @@ export async function cursorOf(pool: pg.Pool, name: string): Promise<string | nu
   return r.rows[0]?.last_event_id ?? null;
 }
 
-/** Delete subscriber cursors (admin only: runtime_service cannot DELETE); also rewinds them. */
 export async function deleteCursors(admin: pg.Pool, names: string[]): Promise<void> {
   await admin.query('DELETE FROM runtime.subscription_cursor WHERE name = ANY($1)', [names]);
 }
 
-/** Cursor names for this run's subscribers, unique so a shared DB never leaks between runs. */
 export const cursorNames = (suffix: string): { router: string; agentMessages: string } => ({
   router: `e2e-router-${suffix}`,
   agentMessages: `e2e-agent-message-${suffix}`,
 });
 
-/**
- * A cheap summary of what the code under test writes (agent messages, events, tasks), for
- * `drainUntilStable` and "nothing was written" checks. Sender tasks seeded by `seedTask` are
- * test setup and not counted, so a rejected `sendAs` does not look like a write.
- */
 export async function stateFingerprint(
   runtime: pg.Pool,
   userIds: readonly string[],

@@ -18,10 +18,8 @@ vi.mock('./sub-agent-review.js', () => ({ reviewCall: mocks.review }));
 const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
-/** The task's own thread: a delegation message id, never a room. */
 const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 const REQUEST = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
-/** The room task that delegated TASK, and its room. */
 const ROOM_PARENT = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
 const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FB7';
 const MAX_ECHO_CHARS = 80;
@@ -34,15 +32,12 @@ const good = {
   skills: ['s1'],
 };
 
-/** The parent's tools: an agent that has skills holds the skills tool's read. */
 const TOOLS = [
   { toolId: 'web', version: 1, actions: ['read'] },
   { toolId: 'skills', version: 1, actions: ['read'] },
 ];
-/** `good` as it is granted: its skills imply the skills read. */
 const granted = { ...good, tools: [...good.tools, { tool_id: 'skills', actions: ['read'] }] };
 
-/** A parent that is itself a sub-agent, one level deep, holding `good` as its ceiling. */
 const SUB_PARENT = {
   id: '01ARZ3NDEKTSV4RRFFQ69G5FB8',
   root_task_id: ROOM_PARENT,
@@ -56,14 +51,9 @@ type SetupOpts = {
   roomTasks?: string[];
   subParent?: boolean;
   spawnDisabled?: boolean;
-  /** The sub-agent parent's ceiling in place of SUB_PARENT's. */
   ceiling?: unknown[];
 };
 
-/**
- * The pool reads of `checks`: the parent task row, its sub-agent row when `subParent`, its
- * parent link and each task's room; and the parent agent, with `spawnDisabled` when set.
- */
 function setup(opts: SetupOpts = {}) {
   const query = vi.fn((text: string, params: unknown[] = []) => {
     let rows: unknown[] = [];
@@ -213,7 +203,6 @@ describe('an agent with sub-agents switched off', () => {
 });
 
 describe("the parent agent's skills read", () => {
-  /** The granted set the skills read was called with. */
   const grantedOf = (): unknown => (mocks.skills.mock.calls[0] as unknown[])[3];
 
   it("passes the requirement keys of the parent agent's tools, reading once per spawn", async () => {

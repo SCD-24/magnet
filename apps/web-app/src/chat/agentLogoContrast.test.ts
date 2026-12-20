@@ -41,10 +41,8 @@ const variants = [
   'neutral-b',
   'neutral-c',
 ] as const;
-/** Page backgrounds a mark sits on: the rail, and the new-agent card at rest, hover and picked. */
 const pages = ['--color-bg', '--color-surface', '--color-surface-2', '--color-accent-soft'];
 
-/** The colours one logo paints with: the role colour per colour scheme, and its white. */
 function readLogo(variant: string) {
   const svg = readFileSync(
     join(__dirname, '..', '..', 'public', 'brand', `logo-agent-${variant}.svg`),

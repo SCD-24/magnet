@@ -1,9 +1,3 @@
-//! The bundle RPCs, in the shape of `allowlist.rs`. A bundle is a user's named list of exact hosts.
-//! It allows nothing by itself: it takes effect through the allowlist rows written for its hosts,
-//! which carry the source `bundle:<id>`, so turning it off or removing it takes back those rows and
-//! never another bundle's or an entry the user added by hand: each source holds its own row for a
-//! host, and the host stays until the last one lets go. None is shipped by default.
-
 use std::collections::BTreeSet;
 
 use guard_proto::guard::v1::{
@@ -25,15 +19,11 @@ const EVENT_BUNDLE_ADDED: &str = "policy.destination_bundle_added";
 const EVENT_BUNDLE_EDITED: &str = "policy.destination_bundle_edited";
 const EVENT_BUNDLE_REMOVED: &str = "policy.destination_bundle_removed";
 const EVENT_BUNDLE_ALLOWED: &str = "policy.destination_bundle_allowed";
-/// The column's own limit.
 const MAX_NAME_CHARS: usize = 64;
-/// More hosts than a person names; keeps a request and its transaction small.
 const MAX_HOSTS: usize = 200;
 
-/// A failed bundle change: not this user's bundle, or a store error (a taken name is one).
 enum ChangeError {
     NotFound,
-    /// The change would write allowlist rows for all agents and the caller has no fresh step-up.
     StepUpRequired,
     Store(sqlx::Error),
 }
@@ -73,7 +63,6 @@ fn checked_name(name: &str) -> Result<&str, Status> {
     }
 }
 
-/// The hosts normalized, sorted and without repeats, or the refusal of any of them.
 async fn checked_hosts(d: &Deps, hosts: &[String]) -> Result<Vec<String>, Status> {
     if hosts.is_empty() || hosts.len() > MAX_HOSTS {
         return Err(Status::invalid_argument("bundle_hosts_invalid"));
@@ -90,7 +79,6 @@ async fn note(tx: &mut Tx, user_id: &str, event: &str, payload: &Value) -> Resul
     store::insert_user_event(tx, ids, event, payload).await
 }
 
-/// Writes the bundle's own rows; any other source's row for a host is left alone.
 async fn write_rows(
     tx: &mut Tx,
     user_id: &str,
@@ -107,7 +95,6 @@ async fn load_in(tx: &mut Tx, id: &str) -> Result<BundleDetail, ChangeError> {
     store::bundle_in(tx, id).await?.ok_or(ChangeError::NotFound)
 }
 
-/// Stores a new bundle. It allows nothing until the user turns it on.
 pub async fn add_destination_bundle(
     d: &Deps,
     req: AddDestinationBundleRequest,
@@ -138,8 +125,6 @@ async fn edit_in(
 ) -> Result<BundleDetail, ChangeError> {
     let mut tx = begin_change(d, user_id).await?;
     let before = load_in(&mut tx, id).await?;
-    // An allowed bundle's new hosts go on the all-agent allowlist at once: that needs the step-up
-    // turning the bundle on needs. Refuse before any write; the dropped transaction rolls back.
     let adds_hosts = hosts.iter().any(|host| !before.hosts.contains(host));
     if before.allowed && adds_hosts && !step_up {
         return Err(ChangeError::StepUpRequired);
@@ -148,7 +133,6 @@ async fn edit_in(
     if before.allowed {
         let source = store::bundle_source(id);
         store::delete_source_other_hosts_in(&mut tx, &source, hosts).await?;
-        // Only new hosts: a host the user removed from the allowlist stays removed.
         let added: Vec<String> = hosts
             .iter()
             .filter(|host| !before.hosts.contains(host))
@@ -163,8 +147,6 @@ async fn edit_in(
     Ok(row)
 }
 
-/// Replaces a bundle's name and hosts; an allowed bundle's rows follow in the same transaction, and
-/// only hosts new to the bundle gain a row.
 pub async fn edit_destination_bundle(
     d: &Deps,
     req: EditDestinationBundleRequest,
@@ -190,7 +172,6 @@ async fn remove_in(d: &Deps, user_id: &str, id: &str) -> Result<(), ChangeError>
     Ok(())
 }
 
-/// Removes a bundle and the allowlist rows it wrote.
 pub async fn remove_destination_bundle(
     d: &Deps,
     req: RemoveDestinationBundleRequest,
@@ -225,14 +206,11 @@ async fn set_allowed_in(
     Ok(row)
 }
 
-/// Writes or takes back the allowlist rows for a bundle's hosts. A repeat writes nothing. Writing
-/// them (turning the bundle on) needs a step-up; taking them back does not.
 pub async fn set_destination_bundle_allowed(
     d: &Deps,
     req: SetDestinationBundleAllowedRequest,
 ) -> Result<DestinationBundle, Status> {
     let actor = authenticate(d, &req.user_oidc_token).await?;
-    // Same rule as skip-all, whether or not this repeats a state already on.
     if req.allowed && !actor.step_up {
         return Err(Status::failed_precondition("step_up_required"));
     }
@@ -241,7 +219,6 @@ pub async fn set_destination_bundle_allowed(
     set.map(to_pb).map_err(|e| change_status(&e))
 }
 
-/// Reads the user's bundles, in any gate mode.
 pub async fn list_destination_bundles(
     d: &Deps,
     req: ListDestinationBundlesRequest,

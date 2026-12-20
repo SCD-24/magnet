@@ -21,16 +21,12 @@ import { registerUsers } from './users.js';
 
 const SERVICE_NAME = 'agent-registry';
 
-/** Handle to the running servers. */
 export interface Running {
-  /** HTTP health port. */
   port: number;
-  /** gRPC port, when DATABASE_URL is configured. */
   grpcPort?: number;
   close(): Promise<void>;
 }
 
-/** Mount every agent-registry gRPC service (Principals, UserDirectory, Agents, AgentAdmin). */
 function registryRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
   return (router) => {
     registerPrincipals(router, pool);
@@ -41,12 +37,6 @@ function registryRoutes(pool: pg.Pool): (router: ConnectRouter) => void {
   };
 }
 
-/**
- * One-time startup check: log a warning per active agent whose handle is reserved (legacy rows
- * kept as-is). Never throws, so it cannot block startup.
- * @param pool - pg pool.
- * @param logger - service logger.
- */
 export async function warnReservedHandles(
   pool: Pick<pg.Pool, 'query'>,
   logger: ReturnType<typeof createLogger>,
@@ -92,12 +82,6 @@ async function startRpc(
   };
 }
 
-/**
- * Start agent-registry: health server, plus gRPC Principals when DATABASE_URL is set.
- * @param config - parsed service configuration.
- * @returns the running servers handle.
- * @throws Error when DATABASE_URL is unset and NODE_ENV is production.
- */
 export async function start(config: Config): Promise<Running> {
   if (config.DATABASE_URL === undefined && process.env.NODE_ENV === 'production') {
     throw new Error('DATABASE_URL is required when NODE_ENV is production');

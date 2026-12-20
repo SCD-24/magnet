@@ -1,14 +1,3 @@
--- Owning component: operational-store (permanent delete of an archived agent or room, issue #297;
--- additive, idempotent). No new role and no new table grant to any service role: each purge
--- is one SECURITY DEFINER function that re-checks the tenant (current_setting('app.user_id'), so
--- FORCE RLS still applies to its owner) and that the row is archived, deletes the rows the owner
--- may delete, and appends one system event as the audit record. The event log stays append-only:
--- earlier events about the agent or room are retained (their ids only; agent message text lives
--- in runtime.agent_message and is deleted with a room).
-
--- The definition table is immutable. A purge of the owning agent is the one allowed delete: it
--- marks its own transaction with a setting that only the purge function sets, and no service role
--- holds DELETE on the table.
 CREATE OR REPLACE FUNCTION registry.agent_definition_immutable()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -27,15 +16,11 @@ BEGIN
 END
 $$;
 
--- The purge functions append the audit event as their owner.
 GRANT USAGE ON SCHEMA event_log TO registry_owner, runtime_owner;
 GRANT INSERT ON event_log.event TO registry_owner, runtime_owner;
--- A room purge also removes the room's agent messages and history turns.
 GRANT USAGE ON SCHEMA history TO runtime_owner;
 GRANT SELECT, DELETE ON history.interaction_turn TO runtime_owner;
 
--- registry.purge_agent(agent, event) -> 'deleted' | 'not_found' | 'not_archived'.
--- 'not_found' covers an unknown agent, one owned by another user and one already purged.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER
@@ -71,9 +56,6 @@ ALTER FUNCTION registry.purge_agent(public.ulid, public.ulid) OWNER TO registry_
 REVOKE ALL ON FUNCTION registry.purge_agent(public.ulid, public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION registry.purge_agent(public.ulid, public.ulid) TO registry_service;
 
--- runtime.purge_room(room, event) -> 'deleted' | 'not_found' | 'not_archived'. The members go
--- with the room (ON DELETE CASCADE); its agent messages and history turns (thread id = room id)
--- are deleted too.
 CREATE OR REPLACE FUNCTION runtime.purge_room(p_room_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER

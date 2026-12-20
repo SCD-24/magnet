@@ -1,7 +1,3 @@
-//! [`FakeHostTools`]: a [`HostTools`] that runs no program. It records each call, copies files
-//! with `std::fs::copy` (so what is copied can be checked), leaves every image as it is, and
-//! answers a check with the exit codes the test queued.
-
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -11,7 +7,6 @@ use async_trait::async_trait;
 use super::{CheckRun, HostTools};
 use crate::driver::DriverError;
 
-/// One call a [`FakeHostTools`] saw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Call {
     CopySparse(PathBuf, PathBuf),
@@ -21,17 +16,14 @@ pub(crate) enum Call {
     GrowExt4(PathBuf),
 }
 
-/// The result of one queued check: an exit code, a kill by signal, or a tool that did not run.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Check {
     Exit(i32),
-    /// An exit code with this text on standard output.
     ExitPrinting(i32, &'static str),
     Killed,
     CannotRun,
 }
 
-/// Records calls and answers checks from a queue (an empty queue answers a clean exit 0).
 #[derive(Debug, Default)]
 pub(crate) struct FakeHostTools {
     calls: Mutex<Vec<Call>>,
@@ -40,20 +32,16 @@ pub(crate) struct FakeHostTools {
 }
 
 impl FakeHostTools {
-    /// A fake whose next checks answer `checks`, in order.
     pub(crate) fn with_checks(checks: impl IntoIterator<Item = Check>) -> Self {
         let fake = Self::default();
         fake.checks.lock().unwrap().extend(checks);
         fake
     }
 
-    /// Makes every call of the operation named `op` (`"copy"`, `"mkfs"`, `"mkfs_dir"`, `"grow"`)
-    /// fail with a driver error.
     pub(crate) fn fail(&self, op: &'static str) {
         *self.failing.lock().unwrap() = Some(op);
     }
 
-    /// The calls so far, in order.
     pub(crate) fn calls(&self) -> Vec<Call> {
         self.calls.lock().unwrap().clone()
     }

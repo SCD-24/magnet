@@ -4,13 +4,11 @@ import { SettingsSection } from '../settings/SettingsPage';
 import { CopyButton } from './CopyButton';
 import { formatDate } from './licenseModel';
 
-/** One row of the details list. */
 interface Row {
   label: string;
   value: ReactNode;
 }
 
-/** A date as `<time>`; undefined when the server gave none or an invalid one. */
 function dateNode(iso: string | undefined): ReactNode {
   const text = formatDate(iso);
   return text === undefined ? undefined : <time dateTime={iso}>{text}</time>;
@@ -37,7 +35,6 @@ function idValue(id: string | undefined): ReactNode {
   );
 }
 
-/** The rows that have a value, in reading order; a missing value drops its row. */
 function detailRows(license: License): Row[] {
   const accounts = license.maxAccounts === undefined ? undefined : `Up to ${license.maxAccounts}`;
   const rows: Array<Row | undefined> = [
@@ -51,12 +48,6 @@ function detailRows(license: License): Row[] {
   return rows.filter((row): row is Row => row !== undefined && Boolean(row.value));
 }
 
-/**
- * The details of the license as a definition list. Rows with no value are left out, and the whole
- * section is left out when none is left.
- * @param props - the license.
- * @returns the section, or null.
- */
 export function LicenseDetails({ license }: { license: License }) {
   const rows = detailRows(license);
   if (rows.length === 0) return null;

@@ -1,6 +1,3 @@
-//! Routed secrets end to end on the forward paths: which secret value reaches
-//! upstream, the logged `cred`/`cred_match`, and what never leaks.
-
 use crate::proxy::vm_intercept_tests::{
     assert_has, assert_lacks, assert_opaque, assert_status, default_reply, rig, rig_with, seen,
     store_pinned_to, through, Rig, FAKE_SECRET_LOWER, HANDLE, MISMATCH, UP, V2,
@@ -14,7 +11,6 @@ const OTHER_AGENT: &str = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
 const A: &str = "user.a";
 const B: &str = "user.b";
 const MAGNET: &str = "/repos/SCD-24/magnet";
-/// Headers a client sends that must never reach upstream.
 const CLIENT_ONLY: [&str; 4] = [
     "client-proxy",
     "client-token",
@@ -44,7 +40,6 @@ async fn rig_routes(routes: Vec<Route>) -> Rig {
     rig_with(reply, store, |_| {}).await
 }
 
-/// A request carrying the client's own credentials and hop-by-hop headers.
 fn req(method: &str, path: &str, auth: bool, last: bool) -> String {
     let auth = if auth {
         "Authorization: Bearer client-supplied\r\n"
@@ -64,7 +59,6 @@ fn req(method: &str, path: &str, auth: bool, last: bool) -> String {
     )
 }
 
-/// What reached upstream for each request, then each request's `(cred, cred_match)`.
 fn run_checks(r: &Rig, expect: &[(&str, &str, &str)]) {
     let up = seen(&r.log);
     let logs = captured();
@@ -74,7 +68,6 @@ fn run_checks(r: &Rig, expect: &[(&str, &str, &str)]) {
         .filter(|l| !l.contains("method=CONNECT"))
         .collect();
     assert_eq!(up.len(), expect.len(), "{up:?}");
-    // The thread's log accumulates over rigs: this rig's lines are the last.
     let lines = &lines[lines.len().saturating_sub(expect.len())..];
     assert_eq!(lines.len(), expect.len(), "{logs}");
     for (i, (auth, cred, matched)) in expect.iter().enumerate() {
@@ -97,7 +90,6 @@ async fn prefix_route_beats_the_default_only_on_whole_literal_segments() {
     let paths = [
         MAGNET,
         "/repos/SCD-24/forestree",
-        // up.test is not a folded host: path case matters.
         "/repos/scd-24/MAGNET/pulls",
         "/repos/SCD-24/magnet/../forestree",
         "/repos/SCD-24/magnet-evil",
@@ -154,8 +146,6 @@ async fn each_agent_gets_only_its_own_default_and_system_gets_none() {
         run_checks(&r, &[(auth, cred, matched)]);
         assert_lacks(&text, &["fake-"]);
     }
-    // No route lists `system` (#45 W8), so nothing is intercepted: the guest sees the upstream's
-    // own certificate through an opaque tunnel and its own credentials go upstream untouched.
     let store = store_pinned_to(Some(UP));
     store.routes.lock().unwrap().insert(UP.into(), routes);
     let r = rig_with(default_reply(), store, |_| {}).await;

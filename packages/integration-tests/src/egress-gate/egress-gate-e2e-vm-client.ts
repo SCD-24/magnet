@@ -1,7 +1,3 @@
-/**
- * What computer-runtime's relay does on the proxy's guest-VM listener: mTLS as a workload, the
- * `MAGNET-VM 2` preamble and agent line, then an HTTP CONNECT. After a 200 the socket is a tunnel.
- */
 import { connect as tlsConnect } from 'node:tls';
 import type { TLSSocket } from 'node:tls';
 import type { Leaf } from './egress-gate-e2e-pki.js';
@@ -13,27 +9,21 @@ const ECHO_MS = 5_000;
 const HEAD_END = '\r\n\r\n';
 const STATUS_OK = 200;
 
-/** Who connects, as whom and to where. */
 export interface VmTarget {
   port: number;
   peer: Leaf;
   userId: string;
   agentId: string;
-  /** The VM the relay names; the Guard must place the agent on it. */
   vmId: string;
   host: string;
 }
 
-/** The proxy's answer to a CONNECT. */
 export interface VmAnswer {
   status: number;
-  /** `reason` of the JSON refusal body. */
   reason?: string;
-  /** The open tunnel, on a 200. */
   tunnel?: Tunnel;
 }
 
-/** Buffers a socket's bytes and lets callers wait for a shape in them. */
 class Reader {
   private text = '';
   private ended = false;
@@ -55,7 +45,6 @@ class Reader {
     this.waiters.forEach((waiter) => waiter());
   }
 
-  /** Resolve with the first defined `read` of the buffer; `consume` is how much of it was used. */
   until<T>(read: (text: string) => { value: T; consume: number } | undefined, ms: number) {
     return new Promise<T>((done, fail) => {
       const finish = (act: () => void): void => {
@@ -77,9 +66,7 @@ class Reader {
   }
 }
 
-/** A live CONNECT tunnel to the echo upstream. */
 export class Tunnel {
-  /** Resolves when the connection has closed. */
   readonly closed: Promise<void>;
 
   constructor(
@@ -89,10 +76,6 @@ export class Tunnel {
     this.closed = new Promise((done) => socket.once('close', () => done()));
   }
 
-  /**
-   * Send `text` and wait for it to come back from the upstream.
-   * @param text - unique text.
-   */
   async echo(text: string): Promise<void> {
     this.socket.write(`${text}\n`);
     await this.reader.until((seen) => {
@@ -101,7 +84,6 @@ export class Tunnel {
     }, ECHO_MS);
   }
 
-  /** Close from this side. */
   close(): void {
     this.socket.destroy();
   }
@@ -135,12 +117,6 @@ function head(target: VmTarget): string {
   );
 }
 
-/**
- * Send one CONNECT through the VM listener.
- * @param target - peer, identity and destination.
- * @returns the proxy's answer, with the tunnel on a 200; the socket is closed otherwise.
- * @throws Error when the connection closes with no HTTP answer.
- */
 export async function connectThroughProxy(target: VmTarget): Promise<VmAnswer> {
   const socket = open(target);
   const reader = new Reader(socket);

@@ -16,7 +16,6 @@ const INSERT_TASK = `INSERT INTO runtime.task
   (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, routine_id, definition_version)
   VALUES ($1, $2, 'g', 'queued', $5, $3, 'normal', 0, $1, $4, 3)`;
 
-/** Where a routine run delivers, resolved as runtime_service under row-level security. */
 describe.skipIf(!DATABASE_URL)('routine delivery at task start (postgres)', () => {
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));

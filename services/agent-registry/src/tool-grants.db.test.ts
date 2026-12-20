@@ -31,7 +31,6 @@ describe.skipIf(!hasDb)('user and MCP tool grant sync (requires DATABASE_URL)', 
   const foreignTool = `ut_${unique().slice(-12).toLowerCase()}`;
   const ghostTool = `ut_${unique().slice(-12).toLowerCase()}`;
   const userClasses = { fetch: 'read', send: 'spend', wipe: 'write' };
-  // Version 2 of userTool: fetch escalates from read to write.
   const userClassesV2 = { ...userClasses, fetch: 'write' };
   const run = <T>(u: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     withUserContext(pool, u, fn);
@@ -55,7 +54,6 @@ describe.skipIf(!hasDb)('user and MCP tool grant sync (requires DATABASE_URL)', 
         );
       }
     });
-  // Create and deploy run as registry_service with app.user_id set, as in production.
   const create = async (tools: Entry[]): Promise<string> =>
     (
       await asRegistry(pool, user, (c) =>

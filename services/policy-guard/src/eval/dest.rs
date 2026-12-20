@@ -1,18 +1,9 @@
-//! Destination URL parsing.
-
 use exec_token::Destination;
 use service_kit::host::normalize_host;
 
-/// Default port for `https`.
 const HTTPS_PORT: u16 = 443;
-/// Default port for `http`.
 const HTTP_PORT: u16 = 80;
 
-/// Parses `scheme://host[:port][/path]` into a token destination for `method`. The host is
-/// normalized once here (`normalize_host`), so every stage and the token see the same form.
-///
-/// Returns `None` for anything that is not a plain http(s) URL without userinfo, and for a host
-/// that still ends in a dot after normalization (an empty DNS label, e.g. `evil.com..`).
 #[must_use]
 pub fn parse_destination(url: &str, method: &str) -> Option<Destination> {
     let (scheme, rest) = url.split_once("://")?;
@@ -44,10 +35,8 @@ pub fn parse_destination(url: &str, method: &str) -> Option<Destination> {
     })
 }
 
-/// Prefix of an agent destination.
 const AGENT_PREFIX: &str = "agent:";
 
-/// The agent id of an `agent:<id>` destination; `None` without the prefix or with an empty id.
 #[must_use]
 pub fn parse_agent_destination(dest: &str) -> Option<&str> {
     dest.strip_prefix(AGENT_PREFIX).filter(|id| !id.is_empty())

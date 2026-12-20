@@ -1,7 +1,3 @@
-//! Every bring-up records its phase times (driver call, daemon's first answer, clock set) and the
-//! whole wake in the lifecycle's metrics, and logs one `wake finished` line keyed by vm id; a
-//! desktop records its ensure and stream open. Time is paused, so each value is exact.
-
 use std::io;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -18,7 +14,6 @@ const DRIVER: Duration = Duration::from_secs(2);
 const READY: Duration = Duration::from_secs(3);
 const CLOCK: Duration = Duration::from_secs(1);
 
-/// A timed env whose lifecycle records into its own registry, with the fake delays set.
 fn metered() -> (Env<TimedFixture>, Arc<Metrics>) {
     let mut e = timed_env(LEASE);
     let metrics = Arc::new(Metrics::new());
@@ -29,7 +24,6 @@ fn metered() -> (Env<TimedFixture>, Arc<Metrics>) {
     (e, metrics)
 }
 
-/// The one observation of `series`: its seconds; fails unless exactly one was recorded.
 fn once(m: &Metrics, series: Series) -> f64 {
     let h: Histogram = m
         .get(&series)
@@ -60,7 +54,6 @@ async fn a_start_records_each_phase_and_the_whole_wake_once() {
     let wake = step(Phase::Wake, How::Start).outcome(ok).cold_boot(true);
     assert_eq!(once(&m, wake), 6.0);
     assert_eq!(m.series().len(), 4, "{:?}", m.series());
-    // 6 s sits in the le="10" bucket (index 8), never a lower one.
     let h = m.get(&wake).unwrap();
     assert_eq!((h.buckets[7], h.buckets[8]), (0, 1));
     assert!(m.render().contains(
@@ -139,9 +132,6 @@ async fn each_wake_kind_is_labelled_and_a_snapshot_restore_is_not_cold() {
     }
 }
 
-/// The `wake finished` line of a restore says how the VM came up: `restored="guest"`, or
-/// `restored="cold_boot"` with the reason (a closed set), and for a restore that cold-booted the
-/// wake is counted as a cold boot. Other wakes carry neither field.
 #[tokio::test(start_paused = true)]
 async fn a_restore_logs_how_the_vm_came_up_and_why_it_cold_booted() {
     let (e, m) = metered();
@@ -196,7 +186,6 @@ async fn a_desktop_records_its_ensure_and_its_stream_open() {
     );
 }
 
-/// Collects what a test subscriber writes.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
@@ -212,7 +201,6 @@ impl io::Write for Captured {
 }
 
 impl Captured {
-    /// Installs a subscriber for the current thread that ends with the returned guard.
     fn capture(&self) -> tracing::subscriber::DefaultGuard {
         let lines = self.clone();
         let sub = tracing_subscriber::fmt()

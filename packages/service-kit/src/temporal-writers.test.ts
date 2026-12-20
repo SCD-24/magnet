@@ -3,20 +3,8 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/**
- * #946 step 1: the inventory of everything that writes to Temporal. TEMPORAL_PAYLOAD_STRICT may only
- * become the default when every writer encrypts, so a new writer must show up here, and a Client or
- * Worker must be built with the codec data converter. A failure of the first test means: add the
- * file below after checking it uses a codec-configured Client (`temporalClientDataConverter`) or
- * Worker (`temporalWorkerDataConverter`), or gets its Client from one that does.
- */
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-/**
- * Write calls of the Temporal TypeScript SDK that carry a payload, by the name this inventory gives
- * them. `handle.cancel()` is left out: it carries no payload, and `.cancel()` also matches abort
- * scopes and timers.
- */
 const WRITE_CALLS: Record<string, RegExp> = {
   client: /\bnew (?:Client|WorkflowClient|ScheduleClient)\(/,
   worker: /\bWorker\.create\(/,
@@ -29,22 +17,9 @@ const WRITE_CALLS: Record<string, RegExp> = {
   schedule: /\.schedule\.(?:create|getHandle)\(/,
 };
 
-/**
- * A line that imports (or re-exports, or dynamically imports) the Temporal client, worker or testing
- * SDK (`@temporalio/testing` starts a whole server with its own Client). The
- * call patterns above are a regex over names, so an aliased Client, a destructured `workflow`, or a
- * new write method would slip past them. A file that is not listed in SDK_IMPORTERS fails the
- * import test instead, whatever it calls.
- */
 const SDK_IMPORT =
   /(?:from|import\s*\(|require\s*\()\s*['"]@temporalio\/(?:client|worker|testing)['"]/;
 
-/**
- * Every production file in services/*\/src and packages/*\/src that imports the Temporal client or
- * worker SDK. Writers are in TS_WRITERS; the rest only use error classes, enums or option types.
- * Adding a file here means: check how it gets its Client or Worker, then also list it in TS_WRITERS
- * if it writes.
- */
 const SDK_IMPORTERS: Record<string, string> = {
   'services/agent-runtime/src/question-answered-subscriber.ts': 'error class',
   'services/agent-runtime/src/routing.ts': 'error class and enum',
@@ -59,24 +34,19 @@ const SDK_IMPORTERS: Record<string, string> = {
   'services/task-scheduler/src/main.ts': 'builds the Client',
 };
 
-/** Every production TypeScript file that writes to Temporal, and what it calls. */
 const TS_WRITERS: Record<string, string[]> = {
-  // Builds the runtime's one Client and its Worker; also signal-with-start of the digest workflow.
   'services/agent-runtime/src/runtime.ts': ['client', 'worker', 'signalWithStart'],
-  // These use the runtime's Client, passed in as `temporal`.
   'services/agent-runtime/src/routing.ts': ['start'],
   'services/agent-runtime/src/control-subscriber.ts': ['signal'],
   'services/agent-runtime/src/workflow-cancel.ts': ['signal'],
   'services/agent-runtime/src/question-answered-subscriber.ts': ['signal'],
   'services/agent-runtime/src/thread-compact-subscriber.ts': ['start'],
-  // Workflow code: signals a child from the runtime Worker, whose data converter encodes it.
   'services/agent-runtime/src/workflows/delegation-parent-cancel.ts': ['signal'],
   'services/agent-worker/src/main.ts': ['worker'],
   'services/task-scheduler/src/main.ts': ['client'],
   'services/task-scheduler/src/fire.ts': ['start'],
 };
 
-/** Files that build a Client or Worker, and the data converter each one must pass. */
 const CONVERTED: Record<string, RegExp[]> = {
   'services/agent-runtime/src/runtime.ts': [
     /dataConverterOption\(\s*temporalWorkerDataConverter\(/,
@@ -86,16 +56,13 @@ const CONVERTED: Record<string, RegExp[]> = {
   'services/task-scheduler/src/main.ts': [/dataConverterOption\(\s*temporalClientDataConverter\(/],
 };
 
-/** Rust files that call the Temporal gRPC API's write methods. */
 const RUST_WRITE =
   /\b(signal_workflow_execution|start_workflow_execution|signal_with_start_workflow_execution|terminate_workflow_execution)\b/;
 const RUST_WRITERS = ['services/policy-guard/src/clients/temporal.rs'];
 
-/** Test files, test harnesses and fixtures: not production writers. */
 const NOT_PRODUCTION =
   /(\.test\.[cm]?[jt]sx?|-harness\.[cm]?[jt]sx?|\.d\.[cm]?ts)$|[\\/](__fixtures__|node_modules|dist|tests)[\\/]/;
 
-/** Every extension a JavaScript or TypeScript source file can have: a writer is not only `.ts`. */
 const JS_TS = ['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs'];
 
 function sourceFiles(dir: string, extension: string | string[]): string[] {
@@ -111,7 +78,6 @@ function sourceFiles(dir: string, extension: string | string[]): string[] {
   });
 }
 
-/** The `src` folder of every workspace in `top` (services or packages). */
 function workspaceSources(top: string, extension: string | string[]): string[] {
   const base = join(ROOT, top);
   return readdirSync(base, { withFileTypes: true })
@@ -125,7 +91,6 @@ function workspaceSources(top: string, extension: string | string[]): string[] {
     });
 }
 
-/** services/*\/src and packages/*\/src: a Temporal writer may sit in a shared package too. */
 function serviceSources(extension: string | string[]): string[] {
   return [...workspaceSources('services', extension), ...workspaceSources('packages', extension)];
 }
@@ -155,8 +120,6 @@ describe('Temporal writers (#946 step 1)', () => {
       .map(rel)
       .sort();
     expect(importers).toEqual(Object.keys(SDK_IMPORTERS).sort());
-    // Every writer in TS_WRITERS either imports the SDK (and is listed above) or gets its Client from
-    // one that does; a file that makes a Client or Worker must import it.
     for (const [file, kinds] of Object.entries(TS_WRITERS)) {
       if (kinds.includes('client') || kinds.includes('worker')) {
         expect(SDK_IMPORTERS, file).toHaveProperty([file]);

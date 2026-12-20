@@ -1,20 +1,13 @@
-//! Tests of the memory tool: the exact-ref rule, the judge skip of `memory@1:search` on
-//! `internal:memory`, and the outside-content rule over `sources`, checked against the cases the
-//! memory engine and the agent worker share.
-
 use serde_json::{json, Value};
 
 use super::memory::{is_worker_executed, search_brings_outside_content, MEMORY_SEARCH_REF};
 use super::*;
 
-/// The shared cases of the outside-content rule: each has `name`, `outside` and, unless the case
-/// is the missing key, `sources`.
 const VECTORS: &str =
     include_str!("../../../../packages/api-contract/src/retrieval-taint.vectors.json");
 
 const MEMORY_DEST: &str = "internal:memory";
 
-/// A read-risk search; `destination`, `host` and `domains` default to the seeded tool's pairing.
 struct MemoryCase {
     tool_ref: &'static str,
     destination: &'static str,

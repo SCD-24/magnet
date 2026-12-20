@@ -13,20 +13,15 @@ import {
 
 const LOAD_FAILED = "Couldn't open this file. Try again.";
 
-/** A file whose contents are shown. */
 export interface ReadyView {
   phase: 'ready';
-  /** The file as listed when its bytes were fetched; its version guards a save. */
   row: SharedFile;
   kind: PreviewKind;
   contentType: string;
-  /** Decoded contents of a text or markdown file. */
   text?: string;
-  /** Blob URL of an image or PDF; revoked when the view goes away. */
   url?: string;
 }
 
-/** What the viewer shows for the file. */
 export type FileView =
   | { phase: 'loading' }
   | { phase: 'missing' }
@@ -34,7 +29,6 @@ export type FileView =
   | { phase: 'too-large'; row: SharedFile }
   | ReadyView;
 
-/** Turns the downloaded bytes into what the viewer shows. */
 async function toView(path: string, blob: Blob, row: SharedFile): Promise<ReadyView> {
   const contentType = blob.type;
   const kind = previewKind(path, contentType);
@@ -48,24 +42,16 @@ async function toView(path: string, blob: Blob, row: SharedFile): Promise<ReadyV
   return { ...base, kind, url: URL.createObjectURL(typed) };
 }
 
-/** Folder that holds `path`, or undefined for a file at the root (the list then covers everything). */
 function parentFolder(path: string): string | undefined {
   const cut = path.lastIndexOf('/');
   return cut > 0 ? path.slice(0, cut) : undefined;
 }
 
-/**
- * The row of `path`, found by listing its folder: the list `prefix` is a folder, never a file path.
- */
 async function currentRow(api: SharedFilesApi, path: string): Promise<SharedFile | undefined> {
   const rows = await api.listAllSharedFiles(parentFolder(path));
   return rows.find((candidate) => candidate.path === path);
 }
 
-/**
- * Lists the file, then fetches its bytes unless it is too large to preview. The download's ETag, when
- * sent, sets the row's version so a save guards exactly the bytes shown.
- */
 async function load(api: SharedFilesApi, path: string): Promise<FileView> {
   const row = await currentRow(api, path);
   if (!row) return { phase: 'missing' };
@@ -75,10 +61,6 @@ async function load(api: SharedFilesApi, path: string): Promise<FileView> {
   return toView(path, file.blob, shown);
 }
 
-/**
- * Loads the file into `setView`, ignoring a result that lands after cleanup.
- * @returns the cleanup, which also revokes the blob URL.
- */
 function fetchInto(
   api: SharedFilesApi,
   path: string,
@@ -105,23 +87,12 @@ function fetchInto(
   };
 }
 
-/** Loaded state and controls of the file viewer. */
 export interface FileViewState {
   view: FileView;
-  /** Fetches the file again, dropping what is shown. */
   reload: () => void;
-  /** Shows saved text at the version the save returned. */
   saved: (text: string, row: SharedFile) => void;
 }
 
-/**
- * Loads one shared file for the viewer: its row (size, version, who changed it) and, unless it is
- * over the preview limit, its contents as text or a blob URL.
- * @param api - shared-files client.
- * @param path - the file path.
- * @param onUnauthorized - called when the session ended.
- * @returns the view and its controls.
- */
 export function useFileView(
   api: SharedFilesApi,
   path: string,

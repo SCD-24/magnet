@@ -6,15 +6,11 @@ import { SettingsPage, SettingsSection } from '../settings/SettingsPage';
 import { sortByCost, summarize, type AgentUsageRow } from './aggregate';
 import { useAllAgentUsage } from './useAllAgentUsage';
 
-/** Props of UsagePage. */
 export interface UsagePageProps {
   api: Pick<Api, 'getAgentUsage'>;
-  /** Active agents. */
   agents: Agent[];
-  /** Archived agents; their past spend still counts. */
   archivedAgents: Agent[];
   onUnauthorized: () => void;
-  /** Opens an agent's chat, where its Overview tab shows the per-model breakdown. */
   onOpenAgent?: (id: string) => void;
 }
 
@@ -135,7 +131,6 @@ function FailedNote({ failed, onRetry }: { failed: number; onRetry: () => void }
   );
 }
 
-/** One row per agent whose usage has settled, and which of them are archived. */
 function rowsOf(props: UsagePageProps, outcomes: Record<string, AgentUsage | 'failed'>) {
   const archived = new Set(props.archivedAgents.map((agent) => agent.id));
   return [...props.agents, ...props.archivedAgents].flatMap((agent): AgentUsageRow[] => {
@@ -146,7 +141,6 @@ function rowsOf(props: UsagePageProps, outcomes: Record<string, AgentUsage | 'fa
   });
 }
 
-/** Progress while some agents are still loading; an empty polite region otherwise. */
 function Progress({ done, total }: { done: number; total: number }) {
   const text = done < total ? `Loading usage…  of  agents` : '';
   return (
@@ -192,13 +186,6 @@ function Content(props: UsagePageProps) {
   return <Loaded {...{ rows, onOpenAgent }} total={everyone.length} onRetry={retryFailed} />;
 }
 
-/**
- * Settings, Usage: the last 30 days of model calls, tokens and cost across all agents, then one row per agent
- * by cost. The per-model breakdown stays in each agent's Overview tab. An agent whose usage fails to load shows
- * inline and is left out of the totals, with one Retry for the failed ones.
- * @param props - the backend, the agents and handlers.
- * @returns the page.
- */
 export function UsagePage(props: UsagePageProps) {
   return (
     <SettingsPage title="Usage" description="Model calls, tokens and cost across your agents.">

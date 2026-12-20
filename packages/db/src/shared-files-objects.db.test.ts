@@ -35,7 +35,6 @@ describe.skipIf(!dbUrl)('shared file objects and lock order (integration)', () =
     const contentKey = (user: string): string => `shared/${user}/${agentA}/${'b'.repeat(64)}`;
     const uniqueKey = (user: string): string => `${user}/${randomUlid()}`;
 
-    /** Rows at `paths` all pointing at `key`, whose object is in a fresh store. */
     async function seed(user: string, key: string, paths: string[]) {
       await withUserContext(admin, user, async (c) => {
         for (const path of paths) await c.query(ROW_SQL, [randomUlid(), user, path, key, SHA]);
@@ -125,7 +124,6 @@ describe.skipIf(!dbUrl)('shared file objects and lock order (integration)', () =
         `shared_file_quota:${user}`,
       ]);
       const pending = op(deps, user);
-      // Wait until the operation is queued behind the advisory lock (bounded: a hang fails).
       let queued = false;
       for (let attempt = 0; attempt < MAX_LOCK_POLLS && !queued; attempt += 1) {
         const waiting = await holder.query(
@@ -136,7 +134,6 @@ describe.skipIf(!dbUrl)('shared file objects and lock order (integration)', () =
         queued = Boolean(waiting.rowCount);
       }
       expect(queued).toBe(true);
-      // The row is not locked yet: the runtime's lock order (user, then row) cannot deadlock.
       await holder.query(
         'SELECT id FROM computer.shared_file WHERE user_id = $1 AND path = $2 FOR UPDATE NOWAIT',
         [user, 'a.txt'],

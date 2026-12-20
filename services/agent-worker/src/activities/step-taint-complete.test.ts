@@ -4,9 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { NO_REPLY_SENTINEL } from './prompt-context.js';
 import { allow, base, harness, textRes, useRes } from './step-harness.js';
 
-/** A human message's step: its waking turn inherits no labels, so those are known complete. */
 const human: RunAgentStepInput = { ...base, taintComplete: true };
-/** The params of the history insert: the user row's flag at 12, then the agent row's at 13. */
 function turnParams(h: ReturnType<typeof harness>): unknown[] {
   return (
     h.queries.find((x) => x.sql.includes('INSERT INTO history.interaction_turn'))?.params ?? []
@@ -157,7 +155,6 @@ describe('a resumed or continued step keeps the earlier rounds in the flag', () 
         gateMode,
         model: {
           generate: () => {
-            // The second model call comes after the mode cache (30 s) expired and the mode flipped.
             const first = calls++ === 0;
             if (!first) {
               mode = 'enforce';

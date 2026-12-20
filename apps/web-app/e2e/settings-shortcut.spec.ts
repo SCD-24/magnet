@@ -2,18 +2,15 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { signIn } from './support/a11y';
 import { MOCK_URL } from './support/visual';
 
-/** Chromium reports the host OS: Cmd on macOS, Ctrl elsewhere (Linux CI). */
 const SHORTCUT = process.platform === 'darwin' ? 'Meta+,' : 'Control+,';
 const ACCOUNT_TRIGGER = /Account menu for/;
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
 }
 
-/** Signs in, focuses the account trigger and returns it. */
 async function signInAndFocusTrigger(page: Page): Promise<Locator> {
   await signIn(page, (p) => p.locator('.chat-header-model'));
   const trigger = page.getByRole('button', { name: ACCOUNT_TRIGGER });

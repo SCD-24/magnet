@@ -22,7 +22,6 @@ import type { AuthMode } from './vault-document.js';
 
 type Mode = 'normal' | 'down' | 'route-404';
 
-/** A real credential store over an in-memory fake Vault KV v2 that can be switched off. */
 function fakeVault(initial: Record<string, unknown> = {}) {
   const data = new Map(Object.entries(initial));
   let mode: Mode = 'normal';
@@ -57,7 +56,6 @@ function fakeVault(initial: Record<string, unknown> = {}) {
   return {
     store,
     reads,
-    /** Write straight to Vault, bypassing this replica's cache (as another replica would). */
     setOutOfBand: (provider: string, value: unknown) => void data.set(provider, value),
     setMode: (m: Mode) => void (mode = m),
     advance: (ms: number) => void (t += ms),

@@ -15,27 +15,17 @@ import { CONTROL_ERRORS, type ControlNotice, type ControlState } from './useCont
 import { useComputerSession, type ComputerSession } from './useComputerSession';
 import type { LiveEnd, LivePhase } from './useLiveView';
 
-/** Props of ComputerSection. */
 export interface ComputerSectionProps {
-  /** Computer API and stream; without it the section says the view is unavailable. */
   access?: ComputerAccess;
   agentId: string;
-  /** True while the Computer tab is showing; status polling and the live view stop otherwise. */
   active: boolean;
   onUnauthorized: () => void;
-  /** Adds a 'Shared files' button. */
   onOpenSharedFiles?: () => void;
-  /** Opens the Computer page from the links under the placement. */
   onOpenComputer?: () => void;
-  /** Live events for the input lock; without it the lock follows status reads and responses. */
   stream?: StreamFactory;
-  /** The agent's handle, named in the control banner and the live view labels. */
   handle?: string;
-  /** Tools API; without it the "use its computer" switch is not shown. */
   tools?: ComputerToolSwitchProps['api'];
-  /** Turning root on may need a step-up; without it the root switch offers no Verify. */
   stepUp?: (state: StepUpState) => Promise<void>;
-  /** Back from the step-up the root switch of this agent asked for. */
   resumedRoot?: boolean;
 }
 
@@ -127,7 +117,6 @@ function ComputerActions({ session, canTakeOver, onOpenSharedFiles }: ActionsPro
 interface NoticeProps {
   phase: LivePhase;
   end: LiveEnd | undefined;
-  /** The agent's @handle, or undefined when none is known. */
   owner: string | undefined;
 }
 
@@ -153,7 +142,6 @@ function ComputerNotice({ phase, end, owner }: NoticeProps) {
   );
 }
 
-/** The banner that fits who holds the lock, or null while the agent works undisturbed. */
 function bannerKind(control: ControlState): BannerKind | null {
   const state = control.status?.state;
   if (state !== 'agent' && state !== 'user') return null;
@@ -175,7 +163,6 @@ interface MessagesProps {
   handle: string;
 }
 
-/** What the last control action left to say: a polite notice, a conflict, or a retryable error. */
 function ControlMessages({ session, handle }: MessagesProps) {
   const { control } = session;
   const retry = control.failed === 'hand_back' ? null : control.error;
@@ -213,7 +200,6 @@ function renderBanner(session: ComputerSession, handle: string) {
   );
 }
 
-/** owner: the agent's handle with its leading @, or undefined when none is known. */
 interface OwnerProps {
   owner: string | undefined;
 }
@@ -267,7 +253,6 @@ function Expanded({ session, owner, banner }: ExpandedProps) {
   );
 }
 
-/** Where the computer runs, then links to the Computer page; a restart shows it waking at once. */
 function Placement({
   body,
   handle,
@@ -296,11 +281,9 @@ function canTakeOver({ control, live }: ComputerSession): boolean {
   return live.phase === 'live' && control.status?.state === 'agent' && !control.requested;
 }
 
-/** Where the plan for agent computers is written down. */
 export const COMPUTER_DOCS_URL =
   'https://github.com/SCD-24/magnet/blob/main/docs/architecture/agent-computer.md';
 
-/** Shown instead of the controls when the deployment has no real VM driver yet. */
 function ComputerUnavailable() {
   return (
     <p className="settings-help computer-unavailable" role="status">
@@ -312,7 +295,6 @@ function ComputerUnavailable() {
   );
 }
 
-/** The handle as the section names it, and the owner text when a handle is known. */
 function handleNames(handle: string | undefined): { owner: string | undefined; handle: string } {
   const owner = handle ? formatHandle(handle) : undefined;
   return { owner, handle: owner ?? 'The agent' };
@@ -356,15 +338,6 @@ function ToolSwitch({ tools, agentId, onUnauthorized }: ComputerSectionProps) {
   );
 }
 
-/**
- * Computer tab of the agent panel: the state of the agent's computer, a Wake and watch / Watch live
- * action, a live desktop that can expand into a dialog, Take over / Hand back with the banner
- * that says who is in control and where the computer runs. On its own computer: restart, reset of
- * the system disk and any reinstall offer; the shared computer's controls are on the Computer page.
- * The status is read only while the tab is open and never wakes the computer; watching does.
- * @param props - access, agent, tab activity, stream and callbacks.
- * @returns the section.
- */
 export function ComputerSection(props: ComputerSectionProps) {
   const { access, agentId } = props;
   return (

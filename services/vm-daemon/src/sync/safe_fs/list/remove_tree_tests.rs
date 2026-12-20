@@ -1,5 +1,3 @@
-//! Tests of [`remove_owned`]: what it removes, and the symlinks and foreign homes it refuses.
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::Path;
@@ -9,12 +7,10 @@ use super::{is_refused, remove_owned, Removal, MAX_DEPTH};
 const USER: &str = "agent-01arz3ndektsv4rrffq69g5faw";
 const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
 
-/// Accepts any owner: the temp dirs are the test user's.
 fn anyone(_: u32) -> bool {
     true
 }
 
-/// A home root holding `USER`'s home with `~/scratch`, and a folder outside it.
 fn fixture() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let scratch = root.path().join(USER).join("scratch");

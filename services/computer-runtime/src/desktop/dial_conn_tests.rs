@@ -1,14 +1,7 @@
-//! Connection tests of `dial.rs` over the stand-in muxer and daemon of `dial_tests.rs`: the
-//! driver keeps one connection per VM across calls and dials anew once it is lost; and the URL
-//! dialer's template.
-
 use super::*;
 
-/// The vsock `CONNECT` line of one dial to the daemon.
 const CONNECT_LINE: &str = "CONNECT 4231\n";
 
-/// Restarts the rig's daemon behind a new muxer on the same vsock socket. Every connection to the
-/// old daemon is closed first, as when the guest's daemon restarts.
 async fn restart(rig: Rig) -> Rig {
     let Rig {
         cfg,
@@ -58,8 +51,6 @@ async fn two_inputs_to_one_vm_use_one_connection() {
     rig.stop().await;
 }
 
-/// The kept connection is lost with the daemon: the next input's key push fails in transport,
-/// and the input goes to the restarted daemon over one new dial.
 #[tokio::test]
 async fn a_restarted_daemon_is_reached_over_a_new_connection() {
     let rig = Rig::start().await;
@@ -81,8 +72,6 @@ async fn a_restarted_daemon_is_reached_over_a_new_connection() {
     rig.stop().await;
 }
 
-/// A channel never reconnects by itself: once its connection is lost, a call on it fails in
-/// transport, and the restarted daemon's socket sees no dial (and so no skipped socket check).
 #[tokio::test]
 async fn a_channel_whose_connection_was_lost_never_reconnects() {
     let rig = Rig::start().await;

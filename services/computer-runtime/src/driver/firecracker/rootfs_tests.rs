@@ -1,5 +1,3 @@
-//! Tests of `rootfs.rs`: keeping or replacing the root disk, with a real `e2fsck`.
-
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 
@@ -8,11 +6,8 @@ use super::*;
 use crate::driver::host_tools::LinuxHostTools;
 
 const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
-/// A small ext4 image: large enough for `mkfs.ext4`, sparse on disk.
 const IMAGE_BYTES: u64 = 16 << 20;
-/// Bytes a guest wrote to the kept disk, in a free block `e2fsck` leaves alone.
 const WRITTEN: &[u8] = b"installed with apt";
-/// Where [`WRITTEN`] goes: the start of the last 4 KiB block, unused by the new filesystem.
 const WRITTEN_AT: u64 = IMAGE_BYTES - 4096;
 
 struct Rig {
@@ -21,7 +16,6 @@ struct Rig {
     image: PathBuf,
 }
 
-/// A VM layout with its root created, and a real ext4 image beside it.
 async fn rig() -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let mut env = base_env();
@@ -39,7 +33,6 @@ async fn rig() -> Rig {
     }
 }
 
-/// A disk copied from the image at `digest`, then written to by its guest.
 async fn booted(r: &Rig, digest: &str) {
     prepare(&LinuxHostTools, &r.layout, &r.image, Some(digest), false)
         .await
@@ -52,7 +45,6 @@ async fn booted(r: &Rig, digest: &str) {
     disk.write_all(WRITTEN).unwrap();
 }
 
-/// Whether the disk still holds what its guest wrote.
 fn guest_writes_kept(r: &Rig) -> bool {
     let mut disk = std::fs::File::open(r.layout.rootfs()).unwrap();
     let mut got = vec![0u8; WRITTEN.len()];

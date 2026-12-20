@@ -1,10 +1,3 @@
-/**
- * The Retrieval Search handler end to end over real Postgres: the real callerScope, wantedModel
- * and search, keyword-only (no embedder), on a pool that acts as memory_engine_reader. The rows
- * are committed, so every test holds the migration lock on a guard connection (withGuard of
- * retrieval-harness.ts), uses fresh user ids and deletes in a finally block what cleanup does not
- * (its runtime.task and runtime.sub_agent rows). Skipped without DATABASE_URL.
- */
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
@@ -41,7 +34,6 @@ const FILE_CHUNK_SQL = `INSERT INTO memory.index_chunk (id, user_id, source, sou
   VALUES ($1, $2, 'file', $3, 0, $4, $5, $6, $7, $8, 'untrusted', $9, 'v1',
     '2026-01-01T00:00:00Z', $7, $10)`;
 
-/** Stores one `file` chunk scoped from its path as the indexer scopes it (search-files.db.test.ts). */
 async function seedFile(c: Db, user: string, path: string, content: string): Promise<void> {
   const s = fileScope(path);
   const scoped = [s.agentId, s.scope, s.threadId, path, content, s.taint];
@@ -65,7 +57,6 @@ interface Seeded {
   otherTask: string;
 }
 
-/** Commits the rows of both users; every row's content is `harbour <name>`. */
 async function seed(pool: pg.Pool, user: string, other: string): Promise<Seeded> {
   const [agent, peer, thread, elsewhere] = Array.from({ length: 4 }, unique);
   const mine = { scope: 'private', agent };
@@ -101,7 +92,6 @@ async function seed(pool: pg.Pool, user: string, other: string): Promise<Seeded>
   return { user, other, agent, thread, task, subTask, otherTask };
 }
 
-/** Deletes the task and sub-agent rows seed committed for `user`. */
 async function dropTasks(pool: pg.Pool, user: string): Promise<void> {
   await withUserContext(pool, user, async (c) => {
     await c.query('SET LOCAL ROLE runtime_owner');
@@ -110,7 +100,6 @@ async function dropTasks(pool: pg.Pool, user: string): Promise<void> {
   });
 }
 
-/** The seeded rows a result holds, by name, sorted. */
 const names = (hits: Hit[]): string[] => hits.map((h) => h.snippet.split(' ')[1] ?? '').sort();
 
 describe.skipIf(!hasDb)('Retrieval.Search end to end (requires DATABASE_URL)', () => {
@@ -126,7 +115,6 @@ describe.skipIf(!hasDb)('Retrieval.Search end to end (requires DATABASE_URL)', (
     await pool.end();
   });
 
-  /** Seeds both users, runs `fn` under the guard and removes every committed row. */
   const committed = (fn: (s: Seeded) => Promise<void>): Promise<void> => {
     const [user, other] = [unique(), unique()];
     return withGuard(pool, [user, other], async () => {

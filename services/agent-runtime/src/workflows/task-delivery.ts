@@ -10,10 +10,7 @@ import type { ChannelTaskInput, DeliveryActivities, DigestRef } from '../deliver
 
 const ACTIVITY_MAX_ATTEMPTS = 5;
 const DELIVERY_PATCH = 'channel-delivery-v1';
-// Gates the archive read of approval prompts and blockers: older workflows never made that call.
 const ARCHIVE_PATCH = 'channel-delivery-archive-v1';
-// Gates fail-open of the blocker's archive read: a workflow whose read failed before this change
-// replays with the old outcome (nothing sent).
 const BLOCKER_ARCHIVE_OPEN_PATCH = 'channel-delivery-blocker-archive-open-v1';
 
 const acts = proxyActivities<DeliveryActivities>({
@@ -22,10 +19,6 @@ const acts = proxyActivities<DeliveryActivities>({
   retry: { maximumAttempts: ACTIVITY_MAX_ATTEMPTS },
 });
 
-/**
- * Send items: immediately to the origin channel, or via the digest for proactive tasks. The digest
- * gets `refs` (ids only); its flush re-reads the content from the database.
- */
 async function dispatch(
   input: ChannelTaskInput,
   items: NotifyItem[],
@@ -40,7 +33,6 @@ async function dispatch(
   }
 }
 
-/** Delivery failures never fail the task: log and continue. */
 async function safely(label: string, fn: () => Promise<void>): Promise<void> {
   try {
     await fn();
@@ -51,25 +43,14 @@ async function safely(label: string, fn: () => Promise<void>): Promise<void> {
 
 function wantsDelivery(input: ChannelTaskInput): boolean {
   if (input.channel === undefined && input.mode !== 'proactive') return false;
-  // Gate: workflows started before delivery existed replay with the old command order.
   return patched(DELIVERY_PATCH);
 }
 
-/**
- * Whether the task's thread was archived while the task ran (/archive, /rewind): it then gets no
- * approval prompt or blocker notice on a channel or in the digest, as it gets no reply (#1214). A
- * failed read throws, so the caller's `safely` sends nothing.
- */
 async function threadArchived(input: ChannelTaskInput): Promise<boolean> {
   if (!patched(ARCHIVE_PATCH)) return false;
   return acts.threadArchived({ userId: input.userId, threadId: input.threadId });
 }
 
-/**
- * Like `threadArchived`, for a blocker notice: a failed read counts as not archived, so a database
- * outage does not drop the notice that tells the user the task is stuck (#1298 Low 1). A
- * notice for a thread archived during the outage is the lesser harm.
- */
 async function blockerArchived(input: ChannelTaskInput): Promise<boolean> {
   if (!patched(BLOCKER_ARCHIVE_OPEN_PATCH)) return threadArchived(input);
   try {
@@ -80,11 +61,6 @@ async function blockerArchived(input: ChannelTaskInput): Promise<boolean> {
   }
 }
 
-/**
- * Deliver the agent reply of a channel or proactive task.
- * @param input - task input.
- * @param replyEventId - id of the agent.reply event.
- */
 export async function deliverReply(input: ChannelTaskInput, replyEventId: string): Promise<void> {
   if (!wantsDelivery(input)) return;
   await safely('reply', async () => {
@@ -98,11 +74,6 @@ export async function deliverReply(input: ChannelTaskInput, replyEventId: string
   });
 }
 
-/**
- * Deliver the approval prompts a task is about to wait on.
- * @param input - task input.
- * @param approvalIds - pending approval ids.
- */
 export async function deliverApprovals(input: ChannelTaskInput, approvalIds: string[]) {
   if (!wantsDelivery(input)) return;
   await safely('approval', async () => {
@@ -121,11 +92,6 @@ export async function deliverApprovals(input: ChannelTaskInput, approvalIds: str
   });
 }
 
-/**
- * Deliver a blocker notice for a failed task.
- * @param input - task input.
- * @param error - failure message; approval_expired gets its own text.
- */
 export async function deliverBlocker(input: ChannelTaskInput, error?: string): Promise<void> {
   if (!wantsDelivery(input)) return;
   const expired = error === APPROVAL_EXPIRED_ERROR;

@@ -1,15 +1,10 @@
-//! The behaviour every `KeepAwakeStore` shares, run against the in-memory and the Postgres store.
-
 use computer_runtime::desktop::ProgramLogMark;
 use computer_runtime::keep_awake::{KeepAwakeRow, KeepAwakeStore};
 use computer_runtime::store::VmRow;
 
-/// Check time of the rows `behaves_as_a_keep_awake_store` writes first.
 pub const CHECK_AT: i64 = 5_000;
-/// When it asks.
 pub const ASKED_AT: i64 = 5_010;
 
-/// A fresh row of program `name` of `agent` on `vm`, due at [`CHECK_AT`] and not asked.
 pub fn row(vm: &VmRow, agent: &str, name: &str, task: &str) -> KeepAwakeRow {
     KeepAwakeRow {
         vm_id: vm.id.clone(),
@@ -25,15 +20,12 @@ pub fn row(vm: &VmRow, agent: &str, name: &str, task: &str) -> KeepAwakeRow {
     }
 }
 
-/// Names of `rows`, as `agent:name`.
 fn names(rows: &[KeepAwakeRow]) -> Vec<String> {
     rows.iter()
         .map(|r| format!("{}:{}", r.agent_id, r.name))
         .collect()
 }
 
-/// Puts, replaces, asks once, renews, drops by name, by agent and by VM (stale holder first) on
-/// the RUNNING `vm`, as agents `a` and `b` (`a` < `b`) with task `task`. Asks exactly three times.
 pub async fn behaves_as_a_keep_awake_store(
     store: &dyn KeepAwakeStore,
     vm: &VmRow,
@@ -61,9 +53,6 @@ const MARK: ProgramLogMark = ProgramLogMark {
     mtime_ns: 1_795_214_849_000_000_001,
 };
 
-/// The row of `a`'s `web` as `replaces_and_asks_once` left it, asked and replaced by a fresh one,
-/// then: a baseline is stored only while it is unasked and due as read; a renewal moves the check
-/// once per count, stores the mark, and a put of a plain row sets the columns back.
 async fn keeps_marks_and_renews_under_guards(
     store: &dyn KeepAwakeStore,
     vm: &VmRow,
@@ -151,7 +140,6 @@ async fn keeps_marks_and_renews_under_guards(
     );
 }
 
-/// Replaces `a`'s `web` row, asks it once, renews it and asks it again.
 async fn replaces_and_asks_once(store: &dyn KeepAwakeStore, vm: &VmRow, a: &str, task: &str) {
     let web = row(vm, a, "web", task);
     let moved = KeepAwakeRow {
@@ -188,8 +176,6 @@ async fn replaces_and_asks_once(store: &dyn KeepAwakeStore, vm: &VmRow, a: &str,
     );
 }
 
-/// Drops `a`'s `api` row, then `a`'s rows, then the VM's, of the rows
-/// [`behaves_as_a_keep_awake_store`] left.
 async fn drops_by_name_agent_and_vm(store: &dyn KeepAwakeStore, vm: &VmRow, a: &str, b: &str) {
     store
         .drop_keep_awake(&vm.user_id, &vm.id, a, "api")

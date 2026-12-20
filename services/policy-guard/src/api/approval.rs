@@ -1,8 +1,3 @@
-//! `DecideApproval` and `ConvertApprovalToRule`.
-//!
-//! The acting user comes only from the OIDC token the guard validates itself; the gRPC caller
-//! (the Platform API) is merely allowed to relay it.
-
 use guard_proto::guard::v1::{
     ConvertApprovalToRuleRequest, ConvertApprovalToRuleResponse, DecideApprovalRequest,
     DecideApprovalResponse,
@@ -19,12 +14,9 @@ use crate::oidc::{step_up_satisfied, OidcError};
 use crate::store::{self, ApprovalDetail, NewRule};
 use crate::token::unix_now;
 
-/// Event type of a recorded approval decision.
 const EVENT_DECIDED: &str = "approval.decided";
-/// Risk classes whose approval needs a step-up authentication.
 const STEP_UP_RISKS: [&str; 2] = ["write_irreversible", "spend"];
 
-/// The authenticated user behind a request.
 pub(super) struct Actor {
     pub(super) user_id: String,
     pub(super) step_up: bool,
@@ -74,7 +66,6 @@ fn user_status(e: &ClientError) -> Status {
     }
 }
 
-/// Only an `approved` account may act; `pending`, `rejected`, `suspended` or anything else fails.
 fn require_approved(status: &str) -> Result<(), Status> {
     if status == "approved" {
         Ok(())
@@ -83,8 +74,6 @@ fn require_approved(status: &str) -> Result<(), Status> {
     }
 }
 
-/// The actor behind a user id another service vouches for (no token, so no step-up), refused
-/// like [`authenticate`] unless the account is `approved`; an unreadable status fails closed.
 pub(super) async fn approved_actor(d: &Deps, user_id: &str) -> Result<Actor, Status> {
     let status = d.users.account_status(user_id).await;
     require_approved(&status.map_err(|e| user_status(&e))?)?;
@@ -129,8 +118,6 @@ fn require_step_up(actor: &Actor, ap: &ApprovalDetail) -> Result<(), Status> {
     }
 }
 
-/// `Ok(true)` when the decision still has to be recorded, `Ok(false)` when it already is.
-/// Past its deadline every decision fails, even a repeat of one made in time.
 fn needs_decision(ap: &ApprovalDetail, approve: bool) -> Result<bool, Status> {
     if ap.expired && ap.status != "consumed" {
         return Err(failed("approval_expired"));
@@ -143,7 +130,6 @@ fn needs_decision(ap: &ApprovalDetail, approve: bool) -> Result<bool, Status> {
     }
 }
 
-/// Best-effort: flips a pending approval past its deadline to `expired`.
 pub(super) async fn sweep(d: &Deps, actor: &Actor, ap: &ApprovalDetail) {
     if ap.status != "pending" {
         return;
@@ -174,7 +160,6 @@ pub(super) async fn append_decided(
     store::insert_event(tx, ids, EVENT_DECIDED, &payload).await
 }
 
-/// Another call decided concurrently: succeed if it decided the same way.
 pub(super) async fn reconcile(
     d: &Deps,
     actor: &Actor,
@@ -197,7 +182,6 @@ pub(super) async fn record(
     record_with(d, actor, ap, decision, false).await
 }
 
-/// Like `record`, but losing the settle race is `approval_not_pending` (no reconciliation).
 pub(super) async fn record_strict(
     d: &Deps,
     actor: &Actor,
@@ -233,7 +217,6 @@ async fn record_with(
     tx.commit().await.map_err(|e| store_err(&e))
 }
 
-/// Expiry and status checks; an expired approval is also marked `expired`.
 async fn pending(
     d: &Deps,
     actor: &Actor,
@@ -254,8 +237,6 @@ async fn settle(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) -> 
     record(d, actor, ap, (approve, None)).await
 }
 
-/// The decision is already committed, so a failed signal is only logged. A delivered signal is
-/// recorded on the approval; a failure to record it is logged too.
 pub(super) async fn signal(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve: bool) {
     let sent = d
         .signals
@@ -270,7 +251,6 @@ pub(super) async fn signal(d: &Deps, actor: &Actor, ap: &ApprovalDetail, approve
     }
 }
 
-/// Marks the approval as signalled in its own transaction; failures are logged, never returned.
 async fn record_signalled(d: &Deps, actor: &Actor, ap: &ApprovalDetail) {
     let marked = async {
         let mut tx = d.store.begin(&actor.user_id).await?;
@@ -286,10 +266,6 @@ async fn record_signalled(d: &Deps, actor: &Actor, ap: &ApprovalDetail) {
     }
 }
 
-/// Records a user decision on an approval and signals the task workflow.
-///
-/// A repeat of the same decision is accepted and re-signals (signals are deduplicated by the
-/// approval id). A signal failure after commit is logged, not reported.
 pub async fn decide(
     d: &Deps,
     req: DecideApprovalRequest,
@@ -340,7 +316,6 @@ async fn create_rule(
     Ok(rule_id)
 }
 
-/// Turns an approved (never always-ask) action into a standing `allow` rule.
 pub async fn convert(
     d: &Deps,
     req: ConvertApprovalToRuleRequest,

@@ -1,7 +1,3 @@
-//! Tests of the transparent relay with a TCP stand-in for the vsock dial, an in-process fake
-//! Egress Proxy, and a listener that stamps every connection with one original destination (the
-//! stand-in for `SO_ORIGINAL_DST`, which needs an iptables `REDIRECT`).
-
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -19,21 +15,17 @@ use crate::relay::{Accept, Accepted, Head, TcpEnds};
 use crate::transparent::{is_tunnel_open, serve, MAX_ANSWER};
 use crate::vsock::{BoxIo, Dial, TcpDial};
 
-/// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
 const LINE: &[u8] = b"MAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAV\r\n";
 const NAME: &str = "example.com";
 const PORT: u16 = 8443;
 const OK: &[u8] = b"HTTP/1.1 200 Connection established\r\n\r\n";
 
-/// What the fake proxy saw on one connection: the bytes up to the end of the `CONNECT`
-/// request, and every byte after it.
 struct Seen {
     request: Vec<u8>,
     forwarded: Vec<u8>,
 }
 
-/// Reads byte-wise until `end` (or end of stream); never more.
 async fn read_until(sock: &mut TcpStream, end: &[u8]) -> Vec<u8> {
     let mut got = Vec::new();
     let mut byte = [0u8; 1];
@@ -43,8 +35,6 @@ async fn read_until(sock: &mut TcpStream, end: &[u8]) -> Vec<u8> {
     got
 }
 
-/// A fake Egress Proxy: takes the identity line and the request, writes `answer`, then echoes
-/// everything else and reports it all on `seen` at end of stream.
 async fn fake_proxy(answer: Vec<u8>) -> (SocketAddr, mpsc::UnboundedReceiver<Seen>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -70,7 +60,6 @@ async fn proxy_one(mut sock: TcpStream, answer: Vec<u8>, tx: mpsc::UnboundedSend
     let _ = tx.send(Seen { request, forwarded });
 }
 
-/// [`TcpDial`] that counts its dials.
 #[derive(Debug)]
 struct Counted(TcpDial, Arc<AtomicUsize>);
 
@@ -82,7 +71,6 @@ impl Dial for Counted {
     }
 }
 
-/// A listener whose every connection was redirected from `orig_dst`.
 struct Redirected(TcpListener, SocketAddrV4);
 
 #[async_trait]
@@ -103,7 +91,6 @@ impl Accept for Redirected {
     }
 }
 
-/// The identity of every redirected connection is [`LINE`].
 struct Agent;
 
 #[async_trait]
@@ -113,7 +100,6 @@ impl Head for Agent {
     }
 }
 
-/// A running transparent relay; dropping it stops the relay.
 struct Running {
     addr: SocketAddr,
     dials: Arc<AtomicUsize>,
@@ -128,14 +114,11 @@ impl Drop for Running {
     }
 }
 
-/// A relay with cap `max` whose connections were all sent to `orig_ip:PORT`, in front of a
-/// proxy that answers `answer`; `dns` maps [`NAME`].
 async fn start(dns: &FakeDns, orig_ip: Ipv4Addr, answer: &[u8], max: usize) -> Running {
     let proxy = fake_proxy(answer.to_vec()).await;
     start_to(dns, orig_ip, proxy, max).await
 }
 
-/// [`start`] in front of the given proxy and its report channel.
 async fn start_to(
     dns: &FakeDns,
     orig_ip: Ipv4Addr,
@@ -174,7 +157,6 @@ fn mapped() -> (FakeDns, Ipv4Addr) {
     (dns, ip)
 }
 
-/// Bytes until end of stream; an error (a reset) counts as the end.
 async fn read_to_end(client: &mut TcpStream) -> Vec<u8> {
     let mut got = Vec::new();
     let read = client.read_to_end(&mut got);
@@ -226,13 +208,9 @@ async fn tunnel_bytes_sent_with_the_answer_reach_the_client() {
     echo(&mut client, b"after").await;
 }
 
-/// What an SSH server sends first, before the client has written anything.
 const BANNER: &[u8] = b"SSH-2.0-test\r\n";
-/// How long a silent client waits for the upstream's first bytes.
 const BANNER_WAIT: Duration = Duration::from_secs(1);
 
-/// A fake Egress Proxy that answers [`OK`], then writes [`BANNER`] in a write of its own, and
-/// holds the connection open.
 async fn banner_proxy() -> (SocketAddr, mpsc::UnboundedReceiver<Seen>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -247,8 +225,6 @@ async fn banner_proxy() -> (SocketAddr, mpsc::UnboundedReceiver<Seen>) {
     (addr, seen)
 }
 
-/// Upstream bytes written after the answer, not with it, reach a client that has written
-/// nothing.
 #[tokio::test]
 async fn bytes_after_the_answer_reach_a_silent_client() {
     let (dns, ip) = mapped();

@@ -1,7 +1,3 @@
-//! `ListWakes` and `CancelWake`: the user's own view of the wakes their agents registered. Both are
-//! scoped to the request's user, which names the wakes by the user alone, so both answer only the
-//! Platform API; neither touches a VM.
-
 use guard_proto::computer::v1::{
     CancelWakeRequest, CancelWakeResponse, ListWakesRequest, ListWakesResponse, Wake,
     WakeHold as WireHold,
@@ -14,7 +10,6 @@ use crate::wake::{HeldWake, WakeHold};
 use super::auth::{check_platform_api, ids, is_ulid, user_id};
 use super::ComputerService;
 
-/// The wire form of the hold on a due wake.
 fn hold_of(hold: WakeHold) -> WireHold {
     WireHold {
         task_id: hold.task_id,
@@ -25,7 +20,6 @@ fn hold_of(hold: WakeHold) -> WireHold {
     }
 }
 
-/// The wire form of a pending wake.
 fn wake_of(held: HeldWake) -> Wake {
     let HeldWake { wake: row, hold } = held;
     Wake {
@@ -41,7 +35,6 @@ fn wake_of(held: HeldWake) -> Wake {
 }
 
 impl ComputerService {
-    /// `ListWakes`.
     pub(super) async fn list_wakes_of(
         &self,
         request: Request<ListWakesRequest>,
@@ -58,7 +51,6 @@ impl ComputerService {
         Ok(Response::new(ListWakesResponse { wakes }))
     }
 
-    /// `CancelWake`.
     pub(super) async fn cancel_wake_of(
         &self,
         request: Request<CancelWakeRequest>,

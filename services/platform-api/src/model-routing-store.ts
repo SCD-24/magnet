@@ -3,7 +3,6 @@ import { DecisionSource, ModelTierChoice as TierChoiceSchema } from '@magnet/api
 import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 
-/** A user's stored model routing, before tier status is computed. */
 export interface StoredRouting {
   tiers: Partial<Record<ModelTier, ModelTierChoice>>;
   decider: ModelDecider | null;
@@ -11,7 +10,6 @@ export interface StoredRouting {
   version: number;
 }
 
-/** The empty routing reported for a user with no stored row. */
 export const DEFAULT_ROUTING: StoredRouting = {
   tiers: {},
   decider: null,
@@ -19,7 +17,6 @@ export const DEFAULT_ROUTING: StoredRouting = {
   version: 0,
 };
 
-/** Version a first save writes. */
 const FIRST_VERSION = 1;
 
 interface RoutingRow {
@@ -65,12 +62,6 @@ function toDecider(r: RoutingRow): ModelDecider | null {
   };
 }
 
-/**
- * Read the caller's stored routing under row-level security.
- * @param pool - connection pool.
- * @param userId - tenant ULID.
- * @returns the stored routing, or {@link DEFAULT_ROUTING} when the user has no row.
- */
 export async function readRouting(pool: pg.Pool, userId: string): Promise<StoredRouting> {
   const res = await withUserContext(pool, userId, (c) => c.query<RoutingRow>(SELECT_SQL));
   const r = res.rows[0];
@@ -83,15 +74,6 @@ export async function readRouting(pool: pg.Pool, userId: string): Promise<Stored
   };
 }
 
-/**
- * Compare-and-set the caller's routing: the first save (expected 0) inserts version 1; later
- * saves update only while the stored version equals `expected`.
- * @param pool - connection pool.
- * @param userId - tenant ULID.
- * @param next - the routing to store (its `version` is ignored).
- * @param expected - the version the client saw.
- * @returns the new version, or null when `expected` is stale.
- */
 export async function writeRouting(
   pool: pg.Pool,
   userId: string,

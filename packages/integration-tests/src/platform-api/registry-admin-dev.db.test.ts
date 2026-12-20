@@ -1,10 +1,3 @@
-/**
- * Model save through the dev plaintext AgentAdmin client against a real agent-registry.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. The clients come from
- * the real `buildClients` with `devPlaintextRegistryAdmin: true` and no mTLS, so a 503
- * `agent_admin_unavailable` here means the dev fallback regressed.
- */
 import { withUserContext } from '@magnet/db';
 import { createLogger, startGrpcServer, startHttpServer } from '@magnet/service-kit';
 import type { GrpcServer, HttpServer } from '@magnet/service-kit';

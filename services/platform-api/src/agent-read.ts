@@ -14,9 +14,7 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-/** Default page size for agent lists. */
 const DEFAULT_AGENT_LIMIT = 50;
-/** Maximum page size for agent lists (registry cap). */
 export const MAX_AGENT_LIMIT = 100;
 
 function parseAgentLimit(raw: string | null): number | undefined {
@@ -25,7 +23,6 @@ function parseAgentLimit(raw: string | null): number | undefined {
   return Math.min(Number(raw), MAX_AGENT_LIMIT);
 }
 
-/** The validated `include_archived` query (default false), or undefined after answering 400. */
 function parseIncludeArchived(q: URLSearchParams, res: ServerResponse): boolean | undefined {
   const parsed = IncludeArchivedQuery.safeParse(q.get('include_archived') ?? 'false');
   if (parsed.success) return parsed.data;
@@ -34,14 +31,6 @@ function parseIncludeArchived(q: URLSearchParams, res: ServerResponse): boolean 
   return undefined;
 }
 
-/**
- * Handle `GET /v1/agents`: a page of the caller's agents; archived agents are left out unless
- * `include_archived=true`.
- * @param deps - registry clients.
- * @param userId - authenticated caller.
- * @param q - query parameters (`limit`, `pageToken`, `include_archived`).
- * @param res - response.
- */
 export async function listAgents(
   deps: Pick<AgentModelDeps, 'agents'>,
   userId: string,
@@ -66,14 +55,6 @@ export async function listAgents(
   });
 }
 
-/**
- * Handle `GET /v1/agents/:id`. An archived agent stays readable (status "archived") so its history
- * keeps its context.
- * @param deps - registry clients and model gateway.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param res - response.
- */
 export async function getAgentRoute(
   deps: AgentModelDeps,
   userId: string,
@@ -85,7 +66,6 @@ export async function getAgentRoute(
   }
   try {
     const agent = await deps.agents.getAgent({ userId, agentId, includeArchived: true });
-    // Only reached once the registry returned the caller's own agent (others are NotFound).
     const effective = await resolveEffectiveModel(deps, userId, agent);
     sendJson(res, HTTP_OK, toAgentDetailJson(agent, effective));
   } catch (err) {

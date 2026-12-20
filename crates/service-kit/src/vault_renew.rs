@@ -1,21 +1,12 @@
-//! Keeps a service's own Vault token alive (#819): per-service tokens have a finite TTL and nothing
-//! renewed them. Renews at once, then at half of each reported lease (as Vault Agent does) with
-//! `POST /v1/auth/token/renew-self`. The token never changes, so the caller keeps using the value it
-//! started with. The token is never logged.
-
 use std::future::Future;
 use std::time::Duration;
 
 use serde_json::Value;
 use tokio::task::JoinHandle;
 
-/// Never renew more often than this, whatever lease Vault reports.
 pub const MIN_RENEW_INTERVAL: Duration = Duration::from_secs(30);
-/// Never wait longer than this between renewals, so a long lease is still checked daily.
 pub const MAX_RENEW_INTERVAL: Duration = Duration::from_hours(24);
-/// Wait before trying again after a network error or a 5xx.
 pub const RETRY_INTERVAL: Duration = Duration::from_secs(60);
-/// Max time one renew call may take.
 pub const RENEW_TIMEOUT: Duration = Duration::from_secs(5);
 
 const RENEW_PATH: &str = "/v1/auth/token/renew-self";
@@ -23,40 +14,24 @@ const TOKEN_HEADER: &str = "X-Vault-Token";
 const HTTP_BAD_REQUEST: u16 = 400;
 const HTTP_FORBIDDEN: u16 = 403;
 
-/// What one `renew-self` call came back with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RenewReply {
-    /// Vault renewed the token: the new lease in seconds and whether it may be renewed again.
-    Renewed {
-        /// `auth.lease_duration`.
-        lease_secs: u64,
-        /// `auth.renewable`.
-        renewable: bool,
-    },
-    /// 400 or 403: the token is revoked, expired or may not renew itself.
+    Renewed { lease_secs: u64, renewable: bool },
     Rejected(u16),
-    /// Vault was unreachable, answered 5xx or another status, or the reply had no lease.
     Transient(String),
 }
 
-/// What the loop does after a reply.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Next {
-    /// Renew again after this delay.
     After(Duration),
-    /// Give up: trying again cannot help.
     Stop(String),
 }
 
-/// The delay until the next renewal for a lease of `lease_secs`: half the lease, within
-/// [`MIN_RENEW_INTERVAL`] and [`MAX_RENEW_INTERVAL`].
 #[must_use]
 pub fn next_renew_delay(lease_secs: u64) -> Duration {
     Duration::from_secs(lease_secs / 2).clamp(MIN_RENEW_INTERVAL, MAX_RENEW_INTERVAL)
 }
 
-/// Maps a reply to the next step. A transient failure retries after [`RETRY_INTERVAL`]; a rejected
-/// or non-renewable token ends the loop.
 #[must_use]
 pub fn decide(reply: &RenewReply) -> Next {
     match reply {
@@ -71,7 +46,6 @@ pub fn decide(reply: &RenewReply) -> Next {
     }
 }
 
-/// Reads `auth.lease_duration` and `auth.renewable` from a renew-self reply body.
 fn parse_reply(body: &Value) -> RenewReply {
     let auth = &body["auth"];
     match (auth["lease_duration"].as_u64(), auth["renewable"].as_bool()) {
@@ -83,7 +57,6 @@ fn parse_reply(body: &Value) -> RenewReply {
     }
 }
 
-/// One `renew-self` call. `client` should not follow redirects (the token goes in a header).
 pub async fn renew_self(client: &reqwest::Client, addr: &str, token: &str) -> RenewReply {
     let url = format!("{}{RENEW_PATH}", addr.trim_end_matches('/'));
     let sent = client
@@ -92,7 +65,6 @@ pub async fn renew_self(client: &reqwest::Client, addr: &str, token: &str) -> Re
         .timeout(RENEW_TIMEOUT)
         .send()
         .await;
-    // The error text can carry the URL but never the header value.
     let Ok(res) = sent else {
         return RenewReply::Transient("Vault unreachable".to_string());
     };
@@ -109,8 +81,6 @@ pub async fn renew_self(client: &reqwest::Client, addr: &str, token: &str) -> Re
     }
 }
 
-/// Runs `call` now and after each delay until a reply says stop. Time is `tokio::time`, so tests
-/// can pause it.
 pub async fn renew_loop<F, Fut>(mut call: F)
 where
     F: FnMut() -> Fut,
@@ -139,19 +109,16 @@ where
     }
 }
 
-/// Handle to a running renewal loop; dropping it stops the loop.
 #[derive(Debug)]
 pub struct TokenRenewal {
     task: JoinHandle<()>,
 }
 
 impl TokenRenewal {
-    /// Stops renewing; a call in flight is dropped.
     pub fn stop(&self) {
         self.task.abort();
     }
 
-    /// Whether the loop has ended (stopped, or the token cannot be renewed).
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.task.is_finished()
@@ -164,8 +131,6 @@ impl Drop for TokenRenewal {
     }
 }
 
-/// Starts keeping the Vault token `token` alive on the Vault at `addr`. Must run inside a tokio
-/// runtime.
 #[must_use]
 pub fn spawn(client: reqwest::Client, addr: String, token: String) -> TokenRenewal {
     let task = tokio::spawn(async move {
@@ -238,7 +203,6 @@ mod tests {
         }
     }
 
-    /// Scripted replies; records the time of each call relative to the start.
     fn scripted(
         replies: Vec<RenewReply>,
     ) -> (
@@ -307,8 +271,6 @@ mod tests {
         assert_eq!(calls.lock().unwrap().len(), 1);
     }
 
-    /// A mocked Vault on a loopback port: answers every request with `status` and `body`, and
-    /// records `(method, path, X-Vault-Token)` of each.
     async fn mock_vault(
         status: u16,
         body: &str,

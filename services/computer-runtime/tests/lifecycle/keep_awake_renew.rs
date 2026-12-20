@@ -1,8 +1,3 @@
-//! The idle loop's automatic renewal of a keep-awake check (`PROGRAM_KEEP_AWAKE_AUTO_RENEW_MAX`): a
-//! due check whose program's log file changed since the sweep last looked is renewed by the
-//! minutes the agent last chose instead of asking the agent, up to the cap in a row. Only log
-//! metadata is compared, and any doubt asks the agent as before.
-
 use std::sync::Arc;
 
 use computer_runtime::clock::Clock;
@@ -41,8 +36,6 @@ fn mark(size: i64) -> ProgramLogMark {
     }
 }
 
-/// An env in which `AGENT` started `web` with [`MINUTES`], whose log reads as `mark(1)`, and the
-/// first sweep (before the check is due) has taken that baseline.
 async fn watched(cap: i64) -> (Env<Fixture>, Arc<MemKeepAwake>, i64) {
     let (e, rows) = keep_awake_env_with(limits(cap));
     let args = json!({ "name": "web", "command": "tail -f x", "keep_awake_minutes": MINUTES });
@@ -75,7 +68,6 @@ fn row_of(rows: &MemKeepAwake) -> KeepAwakeRow {
     all[0].clone()
 }
 
-/// How many renewal events were appended.
 fn renewal_events(rows: &MemKeepAwake) -> i64 {
     i64::try_from(rows.renewals().len()).unwrap()
 }
@@ -177,7 +169,6 @@ async fn keeping_awake_resets_the_count_takes_the_minutes_and_leaves_no_baseline
         (0, None, 0)
     );
 
-    // Due again with the log grown: the sweep only takes the baseline, and asks.
     advance_to(&e, row.check_at);
     log_reads(&e, Some(mark(3)));
     tick(&e).await;
@@ -207,7 +198,6 @@ async fn a_row_without_a_baseline_at_its_due_time_gets_one_and_asks() {
 
 #[tokio::test]
 async fn an_unreadable_missing_or_symlinked_log_and_a_silent_daemon_ask_and_never_renew() {
-    // A missing log, a symlink and an unreadable file all read as no mark at all.
     let (e, rows, check_at) = watched(CAP).await;
     advance_to(&e, check_at);
     log_reads(&e, None);
@@ -219,7 +209,6 @@ async fn an_unreadable_missing_or_symlinked_log_and_a_silent_daemon_ask_and_neve
     );
     assert_eq!(rows.events().len(), 1);
 
-    // The daemon failing the call.
     let (e, rows, check_at) = watched(CAP).await;
     advance_to(&e, check_at);
     log_reads(&e, Some(mark(9)));
@@ -291,7 +280,6 @@ async fn with_the_cap_at_zero_the_daemon_is_never_asked_and_every_due_check_asks
 
 #[tokio::test]
 async fn the_total_minutes_of_renewals_in_a_row_are_bounded_even_below_the_count_cap() {
-    // 600 minutes a time, a budget of 1_440: two renewals fit (1_200), a third (1_800) asks.
     let budget = KeepAwakeLimits {
         auto_renew_total_minutes: 1_440,
         ..limits(10)

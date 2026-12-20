@@ -1,6 +1,3 @@
-//! `FakeDriver`: the in-memory [`VmDriver`] used by unit and integration tests.
-
-// Test double: its mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
 
 use std::collections::{HashMap, HashSet};
@@ -12,17 +9,12 @@ use async_trait::async_trait;
 use super::{ColdBootReason, DriverError, Observe, Observed, Restored, VmDriver, VmSpec, VmmState};
 use crate::size::{BootSize, SizeLimits};
 
-/// One recorded driver call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DriverCall {
-    /// Operation name: `start`, `pause`, `resume`, `hibernate`, `restore`, `reset`, `stop`,
-    /// `archive`, `restore_archived` or `destroy`.
     pub op: &'static str,
-    /// The VM the call was for.
     pub vm_id: String,
 }
 
-/// What the fake holds for one VM.
 #[derive(Debug, Clone, Default)]
 struct FakeVm {
     vmm: VmmState,
@@ -34,7 +26,6 @@ struct FakeVm {
 }
 
 impl FakeVm {
-    /// The preconditions [`FakeDriver::strict`] enforces.
     fn check(&self, op: &str) -> Result<(), DriverError> {
         let met = match op {
             "pause" | "resume" => self.vmm != VmmState::None,
@@ -52,7 +43,6 @@ impl FakeVm {
         }
     }
 
-    /// The state after `op` succeeded.
     fn apply(&mut self, op: &str) {
         match op {
             "start" => {
@@ -93,8 +83,6 @@ impl FakeVm {
         }
     }
 
-    /// Fetches the volume back from cold storage, dropping any archived snapshot, and creates
-    /// the volume if there is none yet.
     fn unarchive(&mut self) {
         self.archived = false;
         self.archived_snapshot = false;
@@ -113,11 +101,6 @@ impl FakeVm {
     }
 }
 
-/// A driver that records calls, models per-VM state and can be told to fail or to be slow.
-///
-/// State changes only once a call succeeded, so a failed or dropped call changes nothing.
-/// [`FakeDriver::new`] is lenient: every call succeeds whatever the VM's state, because tests
-/// seed rows without a prior start. [`FakeDriver::strict`] also rejects unmet preconditions.
 #[derive(Debug, Default)]
 pub struct FakeDriver {
     calls: Mutex<Vec<DriverCall>>,
@@ -136,15 +119,11 @@ pub struct FakeDriver {
 }
 
 impl FakeDriver {
-    /// A driver whose operations all succeed immediately.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// A driver that fails calls whose precondition is not met: restore without a snapshot,
-    /// archive while a VMM runs, `restore_archived` with nothing archived, pause, resume or
-    /// hibernate without a VMM. Either restore of a VM with a VMM succeeds and changes nothing.
     #[must_use]
     pub fn strict() -> Self {
         Self {
@@ -153,38 +132,28 @@ impl FakeDriver {
         }
     }
 
-    /// Makes every `op` call fail until `succeed_on` is called for it.
     pub fn fail_on(&self, op: &'static str) {
         self.failing.lock().unwrap().insert(op);
     }
 
-    /// Makes every `op` call apply its effect, as a successful call would, and then fail: the
-    /// VM changes but the caller gets an error, as when a hibernate renames the snapshot and
-    /// then fails on a later fsync. Until `succeed_on` is called for it.
     pub fn fail_after(&self, op: &'static str) {
         self.failing_after.lock().unwrap().insert(op);
     }
 
-    /// Makes every `op` call fail, changing nothing, with
-    /// [`super::DriverErrorKind::ColdTierUnavailable`] until `succeed_on` is called for it.
     pub fn fail_cold_tier_on(&self, op: &'static str) {
         self.cold_tier_down.lock().unwrap().insert(op);
     }
 
-    /// Stops failing `op`, whether it fails before or after taking effect.
     pub fn succeed_on(&self, op: &'static str) {
         self.failing.lock().unwrap().remove(op);
         self.failing_after.lock().unwrap().remove(op);
         self.cold_tier_down.lock().unwrap().remove(op);
     }
 
-    /// Makes [`VmDriver::renewal_due`] answer due for `vm_id` until its next successful reset.
     pub fn set_renewal_due(&self, vm_id: &str) {
         self.renewals.lock().unwrap().insert(vm_id.to_string());
     }
 
-    /// Makes the next restore of `vm_id` (either kind) cold-boot with `reason`, as the real driver's
-    /// does for an unusable snapshot, until it has.
     pub fn set_snapshot_unusable(&self, vm_id: &str, reason: ColdBootReason) {
         self.unusable
             .lock()
@@ -192,41 +161,33 @@ impl FakeDriver {
             .insert(vm_id.to_string(), reason);
     }
 
-    /// Makes [`VmDriver::image_digest`] answer `digest` for every VM (`None` by default).
     pub fn set_image_digest(&self, digest: Option<&str>) {
         *self.image_digest.lock().unwrap() = digest.map(str::to_string);
     }
 
-    /// Makes a cold boot that asks for more memory than `mib` fail, as the real driver's does when
-    /// the host lacks it.
     pub fn set_max_boot_mem_mib(&self, mib: Option<u32>) {
         *self.max_boot_mem_mib.lock().unwrap() = mib;
     }
 
-    /// The size each cold boot asked for, in order, failed ones too.
     #[must_use]
     pub fn boots(&self) -> Vec<Option<BootSize>> {
         self.boots.lock().unwrap().clone()
     }
 
-    /// Whether each cold boot asked for a fresh root disk, in order, failed ones too.
     #[must_use]
     pub fn fresh_roots(&self) -> Vec<bool> {
         self.fresh_roots.lock().unwrap().clone()
     }
 
-    /// Makes every call take `delay`, widening race windows in tests.
     pub fn set_delay(&self, delay: Duration) {
         *self.delay.lock().unwrap() = delay;
     }
 
-    /// Every call so far, in order.
     #[must_use]
     pub fn calls(&self) -> Vec<DriverCall> {
         self.calls.lock().unwrap().clone()
     }
 
-    /// How many `op` calls happened.
     #[must_use]
     pub fn count(&self, op: &str) -> usize {
         self.calls
@@ -272,7 +233,6 @@ impl FakeDriver {
 }
 
 impl FakeDriver {
-    /// Records a cold boot of `vm`, refused when it asks for more memory than allowed.
     fn cold_boot(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.boots.lock().unwrap().push(vm.size);
         self.fresh_roots.lock().unwrap().push(vm.fresh_root);
@@ -286,7 +246,6 @@ impl FakeDriver {
         Ok(())
     }
 
-    /// Grows the volume of `vm`, which just cold-booted: to its size, or the default, never down.
     fn grow(&self, vm: &VmSpec) {
         let wanted = vm.size.and_then(|s| s.workspace_gib);
         let wanted = wanted.unwrap_or(SizeLimits::UNCONFIGURED.default.workspace_gib);
@@ -295,13 +254,10 @@ impl FakeDriver {
         held.volume_gib = held.volume_gib.max(wanted);
     }
 
-    /// What `read` says of `vm`; false for a VM never seen.
     fn observed(&self, vm: &VmSpec, read: impl FnOnce(&FakeVm) -> bool) -> bool {
         self.vms.lock().unwrap().get(&vm.id).is_some_and(read)
     }
 
-    /// Runs the restore `op`, which, as the real driver's does, cold-boots for `cold` (the reason)
-    /// when no VMM answers yet; a cold boot renews the identity.
     async fn run_restore(
         &self,
         op: &'static str,
@@ -322,8 +278,6 @@ impl FakeDriver {
         Ok(Restored::ColdBoot(reason))
     }
 
-    /// The reason the next restore of `vm` cold-boots: an unusable snapshot set with
-    /// [`Self::set_snapshot_unusable`], else a due renewal.
     fn cold_reason(&self, vm: &VmSpec) -> Option<ColdBootReason> {
         let unusable = self.unusable.lock().unwrap().get(&vm.id).copied();
         unusable.or_else(|| {
@@ -375,26 +329,21 @@ impl VmDriver for FakeDriver {
     async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
         self.run("destroy", vm).await
     }
-    /// Not recorded as a call.
     async fn renewal_due(&self, vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
         let due = self.renewals.lock().unwrap().contains(&vm.id);
         Ok(due.then_some("identity expires within the renewal margin"))
     }
-    /// Not recorded as a call.
     async fn image_digest(&self, _vm: &VmSpec) -> Result<Option<String>, DriverError> {
         Ok(self.image_digest.lock().unwrap().clone())
     }
-    /// Not recorded as a call.
     async fn has_vmm(&self, vm: &VmSpec) -> Result<bool, DriverError> {
         let vms = self.vms.lock().unwrap();
         Ok(vms.get(&vm.id).is_some_and(|v| v.vmm != VmmState::None))
     }
-    /// Not recorded as a call.
     async fn has_snapshot(&self, vm: &VmSpec) -> Result<bool, DriverError> {
         let vms = self.vms.lock().unwrap();
         Ok(vms.get(&vm.id).is_some_and(|v| v.snapshot))
     }
-    /// Not recorded as a call.
     async fn workspace_gib(&self, vm: &VmSpec) -> Result<Option<u32>, DriverError> {
         let vms = self.vms.lock().unwrap();
         Ok(vms.get(&vm.id).map(|v| v.volume_gib))
@@ -428,8 +377,6 @@ mod destroy_tests {
         }
     }
 
-    /// Destroy succeeds from running, paused, hibernated, archived and failed (a start that
-    /// failed after taking effect), strict or not, and leaves nothing; a second one succeeds.
     #[tokio::test]
     async fn destroy_clears_the_vm_from_every_state_idempotently() {
         let states: [(&str, &[&str]); 5] = [

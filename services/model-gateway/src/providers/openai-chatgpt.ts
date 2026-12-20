@@ -19,19 +19,14 @@ const VERIFY_TIMEOUT_MS = 15_000;
 const MAX_RESPONSE_BYTES = 16_777_216;
 const SSE_EVENT_SEPARATOR = /\r?\n\r?\n/;
 
-/** Options for {@link createChatgptAdapter}. */
 export interface ChatgptOptions {
-  /** ChatGPT backend base URL, e.g. `https://chatgpt.com/backend-api`. */
   baseUrl: string;
   fetch?: typeof fetch;
   logger: { warn(obj: object, msg: string): void };
-  /** Idle limit between SSE chunks; defaults to 2 minutes. */
   idleTimeoutMs?: number;
-  /** Maximum SSE response bytes read before aborting; defaults to 16 MiB. */
   maxResponseBytes?: number;
 }
 
-/** Responses API input item. */
 export type ResponsesItem =
   | {
       type: 'message';
@@ -78,7 +73,6 @@ function toolResultItems(
   const text = resultText(parts);
   const output = b.is_error ? `Error: ${text}` : text;
   const out: ResponsesItem[] = [{ type: 'function_call_output', call_id: b.tool_use_id, output }];
-  // function_call_output is text-only here, so images follow as a user message.
   for (const p of parts) {
     if (p.type !== 'image') continue;
     const lead = {
@@ -107,8 +101,6 @@ function nonTextItems(b: ParamBlock, supportsImages: boolean): ResponsesItem[] {
   return b.type === 'tool_result' ? toolResultItems(b, supportsImages) : [];
 }
 
-// User items keep block order (text after tool results stays after their outputs); each run of
-// adjacent text blocks becomes one message item.
 function userItems(blocks: ParamBlock[], supportsImages: boolean): ResponsesItem[] {
   const out: ResponsesItem[] = [];
   let run: ParamBlock[] = [];
@@ -131,16 +123,9 @@ function blockItems(
 ): ResponsesItem[] {
   if (role === 'user') return userItems(blocks, supportsImages);
   const calls = blocks.flatMap((b) => nonTextItems(b, supportsImages));
-  // Reasoning precedes the message and calls it produced, as in the response output.
   return [...reasoningItems(blocks), ...textItems(role, textOf(blocks)), ...calls];
 }
 
-/**
- * Translate Anthropic-shaped messages to Responses API input items.
- * @param messages - neutral messages.
- * @param supportsImages - false replaces tool-result images with a text placeholder.
- * @returns input items.
- */
 export function toResponsesInput(
   messages: NeutralMessage[],
   supportsImages = false,
@@ -152,12 +137,6 @@ export function toResponsesInput(
   });
 }
 
-/**
- * Build the Responses API request body (streamed, stateless). A set effort adds
- * `reasoning: { effort }` and asks for encrypted reasoning so it can be sent back next round.
- * @param req - neutral request.
- * @returns JSON-serialisable body.
- */
 export function buildResponsesBody(req: ProviderRequest): Record<string, unknown> {
   const instructions = [req.system, req.context].filter((s) => s !== '').join('\n\n');
   const body: Record<string, unknown> = {
@@ -220,9 +199,7 @@ function parseArgs(raw: string | undefined, logger: ChatgptOptions['logger']): u
   try {
     const parsed: unknown = JSON.parse(raw ?? '{}');
     if (typeof parsed === 'object' && parsed !== null) return parsed;
-  } catch {
-    // fall through to the warning below
-  }
+  } catch {}
   logger.warn({}, 'unparseable tool call arguments');
   return {};
 }
@@ -242,13 +219,6 @@ function itemBlocks(item: NonNullable<SseEvent['item']>, log: ChatgptOptions['lo
   return out;
 }
 
-/**
- * Fold a Responses SSE stream into a neutral reply.
- * @param raw - full SSE body text.
- * @param logger - logger for warnings (never receives content).
- * @returns neutral reply.
- * @throws Error when the stream reports `response.failed`.
- */
 export function replyFromStream(raw: string, logger: ChatgptOptions['logger']): ProviderReply {
   const content: ReplyBlock[] = [];
   let stopReason = 'end_turn';
@@ -277,7 +247,6 @@ function mapUsage(usage: RawUsage): ProviderReply['usage'] {
   };
 }
 
-/** Models probe options: the bearer and account id must never follow a redirect. */
 function modelsInit(auth: ProviderAuth): RequestInit {
   return {
     headers: headersFor(auth),
@@ -286,7 +255,6 @@ function modelsInit(auth: ProviderAuth): RequestInit {
   };
 }
 
-/** Read one chunk from a stream reader, failing with StreamStalledError if silent past `idleMs`. */
 function readChunk(
   reader: ReadableStreamDefaultReader<Uint8Array>,
   idleMs: number,
@@ -309,7 +277,6 @@ function readChunk(
   });
 }
 
-/** Read an SSE response body with per-chunk idle timeout and total byte cap. */
 async function readBoundedSse(res: Response, idleMs: number, maxBytes: number): Promise<string> {
   if (res.body === null) return res.text();
   const reader = res.body.getReader();
@@ -329,7 +296,6 @@ async function readBoundedSse(res: Response, idleMs: number, maxBytes: number): 
   return text + decoder.decode();
 }
 
-/** RequestInit for POST /codex/responses (never follows a redirect). */
 function generateInit(auth: ProviderAuth, req: ProviderRequest): RequestInit {
   return {
     method: 'POST',
@@ -344,11 +310,6 @@ function generateInit(auth: ProviderAuth, req: ProviderRequest): RequestInit {
   };
 }
 
-/**
- * Create the OpenAI subscription (ChatGPT backend, Responses API) adapter.
- * @param opts - base URL, optional fetch and logger.
- * @returns the adapter (oauth credentials only).
- */
 export function createChatgptAdapter(opts: ChatgptOptions): ProviderAdapter {
   const doFetch = opts.fetch ?? fetch;
   const base = opts.baseUrl.replace(/\/+$/, '');
@@ -356,7 +317,6 @@ export function createChatgptAdapter(opts: ChatgptOptions): ProviderAdapter {
   const maxBytes = opts.maxResponseBytes ?? MAX_RESPONSE_BYTES;
   return {
     async generate(auth, req) {
-      // A cancelled request makes no request; a later cancel aborts the fetch and its body.
       req.signal?.throwIfAborted();
       const res = await doFetch(`${base}/codex/responses`, generateInit(auth, req));
       await ensureOk(res);

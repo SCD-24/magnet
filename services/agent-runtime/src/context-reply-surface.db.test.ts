@@ -19,11 +19,9 @@ type Seed = {
   trust?: string;
   routine?: boolean;
   unattended?: boolean;
-  /** A payload that claims a web origin; the column decides, never the payload. */
   payload?: Record<string, unknown>;
 };
 
-/** Where a task's reply is read, resolved as runtime_service under row-level security (#540). */
 describe.skipIf(!DATABASE_URL)('reply surface at task start (postgres)', () => {
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));

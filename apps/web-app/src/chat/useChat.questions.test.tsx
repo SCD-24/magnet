@@ -79,7 +79,6 @@ describe('useChat questions', () => {
       await settle();
       act(() => handlers.current?.onEvent(asked('q1')));
       act(() => void jest.advanceTimersByTime(STILL_WORKING_AFTER_MS * 10));
-      // Not 'still' or 'stalled': the row says it waits for the user's answer.
       expect(view.result.current.pending?.phase).toBe('question');
     } finally {
       jest.useRealTimers();

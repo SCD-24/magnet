@@ -26,7 +26,6 @@ const SESSION_SQL = `INSERT INTO computer.view_session (session_id, user_id, age
 const a1 = fixture('A1');
 const b1 = fixture('B1');
 
-/** Seed users A and B, agent a1 owned by A and b1 owned by B (as the migrator). */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `lv-${A}`]);

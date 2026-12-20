@@ -8,21 +8,12 @@ import { readThreadBody } from './thread-body.js';
 import { agentStands, isRoom, lockThread, readState, writeState } from './thread-store.js';
 import type { PatchTarget } from './thread-store.js';
 
-/** Dependencies of the thread state routes. */
 export interface ThreadStateDeps {
   pool: pg.Pool;
 }
 
 const notFound = (): Outcome => fail(HTTP_NOT_FOUND, 'not_found', 'thread not found');
 
-/**
- * Handle GET /v1/threads/:id/state: the thread's stored state, or the defaults (version 0) when
- * it has none.
- * @param deps - database pool.
- * @param userId - authenticated caller.
- * @param threadId - thread ULID (validated by the caller).
- * @param res - response.
- */
 export async function getThreadState(
   deps: ThreadStateDeps,
   userId: string,
@@ -33,11 +24,6 @@ export async function getThreadState(
   send(res, { status: HTTP_OK, body: state });
 }
 
-/**
- * Where a patch may apply: a room (goal only, no agent) or the caller's 1:1 thread (its agent);
- * an Outcome when it may not. Read under the thread's and the agent's shared state locks, so a
- * room or agent purged meanwhile is not found and gets no state row back.
- */
 async function patchTarget(
   c: pg.PoolClient,
   userId: string,
@@ -57,7 +43,6 @@ async function patchTarget(
   return { threadId, userId, agentId };
 }
 
-/** Apply the patch, or answer 409 with the current state when `expected_version` is stale. */
 async function applyPatch(
   c: pg.PoolClient,
   userId: string,
@@ -72,17 +57,6 @@ async function applyPatch(
   return fail(HTTP_CONFLICT, 'version_conflict', 'thread state changed', { state });
 }
 
-/**
- * Handle PATCH /v1/threads/:id: set the title, archive flag or goal of the caller's 1:1 thread, or
- * the goal of their room (a room's title and archive stay on the rooms API: 400). Answers 200 with
- * the new state, 404 for a thread that is not the caller's, 409 `version_conflict` with the
- * current `state` when `expected_version` (0: no stored state) is stale.
- * @param deps - database pool.
- * @param userId - authenticated caller.
- * @param threadId - thread ULID (validated by the caller).
- * @param req - request.
- * @param res - response.
- */
 export async function patchThread(
   deps: ThreadStateDeps,
   userId: string,

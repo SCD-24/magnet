@@ -13,7 +13,6 @@ const BOTH = ['room', 'chat'] as const;
 
 export const NOTHING_RUNNING_TEXT = 'Nothing is running.';
 
-/** Which agent owns each task. */
 type Owners = ReadonlyMap<string, Agent>;
 
 function fail(ctx: CommandContext, title: string, body?: string): void {
@@ -28,7 +27,6 @@ function agentsHere(ctx: CommandContext): readonly Agent[] {
   return ctx.surface === 'room' ? ctx.members : [ctx.agent];
 }
 
-/** Reads the arguments; notifies and returns null when they name no agent of this surface. */
 function parseTarget(
   ctx: CommandContext,
   name: string,
@@ -47,7 +45,6 @@ function parseTarget(
   return null;
 }
 
-/** In a room, the owners come from the latest page's task.created events and open tasks. */
 async function readOwners(ctx: CommandContext): Promise<Owners> {
   if (ctx.surface === 'chat') {
     return new Map(ctx.pendingTaskIds.map((id) => [id, ctx.agent]));
@@ -66,7 +63,6 @@ function ownedBy(ids: readonly string[], owners: Owners, agent: Agent): string[]
   return ids.filter((id) => owners.get(id)?.id === agent.id);
 }
 
-/** A 1:1 chat stops the running task (the queued ones then run); a room stops all, or one agent's. */
 async function tasksToStop(ctx: CommandContext, agent: Agent | undefined) {
   if (ctx.surface === 'chat') return ctx.pendingTaskIds.slice(0, 1);
   if (!agent) return [...ctx.pendingTaskIds];
@@ -122,7 +118,6 @@ async function statusItem(
 
 async function showStatus(ctx: CommandContext, agent: Agent | undefined): Promise<void> {
   if (ctx.pendingTaskIds.length === 0) return ctx.notify({ title: idleTitle(agent) });
-  // Without a handle the owners only name the lines, so a failed read still shows the status.
   const read = readOwners(ctx);
   const owners = await (agent ? read : read.catch((): Owners => new Map()));
   const ids = agent ? ownedBy(ctx.pendingTaskIds, owners, agent) : ctx.pendingTaskIds;
@@ -141,7 +136,6 @@ async function runStatus(ctx: CommandContext, args: CommandArgs): Promise<void> 
   }
 }
 
-/** /stop and /status: the commands that act on the thread's pending tasks. */
 export const taskCommands: readonly SlashCommand[] = [
   {
     name: 'stop',

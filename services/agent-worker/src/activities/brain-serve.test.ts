@@ -28,7 +28,6 @@ const use = {
   input: { b: 1, a: 2 },
 } as ToolUseBlock;
 const FAILED = 'computer_not_configured';
-/** ULID ids, so the tool.started and tool.outcome rows insert without a warn. */
 const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const USER = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
 const AGENT = '01HZ3NDEKTSV4RRFFQ69G5FAZ0';
@@ -50,7 +49,6 @@ function fakeBrain(answer: Answer) {
   return { client, requests };
 }
 
-/** A context whose computer action is ALLOWed by the Guard but has no runtime: it fails as FAILED. */
 function setup(outcome: MessageInitShape<typeof ActionOutcomeSchema>) {
   const proposeAction = vi.fn(() =>
     Promise.resolve(create(ActionOutcomeSchema, { ...{ outcome: Outcome.ALLOW }, ...outcome })),

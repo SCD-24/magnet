@@ -8,7 +8,6 @@ export type { LoadSubAgents, SubAgentsMemo } from './useSubAgents';
 
 const SubAgentsContext = createContext<LoadSubAgents | undefined>(undefined);
 
-/** Supplies the sub-agents loader to the thread view. */
 export const SubAgentsProvider = SubAgentsContext.Provider;
 
 const STATUS_LABELS: Record<SubAgentView['status'], string> = {
@@ -25,17 +24,11 @@ const MODEL_SOURCE_WORDS: Record<SubAgentModelSource, string> = {
 };
 const LOAD_ERROR = 'Could not load sub-agents.';
 
-/** Props of SubAgentsSection. */
 export interface SubAgentsSectionProps {
-  /** A task known to have sub-agents: the section loads its list as soon as it is shown. */
   taskId: string;
-  /** Overrides the loader from the provider. */
   load?: LoadSubAgents;
-  /** Changes whenever the task's sub-agents may have changed; the list then reloads. */
   signal?: number;
-  /** Keeps the list and its open state when the section moves to another place in the chat. */
   memo?: SubAgentsMemo;
-  /** The task is no longer working; a list that still shows a sub-agent running is reloaded. */
   ended?: boolean;
 }
 
@@ -68,7 +61,6 @@ function Skills({ subAgent }: { subAgent: SubAgentView }) {
   );
 }
 
-/** The model, tier and source in plain words, joined by middle dots; null when none is known. */
 function modelLine(subAgent: SubAgentView): string | null {
   const {
     model_provider: provider,
@@ -138,7 +130,6 @@ function Panel({ data }: { data: SubAgentsResponse }) {
   );
 }
 
-/** One summary line that opens the list: a chat with many sub-agents stays readable. */
 function Disclosure({ data, memo }: { data: SubAgentsResponse; memo: SubAgentsMemo }) {
   const [open, setOpen] = useState(memo.open === true);
   const panelId = useId();
@@ -165,13 +156,6 @@ function Disclosure({ data, memo }: { data: SubAgentsResponse; memo: SubAgentsMe
   );
 }
 
-/**
- * The sub-agents a task created, running or ended: one summary line that opens the list, where
- * each has its status, tools and skills and sits under the sub-agent that created it. Names are
- * untrusted and render as plain text. A task that turns out to have none renders nothing.
- * @param props - the task id, an optional loader, the change signal, the memo and `ended`.
- * @returns the section, or nothing when there is no loader or no sub-agent.
- */
 export function SubAgentsSection({ taskId, load, signal, memo, ended }: SubAgentsSectionProps) {
   const provided = useContext(SubAgentsContext);
   const loader = load ?? provided;

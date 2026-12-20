@@ -6,10 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-// .github/workflows/publish-images.yml and image-smoke.yml (read as data), and the helper scripts they call:
-// deploy/ci/collect-digests.mjs and deploy/ci/merge-images.mjs (run for real, with no registry). Nothing here proves
-// that GitHub runs the workflow, that the arm64 runner label exists for this repository, or what the registry does.
-
 const root = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel: string): string => readFileSync(`${root}${rel}`, 'utf8');
 

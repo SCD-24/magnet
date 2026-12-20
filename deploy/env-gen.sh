@@ -41,7 +41,6 @@ say() { echo "env-gen: $*"; }
 rand_hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 rand_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 
-# Same rule as deploy/install.sh validate_domain: it is written into URLs and image build arguments.
 validate_domain() {
   local d="$1"
   [ -n "$d" ] || die "--mode domain needs --domain (for example --domain magnet.example.com)"
@@ -50,7 +49,6 @@ validate_domain() {
     || die "domain '$d' is not a plain lowercase DNS name (no scheme, port, path, wildcard, trailing dot, IP address or single label; at least two labels)"
 }
 
-# Same rule as deploy/install.sh validate_image_tag.
 validate_image_tag() {
   local t="$1"
   case "$(printf '%s' "$t" | tr 'A-Z' 'a-z')" in
@@ -61,27 +59,15 @@ validate_image_tag() {
 
 FILE=""
 FILE_EXISTS=0
-# Last value a line of the file gives to $1 (compose and dotenv take the last one); empty when there is none.
-# A line sets the key the way Compose's dotenv reads it: optional leading blanks, an optional `export `, blanks, then
-# `=` or `:` (Compose accepts `KEY: value` as well as `KEY=value`).
-# Keys are plain [A-Z0-9_] names, so they go into the pattern as they are.
 key_line_re() { printf '^[[:space:]]*(export[[:space:]]+)?%s[[:space:]]*[=:]' "$1"; }
 file_value() { { grep -E "$(key_line_re "$1")" "$FILE" || true; } | tail -n 1 | sed -E "s/$(key_line_re "$1")[[:space:]]*//"; }
 file_has() { grep -qE "$(key_line_re "$1")" "$FILE"; }
 
-# What this run will do, filled by want_key: names only, in the order of the catalogue.
 ADD_KEYS=()
 ADD_VALUES=()
-FILL_KEYS=() # secret keys whose empty line is replaced in place
+FILL_KEYS=()
 FILL_VALUES=()
 
-# want_key NAME KIND SPEC : KIND is
-#   secret  random value, SPEC is hex:N (N random bytes as hex) or b64:N (a Temporal payload key, k1:<base64>)
-#   fixed   SPEC is the value
-# and the key is set when it is absent or empty (a name or secret Compose requires with `:?set in .env` is useless
-# empty). Two more kinds for values that may be empty on purpose, both SPEC the value:
-#   absent  only when no line sets the key
-#   create  only when the file is new (never added by an upgrade)
 want_key() {
   local key="$1" kind="$2" spec="$3" value
   case "$kind" in
@@ -107,7 +93,6 @@ want_key() {
   fi
 }
 
-# The catalogue. Order is the order of a new file.
 build_catalogue() {
   local mode="$1" d="$2" kvm="$3" tag="$4" v
   if [ "$mode" = domain ]; then
@@ -134,14 +119,10 @@ build_catalogue() {
     local kc=http://localhost:8080
     want_key MAGNET_RESTART_POLICY create unless-stopped
     [ -z "$tag" ] || want_key MAGNET_IMAGE_TAG fixed "$tag"
-    # Compose Keycloak is plain HTTP on the loopback port; production mode refuses http OIDC URLs unless this is 1
-    # (deploy/compose/production.env). Safe here only because every port is bound to 127.0.0.1.
     want_key KC_HOSTNAME fixed "$kc"
     want_key OIDC_ISSUER fixed "$kc/realms/magnet"
     want_key OIDC_AUDIENCE fixed magnet-api
     want_key OIDC_ALLOW_INSECURE_HTTP absent 1
-    # The first account of a local install is its admin (migration 0327). Written for a NEW file only, like
-    # MAGNET_RESTART_POLICY: an upgrade never switches an access rule on. Never written in domain mode.
     want_key MAGNET_FIRST_USER_ADMIN create 1
     want_key WEB_ORIGIN fixed http://localhost:5173
     want_key OAUTH_REDIRECT_URI fixed http://localhost:5173/oauth/callback
@@ -176,16 +157,10 @@ build_catalogue() {
   fi
 }
 
-# Replace the value of the last line that sets $2 in file $1 with $3. The value goes in through the environment,
-# so awk never reads it as an escape sequence.
 replace_last() {
   local f="$1" key="$2" value="$3" n
   n="$({ grep -nE "$(key_line_re "$key")" "$f" || true; } | tail -n 1 | cut -d: -f1)"
   [ -n "$n" ] || die "internal error: no line for $key"
-  # Keep what the line had before the value (an `export ` prefix, blanks, the `=` or `:`), so only the value changes.
-  # The blanks are [[:space:]] as in key_line_re (grep found the line with it): that class also covers form feed and
-  # vertical tab, which a literal [ \t] does not. A line awk cannot match stops the run: a value without its key
-  # name would be written otherwise.
   KEY="$key" VAL="$value" awk -v n="$n" 'NR == n { if (!match($0, "^[[:space:]]*(export[[:space:]]+)?" ENVIRON["KEY"] "[[:space:]]*[=:]")) exit 3; print substr($0, 1, RLENGTH) ENVIRON["VAL"]; next } { print }' "$f" >"$f.new" \
     || die "internal error: cannot rewrite the line of $key"
   mv "$f.new" "$f"
@@ -222,7 +197,6 @@ main() {
     [ -d "$(dirname "$FILE")" ] || die "the directory of $FILE does not exist"
   fi
 
-  # The mode: an existing file decides, an explicit --mode must agree with it.
   local file_mode=""
   if [ "$FILE_EXISTS" = 1 ]; then
     if [ -n "$file_domain" ]; then file_mode=domain; else file_mode=local; fi
@@ -252,8 +226,6 @@ main() {
   fi
 
   if [ "$FILE_EXISTS" = 1 ] && [ "$total" = 0 ]; then
-    # The file holds every secret of the install: tighten a loose mode (a hand-copied .env.example is 644) even
-    # when no key is missing. The content is not touched.
     chmod 600 "$FILE" || die "cannot set mode 600 on $FILE"
     say "$FILE already has every key; nothing was changed (mode 600)"
     exit 0
@@ -265,7 +237,6 @@ main() {
   chmod 600 "$tmp"
   if [ "$FILE_EXISTS" = 1 ]; then
     cat "$FILE" >"$tmp"
-    # An unfinished last line would swallow the first new key.
     [ ! -s "$tmp" ] || [ -z "$(tail -c 1 "$tmp")" ] || printf '\n' >>"$tmp"
     for i in "${!FILL_KEYS[@]}"; do replace_last "$tmp" "${FILL_KEYS[$i]}" "${FILL_VALUES[$i]}"; done
     if [ "${#ADD_KEYS[@]}" -gt 0 ]; then
@@ -288,5 +259,4 @@ main() {
   fi
 }
 
-# Sourced (deploy/install.sh reads key_line_re from here), the file only defines functions; run, it generates.
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then main "$@"; fi

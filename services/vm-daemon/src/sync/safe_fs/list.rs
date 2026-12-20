@@ -1,5 +1,3 @@
-//! Listing a tree without following symlinks.
-
 use std::ffi::CStr;
 use std::io;
 use std::os::fd::{AsRawFd, IntoRawFd, OwnedFd, RawFd};
@@ -10,18 +8,13 @@ use super::{
     cstr, dup, fstatat, is_unusable_path, open_parent, open_root, openat, split, DIR_FLAGS,
 };
 
-/// One entry found by [`list_files`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
-    /// The path relative to the root.
     pub rel: String,
-    /// The owner uid.
     pub uid: u32,
-    /// Whether it is a regular file (directories and symlinks are not).
     pub is_file: bool,
 }
 
-/// An open directory stream, closed on drop.
 struct Dir(NonNull<libc::DIR>);
 
 impl Dir {
@@ -42,7 +35,6 @@ impl Dir {
         unsafe { libc::dirfd(self.0.as_ptr()) }
     }
 
-    /// The next name other than `.` and `..`, `None` at the end.
     fn next_name(&mut self) -> io::Result<Option<Vec<u8>>> {
         loop {
             // SAFETY: errno is thread-local; clearing it tells end of stream from an error.
@@ -74,7 +66,6 @@ impl Drop for Dir {
     }
 }
 
-/// Opens the directory `rel` (`""` for the root itself) without following symlinks.
 fn open_dir(root: RawFd, rel: &str) -> io::Result<OwnedFd> {
     if rel.is_empty() {
         return dup(root);
@@ -89,19 +80,10 @@ fn open_dir(root: RawFd, rel: &str) -> io::Result<OwnedFd> {
     )
 }
 
-/// Lists every entry under the directory `rel` of `root` (`""` for the whole root),
-/// recursively, sorted by path. Each directory is opened through its parent fd without following
-/// symlinks, so a symlink is listed but never descended into. Names that are not UTF-8 are left
-/// out (they cannot be synced), and so is a directory that vanishes or is swapped for something
-/// else while listing.
-///
-/// # Errors
-/// As [`super::open_read`] for `rel` itself, plus any error reading a directory.
 pub fn list_files(root: &Path, rel: &str) -> io::Result<Vec<Entry>> {
     let root_fd = open_root(root)?;
     let mut out = Vec::new();
     let mut stack = list_dir(rel, open_dir(root_fd.as_raw_fd(), rel)?, &mut out)?;
-    // Only paths are kept pending, never fds, so a wide tree cannot run out of descriptors.
     while let Some(dir_rel) = stack.pop() {
         match open_dir(root_fd.as_raw_fd(), &dir_rel) {
             Ok(fd) => stack.extend(list_dir(&dir_rel, fd, &mut out)?),
@@ -113,7 +95,6 @@ pub fn list_files(root: &Path, rel: &str) -> io::Result<Vec<Entry>> {
     Ok(out)
 }
 
-/// Appends the entries of one directory to `out` and returns the child directories to visit.
 fn list_dir(dir_rel: &str, fd: OwnedFd, out: &mut Vec<Entry>) -> io::Result<Vec<String>> {
     let mut dir = Dir::new(fd)?;
     let mut subdirs = Vec::new();

@@ -19,7 +19,6 @@ const AGENT_1 = '01J0000000000000000000000B';
 const AGENT_2 = '01J0000000000000000000000C';
 const KEY = identityKey('https://issuer', 'a');
 
-/** An EnsureUser answer as the registry builds it. */
 function ensured(over: Partial<EnsuredUser> = {}): EnsuredUser {
   return {
     ...{ userId: USER, username: 'u-a', defaultAgentId: AGENT_1, created: false },
@@ -28,7 +27,6 @@ function ensured(over: Partial<EnsuredUser> = {}): EnsuredUser {
   } as EnsuredUser;
 }
 
-/** A cache on a hand-driven clock. */
 function clocked(maxEntries?: number) {
   let t = 0;
   const cache = createUserCache({ now: () => t, maxEntries });

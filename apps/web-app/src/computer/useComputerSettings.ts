@@ -9,35 +9,23 @@ const HTTP_CONFLICT = 409;
 const HTTP_NOT_FOUND = 404;
 const HTTP_BAD_REQUEST = 400;
 
-/**
- * What the user can change: where the computer runs, whether it can use the Shared files and, for
- * its own computer, the size (null means the default).
- */
 export interface PlacementDraft extends SizeDraft {
   isolated: boolean;
   shared_enabled: boolean;
-  /** Whether the agent may run commands as root; offered under both placements. */
   root_enabled: boolean;
 }
 
-/** `absent` means the server has no settings for this agent (404): the block shows nothing. */
 type Phase = 'idle' | 'loading' | 'ready' | 'error' | 'absent';
 
 interface State {
   phase: Phase;
-  /** The settings as last loaded or saved; null until the first load. */
   saved: ComputerSettings | null;
   draft: PlacementDraft;
   saving: boolean;
-  /** The last save failed for a reason a retry may fix. */
   saveFailed: boolean;
-  /** True after a save, until the next edit. */
   justSaved: boolean;
-  /** Another window saved first and its settings were adopted, until the next edit or save. */
   conflicted: boolean;
-  /** The size code the server refused the last save with, until the next edit or save. */
   sizeRefusal: string | null;
-  /** The last save turned root on and the backend asked for a step-up first. */
   stepUpRequired: boolean;
 }
 
@@ -83,7 +71,6 @@ function draftOf(settings: ComputerSettings): PlacementDraft {
   };
 }
 
-/** State right after settings arrived from the server (a load, a save or a conflict). */
 function adopt(state: State, settings: ComputerSettings): State {
   return {
     ...state,
@@ -99,10 +86,6 @@ function adopt(state: State, settings: ComputerSettings): State {
   };
 }
 
-/**
- * Settings after a save: the live facts (`programs_running`, `agents_on_vm`) only a read carries
- * stay as last read, because the save answer never asks the computer; the rest comes from the answer.
- */
 function afterSave(previous: ComputerSettings | null, answer: ComputerSettings): ComputerSettings {
   if (!previous) return answer;
   return {
@@ -112,15 +95,10 @@ function afterSave(previous: ComputerSettings | null, answer: ComputerSettings):
   };
 }
 
-/**
- * Settings read while the user has unsaved edits or a save is in flight: only the stored facts
- * change, so the draft stays.
- */
 function mergeRead(state: State, read: ComputerSettings): State {
   return { ...state, saved: read };
 }
 
-/** Whether a read must leave the user's draft and in-flight save alone. */
 function holdsDraft(state: State): boolean {
   return state.phase === 'ready' && (state.saving || isDirty(state));
 }
@@ -183,46 +161,29 @@ function reduce(state: State, action: Action): State {
   }
 }
 
-/** Options of {@link useComputerSettings}. */
 export interface ComputerSettingsOptions {
   api: ComputerApi;
   agentId: string;
-  /** Load only while true: the Computer tab is open. */
   enabled: boolean;
   onUnauthorized?: (() => void) | undefined;
 }
 
-/** Result of {@link useComputerSettings}. */
 export interface ComputerSettingsControl {
-  /** `idle` before the first load, then `loading`, `ready`, `error` or `absent` (404). */
   phase: Phase;
   draft: PlacementDraft;
-  /** The settings as last loaded or saved; null until the first load. */
   saved: ComputerSettings | null;
-  /** True when the draft differs from the saved settings. */
   dirty: boolean;
   saving: boolean;
-  /** The last save failed and can be retried. */
   saveFailed: boolean;
-  /** Another window changed the settings first; their settings are now the clean state. */
   conflicted: boolean;
-  /** The size code the server refused the last save with (such as `size_above_cap`), or null. */
   sizeRefusal: string | null;
-  /** The last save turned root on and needs a step-up; the draft stays for after it. */
   stepUpRequired: boolean;
-  /** True when the draft size is outside the allowed range, so Save is blocked. */
   invalid: boolean;
-  /** True right after a successful save, until the next edit. */
   justSaved: boolean;
-  /** Changes the draft. Ignored while saving. */
   edit: (change: Partial<PlacementDraft>) => void;
-  /** Restores the loaded values. Ignored while saving. */
   cancel: () => void;
-  /** Saves the draft guarded by the version last seen. */
   save: () => void;
-  /** Reads the settings again after a failed load. */
   retry: () => void;
-  /** Reads the settings again in place, keeping the form on screen. */
   refresh: () => void;
 }
 
@@ -230,7 +191,6 @@ function isNotFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === HTTP_NOT_FOUND;
 }
 
-/** The settings a 409 carries in its body, or null when it carries none usable. */
 function conflictSettings(error: unknown): ComputerSettings | null {
   if (!(error instanceof ApiError) || error.status !== HTTP_CONFLICT) return null;
   const body = error.body as { settings?: unknown } | null;
@@ -241,7 +201,6 @@ function conflictSettings(error: unknown): ComputerSettings | null {
 type Dispatch = (action: Action) => void;
 type Latest = { current: { options: ComputerSettingsOptions; state: State } };
 
-/** Reads the settings; a silent read keeps the form on screen and only reports a sign-out. */
 function useFetch(options: ComputerSettingsOptions, dispatch: Dispatch, latest: Latest) {
   const { api, agentId } = options;
   const mounted = useMounted();
@@ -261,7 +220,6 @@ function useFetch(options: ComputerSettingsOptions, dispatch: Dispatch, latest: 
   );
 }
 
-/** Loads the settings the first time `enabled` is true; returns a reload and a silent refresh. */
 function useLoad(
   options: ComputerSettingsOptions,
   state: State,
@@ -278,7 +236,6 @@ function useLoad(
   return { load, refresh };
 }
 
-/** The PUT body: the draft, with the saved size kept as is while the draft is Shared computer. */
 function saveBody(state: State & { saved: ComputerSettings }) {
   const { draft, saved } = state;
   const size = draft.isolated ? draft : storedSize(saved);
@@ -305,7 +262,6 @@ function isSizeRefusal(error: unknown): error is ApiError {
   );
 }
 
-/** Saves the draft with the version seen; a 409 adopts the settings it carries as the clean state. */
 function useSave(dispatch: Dispatch, latest: Latest) {
   return useCallback(() => {
     const { state: now, options: opts } = latest.current;
@@ -325,10 +281,6 @@ function useSave(dispatch: Dispatch, latest: Latest) {
   }, [dispatch, latest]);
 }
 
-/**
- * The checkbox only exists under "Its own computer", so under "Shared computer" its hidden value
- * is not a change on its own. The root switch shows under both placements, so it always counts.
- */
 function isDirty({ saved, draft }: State): boolean {
   if (saved === null) return false;
   if (draft.isolated !== saved.isolated || draft.root_enabled !== saved.root_enabled) return true;
@@ -337,7 +289,6 @@ function isDirty({ saved, draft }: State): boolean {
   );
 }
 
-/** The size inputs only exist under "Its own computer", so only then can they block a save. */
 function isInvalid({ saved, draft }: State): boolean {
   return saved !== null && draft.isolated && sizeInvalid(saved, draft);
 }
@@ -358,14 +309,6 @@ function derive(state: State) {
   };
 }
 
-/**
- * Loads and saves one agent's computer placement. It reads once when enabled, keeps a draft apart
- * from the stored settings, saves with the version it saw, and on a 409 adopts the settings the
- * other window stored as the new clean state. The caller keys the hook's component by agent, so
- * switching agent starts over.
- * @param options - api, agent, whether to load and the sign-out callback.
- * @returns the draft, status flags and actions.
- */
 export function useComputerSettings(options: ComputerSettingsOptions): ComputerSettingsControl {
   const [state, dispatch] = useReducer(reduce, INITIAL);
   const latest = useRef({ options, state });

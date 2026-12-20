@@ -1,5 +1,3 @@
-//! `ProposeAction`: identity, task and idempotency checks, then evaluation.
-
 use guard_proto::guard::v1::{ActionKind, ActionOutcome, ActionRequest};
 use serde_json::Value;
 use tonic::Status;
@@ -14,7 +12,6 @@ use crate::eval::{
 };
 use crate::store::{DecisionRow, SubAgentRow, TaskPrincipal};
 
-/// A validated proposal bound to its task lookup and recomputed hash.
 pub(super) struct Call<'a> {
     pub d: &'a Deps,
     pub tp: &'a TaskPrincipal,
@@ -22,9 +19,7 @@ pub(super) struct Call<'a> {
     pub pre: Option<&'a Prefetched>,
     pub args: Value,
     pub hash: [u8; 32],
-    /// The request's taint joined with the task's inherited taint: what every stage reads.
     pub taint: Vec<String>,
-    /// The sub-agent whose child task this is, resolved by the Guard itself.
     pub sub: Option<SubAgentRow>,
 }
 
@@ -57,8 +52,6 @@ fn task_checks(tp: &TaskPrincipal, req: &ActionRequest) -> Option<Decision> {
     }
 }
 
-/// The plan tool's caller limits for a tool call: who may call which plan action, and on which
-/// plan and task. `Some` is a BLOCK; `None` for every other action kind and tool.
 fn plan_gate(call: &Call<'_>) -> Option<Decision> {
     if call.req.kind != ActionKind::ToolCall as i32 {
         return None;
@@ -73,8 +66,6 @@ fn plan_gate(call: &Call<'_>) -> Option<Decision> {
     plan_check(&caller, &call.req.tool_ref, &call.args)
 }
 
-/// The reviewer's fixed tool set: for a sub-agent whose row has a `review_id`, a tool call or a
-/// spawn is checked against it. `Some` is a BLOCK; `None` for every other caller and action kind.
 fn reviewer_gate(call: &Call<'_>) -> Option<Decision> {
     call.sub.as_ref()?.review_id.as_ref()?;
     let is_spawn = call.req.kind == ActionKind::SpawnSubagent as i32;
@@ -84,9 +75,6 @@ fn reviewer_gate(call: &Call<'_>) -> Option<Decision> {
     reviewer_check(is_spawn, &call.req.tool_ref, &call.args)
 }
 
-/// The working-folder rule: for a sub-agent whose row has isolation `workspace`, a tool call or a
-/// spawn is checked against its folder (none while `workspace_path` is not recorded). `Some` is a
-/// BLOCK; `None` for every other caller and action kind.
 fn workspace_gate(call: &Call<'_>) -> Option<Decision> {
     let sub = call.sub.as_ref().filter(|s| s.isolation == "workspace")?;
     let is_spawn = call.req.kind == ActionKind::SpawnSubagent as i32;
@@ -99,9 +87,6 @@ fn workspace_gate(call: &Call<'_>) -> Option<Decision> {
     workspace_check(Some(confined), is_spawn, &call.req.tool_ref, &call.args)
 }
 
-/// The user's cap on a job: a `computer` `run_job` whose minutes (30 when absent) exceed the
-/// `job_minutes_max` setting resolved for the task's agent is a BLOCK. `None` for every other
-/// action. A failed read of the cap fails the proposal; it never means "no cap".
 async fn job_gate(call: &Call<'_>) -> Result<Option<Decision>, Status> {
     if call.req.kind != ActionKind::ToolCall as i32 || call.req.tool_ref != RUN_JOB_TOOL_REF {
         return Ok(None);
@@ -113,10 +98,6 @@ async fn job_gate(call: &Call<'_>) -> Result<Option<Decision>, Status> {
     Ok(over.then(|| Decision::block(STAGE_HARD, REASON_RUN_JOB_OVER_SETTING)))
 }
 
-/// The task's inherited taint labels first, then the request's labels the task did not already
-/// carry, de-duplicated. The Guard does not trust the worker to carry inherited taint, and the
-/// inherited labels lead so that a cap on the label count downstream (the model gateway keeps the
-/// first 32 for the judge) can only drop request labels, never the inherited floor.
 fn effective_taint(tp: &TaskPrincipal, req: &ActionRequest) -> Vec<String> {
     let mut taint: Vec<String> = Vec::new();
     for label in &tp.inherited_taint {
@@ -131,7 +112,6 @@ fn effective_taint(tp: &TaskPrincipal, req: &ActionRequest) -> Vec<String> {
             taint.push(label.clone());
         }
     }
-    // Labels the task carried that the request left out: the worker dropped them.
     if !omitted.is_empty() {
         tracing::warn!(task_id = %req.task_id, labels = ?omitted, "taint_floor_applied");
     }
@@ -139,8 +119,6 @@ fn effective_taint(tp: &TaskPrincipal, req: &ActionRequest) -> Vec<String> {
 }
 
 fn hash_request(tp: &TaskPrincipal, req: &ActionRequest) -> Result<(Value, [u8; 32]), Status> {
-    // The Action Hash names the kind without the proto enum prefix (`TOOL_CALL`), the spelling
-    // the Computer Runtime and the shared hash vectors use.
     let kind = ActionKind::try_from(req.kind)
         .map_err(|_| Status::invalid_argument("unknown_kind"))?
         .as_str_name();
@@ -161,7 +139,6 @@ fn hash_request(tp: &TaskPrincipal, req: &ActionRequest) -> Result<(Value, [u8; 
     Ok((args, hash))
 }
 
-/// Handles a proposal from the agent identified by `caller` (taken from its SVID).
 pub async fn handle(d: &Deps, caller: &str, req: ActionRequest) -> Result<ActionOutcome, Status> {
     if caller != req.agent_id {
         return Err(Status::permission_denied("agent_mismatch"));
@@ -174,7 +151,6 @@ pub async fn handle(d: &Deps, caller: &str, req: ActionRequest) -> Result<Action
     process(d, &tp, &req, None).await
 }
 
-/// Runs one validated proposal against its resolved task, with optional batch-wide lookups.
 pub(super) async fn process(
     d: &Deps,
     tp: &TaskPrincipal,
@@ -194,11 +170,9 @@ pub(super) async fn process(
         hash,
         taint: effective_taint(tp, req),
     };
-    // The task is resolved (uid known), so these blocks are persisted like any decision.
     if let Some(blocked) = task_checks(tp, req) {
         return call.record_block(&blocked).await;
     }
-    // The owner's account: an open erasure request refuses every action, before any other gate.
     if let Some(blocked) = call.account_gate().await? {
         return call.record_block(&blocked).await;
     }
@@ -209,14 +183,10 @@ pub(super) async fn process(
         Some(blocked) => Some(blocked),
         None => job_gate(&call).await?,
     };
-    // The wake-target rule (`computer@1:list_wakes`, `computer@1:cancel_wake` naming another
-    // agent): after the working-folder rule, so a workspace sub-agent's cancel_wake is still
-    // `workspace_refused`, and before any decision is computed or recorded.
     let gated = match gated {
         Some(blocked) => Some(blocked),
         None => call.wake_gate().await?,
     };
-    // The routine's grant for a program start of its unattended run (#860 F3); off by default.
     let gated = match gated {
         Some(blocked) => Some(blocked),
         None => call.routine_grant_gate().await?,
@@ -232,9 +202,6 @@ pub(super) async fn process(
 }
 
 impl Call<'_> {
-    /// Replays the live decision for a repeated request id. A computer or files ALLOW that outlived its
-    /// lifetime without the Computer Runtime ever executing it is superseded first, so the
-    /// retry gets a fresh, executable decision under the same request id.
     async fn replay_or_supersede(&self, prior: DecisionRow) -> Result<ActionOutcome, Status> {
         let expired = prior.outcome == "allow"
             && prior.action_hash == self.hash
@@ -251,13 +218,11 @@ impl Call<'_> {
             .supersede_expired_allow(&self.tp.user_id, &prior.id, ttl)
             .await;
         if !done.map_err(|e| store_err(&e))? {
-            // Executed meanwhile, or a concurrent retry already superseded it.
             return self.resume_live().await;
         }
         self.fresh_carrying_approval().await
     }
 
-    /// Replays whatever decision is live now.
     async fn resume_live(&self) -> Result<ActionOutcome, Status> {
         let found = self
             .d
@@ -270,8 +235,6 @@ impl Call<'_> {
         }
     }
 
-    /// A fresh decision after a supersede. An approval consumed by the superseded ALLOW still
-    /// stands (one approval per request), so it is not asked for again.
     async fn fresh_carrying_approval(&self) -> Result<ActionOutcome, Status> {
         let found = self
             .d
@@ -363,7 +326,6 @@ mod tests {
         assert_eq!(effective_taint(&tp, &req), ["web", "mail"]);
         req.taint = vec!["mail".into(), "file".into(), "mail".into()];
         assert_eq!(effective_taint(&tp, &req), ["web", "mail", "file"]);
-        // Many request labels never push the inherited floor behind them.
         req.taint = (0..40).map(|i| format!("l{i}")).collect();
         let all = effective_taint(&tp, &req);
         assert_eq!(all[..2], ["web", "mail"]);

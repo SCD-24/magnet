@@ -1,12 +1,3 @@
-/**
- * Shared folder end to end over real Postgres (RLS) and a real MinIO bucket (issue #190): the
- * actual routes, the actual SigV4 object store and the actual event stream. Failure modes,
- * quotas and size limits live in `shared-files-s3-limits.db.test.ts`.
- *
- * Needs a migrated Postgres (`DATABASE_URL`) and a MinIO with the private `magnet-shared` bucket
- * (`SHARED_FILES_S3_ENDPOINT`, `_ACCESS_KEY`, `_SECRET_KEY`). Without them the suite is skipped
- * cleanly; with `REQUIRE_INTEGRATION_SERVICES=1` a missing variable fails it instead.
- */
 import { randomBytes } from 'node:crypto';
 import { SHARED_BUCKET, putSharedFile, withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
@@ -76,7 +67,6 @@ describe.skipIf(!configured)('shared folder end to end (Postgres + MinIO)', () =
     expect(got.headers.get('content-type')).toBe('application/pdf');
     expect(sha256(Buffer.from(await got.arrayBuffer()))).toBe(sha256(body));
 
-    // Replace: a new object under a new key, the superseded object removed.
     const bytes2 = randomBytes(10 * KIB);
     const replaced = await put(h, 'rt/doc.bin', bytes2, { 'if-match': '"1"' });
     expect(replaced.status).toBe(HTTP.ok);
@@ -88,7 +78,6 @@ describe.skipIf(!configured)('shared folder end to end (Postgres + MinIO)', () =
     const again = await call(h, 'a', 'GET', '/v1/shared-files/rt/doc.bin');
     expect(sha256(Buffer.from(await again.arrayBuffer()))).toBe(sha256(bytes2));
 
-    // Move: metadata only, the object stays where it is.
     const moved = await call(h, 'a', 'POST', '/v1/shared-files:move', {
       body: JSON.stringify({ from: 'rt/doc.bin', to: 'rt/moved/doc.bin', expected_version: 2 }),
     });
@@ -98,13 +87,11 @@ describe.skipIf(!configured)('shared folder end to end (Postgres + MinIO)', () =
     expect(await head(h, row2.object_key)).toBe(HTTP.ok);
     expect((await call(h, 'a', 'GET', '/v1/shared-files/rt/doc.bin')).status).toBe(HTTP.notFound);
 
-    // Delete: the row and the object are gone; the root credentials see no object either.
     const del = await call(h, 'a', 'DELETE', '/v1/shared-files/rt/moved/doc.bin');
     expect(del.status).toBe(HTTP.noContent);
     expect(await head(h, row2.object_key)).toBe(HTTP.notFound);
     expect(await rows(h, h.userA, 'rt/%')).toEqual([]);
 
-    // Object keys never reach a client.
     const keyPart = (k: string): string => k.slice(k.indexOf('/') + 1);
     for (const text of [createdText, listText, movedText]) {
       for (const k of [row1.object_key, row2.object_key]) expect(text).not.toContain(keyPart(k));
@@ -176,7 +163,6 @@ describe.skipIf(!configured)('shared folder end to end (Postgres + MinIO)', () =
         agent_id: agentId,
       },
     ]);
-    // The user reads the agent's bytes through the API, then takes the file back.
     expect(await (await call(h, 'a', 'GET', '/v1/shared-files/actors/f.txt')).text()).toBe(
       'by the agent',
     );
@@ -190,7 +176,6 @@ describe.skipIf(!configured)('shared folder end to end (Postgres + MinIO)', () =
   it('refuses an agent write that targets another user and keeps users out of each other’s data', async () => {
     const agentId = ulid();
     const agent = { pool: h.agents, store: h.store };
-    // computer_service scoped to user A may not create a row for user B (RLS WITH CHECK).
     await expect(
       withUserContext(h.agents, h.userA, (c) =>
         c.query(
@@ -200,7 +185,6 @@ describe.skipIf(!configured)('shared folder end to end (Postgres + MinIO)', () =
         ),
       ),
     ).rejects.toMatchObject({ code: '42501' });
-    // An agent writing for B lands in B's folder only.
     await putSharedFile(agent, {
       userId: h.userB,
       path: 'cross/agent.txt',
@@ -254,7 +238,6 @@ describe.skipIf(!configured)('shared folder end to end (Postgres + MinIO)', () =
     expect(keyB.startsWith(`${h.userB}/`)).toBe(true);
     expect(keyA).not.toBe(keyB);
 
-    // B cannot touch A's name beyond its own file; A's bytes are unchanged.
     expect(await (await call(h, 'a', 'GET', '/v1/shared-files/tenant/shared.txt')).text()).toBe(
       'alice',
     );
@@ -274,7 +257,6 @@ describe.skipIf(!configured)('shared folder end to end (Postgres + MinIO)', () =
     });
     expect(move.status).toBe(HTTP.notFound);
 
-    // Deleting B's file leaves A's object alone.
     expect((await call(h, 'b', 'DELETE', '/v1/shared-files/tenant/shared.txt')).status).toBe(
       HTTP.noContent,
     );

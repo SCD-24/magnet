@@ -5,11 +5,9 @@ import type { Creds, Ids } from './connections.js';
 import { CONN_HANDLE_PREFIX, HTTP_OK, HTTP_UNAVAILABLE, toPreview } from './connector-shared.js';
 import type { Ctx } from './connector-shared.js';
 
-/** Header and scheme a pasted key is sent with when the body names none (as `POST /v1/connections`). */
 const DEFAULT_HEADER = 'Authorization';
 const DEFAULT_SCHEME = 'Bearer';
 
-/** Store the key with the broker; on failure undo the new connection and answer. */
 async function storeKey(
   c: Ctx,
   creds: Creds,
@@ -30,12 +28,6 @@ async function storeKey(
   }
 }
 
-/**
- * Preview with a pasted key: registry `CreateConnection`, broker `PutApiKey`, then
- * `PreviewMcpServer` with `conn.<id>`. Answers the preview plus `connection_id` (the connection
- * stays active and unbound for the register call); a failure after the connection was created
- * removes the key and revokes the connection, then answers naming the failed step.
- */
 export async function previewWithKey(
   c: Ctx,
   creds: Creds | undefined,
@@ -55,7 +47,6 @@ export async function previewWithKey(
   if (out !== undefined) sendJson(c.res, HTTP_OK, out);
 }
 
-/** Preview with the new connection's `conn.<id>`; on failure undo it, answer, give undefined. */
 async function previewBound(
   c: Ctx,
   creds: Creds,

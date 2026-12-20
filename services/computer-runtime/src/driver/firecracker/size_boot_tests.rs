@@ -1,5 +1,3 @@
-//! A cold boot at a size, with a stand-in `firecracker` and API but a real volume. No guest runs.
-
 use super::super::archive::tests::{env, hibernated, Env};
 use super::super::files;
 use super::super::grow::filesystem_bytes;
@@ -20,7 +18,6 @@ fn sized(size: BootSize) -> VmSpec {
     }
 }
 
-/// A driver over stand-ins whose default workspace is 1 GiB, with the requests its API saw.
 async fn driver(env: &Env) -> (ImageDriver, Seen, tokio::task::JoinHandle<()>) {
     image(env);
     let api = env.cfg.image_dir.with_file_name("api.sock");
@@ -30,7 +27,6 @@ async fn driver(env: &Env) -> (ImageDriver, Seen, tokio::task::JoinHandle<()>) {
     (ImageDriver::open(cfg).await.unwrap(), seen, server)
 }
 
-/// The last `PUT /machine-config` the API saw.
 fn machine(seen: &Seen) -> String {
     let seen = seen.lock().unwrap();
     let mut configs = seen.iter().filter(|r| r.starts_with("PUT /machine-config"));
@@ -84,7 +80,6 @@ async fn a_new_volume_starts_at_its_size() {
     server.abort();
 }
 
-/// A driver whose default workspace is `gib`, over a real volume of 1 GiB already in place.
 async fn driver_over_a_gib(
     env: &Env,
     gib: u32,
@@ -124,7 +119,6 @@ async fn an_unsized_boot_leaves_a_volume_at_or_above_the_default_alone() {
     assert_eq!(written, std::time::UNIX_EPOCH, "no tool wrote the volume");
     d.stop(&spec(ID)).await.unwrap();
 
-    // Larger than the default: never shrunk. It holds no filesystem, so a tool would fail on it.
     file.set_len(2 * GIB).unwrap();
     d.reset(&spec(ID)).await.unwrap();
     assert_eq!(std::fs::metadata(&volume).unwrap().len(), 2 * GIB);

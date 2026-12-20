@@ -1,15 +1,3 @@
-/**
- * Shared files as an index source: a computer.shared_file row of the user is one `file` source.
- *
- * A file is prepared in two phases. PREPARE runs before a drain transaction: it reads the file
- * rows with a plain SELECT in one short transaction of the user (row-level security), closes it,
- * and only then fetches the bytes from the object store and extracts their text, a PDF only in
- * the child process of pdfText. The object key comes from that row and nothing else, and a key
- * that is not exactly one of the user's key shapes (ownsKey) is never fetched. WRITE runs inside
- * indexOne once the file's queue row is held: loadPreparedFile reads the row again without a lock
- * and hands over the prepared document only while the file still has the same bytes and path.
- * Nothing here locks a source row, and no fetch or child process runs inside a transaction.
- */
 import type { Readable } from 'node:stream';
 import { withUserContext } from '@magnet/db';
 import type { SharedFilesStore } from '@magnet/db';
@@ -21,16 +9,13 @@ import { pdfText } from './pdf-text.js';
 import { loadSource } from './sources.js';
 import type { ChunkScope, Db, LoadedSource, SourceDocument, SourceLoader } from './sources.js';
 
-/** The files source in the (source, id, from) form of SOURCE_ROWS; used only with a store. */
 export const FILE_ROWS: readonly [source: string, id: string, from: string] = [
   'file',
   'id',
   'computer.shared_file s WHERE s.user_id = $1::text',
 ];
-/** Most files whose bytes are fetched and extracted at once. */
 export const PREPARE_CONCURRENCY = 4;
 
-/** Where a file's chunks belong, from its path alone. */
 export interface FileScope {
   scope: ChunkScope;
   agentId: string | null;
@@ -38,23 +23,19 @@ export interface FileScope {
   taint: string[];
 }
 
-/** A file prepared for writing: the bytes and path it was prepared from, and its document. */
 export interface PreparedFile {
   sha256: string;
   path: string;
   doc: SourceDocument;
 }
 
-/** A prepared file; `gone` when its row was missing; `retry` when the store failed. */
 export type Prepared = PreparedFile | 'gone' | 'retry';
 
-/** Replaceable text extractors (tests). */
 export interface FileExtractors {
   text?: typeof fileText;
   pdf?: typeof pdfText;
 }
 
-/** Optional dependencies of prepareFile. */
 export interface PrepareDeps {
   logger?: Pick<Logger, 'warn'>;
   extract?: FileExtractors;
@@ -81,13 +62,6 @@ const CURRENT_SQL = `SELECT sha256, path FROM computer.shared_file
 const PDF_MEDIA_TYPE = 'application/pdf';
 const PDF_SUFFIX = '.pdf';
 
-/**
- * The scope of a file from its path: `agents/<agent ULID>/...` is that agent's folder (no taint),
- * `uploads/<thread ULID>/...` is an upload of that thread, anything else is shared; uploads and
- * shared files are tainted `web`.
- * @param path - the file's full path in the shared folder.
- * @returns scope, agent id, thread id and taint.
- */
 export function fileScope(path: string): FileScope {
   const [top, id, ...rest] = path.split('/');
   const owned = id !== undefined && ULID.test(id) && rest.length > 0;
@@ -100,25 +74,12 @@ export function fileScope(path: string): FileScope {
   return { scope: 'shared', agentId: null, threadId: null, taint: [WEB_TAINT] };
 }
 
-/**
- * Byte cap of a file before its bytes are seen: the PDF cap for a file whose media type or name
- * says PDF, the text cap for every other file.
- * @param contentType - the stored media type.
- * @param path - the file's path.
- * @returns the cap in bytes.
- */
 export function byteCap(contentType: string, path: string): number {
   const mediaType = contentType.split(';')[0]?.trim().toLowerCase();
   const pdf = mediaType === PDF_MEDIA_TYPE || path.toLowerCase().endsWith(PDF_SUFFIX);
   return pdf ? DEFAULT_FILE_TEXT_LIMITS.maxPdfBytes : DEFAULT_FILE_TEXT_LIMITS.maxTextBytes;
 }
 
-/**
- * Reads a stream up to `cap` bytes and destroys it; `over` as soon as it passes the cap.
- * @param stream - the object's bytes.
- * @param cap - most bytes kept.
- * @returns the bytes, or `over`.
- */
 export async function readCapped(stream: Readable, cap: number): Promise<Uint8Array | 'over'> {
   const parts: Buffer[] = [];
   let size = 0;
@@ -135,7 +96,6 @@ export async function readCapped(stream: Readable, cap: number): Promise<Uint8Ar
   return new Uint8Array(Buffer.concat(parts));
 }
 
-/** The text of a file's bytes; '' when it has none. A PDF goes only through pdfText. */
 async function extract(bytes: Uint8Array, kind: FileKind, ex: FileExtractors): Promise<string> {
   if (kind !== 'pdf') {
     const out = await (ex.text ?? fileText)(bytes, kind);
@@ -146,7 +106,6 @@ async function extract(bytes: Uint8Array, kind: FileKind, ex: FileExtractors): P
   return out.text;
 }
 
-/** The text of a file whose key is the user's: '' past a cap or without text; `retry` on a store failure. */
 async function fileBody(
   store: SharedFilesStore,
   row: FileRow,
@@ -164,7 +123,6 @@ async function fileBody(
   return extract(bytes, kindOf(row.content_type, row.path, bytes), ex);
 }
 
-/** The document of a file row with `text` ('' for a file indexed by its path only). */
 function fileDoc(row: FileRow, text: string): SourceDocument {
   return {
     ...fileScope(row.path),
@@ -177,7 +135,6 @@ function fileDoc(row: FileRow, text: string): SourceDocument {
   };
 }
 
-/** Prepares one read row outside every transaction; a refused key is never fetched. */
 async function prepareRow(
   store: SharedFilesStore,
   userId: string,
@@ -195,7 +152,6 @@ async function prepareRow(
   return text === 'retry' ? 'retry' : { ...base, doc: fileDoc(row, text) };
 }
 
-/** Runs `fn` over `items`, at most `limit` at once, keeping the order. */
 async function mapLimited<T, R>(items: T[], limit: number, fn: (t: T) => Promise<R>): Promise<R[]> {
   const out: R[] = [];
   let next = 0;
@@ -210,16 +166,6 @@ async function mapLimited<T, R>(items: T[], limit: number, fn: (t: T) => Promise
   return out;
 }
 
-/**
- * Prepares files of a user: reads their rows in one short transaction of the user (plain SELECT,
- * no lock), closes it, then fetches and extracts at most PREPARE_CONCURRENCY files at once.
- * @param pool - connection pool of the service.
- * @param store - the shared-files object store.
- * @param userId - the user whose files these are.
- * @param fileIds - the shared_file row ids.
- * @param deps - optional logger and extractors.
- * @returns each id's prepared file, `gone` or `retry`.
- */
 export async function prepareFiles(
   pool: pg.Pool,
   store: SharedFilesStore,
@@ -238,15 +184,6 @@ export async function prepareFiles(
   return new Map(fileIds.map((id, i) => [id, prepared[i]!]));
 }
 
-/**
- * Prepares one file of a user (see prepareFiles).
- * @param pool - connection pool of the service.
- * @param store - the shared-files object store.
- * @param userId - the user whose file it is.
- * @param fileId - the shared_file row id.
- * @param deps - optional logger and extractors.
- * @returns the prepared file, `gone` when its row is missing, `retry` when the store failed.
- */
 export async function prepareFile(
   pool: pg.Pool,
   store: SharedFilesStore,
@@ -257,15 +194,6 @@ export async function prepareFile(
   return (await prepareFiles(pool, store, userId, [fileId], deps)).get(fileId)!;
 }
 
-/**
- * The write-phase read of a file, inside indexOne once its queue row is held: a plain SELECT with
- * no row lock. `gone` when the row is missing; `retry` when preparing it failed; `stale` when it
- * was not prepared or its bytes or path changed since; else the prepared document.
- * @param c - a client inside the user's transaction (app.user_id set).
- * @param fileId - the shared_file row id.
- * @param prepared - what prepareFiles answered for it, if anything.
- * @returns the loaded source.
- */
 export async function loadPreparedFile(
   c: Db,
   fileId: string,
@@ -279,13 +207,6 @@ export async function loadPreparedFile(
   return same ? prepared.doc : 'stale';
 }
 
-/**
- * The source loader of a drain batch: `file` sources from the prepared files, every other source
- * through loadSource. Without a store (`prepared` null) every file is `gone`, so its chunks and
- * queue row are removed.
- * @param prepared - the batch's prepared files, or null when no store is configured.
- * @returns the loader for indexOne.
- */
 export function batchLoader(prepared: Map<string, Prepared> | null): SourceLoader {
   return (c, source, id) => {
     if (source !== 'file') return loadSource(c, source, id);

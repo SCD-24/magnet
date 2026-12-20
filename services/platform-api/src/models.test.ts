@@ -37,7 +37,6 @@ async function serve(models?: Client<typeof ModelGateway>): Promise<string> {
 }
 
 const auth = { authorization: 'Bearer good-a' };
-/** A task class value this build's generated enum does not define. */
 const UNKNOWN_TASK_CLASS = 99 as TaskClass;
 
 beforeAll(async () => {

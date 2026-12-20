@@ -1,13 +1,3 @@
--- Owning component: policy-engine (intent judge input; idempotent).
--- The guard now sends the task's goal to the intent judge (guard.v1.IntentJudge, #231), and
--- must know whether that goal is trusted: a goal typed by the user (hop 0) or set on a routine
--- is the user's own intent; a goal written by another agent's message (hop > 0, or
--- requested_by = 'agent:<id>') is untrusted data. task_principal therefore also returns the
--- goal, the hop and the origin (requested_by, routine_id). The return type changes, so the
--- function is dropped and recreated; owner, grants and search_path are exactly as in 0010
--- (SECURITY DEFINER owned by runtime_owner, EXECUTE only for policy_owner). runtime_owner
--- still cannot create objects in schema policy: CREATE is granted only for the ownership
--- change and revoked straight after.
 DROP FUNCTION IF EXISTS policy.task_principal(public.ulid);
 
 CREATE FUNCTION policy.task_principal(p_task_id public.ulid)

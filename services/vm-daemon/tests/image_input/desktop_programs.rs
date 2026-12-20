@@ -1,7 +1,3 @@
-//! Proof that a program started in desktop mode reaches the agent's desktop and nothing else the
-//! sandbox shuts out. Like `programs.rs`, the unit is the exact `systemd-run` line the daemon
-//! generates for the vsock transport, run as root in the VM.
-
 use std::sync::Arc;
 
 use vm_daemon::desktop::{program_unit_name, DesktopConfig, DesktopManager, Screen};
@@ -10,7 +6,6 @@ use vm_daemon::transport::Transport;
 
 use super::*;
 
-/// Binds below and at the port floor and reports what the kernel answered.
 const BIND_PROBE: &str = r#"
 import errno, socket
 for port in (3128, 40999, 41000):
@@ -31,7 +26,6 @@ fn vsock_manager() -> DesktopManager {
     DesktopManager::new(Arc::new(FakeHost::new()), cfg)
 }
 
-/// Starts a program on the desktop `display` exactly as the daemon would on vsock; returns its unit.
 fn start_on_desktop(vm: &Vm, id: &str, display: i32, name: &str, command: &str) -> String {
     let lower = id.to_ascii_lowercase();
     let m = vsock_manager();
@@ -54,7 +48,6 @@ fn start_on_desktop(vm: &Vm, id: &str, display: i32, name: &str, command: &str) 
     format!("{unit}.service")
 }
 
-/// Waits until the program has ended and returns its log.
 fn log_when_finished(vm: &Vm, id: &str, unit: &str, name: &str) -> String {
     wait_until("the program to end", || {
         show(vm, unit, "SubState") != "running"
@@ -112,8 +105,6 @@ async fn a_desktop_program_opens_a_window_but_still_cannot_read_another_home_or_
     stop(&vm, &id).await;
 }
 
-/// Starts `open-browser` on the desktop and waits until Chromium has written its profile's
-/// `Local State` and a Chromium process of the profile runs. Returns the unit.
 fn open_browser(vm: &Vm, id: &str, display: i32, name: &str) -> String {
     let unit = start_on_desktop(vm, id, display, name, "open-browser");
     let profile = format!("/home/{}/.config/chromium-profile", user_of(id));
@@ -137,7 +128,6 @@ async fn open_browser_runs_chromium_in_a_desktop_unit_and_starts_again_after_a_s
     let display = desktop_of(&vm, &id).await;
 
     let first = open_browser(&vm, &id, display, "browser-1");
-    // 2G = 2147483648 bytes: the limits of the desktop unit the browser used to run in.
     assert_eq!(show(&vm, &first, "TasksMax"), "512");
     let agent_slice = format!("magnet_agent_{}.slice", id.to_ascii_lowercase());
     assert_eq!(

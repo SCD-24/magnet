@@ -1,13 +1,3 @@
-//! Local `.deb` files an `exec_root` installs, so the Computer Runtime can record them.
-//!
-//! Before the root command runs, every `.deb` the command names under the agent's own home is
-//! copied by root into a private `0600` file, hashed, and read with `dpkg-deb`, all through
-//! [`Host`] commands: the agent can change its own files at any time, so only the copy is
-//! trusted. Each copy is deleted as soon as its hash and fields are read, before the command runs,
-//! so copies never share the small root disk with what the command installs. After a clean exit,
-//! a file is reported when dpkg has its package fully installed at exactly its version.
-//! Nothing here fails the exec: a problem is logged and drops that file from the list.
-
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,36 +8,22 @@ use crate::install::{is_package_name, DENIED_PACKAGES};
 use crate::local_deb::installed_at;
 use guard_proto::vmdaemon::v1::{InstalledDeb, LocalDebRequest};
 
-/// Most `.deb` files one command is checked for.
 pub const MAX_DEBS: usize = 8;
-/// Largest `.deb` copied: 1 GiB.
 pub const MAX_DEB_BYTES: u64 = 1 << 30;
-/// Where root keeps its copies; `0700`, each copy `0600`.
 pub const DEB_DIR: &str = "/root/.magnet-debs";
-/// Longest version kept from `dpkg-deb`: what the approved-list table stores.
 const VERSION_MAX_LEN: usize = 128;
-/// Longest path kept: what the approved-list table stores.
 const PATH_MAX_LEN: usize = 512;
 
-/// Source of unique copy names within this daemon's life.
 static COPIES: AtomicU64 = AtomicU64::new(0);
 
-/// One `.deb` checked before the command ran.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Prepared {
-    /// The real path (every symlink and `..` resolved) of the file the command named.
     pub path: PathBuf,
-    /// Hex sha256 of the copy.
     pub sha256: String,
-    /// `Package` of the copy, per `dpkg-deb`.
     pub package: String,
-    /// `Version` of the copy, per `dpkg-deb`.
     pub version: String,
 }
 
-/// The `.deb` paths `command` names: whitespace-split words (single and double quotes and
-/// backslash escapes honoured) ending in `.deb`; `~` and relative paths resolve against `home`.
-/// Deduplicated, in order, at most [`MAX_DEBS`].
 #[must_use]
 pub fn deb_candidates(command: &str, home: &Path) -> Vec<PathBuf> {
     let mut seen = HashSet::new();
@@ -64,7 +40,6 @@ pub fn deb_candidates(command: &str, home: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-/// The words of a shell-ish command line.
 fn words(command: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut word: Option<String> = None;
@@ -86,7 +61,6 @@ fn words(command: &str) -> Vec<String> {
     out
 }
 
-/// `word` as a path: `~` and `~/x` under `home`, relative paths against `home`.
 fn resolve(word: &str, home: &Path) -> PathBuf {
     let rest = match word.strip_prefix('~') {
         Some(r) if r.is_empty() || r.starts_with('/') => r.trim_start_matches('/'),
@@ -99,8 +73,6 @@ fn resolve(word: &str, home: &Path) -> PathBuf {
         .collect()
 }
 
-/// Copies, hashes and reads every candidate before the command runs. Each failure is logged and
-/// skips that file.
 pub async fn prepare(host: &Arc<dyn Host>, candidates: &[PathBuf], home: &Path) -> Vec<Prepared> {
     if candidates.is_empty() {
         return Vec::new();
@@ -122,7 +94,6 @@ pub async fn prepare(host: &Arc<dyn Host>, candidates: &[PathBuf], home: &Path) 
     out
 }
 
-/// Makes [`DEB_DIR`] (`0700`) and returns the agent home's real path.
 async fn ready(host: &dyn Host, home: &Path) -> Result<PathBuf, String> {
     output(host, Cmd::new("install", ["-d", "-m", "0700", DEB_DIR])).await?;
     real_path(host, home).await
@@ -148,8 +119,6 @@ async fn prepare_one(host: &dyn Host, path: &Path, home: &Path) -> Result<Prepar
     })
 }
 
-/// Refuses a path longer than the approved-list table holds. (The table also wants `/home/`; a
-/// path under an agent home, as `prepare_one` requires, always has it.)
 fn check_recordable(real: &Path) -> Result<(), String> {
     if real.to_string_lossy().chars().count() > PATH_MAX_LEN {
         return Err("path longer than 512 characters".into());
@@ -157,9 +126,6 @@ fn check_recordable(real: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Copies `real` into root's private `copy` (never through a symlink, at most one block more than
-/// [`MAX_DEB_BYTES`]), then hashes and reads the copy: what `sha256sum` and `dpkg-deb` see is
-/// root's file, not the agent's.
 async fn stage(
     host: &dyn Host,
     real: &Path,
@@ -184,8 +150,6 @@ async fn stage(
     Ok((sha256, package, version))
 }
 
-/// Refuses unless `path` itself (not a symlink's target) is a regular file of at most
-/// [`MAX_DEB_BYTES`].
 async fn check_regular(host: &dyn Host, path: &Path) -> Result<(), String> {
     let p = path.to_string_lossy();
     let out = output(host, Cmd::new("stat", ["-c", "%F:%s", "--", &p])).await?;
@@ -199,7 +163,6 @@ async fn check_regular(host: &dyn Host, path: &Path) -> Result<(), String> {
     }
 }
 
-/// `path` with every symlink resolved; it must exist.
 async fn real_path(host: &dyn Host, path: &Path) -> Result<PathBuf, String> {
     let p = path.to_string_lossy();
     let out = output(host, Cmd::new("readlink", ["-e", "--", &p])).await?;
@@ -220,7 +183,6 @@ async fn sha256_of(host: &dyn Host, copy: &Path) -> Result<String, String> {
     Ok(hash.to_ascii_lowercase())
 }
 
-/// The stdout of `cmd`, which must exit 0.
 async fn output(host: &dyn Host, cmd: Cmd) -> Result<String, String> {
     let out = host.run(&cmd).await.map_err(|e| e.to_string())?;
     if !out.ok() {
@@ -229,7 +191,6 @@ async fn output(host: &dyn Host, cmd: Cmd) -> Result<String, String> {
     Ok(out.stdout)
 }
 
-/// Package and Version of the copy, per `dpkg-deb -f`; a malformed or denied name is refused.
 async fn read_fields(host: &dyn Host, copy: &Path) -> Result<(String, String), String> {
     let c = copy.to_string_lossy();
     let cmd = Cmd::new("dpkg-deb", ["-f", &c, "Package", "Version"]);
@@ -250,8 +211,6 @@ fn is_version(v: &str) -> bool {
     !v.is_empty() && v.len() <= VERSION_MAX_LEN && v.chars().all(|c| c.is_ascii_graphic())
 }
 
-/// After the command: when it exited 0 in time (`clean`), the files whose package dpkg has fully
-/// installed at exactly their version; nothing otherwise.
 pub async fn finish(
     host: &Arc<dyn Host>,
     prepared: Vec<Prepared>,
@@ -280,7 +239,6 @@ pub async fn finish(
     out
 }
 
-/// Deletes one copy; a failure is logged.
 async fn remove(host: &dyn Host, copy: &Path) {
     let c = copy.to_string_lossy();
     if let Err(e) = output(host, Cmd::new("rm", ["-f", "--", &c])).await {

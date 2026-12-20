@@ -16,15 +16,6 @@ const seedRisks = (id: string): Record<string, string> =>
 const known = (id: string): string[] => Object.keys(seedRisks(id));
 const rank = (risk: string): number => TOOL_RISKS.indexOf(risk as never);
 
-/**
- * Everything wrong with a rename map: the guard of #835 plus the two gaps of #841. G2: an old
- * name must be one the tool once had (a typo in a `to: null` entry would otherwise pass) and no
- * longer has. G1: the stored `risk` must be the old action's class, and the new action must not
- * be riskier, so a rename cannot widen what a stored spec grants.
- * @param renames - the map to check.
- * @param ever - every action each tool ever had, with its risk class.
- * @returns one message per problem; empty when the map is sound.
- */
 function problems(renames: FirstPartyActionRenames, ever: FirstPartyActionsEver): string[] {
   const out: string[] = [];
   for (const [toolId, forTool] of Object.entries(renames)) {
@@ -58,9 +49,6 @@ describe('FIRST_PARTY_ACTIONS_EVER (#841)', () => {
   });
 
   it('records for every current seed action the risk class the seed gives it now (#952)', () => {
-    // A risk raise, or a removed name that a later seed reuses with a riskier class, would let a
-    // stored spec that names the action pick up a grant that was never approved at that risk.
-    // Do not edit the recorded class to make this pass: give the new action a new name.
     for (const seed of FIRST_PARTY_TOOL_SEEDS) {
       for (const [action, risk] of Object.entries(seedRisks(seed.id))) {
         const recorded = Object.hasOwn(FIRST_PARTY_ACTIONS_EVER[seed.id] ?? {}, action)
@@ -95,19 +83,10 @@ describe('FIRST_PARTY_ACTIONS_EVER (#841)', () => {
   });
 });
 
-/**
- * The shapes tool-mcp-registry gives non-first-party tool ids: a user tool id is a ULID
- * (`newUlid`, admin-common.ts), an MCP tool id is `mcp_<server ULID>_<name>` (`mcpToolId`,
- * mcp-introspector.ts). Its tests pin both shapes to the same patterns.
- */
 const USER_TOOL_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const MCP_TOOL_ID_PREFIX = 'mcp_';
 
 describe('first-party ids against user and MCP tool ids (#861)', () => {
-  // The rename map and the audit of #841 key on the tool id, and a grant and a tool_ref scope an
-  // action by its tool id, so a user or MCP action can share a first-party action's name. What
-  // must never meet is the tool id itself: a first-party id that a user or MCP tool could also
-  // get would let the rename map, the first-party sync or the first-party audit act on it.
   const ids = new Set([
     ...FIRST_PARTY_TOOL_SEEDS.map((s) => s.id),
     ...Object.keys(FIRST_PARTY_ACTIONS_EVER),
@@ -138,7 +117,6 @@ describe('FIRST_PARTY_ACTION_RENAMES (#835, #841)', () => {
   });
 
   describe('the check itself', () => {
-    // A frozen history in which `files:peek` and `files:fetchall` once existed.
     const ever: FirstPartyActionsEver = {
       ...FIRST_PARTY_ACTIONS_EVER,
       files: {
@@ -172,7 +150,6 @@ describe('FIRST_PARTY_ACTION_RENAMES (#835, #841)', () => {
     it('G1: rejects an entry whose stored risk is not the old action’s class', () => {
       const found = problems({ files: { wipe: { to: 'read', risk: 'read' } } }, ever);
       expect(found).toEqual(['files:wipe: risk read but it was write-irreversible']);
-      // Understating the risk is how a riskier target would slip past the rank check.
       expect(
         problems({ files: { peek: { to: 'delete', risk: 'write-irreversible' } } }, ever),
       ).toEqual(['files:peek: risk write-irreversible but it was read']);

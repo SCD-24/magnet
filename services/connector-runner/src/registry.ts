@@ -11,25 +11,12 @@ import { createWebFetchConnector } from './connectors/web-fetch.js';
 import { createWebSearchConnector } from './connectors/web-search.js';
 import { createBraveProvider } from './connectors/search/brave.js';
 
-/** Tool id served by the web_fetch connector. */
 export const WEB_FETCH_TOOL_ID = 'web_fetch';
-/** Tool id served by the web_search connector. */
 export const WEB_SEARCH_TOOL_ID = 'web_search';
-/** Tool id served by the resolve_link connector. */
 export const RESOLVE_LINK_TOOL_ID = 'resolve_link';
-/** Tool id served by the linkedin_jobs connector. */
 export const LINKEDIN_JOBS_TOOL_ID = 'linkedin_jobs';
-/** Tool id served by the secrets send connector (only its `send` action is dispatched here). */
 export const SECRETS_TOOL_ID = 'secrets';
 
-/**
- * Build the connector registry keyed by tool id: the HTTP connector for each HTTP_TOOL_IDS entry,
- * `web_fetch` always (its deadline derived from EGRESS_UPSTREAM_TIMEOUT_MS), `secrets` (send)
- * always, the MCP connector always under MCP_CONNECTOR_ID, and `web_search` only when
- * WEB_SEARCH_PROVIDER is set.
- * @param config - parsed service configuration.
- * @returns the registry.
- */
 export function defaultRegistry(
   config: Pick<Config, 'HTTP_TOOL_IDS' | 'WEB_SEARCH_PROVIDER' | 'EGRESS_UPSTREAM_TIMEOUT_MS'>,
 ): ConnectorRegistry {

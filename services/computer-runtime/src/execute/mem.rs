@@ -1,6 +1,3 @@
-//! The in-memory [`ActionStore`] used by tests.
-
-// Test double: its mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
 
 use std::collections::HashMap;
@@ -18,21 +15,14 @@ use super::{
 use crate::desktop::AgentOutput;
 use crate::store::StoreError;
 
-/// A recorded audit event of the in-memory store.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MemEvent {
-    /// Owning user.
     pub user_id: String,
-    /// Event type.
     pub event_type: &'static str,
-    /// Event payload.
     pub payload: Value,
-    /// Unix seconds the event occurred.
     pub at: i64,
 }
 
-/// One execution row: its owner, its status, the claim that holds it and the summary of an
-/// executed action.
 struct Execution {
     user_id: String,
     status: String,
@@ -43,12 +33,9 @@ struct Execution {
 #[derive(Default)]
 struct Inner {
     decisions: HashMap<(String, String), Decision>,
-    /// decision id -> execution row
     executions: HashMap<String, Execution>,
     events: Vec<MemEvent>,
-    /// How many of the next `finish` calls fail.
     fail_finish: usize,
-    /// How many of the next `release` calls fail.
     fail_release: usize,
 }
 
@@ -59,7 +46,6 @@ impl Inner {
             .cloned()
     }
 
-    /// The execution row of `req`'s decision, as visible to `req.user_id`.
     fn execution(&self, req: &ActionRequest) -> Option<&Execution> {
         self.executions
             .get(&req.decision_id)
@@ -72,13 +58,11 @@ impl Inner {
             .and_then(|e| e.summary.clone())
     }
 
-    /// Whether the decision of `req` has an execution row that holds it: any but `released`.
     fn held(&self, req: &ActionRequest) -> bool {
         self.execution(req)
             .is_some_and(|e| e.status != STATUS_RELEASED)
     }
 
-    /// The `started` row of `req`'s decision when `claim_id` holds it.
     fn started_by(&mut self, req: &ActionRequest, claim_id: &str) -> Option<&mut Execution> {
         self.executions.get_mut(&req.decision_id).filter(|e| {
             e.user_id == req.user_id && e.status == STATUS_STARTED && e.claim_id == claim_id
@@ -86,18 +70,15 @@ impl Inner {
     }
 }
 
-/// A process-local [`ActionStore`] with the same rules as the Postgres one.
 #[derive(Default)]
 pub struct MemActions(Mutex<Inner>);
 
 impl MemActions {
-    /// An empty store.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Adds the decision `id` of `user_id`.
     pub fn add_decision(&self, user_id: &str, id: &str, decision: Decision) {
         self.0
             .lock()
@@ -106,13 +87,11 @@ impl MemActions {
             .insert((user_id.to_string(), id.to_string()), decision);
     }
 
-    /// Every audit event so far, in order.
     #[must_use]
     pub fn events(&self) -> Vec<MemEvent> {
         self.0.lock().unwrap().events.clone()
     }
 
-    /// The recorded status of an executed decision.
     #[must_use]
     pub fn status_of(&self, decision_id: &str) -> Option<String> {
         self.0
@@ -123,7 +102,6 @@ impl MemActions {
             .map(|e| e.status.clone())
     }
 
-    /// The summary recorded for an executed decision.
     #[must_use]
     pub fn summary_of(&self, decision_id: &str) -> Option<String> {
         self.0
@@ -134,12 +112,10 @@ impl MemActions {
             .and_then(|e| e.summary.clone())
     }
 
-    /// Makes the next `times` `finish` calls fail without recording anything.
     pub fn fail_finish(&self, times: usize) {
         self.0.lock().unwrap().fail_finish = times;
     }
 
-    /// Makes the next `times` `release` calls fail without recording anything.
     pub fn fail_release(&self, times: usize) {
         self.0.lock().unwrap().fail_release = times;
     }
@@ -166,8 +142,6 @@ impl ActionStore for MemActions {
             return Ok(Ok(Claim::Executed(summary)));
         }
         let found = g.decision(req);
-        // A decision that already has an execution row is used, whatever the token's expiry; a
-        // released row holds nothing, so that decision is judged like a fresh one.
         let used = found.is_some() && g.held(req);
         let verdict = if used {
             Err(Reason::DecisionUsed)

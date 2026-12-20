@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The architecture decision records engineering skill. */
 export const ARCHITECTURE_DECISION_RECORDS: EngineeringSkill = {
   key: 'architecture-decision-records',
   name: 'architecture-decision-records',

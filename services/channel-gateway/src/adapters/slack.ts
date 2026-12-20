@@ -23,11 +23,9 @@ const DEDUPE_TTL_MINUTES = 60;
 const DEDUPE_TTL_MS = DEDUPE_TTL_MINUTES * MS_PER_MINUTE;
 const DEDUPE_MAX_EVENTS = 10_000;
 const FETCH_TIMEOUT_MS = 10_000;
-/** User-authored subtypes that still carry plain text. */
 const TEXT_SUBTYPES: readonly string[] = ['file_share', 'thread_broadcast'];
 const POST_MESSAGE_URL = 'https://slack.com/api/chat.postMessage';
 
-/** Options of the Slack adapter. */
 export interface SlackOptions {
   signingSecret: string;
   botToken: string;
@@ -67,10 +65,6 @@ const interactionSchema = z.object({
 
 const actionValueSchema = z.object({ approvalId: z.string(), code: z.string() });
 
-/**
- * Normalise Slack markup: drop user mentions, <url|text> → text, <url> → url.
- * @param text - raw Slack message text.
- */
 export function normaliseSlackText(text: string): string {
   return text
     .replace(/<@[UW][A-Z0-9]+(?:\|[^>]*)?>/g, '')
@@ -164,7 +158,6 @@ function verifySignature(secret: string, nowMs: number, req: WebhookRequest, raw
   return safeEqual(`v0=${hmac.digest('hex')}`, sig);
 }
 
-/** Dedupe a parsed webhook by key: seen keys are acked (null); a full set fails closed with 503. */
 function claimDedupe(key: string, seen: TtlSet): boolean {
   const state = seen.status(key);
   if (state === 'seen') return false;
@@ -183,7 +176,6 @@ function acceptInteraction(text: string, seen: TtlSet): ApprovalAction | null {
   return claimDedupe(key, seen) ? parsed : null;
 }
 
-/** Dedupe by event id only: seen ids are acked (null); a full set fails closed with 503. */
 function acceptEvent(body: z.infer<typeof eventBodySchema>, seen: TtlSet): InboundMessage | null {
   const parsed = parseEvent(body);
   const id = body.event_id;
@@ -222,10 +214,6 @@ async function postMessage(
   if (answer.ok !== true) throw new ProviderError(HTTP_BAD_REQUEST);
 }
 
-/**
- * Create the Slack adapter (Events API + interactivity + chat.postMessage).
- * @param opts - secrets and injectable fetch / clock.
- */
 export function createSlackAdapter(opts: SlackOptions): ChannelAdapter {
   const doFetch = opts.fetchFn ?? fetch;
   const now = opts.now ?? Date.now;

@@ -1,21 +1,3 @@
-// Runs the Playwright E2E suite as N concurrent shards, each with its own mock/web ports,
-// output folder and Vite cache, then the visual-* projects alone (screenshots are timing
-// sensitive), and merges the blob reports into one HTML report and one totals line.
-//
-//   pnpm --filter @magnet/web-app test:e2e:shards [playwright args / spec files]
-//
-// E2E_VISUAL picks what one invocation runs: unset/'all' (default) shards then visual; 'skip' only
-// the shards; 'only' only the visual run (CI runs the two as parallel jobs). Anything else is rejected.
-// E2E_SHARDS sets the shard count (default 2, a positive integer). E2E_PORT_BASE (default 4800)
-// is the first port of a block: run i (shards 0..N-1, then visual as run N) uses mock port
-// base+2i and web port base+2i+1; the default block (2 shards + visual) is 4800-4805. Use one
-// distinct base per concurrent gate (4800, 4900).
-// Every run sets E2E_REUSE_SERVER=0, so a taken port fails instead of reusing a stale server.
-// E2E_WORKERS>1 is rejected. Extra arguments go to every Playwright run; only arguments ending
-// in .spec.ts or containing "/" count as file filters, and when filters are given the visual
-// projects run only if one of them mentions "visual". --project is owned by this runner.
-// Before running, each run is listed (`playwright test --list`); the merged total must equal
-// the listed total, and failed, missing, zero or mismatched results fail the run.
 import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -28,7 +10,6 @@ const CONFIG = 'e2e/playwright.config.ts';
 const DEFAULT_SHARDS = 2;
 const DEFAULT_PORT_BASE = 4800;
 const MAX_PORT = 65535;
-// Each run owns two ports: a mock server and a web server.
 const PORTS_PER_RUN = 2;
 const FIRST_USER_ARG = 2;
 const BLOB_DIR = 'blob-report';
@@ -39,7 +20,6 @@ const VISUAL_PROJECTS = [
   'visual-mobile-dark',
 ];
 
-/** E2E_SHARDS: undefined/'' -> undefined (default); otherwise a positive integer string. */
 export function parseShards(raw) {
   if (raw === undefined || raw === '') return undefined;
   if (!/^\d+$/.test(raw) || Number(raw) < 1) {
@@ -50,7 +30,6 @@ export function parseShards(raw) {
 
 const VISUAL_MODES = ['all', 'only', 'skip'];
 
-/** E2E_VISUAL: undefined/'' -> 'all' (default); otherwise one of 'all' | 'only' | 'skip'. */
 export function parseVisualMode(raw) {
   if (raw === undefined || raw === '') return 'all';
   if (!VISUAL_MODES.includes(raw)) {
@@ -76,7 +55,6 @@ function parsePortBase(raw, runs) {
   return first;
 }
 
-/** Ports, output dir and Vite cache that run `index` owns exclusively. */
 function isolatedEnv({ name, index, base, cwd }) {
   return {
     E2E_MOCK_PORT: String(base + PORTS_PER_RUN * index),
@@ -85,13 +63,10 @@ function isolatedEnv({ name, index, base, cwd }) {
     E2E_OUTPUT_DIR: resolve(cwd, 'test-results', name),
     E2E_VITE_CACHE_DIR: resolve(cwd, 'node_modules', '.vite-e2e', name),
     E2E_WORKERS: '1',
-    // The blob reporter wipes its output dir on start, so every run needs a dir of its own.
     PLAYWRIGHT_BLOB_OUTPUT_DIR: resolve(cwd, BLOB_DIR, name),
   };
 }
 
-/** Drops user --project=X, --project X [Y...], -p X [Y...]; values run to the next "-" argument
- * as in Playwright, so `--project a x.spec.ts` also drops the spec (runner owns projects). */
 function stripProjects(args) {
   const kept = [];
   let inValues = false;
@@ -138,7 +113,6 @@ function behaviouralRuns({ count, base, cwd, userArgs, filters }) {
     return {
       ...makeRun({ ...common, name: `shard-${i + 1}`, selectors }),
       noTestsOk: filters.length > 0 && filters.every(mentionsVisual),
-      // The same selection without --shard, to tell an empty shard from a bad selection.
       fullListArgs: makeRun({ ...common, name: 'full', selectors: ['--project=chromium'] })
         .listArgs,
     };
@@ -159,12 +133,6 @@ function visualRun({ count, base, cwd, userArgs, filters, mode }) {
   });
 }
 
-/**
- * Pure plan for a sharded run: one entry per behavioural shard (`chromium` project, `--shard=i/N`)
- * plus one `visual` entry (null when file filters exclude it). Run i owns ports base+2i (mock) and
- * base+2i+1 (web); shards use 0..N-1 and visual uses N, so no two runs share a port. E2E_VISUAL=skip
- * plans no visual run; =only plans no shards and the visual run takes index 0.
- */
 export function planShards({ shards, args = [], env = {}, cwd = process.cwd() } = {}) {
   const count = validateShardCount(shards);
   const mode = parseVisualMode(env.E2E_VISUAL);
@@ -190,7 +158,6 @@ export function planShards({ shards, args = [], env = {}, cwd = process.cwd() } 
   };
 }
 
-/** Copies every run's blob zips into one folder for `merge-reports`; counts zips per run. */
 function collectBlobs(plan) {
   const mergeDir = resolve(plan.blobDir, 'merged');
   mkdirSync(mergeDir, { recursive: true });
@@ -207,7 +174,6 @@ function collectBlobs(plan) {
   return { mergeDir, counts };
 }
 
-/** Spawns playwright with piped output; `onLine(line, isErr)` sees every line. */
 function spawnPlaywright(label, args, env, onLine) {
   return new Promise((done) => {
     const child = spawn('playwright', args, {
@@ -238,11 +204,6 @@ async function capture(name, args, env) {
 
 const NO_TESTS = /No tests found/i;
 
-/**
- * Lists one run. A failing list is an error, except an empty shard, and "No tests found" for the
- * visual run or for shards when every file filter names a visual spec (`noTestsOk`); a missing or
- * typo'd behavioural filter stays an error. Zero across all runs still fails.
- */
 async function listRun(entry) {
   const res = await capture(entry.name, entry.listArgs, entry.env);
   if (res.code === 0) return { total: parseListTotal(res.text) };
@@ -265,7 +226,6 @@ function validateWorkers(env) {
   }
 }
 
-/** Builds the plan from env/argv; prints the error and returns null on bad config. */
 function resolvePlan(env, argv) {
   try {
     validateWorkers(env);
@@ -278,7 +238,6 @@ function resolvePlan(env, argv) {
   }
 }
 
-/** Lists every run; prints the error and returns null when listing fails or finds nothing. */
 async function listAll(runs) {
   const listings = await Promise.all(runs.map((r) => listRun(r)));
   const errors = listings.filter((l) => l.error).map((l) => l.error);
@@ -295,7 +254,6 @@ async function listAll(runs) {
   return { listed, expectedTotal };
 }
 
-/** Behavioural shards concurrently, then the visual run; returns exit codes by run name. */
 async function executeRuns(plan, listed) {
   const codes = {};
   const exec = async (r) => {
@@ -310,11 +268,10 @@ function readStats(jsonFile) {
   try {
     return JSON.parse(readFileSync(jsonFile, 'utf8')).stats ?? null;
   } catch {
-    return null; // missing or unparsable merged report
+    return null;
   }
 }
 
-/** Collects blobs, runs merge-reports and reads the merged stats (null when absent). */
 async function mergeAndReadStats(plan, runs, codes, listed) {
   const jsonFile = resolve(process.cwd(), 'test-results', 'merged-report.json');
   mkdirSync(resolve(process.cwd(), 'test-results'), { recursive: true });
@@ -332,7 +289,6 @@ async function mergeAndReadStats(plan, runs, codes, listed) {
   return { stats: readStats(jsonFile), mergeCode, counts };
 }
 
-/** Prints the totals line and any failures; returns the process exit code. */
 function report({ plan, runs, codes, listed, expectedTotal, merged }) {
   const shape =
     plan.behavioural.length === 0
@@ -354,7 +310,6 @@ function report({ plan, runs, codes, listed, expectedTotal, merged }) {
   return 0;
 }
 
-/** Runs the whole sharded suite; resolves the process exit code (never throws on bad config). */
 export async function main({ env = process.env, argv = process.argv } = {}) {
   const plan = resolvePlan(env, argv);
   if (!plan) return 1;

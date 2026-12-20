@@ -1,12 +1,3 @@
-/**
- * Harness of the egress gate end-to-end test. Real egress-proxy and policy-guard binaries as child
- * processes, talking gRPC over mutual TLS with test-generated certificates, against the migrated
- * `_test` database. Beside them, in this process: the real agent-registry Principals and UserDirectory
- * handlers over mTLS (the Guard's ownership check and user lookup), a JWKS endpoint for real signed
- * user tokens, and the DecideApproval client. The Guard's other peers (tool risk, executor, judge,
- * key push, Temporal) point at a closed port: CheckEgress, RaiseEgressApproval and a card's decision
- * do not need them, and a failed Temporal signal after a committed decision is only logged.
- */
 import { createServer } from 'node:http';
 import { ApprovalScope, PolicyGuard } from '@magnet/guard-proto';
 import { createPool, withUserContext } from '@magnet/db';
@@ -26,30 +17,23 @@ import { startUpstream } from './egress-gate-e2e-upstream.js';
 import type { Upstream } from './egress-gate-e2e-upstream.js';
 
 const LOOPBACK = '127.0.0.1';
-/** Issuer of the e2e users' OIDC tokens. */
 export const ISSUER = 'https://idp.egress-gate.test';
 const AUDIENCE = 'magnet-egress-gate-e2e';
 const NAMESPACE = 'default';
 const REGISTRY_ROLE = 'registry_service';
 
-/** A gate mode of either binary. */
 export type GateMode = 'off' | 'shadow' | 'enforce';
 
-/** A running policy-guard. */
 export interface GuardHandle {
   process: ServiceProcess;
-  /** `https://127.0.0.1:<grpc port>`. */
   url: string;
 }
 
-/** A running egress-proxy. */
 export interface ProxyHandle {
   process: ServiceProcess;
-  /** Port of the guest-VM listener. */
   vmPort: number;
 }
 
-/** A row of policy.approval, as the test reads it. */
 export interface CardRow {
   id: string;
   status: string;
@@ -59,21 +43,18 @@ export interface CardRow {
   destination: string;
 }
 
-/** Everything shared by the test's stacks. */
 export interface World {
   binaries: Binaries;
   pki: Pki;
   upstream: Upstream;
   databaseUrl: string;
   dbPassword: string;
-  /** Pool of the DATABASE_URL login: the role the Guard itself runs as. */
   pool: pg.Pool;
   registryPool: pg.Pool;
   registry: GrpcServer;
   jwks: EphemeralServer;
   signer: TestSigningKey;
   closedPort: number;
-  /** Every process started, killed by {@link stopWorld}. */
   processes: ServiceProcess[];
 }
 
@@ -115,11 +96,6 @@ function startRegistry(pki: Pki, pool: pg.Pool): Promise<GrpcServer> {
   });
 }
 
-/**
- * Build the binaries and start everything every stack shares. Any missing dependency throws.
- * @param cleanups - receives what to undo, so a failure part way leaves nothing behind.
- * @returns the world.
- */
 async function assembleWorld(cleanups: (() => Promise<void> | void)[]): Promise<World> {
   const databaseUrl = requireDatabaseUrl();
   const binaries = await buildBinaries();
@@ -153,11 +129,6 @@ async function unwind(cleanups: (() => Promise<void> | void)[]): Promise<void> {
 
 const worldCleanups = new WeakMap<World, (() => Promise<void> | void)[]>();
 
-/**
- * Start the shared world.
- * @returns the world; pair with {@link stopWorld}.
- * @throws Error when cargo, openssl, docker or the database is missing.
- */
 export async function startWorld(): Promise<World> {
   const cleanups: (() => Promise<void> | void)[] = [];
   try {
@@ -170,10 +141,6 @@ export async function startWorld(): Promise<World> {
   }
 }
 
-/**
- * Kill every child process and undo the world.
- * @param world - the world; undefined when {@link startWorld} failed.
- */
 export async function stopWorld(world: World | undefined): Promise<void> {
   if (world === undefined) return;
   await Promise.all(world.processes.map((proc) => proc.kill()));
@@ -217,12 +184,6 @@ function guardEnv(world: World, mode: GateMode, ports: { health: number; grpc: n
   };
 }
 
-/**
- * Start a real policy-guard and wait until it serves.
- * @param world - the world.
- * @param mode - its GATE_MODE.
- * @returns the running Guard.
- */
 export async function startGuard(world: World, mode: GateMode): Promise<GuardHandle> {
   const ports = { health: await freePort(), grpc: await freePort() };
   const env = guardEnv(world, mode, ports);
@@ -232,20 +193,12 @@ export async function startGuard(world: World, mode: GateMode): Promise<GuardHan
   return { process: proc, url: `https://${LOOPBACK}:${String(ports.grpc)}` };
 }
 
-/** What a proxy is started with. */
 export interface ProxyOptions {
   mode: GateMode;
   guardUrl: string;
-  /** Its client and server identity; the egress-proxy leaf unless a test says otherwise. */
   workload?: string;
 }
 
-/**
- * Start a real egress-proxy with its VM listener and wait until it serves.
- * @param world - the world.
- * @param options - gate mode, Guard URL and identity.
- * @returns the running proxy.
- */
 export async function startProxy(world: World, options: ProxyOptions): Promise<ProxyHandle> {
   const ports = { health: await freePort(), grpc: await freePort() };
   const [proxyPort, vmPort] = [await freePort(), await freePort()];
@@ -264,12 +217,6 @@ export async function startProxy(world: World, options: ProxyOptions): Promise<P
   return { process: proc, vmPort };
 }
 
-/**
- * The agent's approval rows.
- * @param world - the world.
- * @param seeded - the agent.
- * @returns every card of the agent, in any status.
- */
 export async function cardsOf(world: World, seeded: SeededAgent): Promise<CardRow[]> {
   const rows = await withUserContext(world.pool, seeded.userId, (client) =>
     client.query<CardRow>(
@@ -282,17 +229,6 @@ export async function cardsOf(world: World, seeded: SeededAgent): Promise<CardRo
   return rows.rows;
 }
 
-/**
- * Decide a card through the real DecideApproval, as platform-api calls it: over mTLS as
- * `/platform-api`, with a real signed user token the Guard checks against the JWKS.
- * @param world - the world.
- * @param guard - the Guard.
- * @param seeded - the deciding user's agent.
- * @param card - the card.
- * @param decision - the decision and its scope.
- * @param decision.approve - true to approve, false to deny.
- * @param decision.scope - the scope the request names.
- */
 export async function decideCard(
   world: World,
   guard: GuardHandle,
@@ -311,13 +247,6 @@ export async function decideCard(
   });
 }
 
-/**
- * Approve a card for the run.
- * @param world - the world.
- * @param guard - the Guard.
- * @param seeded - the deciding user's agent.
- * @param card - the card.
- */
 export async function approveForRun(
   world: World,
   guard: GuardHandle,

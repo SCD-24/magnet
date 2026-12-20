@@ -7,13 +7,6 @@ import Ajv from 'ajv';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-/**
- * PQC-5e: opt-in database CA for the Helm chart. `database.tls.caSecret` (a Secret with key ca.crt) is mounted
- * read-only at /var/run/magnet/db-ca/ca.crt in every service that reads DATABASE_URL from secretEnv, in the migrate
- * Job and in the db-bootstrap Job (which also gets PGSSLMODE=verify-full and PGSSLROOTCERT). Empty (the default)
- * renders exactly what the chart rendered before. Static checks need no helm; the render checks run when helm is
- * installed (required in CI) on a copy of the chart without its subchart dependencies.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(chart, rel), 'utf8');
@@ -69,7 +62,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of the database CA
   let dir = '';
   let strippedDir = '';
 
-  /** A copy of the chart without subchart dependencies (all disabled in the renders below). */
   const copyChart = (): string => {
     const d = mkdtempSync(join(tmpdir(), 'magnet-chart-'));
     cpSync(chart, d, { recursive: true });
@@ -82,7 +74,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of the database CA
   beforeAll(() => {
     if (helmRequired && !helmAvailable) throw new Error('helm is required in CI');
     dir = copyChart();
-    // The same chart with every PQC-5e block cut out of the Job and Deployment templates: what main renders.
     strippedDir = copyChart();
     for (const f of [
       'templates/deployment.yaml',
@@ -103,7 +94,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of the database CA
     for (const d of [dir, strippedDir]) if (d) rmSync(d, { recursive: true, force: true });
   });
 
-  // The SaaS overlay (NODE_ENV=production) with the in-cluster extras off, plus the bootstrap Job.
   const render = (chartDir: string, ...extra: string[]) =>
     spawnSync(
       'helm',
@@ -169,7 +159,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of the database CA
     const bootstrap = named(out.stdout, 'Job', 'magnet-db-bootstrap');
     expect(mounts(migrate)).toBe(1);
     expect(mounts(bootstrap)).toBe(1);
-    // Count every mount in the whole render: one per DATABASE_URL service plus the two Jobs, and nowhere else.
     expect(mounts(out.stdout)).toBe(dbServices.length + 2);
     expect(out.stdout.match(/- name: db-ca$/gm)).toHaveLength((dbServices.length + 2) * 2);
   });
@@ -182,7 +171,6 @@ describe.skipIf(!helmAvailable && !helmRequired)('Helm render of the database CA
     expect(bootstrap).toContain(`- name: PGSSLROOTCERT\n              value: "${CA_FILE}"`);
     expect(out.stdout.match(/PGSSLMODE/g)).toHaveLength(1);
     expect(out.stdout.match(/PGSSLROOTCERT/g)).toHaveLength(1);
-    // The chart does not write a connection URL or a Vault path for this.
     expect(out.stdout).not.toMatch(/sslmode=|sslrootcert=/);
   });
 

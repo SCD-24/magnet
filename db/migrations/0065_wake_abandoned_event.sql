@@ -1,6 +1,3 @@
--- Owning component: operational-store (agent wake abandonment event; additive, idempotent).
--- Runtime may also append agent_wake.event_abandoned (an event a wake subscriber gave up on),
--- system trust, source agent-runtime. The existing branches are unchanged.
 DROP POLICY IF EXISTS runtime_insert_types ON event_log.event;
 CREATE POLICY runtime_insert_types ON event_log.event
   AS RESTRICTIVE FOR INSERT TO runtime_service

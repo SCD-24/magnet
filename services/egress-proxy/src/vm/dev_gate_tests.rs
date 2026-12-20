@@ -1,5 +1,3 @@
-//! Development gate against a fake Guard: mapping and caching.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -27,20 +25,15 @@ const WHO: Who<'static> = Who {
     placement_failure: None,
 };
 
-/// Answers as scripted and counts the calls it receives.
 pub(crate) struct FakeDev {
     mode: Mutex<Result<DevEgressMode, Code>>,
     push: Mutex<(bool, &'static str)>,
-    /// Every call waits forever while set.
     pub(crate) hang: Mutex<bool>,
     last_host: Mutex<String>,
     modes: AtomicUsize,
     pub(crate) pushes: AtomicUsize,
-    /// User and host of each `CheckSystemDevEgress` call; answered as `mode`.
     pub(crate) system_asked: Mutex<Vec<(String, String)>>,
-    /// The `CheckRegistryHost` answer; starts refused.
     registry: Mutex<Result<bool, Code>>,
-    /// User, agent and host of each `CheckRegistryHost` call.
     registry_asked: Mutex<Vec<(String, String, String)>>,
 }
 
@@ -67,12 +60,10 @@ impl FakeDev {
         self.modes.load(Ordering::SeqCst)
     }
 
-    /// Sets the `CheckRegistryHost` answer.
     pub(crate) fn answer_registry(&self, answer: Result<bool, Code>) {
         *self.registry.lock().unwrap() = answer;
     }
 
-    /// How many `CheckRegistryHost` calls were made.
     pub(crate) fn registry_asks(&self) -> usize {
         self.registry_asked.lock().unwrap().len()
     }
@@ -221,7 +212,6 @@ async fn no_agent_or_no_user_is_none_without_a_call() {
     assert!(fake.system_asked.lock().unwrap().is_empty());
 }
 
-/// Root system traffic of a VM of [`USER`].
 const SYSTEM: Who<'static> = Who {
     user: Some(USER),
     agent: None,
@@ -231,7 +221,6 @@ const SYSTEM: Who<'static> = Who {
     placement_failure: None,
 };
 
-/// Root system traffic of a version 1 VM: its owner is not known.
 const V1_SYSTEM: Who<'static> = Who {
     user: None,
     ..SYSTEM

@@ -155,7 +155,6 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
     expect((await describeTools({ userId: user, refs }, runtime)).tools).toHaveLength(1);
   });
 
-  // Seeds an mcp server plus its kind 'mcp' tool (name = prefixed model name) and version 1.
   async function seedMcp(status: string, versionStatus = 'approved'): Promise<string> {
     const toolId = newUlid();
     const serverId = newUlid();
@@ -271,8 +270,6 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
   });
 
   describe('dev role', () => {
-    // Same key as MIGRATION_LOCK_KEY (packages/db/src/migrate.ts): the transaction takes the
-    // migration lock before it touches a table, as packages/db/src/__fixtures__/db.ts lockMigrationDdl.
     const MIGRATION_LOCK_KEY = 7_421_001;
     const ENDPOINT = 'https://mcp.example.org/mcp/';
     const catalogue = [
@@ -327,7 +324,6 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
     const run = randomBytes(4).toString('hex');
     const serverIds: string[] = [];
 
-    // Commits an active mcp server at `url` with one approved tool for the remote tool `mcpTool`.
     async function seedDev(url: string, listedId: string | null, mcpTool: string): Promise<string> {
       const n = serverIds.length;
       const serverId = `srv-cat-${run}-${n}`;
@@ -359,7 +355,6 @@ describe.skipIf(!process.env.DATABASE_URL)('DescribeTools against Postgres', () 
       return toolId;
     }
 
-    // tools.tool_version rows cannot be deleted (migration 0011), so the seeded servers are revoked.
     afterAll(async () => {
       await withUserContext(pool, user, async (c) => {
         await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);

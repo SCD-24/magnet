@@ -21,7 +21,6 @@ const HOST = 'api.example.com';
 const SEED =
   'INSERT INTO runtime.user_secret_host_generation (user_id, host, generation) VALUES ($1, $2, $3)';
 
-/** Counts the rows of `user` as the table owner under that user. */
 async function count(c: pg.Client, user: string): Promise<number> {
   await asRole(c, 'runtime_owner', user);
   const res = await c.query<{ n: number }>(

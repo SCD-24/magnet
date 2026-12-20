@@ -1,8 +1,3 @@
-//! The verify RPCs over a real mTLS gRPC channel: only the Agent Runtime may call them, each
-//! validates its fields and the agent's owner, start and repo facts wake the VM and get and stop
-//! never do, an outdated image is refused, only the daemon's checked start is ever called, and a
-//! driver refusal maps to the contract's messages (the full table and the wake budget are unit
-//! tests of `lifecycle/verify.rs`).
 mod common;
 
 use std::sync::Arc;
@@ -25,21 +20,17 @@ use sha2::{Digest, Sha256};
 use tonic::transport::Channel;
 use tonic::{Code, Status};
 
-/// A target image the VM started on `IMAGE` is off.
 const TARGET: &str = "img-2";
 const RUNTIME: &str = "spiffe://magnet.local/agent-runtime";
 const RUN: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 const COMMIT: &str = "0123456789abcdef0123456789abcdef01234567";
 const SEED: &str = "seed-1";
 
-/// The fixture behind the served service, and the fake daemon the service calls.
 struct Fx {
     f: Fixture,
     desktops: Arc<FakeDesktopDriver>,
 }
 
-/// Serves the service over a lifecycle with the target image `image` and a fake daemon the test
-/// keeps; its stores are the fixture's, so `fixture.f.lifecycle` (target `IMAGE`) shares its VMs.
 async fn serve(image: &str) -> Env<Fx> {
     let f = Fixture::new();
     f.store.add_agent(OTHER_USER, OTHER_AGENT);
@@ -98,12 +89,10 @@ fn facts() -> GetRepoFactsRequest {
     }
 }
 
-/// The cache key a run seeded `SEED` gets under the target image `image`.
 fn key_for(image: &str) -> String {
     hex::encode(Sha256::digest(format!("{SEED}\n{image}")))[..32].to_string()
 }
 
-/// The spec the driver must receive for `start()` under the target image `image`.
 #[rustfmt::skip]
 fn spec_for(image: &str) -> VerifySpec {
     let check = VerifyCheck {
@@ -118,13 +107,11 @@ fn spec_for(image: &str) -> VerifySpec {
     }
 }
 
-/// The code and message of `answer`; `OK` and no message for an answer.
 fn refusal<T>(answer: Result<T, Status>) -> (Code, String) {
     let refused = answer.err().map(|s| (s.code(), s.message().to_owned()));
     refused.unwrap_or((Code::Ok, String::new()))
 }
 
-/// What start, get, stop and repo facts answer `c`, in that order.
 async fn answers(c: &mut ComputerClient<Channel>) -> [(Code, String); 4] {
     [
         refusal(c.start_verify_run(start()).await),
@@ -134,18 +121,14 @@ async fn answers(c: &mut ComputerClient<Channel>) -> [(Code, String); 4] {
     ]
 }
 
-/// `(code, message)` for each of the four RPCs.
 fn each(code: Code, message: &str) -> [(Code, String); 4] {
     [(); 4].map(|()| (code, message.to_owned()))
 }
 
-/// The state of `USER`'s shared VM.
 fn state(env: &Env<Fx>) -> VmState {
     env.fixture.f.store.rows()[0].state
 }
 
-/// Asserts the fake daemon saw no verify and no repo-facts call, and, unless `vms`, that no VM
-/// was made.
 fn assert_untouched(env: &Env<Fx>, vms: bool) {
     assert_eq!(env.fixture.desktops.verify_calls(), vec![]);
     assert_eq!(env.fixture.desktops.repo_facts_calls(), vec![]);
@@ -227,7 +210,6 @@ async fn a_sleeping_vm_is_woken_for_start_and_repo_facts_and_never_for_get_and_s
 #[tokio::test]
 async fn a_running_vm_off_the_target_image_is_refused_before_the_daemon() {
     let env = serve(TARGET).await;
-    // Started on `IMAGE` by the fixture's lifecycle; the served one targets `TARGET`.
     env.fixture
         .f
         .lifecycle
@@ -272,7 +254,6 @@ async fn a_driver_refusal_reaches_the_caller_and_the_plain_start_is_never_called
         assert_eq!(answers(&mut rt).await, each(want, text), "{daemon}");
     }
 
-    // The VM runs the target image, so only the daemon's answer tells it is outdated.
     desktops.fail_verify(Some(&format!("vm-daemon: {}: ", Code::Unimplemented)));
     #[rustfmt::skip]
     let resolve = StartVerifyRunRequest { resolve_only: true, ..start() };
@@ -299,7 +280,6 @@ async fn every_other_caller_and_another_users_agent_are_refused_and_nothing_is_c
     }
     assert_untouched(&env, false);
 
-    // `place` alone would put this agent on `USER`'s shared VM; `agent_exists` refuses it.
     let mut rt = env.client(RUNTIME);
     let agent_id = || OTHER_AGENT.to_owned();
     #[rustfmt::skip]
@@ -313,14 +293,12 @@ async fn every_other_caller_and_another_users_agent_are_refused_and_nothing_is_c
     assert_untouched(&env, false);
 }
 
-/// Asserts `answer` is `INVALID_ARGUMENT` naming `field`.
 fn assert_names<T>(answer: Result<T, Status>, field: &str, case: &str) {
     let (code, message) = refusal(answer);
     assert_eq!(code, Code::InvalidArgument, "{case} {field}");
     assert!(message.starts_with(field), "{case} {field}: {message}");
 }
 
-/// The checks of `start()` with its one check changed by `change`.
 fn with(change: fn(&mut VerifyRunCheck)) -> Vec<VerifyRunCheck> {
     let mut c = check("unit");
     change(&mut c);
@@ -386,7 +364,6 @@ async fn each_bad_field_is_an_invalid_argument_naming_it() {
     }
     assert_untouched(&env, false);
 
-    // The bounds themselves are accepted.
     #[rustfmt::skip]
     let (edge_start, edge_facts) = (
         StartVerifyRunRequest { setup: Some(setup(&"x".repeat(4096), 7200, "")), checks: checks(16), cache_seed: "A-z_9".repeat(25) + "abc", ..st() },

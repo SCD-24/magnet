@@ -1,15 +1,9 @@
-//! reqwest clients over rustls with the aws-lc-rs provider (hybrid key exchange first), trusting the bundled
-//! Mozilla roots (`webpki-roots`) and never the OS store, so trust does not
-//! depend on CA files in the runtime image. HTTP/1.1 only.
-
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 use rustls::{ClientConfig, RootCertStore};
 
-/// The only ALPN protocol offered: reqwest's `http2` feature is off.
 const HTTP1_ALPN: &[u8] = b"http/1.1";
 
-/// The bundled Mozilla roots.
 #[must_use]
 pub fn web_roots() -> RootCertStore {
     RootCertStore {
@@ -17,12 +11,6 @@ pub fn web_roots() -> RootCertStore {
     }
 }
 
-/// TLS settings trusting exactly `roots`: the [`crate::tls_provider`] key exchange groups,
-/// TLS 1.2 and 1.3, HTTP/1.1 ALPN.
-///
-/// # Panics
-/// Never in practice: aws-lc-rs supports the default protocol versions. Also when
-/// `MAGNET_TLS_KX` is invalid and `tls_provider::install_default` was not called first.
 #[must_use]
 pub fn tls_config(roots: RootCertStore) -> ClientConfig {
     let mut tls = ClientConfig::builder_with_provider(crate::tls_provider::provider())
@@ -34,22 +22,17 @@ pub fn tls_config(roots: RootCertStore) -> ClientConfig {
     tls
 }
 
-/// A reqwest builder whose client trusts exactly `roots`.
 pub fn builder_with_roots(roots: RootCertStore) -> reqwest::ClientBuilder {
     reqwest::Client::builder().tls_backend_preconfigured(tls_config(roots))
 }
 
-/// A reqwest builder whose client trusts the bundled Mozilla roots.
 pub fn builder() -> reqwest::ClientBuilder {
     builder_with_roots(web_roots())
 }
 
-/// Why [`builder_trusting_env_ca`] refused the configured CA file.
 #[derive(Debug)]
 pub enum CaFileError {
-    /// The file could not be read.
     Read(String, std::io::Error),
-    /// The file holds no certificate, or a PEM block that is not a valid certificate.
     Invalid(String),
 }
 
@@ -64,7 +47,6 @@ impl std::fmt::Display for CaFileError {
 
 impl std::error::Error for CaFileError {}
 
-/// Roots holding exactly the certificates of the PEM file `path`.
 fn roots_from_file(path: &str) -> Result<RootCertStore, CaFileError> {
     let pem = std::fs::read(path).map_err(|e| CaFileError::Read(path.to_string(), e))?;
     let mut roots = RootCertStore::empty();
@@ -80,15 +62,6 @@ fn roots_from_file(path: &str) -> Result<RootCertStore, CaFileError> {
     Ok(roots)
 }
 
-/// A reqwest builder for a server with a private CA (Vault's dev-CA certificate in Compose).
-///
-/// When the environment variable `var` names a PEM file, the client trusts exactly the
-/// certificates in that file and nothing else, so a public CA cannot vouch for the server. Unset
-/// or blank keeps [`builder`] (the bundled Mozilla roots). A set but unreadable or invalid file is
-/// an error: it never falls back to the public roots.
-///
-/// # Errors
-/// [`CaFileError`] when the file named by `var` cannot be read or holds no valid certificate.
 pub fn builder_trusting_env_ca(var: &str) -> Result<reqwest::ClientBuilder, CaFileError> {
     match std::env::var(var).ok().filter(|p| !p.trim().is_empty()) {
         None => Ok(builder()),
@@ -170,8 +143,6 @@ mod tests {
         assert!(builder_trusting_env_ca("SK_TEST_CA_UNSET_VAR").is_ok());
     }
 
-    /// Handshakes `tls_config(roots)` against a server presenting a `localhost` cert issued by
-    /// `server_ca`, over an in-memory pipe; true when the client accepts it.
     async fn handshake_ok(roots: RootCertStore, server_ca: &crate::test_certs::TestCa) -> bool {
         use rustls::pki_types::{PrivateKeyDer, ServerName};
         use rustls::ServerConfig;
@@ -207,7 +178,6 @@ mod tests {
         let path = write_pem("trust.pem", &ca.ca_pem());
         assert!(handshake_ok(roots_from_file(&path).unwrap(), &ca).await);
         assert!(!handshake_ok(roots_from_file(&path).unwrap(), &other).await);
-        // The public roots never vouch for a private CA.
         assert!(!handshake_ok(web_roots(), &ca).await);
     }
 }

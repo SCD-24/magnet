@@ -5,7 +5,6 @@ import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
 const SECOND_HANDLE = 'second-bot';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
-/** Last viewport width where the panel is a modal sheet (useAgentPanel NARROW_QUERY). */
 const NARROW_MAX_WIDTH = 639;
 const WIDE_MIN_WIDTH = NARROW_MAX_WIDTH + 1;
 const VIEWPORT_HEIGHT = 844;
@@ -18,14 +17,12 @@ const PANEL_WIDTH = 360;
 const HEADER_HEIGHT = 56;
 const CLOSE_SIZE = 32;
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
 }
 
-/** Opens the desktop panel from the header toggle; returns the trigger. */
 async function openPanel(page: Page): Promise<Locator> {
   const trigger = page.locator('.chat-header-toggle');
   await trigger.click();
@@ -33,7 +30,6 @@ async function openPanel(page: Page): Promise<Locator> {
   return trigger;
 }
 
-/** Whether the element holding focus is inside the given locator. */
 function focusInside(container: Locator): Promise<boolean> {
   return container.evaluate((node) => node.contains(document.activeElement));
 }
@@ -128,7 +124,6 @@ function routinesComputerTabTests(): void {
     await panel.getByRole('tab', { name: 'Computer' }).click();
     const computer = panel.getByRole('region', { name: 'Computer', exact: true });
     await expect(computer.getByRole('heading', { name: 'Computer', exact: true })).toBeVisible();
-    // The Computer region also holds the always-present (initially empty) control-banner live region.
     await expect(computer.getByRole('status').filter({ hasText: /asleep/i })).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -282,7 +277,6 @@ function narrowModalTests(): void {
   });
 }
 
-/** Asserts the panel header shows the agent's logo, handle and real title. */
 async function expectHeader(panel: Locator, handle: string, title: string): Promise<void> {
   const header = panel.locator('header');
   const logo = header.locator('svg.agent-avatar');
@@ -305,7 +299,6 @@ function headerTests(): void {
   });
 }
 
-/** Resets the stateful mock API before and after each test in the enclosing describe. */
 function resetMockAroundTests(): void {
   test.beforeEach(async ({ request }) => {
     await request.post(`${MOCK_URL}/__mock/reset`);

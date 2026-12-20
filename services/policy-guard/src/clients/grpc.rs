@@ -1,5 +1,3 @@
-//! Real gRPC clients over mTLS channels presenting the guard SVID.
-
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -25,16 +23,13 @@ use super::{
 };
 use crate::eval::parse_destination;
 
-/// Lazily connecting mTLS channel to one dependency.
 #[derive(Clone)]
 pub struct GrpcClients {
     channel: Channel,
-    /// Per-request deadline for `judge`; `None` leaves the call unbounded.
     judge_timeout: Option<Duration>,
 }
 
 impl GrpcClients {
-    /// Builds a lazy mTLS channel to `url` (https), verifying the server for its host name.
     pub fn connect(url: &str, tls: &MtlsConfig) -> Result<Self, ClientError> {
         let host = parse_destination(url, "GET")
             .map(|d| d.host)
@@ -49,8 +44,6 @@ impl GrpcClients {
         })
     }
 
-    /// Bounds every `IntentJudge.Judge` call: the deadline is sent to the server and enforced
-    /// locally, and expiry is reported as `Unavailable`.
     #[must_use]
     pub fn with_judge_timeout(mut self, timeout: Duration) -> Self {
         self.judge_timeout = Some(timeout);
@@ -58,9 +51,6 @@ impl GrpcClients {
     }
 }
 
-/// Checks one gRPC peer URL. tonic sends plaintext for any scheme but `https`, so such a
-/// URL warns outside production and is refused in production. `name` is the peer's setting;
-/// neither the log line nor the error carries the URL.
 pub fn check_plaintext(name: &str, url: &str, production: bool) -> Result<(), String> {
     if url.starts_with("https://") {
         return Ok(());
@@ -78,8 +68,6 @@ pub fn check_plaintext(name: &str, url: &str, production: bool) -> Result<(), St
     Ok(())
 }
 
-/// Runs [`check_plaintext`] over `(setting, url)` pairs, skipping unset optional peers, and
-/// stops at the first refusal.
 pub fn check_peers(peers: &[(&str, Option<&str>)], production: bool) -> Result<(), String> {
     peers
         .iter()
@@ -96,19 +84,15 @@ fn map_status(s: &tonic::Status) -> ClientError {
     }
 }
 
-/// The verdict and the reason of a judge answer.
 fn judged(r: JudgeResponse) -> (JudgeVerdict, String) {
     (r.verdict(), r.reason)
 }
 
-/// Maps a failed judge call. Every failure leaves the judge stage unavailable (the caller
-/// answers ASK); only the status code is logged, never a message that could echo input.
 fn judge_failure(s: &tonic::Status) -> ClientError {
     if matches!(
         s.code(),
         tonic::Code::Cancelled | tonic::Code::DeadlineExceeded
     ) {
-        // The grpc-timeout deadline can fire in the transport just before our own timer.
         tracing::warn!(code = ?s.code(), "intent judge timed out");
     } else {
         tracing::warn!(code = ?s.code(), "intent judge call failed");

@@ -38,7 +38,6 @@ const WRITER: AgentTemplateItem = {
   handleHint: 'writer',
 };
 
-/** A definitions client whose list resolves with `templates` (or the given mock). */
 function makeTemplates(list: jest.Mock = jest.fn().mockResolvedValue(BUILTINS)) {
   return { listTemplates: list } as unknown as AgentTemplatesApi & { listTemplates: jest.Mock };
 }

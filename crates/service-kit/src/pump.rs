@@ -1,5 +1,3 @@
-//! Bidirectional byte pump with full close and an optional shared idle timeout.
-
 use std::io;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -7,13 +5,9 @@ use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::time::{sleep_until, timeout, Instant};
 
-/// Copy buffer size per direction.
 const PUMP_BUF_BYTES: usize = 16 * 1024;
-/// Upper bound on the best-effort `shutdown()` of each writer at teardown.
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(1);
 
-/// Instant of the last byte moved in either direction, shared by both
-/// directions and the idle watcher.
 struct Activity {
     start: Instant,
     last_ms: AtomicU64,
@@ -37,34 +31,21 @@ impl Activity {
     }
 }
 
-/// Why a pump stopped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PumpCause {
-    /// Side `a` reached EOF.
     AEof,
-    /// Side `b` reached EOF.
     BEof,
-    /// A read or write failed on either side.
     Error,
-    /// No byte moved in either direction for the idle window.
     Idle,
 }
 
-/// Outcome of a [`pump`] run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PumpEnd {
-    /// Bytes copied from `a` to `b`.
     pub up: u64,
-    /// Bytes copied from `b` to `a`.
     pub down: u64,
-    /// What ended the pump.
     pub cause: PumpCause,
 }
 
-/// Copies bytes both ways between `a` and `b` until the first EOF, IO error,
-/// or idle expiry, then closes BOTH sides (unlike `copy_bidirectional`, which
-/// only half-closes). Any byte moved in either direction resets the idle
-/// timer; `idle = None` disables it.
 pub async fn pump<A, B>(a: A, b: B, idle: Option<Duration>) -> PumpEnd
 where
     A: AsyncRead + AsyncWrite + Unpin,
@@ -115,7 +96,6 @@ where
     }
 }
 
-/// Resolves once a full `idle` window has passed since the last activity.
 async fn idle_watch(idle: Option<Duration>, activity: &Activity) {
     let Some(window) = idle else {
         return std::future::pending().await;

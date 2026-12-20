@@ -1,12 +1,3 @@
-/**
- * Agent option questions over real Postgres RLS: the answer handler authorizes the caller against
- * the question's user, agent and room, validates option ids, writes one question.answered event
- * (idempotent, first answer wins) and the thread history carries the question.* events.
- *
- * The handler and the history readers are called directly (no HTTP server), as the deployed
- * service role: a pool whose role inherits `platform_api_reader` and may SET the event-insert role.
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { createPool, migrate, withUserContext } from '@magnet/db';
@@ -54,7 +45,6 @@ describe.skipIf(databaseUrl === undefined)('agent questions (requires DATABASE_U
         CREATE ROLE ${TEST_ROLE} NOLOGIN IN ROLE platform_api_rooms, platform_api_reader;
       END IF;
     END $$`);
-    // Like the deployed role: SET-only on the event-insert role, nothing inherited from it.
     await admin.query(
       `GRANT platform_api_room_events TO ${TEST_ROLE} WITH INHERIT FALSE, SET TRUE`,
     );
@@ -71,7 +61,6 @@ describe.skipIf(databaseUrl === undefined)('agent questions (requires DATABASE_U
   const hoursFromNow = (hours: number): string =>
     new Date(Date.now() + hours * HOUR_MS).toISOString();
 
-  /** A question.asked event as agent-runtime will write it (seeded as the migrator here). */
   const ask = async (
     over: {
       user?: string;
@@ -121,7 +110,6 @@ describe.skipIf(databaseUrl === undefined)('agent questions (requires DATABASE_U
   const pick = (id: string, optionIds: string[], user = userA): Promise<Reply> =>
     answer(id, { optionIds }, user);
 
-  /** Every question.answered of `id` that user A can read. */
   const stored = async (
     id: string,
   ): Promise<{ payload: unknown; source: string; trust: string }[]> =>
@@ -187,7 +175,6 @@ describe.skipIf(databaseUrl === undefined)('agent questions (requires DATABASE_U
   });
 
   it('is 403 for a question of an agent the caller does not own', async () => {
-    // A question of user A naming user B's agent: possible only by a forged event, still refused.
     const { id } = await ask({ agent: agentB });
     expect((await pick(id, ['yes'])).status).toBe(HTTP_FORBIDDEN);
     expect(await stored(id)).toHaveLength(0);

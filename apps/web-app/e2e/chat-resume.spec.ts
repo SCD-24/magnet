@@ -12,10 +12,6 @@ async function send(page: Page, text: string): Promise<void> {
   await box.press('Enter');
 }
 
-/**
- * Sends a message to the mock API (which stores it with a reply) and pushes that reply on the
- * live stream, as the platform would.
- */
 async function converse(page: Page, push: PushEvent, text: string): Promise<void> {
   const posted = page.waitForRequest(
     (req) => req.method() === 'POST' && req.url().endsWith('/v1/messages'),
@@ -59,7 +55,6 @@ test.describe('chat history survives a reload', () => {
     const errors = collectPageErrors(page);
     const push = await signInWithStream(page);
     await converse(page, push, 'first topic');
-    // Exact: a reply's 'Fork from here' button also names a new chat.
     await page.getByRole('button', { name: 'New chat', exact: true }).click();
     await expect(page.getByRole('heading', { name: `@${AGENT_HANDLE} is ready` })).toBeVisible();
     await expect(page.locator(USER_TURN)).toHaveCount(0);

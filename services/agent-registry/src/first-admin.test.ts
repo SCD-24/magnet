@@ -21,7 +21,6 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-/** In-memory stand-in for the registry functions: the first user to ask holds the claim. */
 function fakePool() {
   const calls: string[] = [];
   const status = new Map<string, string>();

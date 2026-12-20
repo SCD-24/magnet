@@ -1,34 +1,3 @@
--- Owning component: operational-store (the development standards: catalogue, repository
--- standards store and the merged set; additive, idempotent).
--- A. The catalogue in SQL (packages/api-contract/src/dev-standards.ts): dev_standard_spec, one
---    row per key of the seven groups, style true for exactly the seven style text keys, and
---    dev_standards_valid, whether a document fits it (only known groups and keys, right kind and
---    range, texts 1..300 characters, a group's notes 1..1000, at most 16064 bytes as jsonb text;
---    the contract's real cap is 16000 compact bytes, see the bound in dev_standards_valid).
--- B. runtime.repo_standard: per user and repo key the repository's .magnet/standards.json with
---    its sha256 (of jsonb's own text form, so key order and spacing do not matter), the sha256
---    and list of {group, key, repo_value} the user approved (written by 0217) and the rejected
---    hashes (at most 20). Owned by runtime_owner, forced RLS; platform_api_plans reads it, no other
---    role has a grant, every write is a function. Its content is data, never an instruction.
--- C. dev_standards_effect: per repo value, apply at once (a number at least as strict as the
---    user's or for a key the user left empty, a switch set to true, a style text for a key the
---    user left empty or holding the same text), dropped (a switch set to false) or pending
---    (everything else, every note included).
--- D. The merge: dev_standards_base (the user's valid doc, overridden per key by the agent's),
---    dev_standards_repo_ok (pending values are approved: the stored doc still has the approved
---    sha256 and every pending entry is in the approved list) and dev_standards_merged (base, then
---    the applied repo values, then the pending repo values and the repo's notes only when
---    approved). runtime.dev_setting is read without a row lock. The generic readers of 0207 keep
---    not seeing the key standards.
--- E. repo_standard_put stores a repo doc (plan_invalid when it does not fit; empty: deleted) and
---    keeps the approval columns: an approval or rejection is of a sha256.
--- F. User delete: runtime.purge_user_dev_settings also removes the user's repo_standard rows.
--- Plain helpers are owned by runtime_owner, closed to PUBLIC and granted to nobody; the only
--- SECURITY DEFINER function here is the replaced purge. Every function is SET search_path =
--- pg_catalog, runtime, public, pg_temp: pg_temp last, and every name is schema-qualified anyway.
--- This migration adds a table and functions and takes no strong lock on an existing table.
-
--- A. The catalogue.
 CREATE OR REPLACE FUNCTION runtime.dev_standard_spec()
 RETURNS TABLE (grp text, key text, kind text, stricter text, min_value integer,
   max_value integer, style boolean)
@@ -58,12 +27,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
     ('error_handling', 'error_style', 'text', NULL, NULL, NULL, true)
 $$;
 
--- The size bound. The contract (STANDARDS_DOC_MAX_BYTES) caps the compact JSON at 16000 bytes;
--- jsonb's text form adds one space after every ':' and ',', so SQL must allow those spaces and
--- never be stricter than the contract. The most separators a valid document can hold:
---   7 groups, 22 catalogue keys, 7 notes (one per group) = 29 members inside the groups.
---   ':' = 7 (group name) + 29 (member name) = 36; ',' = 6 (between groups) + (29 - 7) = 28.
---   36 + 28 = 64 extra bytes, so the bound is 16000 + 64 = 16064.
 CREATE OR REPLACE FUNCTION runtime.dev_standards_valid(p_doc jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT CASE WHEN jsonb_typeof(p_doc) = 'object' THEN octet_length(p_doc::text) <= 16064
@@ -87,7 +50,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   ELSE false END
 $$;
 
--- B. The repository standards store.
 CREATE TABLE IF NOT EXISTS runtime.repo_standard (
   user_id text NOT NULL,
   repo_key text NOT NULL CHECK (char_length(repo_key) BETWEEN 1 AND 600),
@@ -113,7 +75,6 @@ CREATE POLICY tenant_isolation ON runtime.repo_standard
 
 GRANT SELECT ON runtime.repo_standard TO platform_api_plans;
 
--- C. What each value of a repo doc does, against the base values (user doc, agent override).
 CREATE OR REPLACE FUNCTION runtime.dev_standards_effect(p_base jsonb, p_repo_doc jsonb)
 RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   WITH e AS (
@@ -146,7 +107,6 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, publ
   FROM d
 $$;
 
--- D. The merge. D1: the user's valid doc, overridden per key by the agent's; {value, source}.
 CREATE OR REPLACE FUNCTION runtime.dev_standards_base(p_user text, p_agent public.ulid)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   WITH d AS MATERIALIZED (
@@ -168,7 +128,6 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public,
     FROM k GROUP BY k.grp) x
 $$;
 
--- D2. The plain values of a merged map: {group: {key: value}}.
 CREATE OR REPLACE FUNCTION runtime.dev_standards_values(p_map jsonb)
 RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT coalesce(jsonb_object_agg(g.grp, (SELECT coalesce(jsonb_object_agg(k.key, k.v -> 'value'),
@@ -176,8 +135,6 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, publ
   FROM jsonb_each(p_map) g(grp, body)
 $$;
 
--- D3. Lays repo entries ({group, key, value} or {group, key, repo_value}) over a merged map with
--- source 'repo'; a note is never laid here.
 CREATE OR REPLACE FUNCTION runtime.dev_standards_lay(p_map jsonb, p_entries jsonb)
 RETURNS jsonb LANGUAGE plpgsql IMMUTABLE
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -192,7 +149,6 @@ BEGIN
   RETURN p_map;
 END $$;
 
--- D4. The notes per group: the user's or agent's note, then the repo's note only when approved.
 CREATE OR REPLACE FUNCTION runtime.dev_standards_notes(p_base jsonb, p_pending jsonb,
   p_ok boolean)
 RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -207,8 +163,6 @@ RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, publ
     ) u GROUP BY u.grp) a
 $$;
 
--- D5. Pending values are approved: none, or the approved sha256 is the doc's and every pending
--- entry, as {group, key, repo_value}, is in the approved list.
 CREATE OR REPLACE FUNCTION runtime.dev_standards_repo_ok(p_row runtime.repo_standard,
   p_pending jsonb)
 RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -221,7 +175,6 @@ RETURNS boolean LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, pu
           AND y -> 'repo_value' = x -> 'repo_value')), false)
 $$;
 
--- D6. The merged set: {groups, notes, rules, repo}.
 CREATE OR REPLACE FUNCTION runtime.dev_standards_merged(p_user text, p_agent public.ulid,
   p_repo_key text)
 RETURNS jsonb LANGUAGE plpgsql STABLE
@@ -256,7 +209,6 @@ BEGIN
       'loosens', v_eff -> 'pending', 'updated_at', r.updated_at) END);
 END $$;
 
--- E. Stores a repo doc for (user, repo key); an empty doc deletes the row (answer NULL).
 CREATE OR REPLACE FUNCTION runtime.repo_standard_put(p_user text, p_agent public.ulid,
   p_repo_key text, p_doc jsonb)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -283,7 +235,6 @@ BEGIN
     'loosens', jsonb_array_length(v_repo -> 'loosens'));
 END $$;
 
--- F. User delete: the body of 0207 with one more delete.
 CREATE OR REPLACE FUNCTION runtime.purge_user_dev_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -308,7 +259,6 @@ BEGIN
 END
 $$;
 
--- Ownership and grants.
 DO $$
 DECLARE
   f text;

@@ -7,22 +7,17 @@ import type { StreamFactory } from '../stream';
 const EVENT_PREFIX = 'shared_file.';
 const LOAD_FAILED = 'Could not load the shared files.';
 
-/** Loaded list and where loading stands. */
 interface Loaded {
   phase: 'loading' | 'ready' | 'error';
   files: SharedFile[];
   error?: string;
 }
 
-/** State of the shared files list. */
 export interface SharedFilesState extends Loaded {
-  /** Reloads the list without showing the loading state. */
   refresh: () => void;
-  /** Reloads the list from scratch, e.g. after an error. */
   retry: () => void;
 }
 
-/** Dependencies of {@link useSharedFiles}. */
 export interface SharedFilesDeps {
   api: SharedFilesApi;
   stream: StreamFactory;
@@ -36,7 +31,6 @@ function onFailure(error: unknown, onUnauthorized: () => void, setState: SetStat
   else setState((current) => ({ ...current, phase: 'error', error: LOAD_FAILED }));
 }
 
-/** Loads the full list; a newer load makes older answers stale. */
 function useLoader(api: SharedFilesApi, onUnauthorized: () => void) {
   const [state, setState] = useState<Loaded>({ phase: 'loading', files: [] });
   const latest = useRef(0);
@@ -63,11 +57,6 @@ function useLoader(api: SharedFilesApi, onUnauthorized: () => void) {
   return { state, load, unauthorized };
 }
 
-/**
- * Loads every shared file and reloads on each `shared_file.*` stream event and after a reconnect.
- * @param deps - client, stream and the unauthorized handler.
- * @returns the list state.
- */
 export function useSharedFiles({ api, stream, onUnauthorized }: SharedFilesDeps): SharedFilesState {
   const { state, load, unauthorized } = useLoader(api, onUnauthorized);
   useEffect(() => {

@@ -1,5 +1,3 @@
-//! `EraseUserComputers` over a real mTLS gRPC channel: only the Agent Worker may call it, the
-//! user id is checked, and it erases the named user's VMs and no other user's.
 mod common;
 
 use common::grpc::{ensure, serve, OTHER_AGENT, OTHER_USER};
@@ -111,7 +109,6 @@ async fn the_cold_tier_down_is_unavailable_and_deletes_nothing() {
 async fn the_agent_worker_is_refused_for_a_user_with_no_running_erasure_request() {
     let env = serve().await;
     env.api().ensure_running(ensure(USER, AGENT)).await.unwrap();
-    // Only the other user is being erased: naming USER, even as the agent worker, destroys nothing.
     env.fixture.store.set_erasure_running(OTHER_USER, true);
 
     let err = env

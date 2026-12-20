@@ -15,7 +15,6 @@ const AT = { userId: '01HZX3K9Q2M8R5T7V0W4Y6B1CD', host: 'api.github.com' };
 const SHORT_MS = 50;
 const WRITE = { routes: [], generation: 7n };
 
-/** A UserSecrets client whose PutHostRoutes is `handler`; the in-memory transport applies deadlines. */
 function clientWith(handler: (signal: AbortSignal) => Promise<object>) {
   const transport = createRouterTransport(({ service }) => {
     service(UserSecrets, { putHostRoutes: (_req, ctx) => handler(ctx.signal) });
@@ -70,7 +69,6 @@ describe('putHostRoutes', () => {
   });
 });
 
-/** A gateway whose PutSecret and DeleteSecret hang until the deadline cancels them. */
 function hungGateway(seen: { aborted: number }) {
   const hang = (signal: AbortSignal) =>
     new Promise<object>((_resolve, reject) => {

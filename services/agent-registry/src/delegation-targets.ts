@@ -25,7 +25,6 @@ const requestSchema = z.object({
   canDelegateTo: z.array(ulidSchema).max(MAX_DELEGATION_TARGETS),
 });
 
-/** Throw InvalidArgument unless the ids are unique, not the agent itself and active agents of the user. */
 async function requireTargets(
   client: pg.PoolClient,
   userId: string,
@@ -53,15 +52,6 @@ function withTargets(spec: AgentSpec, targets: string[]): AgentSpec {
   return parseSpec(new TextEncoder().encode(JSON.stringify(next)));
 }
 
-/**
- * Replace collaboration.can_delegate_to of the active definition: create the next version and
- * activate it atomically. Model and tools carry over, so the change is never risky. Ids must be
- * unique, other than the agent itself and active agents of the same user. An unchanged set is a
- * no-op (changed=false, nothing written).
- * @param client - scoped client.
- * @param req - request.
- * @returns the Agent, new Definition and Deployment (changed=false when nothing changed).
- */
 export async function setDelegationTargetsTx(
   client: pg.PoolClient,
   req: unknown,

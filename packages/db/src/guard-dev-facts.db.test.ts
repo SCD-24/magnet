@@ -40,7 +40,6 @@ const GATE_SQL = `INSERT INTO runtime.plan_gate (plan_id, user_id, commit_sha, r
     state, clauses)
   VALUES ($1, $2, $3, $4, $5, '[]')`;
 
-/** One plan to seed; `at` orders plans, since now() does not move inside one transaction. */
 interface PlanSeed {
   agent: string;
   at: string;
@@ -49,7 +48,6 @@ interface PlanSeed {
   branch?: string;
 }
 
-/** A row of policy.dev_branch_gate. */
 interface BranchGate {
   plan_id: string | null;
   plan_agent_id: string | null;
@@ -62,7 +60,6 @@ interface BranchGate {
   gate_remote_base: string | null;
 }
 
-/** The row with no matching plan. */
 const NO_PLAN: Omit<BranchGate, 'required'> = {
   plan_id: null,
   plan_agent_id: null,
@@ -74,18 +71,15 @@ const NO_PLAN: Omit<BranchGate, 'required'> = {
   gate_remote_base: null,
 };
 
-/** Runs one statement as the plan store owner for `user`. */
 async function owner(c: pg.Client, user: string, sql: string, params: unknown[]): Promise<void> {
   await asRole(c, PLAN_OWNER_ROLE, user);
   await c.query(sql, params);
 }
 
-/** Seeds a dev agent setting of `agent` for `user`. */
 function setting(c: pg.Client, user: string, agent: string, gate: boolean, lease = false) {
   return seedDevSetting(c, user, agent, { require_gate: gate, force_with_lease: lease });
 }
 
-/** Seeds a plan of `user` and returns its id. */
 async function plan(c: pg.Client, user: string, p: PlanSeed): Promise<string> {
   const id = randomUlid();
   const values = [p.status ?? 'open', p.branch ?? BRANCH, p.at];
@@ -93,12 +87,10 @@ async function plan(c: pg.Client, user: string, p: PlanSeed): Promise<string> {
   return id;
 }
 
-/** Seeds the gate of `planId`. */
 function gate(c: pg.Client, user: string, planId: string, state: string) {
   return owner(c, user, GATE_SQL, [planId, user, SHA, BASE, state]);
 }
 
-/** Calls policy.dev_branch_gate as the Guard for `user`. */
 async function branchGate(
   c: pg.Client,
   user: string,
@@ -109,13 +101,11 @@ async function branchGate(
   return (await c.query<BranchGate>(BRANCH_SQL, params)).rows;
 }
 
-/** Calls policy.dev_agent_gate as the Guard for `user`. */
 async function agentGate(c: pg.Client, user: string, agent: string) {
   await asRole(c, GUARD_ROLE, user);
   return (await c.query(AGENT_SQL, [agent])).rows;
 }
 
-/** Calls policy.dev_any_gate as the Guard for `user`. */
 async function anyGate(c: pg.Client, user: string): Promise<unknown> {
   await asRole(c, GUARD_ROLE, user);
   return (await c.query<{ any: unknown }>(ANY_SQL)).rows[0]!.any;

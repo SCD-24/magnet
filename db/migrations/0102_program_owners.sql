@@ -1,16 +1,3 @@
--- Owning component: computer-runtime (schema computer; additive, idempotent).
--- Which agent may have background programs on which VM, recorded before a start_program reaches the
--- daemon so no program runs untracked. The idle loop reads it to keep a VM awake while a program's
--- owner has an unfinished task, and to stop programs the runtime must end itself: stop_pending
--- carries a stop across a VM's sleep (agent deleted, placement changed) until the VM is RUNNING and
--- the daemon confirmed it. Every recorded start draws a new epoch from one sequence that never
--- cycles, so no value repeats, even when a row is forgotten and inserted again, and a finished stop
--- cannot forget a start that raced it. starts_open counts starts recorded and not yet answered,
--- valid until start_until (epoch seconds), which outlasts the call's deadline: while one is open
--- nothing forgets the row, as its program may still appear, and a runtime that crashed mid-start
--- leaves a count that expires. A row may outlive its programs (they exited, crashed or were stopped
--- by the agent); the idle scan asks the daemon before such a row holds a VM awake and drops it when
--- none runs. A cold boot removes the VM's rows, pending stops included, as nothing is left to stop.
 CREATE SEQUENCE IF NOT EXISTS computer.vm_program_owner_epoch_seq AS bigint NO CYCLE;
 ALTER SEQUENCE computer.vm_program_owner_epoch_seq OWNER TO computer_owner;
 CREATE TABLE IF NOT EXISTS computer.vm_program_owner (
@@ -30,7 +17,6 @@ DROP POLICY IF EXISTS tenant_isolation ON computer.vm_program_owner;
 CREATE POLICY tenant_isolation ON computer.vm_program_owner
   USING (user_id = current_setting('app.user_id', true))
   WITH CHECK (user_id = current_setting('app.user_id', true));
--- As idle_scan on computer.vm (0028): only inside the SECURITY DEFINER scan below.
 DROP POLICY IF EXISTS idle_scan ON computer.vm_program_owner;
 CREATE POLICY idle_scan ON computer.vm_program_owner
   FOR SELECT TO computer_owner USING (current_user = 'computer_owner');
@@ -40,7 +26,6 @@ GRANT USAGE ON SEQUENCE computer.vm_program_owner_epoch_seq TO computer_service;
 CREATE INDEX IF NOT EXISTS vm_program_owner_agent_idx
   ON computer.vm_program_owner (user_id, agent_id);
 
--- The idle scan: RUNNING VMs with a recorded owner, across tenants, one page after p_after.
 CREATE OR REPLACE FUNCTION computer.list_program_vms(p_after text, p_limit int)
 RETURNS TABLE (id public.ulid, user_id public.ulid)
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -56,11 +41,6 @@ ALTER FUNCTION computer.list_program_vms(text, int) OWNER TO computer_owner;
 REVOKE EXECUTE ON FUNCTION computer.list_program_vms(text, int) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION computer.list_program_vms(text, int) TO computer_service;
 
--- Whether an agent's programs should stop: it was archived or no longer exists. Polled, because
--- nothing tells the runtime about an archive. computer_service gets this one answer and no read of
--- the status, and rows stay filtered by registry.agent's tenant_isolation: an agent of another
--- tenant reads as missing, the same answer as an id that never existed, so the function cannot list
--- agents. Without app.user_id every agent would read as missing, so that is an error, never a stop.
 GRANT USAGE ON SCHEMA registry TO computer_owner;
 GRANT SELECT (id, status) ON registry.agent TO computer_owner;
 CREATE OR REPLACE FUNCTION computer.agent_programs_should_stop(p_agent_id text)
@@ -82,9 +62,6 @@ ALTER FUNCTION computer.agent_programs_should_stop(text) OWNER TO computer_owner
 REVOKE ALL ON FUNCTION computer.agent_programs_should_stop(text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION computer.agent_programs_should_stop(text) TO computer_service;
 
--- Whether an agent has an unfinished task, the one fact that keeps its programs' VM awake. Same
--- list as agent-runtime's agent-deleted-subscriber.ts. computer_service gets no read of tasks, and
--- rows stay filtered by runtime.task's tenant_isolation (0090 granted the other columns).
 GRANT SELECT (status) ON runtime.task TO computer_owner;
 CREATE INDEX IF NOT EXISTS task_owner_unfinished_idx ON runtime.task (owner_agent_id)
   WHERE status IN ('queued', 'running', 'awaiting_approval', 'awaiting_control',

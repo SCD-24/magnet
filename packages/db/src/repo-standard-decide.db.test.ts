@@ -22,14 +22,9 @@ import {
   seedTask,
 } from './__fixtures__/plan.js';
 
-/**
- * 0217: runtime.repo_standard_decide, the user's approval or rejection of the repository
- * standards of a plan's repository at the sha256 they saw, and runtime.plan_standards_view.
- */
 const U = fixture('RDA');
 const OTHER = fixture('RDV');
 const AGENT = fixture('RDG');
-/** Tenant of the committed rows of the lock test; removed after the run. */
 const CU = randomUlid();
 const API_ROLE = 'platform_api_plans';
 const DECIDE_SQL = 'SELECT runtime.repo_standard_decide($1, $2, $3) AS r';
@@ -53,34 +48,29 @@ interface Lead {
   id: string;
 }
 
-/** Creates a plan of `user` and AGENT from a fresh lead task. */
 async function start(c: pg.Client, user = U): Promise<Lead> {
   const task = await seedTask(c, user, AGENT);
   const res = await callPlan<{ plan: PlanSummary }>(c, user, 'create', task, createArgs());
   return { task, id: res.plan.id };
 }
 
-/** `plan update` of `lead` with `doc` as repo_standards; the stored sha256. */
 async function putRepo(c: pg.Client, lead: Lead, doc: unknown, user = U): Promise<string> {
   const args = { plan: lead.id, repo_standards: doc };
   const res = await callPlan<{ standards: Decision }>(c, user, 'update', lead.task, args);
   return res.standards.sha256;
 }
 
-/** Replaces the user-scope standards doc of U. */
 async function setStandards(c: pg.Client, doc: unknown): Promise<void> {
   const del = "DELETE FROM runtime.dev_setting WHERE user_id = $1 AND key = 'standards'";
   await asOwner(c, U, del, [U]);
   await asOwner(c, U, SETTING_SQL, [U, JSON.stringify(doc)]);
 }
 
-/** Calls runtime.repo_standard_decide as the platform API under `user`. */
 async function decide(c: pg.Client, plan: string, sha: string, approve: boolean, user = U) {
   await asRole(c, API_ROLE, user);
   return (await c.query<{ r: Decision }>(DECIDE_SQL, [plan, sha, approve])).rows[0]!.r;
 }
 
-/** Expects runtime.repo_standard_decide to refuse with exactly `code`. */
 async function decideRefused(
   c: pg.Client,
   call: [string, string, boolean],
@@ -95,13 +85,11 @@ async function decideRefused(
   await c.query('ROLLBACK TO decide_refused');
 }
 
-/** Calls runtime.plan_standards_view as the platform API under `user`. */
 async function view(c: pg.Client, plan: string, user = U): Promise<Merged | null> {
   await asRole(c, API_ROLE, user);
   return (await c.query<{ r: Merged | null }>(VIEW_SQL, [plan])).rows[0]!.r;
 }
 
-/** The repo_standard row of `user`, as the owner. */
 async function repoRow(c: pg.Client, user = U): Promise<Row> {
   const sql = 'SELECT * FROM runtime.repo_standard WHERE user_id = $1';
   return (await asOwner(c, user, sql, [user]))[0]!;
@@ -145,7 +133,6 @@ describe.skipIf(!dbUrl)('repo_standard_decide (0217, integration)', () => {
       const doc = { coding: { max_file_lines: 300 }, testing: { min_coverage_percent: 70 } };
       const sha = await putRepo(c, lead, doc);
       expect((await decide(c, lead.id, sha, true)).state).toBe('applied');
-      // The user tightens max_file_lines: the repo's 300 is now a loosening nobody approved.
       await setStandards(c, {
         coding: { max_file_lines: 200 },
         testing: { min_coverage_percent: 80 },
@@ -261,7 +248,6 @@ describe.skipIf(!dbUrl)('repo_standard_decide (0217, integration)', () => {
     }));
 });
 
-/** Runs `fn` in a transaction of `c` that is committed. */
 async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   await c.query('BEGIN');
   try {
@@ -276,7 +262,6 @@ async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
 
 describe.skipIf(!dbUrl)('repo_standard_decide and plan update in turn (0217, integration)', () => {
   beforeAll(async () => {
-    // Applies the migrations once, as every other DB-gated file does.
     await inTx(() => Promise.resolve());
   });
 
@@ -300,7 +285,6 @@ describe.skipIf(!dbUrl)('repo_standard_decide and plan update in turn (0217, int
     const b = new pg.Client({ connectionString: dbUrl });
     await Promise.all([a.connect(), b.connect()]);
     try {
-      // `a` alone holds the migration lock for its session, before either touches a table.
       await a.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
       const { lead, first } = await committed(a, async () => {
         const lead = await start(a, CU);
@@ -309,7 +293,6 @@ describe.skipIf(!dbUrl)('repo_standard_decide and plan update in turn (0217, int
 
       await a.query('BEGIN');
       await decide(a, lead.id, first, true, CU);
-      // The open approve holds the repo_standard row lock.
       await b.query('BEGIN');
       await b.query('SAVEPOINT probe');
       await asRole(b, 'runtime_owner', CU);
@@ -318,7 +301,6 @@ describe.skipIf(!dbUrl)('repo_standard_decide and plan update in turn (0217, int
       await b.query('ROLLBACK TO probe');
 
       await asRole(b, PLAN_ROLE, CU);
-      // CU has no standards of its own: a note is what stays pending.
       const args = { plan: lead.id, repo_standards: { coding: { notes: 'Another note.' } } };
       const sql = 'SELECT runtime.plan_update($1, $2::jsonb, false) AS r';
       const update = Promise.allSettled([b.query(sql, [lead.task, JSON.stringify(args)])]);

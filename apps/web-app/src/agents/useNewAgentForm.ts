@@ -17,42 +17,28 @@ import type { SetupItem } from './setupsApi';
 const FAILED = 'Could not create the agent. Check the details and try again.';
 const DELEGATES_FAILED =
   'The agent was created, but its delegation targets could not be saved. Set them from its panel.';
-/** Definition version of an agent that was just created. */
 const FIRST_VERSION = 1;
-/** The built-in definition whose agents may delegate; its form offers delegation targets. */
 const COORDINATOR = 'coordinator';
 
-/** Inputs of {@link useNewAgentForm}. */
 export interface NewAgentFormDeps {
   api: Api;
-  /** The caller's own agents (active, hidden, archived); their handles are checked as the user types. */
   ownAgents: readonly OwnAgent[];
   onUnauthorized: () => void;
-  /** Called with the created agent. */
   onCreated: (agent: Agent) => void;
-  /** The cards on offer: the user's agent definitions, then Start from scratch. */
   options: readonly StartOption[];
-  /** Key of the card to pick once it is on offer, e.g. from "Create agent from this". */
   initialChoice?: string;
 }
 
 interface FormState {
-  /** Key of the picked card (a template key or {@link SCRATCH}), or null. */
   choice: string | null;
   handle: string;
   title: string;
-  /** True once the user typed in the field, so a card pick no longer overwrites it. */
   handleEdited: boolean;
   titleEdited: boolean;
-  /** Model chosen by the user (encoded pin); null follows the catalogue default. */
   model: string | null;
-  /** Agents picked as delegation targets; used only for a coordinator. */
   delegates: string[];
-  /** True once the user ticked or unticked a target, so the coordinator preselection stops applying. */
   delegatesEdited: boolean;
-  /** The agent that was created while saving its delegation targets failed. */
   createdAgent: Agent | null;
-  /** Handle the server reported as taken. */
   serverTaken: string | null;
   submitting: boolean;
   error: string;
@@ -73,61 +59,37 @@ const INITIAL: FormState = {
   error: '',
 };
 
-/** The form as the modal renders it. */
 export interface NewAgentForm {
   choice: string | null;
-  /** True when the picked definition is the coordinator, whose agents may delegate. */
   coordinator: boolean;
   handle: string;
   title: string;
-  /** Encoded pin shown in the model picker ('' = platform default). */
   model: string;
   catalog: ModelCatalog;
-  /** Inline error of the Handle field; empty when none. */
   handleError: string;
-  /** The own agent that has the typed handle, when it is the reason the handle is taken. */
   ownMatch?: OwnAgent;
-  /** Forgets a 409 for the typed handle, after the agent that held it was deleted. */
   clearTaken: () => void;
-  /** Error of the last failed create that is not about the handle. */
   error: string;
   submitting: boolean;
-  /** True when Create may be pressed. */
   valid: boolean;
   pickChoice: (key: string) => void;
   setHandle: (handle: string) => void;
   setTitle: (title: string) => void;
   setModel: (model: string) => void;
-  /** Agents picked as delegation targets. */
   delegates: string[];
-  /** The listed setups; none while loading or when they could not be loaded. */
   setups: SetupItem[];
-  /** The listed setup of the picked card, if any. */
   setup?: SetupItem;
   setDelegates: (ids: string[]) => void;
-  /** The created agent whose delegation targets could not be saved, until the user continues. */
   createdAgent: Agent | null;
-  /** Hands the created agent to the session, after a failed delegation save. */
   finish: () => void;
   submit: () => void;
 }
 
-/**
- * Encoded pin of the catalogue's COORDINATOR default, or '' when there is none.
- * @param catalog - the loaded model catalogue.
- * @returns the encoded default pin.
- */
 export function defaultModelValue(catalog: Pick<ModelCatalog, 'models'>): string {
   const found = catalog.models?.find((m) => m.default_for.includes('COORDINATOR'));
   return found ? pinValue(found.provider, found.model) : '';
 }
 
-/**
- * Builds the POST /v1/agents body from the form.
- * @param state - picked card, handle, title and the encoded model pin.
- * @returns the request body: `template` for a definition, role `custom` for Start from scratch;
- *   provider and model are omitted for the platform default.
- */
 export function buildInput(state: {
   choice: string;
   handle: string;
@@ -149,7 +111,6 @@ export function buildInput(state: {
 
 type Patch = (change: Partial<FormState>) => void;
 
-/** Format error, else who holds the handle: one of the caller's own agents or someone else. */
 function handleStatus(state: FormState, own: readonly OwnAgent[]) {
   const formatError = validateHandle(state.handle);
   const ownMatch = formatError === null ? findOwn(own, state.handle) : undefined;
@@ -173,7 +134,6 @@ function onCreateFailed(handle: string, patch: Patch, onUnauthorized: () => void
   };
 }
 
-/** Hands a created agent on; a coordinator's picked delegation targets are saved first. */
 function afterCreate(state: FormState, deps: NewAgentFormDeps, patch: Patch) {
   return async (agent: Agent): Promise<void> => {
     if (state.choice !== COORDINATOR || state.delegates.length === 0) return deps.onCreated(agent);
@@ -218,10 +178,6 @@ function pickChoiceFor(
   };
 }
 
-/**
- * Picks `initialChoice` once its card is on offer (the definitions load after the modal opens).
- * The pick happens while rendering, so the first frame that shows the card shows it picked.
- */
 function usePreselect(deps: NewAgentFormDeps, pick: (key: string) => void): void {
   const [done, setDone] = useState(false);
   const { initialChoice, options } = deps;
@@ -231,12 +187,6 @@ function usePreselect(deps: NewAgentFormDeps, pick: (key: string) => void): void
   pick(initialChoice);
 }
 
-/**
- * Delegation targets a coordinator starts with: every active agent the picker offers.
- * @param choice - key of the picked card.
- * @param own - the caller's own agents.
- * @returns the active agents' ids for a coordinator, else none.
- */
 function preselectedDelegates(choice: string | null, own: readonly OwnAgent[]): string[] {
   if (choice !== COORDINATOR) return [];
   return own
@@ -254,7 +204,6 @@ function setters(patch: Patch) {
   };
 }
 
-/** Form state whose delegates follow the coordinator preselection until the user edits them. */
 function useFormState(own: readonly OwnAgent[]): [FormState, Patch] {
   const [picked, patch] = usePatchState<FormState>(INITIAL);
   const { choice, delegatesEdited } = picked;
@@ -262,7 +211,6 @@ function useFormState(own: readonly OwnAgent[]): [FormState, Patch] {
   return [{ ...picked, delegates }, patch];
 }
 
-/** The listed setups, loaded once; a rejected or throwing load leaves none. */
 function useSetups(api: Api): SetupItem[] {
   const [setups, setSetups] = useState<SetupItem[]>([]);
   const client = useRef(api);
@@ -279,18 +227,12 @@ function useSetups(api: Api): SetupItem[] {
   return setups;
 }
 
-/** The listed setups and the one of the picked card, if any. */
 function useSetupChoice(deps: NewAgentFormDeps, choice: string | null) {
   const setups = useSetups(deps.api);
   const option = deps.options.find((o) => o.key === choice);
   return { setups, setup: option && setups.find((setup) => setup.key === option.setupKey) };
 }
 
-/**
- * State and actions of the New agent form.
- * @param deps - backend client, handles in use and callbacks.
- * @returns the form.
- */
 export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
   const { api, ownAgents, onUnauthorized, onCreated } = deps;
   const [state, patch] = useFormState(ownAgents);

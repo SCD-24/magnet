@@ -1,5 +1,3 @@
-//! Verification of Policy Guard execution tokens and the key receiver shared by the services that check them.
-
 pub mod action;
 pub mod input;
 mod input_exec;

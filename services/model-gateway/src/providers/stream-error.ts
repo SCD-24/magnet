@@ -38,15 +38,6 @@ function deriveStatus(err: StreamErrorShape): number | undefined {
   return lookup(ANTHROPIC_STATUS, anthropicType) ?? openAiStatus(err);
 }
 
-/**
- * Give an in-stream provider error an HTTP-style `status`. SDKs raise errors
- * sent inside a stream with `status === undefined`, which the retry logic
- * cannot classify; this maps the error type/code to a status. Errors that
- * already carry a numeric status, or that are unrecognised, are returned
- * untouched. The error message is never read or copied.
- * @param err - the thrown value.
- * @returns the same value, with `status` set when one could be derived.
- */
 export function withStreamStatus(err: unknown): unknown {
   if (typeof err !== 'object' || err === null) return err;
   const shape = err as StreamErrorShape;

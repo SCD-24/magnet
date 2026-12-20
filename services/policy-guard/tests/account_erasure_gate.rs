@@ -1,7 +1,3 @@
-//! The account-status rule of a proposal end to end (DB-gated on `DATABASE_URL`, #1430 E2): while
-//! the task's owner is `erasure_pending`, every action, single or batch, is a BLOCK at
-//! `hard_rules` (`account_erasure_pending`) and nothing is dispatched; every other status is
-//! decided as before; a registry that cannot be read fails the proposal.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -16,10 +12,8 @@ use tonic::Code;
 
 const REASON: &str = "account_erasure_pending";
 
-/// An outcome, stage and reason.
 type Verdict = (Outcome, String, String);
 
-/// A harness and a seeded task whose owner has `status`.
 async fn setup(status: &str) -> Option<(Harness, Seed)> {
     let pool = connect().await?;
     let seed = Seed::new(pool.clone()).await;
@@ -28,7 +22,6 @@ async fn setup(status: &str) -> Option<(Harness, Seed)> {
     Some((h, seed))
 }
 
-/// The verdict of `req` on the single path.
 async fn verdict(h: &Harness, req: ActionRequest) -> Verdict {
     let caller = req.agent_id.clone();
     let out = propose_action(&h.deps, &caller, req).await.unwrap();
@@ -72,7 +65,6 @@ async fn the_block_is_recorded_as_a_decision_and_a_cancel_lifts_it() {
     let before = seed.count_rows("policy.policy_decision").await;
     assert_eq!(verdict(&h, seed.request()).await, refused());
     assert_eq!(seed.count_rows("policy.policy_decision").await, before + 1);
-    // The erasure request is cancelled: the registry answers `approved` again.
     h.users.link_with_status("subject", &seed.user, "approved");
     assert_eq!(verdict(&h, seed.request()).await.0, Outcome::Allow);
     seed.cleanup().await;

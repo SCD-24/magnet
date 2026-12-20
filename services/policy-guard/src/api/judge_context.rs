@@ -1,14 +1,8 @@
-//! What the judge is told beside the action: the user's own request that started the run, and the
-//! acting agent's handle. Both are read only when the judge is called, and a failed read sends
-//! the field empty: the call is still judged.
-
 use guard_proto::guard::v1::GetAgentPrincipalRequest;
 
 use super::decide::judge_goal;
 use super::propose::Call;
 
-/// The run's original user request as sent to the judge: empty when there is none or it is the
-/// task goal itself; else cut like the goal ([`judge_goal`]).
 fn sent_request(root: Option<&str>, goal: Option<&str>) -> String {
     match root {
         Some(root) if Some(root) != goal => judge_goal(Some(root)),
@@ -16,18 +10,15 @@ fn sent_request(root: Option<&str>, goal: Option<&str>) -> String {
     }
 }
 
-/// [`sent_request`] of a lookup; a failed lookup sends nothing.
 fn request_or_empty(found: Result<Option<String>, sqlx::Error>, goal: Option<&str>) -> String {
     found.map_or_default(|root| sent_request(root.as_deref(), goal))
 }
 
 impl Call<'_> {
-    /// `(original_user_request, agent_handle)` for the judge request.
     pub(super) async fn judge_context(&self) -> (String, String) {
         tokio::join!(self.original_user_request(), self.agent_handle())
     }
 
-    /// The root user message of the task's run. A routine task has none, and the run is not read.
     async fn original_user_request(&self) -> String {
         if self.tp.routine_id.is_some() {
             return String::new();
@@ -40,7 +31,6 @@ impl Call<'_> {
         request_or_empty(found, self.tp.goal.as_deref())
     }
 
-    /// The acting agent's handle, from the batch's principal when prefetched.
     async fn agent_handle(&self) -> String {
         let principal = if let Some(p) = self.pre {
             p.principal.clone()

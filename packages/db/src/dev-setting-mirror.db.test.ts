@@ -5,10 +5,6 @@ import { restoreOldDevSettings } from './__fixtures__/old-dev-settings.js';
 import { PLAN_OWNER_ROLE, asOwner, asRole, planTx } from './__fixtures__/plan.js';
 import { REPO_KEY, insertRow } from './__fixtures__/repo-checks.js';
 
-/**
- * 0218 dropped the three old settings tables and the mirror; an installation upgrading from
- * before 0207 still runs 0207 with them. Each case runs on that state, rebuilt in its transaction.
- */
 const oldTx = (fn: (c: pg.Client) => Promise<void>): Promise<void> =>
   planTx(async (c) => {
     await restoreOldDevSettings(c);
@@ -31,7 +27,6 @@ const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 type Row = Record<string, unknown>;
 type Scope = 'user' | 'agent' | 'repo';
 
-/** Writes one store row of `user` as the owner, as the later Platform API function will. */
 async function put(
   c: pg.Client,
   user: string,
@@ -43,10 +38,8 @@ async function put(
   await c.query(PUT_SQL, [user, scope, scopeId, key, JSON.stringify(value)]);
 }
 
-/** Reads `sql` as the owner under `user`. */
 const read = (c: pg.Client, user: string, sql: string): Promise<Row[]> => asOwner(c, user, sql);
 
-/** The store rows of `user`, as [scope, scope_id, key, value]. */
 async function store(c: pg.Client, user: string): Promise<unknown[][]> {
   return (await read(c, user, STORE_SQL)).map((r) => [
     r['scope'],
@@ -56,7 +49,6 @@ async function store(c: pg.Client, user: string): Promise<unknown[][]> {
   ]);
 }
 
-/** Row counts of the store and the three old tables of `user`. */
 async function counts(c: pg.Client, user: string): Promise<number[]> {
   const out: number[] = [];
   for (const t of ['dev_setting', ...OLD_TABLES]) {

@@ -26,12 +26,6 @@ type Render = (props: ViewProps, row?: string) => ReactNode;
 
 const ALWAYS: ReadonlyArray<SettingsPageId> = ['account', 'appearance', 'about'];
 
-/**
- * The settings pages the viewer may open: the personal pages, each page whose client is given,
- * and People and License for admins.
- * @param props - the app's clients and session.
- * @returns the page ids, for the sidebar.
- */
 export function availableSettingsPages(props: Props): SettingsPageId[] {
   const offered: Array<[SettingsPageId, unknown]> = [
     ['agents', props.agentTemplates],
@@ -50,12 +44,6 @@ export function availableSettingsPages(props: Props): SettingsPageId[] {
   return [...ALWAYS, ...given];
 }
 
-/**
- * Whether the open settings page can be shown. People is shown to anyone when its client is
- * given: non-admins get its 403 page.
- * @param props - the app's clients, session and settings route.
- * @returns true when a settings page covers the chat.
- */
 export function settingsShown(props: Props): boolean {
   const { page } = props.settingsRoute;
   if (page === undefined) return false;
@@ -63,17 +51,14 @@ export function settingsShown(props: Props): boolean {
   return availableSettingsPages(props).includes(page);
 }
 
-/** Opens Shared files from the Computer page; undefined when the app has no Shared files view. */
 function openSharedFor(props: ViewProps): (() => void) | undefined {
   if (!props.sharedFiles) return undefined;
   return () => {
     props.sharedRoute.show();
-    // The address is /shared by now, so leaving adds no history entry; the files title takes focus.
     props.settingsRoute.leave();
   };
 }
 
-/** Opens the Tools page from the Skills page; undefined when the app has no Tools page. */
 function openToolsFor(props: ViewProps): (() => void) | undefined {
   if (!props.tools) return undefined;
   return () => props.settingsRoute.show('tools');
@@ -206,16 +191,10 @@ const PAGES: Record<SettingsPageId, Render> = {
   ),
 };
 
-/** The row the address names (`#row`), if any. */
 function rowInAddress(): string | undefined {
   return window.location.hash.replace(/^#/, '') || undefined;
 }
 
-/**
- * The settings area: the grouped sidebar and the open page, when one is open and offered.
- * @param props - the app's clients, session, routes and handlers.
- * @returns the area, or null when no settings page shows.
- */
 export function SettingsView(props: ViewProps) {
   const { settingsRoute } = props;
   const page = settingsRoute.page;

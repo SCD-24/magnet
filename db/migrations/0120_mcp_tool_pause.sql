@@ -1,13 +1,3 @@
--- Owning component: operational-store (schema tools; additive, idempotent).
--- 1. tools.tool_version.status gains 'paused' next to the values 0011 allows.
--- 2. tools.mcp_server.last_refreshed_at records the last successful tools/list refresh; NULL = never.
--- 3. tools.list_mcp_servers_due(p_due_before, p_limit) enumerates active custom (not listed, so
---    listed_id IS NULL, 0117) MCP servers whose last refresh is missing or older than p_due_before,
---    across tenants, for the registry's refresh sweep. mcp_server is FORCE RLS, so even its owner is
---    filtered by tenant_isolation; mcp_server_due_lookup lets tools_owner SELECT only, and only while
---    current_user = 'tools_owner', which holds inside SECURITY DEFINER functions owned by
---    tools_owner (or an explicit SET ROLE), never in an ordinary tenant session. EXECUTE only for
---    tool_registry_service.
 ALTER TABLE tools.tool_version DROP CONSTRAINT IF EXISTS tool_version_status_check;
 ALTER TABLE tools.tool_version ADD CONSTRAINT tool_version_status_check
   CHECK (status IN ('approved', 'pending_approval', 'revoked', 'paused'));

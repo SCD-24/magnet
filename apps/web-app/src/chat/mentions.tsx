@@ -11,15 +11,12 @@ const LIST_ID = 'composer-mentions';
 const TOKEN = /(^|\s)@(?<query>[a-z0-9-]*)$/i;
 const ANY_MENTION = /(^|\s)@[a-z0-9-]+/i;
 
-/** Whether the text @mentions anybody. */
 export function hasMention(text: string): boolean {
   return ANY_MENTION.test(text);
 }
 
 interface Token {
-  /** Index of the '@'. */
   start: number;
-  /** Caret position, the end of the partial handle. */
   end: number;
   query: string;
 }
@@ -35,16 +32,12 @@ function optionId(index: number): string {
   return `${LIST_ID}-${String(index)}`;
 }
 
-/** What Composer needs from the mention autocomplete. */
 export interface MentionControl {
   options: readonly string[];
   active: number;
   open: boolean;
-  /** Handles pointer selection of an option. */
   choose: (handle: string) => void;
-  /** Call with the text and caret after a change or click. */
   onCaret: (text: string, caret: number) => void;
-  /** Returns true when the key was consumed by the open list. */
   onKeyDown: (event: KeyboardEvent) => boolean;
   inputProps: TextareaHTMLAttributes<HTMLTextAreaElement>;
 }
@@ -59,7 +52,6 @@ const KEY_ACTIONS: Readonly<Record<string, KeyAction>> = {
   Tab: 'choose',
 };
 
-/** Restores the caret after the controlled textarea re-renders with an inserted mention. */
 function useCaret(value: string, input: RefObject<HTMLTextAreaElement | null>) {
   const caret = useRef<number | null>(null);
   useLayoutEffect(() => {
@@ -70,7 +62,6 @@ function useCaret(value: string, input: RefObject<HTMLTextAreaElement | null>) {
   return caret;
 }
 
-/** The partial token before the caret, the highlighted option and the handles it filters. */
 function useMentionOptions(handles: readonly string[] | undefined) {
   const [token, setToken] = useState<Token | null>(null);
   const [active, setActive] = useState(0);
@@ -113,15 +104,6 @@ function inputAttributes(
   };
 }
 
-/**
- * Mention autocomplete state for a textarea: the partial '@handle' before the caret filters the
- * given handles; choosing one replaces the partial with '@handle '.
- * @param handles - the only handles offered (a room's members); undefined disables the list.
- * @param value - current text.
- * @param setValue - replaces the text.
- * @param input - the textarea, to place the caret after an insertion.
- * @returns state and handlers.
- */
 export function useMentions(
   handles: readonly string[] | undefined,
   value: string,
@@ -146,11 +128,6 @@ export function useMentions(
   return { options, active, open, choose, onCaret, onKeyDown, inputProps };
 }
 
-/**
- * The listbox of mention options above the composer box.
- * @param props - the control from useMentions.
- * @returns the list, or nothing while closed.
- */
 export function MentionList({ control }: { control: MentionControl }) {
   if (!control.open) return null;
   return (

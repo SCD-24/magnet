@@ -1,7 +1,3 @@
-/**
- * Every devflow command, in order: a pinned copy of `COMMANDS` in crates/devflow/src/cli.rs.
- * A skill text writes one as `devflow <command>`.
- */
 export const DEVFLOW_COMMANDS = [
   'doctor',
   'map',

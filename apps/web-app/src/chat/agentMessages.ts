@@ -3,14 +3,12 @@ import { messageKind } from './actionVerb';
 import type { ChatState, Turn } from './chatTypes';
 import { belongsToThread } from './messageThread';
 
-/** Inserts an agent message before the first later one, so messages sort by id (a ULID). */
 function insertByMessageId(turns: Turn[], turn: Turn): Turn[] {
   const later = turns.findIndex((other) => other.role === 'agent-message' && other.id > turn.id);
   if (later === -1) return [...turns, turn];
   return [...turns.slice(0, later), turn, ...turns.slice(later)];
 }
 
-/** Adds an agent-to-agent message of this thread to the turns, once per message id. */
 export function applyAgentMessage(
   state: ChatState,
   item: AgentMessageItem,

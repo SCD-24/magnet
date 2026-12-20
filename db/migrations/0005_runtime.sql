@@ -1,4 +1,3 @@
--- Owning component: operational-store (schema runtime).
 CREATE TABLE IF NOT EXISTS runtime.task (
   id public.ulid PRIMARY KEY,
   owner_agent_id public.ulid NOT NULL,

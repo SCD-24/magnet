@@ -42,11 +42,6 @@ function connectionCalls(config: ApiConfig): Omit<ModelProvidersApi, keyof Decis
   };
 }
 
-/**
- * Model provider connection calls against platform-api, with the decision routing calls.
- * @param config - base URLs and token getter.
- * @returns the model provider client.
- */
 export function modelProvidersApi(config: ApiConfig): ModelProvidersApi {
   return { ...connectionCalls(config), ...decisionsApi(config) };
 }

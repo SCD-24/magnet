@@ -1,16 +1,3 @@
--- Owning component: operational-store (sub-agents: spawned child tasks with a frozen tool ceiling,
--- and an exclusive per-tree desktop hold; additive, idempotent).
--- 1. runtime.sub_agent: one row per spawned sub-agent, tenant-isolated by user_id like
---    runtime.task (0005). runtime_service writes it; platform_api_reader reads it (as it reads
---    runtime.task, 0012). skills is the snapshot taken at spawn.
--- 2. policy.policy_decision and policy.approval carry the nullable sub_agent_id that acted.
--- 3. runtime.sub_agent_desktop_hold: at most one sub-agent per root task holds the desktop.
---    policy.claim_desktop takes it atomically; runtime_service releases it by deleting the row.
--- 4. policy.task_sub_agent, policy.running_sub_agent_count and policy.total_sub_agent_count:
---    SECURITY DEFINER lookups owned by runtime_owner, EXECUTE only for policy_owner (as
---    policy.task_principal, 0094). They filter on app.user_id themselves. The running count is
---    the rows still running under a root task; the total count is every row ever created under
---    it, whatever its status or depth.
 CREATE TABLE IF NOT EXISTS runtime.sub_agent (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,
@@ -45,7 +32,6 @@ GRANT SELECT ON runtime.sub_agent TO platform_api_reader;
 
 ALTER TABLE policy.policy_decision ADD COLUMN IF NOT EXISTS sub_agent_id public.ulid;
 ALTER TABLE policy.approval ADD COLUMN IF NOT EXISTS sub_agent_id public.ulid;
--- platform-api lists approvals with the sub-agent that asked; its reader role has column grants only.
 GRANT SELECT (sub_agent_id) ON policy.approval TO platform_api_reader;
 
 CREATE TABLE IF NOT EXISTS runtime.sub_agent_desktop_hold (

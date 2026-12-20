@@ -38,7 +38,6 @@ const PASS = { command: 'pnpm test', exit_code: 0 };
 const UNMERGED = 'plan_branch_unmerged';
 const LEFT_CAP = 40;
 const LEFT_SQL = 'SELECT runtime.plan_left($1, $2::jsonb) AS r';
-/** Creation times of seeded rows: inside one transaction now() does not move. */
 const EARLY = '2020-01-01T00:00:00Z';
 const LATE = '2020-01-02T00:00:00Z';
 const FUTURE = '2999-01-01T00:00:00Z';
@@ -55,7 +54,6 @@ interface Left {
   state: string;
 }
 
-/** Creates a plan of AGENT with tasks t1 and t2 in wave 1 and starts t1. */
 async function start(c: pg.Client): Promise<Plan> {
   const task = await seedTask(c, U, AGENT);
   const args = createArgs({ tasks: [taskItem('t1'), taskItem('t2')] });
@@ -64,19 +62,16 @@ async function start(c: pg.Client): Promise<Plan> {
   return { task, id: res.plan.id };
 }
 
-/** Seeds a sub-agent row of t1 with a worktree unless `row` says otherwise. */
 function seedRow(c: pg.Client, plan: Plan, row: Partial<WorkspaceRow> = {}): Promise<string> {
   const full = { planId: plan.id, planTaskId: 't1', state: 'kept', createdAt: EARLY, ...row };
   return seedWorkspaceSubAgent(c, U, AGENT, full);
 }
 
-/** The verify of wave 1 by the lead. */
 function verifyCall(plan: Plan): { fn: 'record_checks'; taskId: string; args: PlanArgs } {
   const args = { plan: plan.id, scope: 'wave', wave: 1, commit: SHA, checks: [PASS] };
   return { fn: 'record_checks', taskId: plan.task, args };
 }
 
-/** Expects the verify of wave 1 to pass, then starts t1 again for the next case. */
 async function passes(c: pg.Client, plan: Plan): Promise<void> {
   const call = verifyCall(plan);
   const res = await callPlan<{ passed: boolean; done: string[] }>(
@@ -90,7 +85,6 @@ async function passes(c: pg.Client, plan: Plan): Promise<void> {
   await setTaskStatus(c, U, plan.id, 't1', 'started');
 }
 
-/** Sets the workspace state of a seeded row as the table owner. */
 async function setState(c: pg.Client, id: string, state: string): Promise<void> {
   await asOwner(c, U, 'UPDATE runtime.sub_agent SET workspace_state = $2 WHERE id = $1', [
     id,
@@ -98,14 +92,12 @@ async function setState(c: pg.Client, id: string, state: string): Promise<void> 
   ]);
 }
 
-/** Calls `runtime.plan_left` as the agent worker from `task`. */
 async function left(c: pg.Client, task: string, args: PlanArgs): Promise<{ left: Left[] }> {
   await asRole(c, PLAN_ROLE, U);
   const res = await c.query<{ r: { left: Left[] } }>(LEFT_SQL, [task, JSON.stringify(args)]);
   return res.rows[0]!.r;
 }
 
-/** Expects `runtime.plan_left` from `task` to be refused with `code`. */
 async function leftRefused(c: pg.Client, task: string, args: PlanArgs, code: string) {
   await c.query('SAVEPOINT left_refused');
   await expect(left(c, task, args)).rejects.toMatchObject({

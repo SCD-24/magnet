@@ -1,20 +1,3 @@
-//! `ExecuteFileAction`: the `files@1` tool (read, list, write, delete) on the agent's own folder
-//! `agents/<agent_id>/` of the user's shared folder. `read` and `list` also accept a path with a
-//! single leading `/`, relative to the user's whole shared root (other agents' folders included;
-//! results then show `/`-prefixed paths, but only while the agent's live computer settings give
-//! it shared files: an isolated agent with `shared_enabled` off gets `path_outside_agent_folder`);
-//! `write`, `edit` and `delete` accept it too (same gate) but only within the agents' write scope
-//! (the own folder, or `/rooms/<room_id>/` of a room the agent is in; see [`write_scope`]). `view` reads a chat attachment by pinned
-//! reference (see [`attachment`]); `read` and `list` never show the `uploads/` it lives in.
-//! The runtime re-checks the Policy Guard's
-//! decision exactly as for computer actions (same refusal reasons, claim and audit events, and
-//! the same refusal while the user holds the input lock) but needs no VM. Expected failures
-//! (`not_found`, `version_conflict`, `quota_exceeded`, `too_large`, `not_text`,
-//! `path_outside_agent_folder`, `attachment_refused`, `image_too_large`, `pdf_too_large`,
-//! `invalid_pattern`, `edit_not_found`, `edit_ambiguous`) are returned as `{"error": code}` results so the model can act
-//! on them.
-
-// `tonic::Status` is the error type of every gRPC-facing call.
 #![allow(clippy::result_large_err)]
 
 mod access;
@@ -56,42 +39,25 @@ pub use parse::{action_of, folder_of, Action, Edit, Search};
 use parse::{scope_list, scope_read, shown};
 pub use store::{FileLimits, FileStore, FileWrite, Removed, Written};
 
-/// Prefix of the tool references this module executes.
 pub const TOOL_PREFIX: &str = "files@1:";
-/// Largest `content` of a write (256 KiB).
 pub const MAX_WRITE_BYTES: usize = 256 * 1024;
-/// Largest object a read fetches (1 MiB).
 pub const MAX_FETCH_BYTES: usize = 1024 * 1024;
-/// Most characters one read returns; a page is shorter when escaping would not fit the model.
 pub const MAX_READ_CHARS: usize = 24_000;
-/// Most entries one list returns.
 pub const LIST_PAGE: usize = 100;
-/// Event appended when a file is created.
 pub const EVENT_CREATED: &str = "shared_file.created";
-/// Event appended when a file is replaced.
 pub const EVENT_UPDATED: &str = "shared_file.updated";
-/// Event appended when a file is deleted.
 pub use crate::shared::EVENT_DELETED;
-/// Error code: the path leaves the agent's folder.
 pub const PATH_OUTSIDE: &str = "path_outside_agent_folder";
 
-/// Value-free summary of how one executed action ended: the call's shape (names only), whether
-/// it succeeded, a coarse error class, and how long it took. Never holds a command, path,
-/// argument or reply value.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct OutcomeSummary {
-    /// Program or tool and the names (flags, kinds, actions) it was called with.
     pub call_shape: CallShape,
-    /// `ok` or `error`.
     pub status: &'static str,
-    /// Coarse class of a failure (`exit:N`, `timed_out`, `rpc:<code>`, a files error code).
     pub error_class: Option<String>,
-    /// Wall-clock milliseconds the execution took.
     pub duration_ms: u64,
 }
 
 impl OutcomeSummary {
-    /// The summary as JSON; infallible.
     pub(crate) fn to_json(&self) -> Value {
         json!({
             "call_shape": serde_json::to_value(&self.call_shape).unwrap_or(Value::Null),
@@ -102,7 +68,6 @@ impl OutcomeSummary {
     }
 }
 
-/// Shape of a call made by tool `tool` with the single name `name`.
 pub(crate) fn named_shape(tool: &str, name: &str) -> CallShape {
     CallShape {
         program: tool.to_string(),
@@ -112,8 +77,6 @@ pub(crate) fn named_shape(tool: &str, name: &str) -> CallShape {
     }
 }
 
-/// The summary of a finished `files@1` action: `{tool: "files", names: [action]}`; a result
-/// carrying `{"error": code}` or a failed call is an error.
 fn file_summary(action: &Action, done: &Result<Value, Status>, duration_ms: u64) -> OutcomeSummary {
     let name = match action {
         Action::Read { .. } => "read",
@@ -139,12 +102,9 @@ fn file_summary(action: &Action, done: &Result<Value, Status>, duration_ms: u64)
     }
 }
 
-/// How an execution ended.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FileOutcome {
-    /// The action ran; the value is its result or `{"error": code}`.
     Result(Value),
-    /// An earlier call already ran it; the recorded redacted summary.
     Replayed(String),
 }
 
@@ -159,7 +119,6 @@ fn content_type_for(path: &str) -> &'static str {
     }
 }
 
-/// Executes `files@1` actions.
 pub struct FileActions {
     actions: Arc<dyn ActionStore>,
     files: Arc<dyn FileStore>,
@@ -171,8 +130,6 @@ pub struct FileActions {
 }
 
 impl FileActions {
-    /// Creates the executor; without `objects` every call fails with `UNAVAILABLE`. `control` is
-    /// the lifecycle's control service, so a user hold refuses file actions too.
     #[must_use]
     pub fn new(
         actions: Arc<dyn ActionStore>,
@@ -194,17 +151,6 @@ impl FileActions {
         }
     }
 
-    /// Carries out `action` for `req.agent_id`, but only under an action token verified on
-    /// arrival that had not expired, for a decision neither superseded nor executed before, and the user
-    /// must not hold the input lock (a pending request does not block). A refusal
-    /// executes nothing and is audited. A backend failure before anything was persisted (a read,
-    /// a list, or storing the new object) releases the claim, so the same request may retry. A
-    /// failure of the write or remove transaction (its commit may have landed) or a missing
-    /// object fails the call and consumes the decision (`execution_failed`). A result, expected
-    /// failures included, consumes the decision and is recorded durably: when it cannot be, the
-    /// call answers `INTERNAL` (`audit_not_recorded`) instead of the result. A decision that already executed is not run again: the call answers
-    /// [`FileOutcome::Replayed`].
-    /// `UNAVAILABLE` (`files_unavailable`) without an object store, before anything is claimed.
     pub async fn execute(
         &self,
         req: &ActionRequest,
@@ -235,7 +181,6 @@ impl FileActions {
                 return Err(e.into());
             }
             Err(Fail::Consumed(e)) => {
-                // A missing audit is logged by `finish_durably`; the call answers the failure.
                 let status = Status::from(e);
                 let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
                 let summary = file_summary(action, &Err(status.clone()), duration_ms);
@@ -411,7 +356,6 @@ impl FileActions {
             size_bytes,
             content_type: content_type.to_string(),
             expected_version,
-            // A root write is bounded by the user quota only: its empty folder spans every file.
             folder_quota: if shared {
                 self.limits.user_quota
             } else {
@@ -435,15 +379,11 @@ impl FileActions {
                     self.discard(objects, &object_key).await;
                     Err(Fail::Expected(code))
                 }
-                // The row may refer to the new object: keep it (at worst an orphan).
                 fail => Err(fail),
             },
         }
     }
 
-    /// Removes an object nothing refers to; a failure only leaves an orphan. The log line carries
-    /// the store's error text and never the key: it holds the user's id, and the error text is
-    /// kept free of the URL by the store.
     async fn discard(&self, objects: &dyn ObjectStore, key: &str) {
         if let Err(e) = objects.delete_object(key, self.clock.now_secs()).await {
             tracing::warn!(error = %e, "object not removed");

@@ -1,28 +1,7 @@
--- Owning component: operational-store (plan rules for parallel work; additive, idempotent).
--- Creates or replaces functions and sets their owner and grants; takes no table lock, so it can
--- be run again at any time.
--- 1. runtime.plan_path_norm and runtime.plan_paths_overlap: plain IMMUTABLE helpers, EXECUTE for
---    runtime_service (agent-runtime checks the files of a sub-agent it spawns against the tasks of
---    the sub-agents of the plan still running).
--- 2. runtime.plan_wave_overlap and runtime.plan_task_unmerged: plain helpers, granted to nobody.
--- 3. runtime.plan_put_tasks (0179) gains one refusal, 'plan_files_overlap': two tasks of one wave
---    that are not done name the same file. The check runs on every call, also without new tasks.
---    runtime.plan_update_tasks (0179) runs it again after reopen_tasks: a reopened task counts.
--- 4. runtime.plan_record_checks (0181) gains one refusal, 'plan_branch_unmerged': a task in the
---    scope of the verify has a newest sub-agent worktree that is not merged or removed.
--- 5. runtime.plan_left: the lead lists the sub-agent worktrees of a plan that are left.
--- Signatures and results of the replaced functions are unchanged. Nothing here locks anything new:
--- plan_record_checks still takes the plan row first and only reads runtime.sub_agent.
-
--- 1. A path with every run of `/` made one `/` and every `.` segment dropped (a leading `./`
--- included). A trailing `/` (a folder claim) is kept; an empty result names the whole tree.
 CREATE OR REPLACE FUNCTION runtime.plan_path_norm(p text) RETURNS text
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT substr(regexp_replace(regexp_replace('/' || p, '/+', '/', 'g'), '/\.(?=/|$)', '', 'g'), 2)
 $$;
--- Whether two JSON arrays of paths name a common file. Two normalised paths clash when they are
--- equal or when one ends in `/` and the other starts with it. A path with a `..` segment, or one
--- that is empty after normalising, clashes with every path. False when either array is empty.
 CREATE OR REPLACE FUNCTION runtime.plan_paths_overlap(a jsonb, b jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT EXISTS (
@@ -34,10 +13,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public AS $$
       OR (right(r.n, 1) = '/' AND starts_with(l.n, r.n)))
 $$;
 
--- 2. Whether two tasks of the plan in one wave, both not done, name a common file (files and
--- shared_files of each), by the rule of plan_paths_overlap. Each path is normalised once; equal
--- paths meet in a join on (wave, path), and only folder claims and paths that clash with every
--- path are compared with the other paths of their wave.
 CREATE OR REPLACE FUNCTION runtime.plan_wave_overlap(p_plan_id public.ulid, p_user public.ulid)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   WITH p AS (
@@ -50,8 +25,6 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, publi
                WHERE x.wild OR (right(x.n, 1) = '/' AND starts_with(y.n, x.n)))
 $$;
 
--- 3. Inserts new tasks (TASK_ITEM objects) with the given taint, after the tasks the plan holds.
--- Then, on every call, 'plan_files_overlap' when two not-done tasks of one wave name one file.
 CREATE OR REPLACE FUNCTION runtime.plan_put_tasks(
   p_plan_id public.ulid, p_user public.ulid, p_tasks jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -80,8 +53,6 @@ BEGIN
     RAISE EXCEPTION 'plan_files_overlap';
   END IF;
 END $$;
--- Part 5 of plan_update (0179), unchanged but for one step: after reopen_tasks, a done task made
--- open counts again, so 'plan_files_overlap' when it shares a file with a task of its wave.
 CREATE OR REPLACE FUNCTION runtime.plan_update_tasks(
   p_plan runtime.plan, p_args jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -118,10 +89,6 @@ BEGIN
   WHERE id = p_plan.id AND user_id = p_plan.user_id;
 END $$;
 
--- 4. Whether the newest sub-agent worktree of a plan task is still to be merged: the newest task
--- row (a sub-agent of the task, no reviewer, with a repository workspace, whose parent is not a
--- sub-agent of the same plan task: such a child is a helper of its parent) is pending, ready,
--- kept, conflict or uncommitted, and the lead did not block the task after it was created.
 CREATE OR REPLACE FUNCTION runtime.plan_task_unmerged(
   p_plan_id public.ulid, p_user public.ulid, p_task text)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
@@ -139,9 +106,6 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, publi
     ORDER BY s.created_at DESC, s.id DESC LIMIT 1), false)
 $$;
 
--- 5. plan_record_checks -> {passed, done, attempts, escalate, plan}: the `verify` action. The
--- lead stores the checks it ran itself on the started tasks of one wave or of the whole plan.
--- 'plan_branch_unmerged' when one of those tasks has a sub-agent worktree still to be merged.
 CREATE OR REPLACE FUNCTION runtime.plan_record_checks(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
@@ -173,12 +137,6 @@ BEGIN
     NOT jsonb_path_exists(p_args->'checks', '$[*].exit_code ? (@ != 0)'));
 END $$;
 
--- 6. plan_left -> {left: [{task, branch, path, state}]}: the sub-agent worktrees of a plan in any
--- status that are left: ready, kept, conflict or uncommitted, and failed ones with a repository
--- (the VM may have made the worktree before the failure was recorded; such a row never stored
--- its names, so they are the fixed names the VM gives a sub-agent's worktree). Oldest first, at
--- most 40. Only ids, runtime-made paths and branch names: no model text, so no taint flag.
--- VOLATILE: plan_load records the link of the reading task.
 CREATE OR REPLACE FUNCTION runtime.plan_left(p_task_id public.ulid, p_args jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public AS $$
@@ -202,7 +160,6 @@ BEGIN
           ORDER BY x.created_at, x.id LIMIT 40) s), '[]'::jsonb));
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN

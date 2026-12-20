@@ -16,7 +16,6 @@ function ended(id: string, type: string, taskId: string): ThreadItem {
   return { id, type, task_id: taskId, payload };
 }
 
-/** Opened on a window where task T1, begun before it (E01), fails (E06); older history before C1. */
 async function openedOnFailure(
   window: ThreadItem[] = [reply('E05'), ended('E06', 'task.failed', 'T1')],
 ) {

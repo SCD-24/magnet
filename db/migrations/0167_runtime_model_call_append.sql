@@ -1,8 +1,3 @@
--- Owning component: operational-store (adds step.model_call to runtime_insert_types; additive,
--- idempotent). The policy is re-created from its newest definition (0148) with every predicate
--- kept and one branch added: agent-runtime may append step.model_call at untrusted trust, the same
--- trust Agent Worker uses for it (0012). No other type or trust level is widened.
-
 DROP POLICY IF EXISTS runtime_insert_types ON event_log.event;
 CREATE POLICY runtime_insert_types ON event_log.event
   AS RESTRICTIVE FOR INSERT TO runtime_service

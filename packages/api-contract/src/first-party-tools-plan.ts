@@ -1,6 +1,3 @@
-/**
- * The `plan` tool seed: its schema, description and risk classes, built on the plan contract.
- */
 import {
   CHECK_PROPOSAL,
   CHECK_RESULT,
@@ -37,7 +34,6 @@ import {
   PLAN_TEXT_MAX,
 } from './plan.js';
 
-/** Most checks one proposal carries: the setup check and every other tier. */
 const CHECK_PROPOSALS_PER_CALL = CHECKS_MAX_SETUP + CHECKS_MAX_OTHER;
 
 const REPO = {
@@ -55,7 +51,6 @@ const NEW_TASKS = {
   description: 'The tasks, each in a wave.',
 };
 
-/** The plan fields create sets and update may change. */
 const PLAN_FIELDS: Record<string, unknown> = {
   goal: text(PLAN_TEXT_MAX, 'What the change achieves.'),
   out_of_scope: text(PLAN_TEXT_MAX, 'What the change leaves alone.'),
@@ -67,7 +62,6 @@ const PLAN_FIELDS: Record<string, unknown> = {
   risk: RISK_FLAGS,
 };
 
-/** One action's entry: description, destination and an object input schema. */
 function action(
   description: string,
   properties: Record<string, unknown>,
@@ -248,17 +242,14 @@ const ACTIONS: Record<string, Record<string, unknown>> = {
   ),
 };
 
-/** The `plan` tool schema: one entry per plan action, in PLAN_ACTIONS order. */
 export const PLAN_SCHEMA: Record<string, unknown> = {
   allowed_domains: [PLAN_DESTINATION],
   actions: Object.fromEntries(PLAN_ACTIONS.map((row) => [row.name, ACTIONS[row.name]])),
 };
 
-/** Model-facing description of the `plan` tool. */
 export const PLAN_DESCRIPTION =
   'A plan is how you organise a code change in a repository: the goal, the tasks in waves, the checks, the review and the shipping. It is your record across tasks, so read it before you start and keep it current as you work.';
 
-/** Risk class per `plan` action. */
 export const PLAN_RISK_CLASSES: Record<string, string> = Object.fromEntries(
   PLAN_ACTIONS.map((row) => [row.name, row.risk]),
 );

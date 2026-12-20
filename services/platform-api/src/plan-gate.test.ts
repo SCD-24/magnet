@@ -18,7 +18,6 @@ const ACK_URL = `/v1/plans/${PLAN}/gate/acknowledge`;
 const GATE_URL = `/v1/agents/${AGENT}/dev-gate`;
 const SET_SQL = 'SELECT runtime.dev_agent_setting_set($1, $2, $3)';
 
-/** A refusal as the pg driver raises it for RAISE EXCEPTION. */
 const refusal = (message: string) => Object.assign(new Error(message), { code: 'P0001' });
 
 interface Switches {
@@ -26,11 +25,6 @@ interface Switches {
   force_with_lease: boolean;
 }
 
-/**
- * A pool that keeps the agent's own switches like the store does and answers their effective
- * values; without an own require_gate that is `userGate`, the user's value. `ack` answers the ack
- * function.
- */
 function pool(
   start: Partial<Switches> = {},
   ack: () => unknown = () => [{ r: { state: 'passed' } }],
@@ -58,7 +52,6 @@ function pool(
   return { ...p, state };
 }
 
-/** Deps whose registry owns the agent, or answers NotFound for it (`owned` false). */
 function deps(p: ReturnType<typeof fakePool>, owned = true, flag = true): PlanGateDeps {
   const getAgent = owned
     ? vi.fn(() => Promise.resolve({}))
@@ -72,7 +65,6 @@ function request(method: string, url: string, body: unknown) {
   return Object.assign(Readable.from(raw), { method, url }) as unknown as IncomingMessage;
 }
 
-/** Sends one request through dispatchPlanGate. */
 async function call(
   d: PlanGateDeps,
   method: string,

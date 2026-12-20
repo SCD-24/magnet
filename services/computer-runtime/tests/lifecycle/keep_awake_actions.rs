@@ -1,7 +1,3 @@
-//! Keep-awake check times from the action path: a `start_program` with `keep_awake_minutes` and a
-//! `keep_program_awake` write them, a `stop_program` and the removal of owner rows clear them, and
-//! minutes outside the deployment's limits are refused before the daemon is asked.
-
 use std::sync::Arc;
 
 use computer_runtime::clock::Clock;
@@ -18,26 +14,22 @@ use tonic::{Code, Status};
 use crate::common::actions::{decision, env, run_tool, signed_request, Call, Env, TASK};
 use crate::common::{shared, Fixture, AGENT, IMAGE, USER};
 
-/// A second agent of `USER`.
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 const START: &str = "computer@1:start_program";
 const KEEP: &str = "computer@1:keep_program_awake";
 const STOP: &str = "computer@1:stop_program";
 const OUT_OF_RANGE: &str = "keep_awake_minutes_out_of_range";
 const SECS_PER_MINUTE: i64 = 60;
-/// Timers whose pause comes before any keep-awake time.
 const TIMERS: IdleTimers = IdleTimers {
     pause_after: 60,
     hibernate_after: 7_200,
     archive_after: 2_592_000,
 };
 
-/// An action `Env` whose lifecycle records keep-awake rows in the returned store.
 pub(crate) fn keep_awake_env() -> (Env<Fixture>, Arc<MemKeepAwake>) {
     keep_awake_env_with(KeepAwakeLimits::default())
 }
 
-/// Like [`keep_awake_env`], with `limits`.
 pub(crate) fn keep_awake_env_with(limits: KeepAwakeLimits) -> (Env<Fixture>, Arc<MemKeepAwake>) {
     let mut e = env();
     let store = e.f.store.clone();
@@ -99,7 +91,6 @@ fn row(e: &Env<Fixture>, agent_id: &str, name: &str, check_at: i64) -> KeepAwake
     }
 }
 
-/// `row` as an explicit start or renewal of `minutes` leaves it.
 fn chosen(row: KeepAwakeRow, minutes: i64) -> KeepAwakeRow {
     KeepAwakeRow {
         minutes: Some(minutes),
@@ -131,7 +122,6 @@ async fn a_start_the_daemon_answered_with_an_error_records_no_check_time() {
     assert_eq!(rows.rows(), []);
 }
 
-/// Each refusal uses a decision of its own and must leave it unused, unaudited and unsent.
 async fn assert_refused(e: &Env<Fixture>, tool: &str, args: Value) {
     let decision_id = ulid::Ulid::generate().to_string();
     e.actions.add_decision(USER, &decision_id, decision());
@@ -211,8 +201,6 @@ async fn keeping_awake_a_program_that_ended_drops_its_row() {
     assert_eq!(rows.rows(), []);
 }
 
-/// Only the calling agent's row on its own VM changes, even when another agent runs a program of
-/// the same name there.
 #[tokio::test]
 async fn an_agent_renews_and_clears_only_its_own_rows() {
     let (e, rows) = keep_awake_env();

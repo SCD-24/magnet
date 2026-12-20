@@ -1,5 +1,3 @@
-//! Fixtures for the Postgres integration tests (skipped without `DATABASE_URL`, which CI sets).
-
 use std::sync::Arc;
 
 use computer_runtime::clock::FakeClock;
@@ -11,31 +9,20 @@ use tokio::sync::{RwLock, RwLockReadGuard, RwLockWriteGuard};
 
 use super::{scoped, TokioClock, IMAGE, T0};
 
-/// `Lifecycle::idle_tick` sweeps every VM in the database, so a sweeping test's advanced clock
-/// would pause VMs that other tests just started. Sweeping tests take this exclusively; all
-/// other tests hold it shared, so they still run in parallel with each other. It only
-/// serialises tests within the `pg` binary only, so every test that calls `idle_tick` lives
-/// there (other binaries create VMs but never sweep).
 static IDLE_SWEEP: RwLock<()> = RwLock::const_new(());
 
-/// Shared hold for tests whose VMs must not be swept by a sweeping test.
 pub async fn vms_undisturbed() -> RwLockReadGuard<'static, ()> {
     IDLE_SWEEP.read().await
 }
 
-/// Exclusive hold for a test that runs `idle_tick` over the whole database.
 pub async fn sweeping_all_vms() -> RwLockWriteGuard<'static, ()> {
     IDLE_SWEEP.write().await
 }
 
-/// A fresh ULID string, for ids of seeded users, agents and VMs.
 pub fn ulid() -> String {
     ulid::Ulid::generate().to_string()
 }
 
-/// A connected test environment: `admin` for seeding and inspection, `lifecycle` over a
-/// `PgStore` as `computer_service` (also `store`, for calling it directly), with its fake
-/// `driver` and `clock`.
 pub struct Env {
     pub admin: PgPool,
     pub store: PgStore,
@@ -44,20 +31,13 @@ pub struct Env {
     pub clock: Arc<FakeClock>,
 }
 
-/// Connects the store as `computer_service` (so row-level security applies) and a plain pool
-/// for seeding and inspection; `None` when `DATABASE_URL` is unset.
-/// Panics instead when `REQUIRE_INTEGRATION_SERVICES=1`, so CI never skips silently.
 pub async fn env() -> Option<Env> {
     env_with(|d| -> Arc<dyn VmDriver> { d }).await
 }
 
-/// Like `env`, but the lifecycle drives `wrap(fake)`; `Env::driver` stays the inner fake so
-/// recorded calls remain observable.
 pub async fn env_with(wrap: impl FnOnce(Arc<FakeDriver>) -> Arc<dyn VmDriver>) -> Option<Env> {
     let (admin, store) = connect().await?;
     let driver = Arc::new(FakeDriver::new());
-    // Real wall-clock base, so VMs left by other runs look idle to this run only once they are
-    // older than the idle timeout; tests that sweep must expect the sweep to drive them too.
     let clock = Arc::new(FakeClock::new(wall_now().max(T0)));
     let lifecycle = Arc::new(
         Lifecycle::new(
@@ -81,8 +61,6 @@ pub async fn env_with(wrap: impl FnOnce(Arc<FakeDriver>) -> Arc<dyn VmDriver>) -
     })
 }
 
-/// Like [`Env`], but the clock follows real time, so lease renewals (which tick on tokio time)
-/// and claim deadlines agree.
 pub struct TimedEnv {
     pub admin: PgPool,
     pub lifecycle: Arc<Lifecycle>,
@@ -90,7 +68,6 @@ pub struct TimedEnv {
     pub clock: Arc<TokioClock>,
 }
 
-/// A [`TimedEnv`] whose claims live `claim_timeout` seconds; `None` when `DATABASE_URL` is unset.
 pub async fn timed_env(claim_timeout: i64) -> Option<TimedEnv> {
     let (admin, store) = connect().await?;
     let driver = Arc::new(FakeDriver::new());
@@ -123,8 +100,6 @@ fn wall_now() -> i64 {
     .unwrap()
 }
 
-/// Asks the server which database `pool` is connected to and panics unless it is a `_test` one.
-/// Call it right after creating a pool from `DATABASE_URL`, before any other query.
 pub async fn assert_test_db(pool: &PgPool) {
     let (db,): (String,) = sqlx::query_as("SELECT current_database()")
         .fetch_one(pool)
@@ -133,8 +108,6 @@ pub async fn assert_test_db(pool: &PgPool) {
     service_kit::test_db::assert_test_database(&db);
 }
 
-/// A plain pool for seeding and inspection, and a store as `computer_service` (so row-level
-/// security applies); `None` when `DATABASE_URL` is unset.
 async fn connect() -> Option<(PgPool, PgStore)> {
     let Some(url) = service_kit::test_db::database_url() else {
         assert!(
@@ -168,7 +141,6 @@ async fn connect() -> Option<(PgPool, PgStore)> {
     Some((admin, PgStore::from_pool(service)))
 }
 
-/// Seeds a user owning one agent; returns `(user, agent)`.
 pub async fn seed(pool: &PgPool) -> (String, String) {
     let (user, agent) = (ulid(), ulid());
     let mut tx = pool.begin().await.unwrap();
@@ -195,9 +167,6 @@ pub async fn seed(pool: &PgPool) -> (String, String) {
     (user, agent)
 }
 
-/// Rows of `sql` (one bind, `arg`) read as `platform_api_reader` scoped to `user`, so row-level
-/// security applies as for the product's own readers (the plain login sees no event rows under
-/// CI's non-superuser `DATABASE_URL`).
 pub async fn read_events<T>(pool: &PgPool, user: &str, sql: &'static str, arg: &str) -> Vec<T>
 where
     T: for<'r> sqlx::FromRow<'r, sqlx::postgres::PgRow> + Send + Unpin,

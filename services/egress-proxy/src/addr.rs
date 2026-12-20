@@ -1,6 +1,3 @@
-//! Public-address filter: blocked ranges, hostname checks and the DNS resolver
-//! that refuses to hand non-public addresses to the HTTP client.
-
 use std::collections::HashSet;
 use std::error::Error;
 use std::fmt;
@@ -10,10 +7,8 @@ use std::sync::Arc;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
-/// Boxed error type used by the resolver interface.
 type BoxError = Box<dyn Error + Send + Sync>;
 
-/// Raised by [`PublicResolver`] when a name resolves to a non-public address.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateDestination;
 
@@ -25,7 +20,6 @@ impl fmt::Display for PrivateDestination {
 
 impl Error for PrivateDestination {}
 
-/// True if `err` (or any error in its source chain) is [`PrivateDestination`].
 #[must_use]
 pub fn is_private_destination(err: &(dyn Error + 'static)) -> bool {
     let mut cur: Option<&(dyn Error + 'static)> = Some(err);
@@ -66,31 +60,27 @@ fn v6_blocked(ip: Ipv6Addr) -> bool {
         return v4_blocked(v4);
     }
     let s = ip.segments();
-    // ::/96 covers :: , ::1 and the deprecated IPv4-compatible form.
     if s[..6].iter().all(|&x| x == 0) {
         return true;
     }
-    // 64:ff9b::/96 NAT64 embeds an IPv4 address.
     if s[0] == 0x64 && s[1] == 0xff9b && s[2..6].iter().all(|&x| x == 0) {
         return v4_blocked(embedded_v4(s[6], s[7]));
     }
-    // 2002::/16 6to4 embeds an IPv4 address.
     if s[0] == 0x2002 {
         return v4_blocked(embedded_v4(s[1], s[2]));
     }
-    (s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1) // 64:ff9b:1::/48
-        || (s[0] == 0x100 && s[1..4].iter().all(|&x| x == 0)) // 100::/64
-        || s[0] == 0x5f00 // 5f00::/16 SRv6 SIDs
-        || (s[0] == 0x2001 && (s[1] == 0 || s[1] == 2 || s[1] == 0xdb8)) // Teredo, benchmarking, docs
-        || (s[0] == 0x2001 && matches!(s[1] & 0xfff0, 0x10 | 0x20)) // ORCHID
-        || (s[0] == 0x3fff && s[1] < 0x1000) // 3fff::/20 documentation
-        || s[0] & 0xfe00 == 0xfc00 // fc00::/7 unique local
-        || s[0] & 0xffc0 == 0xfe80 // fe80::/10 link-local
-        || s[0] & 0xffc0 == 0xfec0 // fec0::/10 site-local
-        || s[0] & 0xff00 == 0xff00 // ff00::/8 multicast
+    (s[0] == 0x64 && s[1] == 0xff9b && s[2] == 1)
+        || (s[0] == 0x100 && s[1..4].iter().all(|&x| x == 0))
+        || s[0] == 0x5f00
+        || (s[0] == 0x2001 && (s[1] == 0 || s[1] == 2 || s[1] == 0xdb8))
+        || (s[0] == 0x2001 && matches!(s[1] & 0xfff0, 0x10 | 0x20))
+        || (s[0] == 0x3fff && s[1] < 0x1000)
+        || s[0] & 0xfe00 == 0xfc00
+        || s[0] & 0xffc0 == 0xfe80
+        || s[0] & 0xffc0 == 0xfec0
+        || s[0] & 0xff00 == 0xff00
 }
 
-/// True if `ip` is not a public unicast address.
 #[must_use]
 pub fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip {
@@ -99,16 +89,12 @@ pub fn is_blocked_ip(ip: IpAddr) -> bool {
     }
 }
 
-/// True for `localhost` and `*.localhost` (trailing dot and case ignored).
 #[must_use]
 pub fn is_local_name(host: &str) -> bool {
     let h = host.trim_end_matches('.').to_ascii_lowercase();
     h == "localhost" || h.ends_with(".localhost")
 }
 
-/// Parses a host as the HTTP client will see it: an IP literal (any
-/// WHATWG spelling such as `0x7f000001`, already normalised by the URL
-/// parser) or `None` for a domain name.
 #[must_use]
 pub fn literal_ip(host: &str) -> Option<IpAddr> {
     host.trim_start_matches('[')
@@ -117,20 +103,12 @@ pub fn literal_ip(host: &str) -> Option<IpAddr> {
         .ok()
 }
 
-/// Which client may carry a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Route {
-    /// Public destination: use the filtering client.
     Public,
-    /// Explicitly allowlisted private destination: use the unfiltered client.
     Allowlisted,
 }
 
-/// Static pre-flight check of a destination URL (before any DNS lookup).
-///
-/// # Errors
-/// Returns [`PrivateDestination`] for IP literals in blocked ranges and for
-/// `localhost` names, unless the exact `host:port` is in `allowlist`.
 #[allow(clippy::implicit_hasher)]
 pub fn check_destination(
     url: &reqwest::Url,
@@ -149,10 +127,6 @@ pub fn check_destination(
     }
 }
 
-/// Parses `host:port` entries (comma-separated, exact, case-insensitive).
-///
-/// # Errors
-/// Fails on an entry without a numeric `:port`.
 pub fn parse_private_allowlist(raw: &str) -> Result<HashSet<String>, String> {
     let mut out = HashSet::new();
     for entry in raw.split(',').map(str::trim).filter(|e| !e.is_empty()) {
@@ -167,14 +141,11 @@ pub fn parse_private_allowlist(raw: &str) -> Result<HashSet<String>, String> {
     Ok(out)
 }
 
-/// Name → addresses lookup; injectable so tests never use real DNS.
 #[tonic::async_trait]
 pub trait HostLookup: Send + Sync {
-    /// Resolves `host` to its addresses.
     async fn lookup(&self, host: &str) -> io::Result<Vec<IpAddr>>;
 }
 
-/// Lookup backed by the operating system resolver.
 pub struct SystemLookup;
 
 #[tonic::async_trait]
@@ -189,26 +160,17 @@ fn to_addrs(ips: Vec<IpAddr>) -> Addrs {
     Box::new(ips.into_iter().map(|ip| SocketAddr::new(ip, 0)))
 }
 
-/// Resolver that refuses names resolving to any non-public address.
-///
-/// The addresses it returns are the ones the client connects to, so there is
-/// no second lookup an attacker could re-point (DNS rebinding).
 #[derive(Clone)]
 pub struct PublicResolver {
     inner: Arc<dyn HostLookup>,
 }
 
 impl PublicResolver {
-    /// Wraps `inner`.
     #[must_use]
     pub fn new(inner: Arc<dyn HostLookup>) -> Self {
         Self { inner }
     }
 
-    /// Resolves `host`; fails if the result is empty or any address is blocked.
-    ///
-    /// # Errors
-    /// [`PrivateDestination`] (boxed) or the inner lookup error.
     pub async fn resolve_host(&self, host: &str) -> Result<Vec<IpAddr>, BoxError> {
         let ips = self.inner.lookup(host).await?;
         if ips.is_empty() {
@@ -234,14 +196,12 @@ impl Resolve for PublicResolver {
     }
 }
 
-/// Resolver without filtering, for explicitly allowlisted destinations.
 #[derive(Clone)]
 pub struct OpenResolver {
     inner: Arc<dyn HostLookup>,
 }
 
 impl OpenResolver {
-    /// Wraps `inner`.
     #[must_use]
     pub fn new(inner: Arc<dyn HostLookup>) -> Self {
         Self { inner }

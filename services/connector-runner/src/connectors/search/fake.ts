@@ -1,12 +1,7 @@
 import type { SearchProvider } from './provider.js';
 
-/** Host of the deterministic test provider. */
 export const FAKE_HOST = 'search.fake.test';
 
-/**
- * Deterministic provider for tests: body is `{"hits":[{"t","u","s"}]}`.
- * @returns the provider.
- */
 export function createFakeProvider(): SearchProvider {
   return {
     id: 'fake',

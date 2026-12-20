@@ -4,11 +4,6 @@ import { useCombobox } from './useCombobox';
 
 export type { ModelComboboxProps } from './comboboxModel';
 
-/**
- * Searchable, provider-grouped model picker following the ARIA 1.2 editable combobox pattern.
- * @param props - label, catalogue, draft and saved pins, and the change handler.
- * @returns the combobox.
- */
 export function ModelCombobox(props: ModelComboboxProps) {
   const { id, label, value } = props;
   const combo = useCombobox(props);

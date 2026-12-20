@@ -5,7 +5,6 @@ const MAX_LINES = 400;
 const MAX_LINES_PER_FUNCTION = 25;
 const MAX_DEPTH = 3;
 
-/** Shared flat config; packages may spread this array into their own config. */
 export default tseslint.config(
   {
     ignores: [
@@ -31,12 +30,11 @@ export default tseslint.config(
         { max: MAX_LINES_PER_FUNCTION, skipBlankLines: true, skipComments: true },
       ],
       'max-depth': ['error', MAX_DEPTH],
+      'no-empty': ['error', { allowEmptyCatch: true }],
       'no-magic-numbers': ['error', { ignore: [0, 1, -1] }],
     },
   },
   {
-    // No file under services/*/src may reach into another service's src, tests included.
-    // Cross-service tests live in packages/integration-tests.
     files: ['services/*/src/**/*.{ts,tsx,js,mjs,cjs}'],
     rules: {
       'no-restricted-imports': [

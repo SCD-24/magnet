@@ -18,11 +18,9 @@ import { A, B, SENDER, TASK, USER, droppedReasons, guardOf } from './room-reply-
 
 const OTHER_USER = `${USER.slice(0, 25)}Z`;
 
-/** Event and task ids of the wake tasks in a chain: distinct, ulid-shaped. */
 const wakeEvent = (n: number): string => `01ARZ3NDEKTSV4RRFFQ69G6${String(n).padStart(3, '0')}`;
 const taskId = (n: number): string => `01ARZ3NDEKTSV4RRFFQ69G7${String(n).padStart(3, '0')}`;
 
-/** A task that a wake_when firing started, continuing `registrant`. */
 function wakeTask(n: number, registrant: string, over: Partial<TaskRow> = {}): TaskRow {
   const payload = wakePayload(registrant);
   return {
@@ -34,23 +32,19 @@ function wakeTask(n: number, registrant: string, over: Partial<TaskRow> = {}): T
   };
 }
 
-/** The delegated child: started by the lead's delegation message (kind delegation). */
 function delegated(over: Record<string, unknown> = {}): TaskRow {
   const payload = { ...SOURCE, kind: 'delegation', ...over };
   return { type: 'agent.message', eventId: SOURCE_EVENT, payload, parent: SENDER };
 }
 
-/** The task of a direct ask (a plain first message). */
 function direct(): TaskRow {
   return { type: 'agent.message', eventId: SOURCE_EVENT, payload: { ...SOURCE }, parent: SENDER };
 }
 
-/** TASK is a wake continuation of CHILD, which `child`'s message started. */
 function continuation(child: TaskRow): Opts {
   return { tasks: { [TASK]: wakeTask(1, CHILD), [CHILD]: child } };
 }
 
-/** A chain of `wakes` wake tasks from TASK up to CHILD, which a delegation started. */
 function chain(wakes: number): Opts {
   const tasks: Record<string, TaskRow> = { [CHILD]: delegated() };
   for (let n = 1; n <= wakes; n += 1) {
@@ -74,7 +68,6 @@ describe('agent reply return: a wake_when continuation (#1428 P2)', () => {
     expect(r.messages[0]?.text).toBe(
       `Later answer from @${A} to the task you delegated (after a wait):\n\nthe answer is 42`,
     );
-    // A replay finds the return written: no second message, no second Guard call.
     expect(r.sent).toHaveLength(1);
     expect(g.proposals).toHaveLength(1);
     expect(g.proposals[0]).toMatchObject({ destination: `agent:${SENDER}`, taint: [] });
@@ -117,7 +110,6 @@ describe('agent reply return: a wake_when continuation (#1428 P2)', () => {
   it('follows a chain of wakes up to the limit, and not beyond it', async () => {
     const within = await run({ guard: allow().guard, ...chain(MAX_WAKE_CHAIN) });
     expect(within.messages).toHaveLength(1);
-    // The request id is that of the answering task's own wake, so each continuation returns once.
     expect(within.messages[0]?.key).toBe(deriveRequestId(wakeEvent(1), SENDER));
     const over = await run({ guard: allow().guard, ...chain(MAX_WAKE_CHAIN + 1) });
     expect(over.messages).toEqual([]);

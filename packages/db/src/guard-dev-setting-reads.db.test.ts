@@ -10,21 +10,18 @@ const AGENT = fixture('GRG');
 const STORE_SQL = `INSERT INTO runtime.dev_setting (user_id, scope, scope_id, key, value)
   VALUES ($1, $2, $3, $4, $5::jsonb)`;
 
-/** Seeds one store row as the store owner; `value` is JSON text; an empty `scopeId` is the user's. */
 async function put(c: pg.Client, user: string, scopeId: string, key: string, value: unknown) {
   await asRole(c, PLAN_OWNER_ROLE, user);
   const scope = scopeId === '' ? 'user' : 'agent';
   await c.query(STORE_SQL, [user, scope, scopeId, key, JSON.stringify(value)]);
 }
 
-/** policy.dev_registry_hosts as the Guard for `user`. */
 async function hosts(c: pg.Client, user: string): Promise<string[]> {
   await asRole(c, GUARD_ROLE, user);
   const res = await c.query<{ h: string }>('SELECT h FROM policy.dev_registry_hosts() h');
   return res.rows.map((r) => r.h);
 }
 
-/** policy.dev_job_minutes_max as the Guard for `user`. */
 async function minutes(c: pg.Client, user: string, agent: string | null) {
   await asRole(c, GUARD_ROLE, user);
   const res = await c.query<{ m: number | null }>('SELECT policy.dev_job_minutes_max($1) AS m', [

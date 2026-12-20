@@ -4,52 +4,34 @@ import type { createLogger } from '@magnet/service-kit';
 import pg from 'pg';
 import { INPUT_CHANNEL } from './computer-view-store.js';
 
-/** Type of the event the Computer Runtime appends with every input-lock change. */
 export const CONTROL_CHANGED_EVENT = COMPUTER_CONTROL_CHANGED_EVENT;
 
-/** Postgres NOTIFY channel of every appended event (the one `/v1/stream` listens on). */
 const EVENT_CHANNEL = 'event_log';
 const RECONNECT_BASE_MS = 500;
 const RECONNECT_MAX_MS = 30_000;
 const BACKOFF_FACTOR = 2;
 const noop = (): void => undefined;
-/**
- * The type of one event, with its payload only for a control change. The NOTIFY carries only the
- * id and user id (db/migrations/0013), so the type is read here, without the agent message join.
- */
 const CONTROL_EVENT_SQL = `SELECT type, CASE WHEN type = $2 THEN payload END AS payload
   FROM event_log.event WHERE id = $1`;
 
-/** What a subscriber is told: the lock the change reports, when the event said so. */
 export interface ControlSignal {
-  /** The lock state after the change (`agent`, `user`, `requested`, `handoff_pending`). */
   to?: string | undefined;
 }
 
-/** Pushes input-lock and input-holder changes of a desktop to the streams that watch it. */
 export interface ControlFeed {
-  /**
-   * Call `onSignal` whenever the lock or the input holder of this desktop may have changed
-   * (also after a lost listener reconnects, since signals may have been missed meanwhile).
-   * @returns the function that unsubscribes.
-   */
   subscribe(userId: string, agentId: string, onSignal: (s: ControlSignal) => void): () => void;
   close(): Promise<void>;
 }
 
-/** Dependencies of {@link createPgControlFeed}. */
 export interface PgControlFeedDeps {
-  /** Pool the changed event is read from, under the user's row-level security. */
   pool: pg.Pool;
   logger: ReturnType<typeof createLogger>;
-  /** Builds the dedicated LISTEN client; defaults to one from `databaseUrl`. */
   listenClientFactory?: (() => pg.Client) | undefined;
   databaseUrl?: string | undefined;
 }
 
 type Handler = (s: ControlSignal) => void;
 
-/** One event as the feed reads it: the payload is null unless it is a control change. */
 interface EventTypeRow {
   type: string;
   payload: unknown;
@@ -70,13 +52,11 @@ function parse(raw: string | undefined): Record<string, unknown> {
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 
 class PgControlFeed implements ControlFeed {
-  /** user id → agent id → handlers. */
   private readonly subs = new Map<string, Map<string, Set<Handler>>>();
   private listener: pg.Client | undefined;
   private retry: NodeJS.Timeout | undefined;
   private attempt = 0;
   private closed = false;
-  /** Set while the LISTEN connection is down: signals may be missed until it is back. */
   private outage = false;
 
   constructor(private readonly deps: PgControlFeedDeps) {
@@ -182,7 +162,6 @@ class PgControlFeed implements ControlFeed {
     }
   }
 
-  /** The event's type (and a control change's payload) under the user's RLS; undefined if hidden. */
   private async readEvent(userId: string, id: string): Promise<EventTypeRow | undefined> {
     const params = [id, CONTROL_CHANGED_EVENT];
     const res = await withUserContext(this.deps.pool, userId, (c) =>
@@ -205,13 +184,6 @@ class PgControlFeed implements ControlFeed {
   }
 }
 
-/**
- * Subscribe to the Postgres NOTIFY feeds that report an input-lock change
- * (`computer.control_changed` events on `event_log`) or an input-holder change (`computer_input`),
- * and fan each out to the streams of that user's desktop. Returns undefined when no database
- * URL or listener factory is given (streams then rely on their safety re-check alone).
- * @param deps - pool, logger and listener source.
- */
 export function createPgControlFeed(deps: PgControlFeedDeps): ControlFeed | undefined {
   if (deps.listenClientFactory === undefined && deps.databaseUrl === undefined) return undefined;
   return new PgControlFeed(deps);

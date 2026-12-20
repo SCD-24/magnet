@@ -16,17 +16,13 @@ const HTTP_CONFLICT = 409;
 const HTTP_PRECONDITION_FAILED = 412;
 const UPLOADS_PREFIX = 'uploads/';
 
-/** Props of MoveFileDialog. */
 export interface MoveFileDialogProps {
   entry: FileEntry;
-  /** Every file of the shared folder. */
   files: readonly SharedFile[];
-  /** Display names of the agents and rooms, for the folder list. */
   names: FolderNames;
   api: Pick<SharedFilesApi, 'moveSharedFile'>;
   onUnauthorized: () => void;
   onClose: () => void;
-  /** Called after a failed move so the list can refresh. */
   onFailed: () => void;
   onDone: (destFolder: string) => void;
 }
@@ -41,13 +37,11 @@ function parentOf(path: string): string {
   return path.slice(0, Math.max(path.lastIndexOf('/'), 0));
 }
 
-/** Root followed by every folder the file may be moved into. */
 function destinations(files: readonly SharedFile[], names: FolderNames): Dest[] {
   const folders = folderTree(files, names).filter((node) => canMoveInto(node.path));
   return [{ path: '', name: ROOT_LABEL, depth: 0 }, ...folders];
 }
 
-/** One radio of the destination list. */
 function DestOption(props: {
   dest: Dest;
   current: boolean;
@@ -72,7 +66,6 @@ function DestOption(props: {
   );
 }
 
-/** Message and follow-up for a failed move. */
 function failureOf(e: unknown): { text: string; refresh: boolean } {
   const status = e instanceof ApiError ? e.status : 0;
   if (status === HTTP_CONFLICT) return { text: MOVE_EXISTS, refresh: false };
@@ -80,7 +73,6 @@ function failureOf(e: unknown): { text: string; refresh: boolean } {
   return { text: stale ? STALE_FILE : describeFileError(e, 'move file'), refresh: true };
 }
 
-/** Selection, busy flag, failure text and the move call. */
 function useMove(props: MoveFileDialogProps) {
   const [dest, setDest] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -106,7 +98,6 @@ function useMove(props: MoveFileDialogProps) {
   return { dest, setDest, busy, error, submit };
 }
 
-/** The radio group of destinations. */
 function DestList(props: {
   files: readonly SharedFile[];
   names: FolderNames;
@@ -129,7 +120,6 @@ function DestList(props: {
   );
 }
 
-/** Cancel and Move buttons. */
 function Actions(props: { disabled: boolean; onClose: () => void }) {
   return (
     <div className="new-agent-actions">
@@ -143,7 +133,6 @@ function Actions(props: { disabled: boolean; onClose: () => void }) {
   );
 }
 
-/** Destination list, live preview and the notes about the move. */
 function Choice(p: {
   props: MoveFileDialogProps;
   dest: string | null;
@@ -164,11 +153,6 @@ function Choice(p: {
   );
 }
 
-/**
- * Modal that moves one file into another folder, chosen from a radio list.
- * @param props - the row, the file list, the api and callbacks.
- * @returns the modal.
- */
 export function MoveFileDialog(props: MoveFileDialogProps) {
   const m = useMove(props);
   const submit = (event: FormEvent): void => {

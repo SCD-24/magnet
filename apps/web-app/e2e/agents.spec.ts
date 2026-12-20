@@ -9,20 +9,13 @@ const RESET_TEXT =
   'Restore the built-in definitions to their defaults? Your agents and your own definitions are not changed.';
 
 const WIDE_VIEWPORT = { width: 1600, height: 900 };
-/** 48rem at the default 16px root size: the width the pages used to be clamped to. */
 const CLAMPED_WIDTH_PX = 768;
-/** The widest the settings content column may be (src/settingsPage.css). */
 const COLUMN_MAX_PX = 720;
-/** Measured edges may differ by this much (sub-pixel rounding). */
 const EDGE_TOLERANCE_PX = 2;
 
 const region = (page: Page, name: RegExp) => page.getByRole('region', { name });
 const dialog = (page: Page, name: string) => page.getByRole('dialog', { name });
 
-/**
- * Asserts the scroll container spans the window, and its content column is capped and left-aligned
- * against the view's gutter. Returns the h1's left edge so callers can compare it across pages.
- */
 async function expectLeftAlignedColumn(page: Page): Promise<number> {
   const layout = await page.locator('.system-view').evaluate((view: HTMLElement) => {
     const column = view.querySelector<HTMLElement>(':scope > .system-column');
@@ -55,7 +48,6 @@ async function openAgentsPage(page: Page): Promise<void> {
   await expect(region(page, /^Developer/)).toBeVisible();
 }
 
-/** Adds a definition through the editor and waits for its card. */
 async function addDefinition(page: Page, title: string): Promise<void> {
   await page.getByRole('button', { name: 'Add definition' }).click();
   const editor = dialog(page, 'Add definition');

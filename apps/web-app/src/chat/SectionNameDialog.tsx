@@ -5,13 +5,9 @@ import type { NameCheck } from './railSections';
 const INPUT_ID = 'section-name';
 const ERROR_ID = 'section-name-error';
 
-/** Props of SectionNameDialog. */
 export interface SectionNameDialogProps {
-  /** The section being renamed; without it the dialog creates a section. */
   section?: { id: string; name: string };
-  /** Checks a typed name against the current sections (`ignoreId` is the section being renamed). */
   check: (name: string, ignoreId?: string) => NameCheck;
-  /** Called with the checked, trimmed name. */
   onSubmit: (name: string) => void;
   onClose: () => void;
 }
@@ -61,12 +57,6 @@ function NameField({ form }: { form: ReturnType<typeof useNameForm> }) {
   );
 }
 
-/**
- * Modal with one field that names a new sidebar section or renames one. A name that is empty, too
- * long, taken or over the limit is an inline error; an unchanged name just closes.
- * @param props - the section (when renaming), the name check and the callbacks.
- * @returns the modal.
- */
 export function SectionNameDialog(props: SectionNameDialogProps) {
   const renaming = props.section !== undefined;
   const form = useNameForm(props);

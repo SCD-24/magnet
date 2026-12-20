@@ -1,13 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Programs a computer agent started are restored after a restart of its VM. The `computer` row
--- changes in the start_program action description: it no longer says the program does not restart
--- after a reset, and says it comes back and may be started again in the task the platform wakes
--- the agent with.
--- As 0136, 0146, 0153 and 0157: the `computer` row then equals the `computer` entry of
--- FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts. FORCE is lifted for
--- the update, with the system user id set, and the immutability trigger only for the update; both
--- are restored below (one transaction per migration file). No agent definition changes: the
--- description is not part of a definition spec.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

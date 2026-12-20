@@ -1,6 +1,3 @@
-//! Evaluation tests for the worker-executed `ask_user@` tool on `internal:ask_user`: the exact-ref
-//! rule, the judge skip of `ask_user@1:ask`, the taint ASK and its lift, and invalid pairings.
-
 use serde_json::{json, Value};
 
 use super::ask_user::{is_worker_executed, ASK_USER_ASK_REF};
@@ -8,8 +5,6 @@ use super::*;
 
 const ASK_DEST: &str = "internal:ask_user";
 
-/// An ask; `destination` and `domains` default to the legitimate pairing, `risk` to the catalog's
-/// reversible write.
 struct AskCase {
     tool_ref: &'static str,
     destination: &'static str,
@@ -45,8 +40,6 @@ impl AskCase {
         let g = Grant {
             mode: GrantMode::Allow,
             limits: Value::Null,
-            // The ask action and the invalid ones below, so the grant gate passes and the
-            // destination check decides.
             actions: Some(
                 crate::eval::every_test_actions()
                     .into_iter()
@@ -81,7 +74,6 @@ impl AskCase {
         self.with_ctx(|ctx| evaluate(ctx, judge))
     }
 
-    /// The decision after the handler's hand-off lift in `gate_mode`.
     fn eval_lifted(&self, gate_mode: GateMode, judge: JudgeResult) -> Decision {
         self.with_ctx(|ctx| lift_room_post(gate_mode, ctx, evaluate(ctx, judge)))
     }
@@ -135,7 +127,6 @@ fn an_untainted_ask_skips_the_judge() {
 
 #[test]
 fn a_proactive_task_cannot_ask_like_any_other_write() {
-    // Proactive mode blocks every non-READ action before the judge skip, as it does a room post.
     let mut c = AskCase::new();
     c.mode = AgentMode::Proactive;
     for judge in JUDGES {
@@ -186,7 +177,6 @@ fn the_lift_leaves_a_user_ask_rule_and_other_tools_alone() {
 
 #[test]
 fn a_read_risk_ask_gets_no_skip() {
-    // A caller that labels the ask as READ: no skip applies, so the judge decides.
     let mut c = AskCase::new();
     c.risk = RiskClass::Read;
     assert_eq!(
@@ -228,8 +218,6 @@ fn a_wrong_destination_or_pairing_is_invalid() {
 
 #[test]
 fn an_unattended_run_cannot_ask_whatever_the_judge_says() {
-    // A routine has no user to answer: blocked in the hard rules, before the grant gate, the judge
-    // skip and the taint lift, for a tainted ask as well.
     let blocked = (Outcome::Block, STAGE_HARD, "unattended_ask_user");
     for mut c in [AskCase::new(), AskCase::tainted()] {
         c.unattended = true;
@@ -269,7 +257,6 @@ fn an_unattended_ask_stays_blocked_at_any_risk_class_and_version() {
 
 #[test]
 fn an_attended_ask_is_not_blocked_by_the_unattended_rule() {
-    // Control: the same ask with `unattended: false` still takes the judge skip.
     let d = AskCase::new().eval(JudgeResult::Block);
     assert_eq!(verdict(&d), (Outcome::Allow, STAGE_GRANT, "ask_user_ask"));
 }

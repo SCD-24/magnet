@@ -22,7 +22,6 @@ export const NO_TARGET_TEXT =
   'No one was woken. Name a member by handle, address @everyone, or set a lead.';
 export const NO_LEAD_TEXT = 'The room has no lead';
 
-/** The lead note: the promoted lead's handle, or that the room has none. */
 function leadNoteText(turn: Turn, agents: Agent[]): string {
   if (!turn.leadAgentId) return NO_LEAD_TEXT;
   return `${agentHandle(turn.leadAgentId, agents)} is now the lead`;
@@ -49,7 +48,6 @@ function agentHandle(id: string, agents: Agent[]): string {
   return agent ? formatHandle(agent.handle) : 'An agent';
 }
 
-/** Who a pause holds: their handles, or a count when one is unknown; undefined for nobody. */
 function heldPhrase(turn: Turn, agents: Agent[]): string | undefined {
   const held = turn.droppedAgentIds ?? [];
   if (held.length === 0) return undefined;
@@ -67,12 +65,6 @@ function pauseText(turn: Turn, agents: Agent[]): string {
   return pauseNoteText(reason, pauseLimit(reason, turn.limit), phrase);
 }
 
-/**
- * The text of a note row. Guard notes name both agents ("@a's message to @b was held ...");
- * room notes are built from the event; others use the stored copy.
- * @param turn - the note turn.
- * @param agents - the known agents, to resolve handles.
- */
 export function noteBody(turn: Turn, agents: Agent[]): string {
   if (turn.roomEvent) return roomNoteText(turn, agents);
   if (isPauseReason(turn.reason) || turn.reason === USER_PAUSE_REASON) {

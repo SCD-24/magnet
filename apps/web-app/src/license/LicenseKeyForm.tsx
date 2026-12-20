@@ -4,21 +4,16 @@ import type { License } from '../apiTypes';
 import type { LicenseApi } from './licenseApi';
 import { KEY_VARIABLE, keyErrorText } from './licenseModel';
 
-/** Props of LicenseKeyForm. */
 export interface LicenseKeyFormProps {
   api: LicenseApi;
-  /** A key was saved; the server's new license. */
   onSaved: (license: License | null) => void;
-  /** The server rejected the token. */
   onUnauthorized?: (() => void) | undefined;
 }
 
-/** The key as the server wants it: no whitespace. Pasted text may wrap; the server does this too. */
 function compact(value: string): string {
   return value.replace(/\s+/g, '');
 }
 
-/** Saves `key`; resolves to the error sentence, or null when it was saved or the token expired. */
 async function trySave(props: LicenseKeyFormProps, key: string): Promise<string | null> {
   try {
     props.onSaved(await props.api.saveKey(key));
@@ -30,7 +25,6 @@ async function trySave(props: LicenseKeyFormProps, key: string): Promise<string 
   }
 }
 
-/** The form's state and its submit handler. */
 function useKeyForm(props: LicenseKeyFormProps, field: RefObject<HTMLTextAreaElement | null>) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -49,7 +43,6 @@ function useKeyForm(props: LicenseKeyFormProps, field: RefObject<HTMLTextAreaEle
   return { value, setValue, error, saving, submit };
 }
 
-/** A key is not prose: no spell check, no capitals, no autofill or history. */
 const NO_ASSIST = {
   spellCheck: false,
   autoComplete: 'off',
@@ -57,7 +50,6 @@ const NO_ASSIST = {
   autoCorrect: 'off',
 } as const;
 
-/** What the paste field needs from the form. */
 interface FieldProps {
   id: string;
   value: string;
@@ -67,7 +59,6 @@ interface FieldProps {
   fieldRef: RefObject<HTMLTextAreaElement | null>;
 }
 
-/** The label, the textarea, its help line and its error line. */
 function KeyField({ id, value, error, saving, onChange, fieldRef }: FieldProps) {
   const [helpId, errorId] = [`${id}-help`, `${id}-error`];
   return (
@@ -92,7 +83,6 @@ function KeyField({ id, value, error, saving, onChange, fieldRef }: FieldProps) 
   );
 }
 
-/** The help line under the field, and the error line, which is an alert and empty until needed. */
 function FieldNotes(props: { helpId: string; errorId: string; error: string | null }) {
   return (
     <>
@@ -108,14 +98,6 @@ function FieldNotes(props: { helpId: string; errorId: string; error: string | nu
   );
 }
 
-/**
- * The paste field for the license key: a textarea, a Save button and the error under the field.
- * It never shows the stored key (the server never returns it), it clears the field after a save,
- * and it has no name so a password manager does not offer to keep it. The error is a sentence,
- * linked to the field, so colour carries no meaning.
- * @param props - the client and the handlers.
- * @returns the form.
- */
 export function LicenseKeyForm(props: LicenseKeyFormProps) {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const { value, setValue, error, saving, submit } = useKeyForm(props, fieldRef);

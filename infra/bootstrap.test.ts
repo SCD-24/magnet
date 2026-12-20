@@ -26,11 +26,9 @@ const roles = [
 
 describe('db bootstrap script', () => {
   it('guards every CREATE ROLE / CREATE DATABASE with an existence check', () => {
-    // Whole file, comments stripped; split keeping each statement's terminator.
     const parts = script.replace(/^\s*(--|#).*$/gm, '').split(/(\\gexec|;)/);
     const creates: string[] = [];
     for (let i = 0; i < parts.length; i += 2) {
-      // The first heredoc statement carries the psql invocation before it.
       const stmt = parts[i].split("<<'EOSQL'").pop()!.trim();
       if (!/\bCREATE\s+(ROLE|USER|DATABASE)\b/i.test(stmt)) continue;
       creates.push(stmt);
@@ -63,15 +61,12 @@ describe('db bootstrap script', () => {
   it('requires TOOL_REGISTRY_DB_PASSWORD everywhere, with no default', () => {
     const compose = read('../docker-compose.yml');
     const required = 'TOOL_REGISTRY_DB_PASSWORD: ${TOOL_REGISTRY_DB_PASSWORD:?set in .env}';
-    // Both postgres (initdb on an empty volume) and db-bootstrap (existing volumes) get it.
     expect(compose.split(required)).toHaveLength(3);
     expect(compose).not.toContain('TOOL_REGISTRY_DB_PASSWORD:-');
     const manifest = read('../deploy/services.yaml');
     expect(manifest).toContain('${TOOL_REGISTRY_DB_PASSWORD:?set in .env}');
     expect(manifest).not.toContain('TOOL_REGISTRY_DB_PASSWORD:-');
     expect(envExample).toMatch(/^TOOL_REGISTRY_DB_PASSWORD=$/m);
-    // The script is strict (Helm's db-bootstrap Job and CI run it directly), and Helm
-    // requires the password from Vault.
     expect(script).toContain('TOOL_REGISTRY_DB_PASSWORD:?');
     expect(read('../deploy/helm/magnet/templates/_helpers.tpl')).toMatch(
       /magnet\.dbPasswordEnvs[\s\S]*\bTOOL_REGISTRY_DB_PASSWORD\b/,
@@ -82,7 +77,6 @@ describe('db bootstrap script', () => {
     expect(script).toContain('POLICY_GUARD_DB_PASSWORD:?');
     expect(script).toContain('-v policy_guard_pw="$POLICY_GUARD_DB_PASSWORD"');
     expect(script).toMatch(/CREATE ROLE %I LOGIN PASSWORD %L', 'magnet_policy_guard'/);
-    // No elevated attributes and no role grants: membership is migration 0108's job.
     expect(script).not.toMatch(
       /magnet_policy_guard[^\n]*(CREATEROLE|CREATEDB|SUPERUSER|BYPASSRLS)/,
     );

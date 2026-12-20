@@ -1,6 +1,3 @@
-//! The registry caches and the per-VM call bound: what is reused, what is asked
-//! again, how often, and for how long.
-
 use std::time::Duration;
 
 use guard_proto::guard::v1::DevEgressMode;

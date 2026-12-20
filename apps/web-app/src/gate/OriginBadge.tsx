@@ -32,12 +32,6 @@ function useTip() {
   return { open, show, hide, onKeyDown };
 }
 
-/**
- * Where a message's content came from, as inert text: never a link and never markdown. The origins
- * show on hover and on focus; Escape hides them. Hovering the revealed text keeps it open.
- * @param props - the turn's raw origin, of unchecked shape.
- * @returns the badge, or nothing outside enforce or for no readable origin.
- */
 export function OriginBadge({ origin }: { origin: unknown }) {
   const { status } = useGate();
   const { open, show, hide, onKeyDown } = useTip();

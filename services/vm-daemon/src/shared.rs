@@ -1,43 +1,20 @@
-//! The `/shared` folder of a VM: one group-writable directory every agent user that may use it
-//! can read and write, and no directory at all for agents that may not.
-//!
-//! - `/shared` is `root:shared`, mode `2770` (setgid, so files keep the group) with the default
-//!   ACL `g::rwX`, so group access survives restrictive umasks of the creating process.
-//! - Agent users are in group `shared` only on the shared VM, or on an isolated VM whose
-//!   `shared_enabled` is true. On an isolated VM with `shared_enabled` false, `/shared` is
-//!   removed (only if empty: user data is never deleted, and a non-empty `/shared` is left in
-//!   place without failing the desktop). A kept `/shared` is logged with a warning and has its
-//!   owner and mode (`root:shared`, `2770`) re-applied.
-//! - In disk mode (see [`crate::shared_disk`]) `/shared` is a bind mount of the disk's files
-//!   directory, which carries that owner, mode and ACL. Removing `/shared` unmounts the bind and
-//!   removes the mount point; the files stay on the disk. With the disk unavailable `/shared` is
-//!   not provisioned at all.
-
 use std::io;
 
 use crate::error::DesktopError;
 use crate::host::{Cmd, Host};
 use crate::shared_disk::{is_files_bound, is_mounted, DiskMode, DISK_FILES, DISK_MOUNT};
 
-/// Mount point of the shared folder.
 pub const SHARED_PATH: &str = "/shared";
-/// Group that owns the shared folder.
 pub const SHARED_GROUP: &str = "shared";
-/// Mode of the shared folder: setgid + `rwxrwx---`.
 pub const SHARED_MODE: &str = "2770";
-/// Default ACL entry that keeps group access on new files and directories.
 pub const SHARED_DEFAULT_ACL: &str = "g::rwX";
 
-/// Which VM the daemon runs in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VmKind {
-    /// The user's one shared VM.
     Shared,
-    /// One isolated VM per agent.
     Isolated,
 }
 
-/// Whether agents on this VM may use `/shared`.
 #[must_use]
 pub fn allowed(kind: VmKind, shared_enabled: bool) -> bool {
     kind == VmKind::Shared || shared_enabled
@@ -55,8 +32,6 @@ pub(crate) async fn run_ok(host: &dyn Host, cmd: &Cmd) -> Result<(), DesktopErro
     }
 }
 
-/// Makes `/shared` exist with the right owner, mode and ACL when `allowed`, and removes the
-/// empty mount point when not (a directory holding files is kept). Idempotent.
 pub async fn provision(host: &dyn Host, allowed: bool) -> Result<(), DesktopError> {
     if allowed {
         run_ok(host, &Cmd::new("groupadd", ["--force", SHARED_GROUP])).await?;
@@ -73,13 +48,8 @@ pub async fn provision(host: &dyn Host, allowed: bool) -> Result<(), DesktopErro
         )
         .await
     } else if host.exists(SHARED_PATH) {
-        // A lazy unmount hides a volume mounted here; rmdir then refuses a non-empty directory.
         host.run(&Cmd::new("umount", ["--lazy", SHARED_PATH]))
             .await?;
-        // rmdir refuses a directory that still holds files: that is the data-preserving outcome,
-        // not an error, but it is worth a warning. The leftover directory must stay
-        // `root:shared 2770` so an agent outside group `shared` cannot reach it; re-apply owner
-        // and mode in case something changed them since it was provisioned.
         let removed = host.run(&Cmd::new("rmdir", [SHARED_PATH])).await?;
         if !removed.ok() && host.exists(SHARED_PATH) {
             tracing::warn!(
@@ -91,7 +61,6 @@ pub async fn provision(host: &dyn Host, allowed: bool) -> Result<(), DesktopErro
                 Cmd::new("chown", [&format!("root:{SHARED_GROUP}"), SHARED_PATH]),
                 Cmd::new("chmod", [SHARED_MODE, SHARED_PATH]),
             ] {
-                // Best effort: the desktop must not fail because a kept directory is locked down.
                 if let Err(e) = run_ok(host, &cmd).await {
                     tracing::warn!(error = %e, "shared_reapply_failed: could not re-apply /shared owner or mode");
                 }
@@ -103,12 +72,6 @@ pub async fn provision(host: &dyn Host, allowed: bool) -> Result<(), DesktopErro
     }
 }
 
-/// Provisions `/shared` for the disk `mode`: [`provision`] in legacy mode; in disk mode a
-/// bind of [`DISK_FILES`] at `/shared` when `allowed` (made once: `mountinfo` shows an existing
-/// bind) and the same removal as legacy when not, which leaves the files on the disk.
-///
-/// # Errors
-/// Fails closed when `allowed` and the disk is unavailable or not mounted: no `/shared` is made.
 pub async fn provision_for(
     host: &dyn Host,
     allowed: bool,
@@ -124,8 +87,6 @@ pub async fn provision_for(
     }
 }
 
-/// Binds [`DISK_FILES`] at `/shared` unless that bind is already there; refuses when the disk
-/// is not mounted, so the bind never shows a directory of the system disk.
 async fn bind_files(
     host: &dyn Host,
     mountinfo: impl FnOnce() -> io::Result<String>,
@@ -151,7 +112,6 @@ async fn bind_files(
     Ok(())
 }
 
-/// Adds `user` to group `shared` when `allowed`, removes it otherwise. Idempotent.
 pub async fn set_membership(
     host: &dyn Host,
     user: &str,
@@ -164,7 +124,6 @@ pub async fn set_membership(
         )
         .await
     } else {
-        // Fails when the user is not a member (or the group is absent): that is the goal state.
         host.run(&Cmd::new("gpasswd", ["--delete", user, SHARED_GROUP]))
             .await?;
         Ok(())
@@ -230,7 +189,6 @@ mod tests {
                 "chmod 2770 /shared"
             ]
         );
-        // Provisioning again (the next EnsureDesktop) still deletes nothing.
         provision(&host, false).await.unwrap();
         assert!(host.lines().iter().all(|l| !l.contains("rm -")));
     }
@@ -263,10 +221,8 @@ mod tests {
         assert!(host.lines().contains(&"chmod 2770 /shared".to_string()));
     }
 
-    /// The shared disk mounted at its mount point (device 254:48).
     const DISK_LINE: &str =
         "36 25 254:48 / /var/lib/magnet/shared-disk rw,relatime shared:1 - ext4 /dev/vdd rw\n";
-    /// The disk's files directory bound at `/shared`.
     const BIND_LINE: &str = "40 25 254:48 /files /shared rw,relatime shared:1 - ext4 /dev/vdd rw\n";
     const BIND_LINES: [&str; 2] = [
         "mkdir -p /shared",

@@ -1,5 +1,3 @@
-//! The ASK path: persisting the decision and its approval request.
-
 use guard_proto::guard::v1::{ActionKind, ActionOutcome, Outcome as PbOutcome};
 use serde_json::json;
 use tonic::Status;
@@ -11,12 +9,9 @@ use crate::config::UNATTENDED_APPROVAL_TTL_SECS;
 use crate::eval::gate::STAGE_GATE;
 use crate::store::{self, NewApproval, Tx};
 
-/// Event type of a new approval request.
 const EVENT_APPROVAL: &str = "approval.requested";
-/// Why an approval of the pull-request stage never becomes a standing rule.
 const PR_NOT_CONVERTIBLE: &str = "pr_approval";
 
-/// Lifetime of a new approval: unattended runs get the fixed 24 h, others the configured one.
 fn approval_ttl_secs(unattended: bool, configured: i64) -> i64 {
     if unattended {
         UNATTENDED_APPROVAL_TTL_SECS
@@ -52,7 +47,6 @@ impl Call<'_> {
         ))
     }
 
-    /// Serializes first-time recording per request; returns a decision a racer already made.
     async fn claim_request(&self, tx: &mut Tx) -> Result<Option<store::DecisionRow>, Status> {
         let rid = &self.req.request_id;
         store::lock_request(tx, rid)

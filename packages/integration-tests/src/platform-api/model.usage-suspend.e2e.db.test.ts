@@ -1,8 +1,3 @@
-/**
- * Usage of a step that suspends and resumes, end to end on real Postgres (#227): the rounds that
- * ran before the suspension are carried in the step state and recorded in the one step.model_call,
- * so `GET /v1/agents/{id}/usage` reports their tokens and cost. Needs a migrated DATABASE_URL.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ulid } from 'ulid';
 import {
@@ -68,7 +63,6 @@ describe.skipIf(!process.env.DATABASE_URL)('usage across a suspended step', () =
     expect(first.error).toBeUndefined();
     expect(first.kind).toBe('agent_messages');
     if (first.result === undefined || !('state' in first.result)) throw new Error('no state');
-    // The suspended step recorded nothing yet; its rounds travel in the state.
     expect((await e2e.usage(user)).totals).toMatchObject({ calls: 0, input_tokens: 0 });
 
     const completed = [
@@ -82,7 +76,6 @@ describe.skipIf(!process.env.DATABASE_URL)('usage across a suspended step', () =
     expect(second.error).toBeUndefined();
     expect(second.kind).toBe('replied');
 
-    // $3 / $15 per million tokens = 3 / 15 micro-dollars per token.
     const expected = 3 * (1000 + 2000) + 15 * (500 + 100);
     const usage = await e2e.usage(user);
     expect(usage.totals).toMatchObject({

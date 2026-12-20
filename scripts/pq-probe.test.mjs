@@ -19,9 +19,6 @@ import {
   run,
 } from './pq-probe.mjs';
 
-// scripts/pq-probe.mjs: prints the TLS group a server negotiates with Node as the client. These tests
-// need no network. The refused-connection test connects to 127.0.0.1:1 and expects no listener. The handshake runs in memory (duplexPair) with the existing
-// service-kit test certificate (CN test-server, SAN localhost), so no new key is added to the repo.
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, '../packages/service-kit/src/__fixtures__');
 const CA = join(fixtures, 'test-ca.crt');
@@ -29,7 +26,6 @@ const SERVER_CERT = readFileSync(join(fixtures, 'test-server.crt'));
 const SERVER_KEY = readFileSync(join(fixtures, 'test-server.key'));
 
 const [OPENSSL_MAJOR, OPENSSL_MINOR] = process.versions.openssl.split('.').map(Number);
-// ML-KEM groups arrived in OpenSSL 3.5.
 const HAS_MLKEM = OPENSSL_MAJOR > 3 || (OPENSSL_MAJOR === 3 && OPENSSL_MINOR >= 5);
 
 describe('parseTarget', () => {
@@ -152,11 +148,6 @@ describe('formatLine', () => {
   });
 });
 
-/**
- * Runs the probe against an in-memory TLS server.
- * @param {import('node:tls').TlsOptions} serverOptions - extra server options (for example ecdhCurve).
- * @returns {ReturnType<typeof probe>} the probe result.
- */
 async function handshake(serverOptions = {}) {
   const [clientSide, serverSide] = duplexPair();
   const server = new tls.TLSSocket(serverSide, {
@@ -217,12 +208,6 @@ describe('probe, in-memory handshake', () => {
   });
 });
 
-/**
- * Runs the whole command line, with the output captured.
- * @param {import('node:test').TestContext} t - test context, for the console mock.
- * @param {string[]} args - arguments after the script path.
- * @returns {Promise<{ code: number, lines: string[] }>} exit code and the lines printed.
- */
 async function runCaptured(t, args) {
   const log = t.mock.method(console, 'log', () => {});
   const code = await run(args);
@@ -231,7 +216,6 @@ async function runCaptured(t, args) {
 
 describe('run, exit code when a target fails (without --require-hybrid)', () => {
   test('exits 2 when the connection is refused', async (t) => {
-    // Port 1 (tcpmux) has no listener on a normal host, so the connection is refused.
     const { code, lines } = await runCaptured(t, ['127.0.0.1:1']);
     assert.match(lines.join('\n'), /FAILED ECONNREFUSED/);
     assert.equal(code, 2);

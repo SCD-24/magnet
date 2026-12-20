@@ -302,9 +302,7 @@ describe('chatgpt adapter', () => {
   it('aborts a stalled SSE stream after idleTimeoutMs and rejects oversize streams with 502', async () => {
     const stalled = new Response(
       new ReadableStream({
-        start() {
-          /* never enqueues */
-        },
+        start() {},
       }),
       { status: 200 },
     );

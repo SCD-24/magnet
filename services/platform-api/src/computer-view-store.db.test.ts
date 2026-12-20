@@ -1,10 +1,3 @@
-/**
- * Live-view ticket redemption and viewer cap over real Postgres with two store instances (two
- * Platform API replicas): a ticket redeems once across both, the cap holds under concurrent
- * opens, and a viewer that stops heartbeating stops counting.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it.
- */
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
@@ -26,19 +19,15 @@ const GRANT_LEFT_SQL = `SELECT extract(epoch FROM renew_until - now())::float8 A
 const LAPSE_SQL = `UPDATE computer.control_grant SET renew_until = now() - interval '1 second'
   WHERE agent_id = $1`;
 const GRANT_SECONDS = 80;
-/** Ages viewer rows as if their last heartbeat was `$2` seconds ago. */
 const AGE_SQL = `UPDATE computer.view_session SET last_seen_at = now() - make_interval(secs => $2)
   WHERE session_id = ANY($1::text[])`;
-/** Sent after the store's own notifications; Postgres delivers them in commit order. */
 const SENTINEL = JSON.stringify({ sentinel: true });
 const nowS = (): number => Math.floor(Date.now() / 1000);
 
 describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_URL)', () => {
   const user = ulid();
   const agent = ulid();
-  /** Used only by the input test, so sessions leaked by other tests never count against MAX. */
   const inputAgent = ulid();
-  /** Another tenant, for the take-over grant isolation test. */
   const other = ulid();
   const otherAgent = ulid();
   let admin: pg.Pool;
@@ -96,7 +85,6 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     expect(results.filter(Boolean)).toHaveLength(MAX);
     const admitted = ids.filter((_, i) => results[i]);
     await Promise.all(admitted.map((id) => stores[0]?.closeSession(user, id)));
-    // A freed slot is reusable.
     const reused = ulid();
     expect(await stores[1]?.openSession(user, agent, reused, MAX)).toBe(true);
     await stores[1]?.closeSession(user, reused);
@@ -110,7 +98,6 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     expect(await store.openSession(user, agent, extra, MAX)).toBe(false);
     await withUserContext(admin, user, async (c) => c.query(AGE_SQL, [quiet, PAST_LIVE_MS / 1000]));
     expect(await store.openSession(user, agent, extra, MAX)).toBe(true);
-    // A heartbeating viewer keeps its slot; one that was pruned reports it is gone.
     expect(await store.touchSession(user, extra)).toBe(true);
     await store.closeSession(user, extra);
     expect(await store.touchSession(user, extra)).toBe(false);
@@ -131,13 +118,11 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
       true,
       false,
     ]);
-    // A later take over by the other tab moves the hold; it is never held by both.
     await b.claimInput(user, inputAgent, second);
     expect([await a.holdsInput(user, first), await a.holdsInput(user, second)]).toEqual([
       false,
       true,
     ]);
-    // A client that names no tab marks every tab as holding input.
     await a.claimInput(user, inputAgent, undefined);
     expect([await b.holdsInput(user, first), await b.holdsInput(user, second)]).toEqual([
       true,
@@ -160,7 +145,6 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     await store.claimInput(user, agent, holder);
     expect(await store.adoptInput(user, agent, late)).toBe(false);
     expect(await store.holdsInput(user, late)).toBe(false);
-    // The holder's stream drops: its row goes, the reconnecting tab takes over the hold.
     await store.closeSession(user, holder);
     expect(await store.adoptInput(user, agent, late)).toBe(true);
     expect(await store.holdsInput(user, late)).toBe(true);
@@ -182,10 +166,8 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     expect(await left()).toBeGreaterThan(GRANT_SECONDS - 5);
     expect(await b.renewGrant(user, agent)).toBe(true);
     expect(await left()).toBeLessThanOrEqual(GRANT_SECONDS);
-    // Another tenant can neither see nor extend it, nor open a grant on an agent it does not own.
     expect(await b.renewGrant(other, agent)).toBe(false);
     await expect(b.openGrant(other, agent)).rejects.toThrow();
-    // A lapsed grant stays lapsed: only a new take over opens it again.
     await withUserContext(admin, user, async (c) => c.query(LAPSE_SQL, [agent]));
     expect(await a.renewGrant(user, agent)).toBe(false);
     expect(await left()).toBeLessThan(0);
@@ -193,7 +175,6 @@ describe.skipIf(databaseUrl === undefined)('live view store (requires DATABASE_U
     expect(await a.renewGrant(user, agent)).toBe(true);
     await b.endGrant(user, agent);
     expect(await a.renewGrant(user, agent)).toBe(false);
-    // The other tenant's own grant is untouched by this user's hand back.
     await b.openGrant(other, otherAgent);
     await a.endGrant(user, otherAgent);
     expect(await a.renewGrant(other, otherAgent)).toBe(true);

@@ -1,20 +1,5 @@
--- Owning component: operational-store (schemas policy, runtime and scheduling; additive, idempotent).
--- Storage for what happens after a pull request is opened. This migration adds only tables,
--- columns, indexes, grants and the two user-delete purge functions with the deletes for the new
--- tables; a previous release's pods keep working: they name their columns on insert, and every
--- new column is nullable or has a default.
--- 1. policy.observed_push: the pushes the Policy Guard saw, per user, agent, repository and ref.
---    Owned by policy_owner like policy.pr_block_notice (0198): the Guard writes and reads it as
---    policy_owner, so no service role holds a grant on it.
--- 2. runtime.plan gains the last known state of the plan's pull request and its checks.
--- 3. scheduling.routine gains an end time and the plan a routine follows up; one routine per plan.
--- 4. runtime.dev_user_setting: the user's follow-up choice (on or off, and for how many days).
---    Owned by runtime_owner, forced RLS; platform_api_plans reads it, nothing writes it here.
--- 5. User delete: the two purge functions of 0198 also remove the new rows of the deleted user.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- 1. Observed push.
 CREATE TABLE IF NOT EXISTS policy.observed_push (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,
@@ -35,7 +20,6 @@ DROP POLICY IF EXISTS tenant_isolation ON policy.observed_push;
 CREATE POLICY tenant_isolation ON policy.observed_push
   USING (user_id = current_setting('app.user_id', true));
 
--- 2. Pull request state of a plan. Adding a column with its check is idempotent as a whole.
 ALTER TABLE runtime.plan
   ADD COLUMN IF NOT EXISTS pr_state text CHECK (pr_state IN ('open', 'merged', 'closed')),
   ADD COLUMN IF NOT EXISTS ci_state text CHECK (ci_state IN ('pending', 'passed', 'failed', 'none')),
@@ -43,14 +27,12 @@ ALTER TABLE runtime.plan
   ADD COLUMN IF NOT EXISTS pr_summary text CHECK (char_length(pr_summary) <= 2000),
   ADD COLUMN IF NOT EXISTS pr_checked_at timestamptz;
 
--- 3. Routine end time and plan link. Existing routines keep NULL in both.
 ALTER TABLE scheduling.routine
   ADD COLUMN IF NOT EXISTS ends_at timestamptz,
   ADD COLUMN IF NOT EXISTS plan_id public.ulid;
 CREATE UNIQUE INDEX IF NOT EXISTS routine_plan_id_key
   ON scheduling.routine (plan_id) WHERE plan_id IS NOT NULL;
 
--- 4. Dev user setting.
 CREATE TABLE IF NOT EXISTS runtime.dev_user_setting (
   user_id public.ulid PRIMARY KEY,
   follow_up boolean NOT NULL DEFAULT true,
@@ -68,7 +50,6 @@ CREATE POLICY tenant_isolation ON runtime.dev_user_setting
 
 GRANT SELECT ON runtime.dev_user_setting TO platform_api_plans;
 
--- 5. User delete. Each body is that of 0198 with one more delete.
 CREATE OR REPLACE FUNCTION policy.purge_user_pr_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER

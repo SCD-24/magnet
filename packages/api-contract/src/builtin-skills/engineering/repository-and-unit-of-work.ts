@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The repository and unit of work engineering skill. */
 export const REPOSITORY_AND_UNIT_OF_WORK: EngineeringSkill = {
   key: 'repository-and-unit-of-work',
   name: 'repository-and-unit-of-work',

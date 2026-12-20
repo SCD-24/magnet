@@ -1,10 +1,3 @@
-//! Byte relays from a local listener inside the VM to one fixed [`Dial`] target: the Egress
-//! Proxy relay (`127.0.0.1:3128` to host vsock 4212) and the object-store relay (a root-only
-//! unix socket to host vsock 4243). A relay never reads or logs the bytes it carries. A relay
-//! given a [`Head`] writes the head upstream before it carries any byte of the connection, so
-//! nothing the connecting process sends can come first. A relay given a [`Handshake`] runs it on
-//! the upstream after the head and before it carries any byte of the connection.
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::io;
@@ -24,40 +17,25 @@ use tokio::task::{AbortHandle, JoinSet};
 
 use crate::vsock::{BoxIo, Dial};
 
-/// Most connections one relay carries at once; a connection over the cap is closed at once.
 pub const MAX_CONNECTIONS: usize = 64;
-/// Longest wait for the target to accept a relayed connection.
 pub const DIAL_TIMEOUT: Duration = Duration::from_secs(10);
-/// Longest wait for a connection's [`Head`]; a head not ready by then closes the connection, so
-/// a stalled lookup cannot hold a relay slot.
 pub const HEAD_TIMEOUT: Duration = Duration::from_secs(2);
-/// Pause after a failed accept (for example out of file descriptors) before the next one.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
-/// Both ends of an accepted TCP connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TcpEnds {
-    /// The connecting side.
     pub peer: SocketAddr,
-    /// The side the relay accepted on.
     pub local: SocketAddr,
-    /// Where the connecting side meant to go before a `REDIRECT` sent it here
-    /// (`SO_ORIGINAL_DST`); only a [`TransparentListener`] fills it.
     pub orig_dst: Option<SocketAddrV4>,
 }
 
-/// A connection a relay accepted.
 pub struct Accepted {
-    /// The connection itself.
     pub io: BoxIo,
-    /// Its addresses; `None` for a connection that has none (a unix socket).
     pub ends: Option<TcpEnds>,
 }
 
-/// A listener whose connections a relay accepts.
 #[async_trait]
 pub trait Accept: Send + Sync + 'static {
-    /// The next connection.
     async fn accept(&self) -> io::Result<Accepted>;
 }
 
@@ -77,8 +55,6 @@ impl Accept for TcpListener {
     }
 }
 
-/// A TCP listener that `REDIRECT`ed connections reach: each accepted connection's ends carry
-/// its original destination.
 pub struct TransparentListener(pub TcpListener);
 
 #[async_trait]
@@ -98,8 +74,6 @@ impl Accept for TransparentListener {
     }
 }
 
-/// The destination `stream` was sent to before a `REDIRECT` (`SO_ORIGINAL_DST`); `None` when
-/// the kernel has none (a connection that was not redirected, or not IPv4).
 fn original_dst(stream: &TcpStream) -> Option<SocketAddrV4> {
     let mut addr = libc::sockaddr_in {
         sin_family: 0,
@@ -137,14 +111,11 @@ impl Accept for UnixListener {
     }
 }
 
-/// What a relay writes upstream ahead of a connection's bytes.
 #[async_trait]
 pub trait Head: Send + Sync + 'static {
-    /// The bytes to write first, or `None` to close the connection with nothing forwarded.
     async fn head(&self, ends: Option<TcpEnds>) -> Option<Vec<u8>>;
 }
 
-/// The head of a relay that adds nothing to what it carries.
 pub(crate) struct NoHead;
 
 #[async_trait]
@@ -154,19 +125,11 @@ impl Head for NoHead {
     }
 }
 
-/// What a relay does on the upstream after the head is written and before it carries any byte
-/// of the connection, such as asking the target for a tunnel and reading its answer. Bounding
-/// its time is up to the implementation.
 #[async_trait]
 pub trait Handshake: Send + Sync + 'static {
-    /// Runs on `upstream`; an error closes both sides with nothing forwarded.
-    ///
-    /// # Errors
-    /// When the target refuses or the exchange fails.
     async fn run(&self, upstream: &mut BoxIo, ends: Option<TcpEnds>) -> io::Result<()>;
 }
 
-/// The handshake of a relay that exchanges nothing with its target.
 struct NoHandshake;
 
 #[async_trait]
@@ -176,36 +139,26 @@ impl Handshake for NoHandshake {
     }
 }
 
-/// A [`RelayTarget`] and the [`Handshake`] each of its connections runs.
 struct Route {
     target: RelayTarget,
     handshake: Arc<dyn Handshake>,
 }
 
-/// Where a relay sends its connections.
 pub struct RelayTarget {
-    /// Labels the logs.
     pub name: &'static str,
-    /// Opens the connection to the target.
     pub dial: Arc<dyn Dial>,
-    /// What goes upstream first on each connection.
     pub head: Arc<dyn Head>,
 }
 
-/// Closes, on demand, every connection the relays given it are carrying, while they go on
-/// accepting; cheap to clone. After a restore from a snapshot the host ends of the vsock
-/// connections are gone, so what a relay still carries is dead or half-dead.
 #[derive(Debug, Clone, Default)]
 pub struct RelayReset(Arc<Mutex<LiveConns>>);
 
-/// The relayed connections in flight, by an id unique to the handle.
 #[derive(Debug, Default)]
 struct LiveConns {
     next: u64,
     conns: HashMap<u64, AbortHandle>,
 }
 
-/// Drops a connection's entry when its task ends, aborted or not.
 struct Tracked {
     reset: RelayReset,
     id: u64,
@@ -222,8 +175,6 @@ impl RelayReset {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Closes every connection in flight (both sides) and returns how many there were. The
-    /// listeners are left as they are.
     #[must_use]
     pub fn reset(&self) -> usize {
         let drained: Vec<AbortHandle> = self.lock().conns.drain().map(|(_, h)| h).collect();
@@ -233,16 +184,11 @@ impl RelayReset {
         drained.len()
     }
 
-    /// How many connections are in flight.
     #[must_use]
     pub fn live(&self) -> usize {
         self.lock().conns.len()
     }
 
-    /// Spawns `conn` on `conns`, tracked until its task ends. The task does not start `conn`
-    /// until its entry is in, so its own removal cannot run before the entry exists (which
-    /// would leave a dead entry behind); the lock is held only for the bookkeeping, never
-    /// across the spawn.
     pub(crate) fn spawn(
         &self,
         conns: &mut JoinSet<()>,
@@ -261,7 +207,6 @@ impl RelayReset {
         let (registered, entered) = oneshot::channel::<()>();
         let handle = conns.spawn(async move {
             let _tracked = tracked;
-            // Err only when the sender is gone, which `spawn` does after the insert either way.
             let _ = entered.await;
             conn.await;
         });
@@ -270,18 +215,12 @@ impl RelayReset {
     }
 }
 
-/// The process-wide reset of the egress relay: what `PostRestore` resets unless given another.
 #[must_use]
 pub fn egress_reset() -> RelayReset {
     static RESET: OnceLock<RelayReset> = OnceLock::new();
     RESET.get_or_init(RelayReset::default).clone()
 }
 
-/// Binds a unix socket at `path` that only root can reach: its directory is created (or
-/// reset) with mode 0700 and the socket gets mode 0600. A stale socket file is replaced.
-///
-/// # Errors
-/// When the directory or socket cannot be created.
 pub fn bind_private_unix(path: &Path) -> io::Result<UnixListener> {
     if let Some(dir) = path.parent() {
         std::fs::DirBuilder::new()
@@ -299,9 +238,6 @@ pub fn bind_private_unix(path: &Path) -> io::Result<UnixListener> {
     Ok(listener)
 }
 
-/// Relays every connection accepted on `listener` to a new connection from `dial`, at most
-/// `max` at once, until `shutdown` resolves; then the open connections are closed. `name`
-/// labels the logs.
 pub async fn serve(
     name: &'static str,
     listener: impl Accept,
@@ -317,8 +253,6 @@ pub async fn serve(
     serve_with_head(target, listener, max, shutdown).await;
 }
 
-/// [`serve`] to `target`: each connection's upstream starts with the target's [`Head`], and a
-/// connection without one is closed before anything is dialled.
 pub async fn serve_with_head(
     target: RelayTarget,
     listener: impl Accept,
@@ -328,7 +262,6 @@ pub async fn serve_with_head(
     serve_with_handshake(target, Arc::new(NoHandshake), listener, max, shutdown).await;
 }
 
-/// [`serve_with_head`] whose connections in flight `reset` can close ([`RelayReset::reset`]).
 pub async fn serve_with_reset(
     target: RelayTarget,
     listener: impl Accept,
@@ -340,8 +273,6 @@ pub async fn serve_with_reset(
     serve_tracked(target, handshake, listener, max, reset, shutdown).await;
 }
 
-/// [`serve_with_head`], and `handshake` runs on each upstream after its head; a connection whose
-/// handshake fails is closed on both sides.
 pub async fn serve_with_handshake(
     target: RelayTarget,
     handshake: Arc<dyn Handshake>,
@@ -353,7 +284,6 @@ pub async fn serve_with_handshake(
     serve_tracked(target, handshake, listener, max, reset, shutdown).await;
 }
 
-/// [`serve_with_handshake`], each connection tracked by `reset`.
 async fn serve_tracked(
     target: RelayTarget,
     handshake: Arc<dyn Handshake>,
@@ -382,7 +312,6 @@ async fn serve_tracked(
     conns.shutdown().await;
 }
 
-/// Starts relaying `conn` when a slot is free; otherwise dropping it closes it.
 fn admit(
     route: &Arc<Route>,
     conn: Accepted,
@@ -414,8 +343,6 @@ async fn relay_one(route: Arc<Route>, conn: Accepted, _permit: OwnedSemaphorePer
         tracing::warn!(relay = target.name, error = %e, "relay handshake failed: closed");
         return;
     }
-    // The first end of stream or error from either side closes both sides, so a half-closed
-    // connection cannot hold its slot.
     let end = pump(conn.io, upstream, None).await;
     if end.cause == PumpCause::Error {
         tracing::debug!(
@@ -425,7 +352,6 @@ async fn relay_one(route: Arc<Route>, conn: Accepted, _permit: OwnedSemaphorePer
     }
 }
 
-/// The head of a connection; `None` (logged) when there is none or it takes too long.
 async fn head_of(target: &RelayTarget, ends: Option<TcpEnds>) -> Option<Vec<u8>> {
     let found = tokio::time::timeout(HEAD_TIMEOUT, target.head.head(ends)).await;
     let name = target.name;
@@ -442,7 +368,6 @@ async fn head_of(target: &RelayTarget, ends: Option<TcpEnds>) -> Option<Vec<u8>>
     }
 }
 
-/// A new connection to the target with `head` already written.
 async fn open_upstream(target: &RelayTarget, head: &[u8]) -> Option<BoxIo> {
     let opened = tokio::time::timeout(DIAL_TIMEOUT, async {
         let mut upstream = target.dial.dial().await?;

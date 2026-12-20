@@ -6,7 +6,6 @@ const TASK_ALIVE_CHANNEL = 'task_alive';
 const USER_REQUESTER = 'user';
 const TASK_CREATED_EVENT = 'task.created';
 
-/** Same five statuses as SELECT_OPEN_WORKFLOWS in agent-deleted-subscriber.ts and task_owner_unfinished_idx. */
 const UNFINISHED_STATUSES = [
   'queued',
   'running',
@@ -15,17 +14,8 @@ const UNFINISHED_STATUSES = [
   'awaiting_delegations',
 ] as const;
 
-/**
- * The unfinished statuses as a SQL list. Shared so every statement that asks "is this task still
- * open" (and computer.agent_has_unfinished_task, which keeps a VM awake) means the same five.
- */
 export const UNFINISHED_LIST = UNFINISHED_STATUSES.map((s) => `'${s}'`).join(', ');
 
-/**
- * A user-started root task waits while an earlier unfinished user-started task of the same agent
- * exists in the same thread. The thread id lives in the payload of each task's task.created event,
- * as does the side flag: a side question's task neither waits nor holds another task back.
- */
 const SELECT_MUST_WAIT = `SELECT EXISTS (
   SELECT 1
     FROM runtime.task t
@@ -43,16 +33,12 @@ const SELECT_MUST_WAIT = `SELECT EXISTS (
 
 const SEND_TASK_ALIVE = `SELECT pg_notify('${TASK_ALIVE_CHANNEL}', $1)`;
 
-/** Dependencies of the thread-turn activity. */
 export interface ThreadTurnDeps {
   pool: pg.Pool;
-  /** Receives task_alive.ping_failed warnings. */
   logger?: CapLogger;
 }
 
-/** The thread-turn activities served on the agent-runtime task queue. */
 export interface ThreadTurnActivities {
-  /** True while the task must wait for earlier unfinished user tasks of its agent in its thread. */
   mustWaitForTurn(input: { userId: string; taskId: string }): Promise<boolean>;
 }
 
@@ -77,14 +63,6 @@ async function pingTaskAlive(
   }
 }
 
-/**
- * Create the activity that answers whether a task must still wait its turn. Every call sends one
- * task_alive ping; while the task must wait the ping carries `queued: true`, which is how the chat
- * tells a queued message from a working one. A failed ping is logged and ignored, a failed read
- * (after a plain ping, so the task stays live) throws so Temporal retries the activity.
- * @param deps - pool and optional logger.
- * @returns the thread-turn activity implementations.
- */
 export function threadTurnActivities(deps: ThreadTurnDeps): ThreadTurnActivities {
   return {
     async mustWaitForTurn(input) {

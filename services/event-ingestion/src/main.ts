@@ -21,7 +21,6 @@ import { createMessagesHandler } from './messages.js';
 const SERVICE_NAME = 'event-ingestion';
 const HTTP_NOT_FOUND = 404;
 
-/** Handle to the running server. */
 export interface Running {
   port: number;
   close(): Promise<void>;
@@ -45,12 +44,6 @@ function isFull(config: Config): config is FullConfig {
   ].every((v) => v !== undefined);
 }
 
-/**
- * Build the agent-registry UserDirectory client: mTLS with the channel workload certificate when
- * the URL is https://; plaintext for http://.
- * @param registryUrl - agent-registry URL (REGISTRY_URL).
- * @param tls - channel workload certificate paths (CHANNEL_TLS_*).
- */
 export function userDirectoryClient(
   registryUrl: string,
   tls: Pick<Config, 'CHANNEL_TLS_CERT' | 'CHANNEL_TLS_KEY' | 'CHANNEL_TLS_CA'>,
@@ -151,11 +144,6 @@ async function startFull(config: FullConfig, logger: Logger): Promise<Running> {
   return runningOf(http, channelHttp, pool);
 }
 
-/**
- * Start event-ingestion: /healthz plus POST /v1/messages when fully configured.
- * @param config - parsed service configuration.
- * @returns the running server handle.
- */
 export async function start(config: Config): Promise<Running> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
   if (isFull(config)) return startFull(config, logger);

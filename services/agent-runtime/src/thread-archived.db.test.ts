@@ -7,10 +7,6 @@ import { isThreadArchived } from './thread-archived.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * #1214 R1: an archived room counts as archived, so wake, keep-awake and restored-programs paths
- * start no task in it. Read as runtime_service under row-level security, as in production.
- */
 describe.skipIf(!DATABASE_URL)('isThreadArchived (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });

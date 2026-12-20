@@ -1,5 +1,3 @@
-//! Agent line after the preamble: `read_vm_head` and its replay of non-agent bytes.
-
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -10,7 +8,6 @@ use crate::vm::preamble::{read_vm_head, PreambleError, VmHead};
 const ULID: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const PRE: &str = "MAGNET-VM 2 VM01 u1\r\n";
 
-/// Reads the head after `PRE` + `after`; returns it and the bytes left for HTTP.
 async fn head_of(after: &str) -> Result<(VmHead, String), PreambleError> {
     let (mut c, s) = tokio::io::duplex(256);
     c.write_all(format!("{PRE}{after}").as_bytes())

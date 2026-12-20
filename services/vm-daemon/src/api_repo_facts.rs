@@ -1,7 +1,3 @@
-//! The `RepoFacts` handler: facts about an agent's git repository, read as the agent in it and
-//! computed by the verify user on a stage of its own.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 use std::sync::Arc;
@@ -12,12 +8,8 @@ use tonic::{Response, Status};
 use crate::api_util;
 use crate::desktop::{DesktopManager, WorkspaceError};
 
-/// The refusal of a call while another one runs; every other limit is `FAILED_PRECONDITION`.
 const REPO_FACTS_BUSY: &str = "repo_facts_busy";
 
-/// Answers the facts `req` asks for about an agent's repository. The call runs on a task of its
-/// own: a caller that goes away leaves it to end and remove its stage, holding the daemon's one
-/// slot until then.
 pub(crate) async fn repo_facts(
     manager: &Arc<DesktopManager>,
     req: RepoFactsRequest,
@@ -31,7 +23,6 @@ pub(crate) async fn repo_facts(
     Ok(Response::new(done.map_err(|e| status_of(&e))?))
 }
 
-/// Maps an error of `RepoFacts` to the `Status` the caller sees: never a `workspace_*` code.
 fn status_of(e: &WorkspaceError) -> Status {
     match e {
         WorkspaceError::Invalid(m) => Status::invalid_argument(m.clone()),

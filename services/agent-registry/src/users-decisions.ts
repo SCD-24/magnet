@@ -2,7 +2,6 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type pg from 'pg';
 import { requireAdmin, requireUlid } from './users-accounts.js';
 
-/** Shown for an admin or person whose account no longer exists. */
 export const DELETED_USER = 'Deleted user';
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -15,7 +14,6 @@ interface DecisionRow {
   target_username: string | null;
 }
 
-/** One decision as the UserDirectory response carries it. */
 export interface AccountDecisionView {
   id: string;
   decidedAt: string;
@@ -26,11 +24,6 @@ export interface AccountDecisionView {
   personDeleted: boolean;
 }
 
-/**
- * Map a list_account_decisions row; a NULL username (deleted user) becomes "Deleted user".
- * @param r - db row.
- * @returns the decision message.
- */
 export function mapDecisionRow(r: DecisionRow): AccountDecisionView {
   return {
     id: r.event_id,
@@ -43,11 +36,6 @@ export function mapDecisionRow(r: DecisionRow): AccountDecisionView {
   };
 }
 
-/**
- * Validate the page size: 0 is the default, 1 to 100 is allowed.
- * @param limit - requested page size.
- * @returns the page size to use.
- */
 export function requireLimit(limit: number): number {
   if (limit === 0) return DEFAULT_LIMIT;
   if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT) {
@@ -56,12 +44,6 @@ export function requireLimit(limit: number): number {
   return limit;
 }
 
-/**
- * Build the listAccountDecisions handler: admin only, newest first, cursor = last event id.
- * One extra row is read to know whether an older page exists.
- * @param pool - pg pool.
- * @returns the handler.
- */
 export function makeListAccountDecisions(pool: pg.Pool) {
   return async (req: {
     actorUserId: string;

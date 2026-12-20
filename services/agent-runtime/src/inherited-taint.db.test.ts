@@ -11,10 +11,6 @@ import type { EventRow, RoutingDeps } from './routing.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * A woken or delegated task records its inherited taint once at insert (#378): the sender's or
- * parent's stored taint united with the waking turn's. The Guard reads it from runtime.task.
- */
 describe.skipIf(!DATABASE_URL)('runtime.task.inherited_taint (postgres)', () => {
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
@@ -76,14 +72,12 @@ describe.skipIf(!DATABASE_URL)('runtime.task.inherited_taint (postgres)', () => 
       return res.rows[0]?.id ?? '';
     });
 
-  /** A user-created task: a stored taint of []. */
   const userTask = async (): Promise<string> => {
     const row = rowOf();
     await createTask(deps, row, { threadId: ulid(), text: 'hi', mentions: [] }, agentId);
     return taskIdOf(row.id);
   };
 
-  /** A task woken from an untainted user task by a turn that read `taint`; it stores `taint`. */
   const taintedTask = async (taint: string[]): Promise<string> => {
     const row = rowOf();
     await wakeAgent(deps, wakeOf(row, await userTask(), taint));

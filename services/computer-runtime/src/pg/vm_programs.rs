@@ -1,6 +1,3 @@
-//! `VmProgramStore` over `computer.vm_program` (migration 0158). Every statement runs under the
-//! VM user's `app.user_id`.
-
 use async_trait::async_trait;
 use serde_json::Value;
 use sqlx::Row;
@@ -18,7 +15,6 @@ const ROW_COLUMNS: &str = "vm_id::text AS vm_id, agent_id::text AS agent_id, \
      started_by_task_id::text AS started_by_task_id, decision_id::text AS decision_id, \
      restart_count, extract(epoch FROM restarts_window_start)::bigint AS restarts_window_start";
 
-/// Upsert on the key; a conflict replaces the spec, task and decision and keeps the counters.
 const RECORD_SQL: &str = "INSERT INTO computer.vm_program \
      (vm_id, agent_id, user_id, name, command, desktop, keep_awake_minutes, args, \
       started_by_task_id, decision_id) \
@@ -28,16 +24,12 @@ const RECORD_SQL: &str = "INSERT INTO computer.vm_program \
          keep_awake_minutes = EXCLUDED.keep_awake_minutes, args = EXCLUDED.args, \
          started_by_task_id = EXCLUDED.started_by_task_id, decision_id = EXCLUDED.decision_id";
 
-/// Whether the row's restart window is absent or over at `$4`, `$5` seconds being its length.
 macro_rules! window_over {
     () => {
         "(restarts_window_start IS NULL OR restarts_window_start <= to_timestamp($4 - $5))"
     };
 }
 
-/// One guarded statement, so concurrent restarts cannot pass the cap: an over window restarts
-/// at `$4` with count 1, a live one counts up while under the cap `$6`, and a capped row matches
-/// nothing and stays as it was.
 const BUMP_SQL: &str = concat!(
     "UPDATE computer.vm_program SET restart_count = CASE WHEN ",
     window_over!(),
@@ -49,8 +41,6 @@ const BUMP_SQL: &str = concat!(
     " OR restart_count < $6) RETURNING 1"
 );
 
-/// A system event of the user `$4`, as the runtime appends `computer.wake_fired` (migration 0160
-/// lets it append this type).
 const EVENT_SQL: &str = "INSERT INTO event_log.event (id, agent_id, task_id, type, payload, \
      occurred_at, user_id, source, trust) VALUES ($1::text, NULL, NULL, $2, $3, now(), $4::text, \
      $5, 'system')";
@@ -172,7 +162,6 @@ impl VmProgramStore for PgStore {
 }
 
 impl PgStore {
-    /// Appends one system event of `kind` for the user of `vm`, in its own transaction.
     async fn append_system_event(
         &self,
         vm: &VmRow,

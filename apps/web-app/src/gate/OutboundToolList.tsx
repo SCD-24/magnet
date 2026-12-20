@@ -12,11 +12,6 @@ function ToolRow({ tool }: { tool: OutboundTool }) {
   );
 }
 
-/**
- * The tools of one agent that can reach outside Magnet, from the tool catalogue.
- * @param props - the tools and the list's name.
- * @returns the list.
- */
 export function OutboundToolList({ tools, label }: { tools: OutboundTool[]; label: string }) {
   return (
     <ul className="gate-list" aria-label={label}>

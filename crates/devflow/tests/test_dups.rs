@@ -1,5 +1,3 @@
-//! `devflow test-dups` against small test files tracked in a temp repo.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -9,7 +7,6 @@ use tempfile::TempDir;
 const EXIT_OK: i32 = 0;
 const EXIT_FINDINGS: i32 = 1;
 
-/// Eight setup lines; the whitespace differs per file where `indent` is used.
 const SETUP: [&str; 8] = [
     "const db = connect();",
     "db.reset();",
@@ -44,7 +41,6 @@ fn repo_with(files: &[(&str, String)]) -> TempDir {
     repo
 }
 
-/// A file with a comment line (part of the repeated region), the setup block indented by `indent`, then a test.
 fn spec(test_name: &str, indent: &str) -> String {
     let setup: Vec<String> = SETUP.iter().map(|line| format!("{indent}{line}")).collect();
     format!(

@@ -1,10 +1,3 @@
-/**
- * Room API end to end over real Postgres RLS: CRUD and member round trips, optimistic
- * concurrency, the member limit, the lead rule, the room transcript and cross-user isolation.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
- * the DB CI job.
- */
 import { withUserContext } from '@magnet/db';
 import { monotonicFactory } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,7 +14,6 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const MISSING = '01J0000000000000000000ZZZZ';
-// Monotonic so back-to-back events within one millisecond still sort in insertion order.
 const ulid = monotonicFactory();
 
 interface Member {
@@ -224,7 +216,6 @@ describe.skipIf(databaseUrl === undefined)('rooms API (requires DATABASE_URL)', 
     expect((await h.call('DELETE', `${path}/members/${h.agentA}`, 'b')).status).toBe(
       HTTP_NOT_FOUND,
     );
-    // B cannot put A's agent into B's own room, or create a room around it.
     const own = await h.call('POST', '/v1/rooms', 'b', { title: 'mine', agent_ids: [h.agentB] });
     const ownRoom = (await own.json()) as RoomJson;
     const steal = await h.call('PUT', `/v1/rooms/${ownRoom.id}/members/${h.agentA}`, 'b', {

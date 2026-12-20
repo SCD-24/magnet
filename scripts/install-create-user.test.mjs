@@ -3,16 +3,11 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { after, describe, test } from 'node:test';
 import { ADMIN_PASSWORD, ADMIN_USER, DOMAIN, makeHarness } from './install-harness.mjs';
 
-// deploy/install.sh --create-user. The REAL script runs against a scratch repository with a fake `docker`
-// whose `compose exec keycloak sh -c SCRIPT` runs the in-container script here, with a fake kcadm. So the user
-// JSON, the password handling and the exit codes are exercised; Keycloak itself, `kcadm.sh` flags and the
-// real container are not. Nothing here proves a user can be created on a real Keycloak.
 const tmpDirs = [];
 after(() => {
   for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
 });
 
-/** A harness that already has an install (.env of --render-only), so --create-user alone finds its files. */
 function installed() {
   const h = makeHarness(tmpDirs);
   const r = h.run(['--render-only', '--domain', DOMAIN]);
@@ -39,9 +34,7 @@ describe('install.sh --create-user (alone, on a running install)', () => {
     assert.match(r.stdout, new RegExp(`https://${DOMAIN.replace(/\./g, '\\.')}/`));
     assert.match(r.stdout, /asks for a new password at the first login/);
     assert.equal(r.stderr, '');
-    // The password went to kcadm as a temporary one, on stdin.
     assert.deepEqual(JSON.parse(h.kcadmStdin()), { type: 'password', value: pw, temporary: true });
-    // Neither the admin password nor any .env secret is in the output.
     for (const secret of [ADMIN_PASSWORD, ...secretsIn(h)]) {
       assert.ok(!r.stdout.includes(secret), 'a secret is in stdout');
       assert.ok(!r.stderr.includes(secret), 'a secret is in stderr');
@@ -57,7 +50,6 @@ describe('install.sh --create-user (alone, on a running install)', () => {
     assert.ok(!argv.includes(pw), 'the temporary password is in an argument list');
     assert.ok(!argv.includes(ADMIN_PASSWORD), 'the admin password is in an argument list');
     assert.ok(!argv.includes(ADMIN_USER) || !/--password|-p /.test(argv));
-    // kcadm logs in with the password in KC_CLI_PASSWORD, not --password.
     const login = h.kcadmCalls().find((c) => c.includes('[config] [credentials]'));
     assert.ok(login);
     assert.doesNotMatch(login, /\[--password\]|\[-p\]/);
@@ -290,12 +282,10 @@ describe('install.sh --domain ... --create-user (install, then the first user)',
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /ssh -L 8080:127\.0\.0\.1:8080/);
     assert.match(r.stdout, /deploy\/install\.sh --create-user you@example\.com/);
-    // The printed backup route is one backup.sh accepts: a post-quantum key made with age 1.3.0 or newer (#1020, wording finding 3).
     assert.match(r.stdout, /age 1\.3\.0 or newer/);
     assert.match(r.stdout, /age-keygen -pq -o magnet-backup-key\.txt/);
     assert.match(r.stdout, /backup\.sh --recipient-file public-key\.txt --out DIR/);
     assert.doesNotMatch(r.stdout, /--recipient age1\.\.\./);
-    // The easy route comes first, and the console route names its one-time prerequisite (#1020, wording finding 1).
     assert.ok(r.stdout.indexOf('--create-user you@example.com') < r.stdout.indexOf('ssh -L'));
     assert.match(r.stdout, /one-time step in deploy\/proxy\/README\.md/);
     assert.match(r.stdout, /do not print the whole file/);
@@ -363,11 +353,9 @@ describe('install.sh refuses a second run, and says how to finish or start over 
     assert.match(r.stderr, /already has Magnet data in Docker volumes:/);
     assert.match(r.stderr, /Nothing was written\./);
     assert.throws(() => h.env());
-    // There is no .env, so the two scripts the old message named cannot work; it must not send the operator there.
     assert.doesNotMatch(r.stderr, /deploy\/uninstall\.sh --purge/);
     assert.match(r.stderr, /vault-init-data holds the Vault unseal key/);
     assert.match(r.stderr, /cannot work on them/);
-    // The command is in the message: run exactly that text.
     const cmd = r.stderr.match(/: (docker volume rm [^(\n]+?) \(Docker refuses/)?.[1];
     assert.ok(cmd, r.stderr);
     assert.deepEqual(
@@ -378,7 +366,6 @@ describe('install.sh refuses a second run, and says how to finish or start over 
     const rm = h.shell(cmd);
     assert.equal(rm.status, 0, rm.stderr);
     assert.deepEqual(h.volumes().sort(), [...other].sort());
-    // The retry is not stopped by the volumes any more.
     const again = h.run(['--domain', DOMAIN, '--no-kvm', '--skip-dns-check']);
     assert.doesNotMatch(again.stderr, /already has Magnet data/);
   });

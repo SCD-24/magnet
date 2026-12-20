@@ -21,7 +21,6 @@ const open = (id: string): OpenTask => ({
   thread_id: 'TH',
 });
 
-/** Unfinished tasks the lookup returns (it filters finished ones in SQL); `closed` = mark result. */
 function setup(tasks: OpenTask[], closed = true) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const client = {
@@ -64,7 +63,6 @@ describe('task.cancel_requested subscriber', () => {
       ['taskCancelReason', { reason: 'user' }],
     ]);
     expect(t.cancel).toHaveBeenCalledTimes(2);
-    // The workflow records the cancellation; the subscriber writes nothing itself.
     expect(t.queries.some((q) => q.sql.includes('UPDATE'))).toBe(false);
     expect(t.inserts()).toHaveLength(0);
   });

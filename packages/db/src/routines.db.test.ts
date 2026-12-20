@@ -26,7 +26,6 @@ const ROUTINE_SQL = `INSERT INTO scheduling.routine
 const a1 = fixture('A1');
 const b1 = fixture('B1');
 
-/** Seed users A and B, agent a1 owned by A and b1 owned by B (as the migrator). */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `rt-${A}`]);
@@ -40,10 +39,6 @@ async function seed(c: pg.Client): Promise<void> {
 const schedule = (c: pg.Client, id: string, user: string, agent: string): Promise<unknown> =>
   c.query(ROUTINE_SQL, [id, user, agent, 'schedule', '0 9 * * *', null]);
 
-/**
- * Ids of the given routines visible to the current role, sorted. Scoped to the test's own
- * fixture ids so rows committed to a shared database by other suites cannot skew the result.
- */
 async function visibleIds(c: pg.Client, ids: string[]): Promise<string[]> {
   const res = await c.query<{ id: string }>(
     'SELECT id FROM scheduling.routine WHERE id = ANY($1)',
@@ -102,7 +97,6 @@ describe.skipIf(!dbUrl)('routines (0029, integration)', () => {
       expect(upd.rowCount).toBe(0);
       const del = await c.query('DELETE FROM scheduling.routine WHERE id = $1', [fixture('1')]);
       expect(del.rowCount).toBe(0);
-      // B cannot insert as A, nor for A's agent, even under its own user_id.
       await expectDenied(
         c,
         ROUTINE_SQL,

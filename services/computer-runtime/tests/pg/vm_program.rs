@@ -1,6 +1,3 @@
-//! Restartable programs against Postgres (migration 0158): the upsert that keeps the restart
-//! counters, the capped rolling window, tenant isolation, and Policy Guard's read.
-
 use computer_runtime::store::VmRow;
 use computer_runtime::vm_programs::{VmProgram, VmProgramStore, RESTART_CAP, RESTART_WINDOW_S};
 use serde_json::json;
@@ -10,7 +7,6 @@ use crate::common::{scoped, shared};
 
 const COUNT_ROWS: &str = "SELECT count(*) FROM computer.vm_program WHERE vm_id = $1::text";
 
-/// A seeded user's RUNNING shared VM; returns `(agent, vm)`.
 async fn running(e: &Env) -> (String, VmRow) {
     let (user, agent) = seed(&e.admin).await;
     let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
@@ -34,7 +30,6 @@ fn program(vm: &VmRow, agent: &str, command: &str) -> VmProgram {
     }
 }
 
-/// Rows of `vm` that `role` sees under `user`.
 async fn count_as(e: &Env, role: &'static str, user: &str, vm: &VmRow) -> i64 {
     let mut tx = scoped(&e.admin, role, user).await;
     let seen = sqlx::query_scalar(COUNT_ROWS)

@@ -1,5 +1,3 @@
-//! `devflow ci-lint` against small workflow files tracked in a temp repo.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -65,7 +63,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
-/// A temp repo with the given tracked files.
 fn repo_with(files: &[(&str, &str)]) -> TempDir {
     let repo = TempDir::new().expect("temp repo");
     git(repo.path(), &["init", "-q"]);

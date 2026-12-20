@@ -1,4 +1,3 @@
-/** Scoring of served lessons (brain spec section 7): followed or not, worked or not. Pure; no I/O. */
 import type {
   Candidate,
   CandidateEvidence,
@@ -10,7 +9,6 @@ import { keyAt, ladder } from './keys.js';
 import type { CallShape } from './keys.js';
 import { screen } from './screen.js';
 
-/** The lesson fields scoring reads. */
 export interface ScoredLesson {
   readonly id: string;
   readonly tool: string;
@@ -19,33 +17,27 @@ export interface ScoredLesson {
   readonly errorClass: string | null;
   readonly kind: LessonKind;
   readonly fix: LessonFix;
-  /** A parent rolled up from its children (rollup.ts); split back by a followed failure. */
   readonly rollup?: boolean | undefined;
 }
 
-/** An unscored brain.served row (mode on): enough to find the call that came after it. */
 export interface ServedToScore {
   readonly id: string;
   readonly taskId: string;
   readonly lessonId: string;
   readonly servedAt: Date;
-  /** The lesson was held back from the agent to retest it, so it cannot have been followed. */
   readonly withheld: boolean;
 }
 
-/** One served row scored: the next same-kind call decides followed and worked. */
 export interface ScoredServe {
   readonly servedId: string;
   readonly lessonId: string;
   readonly taskId: string;
   readonly followed: boolean;
   readonly worked: boolean;
-  /** The next same-kind call, which is the evidence's event. */
   readonly eventId: string;
   readonly occurredAt: Date;
 }
 
-/** Scored rows, and the alternatives that worked where the served lesson was not followed. */
 export interface Scoring {
   readonly scored: readonly ScoredServe[];
   readonly alternatives: readonly Candidate[];
@@ -53,14 +45,12 @@ export interface Scoring {
 
 const sorted = (names: readonly string[]): string[] => [...names].sort();
 
-/** Whether two shapes are the same call kind with the same names. */
 export function sameShape(a: CallShape, b: CallShape): boolean {
   const same = a.tool === b.tool && (a.program ?? '') === (b.program ?? '');
   const sub = (a.subcommand ?? '') === (b.subcommand ?? '');
   return same && sub && sorted(a.names).join() === sorted(b.names).join();
 }
 
-/** The kind of call the lesson speaks to: its program, or any program for a swap or an order. */
 function sameKind(lesson: ScoredLesson, call: CallShape): boolean {
   if (call.tool !== lesson.tool) return false;
   const anyProgram = lesson.kind === 'order' || lesson.kind === 'substitute';
@@ -74,15 +64,6 @@ function appliesFix(fix: LessonFix, call: CallShape): boolean {
   return subOk && added.every(has) && !removed.some(has);
 }
 
-/**
- * Whether a call matches the lesson's fix shape: a fix adds its names, drops its removed names and
- * takes its subcommand; an order or a substitute is the call it names; a cheaper way is the
- * variant's names; a dead end is followed by any call outside its key (another shape, or for a
- * roll-up, a shape outside its parent key).
- * @param lesson - the served lesson.
- * @param call - the call after it.
- * @returns true when the call is what the lesson advised.
- */
 export function isFollowed(lesson: ScoredLesson, call: CallShape): boolean {
   const { kind, fix } = lesson;
   if (kind === 'fix') return appliesFix(fix, call);
@@ -107,7 +88,6 @@ function nextCall(
   return later.sort(inTime)[0];
 }
 
-/** The failure the lesson was served after: the latest one of its error class before the serve. */
 function failureBefore(
   row: ServedToScore,
   lesson: ScoredLesson,
@@ -139,7 +119,6 @@ function evidenceOf(failure: TaskOutcome, call: TaskOutcome): CandidateEvidence 
   return { taskId, eventId, occurredAt, clean };
 }
 
-/** The call that worked instead of the advice, as a fix (same program) or a substitute. */
 function alternativeOf(failure: TaskOutcome, call: TaskOutcome): Candidate | undefined {
   const to = call.callShape;
   const swap = (to.program ?? '') !== (failure.callShape.program ?? '');
@@ -174,17 +153,6 @@ function scoreOne(
   return { scored, alternative: failure && alternativeOf(failure, call) };
 }
 
-/**
- * Score served rows against the calls that came after them. The next call of the lesson's kind in
- * the same task decides: followed when it matches the lesson's fix shape, worked when it
- * succeeded. A withheld lesson is never followed. Not followed and worked also yields a candidate
- * alternative from the failure the lesson was served after. A row with no later call is left out,
- * to be scored once its task makes one.
- * @param rows - unscored served rows (mode on).
- * @param lessons - the lessons they name.
- * @param outcomes - tool outcomes of the rows' tasks, any order.
- * @returns the scored rows and the alternatives.
- */
 export function scoreServes(
   rows: readonly ServedToScore[],
   lessons: readonly ScoredLesson[],
@@ -204,13 +172,11 @@ export function scoreServes(
   return { scored, alternatives };
 }
 
-/** A program to add to the excluded programs of the link that holds the lesson. */
 export interface Exclusion {
   readonly lessonId: string;
   readonly program: string;
 }
 
-/** The failure an analogy was served after: the latest of its error class in another program. */
 function analogyFailure(
   row: ServedToScore,
   lesson: ScoredLesson,
@@ -229,17 +195,6 @@ function analogyFailure(
   return failed.sort(inTime).at(-1);
 }
 
-/**
- * Exclusions from served analogy rows (served.analogy): the row names a member lesson of another
- * program, so it is scored as that lesson moved to the program that failed before the serve. When
- * the next call of that program followed the fix and failed, that program is excluded from the
- * link. Worked, not followed, withheld, or no later call: nothing (a fix that worked is learned as
- * the program's own lesson by the normal learner).
- * @param rows - served analogy rows (mode on).
- * @param lessons - the member lessons they name.
- * @param outcomes - tool outcomes of the rows' tasks, any order.
- * @returns one exclusion per such row.
- */
 export function analogyExclusions(
   rows: readonly ServedToScore[],
   lessons: readonly ScoredLesson[],
@@ -260,21 +215,11 @@ export function analogyExclusions(
   return out;
 }
 
-/** A roll-up split back out of one child: it stops applying to calls of that shape key. */
 export interface SplitBack {
   readonly lessonId: string;
   readonly key: string;
 }
 
-/**
- * Split-backs from served rows of roll-up lessons: a roll-up that was followed and failed after a
- * failure of shape key K no longer applies to K. Rows of plain lessons, rows that worked or were
- * not followed, and rows with no later call or no failure before them split nothing.
- * @param rows - served rows (mode on), scored or not.
- * @param lessons - the lessons they name, with their roll-up marks.
- * @param outcomes - tool outcomes of the rows' tasks, any order.
- * @returns one split-back per such row: the roll-up and the failing call's shape key.
- */
 export function splitBacks(
   rows: readonly ServedToScore[],
   lessons: readonly ScoredLesson[],

@@ -139,8 +139,6 @@ describe('TypeSafe decision adapter', () => {
   it.each(['decide', 'listModels'] as const)(
     '%s: refuses redirects so the bearer key cannot follow one to another host',
     async (op) => {
-      // Emulates fetch on a 302: `redirect: 'error'` rejects, any other mode would resend the
-      // Authorization header to the redirect target.
       const forwarded: (string | null)[] = [];
       const { adapter, fetchMock } = setup(async (_url, init) => {
         if (init.redirect === 'error') throw new TypeError('fetch failed: unexpected redirect');

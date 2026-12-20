@@ -1,6 +1,3 @@
-//! Keep-awake rows against Postgres (migration 0137): the shared store behaviour, tenant
-//! isolation, the check-due event and its insert rule, and the cascade on VM delete.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::desktop::ProgramLogMark;
 use computer_runtime::keep_awake::{
@@ -20,15 +17,12 @@ const COUNT_ROWS: &str = "SELECT count(*) FROM computer.program_keep_awake WHERE
 const INSERT_EVENT: &str = "INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, \
      source, trust) VALUES ($1::text, $2, '{}'::jsonb, now(), $3::text, $4, $5)";
 
-/// A seeded user's RUNNING shared VM; returns `(user, agent, vm)`.
 async fn running(e: &Env) -> (String, String, VmRow) {
     let (user, agent) = seed(&e.admin).await;
     let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
     (user, agent, vm)
 }
 
-/// Runs `sql` with binds `binds` as `computer_service` under `user`; the rows it touched, or the
-/// SQLSTATE it failed with.
 async fn as_service(
     pool: &PgPool,
     user: &str,

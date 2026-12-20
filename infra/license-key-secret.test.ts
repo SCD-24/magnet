@@ -5,11 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #977 follow-up L1: MAGNET_LICENSE_KEY is a credential. Helm reads it from Vault through an
- * optional secretEnv entry; it is never a plain env value in the Deployment spec (which also ends up
- * in the Helm release Secret). Compose keeps reading it from .env.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -17,7 +12,6 @@ const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 
 type Ref = { path: string; key: string; optional?: boolean };
@@ -131,11 +125,7 @@ describe('MAGNET_LICENSE_KEY comes from Vault in Helm (#977 L1)', () => {
         'services.platform-api.env.MAGNET_LICENSE_KEY=eyJhbGciOi.x.y',
       );
       expect(res.status).not.toBe(0);
-      // Helm 3 names the path with dots, Helm 4 with slashes.
       expect(res.stderr).toMatch(/services[./]platform-api[./]env[./]MAGNET_LICENSE_KEY/);
-      // Helm 4.3 echoes the rejected value in this error, so it is not asserted to be hidden: the
-      // schema only stops the value from reaching the Deployment spec and the release Secret.
-      // An empty value is no key: it renders nothing and is accepted.
       expect(helm('--set-string', 'services.platform-api.env.MAGNET_LICENSE_KEY=').status).toBe(0);
     });
   });

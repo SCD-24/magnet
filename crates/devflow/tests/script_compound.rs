@@ -1,6 +1,3 @@
-//! `devflow script -- <command>` refuses anything that is not one simple command,
-//! on temp folders that are not git repositories.
-
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -13,7 +10,6 @@ check; put the steps in a script file the check names";
 const SYNTAX: &str =
     "shell_syntax: use plain words only; put the command in a script file the check names";
 
-/// Runs `devflow --repo <root> --json script -- <command>`; returns code and stdout.
 fn script(root: &Path, home: &Path, command: &str) -> (i32, Value) {
     let out = Command::new(env!("CARGO_BIN_EXE_devflow"))
         .arg("--repo")
@@ -28,7 +24,6 @@ fn script(root: &Path, home: &Path, command: &str) -> (i32, Value) {
     (out.status.code().expect("exit code"), all)
 }
 
-/// Asserts the command exits 1 with head `script unresolved`, the reason line and no text.
 fn refused(root: &Path, home: &Path, command: &str, reason: &str) {
     let (code, all) = script(root, home, command);
     assert_eq!(code, 1, "{command}: {all}");
@@ -51,7 +46,6 @@ fn fixture() -> (TempDir, TempDir) {
     (root, home)
 }
 
-/// Asserts every command is refused with the same reason.
 fn all_refused(commands: &[&str], reason: &str) {
     let (root, home) = fixture();
     for command in commands {

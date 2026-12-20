@@ -26,10 +26,10 @@ export const GOOD_ENV = {
   POLICY_GUARD_DB_PASSWORD: 'x',
   TEMPORAL_TEST_SERVER: '1',
 };
-/** [step name, the command it runs]. */
 export const COMMAND_STEPS: [string, string][] = [
   ['install', 'pnpm install --frozen-lockfile'],
   ['lint:prettier', 'prettier --check --cache --cache-strategy content .'],
+  ['lint:no-comments', 'node scripts/strip-comments.mjs --check'],
   [
     'lint:eslint',
     'eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/ packages services infra',
@@ -48,6 +48,7 @@ export const STEP_NAMES = [
   'preflight',
   'install',
   'lint:prettier',
+  'lint:no-comments',
   'lint:eslint',
   'lint:web-app',
   'lint:buf',
@@ -63,7 +64,6 @@ export const STEP_NAMES = [
 export const cargoLine = (passed: number, ignored = 0, failed = 0): string =>
   `test result: ok. ${String(passed)} passed; ${String(failed)} failed; ${String(ignored)} ignored; 0 measured; 0 filtered out; finished in 0.1s\n`;
 
-/** What the stubbed resolver answers for `--full`, and for a branch unless the setup says otherwise. */
 export const FULL: GateAffected = {
   full: true,
   pnpm: ['@magnet/a'],
@@ -74,9 +74,7 @@ export const FULL: GateAffected = {
 };
 
 export interface Setup {
-  /** Affected set the resolver answers for a branch (`--base <sha>`). */
   affected?: GateAffected;
-  /** Branch git reports (default `feature`). */
   branch?: string;
   statusOut?: string;
   changed?: string[];
@@ -93,10 +91,8 @@ export interface Setup {
 
 export interface Harness {
   calls: string[];
-  /** Env each step command was run with, keyed by the command line. */
   envs: Record<string, Record<string, string> | undefined>;
   edits: string[];
-  /** Arguments each affected-set resolution was asked with. */
   affectedArgs: string[][];
   affected: (argv: string[]) => GateAffected;
   root: string;

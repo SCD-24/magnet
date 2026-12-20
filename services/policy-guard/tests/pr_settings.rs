@@ -1,6 +1,3 @@
-//! `GetPrApproval` and `SetPrApproval` through the public handlers, the RPC's caller check over
-//! mTLS, and the `pr_approval` stage following a stored choice (DB-gated on `DATABASE_URL`, except
-//! the caller check; the registry, the executor and the judge are fakes).
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -32,7 +29,6 @@ const ASK: i32 = PrChoice::Ask as i32;
 const AUTO: i32 = PrChoice::Auto as i32;
 const UNSET: i32 = PrChoice::Unspecified as i32;
 
-/// A request under `TOKEN` that sets nothing; tests fill in what they change.
 fn req(token: &str) -> SetPrApprovalRequest {
     SetPrApprovalRequest {
         user_oidc_token: token.into(),
@@ -100,7 +96,6 @@ async fn a_set_is_stored_answered_and_read_back() {
     assert_eq!(get(&f, TOKEN).await.unwrap(), answer(AUTO, ASK));
     let row = f.seed.pr_setting_row().await;
     assert_eq!(row, Some((Some("auto".into()), Some("ask".into()))));
-    // A repeat of what is stored changes nothing.
     assert_eq!(set(&f, both).await.unwrap(), answer(AUTO, ASK));
     f.seed.cleanup_dev().await;
 }
@@ -133,7 +128,6 @@ async fn ask_and_clearing_need_no_step_up_and_clear_only_the_named_choice() {
         return;
     };
     set(&f, open(STEP_UP_TOKEN, PrChoice::Auto)).await.unwrap();
-    // Going from auto to ask removes no question.
     let asked = set(&f, open(TOKEN, PrChoice::Ask)).await.unwrap();
     assert_eq!(asked, answer(ASK, UNSET));
     let both = SetPrApprovalRequest {
@@ -255,7 +249,6 @@ async fn the_column_refuses_a_merge_other_than_ask_so_it_cannot_be_stored() {
     f.seed.cleanup_dev().await;
 }
 
-/// The Guard saw `COMMIT_A` pushed to the plan's branch.
 async fn pushed(f: &Fixture) {
     let update = RefUpdate {
         r#ref: format!("refs/heads/{BRANCH}"),
@@ -268,7 +261,6 @@ async fn pushed(f: &Fixture) {
     insert.await.unwrap();
 }
 
-/// `cleanup_dev`, plus the user's observed pushes.
 async fn cleanup_gated(f: &Fixture) {
     let mut tx = f.seed.pool.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -284,8 +276,6 @@ async fn cleanup_gated(f: &Fixture) {
     f.seed.cleanup_dev().await;
 }
 
-/// A fixture whose open tool has its role, whose gate passed on `COMMIT_A` against `BASE_1`, whose
-/// branch has an observed push of `COMMIT_A`, and whose probes answer both.
 async fn gated() -> Option<(Fixture, Arc<RecordingExec>)> {
     let mut f = fixture().await?;
     f.h.risk.dev_roles.set(OPEN_TOOL, "open_pr");
@@ -327,7 +317,6 @@ async fn an_open_asks_until_auto_is_set_then_dispatches_without_an_approval() {
     assert_eq!(rec.names(), [BRANCH_PROBE, BASE_PROBE, OPEN_TOOL]);
     let sent = rec.sent.lock().unwrap().clone();
     assert_eq!(envelope(&sent[2])["params"]["name"], OPEN_TOOL);
-    // Back to ask: the next open asks again.
     set(&f, open(TOKEN, PrChoice::Ask)).await.unwrap();
     let again = f.propose(open_call(&f)).await;
     assert_eq!(again.outcome(), Outcome::Ask, "{again:?}");
@@ -335,8 +324,6 @@ async fn an_open_asks_until_auto_is_set_then_dispatches_without_an_approval() {
     cleanup_gated(&f).await;
 }
 
-/// Serves a lazy-store Guard over mTLS and calls both RPCs from the SVID `uri` with an invalid
-/// token; the codes and messages come back.
 async fn call_as(ca: &TestCa, uri: &str) -> [(Code, String); 2] {
     let deps = Arc::new(Harness::new(lazy_store()).deps);
     let svid = |uri: &str| {
@@ -379,7 +366,6 @@ async fn only_the_platform_api_may_call_them() {
             );
         }
     }
-    // The platform API passes the caller check and reaches the token check.
     for (code, message) in call_as(&ca, "spiffe://magnet.local/platform-api").await {
         assert_eq!(
             (code, message.as_str()),

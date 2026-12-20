@@ -10,14 +10,10 @@ import { failRegistry } from './agent-model.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
-/** Path of the agent delegates endpoint (GET, PUT); capture 1 is the agent id. */
 export const AGENT_DELEGATES_PATH = /^\/v1\/agents\/([^/]+)\/delegates$/;
 
-/** Dependencies of the agent delegates endpoints. */
 export interface AgentDelegatesDeps {
-  /** Registry Agents client, used to confirm ownership and resolve target handles. */
   agents: Client<typeof Agents>;
-  /** Registry AgentAdmin client; absent without REGISTRY_MTLS_URL (routes answer 503). */
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
 }
 
@@ -27,20 +23,13 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_UNAVAILABLE = 503;
-/** Room for 8 ids plus the other keys. */
 const MAX_BODY_BYTES = 4096;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/** The `collaboration.can_delegate_to` of a stored definition spec. */
 const specDelegates = z.object({
   collaboration: z.object({ can_delegate_to: z.array(z.string()).default([]) }).prefault({}),
 });
 
-/**
- * Whether a request is one of the agent delegates routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isAgentDelegatesRoute(method: string | undefined, path: string): boolean {
   return AGENT_DELEGATES_PATH.test(path) && (method === 'GET' || method === 'PUT');
 }
@@ -57,7 +46,6 @@ async function parsePut(
   return parseBody(PutAgentDelegatesRequest, raw, res);
 }
 
-/** Targets with their handles; a target that no longer exists is left out. */
 async function resolveTargets(
   agents: Client<typeof Agents>,
   userId: string,
@@ -127,13 +115,6 @@ async function putDelegates(
   }
 }
 
-/**
- * Handle `GET|PUT /v1/agents/:id/delegates`: read and replace the agents this agent may delegate
- * tasks to. GET lists the active definition's `collaboration.can_delegate_to` with handles
- * (404 for an unknown or another user's agent). PUT saves a new definition version through the
- * registry (400 for a bad body or ids the registry rejects, 409 `version_conflict` with the
- * agent, 404). 503 when registry admin is not configured.
- */
 async function handleAgentDelegates(
   deps: AgentDelegatesDeps,
   userId: string,
@@ -154,15 +135,6 @@ async function handleAgentDelegates(
   return getDelegates(full, { userId, agentId, res });
 }
 
-/**
- * Route a request to the agent delegates handlers.
- * @param deps - registry clients.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when the request is not a delegates route.
- */
 export function dispatchAgentDelegates(
   deps: AgentDelegatesDeps,
   userId: string,

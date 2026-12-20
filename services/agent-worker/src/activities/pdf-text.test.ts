@@ -17,12 +17,6 @@ import type { PdfOutcome } from './pdf-text.js';
 import { MAX_TOOL_RESULT_CHARS } from './untrusted-output.js';
 import { base, decided, harness, textRes, useRes } from './step-harness.js';
 
-// Fixtures in test-fixtures/pdf/, made with reportlab 5.0.1 (python3) and Ghostscript:
-//   text.pdf       canvas.Canvas(path, invariant=1, pageCompression=1): 3 pages of drawString lines
-//   many-pages.pdf the same with 301 pages, "Page body N" on page N
-//   encrypted.pdf  the same with encrypt=StandardEncryption('userpw', 'ownerpw')
-//   scanned.pdf    gs -sDEVICE=pnggray -r50 -dFirstPage=1 -dLastPage=1 on text.pdf, then
-//                  Canvas.drawImage of the PNG alone on one page (no text layer)
 const fixture = (name: string) => new Uint8Array(readFileSync(`test-fixtures/pdf/${name}.pdf`));
 const SHA = 'a'.repeat(64);
 const ABSURD_TIMEOUT_MS = 200;
@@ -30,7 +24,6 @@ const SMALL_TEXT_CAP = 40;
 const WINDOW = 120;
 const ESCAPE_HEAVY = 3000;
 
-/** The runtime answer of a view or read that found a PDF. */
 function pdfAnswer(bytes: Uint8Array, alreadyExecuted = false) {
   const body = {
     path: 'uploads/x/doc.pdf',
@@ -51,7 +44,6 @@ const callOf = (action: 'view' | 'read', input: unknown = {}) => ({
   call: { toolUseId: 'tu1', modelName: `files__${action}`, input },
 });
 const textOf = (r: { content: string } | undefined) => r?.content ?? '';
-/** The text a model sees inside the untrusted wrapper, unescaped. */
 const seen = (content: string) =>
   content
     .split('\n')
@@ -291,14 +283,12 @@ const REF = attachmentRefSchema.parse({
 const VIEW_ARGS = `{"path":"${REF.path}","version":1,"sha256":"${SHA}"}`;
 const stepInput = { ...base, tools: [filesTool, viewTool, readTool], attachments: [REF] };
 
-/** A model reply calling `name` with the given raw input JSON. */
 function useWith(name: string, inputJson: string) {
   const res = useRes(name);
   (res.blocks?.[0]?.block.value as { inputJson: string }).inputJson = inputJson;
   return res;
 }
 
-/** A runtime whose files answers are `replies`, in order; the first is flagged a replay if asked. */
 function runtime(replies: { result: Uint8Array; alreadyExecuted: boolean }[]) {
   const calls: ExecuteInput[] = [];
   const client: ComputerClient = {

@@ -7,10 +7,6 @@ const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const EVENT_ID = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 const PAYLOAD = { taskId: TASK, agentId: 'A', threadId: 'TH', reason: 'user' as const };
 
-/**
- * A pool whose guarded UPDATE matches a row only when the task is `unfinished`, and whose step-end
- * read finds `ended` (an event row the step committed), if given.
- */
 function setup(unfinished: boolean, ended?: { id: string; type: string }) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const client = {
@@ -56,7 +52,6 @@ describe('recordTaskCancelled', () => {
     expect(JSON.parse(String(params[3]))).toEqual(PAYLOAD);
     const sqls = t.queries.map((q) => q.sql);
     expect(sqls.indexOf('COMMIT')).toBeGreaterThan(sqls.indexOf(t.inserts()[0]?.sql ?? ''));
-    // The worker's final write takes the same lock, so the reply and the cancel never overlap.
     const lock = sqls.findIndex((s) => s.includes('pg_advisory_xact_lock'));
     expect(lock).toBeGreaterThan(sqls.indexOf('BEGIN'));
     expect(lock).toBeLessThan(sqls.findIndex((s) => s.includes('UPDATE runtime.task')));

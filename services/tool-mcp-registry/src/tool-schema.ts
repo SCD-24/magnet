@@ -1,7 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { z } from 'zod';
 
-/** Valid per-action risk class names (as stored in tools.tool_version.risk_classes). */
 export const RISK_CLASS_NAMES: readonly string[] = [
   'read',
   'write-reversible',
@@ -11,7 +10,6 @@ export const RISK_CLASS_NAMES: readonly string[] = [
 
 const ACTION_RE = /^[^\s:@]+$/;
 
-/** `actions` is either a list of names or a map name -> {description, input_schema, ...}. */
 const schemaObject = z
   .object({ actions: z.union([z.array(z.string()), z.record(z.string(), z.unknown())]).optional() })
   .passthrough();
@@ -20,7 +18,6 @@ function isObj(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** Problems with one action definition from the `actions` map. */
 function actionDefProblems(action: string, def: unknown): string[] {
   if (!isObj(def)) return [`action definition for ${action} must be an object`];
   const out: string[] = [];
@@ -37,7 +34,6 @@ function actionDefProblems(action: string, def: unknown): string[] {
 
 const MAX_REDIRECTS = 3;
 
-/** Problem with a defined `destination_arg`, if any. */
 function destinationArgProblem(action: string, arg: unknown, input: unknown): string | undefined {
   const props = isObj(input) && isObj(input.properties) ? input.properties : {};
   const required = isObj(input) && Array.isArray(input.required) ? input.required : [];
@@ -51,7 +47,6 @@ function destinationArgProblem(action: string, arg: unknown, input: unknown): st
   return undefined;
 }
 
-/** Problems with `destination_arg` and `max_redirects` of one action definition. */
 function destinationProblems(
   action: string,
   def: Record<string, unknown>,
@@ -72,11 +67,6 @@ function destinationProblems(
   return out;
 }
 
-/**
- * Parse tool schema JSON bytes into an object.
- * @param bytes - UTF-8 JSON.
- * @throws ConnectError InvalidArgument when not a JSON object.
- */
 export function parseSchemaJson(bytes: Uint8Array | string): Record<string, unknown> {
   const text = typeof bytes === 'string' ? bytes : new TextDecoder().decode(bytes);
   let value: unknown;
@@ -94,13 +84,6 @@ function mapKeys(map: Record<string, unknown> | undefined): string[] | undefined
   return map === undefined ? undefined : Object.keys(map);
 }
 
-/**
- * Validate per-action risk classes against a tool schema. When the schema declares
- * `actions`, risk_classes must cover exactly those actions; otherwise it must be non-empty.
- * @param schema - parsed schema object.
- * @param riskClasses - action name -> risk class name.
- * @returns human-readable problems; empty when valid.
- */
 export function validateRiskClasses(
   schema: Record<string, unknown>,
   riskClasses: Readonly<Record<string, string>>,
@@ -126,10 +109,6 @@ export function validateRiskClasses(
   return problems;
 }
 
-/**
- * Parse schema bytes and require valid risk classes.
- * @throws ConnectError InvalidArgument listing the problems.
- */
 export function parseAndValidate(
   bytes: Uint8Array | string,
   riskClasses: Readonly<Record<string, string>>,

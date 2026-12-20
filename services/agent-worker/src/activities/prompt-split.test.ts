@@ -1,9 +1,3 @@
-/**
- * The split of the model prompt into a shared base (`system`, from the tools alone) and the agent's
- * profile and own context (`context`), #16. The fixtures in `__fixtures__/prompt-split/` were
- * rendered from the code before the split: they prove every line still reaches the model, and that
- * messages and tools are byte-identical.
- */
 import { readFileSync } from 'node:fs';
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
@@ -32,7 +26,6 @@ function render(s: GoldenScenario) {
   return buildGenerateRequest(s.input, undefined, s.routines, s.toolRoundCap);
 }
 
-/** The non-empty lines of both fields without the block wrappers, sorted: the prompt by meaning. */
 function lines(req: { system: string; context: string }): string[] {
   return [req.system, req.context]
     .flatMap((text) => text.split('\n'))

@@ -26,10 +26,6 @@ import {
   seedRunning,
 } from './__fixtures__/repo-checks.js';
 
-/**
- * 0212: the verify request, the self-run record, the zero-check finish and the pull request
- * follow-up read runtime.dev_setting, the only settings store (0218 dropped the old tables).
- */
 const MIGRATION_FILE = '0212_runs_and_follow_up_by_setting.sql';
 const U = fixture('RFA');
 const AGENT = fixture('RFB');
@@ -39,7 +35,6 @@ const PUT_SQL = "SELECT runtime.dev_setting_put($1, $2, $3::jsonb, '[]'::jsonb)"
 const CRON_15 = '*/15 * * * *';
 const CRON_30 = '*/30 * * * *';
 const CRON_60 = '0 * * * *';
-/** Every function of any schema whose body names one of the three dropped settings tables. */
 const OLD_TABLE_SQL = `SELECT n.nspname || '.' || p.proname AS fn
   FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
   WHERE p.prosrc ~ $1
@@ -52,13 +47,11 @@ interface Lead {
   id: string;
 }
 
-/** Writes settings of one scope through the Platform API's function. */
 async function put(c: pg.Client, scope: 'user' | 'repo', set: PlanArgs): Promise<void> {
   await asRole(c, 'platform_api_plans', U);
   await c.query(PUT_SQL, [scope, scope === 'repo' ? REPO_KEY : '', JSON.stringify(set)]);
 }
 
-/** The user and the agent in the registry: the routine's WITH CHECK reads registry.agent. */
 async function register(c: pg.Client): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, U);
@@ -67,7 +60,6 @@ async function register(c: pg.Client): Promise<void> {
   await c.query(sql, [AGENT, U]);
 }
 
-/** A plan of AGENT on `repoKey` with t1 started (and t2 open in wave 2), and the lead's task. */
 async function started(c: pg.Client, repoKey = REPO_KEY): Promise<Lead> {
   const lead = await seedTask(c, U, AGENT);
   const args = createArgs({ repo_key: repoKey, branch: 'feature/x' });
@@ -76,7 +68,6 @@ async function started(c: pg.Client, repoKey = REPO_KEY): Promise<Lead> {
   return { lead, id: plan.id };
 }
 
-/** A plan of AGENT on `repoKey` made ready to ship in mode pr. */
 async function ready(c: pg.Client, repoKey = REPO_KEY): Promise<Lead> {
   const lead = await seedTask(c, U, AGENT);
   const args = createArgs({ repo_key: repoKey, tasks: [taskItem('t1')], branch: 'feature/x' });
@@ -86,20 +77,17 @@ async function ready(c: pg.Client, repoKey = REPO_KEY): Promise<Lead> {
   return { lead, id: plan.id };
 }
 
-/** Ships a ready plan with its pull request. */
 async function ship(c: pg.Client, p: Lead): Promise<void> {
   const res = await callPlan(c, U, 'ship', p.lead, { plan: p.id, result: { pr_url: PR_URL } });
   expect(res.plan.status).toBe('shipped');
 }
 
-/** The follow-up routines of a plan, as their owner. */
 async function routines(c: pg.Client, planId: string): Promise<Row[]> {
   await asRole(c, 'scheduling_owner', U);
   const sql = `SELECT *, ends_at - now() AS left_for FROM scheduling.routine WHERE plan_id = $1`;
   return (await c.query(sql, [planId])).rows;
 }
 
-/** The cron of the one routine of a plan shipped under `minutes` (none: no setting). */
 async function cronFor(c: pg.Client, repoKey: string, minutes?: unknown): Promise<unknown> {
   if (minutes !== undefined) await put(c, 'user', { follow_up_minutes: minutes });
   const p = await ready(c, repoKey);
@@ -109,7 +97,6 @@ async function cronFor(c: pg.Client, repoKey: string, minutes?: unknown): Promis
   return rows[0]!['cron'];
 }
 
-/** The p_args of a passing self-run verify of the whole plan. */
 const selfRun = (p: Lead): PlanArgs => ({
   plan: p.id,
   scope: 'plan',
@@ -117,7 +104,6 @@ const selfRun = (p: Lead): PlanArgs => ({
   checks: [{ command: 'pnpm test', exit_code: 0 }],
 });
 
-/** Finishes a running zero-check verify run of wave 1 over t1 with no results. */
 async function finishZero(c: pg.Client, repoKey: string): Promise<Row> {
   const p = await started(c, repoKey);
   const run = randomUlid();

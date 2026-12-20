@@ -12,7 +12,6 @@ const SENDER = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const RECIPIENT = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 const REQ = '01ARZ3NDEKTSV4RRFFQ69G5FB1';
 
-/** Minimal fake pool: a fresh task row, zero counts, and recorded message/event inserts. */
 function fakeDb() {
   const messages: unknown[][] = [];
   const events: unknown[][] = [];
@@ -39,7 +38,6 @@ function fakeDb() {
   };
 }
 
-/** A fake Guard that ASKs every tainted MESSAGE proposal and ALLOWs the rest. */
 function setup(decide?: (p: MessageProposal) => ActionOutcome) {
   const db = fakeDb();
   const proposals: MessageProposal[] = [];

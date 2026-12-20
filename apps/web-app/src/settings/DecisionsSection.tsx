@@ -13,7 +13,6 @@ function connected(data: DecisionsData, source: DecisionSource): boolean {
   return data.providers.some((p) => p.source === source && p.connected);
 }
 
-/** "<name> key: connected" in words, coloured by the existing status tokens. */
 function KeyStatus({ name, on }: { name: string; on: boolean }) {
   return (
     <p className={on ? 'provider-connected' : 'provider-warning'}>
@@ -115,7 +114,6 @@ interface BodyProps extends DecisionsSectionProps {
   data: DecisionsData;
 }
 
-/** Shown once the routing loads; only then is the model catalogue fetched. */
 function Body({ api, onUnauthorized, d, data }: BodyProps) {
   const catalog = useModels(api, onUnauthorized);
   return (
@@ -127,18 +125,11 @@ function Body({ api, onUnauthorized, d, data }: BodyProps) {
   );
 }
 
-/** Props of DecisionsSection. */
 export interface DecisionsSectionProps {
   api: Api;
   onUnauthorized: () => void;
 }
 
-/**
- * The Decisions settings: the TypeSafe key, the decider, the model for each tier and whether a
- * sub-agent may run on a stronger model than its parent.
- * @param props - backend and unauthorized handler.
- * @returns the section.
- */
 export function DecisionsSection({ api, onUnauthorized }: DecisionsSectionProps) {
   const d = useDecisions(api, onUnauthorized);
   return (

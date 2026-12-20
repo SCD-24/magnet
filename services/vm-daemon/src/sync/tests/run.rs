@@ -60,8 +60,6 @@ async fn run_flushes_events_still_debouncing_when_the_source_closes() {
     assert_eq!(fake.content("last.txt").as_deref(), Some("bye"));
 }
 
-/// Pulls `known.txt` (server version 1, also on disk), stops, lets `while_down` change the disk,
-/// then runs a new daemon until its (closed) source ends. Returns the env and the calls.
 async fn restarted(while_down: impl FnOnce(&Env)) -> (Env, Vec<String>) {
     let mut env = env();
     env.fake.server_write("known.txt", "v1", AGENT_B);
@@ -178,7 +176,6 @@ async fn a_rescan_never_follows_symlinks_and_uploads_nothing_nobody_can_be_blame
     env.syncer.rescan().await.unwrap();
     assert!(env.fake.calls().is_empty(), "{:?}", env.fake.calls());
 
-    // Owned by the test's uid, which is no agent's, and no default agent to fall back to.
     env.write("orphan.txt", "x");
     let mut s = syncer(config(env.dir.path()), &env.fake, None);
     s.rescan().await.unwrap();
@@ -210,7 +207,6 @@ async fn a_fresh_disk_gets_the_server_files_back_and_deletes_nothing_on_the_serv
     let fake = Arc::new(Fake::default());
     fake.server_write("a.txt", "one", AGENT_B);
     fake.server_write("d/b.txt", "two", AGENT_B);
-    // A new shared dir and no state dir at all: what a replaced system disk starts with.
     assert!(!dir.path().join("state").exists());
     let s = syncer(config(dir.path()), &fake, Some(AGENT_A));
     let (_, rx) = mpsc::channel::<FsEvent>(1);
@@ -229,7 +225,6 @@ async fn a_fresh_disk_gets_the_server_files_back_and_deletes_nothing_on_the_serv
     assert_eq!(fake.paths(), ["a.txt", "d/b.txt"]);
 }
 
-/// A Computer Runtime whose `list` always fails (the pull cannot reach it); the rest is `Fake`.
 struct ListDown(Arc<Fake>);
 
 #[async_trait]
@@ -337,7 +332,6 @@ async fn health_reports_a_pull_whose_list_works_while_every_download_keeps_faili
     let task = tokio::spawn(s.run(rx, async move {
         let _ = stopped.await;
     }));
-    // Every retry lists fine and fails on the same change: the sync gets nowhere.
     tokio::time::sleep(health::PULL_STALE_AFTER + Duration::from_secs(40)).await;
     let problem = health.problem();
     assert!(problem.is_some(), "a sync that writes nothing reads ok");
@@ -349,8 +343,6 @@ async fn health_reports_a_pull_whose_list_works_while_every_download_keeps_faili
     task.await.unwrap();
 }
 
-/// A Computer Runtime and object store that take `PAUSE` for every list and every download (a
-/// fresh disk restoring over a slow link); the rest is `Fake`.
 struct Slow(Arc<Fake>);
 
 const PAUSE: Duration = Duration::from_secs(100);
@@ -407,7 +399,6 @@ async fn health_stays_ok_through_a_pull_slower_than_the_stale_threshold_that_kee
     health.running(Instant::now());
     let started = Instant::now();
     let pull = tokio::spawn(async move { s.pull().await });
-    // Two lists and four downloads: well over the stale threshold in all, never silent for it.
     while !pull.is_finished() {
         tokio::time::sleep(Duration::from_secs(10)).await;
         let problem = health.problem();

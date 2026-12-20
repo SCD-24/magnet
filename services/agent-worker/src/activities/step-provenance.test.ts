@@ -15,7 +15,6 @@ const webFetch: AgentTool = {
   credentialHandle: '',
   destinationArg: 'url',
 };
-/** A connector read: its action's risk class is 'read' and it calls a fixed destination. */
 const reader: AgentTool = {
   ...tool,
   modelName: 'crm__lookup',
@@ -54,7 +53,6 @@ const fetchUse = (url = 'https://a.example/page') => use('web__fetch', { url });
 
 type H = ReturnType<typeof harness>;
 
-/** Payload of the agent.reply event the step inserted. */
 function reply(h: H): Record<string, unknown> {
   const q = h.queries.find(
     (x) =>
@@ -63,7 +61,6 @@ function reply(h: H): Record<string, unknown> {
   );
   return JSON.parse(q?.params[10] as string) as Record<string, unknown>;
 }
-/** The params of the history insert. */
 function turnParams(h: H): unknown[] {
   return (
     h.queries.find((x) => x.sql.includes('INSERT INTO history.interaction_turn'))?.params ?? []
@@ -74,10 +71,8 @@ const USER_ORIGIN = 9;
 const AGENT_TAINT = 10;
 const AGENT_ORIGIN = 11;
 
-/** What the Guard answers GetGateMode with in this test. */
 let guardMode = 'off';
 
-/** Run a step whose second round proposes `echo`, so its taint shows the first round's result. */
 async function taintAfter(
   first: GenerateResult,
   step: RunAgentStepInput,

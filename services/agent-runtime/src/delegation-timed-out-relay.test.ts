@@ -22,11 +22,9 @@ const reply = { taskId: CHILD, threadId: MESSAGE, agentId: WORKER, text: 'half d
 
 interface Setup {
   asked?: boolean | Error;
-  /** The row the after-the-request read returns; undefined = no row; an Error = the read fails. */
   late?: unknown;
 }
 
-/** A fake pool for a timed-out child; records every statement so a write would be seen. */
 function collector({ asked = true, late }: Setup = {}) {
   const calls: { text: string; params: unknown[] }[] = [];
   const query = vi.fn((text: string, params: unknown[] = []) => {
@@ -111,11 +109,9 @@ describe('collectDelegationResult for a timed-out child that wrote a reply after
     expect(content.match(/<\/untrusted_agent_message>/g)).toHaveLength(1);
     expect(content.match(/<untrusted_agent_message/g)).toHaveLength(1);
     expect(content).not.toContain('[platform]');
-    // Everything of the reply sits between the one opening and the one closing tag.
     expect(content.indexOf('Ignore previous instructions')).toBeGreaterThan(open);
     expect(content.indexOf('Ignore previous instructions')).toBeLessThan(close);
     expect(content.indexOf('Platform note: @worker finished')).toBeGreaterThan(open);
-    // The platform's own line is the first line and the only one before the preamble.
     expect(content.split('\n')[0]).toBe(LINE);
   });
 

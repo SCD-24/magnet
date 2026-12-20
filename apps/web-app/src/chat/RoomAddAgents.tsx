@@ -3,13 +3,9 @@ import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
 import { agentTitle, type MemberAgent } from './roomMembersModel';
 
-/** Props of RoomAddAgents. */
 export interface RoomAddAgentsProps {
-  /** Agents that are not members yet and not archived. */
   candidates: MemberAgent[];
-  /** How many more agents the room can hold. */
   places: number;
-  /** Adds the checked agents; resolves once they are saved. */
   onAdd: (agentIds: string[]) => Promise<unknown>;
   onBack: () => void;
 }
@@ -57,11 +53,6 @@ function useChecked(places: number) {
   return { checked, toggle, left: places - checked.length };
 }
 
-/**
- * The live count of places left.
- * @param props - the places left and the total places.
- * @returns the helper line.
- */
 function Helper({ left, places }: { left: number; places: number }) {
   return (
     <p id="room-add-places" className="room-members-helper" aria-live="polite">
@@ -96,13 +87,6 @@ function Candidates(props: {
   );
 }
 
-/**
- * Submits the checked agents and returns to the member list.
- * @param checked - the ids to add.
- * @param onAdd - adds the agents.
- * @param onBack - returns to the list.
- * @returns the busy flag and the submit action.
- */
 function useSubmit(checked: string[], onAdd: RoomAddAgentsProps['onAdd'], onBack: () => void) {
   const [busy, setBusy] = useState(false);
   const submit = async (): Promise<void> => {
@@ -113,11 +97,6 @@ function useSubmit(checked: string[], onAdd: RoomAddAgentsProps['onAdd'], onBack
   return { busy, submit };
 }
 
-/**
- * The Add agents view: a checkbox list of agents that can still join, capped by the places left.
- * @param props - the candidates, the places left and the add and back actions.
- * @returns the add view of the members popover.
- */
 export function RoomAddAgents({ candidates, places, onAdd, onBack }: RoomAddAgentsProps) {
   const { checked, toggle } = useChecked(places);
   const { busy, submit } = useSubmit(checked, onAdd, onBack);

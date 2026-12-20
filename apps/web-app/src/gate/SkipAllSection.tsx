@@ -8,7 +8,6 @@ import { gateErrorText, isUnauthorized } from './gateErrors';
 import { OutboundToolList } from './OutboundToolList';
 import { PrQuestion, useDialogPrChoice, type DialogPrChoice } from './PrApprovalSection';
 
-/** What skip all lifts; the account switch and the per-agent switch lift the same set. */
 const SKIPPED = [
   'Installing packages and programs',
   'Root commands',
@@ -16,7 +15,6 @@ const SKIPPED = [
   'Connector calls that spend money',
   'Actions after reading outside content, such as web pages, mail or files',
 ];
-/** What no skip-all switch lifts. */
 const BLOCKS = [
   'Deny rules',
   'Spend caps',
@@ -24,11 +22,9 @@ const BLOCKS = [
   'A judge block',
   'High-risk actions in unattended runs',
 ];
-/** Added to the list above while the pull-request question is shown. */
 const PR_LINE = 'Pull requests follow your choice above';
 const RISK =
   'A page could hide instructions that trick an agent. It will then act without asking you.';
-/** The acknowledgement both switches need before they turn on. */
 const ACK = 'I understand a web page or message could trick an agent into acting without asking me';
 const VERIFIED = 'Verified. You can turn it on now.';
 const STEP_UP = "Confirm it's you to turn this on.";
@@ -36,15 +32,12 @@ const ON_TEXT = 'On: there are no approval cards. Your agents act without asking
 const OFF_TEXT = 'Off: your agents ask first.';
 const QUESTION_ID = 'skip-all-question';
 
-/** Props of SkipAllSection. */
 export interface SkipAllSectionProps {
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
-  /** Back from the step-up: the question opens again, and still needs a press. */
   resumed: boolean;
 }
 
-/** The list the question states as complete; `failed` keeps the switch out of reach. */
 function useOutbound(gate: GateApi | undefined, open: boolean) {
   const [agents, setAgents] = useState<OutboundAgent[] | null>(null);
   const [failed, setFailed] = useState(false);
@@ -80,12 +73,6 @@ function Unlocked({ agents, failed }: ReturnType<typeof useOutbound>) {
   );
 }
 
-/**
- * What a skip-all switch lifts, what still stops an agent, and the prompt-injection risk.
- * @param props - who the switch covers, in the sentence "These no longer ask for ...", and whether
- * the pull-request question sits above.
- * @returns the lists and the risk text.
- */
 export function SkipAllFacts({ who, pullRequests }: { who: string; pullRequests?: boolean }) {
   const blocks = pullRequests ? [...BLOCKS, PR_LINE] : BLOCKS;
   return (
@@ -107,7 +94,6 @@ export function SkipAllFacts({ who, pullRequests }: { who: string; pullRequests?
   );
 }
 
-/** The risk acknowledgement; the switch stays off until it is ticked. */
 export function Acknowledge({ acked, onAck }: { acked: boolean; onAck: (acked: boolean) => void }) {
   return (
     <label className="gate-check">
@@ -119,7 +105,6 @@ export function Acknowledge({ acked, onAck }: { acked: boolean; onAck: (acked: b
 
 interface QuestionProps {
   outbound: ReturnType<typeof useOutbound>;
-  /** Set while the pull-request question is open: nothing is saved yet. */
   pr?: DialogPrChoice;
   note: string;
   needsStepUp: boolean;
@@ -156,7 +141,6 @@ function Question(props: QuestionProps) {
   useEffect(() => cancel.current?.focus(), []);
   const onKeyDown = (event: KeyboardEvent): void => {
     if (event.key !== 'Escape') return;
-    // Handled here: the settings dialog must not also close on this Escape.
     event.preventDefault();
     event.stopPropagation();
     props.onCancel();
@@ -185,7 +169,6 @@ function useSkipAll(props: SkipAllSectionProps) {
   const pr = useDialogPrChoice(gate, open && !status.skipAll);
   const change = (enabled: boolean): void => {
     if (!gate) return;
-    // The pull-request choice is saved first; skip-all turns on only when that succeeded.
     const saved = enabled ? pr.save() : Promise.resolve();
     saved
       .then(() => gate.setSkipAll(enabled))
@@ -212,12 +195,6 @@ function SwitchButton({ on, onOff, onAsk }: { on: boolean; onOff: () => void; on
   );
 }
 
-/**
- * The user's skip-all switch. Turning it on first shows every outbound tool and connector it
- * unlocks, per agent, what stops asking and what still blocks, and needs a ticked acknowledgement; a missing step-up goes through the step-up redirect.
- * @param props - step-up trigger, unauthorized handler and whether a step-up just returned.
- * @returns the section.
- */
 export function SkipAllSection(props: SkipAllSectionProps) {
   const { gate, on, open, setOpen, note, needsStepUp, change, verify, pr } = useSkipAll(props);
   const outbound = useOutbound(gate, open && !on);

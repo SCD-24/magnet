@@ -1,20 +1,11 @@
-//! Redaction of secrets in `ui_tree` text. The accessibility tree shows whatever is on screen,
-//! and the model (and the transcript) must not receive a password a page holds or a token a page
-//! prints. Password-field values are dropped by role; token-like strings are replaced wherever
-//! they occur in a name, value, title or text line.
-
 use std::sync::LazyLock;
 
 use regex::{Captures, Regex};
 
-/// What a redacted value or token is replaced with.
 pub const REDACTED: &str = "[redacted]";
-/// Roles whose value is never shown.
 const SECRET_ROLES: &[&str] = &["password text"];
-/// Shortest run of base64-like characters treated as a secret when it mixes cases and digits.
 const OPAQUE_MIN_CHARS: usize = 40;
 
-/// Patterns with a fixed token shape: a vendor prefix, a bearer header, a JWT, a key block.
 const TOKEN_PATTERNS: &[&str] = &[
     r"\bgh[pousr]_[A-Za-z0-9]{20,}",
     r"\bgithub_pat_[A-Za-z0-9_]{20,}",
@@ -31,20 +22,7 @@ const TOKEN_PATTERNS: &[&str] = &[
     r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----",
     r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{8,}",
 ];
-/// `scheme://user:password@host`: group 1 (the scheme) is kept, the credentials are replaced.
-/// The user may be empty (`redis://:password@host`).
 const URL_CREDENTIALS_PATTERN: &str = r"\b([A-Za-z][A-Za-z0-9+.-]*://)[^\s/@:]*:[^\s/@]+@";
-/// `NAME = value` or `NAME: value` where NAME holds a secret keyword (so `DB_PASSWORD`,
-/// `AWS_SECRET_ACCESS_KEY`, `client_secret` and `?access_token` count). Group 1 is the name. The
-/// name may be quoted (`"api_key": "..."`, `'token': '...'`, JSON-escaped too). Group 2 or 3 is a
-/// double- or single-quoted value, group 4 a bare one. A closing quote counts only when a
-/// delimiter (white space, `,;&)]}`) or the end of the line follows it; that delimiter is part
-/// of the match and the replacement puts it back. Any other shape (an inner quote, an
-/// unterminated quote, `'a'+'b'`) falls to the bare branch, which takes the rest of the
-/// word (white space ends it, `,` and `;` do not, as a password may hold them), so no fragment of
-/// the secret is left. Only a value that [`looks_random`] is replaced, so a label like
-/// `Token: expired` stays; [`redact_keywords`] then looks for a key hidden behind such a label
-/// (`{"token": null,password: abc12345}`).
 const KEYWORD_PATTERN: &str = concat!(
     r#"(?im)([A-Za-z0-9_]*(?:password|passwd|secret|token|api[_-]?key)[A-Za-z0-9_]*)"#,
     r#"(?:\\?["'])?\s*[:=]\s*"#,
@@ -52,10 +30,7 @@ const KEYWORD_PATTERN: &str = concat!(
     r#"|\\?'([^"'\s\\]{8,})\\?'(?:[\s,;&)\]}]|$)"#,
     r#"|(\S{8,}))"#,
 );
-/// Long base64-like runs (a `/` is allowed for AWS secret keys); a match is redacted only if
-/// [`looks_opaque`].
 const OPAQUE_PATTERN: &str = r"[A-Za-z0-9+/_-]{40,}={0,2}";
-/// Most `/` an opaque run may hold: a file path or a URL path has more, a random key has few.
 const OPAQUE_MAX_SLASHES: usize = 4;
 
 static TOKENS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
@@ -71,8 +46,6 @@ static KEYWORD: LazyLock<Regex> =
 static OPAQUE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(OPAQUE_PATTERN).expect("opaque pattern is valid"));
 
-/// Whether `run` mixes lower case, upper case and digits, as a random token does and a long word
-/// or a slug does not.
 fn looks_opaque(run: &str) -> bool {
     run.chars().count() >= OPAQUE_MIN_CHARS
         && run.matches('/').count() <= OPAQUE_MAX_SLASHES
@@ -81,15 +54,10 @@ fn looks_opaque(run: &str) -> bool {
         && run.chars().any(|c| c.is_ascii_digit())
 }
 
-/// Whether `value` (no spaces, at least 8 characters, by the pattern) has a digit, as a secret
-/// does and a word such as `required` or `Settings` does not.
 fn looks_random(value: &str) -> bool {
     value.chars().any(|c| c.is_ascii_digit())
 }
 
-/// Whether `name` / `value` is a count such as `"prompt_tokens": 12345678,`: the name ends in
-/// `tokens` (plural) and the value, less trailing punctuation, is all digits. A singular
-/// `token` or any other name keeps main's rule, so a digit-only secret is still redacted.
 fn is_token_count(name: &str, value: &str) -> bool {
     let digits = value.trim_end_matches(|c: char| !c.is_ascii_alphanumeric());
     name.to_ascii_lowercase().ends_with("tokens")
@@ -97,7 +65,6 @@ fn is_token_count(name: &str, value: &str) -> bool {
         && digits.chars().all(|c| c.is_ascii_digit())
 }
 
-/// What a [`KEYWORD`] match is replaced with, or `None` to leave it as it is.
 fn keyword_replacement(c: &Captures) -> Option<String> {
     let whole = c.get(0).expect("group 0 always matches");
     let quoted = c.get(2).or_else(|| c.get(3));
@@ -108,7 +75,6 @@ fn keyword_replacement(c: &Captures) -> Option<String> {
         return None;
     }
     Some(match quoted {
-        // Keep the name and the quotes of `"api_key": "..."`; only the value goes.
         Some(q) => format!(
             "{}{REDACTED}{}",
             &whole.as_str()[..q.start() - whole.start()],
@@ -118,10 +84,6 @@ fn keyword_replacement(c: &Captures) -> Option<String> {
     })
 }
 
-/// The word after a replaced bare value that ends in `:` or `=`, as `(start, end)` byte offsets,
-/// or `None` for any other match. Such a value may have swallowed the label of the next assignment
-/// (`tokens: 12345678,password: abc12345` is one bare value `12345678,password:`), which would
-/// leave that assignment's own value in the text, so the word that follows on the line is hidden.
 fn dangling_label_word(text: &str, c: &Captures) -> Option<(usize, usize)> {
     let end = c.get(0).expect("group 0 always matches").end();
     let dangling = c.get(2).is_none()
@@ -137,21 +99,11 @@ fn dangling_label_word(text: &str, c: &Captures) -> Option<(usize, usize)> {
     Some((start, start + word_len))
 }
 
-/// `text` with the value of every `NAME = value` secret assignment replaced (see
-/// [`KEYWORD_PATTERN`]). A bare value that is left alone (a label such as `null`, `expired`, or a
-/// token count) may have run across `,` or `;` into the next assignment
-/// (`{"token": null,password: abc12345}`), so the search resumes just after its first
-/// separator, which finds that next key. A bare value that is replaced is replaced whole, even
-/// when it holds a separator, because a password may contain one (`password: abc,12345`).
-///
-/// The word hidden after a dangling label (see [`dangling_label_word`]) can itself be the next
-/// label (`secret=ab12cd34: token: abc12345`), so the search restarts at the start of that word;
-/// a match found inside it replaces the part of the word it covers and pushes the end further.
 fn redact_keywords(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut copied = 0; // `text[..copied]` is already in `out`, or hidden
-    let mut from = 0; // where the next search starts
-    let mut gap = (0, 0); // the blanks before the hidden word, shown only if a match follows it
+    let mut copied = 0;
+    let mut from = 0;
+    let mut gap = (0, 0);
     while let Some(c) = KEYWORD.captures_at(text, from) {
         let whole = c.get(0).expect("group 0 always matches");
         if let Some(replacement) = keyword_replacement(&c) {
@@ -163,8 +115,6 @@ fn redact_keywords(text: &str) -> String {
             }
             out.push_str(&replacement);
             copied = copied.max(whole.end());
-            // Search from the end of the match, not of the hidden word: a label later in
-            // that word must still hide its value.
             from = whole.end();
             if let Some((start, end)) = dangling_label_word(text, &c) {
                 gap = (whole.end(), start);
@@ -173,7 +123,6 @@ fn redact_keywords(text: &str) -> String {
             }
             continue;
         }
-        // Left alone: resume just after the first `,` or `;` of a bare value, if it has one.
         let bare = c
             .get(4)
             .filter(|_| c.get(2).is_none() && c.get(3).is_none());
@@ -185,7 +134,6 @@ fn redact_keywords(text: &str) -> String {
     out
 }
 
-/// `text` with every token-like string replaced by [`REDACTED`].
 #[must_use]
 pub fn redact(text: &str) -> String {
     let creds = |c: &Captures| format!("{}{REDACTED}@", &c[1]);
@@ -206,19 +154,8 @@ pub fn redact(text: &str) -> String {
     OPAQUE.replace_all(&out, opaque).into_owned()
 }
 
-/// How many times the longest text a caller shows may be before [`redact_capped`] cuts it. The
-/// keyword search is superlinear on a long run such as `token=x,token=x,...`, so the text is
-/// bounded before it is scanned; this leaves room for redaction to shrink the text.
 const INPUT_FACTOR: usize = 4;
 
-/// [`redact`] for text of which the caller keeps at most `max` chars. Text longer than
-/// `max * INPUT_FACTOR` chars is cut to that before redaction, so the time is bounded.
-///
-/// The cut can fall inside a secret, and the fragment left may be too short to match any
-/// pattern. So when the cut is not at white space, the word it split is replaced whole by
-/// [`REDACTED`] (a URL password or a bare value has no fixed length, so no part of that word is
-/// safe), and the text before it is redacted as usual. Returns the result and whether the input
-/// was cut, so the caller can show that.
 #[must_use]
 pub fn redact_capped(text: &str, max: usize) -> (String, bool) {
     let Some((end, _)) = text.char_indices().nth(max.saturating_mul(INPUT_FACTOR)) else {
@@ -237,7 +174,6 @@ pub fn redact_capped(text: &str, max: usize) -> (String, bool) {
     (out, true)
 }
 
-/// Whether the values of nodes of `role` are never shown.
 #[must_use]
 pub fn is_secret_role(role: &str) -> bool {
     SECRET_ROLES.contains(&role)
@@ -337,7 +273,6 @@ mod tests {
                 r#"{\"api_key\": \"abc123def456ghi\"}"#,
                 r#"{\"api_key\": \"[redacted]\"}"#,
             ),
-            // A quoted name with a bare value is still caught (the name goes with it).
             (r#""token": abc123def456"#, r#""[redacted]"#),
         ] {
             assert_eq!(redact(text), want, "{text}");
@@ -387,7 +322,6 @@ mod tests {
             redact("tokens: 12345678,password: abc12345 and more"),
             format!("{REDACTED} and more")
         );
-        // A count alone, or a bare value that does not end in a label, is unchanged.
         assert_eq!(
             redact("tokens: 12345678 password"),
             "tokens: 12345678 password"
@@ -413,7 +347,6 @@ mod tests {
         }
         assert_eq!(
             redact("tokens: 12345678,password: a,api_key: Zz98765432 tail"),
-            // The swallowed word `a,api_key:` is hidden whole, and its label hides the value.
             format!("{REDACTED} {REDACTED} tail")
         );
         assert_eq!(
@@ -462,9 +395,7 @@ mod tests {
             ("api_key=1234-5678-9012-3456", REDACTED),
             ("card_token: 4111-1111-1111-1111", REDACTED),
             ("password=1234.5678", REDACTED),
-            // A singular `token` key is a secret, not a count.
             (r#""token": 12345678"#, r#""[redacted]"#),
-            // A `tokens` key holding a non-count value is still redacted.
             ("max_tokens=12345678ab", REDACTED),
         ] {
             assert_eq!(redact(text), want, "{text}");
@@ -509,9 +440,6 @@ mod tests {
 
     #[test]
     fn a_bare_value_stops_at_a_separator_and_cannot_hide_the_next_key() {
-        // The bare branch replaces the whole `name: value` (and a closing `}` stuck to the
-        // value), as `api_key = s3cr3tvalue` always did; what matters is the secret is gone
-        // and the earlier label is untouched.
         for (text, want) in [
             (
                 r#"{"token": null,password: abc12345}"#,
@@ -525,8 +453,6 @@ mod tests {
                 r#"{"token": null,"password": "abc12345"}"#,
                 format!(r#"{{"token": null,"password": "{REDACTED}"}}"#),
             ),
-            // The value `expired;password=abc12345` has a digit, so it goes whole, as on main:
-            // it cannot be told from a password that holds a `;`.
             ("token: expired;password=abc12345", REDACTED.to_string()),
             (
                 "token: expired, api_key: abc12345xyz",
@@ -537,7 +463,6 @@ mod tests {
             assert_eq!(out, want, "{text}");
             assert!(!out.contains("abc12345"), "{text} -> {out}");
         }
-        // A label and a plain neighbour before the separator are still left alone.
         assert_eq!(
             redact(r#"{"token": null,"x": 1}"#),
             r#"{"token": null,"x": 1}"#
@@ -663,7 +588,6 @@ mod tests {
         }
     }
 
-    /// Longest wait a test allows `redact_capped` on hostile input (debug build).
     const TIME_LIMIT: std::time::Duration = std::time::Duration::from_secs(2);
 
     #[test]
@@ -695,7 +619,6 @@ mod tests {
 
     #[test]
     fn a_cut_inside_a_secret_leaves_no_fragment_of_it() {
-        // max 10 => 40 chars kept; each secret starts 20 chars in, so the cut splits it.
         let filler = "word ".repeat(4);
         for (secret, fragments) in [
             (

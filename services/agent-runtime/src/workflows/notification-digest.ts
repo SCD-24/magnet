@@ -12,7 +12,6 @@ import { DIGEST_SIGNAL, isDigestRef } from '../delivery-types.js';
 import type { DeliveryActivities, DigestRef, NotificationRoute } from '../delivery-types.js';
 import { quietDelayMs } from './quiet-hours.js';
 
-/** Gate: compute quiet-hours delay in an activity so ICU/tzdata changes stay replay-safe. */
 export const DIGEST_QUIET_ACTIVITY_PATCH = 'digest-quiet-activity-v1';
 
 const MAX_SIGNALS = 100;
@@ -28,7 +27,6 @@ const acts = proxyActivities<DeliveryActivities>({
 
 const digestSignal = defineSignal<[unknown]>(DIGEST_SIGNAL);
 
-/** Input of the digest workflow; `pending`/`firstAt` are carried across continue-as-new. */
 export interface DigestInput {
   userId: string;
   agentId: string;
@@ -43,7 +41,6 @@ async function flush(input: DigestInput, route: NotificationRoute, refs: DigestR
     log.warn('digest.dropped', { reason: 'no_destination', userId, agentId, count: refs.length });
     return;
   }
-  // The signal is unauthenticated: only ids travel in it, and the content comes from the database.
   const items = await acts.resolveDigestItems({ userId, agentId, items: refs });
   for (let i = 0; i < items.length; i += MAX_NOTIFY_ITEMS) {
     try {
@@ -57,7 +54,6 @@ async function flush(input: DigestInput, route: NotificationRoute, refs: DigestR
   }
 }
 
-/** Wait for the window and quiet hours; returns true early once the signal cap is reached. */
 async function holdUntilDue(
   firstAt: number,
   route: NotificationRoute,
@@ -73,7 +69,6 @@ async function holdUntilDue(
   return full();
 }
 
-/** Buffer the well-formed refs of an untrusted signal payload; everything else is dropped. */
 function acceptRefs(buffer: DigestRef[], items: unknown): void {
   if (!Array.isArray(items)) return;
   for (const item of items) {
@@ -82,11 +77,6 @@ function acceptRefs(buffer: DigestRef[], items: unknown): void {
   }
 }
 
-/**
- * Buffers notification items and sends them as one batch once the batch window since the
- * first item elapsed, deferred past quiet hours. Deterministic: only workflow time is used.
- * @param input - user, agent and any carried-over buffer.
- */
 export async function notificationDigestWorkflow(input: DigestInput): Promise<void> {
   const { userId, agentId } = input;
   const state = { buffer: [...(input.pending ?? [])], signals: 0 };

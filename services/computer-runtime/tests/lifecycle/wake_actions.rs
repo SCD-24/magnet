@@ -1,7 +1,3 @@
-//! `wake_when`, `list_wakes` and `cancel_wake` from the action path: answered by the runtime, never
-//! sent to the daemon, a timer never wakes the VM, a program wake needs its program running, and
-//! the timeout and caps are enforced. Also the user's own list and cancel.
-
 use std::sync::Arc;
 
 use computer_runtime::clock::Clock;
@@ -20,14 +16,12 @@ use crate::common::actions::{env, run_tool, start_web, Env, OTHER_USER, TASK};
 use crate::common::wake::wake;
 use crate::common::{shared, Fixture, AGENT, IMAGE, USER};
 
-/// A second agent of `USER`.
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 const WAKE_WHEN: &str = "computer@1:wake_when";
 const LIST: &str = "computer@1:list_wakes";
 const CANCEL: &str = "computer@1:cancel_wake";
 const SECS_PER_MINUTE: i64 = 60;
 
-/// An action `Env` whose lifecycle records wakes in the returned store.
 pub(crate) fn wake_env() -> (Env<Fixture>, Arc<MemWakes>) {
     let mut e = env();
     let store = e.f.store.clone();
@@ -45,7 +39,6 @@ pub(crate) fn wake_env() -> (Env<Fixture>, Arc<MemWakes>) {
     (e, wakes)
 }
 
-/// The JSON answer of a wake action with `arguments`.
 #[allow(clippy::result_large_err)]
 pub(crate) async fn answer(
     e: &Env<Fixture>,
@@ -59,7 +52,6 @@ pub(crate) async fn answer(
     Ok(serde_json::from_slice(&output.result).unwrap())
 }
 
-/// Registers a wake with `arguments` and answers its id.
 pub(crate) async fn register(e: &Env<Fixture>, arguments: Value) -> String {
     let answer = answer(e, WAKE_WHEN, arguments).await.unwrap();
     answer["wake_id"].as_str().unwrap().to_owned()
@@ -164,7 +156,6 @@ async fn a_pending_wake_past_the_agent_cap_is_refused_with_a_clear_message() {
     assert_eq!(wakes.wakes().len(), usize::try_from(cap).unwrap());
 }
 
-/// Registers a program wake on `web` until the agent cap refuses; the ids of the stored ones.
 async fn fill_agent_cap_with_program_wakes(e: &Env<Fixture>) -> Vec<String> {
     start_web(e).await;
     let mut ids = Vec::new();
@@ -227,7 +218,6 @@ async fn cycling_programs_cannot_hold_more_than_twice_the_agent_cap() {
     let vm = e.f.store.rows().remove(0);
     let cap = usize::try_from(WakeLimits::default().agent_pending).unwrap();
     let mut stored = 0;
-    // Programs A, B, C, ...: register up to the cap, let the program exit, start the next one.
     for n in 0..4 {
         let name = format!("program-{n}");
         e.desktops.run_program(&vm.id, AGENT, &name);
@@ -289,8 +279,6 @@ async fn the_user_cap_refusal_names_the_per_user_cap_and_the_wakes_the_agent_can
     let vm = e.f.store.rows().remove(0);
     let user_pending = WakeLimits::default().user_pending;
     let user_cap = usize::try_from(user_pending).unwrap();
-    // Another agent of the same user holds the whole per-user cap (its own cap lifted here), so
-    // the caller has no pending wake of its own.
     let lifted = WakeLimits {
         agent_pending: user_pending,
         ..WakeLimits::default()
@@ -349,8 +337,6 @@ async fn an_agent_neither_lists_nor_cancels_another_agents_wake() {
     assert_refused(&refused.unwrap_err(), Code::NotFound, "wake_not_found");
 }
 
-/// `OTHER_AGENT` has a pending timer wake on `e`'s VM; the Guard's allowance for naming it is
-/// not the runtime's to check (the action hash binds `agent_id`), so these run as an allowed call.
 async fn their_wake(e: &Env<Fixture>, wakes: &MemWakes) -> String {
     start_web(e).await;
     let vm = e.f.store.rows().remove(0);
@@ -386,7 +372,6 @@ async fn an_allowed_call_lists_and_cancels_the_named_agents_pending_wake_only() 
         "naming itself is its own list"
     );
     assert!(own.get("notes").is_none());
-    // The named agent's id does not open the caller's own wake, nor another id the agent's wake.
     let wrong = json!({ "wake_id": mine, "agent_id": OTHER_AGENT });
     let refused = answer(&e, CANCEL, wrong).await.unwrap_err();
     assert_refused(&refused, Code::NotFound, "wake_not_found");

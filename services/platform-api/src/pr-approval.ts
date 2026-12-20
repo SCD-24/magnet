@@ -7,11 +7,8 @@ import type { PrApprovalSettings } from '@magnet/api-contract/plan-view';
 import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
 import { failure } from './gate-settings.js';
 
-/** Dependencies of the pull-request approval route. */
 export interface PrApprovalDeps {
-  /** Policy Guard client; absent in dev, the route then answers 502. */
   guard?: Client<typeof PolicyGuard> | undefined;
-  /** NATIVE_DEVELOPMENT: off answers 404. */
   nativeDevelopment?: boolean | undefined;
 }
 
@@ -30,13 +27,11 @@ function say(res: ServerResponse, status: number, code: string): void {
   sendError(res, status, code, code.replace(/_/g, ' '));
 }
 
-/** The settings as the web app reads them: anything not chosen, or not valid for a step, is null. */
 function settingsOf(r: { openPr: PrChoice; mergePr: PrChoice }): PrApprovalSettings {
   const open = { [PrChoice.ASK]: 'ask', [PrChoice.AUTO]: 'auto' } as Record<number, 'ask' | 'auto'>;
   return { open_pr: open[r.openPr] ?? null, merge_pr: r.mergePr === PrChoice.ASK ? 'ask' : null };
 }
 
-/** The guard request for a body: null clears a choice, a value sets it, a missing key leaves it. */
 function requestOf(userOidcToken: string, body: PutPrApprovalBody): SetRequest {
   const choice = (v: 'ask' | 'auto'): PrChoice => (v === 'auto' ? PrChoice.AUTO : PrChoice.ASK);
   const { open_pr: open, merge_pr: merge } = body;
@@ -49,7 +44,6 @@ function requestOf(userOidcToken: string, body: PutPrApprovalBody): SetRequest {
   };
 }
 
-/** The body parsed; undefined after answering 413 or 422. */
 async function bodyOf(req: IncomingMessage, res: ServerResponse) {
   let raw: unknown;
   try {
@@ -81,26 +75,10 @@ async function put(guard: Guard, token: string, req: IncomingMessage, res: Serve
   return answer(res, async () => settingsOf(await guard.setPrApproval(requestOf(token, body))));
 }
 
-/**
- * Whether a request is the pull-request approval route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isPrApprovalRoute(method: string | undefined, path: string): boolean {
   return path === PR_APPROVAL_PATH && (method === 'GET' || method === 'PUT');
 }
 
-/**
- * Route `GET|PUT /v1/gate/pr-approval`: the caller's pull-request approval settings, relayed to the
- * Guard with the caller's bearer token. A PUT key set to null clears it; `auto` needs a step-up,
- * which the Guard answers and this relays as 403 `step_up_required`. 404 `not_found` unless
- * NATIVE_DEVELOPMENT is on.
- * @param deps - guard and the NATIVE_DEVELOPMENT flag.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when the request is not this route.
- */
 export function dispatchPrApproval(
   deps: PrApprovalDeps,
   req: IncomingMessage,

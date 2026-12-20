@@ -86,7 +86,6 @@ interface CallbackResult {
   resume?: StepUpState;
 }
 
-/** Completes a pending OIDC callback; returns a user-facing error or the step-up state. */
 async function handleCallback(auth: AuthClient): Promise<CallbackResult> {
   if (window.location.pathname !== CALLBACK_PATH) return {};
   const result: CallbackResult = {};
@@ -98,7 +97,6 @@ async function handleCallback(auth: AuthClient): Promise<CallbackResult> {
   return result;
 }
 
-/** The Computer tab's clients and its stream address. */
 function computerAccess(env: Env, auth: RenewableAuth) {
   const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
   const { getToken } = auth;
@@ -113,7 +111,6 @@ function computerAccess(env: Env, auth: RenewableAuth) {
   };
 }
 
-/** Builds the HTTP clients the app talks to, plus the Computer tab's stream address. */
 function services(env: Env, auth: RenewableAuth) {
   const { platformApiUrl: apiUrl, eventIngestionUrl: ingestionUrl } = env;
   const base = { apiUrl, ingestionUrl, getToken: auth.getToken, renew: () => auth.renew() };

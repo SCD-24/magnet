@@ -11,12 +11,10 @@ import {
   type Pinned,
 } from './useModelPicker';
 
-/** Props of ModelSection. */
 export interface ModelSectionProps {
   api: Api;
   agent: Agent;
   onUnauthorized: () => void;
-  /** Called with an agent's pin after a save, a stale conflict or a refetch. */
   onAgentChanged?: (agentId: string, next: Pinned) => void;
 }
 
@@ -27,7 +25,6 @@ const NOT_LISTED =
 const DEFAULT_HELP = 'Choose a model for this agent, or use the platform default.';
 const DEGRADED = 'Some models could not be loaded; showing a partial list.';
 
-/** True when the saved pin is unpinned or present in the catalogue. */
 function isListed(models: ModelOptions, saved: string): boolean {
   return saved === '' || models.some((m) => pinValue(m.provider, m.model) === saved);
 }
@@ -37,14 +34,12 @@ interface FormProps {
   models: ModelOptions;
 }
 
-/** Help for the combobox; a pinned model is never said to fall back to the default. */
 function helpText(models: ModelOptions, editor: ModelEditor): string {
   if (editor.version === null) return NO_DEFINITION;
   if (!isListed(models, editor.saved)) return NOT_LISTED;
   return models.length === 0 ? NO_MODELS : DEFAULT_HELP;
 }
 
-/** Labelled Model combobox, tied to the help text and any inline error. */
 function ModelField({ editor, models }: FormProps) {
   const describedBy = editor.error ? 'model-error model-help' : 'model-help';
   return (
@@ -62,7 +57,6 @@ function ModelField({ editor, models }: FormProps) {
   );
 }
 
-/** Help text and inline error referenced by the combobox's aria-describedby. */
 function FieldNotes({ editor, models }: FormProps) {
   return (
     <>
@@ -116,7 +110,6 @@ function ModelEditorForm({ api, agent, models, onUnauthorized, onApplied }: Edit
   return <ModelForm editor={editor} models={models} />;
 }
 
-/** Failure notice with a Retry button. */
 function LoadFailed({ retry }: { retry: () => void }) {
   return (
     <div>
@@ -130,7 +123,6 @@ function LoadFailed({ retry }: { retry: () => void }) {
   );
 }
 
-/** Loading and failure states of the model catalogue. */
 function CatalogState({ catalog }: { catalog: ReturnType<typeof useModels> }) {
   return (
     <>
@@ -149,7 +141,6 @@ function CatalogState({ catalog }: { catalog: ReturnType<typeof useModels> }) {
   );
 }
 
-/** Pins applied by saves, per agent id, kept above the keyed editor. */
 function useApplied(
   onAgentChanged?: ModelSectionProps['onAgentChanged'],
 ): [Record<string, Pinned>, (id: string, next: Pinned) => void] {
@@ -164,7 +155,6 @@ function useApplied(
   return [applied, record];
 }
 
-/** The agent with its applied pin, unless a newer version has since arrived from outside. */
 function latestPin(agent: Agent, applied?: Pinned): Agent {
   if (!applied || (applied.version ?? 0) < (agent.version ?? 0)) return agent;
   return { ...agent, ...applied };
@@ -190,11 +180,6 @@ function Body({ api, agent, onUnauthorized, onAgentChanged }: ModelSectionProps)
   );
 }
 
-/**
- * Model selection for one agent with optimistic versioning.
- * @param props - backend, the agent and unauthorized handler.
- * @returns the section.
- */
 export function ModelSection(props: ModelSectionProps) {
   return (
     <section className="settings-section" aria-labelledby="model-heading">

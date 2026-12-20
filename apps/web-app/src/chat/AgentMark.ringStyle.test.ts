@@ -3,7 +3,6 @@ import { join } from 'node:path';
 
 const CSS = readFileSync(join(__dirname, 'agentMark.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
-/** The declarations of one ring rule of agentMark.css. */
 const rule = (ring: string) =>
   new RegExp(`\\.agent-mark-ring\\[data-ring='${ring}'\\] \\{([^}]*)\\}`).exec(CSS)?.[1] ?? '';
 

@@ -21,7 +21,6 @@ const T0 = new Date('2026-11-01T09:00:00Z');
 const ulidOf = (n: number): string => `01JD${String(n).padStart(22, '0')}`;
 const shapeKey = keyAt({ tool: TOOL, program: 'git', subcommand: 'clone', names: [] }, 'shape')!;
 
-/** A fix candidate as extractCandidates yields it for `git clone` fixed by `-c http.proxy`. */
 function candidate(taskN: number, dayOffset = 0, clean = false): Candidate {
   return {
     kind: 'fix',

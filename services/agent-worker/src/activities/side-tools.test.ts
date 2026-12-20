@@ -20,7 +20,6 @@ const catalog = (toolId: string, action: string, risk?: string): AgentTool => ({
 });
 const builtin = (ref: string): AgentTool => ({ ...tool, modelName: ref.slice(7), toolRef: ref });
 
-/** Every tool family a step can be offered: each first-party action, the built-ins, connectors. */
 const everyTool: AgentTool[] = [
   ...FIRST_PARTY_TOOL_SEEDS.flatMap((s) =>
     Object.entries(s.riskClasses).map(([action, risk]) => catalog(s.id, action, risk)),
@@ -33,7 +32,6 @@ const everyTool: AgentTool[] = [
   catalog('mcp_notes', 'call', 'read'),
 ];
 
-/** The reads a side question keeps: decided per action, so a new tool or action starts out excluded. */
 const SIDE_SAFE = [
   'web_fetch__fetch',
   'web_search__search',

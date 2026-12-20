@@ -15,7 +15,6 @@ import { FINISHED, LIVE, pollRun, refuseRun } from './plan-run-poll.js';
 import { cleanText, jsonbText } from './plan-run-text.js';
 import type { PlanRunRow, PlanRunStore } from './plan-run-store.js';
 
-/** Seconds the VM gives one proposed command to resolve. */
 export const PLAN_RESOLVE_CHECK_TIMEOUT_SECONDS = 60;
 
 const MS_PER_MINUTE = 60_000;
@@ -39,7 +38,6 @@ const CAP_TEXT =
 const FILED_TEXT =
   'the proposals of this run were filed; those that wait are on the Plans tab for the user to approve';
 
-/** The answer of runtime.plan_checks_finish: check ids, in the order of the run's proposals. */
 export interface ChecksAnswer {
   proposed: string[];
   pending: string[];
@@ -48,19 +46,16 @@ export interface ChecksAnswer {
   script_unresolved: string[];
 }
 
-/** One resolved proposal, exactly as runtime.plan_checks_finish accepts it. */
 export interface ResolvedCheck {
   id: string;
   script_text: string;
   script_sha256: string;
 }
 
-/** The store operations a resolve run uses. */
 export interface ChecksStore extends Pick<PlanRunStore, 'startRun' | 'failRun'> {
   finishChecks(runId: string, resolved: ResolvedCheck[]): Promise<ChecksAnswer>;
 }
 
-/** What runChecks needs. */
 export interface ChecksDeps {
   store: ChecksStore;
   planRuns: PlanRunClient;
@@ -69,7 +64,6 @@ export interface ChecksDeps {
   heartbeat?: () => void;
 }
 
-/** One proposed command of a resolve run. */
 interface Proposal {
   id: string;
   command: string;
@@ -83,7 +77,6 @@ function proposalOf(value: unknown): Proposal | undefined {
   return long || command.includes('\0') ? undefined : { id, command };
 }
 
-/** The proposals of the run's args: one to PROPOSALS_MAX with distinct ids; else undefined. */
 function proposalsOf(args: unknown): Proposal[] | undefined {
   if (!Array.isArray(args) || args.length === 0 || args.length > PROPOSALS_MAX) return undefined;
   const all = args.map(proposalOf);
@@ -93,7 +86,6 @@ function proposalsOf(args: unknown): Proposal[] | undefined {
 
 const sha256 = (text: string) => createHash('sha256').update(text, 'utf8').digest('hex');
 
-/** What the VM answered for each proposal: its script and hash, or both empty when unresolved. */
 function resolvedOf(proposals: Proposal[], status: PlanRunStatus): ResolvedCheck[] {
   const seen = new Map<string, ResolvedCheck>();
   for (const r of status.results) {
@@ -107,7 +99,6 @@ function resolvedOf(proposals: Proposal[], status: PlanRunStatus): ResolvedCheck
   return proposals.map((p) => seen.get(p.id) ?? none(p.id));
 }
 
-/** The result text: ids and fixed sentences only, framed as untrusted. */
 function render(run: PlanRunRow, commit: string, a: ChecksAnswer, resolved: ResolvedCheck[]) {
   const unbound = resolved.filter((r) => r.script_sha256 === EMPTY_SHA256).map((r) => r.id);
   const filed = new Set([...a.proposed, ...a.pending]);
@@ -133,7 +124,6 @@ function render(run: PlanRunRow, commit: string, a: ChecksAnswer, resolved: Reso
   return { content, taint: [PLAN_RUN_UNTRUSTED_TAINT] };
 }
 
-/** A finished run's result: the proposals were filed when it passed; no text is rebuilt. */
 function finished(run: PlanRunRow): RunPlanRunResult {
   if (run.state === 'passed') return { content: FILED_TEXT, taint: [] };
   return { content: failureText(run.error), taint: [], isError: true };
@@ -152,7 +142,6 @@ function startRequest(deps: ChecksDeps, run: PlanRunRow, proposals: Proposal[], 
   };
 }
 
-/** The binding: the folder is the plan's repository; returns the branch head. */
 async function boundHead(deps: ChecksDeps, run: PlanRunRow, deadline: number): Promise<string> {
   const request = {
     ...{ userId: deps.userId, agentId: run.agentId, repoPath: run.repoPath ?? '' },
@@ -165,7 +154,6 @@ async function boundHead(deps: ChecksDeps, run: PlanRunRow, deadline: number): P
   return facts.headSha;
 }
 
-/** Bind the run, resolve every proposal in the VM, file the answers, report what waits. */
 async function resolveBound(deps: ChecksDeps, run: PlanRunRow, proposals: Proposal[]) {
   const budget = PLAN_RESOLVE_MAX_MINUTES * MS_PER_MINUTE;
   const head = await boundHead(deps, run, (run.startedAt?.getTime() ?? Date.now()) + budget);
@@ -179,16 +167,6 @@ async function resolveBound(deps: ChecksDeps, run: PlanRunRow, proposals: Propos
   return render(run, started.commit, answer, resolved);
 }
 
-/**
- * Run a resolve run: prove the binding, read the script each proposed command names in the VM
- * (nothing is run, and a VM on an older image runs nothing), file the proposals through the
- * store and tell the lead which checks wait, are approved or were rejected before. A command
- * the VM could not resolve is filed as unresolved and named; the run still passes. Safe to call
- * again after a crash at any point.
- * @param deps - the store, the VM client, the user, cancellation and heartbeat.
- * @param run - the run and its plan; its args hold the validated proposals.
- * @returns the tool result: framed as untrusted when proposals are reported, a plain refusal else.
- */
 export async function runChecks(deps: ChecksDeps, run: PlanRunRow): Promise<RunPlanRunResult> {
   if (FINISHED.has(run.state)) return finished(run);
   if (!LIVE.has(run.state)) return { content: PLAN_RUN_FAILED_TEXT, taint: [], isError: true };
@@ -203,14 +181,6 @@ export async function runChecks(deps: ChecksDeps, run: PlanRunRow): Promise<RunP
   }
 }
 
-/**
- * The finishChecks of one user: runtime.plan_checks_finish through a user-scoped transaction
- * with parameterised SQL. A refusal of the function (its message is one fixed code) is thrown as
- * PlanRunStopped so the run fails with it; any other error is thrown as it is.
- * @param pool - the runtime's pool.
- * @param userId - the tenant.
- * @returns the store operation.
- */
 export function planChecksFinisher(pool: pg.Pool, userId: string): ChecksStore['finishChecks'] {
   return async (runId, resolved) => {
     const sql = 'SELECT runtime.plan_checks_finish($1, $2::jsonb) AS r';

@@ -1,8 +1,3 @@
-//! Dev gate and pull-request facts. The runtime tables are read only through the `SECURITY
-//! DEFINER` functions of migration 0201 (the Guard role has no read on them); the policy tables of
-//! migration 0198 are the Guard's own. Zero rows never mean "not required": every read that gives
-//! no row is an error, and the caller fails closed.
-
 use sqlx::Row;
 
 use super::{Store, Tx};
@@ -10,58 +5,38 @@ use guard_proto::guard::v1::RefUpdate;
 
 use crate::eval::pr::{BranchGate, PrChoice, PushPlan};
 
-/// Days a pull-request block notice is kept.
 const NOTICE_KEEP_DAYS: i32 = 30;
-/// Days an observed push is kept.
 const PUSH_KEEP_DAYS: i32 = 90;
 
-/// The calling agent's dev settings (`policy.dev_agent_gate`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AgentGate {
-    /// Whether the agent requires the dev gate.
     pub require_gate: bool,
-    /// Whether a push may use force-with-lease.
     pub force_with_lease: bool,
 }
 
-/// What the user chose for opening and merging a pull request; `None` is unset.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PrApproval {
-    /// Opening a pull request.
     pub open_pr: Option<PrChoice>,
-    /// Merging a pull request.
     pub merge_pr: Option<PrChoice>,
 }
 
-/// The pull-request marks stored on an approval.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ApprovalPr {
-    /// The role of the stage that raised it; `None` for any other approval.
     pub stage: Option<String>,
-    /// The gate commit it was given on.
     pub gate_commit: Option<String>,
 }
 
-/// One reason a pull-request step of an unattended task was held back.
 #[derive(Debug, Clone, Copy)]
 pub struct PrBlockNotice<'a> {
-    /// Notice id (ULID).
     pub id: &'a str,
-    /// Owning user.
     pub user_id: &'a str,
-    /// The agent whose call was blocked.
     pub agent_id: &'a str,
-    /// `open_pr` or `merge_pr`.
     pub role: &'a str,
-    /// The block's reason.
     pub reason: &'a str,
-    /// The repository's key, when readable.
     pub repo_key: Option<&'a str>,
-    /// The head branch, when readable.
     pub branch: Option<&'a str>,
 }
 
-/// The stored text of a choice.
 fn choice_text(choice: Option<PrChoice>) -> Option<&'static str> {
     choice.map(|c| match c {
         PrChoice::Ask => "ask",
@@ -69,7 +44,6 @@ fn choice_text(choice: Option<PrChoice>) -> Option<&'static str> {
     })
 }
 
-/// One row of `policy.dev_push_plans`.
 fn push_plan(r: &sqlx::postgres::PgRow) -> Result<PushPlan, sqlx::Error> {
     Ok(PushPlan {
         repo_key: r.try_get("repo_key")?,
@@ -81,13 +55,11 @@ fn push_plan(r: &sqlx::postgres::PgRow) -> Result<PushPlan, sqlx::Error> {
     })
 }
 
-/// The error of a read that gave no answer.
 fn no_answer() -> sqlx::Error {
     sqlx::Error::RowNotFound
 }
 
 impl Store {
-    /// The gate of the plan `branch` of `repo_key` belongs to, for `agent_id`.
     pub async fn dev_branch_gate(
         &self,
         user_id: &str,
@@ -123,7 +95,6 @@ impl Store {
         })
     }
 
-    /// `agent_id`'s dev settings.
     pub async fn dev_agent_gate(
         &self,
         user_id: &str,
@@ -144,7 +115,6 @@ impl Store {
         })
     }
 
-    /// Whether any agent of the user requires the dev gate.
     pub async fn dev_any_gate(&self, user_id: &str) -> Result<bool, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
         let (any,): (Option<bool>,) = sqlx::query_as("SELECT policy.dev_any_gate()")
@@ -154,10 +124,6 @@ impl Store {
         any.ok_or_else(no_answer)
     }
 
-    /// The pinned refs of the user's work items linked to pull request `number` of `repo_key`
-    /// (`policy.work_item_pr_refs`, migration 0267): not done, with a pinned git commit, in the
-    /// user's tenant. The key folds to lower case in the function. Empty for no such item; an
-    /// error is never an empty answer.
     pub async fn work_item_pr_refs(
         &self,
         user_id: &str,
@@ -175,7 +141,6 @@ impl Store {
         refs
     }
 
-    /// The user's pull-request approval setting; no row is both unset.
     pub async fn pr_approval(&self, user_id: &str) -> Result<PrApproval, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
         let read = Self::pr_approval_in(&mut tx, user_id).await;
@@ -183,7 +148,6 @@ impl Store {
         read
     }
 
-    /// The user's pull-request approval setting read in `tx`; no row is both unset.
     pub async fn pr_approval_in(tx: &mut Tx, user_id: &str) -> Result<PrApproval, sqlx::Error> {
         let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
             "SELECT open_pr, merge_pr FROM policy.pr_approval_setting WHERE user_id = $1::text",
@@ -198,7 +162,6 @@ impl Store {
         })
     }
 
-    /// Stores the user's pull-request approval setting in `tx`, replacing both choices.
     pub async fn set_pr_approval(
         tx: &mut Tx,
         user_id: &str,
@@ -217,8 +180,6 @@ impl Store {
         Ok(())
     }
 
-    /// The pull-request marks of the approval linked to `request_id` (the newest, as
-    /// `approval_for_request` reads it); `None` without an approval.
     pub async fn approval_pr(
         &self,
         user_id: &str,
@@ -236,8 +197,6 @@ impl Store {
         Ok(row.map(|(stage, gate_commit)| ApprovalPr { stage, gate_commit }))
     }
 
-    /// Stores one block notice and removes the user's notices older than 30 days, in its own
-    /// transaction.
     pub async fn insert_pr_block_notice(&self, n: &PrBlockNotice<'_>) -> Result<(), sqlx::Error> {
         let mut tx = self.begin(n.user_id).await?;
         sqlx::query(
@@ -264,7 +223,6 @@ impl Store {
         tx.commit().await
     }
 
-    /// Every plan of the user that is not abandoned on `host`, of any agent.
     pub async fn dev_push_plans(
         &self,
         user_id: &str,
@@ -284,7 +242,6 @@ impl Store {
         rows.iter().map(push_plan).collect()
     }
 
-    /// The hosts of every plan of the user that is not abandoned.
     pub async fn dev_plan_hosts(
         &self,
         user_id: &str,
@@ -299,8 +256,6 @@ impl Store {
         Ok(rows)
     }
 
-    /// Stores one observed push per ref update of `repo_key` and removes the user's observed pushes older than
-    /// 90 days, in one transaction.
     pub async fn insert_observed_pushes(
         &self,
         user_id: &str,
@@ -339,8 +294,6 @@ impl Store {
         tx.commit().await
     }
 
-    /// Whether the user was seen pushing `sha` to `refs/heads/<branch>` of `repo_key`; the key
-    /// folds case when `fold_case`.
     pub async fn pushed(
         &self,
         user_id: &str,

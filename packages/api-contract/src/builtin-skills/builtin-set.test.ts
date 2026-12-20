@@ -19,13 +19,11 @@ import type { DevSkill } from './dev-skill.js';
 import { DEV_WORKFLOW } from './dev-workflow.js';
 import { DEV_BUILTIN_SKILLS } from './index.js';
 
-/** Splits a requirement key `<tool_id>:<action>` into its parts. */
 function splitRequirement(key: string): [string, string] {
   const colon = key.indexOf(':');
   return [key.slice(0, colon), key.slice(colon + 1)];
 }
 
-/** The skills a test-heavy implementer sub-agent preloads. */
 const TEST_HEAVY_KEYS = [
   'dev-implement',
   'dev-tests',
@@ -36,7 +34,6 @@ const TEST_HEAVY_KEYS = [
   'test-builders',
 ];
 
-/** The built-in skills outside the dev set that the dev texts name. */
 const NAMED_OUTSIDE_DEV_KEYS = [
   'test-selection',
   'test-levels',
@@ -48,7 +45,6 @@ const NAMED_OUTSIDE_DEV_KEYS = [
   'architecture-decision-records',
 ];
 
-/** Whether a skill requires a plan action only the lead may call. */
 function holdsLeadOnlyPlanAction(skill: DevSkill): boolean {
   return skill.requires.some((key) => {
     const [toolId, action] = splitRequirement(key);

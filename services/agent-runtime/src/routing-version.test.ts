@@ -20,7 +20,6 @@ const seed = {
   input: { threadId: 'T', mode: 'normal' },
 } as unknown as TaskSeed;
 
-/** Deps whose registry answers `getAgent`; the pool and workflow start are spies. */
 function setup(getAgent: () => Promise<{ definitionVersion?: string }>) {
   const connect = vi.fn(() => Promise.reject(new Error('the pool must not be used')));
   const start = vi.fn().mockResolvedValue(undefined);

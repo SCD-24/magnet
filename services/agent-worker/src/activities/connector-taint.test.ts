@@ -6,7 +6,6 @@ import { computerResult } from './untrusted-output.js';
 
 const MODES: GateMode[] = ['off', 'shadow', 'enforce'];
 
-/** A gate scope answering with the given Guard mode, through the real mode cache. */
 const gateIn = (mode: GateMode): GateScope => ({
   gateEnforced: () => createGateModeCache()('agent', () => Promise.resolve(mode)),
 });

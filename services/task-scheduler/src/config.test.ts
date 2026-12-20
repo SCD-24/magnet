@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { configSchema } from './config.js';
 
-/** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
 const PAYLOAD_KEY = 'k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 describe('configSchema', () => {

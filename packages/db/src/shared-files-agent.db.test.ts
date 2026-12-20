@@ -57,7 +57,6 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
       return res.rows.map((r) => r.path);
     });
 
-  /** Makes `user` indexed and gives each file id one retrieval chunk, as the memory writer. */
   const indexFiles = (user: string, ids: string[]): Promise<void> =>
     withUserContext(admin, user, async (c) => {
       await c.query('SET LOCAL ROLE memory_engine_writer');
@@ -106,10 +105,10 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
       await addFile(user, `agents/${agent}/sub/b.txt`, toolKey),
       await addFile(user, `agents/${agent}/c.bin`, caKey),
     ];
-    const rootId = await addFile(user, 'root.txt', rootKey); // the agent wrote it into the shared root
+    const rootId = await addFile(user, 'root.txt', rootKey);
     const agent2Id = await addFile(user, `agents/${agent2}/x.txt`, otherAgentKey);
     await indexFiles(user, [...mine, rootId, agent2Id]);
-    await addFile(user, `agents/${agent}x/near.txt`, `${user}/${randomUlid()}`); // prefix lookalike
+    await addFile(user, `agents/${agent}x/near.txt`, `${user}/${randomUlid()}`);
     const otherKey = `shared/${other}/${agent}/${SHA}`;
     await addFile(other, `agents/${agent}/a.txt`, otherKey);
 
@@ -122,13 +121,10 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
     expect(await paths(user)).toEqual(
       [`agents/${agent2}/x.txt`, `agents/${agent}x/near.txt`, 'root.txt'].sort(),
     );
-    // One tombstone per deleted path reaches the change feed; nothing else got one (#1430 test 1).
     expect(await tombstones(user)).toEqual(
       [`agents/${agent}/a.txt`, `agents/${agent}/c.bin`, `agents/${agent}/sub/b.txt`].sort(),
     );
-    // Retrieval forgets the deleted paths and keeps every other source (test 11).
     expect(await chunkSources(user)).toEqual([rootId, agent2Id].sort());
-    // The second user's row and keys are not touched, and nothing was released for them.
     expect(await paths(other)).toEqual([`agents/${agent}/a.txt`]);
     expect(await releases(other)).toEqual([]);
   });
@@ -143,7 +139,6 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
     const window = row!.delete_after.getTime() - row!.released_at.getTime();
     expect(Math.abs(window - WINDOW_DAYS * DAY_MS)).toBeLessThan(1000);
     expect(row!.delete_after.getTime()).toBeGreaterThan(Date.now() + (WINDOW_DAYS - 1) * DAY_MS);
-    // Nothing is due, so the sweep has nothing to delete for this user before the window ends.
     const due = await admin.query<{ user_id: string }>(
       'SELECT user_id FROM computer.users_with_due_releases(1000)',
     );
@@ -157,7 +152,6 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
     await addFile(user, 'copy.txt', shared);
     await run(user, agent);
 
-    // The key has a release row, but a row still references it: the sweep's re-check keeps it.
     expect((await releases(user)).map((r) => r.object_key)).toEqual([shared]);
     expect(await paths(user)).toEqual(['copy.txt']);
   });
@@ -187,7 +181,6 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
     await addFile(user, `agents/${agent}/ok.txt`, `${user}/${randomUlid()}`);
     expect(await run(user, agent)).toEqual({ filesDeleted: 2, keysReleased: 1, keysSkipped: 1 });
     expect(await paths(user)).toEqual([]);
-    // The skipped key has no release row, so the audit payload is its only record (count only).
     expect(await payloads(user)).toEqual([
       { agent_id: agent, files: 2, keys_released: 1, keys_skipped: 1 },
     ]);
@@ -210,7 +203,6 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
     expect(await events(user)).toEqual([
       { type: 'shared_file.agent_folder_deleted', source: 'platform-api', trust: 'user' },
     ]);
-    // The payload is counts and the agent id only: no path and no object key (#1430 E4).
     expect(await payloads(user)).toEqual([
       { agent_id: agent, files: 1, keys_released: 1, keys_skipped: 0 },
     ]);
@@ -236,7 +228,6 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
       return res.rows;
     });
 
-  /** Registers `user` and `agent` in the registry with `status` (the platform inserts them as the login). */
   const registerAgent = (user: string, agent: string, status: string): Promise<void> =>
     withUserContext(admin, user, async (c) => {
       await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
@@ -259,19 +250,15 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
     const [user, other, agent] = [randomUlid(), randomUlid(), randomUlid()];
     await registerAgent(user, agent, 'active');
     await addFile(user, `agents/${agent}/a.txt`, `${user}/${randomUlid()}`);
-    // Unarchived after the caller's own check: the re-check inside the transaction refuses.
     await expect(run(user, agent)).rejects.toBeInstanceOf(AgentNotArchivedError);
     expect(await paths(user)).toEqual([`agents/${agent}/a.txt`]);
     expect(await releases(user)).toEqual([]);
     expect(await events(user)).toEqual([]);
 
-    // A paused agent is not archived either.
     await setStatus(user, agent, 'paused');
     await expect(run(user, agent)).rejects.toBeInstanceOf(AgentNotArchivedError);
     expect(await paths(user)).toEqual([`agents/${agent}/a.txt`]);
 
-    // Another tenant's agent id reads as gone (the function is tenant-checked), so it cannot be
-    // used to probe the registry and releases only the caller's own folder rows.
     await addFile(other, `agents/${agent}/a.txt`, `${other}/${randomUlid()}`);
     expect((await run(other, agent)).filesDeleted).toBe(1);
     expect(await paths(user)).toEqual([`agents/${agent}/a.txt`]);
@@ -285,7 +272,7 @@ describe.skipIf(!dbUrl)('releaseAgentFolder (#1430 D1, integration)', () => {
   it('releases a folder of 20000 rows inside the 30 s statement timeout (infosec L1)', async () => {
     const [user, agent] = [randomUlid(), randomUlid()];
     const rows = 20_000;
-    const idPrefix = randomUlid().slice(0, 14); // + 12 hex digits = a 26-char ULID per row
+    const idPrefix = randomUlid().slice(0, 14);
     await withUserContext(admin, user, async (c) => {
       await c.query(
         `INSERT INTO computer.shared_file

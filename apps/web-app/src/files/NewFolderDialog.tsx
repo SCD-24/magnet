@@ -8,22 +8,16 @@ const INPUT_ID = 'new-folder-name';
 const REASON_ID = 'new-folder-reason';
 const HTTP_PRECONDITION_FAILED = 412;
 
-/** Props of NewFolderDialog. */
 export interface NewFolderDialogProps {
-  /** Folder the new folder goes in; '' is the root. */
   parent: string;
-  /** Names already used in the parent, files and folders alike. */
   siblingNames: string[];
-  /** Creates the folder; rejects with an ApiError on failure. */
   create: (name: string) => Promise<unknown>;
   onUnauthorized: () => void;
   onClose: () => void;
   onDone: (name: string) => void;
-  /** Called after a failed create so the list can refresh. */
   onFailed: () => void;
 }
 
-/** Message for a failed create. */
 function failureText(error: unknown, name: string): string {
   if (error instanceof ApiError && error.status === HTTP_PRECONDITION_FAILED) {
     return `A folder or file named ${name} already exists here.`;
@@ -31,7 +25,6 @@ function failureText(error: unknown, name: string): string {
   return GENERIC_FAILURE('create the folder');
 }
 
-/** Busy flag, failure text and the function that runs the create once. */
 function useCreate(props: NewFolderDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -55,7 +48,6 @@ function useCreate(props: NewFolderDialogProps) {
   return { busy, error, run };
 }
 
-/** Name, live validation and the submit handler of the dialog. */
 function useNewFolder(props: NewFolderDialogProps) {
   const [name, setName] = useState('');
   const { busy, error, run } = useCreate(props);
@@ -69,7 +61,6 @@ function useNewFolder(props: NewFolderDialogProps) {
   return { name, setName, busy, error, reason, valid, onSubmit };
 }
 
-/** Labelled name input with its live reason. */
 function NameField(props: { name: string; reason: string; onChange: (name: string) => void }) {
   return (
     <>
@@ -90,7 +81,6 @@ function NameField(props: { name: string; reason: string; onChange: (name: strin
   );
 }
 
-/** Cancel and Create buttons. */
 function Actions(props: { disabled: boolean; onClose: () => void }) {
   return (
     <div className="new-agent-actions">
@@ -104,11 +94,6 @@ function Actions(props: { disabled: boolean; onClose: () => void }) {
   );
 }
 
-/**
- * Modal that asks for the name of a new folder and validates it as the user types.
- * @param props - parent folder, sibling names, the create call and callbacks.
- * @returns the modal.
- */
 export function NewFolderDialog(props: NewFolderDialogProps) {
   const f = useNewFolder(props);
   return (

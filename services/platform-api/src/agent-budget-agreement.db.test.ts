@@ -1,14 +1,3 @@
-/**
- * The Agent Worker's budget enforcement and `GET /v1/agents/{id}/budget` must agree on spend. Both
- * run `usage.agent_period_spend`; this seeds the SAME step.model_call events and compares the
- * function as called by the worker (a test role inheriting agent_worker_writer) with the API
- * (a test role inheriting platform_api_budgets + platform_api_reader) under a fixed injected
- * clock, across timezones, a DST change and month boundaries. It also checks that the worker role
- * sees nothing of other users or of other event types.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. event_log.event is
- * append-only, so the fixtures (unique ids per run) are never cleaned up.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { AgentBudget } from '@magnet/api-contract';
@@ -40,7 +29,6 @@ END $$`;
 const INSERT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, NULL, $3, $4, $5, $6, 'agent-worker', 'untrusted')`;
-/** The worker's budget query path: the shared function, one period at a time. */
 const WORKER_SQL = `SELECT spent::text, estimated::text, complete
   FROM usage.agent_period_spend($1, $2, $3, $4)`;
 
@@ -68,7 +56,6 @@ interface Expected {
 interface Scenario {
   name: string;
   timezone: string;
-  /** The injected clock. */
   now: string;
   events: [at: string, payload: Record<string, unknown>][];
   expected: Expected;
@@ -91,7 +78,6 @@ const SCENARIOS: Scenario[] = [
     expected: { today: 70, month: 100, ...COMPLETE },
   },
   {
-    // CEST (UTC+2) ends 2026-10-25 03:00 local; local midnight of the 25th is 22:00Z on the 24th.
     name: 'Europe/Berlin across the 2026-10-25 DST end (23:30 and 00:30 local)',
     timezone: 'Europe/Berlin',
     now: '2026-10-25T12:00:00Z',
@@ -105,7 +91,6 @@ const SCENARIOS: Scenario[] = [
     expected: { today: 600, month: 1500, ...COMPLETE },
   },
   {
-    // PDT is UTC-7: June starts 06-01T07:00Z, the 30th starts 06-30T07:00Z; 05:00Z is still June.
     name: 'America/Los_Angeles on the last evening of the month',
     timezone: 'America/Los_Angeles',
     now: '2026-07-01T05:00:00Z',
@@ -119,7 +104,6 @@ const SCENARIOS: Scenario[] = [
     expected: { today: 240, month: 290, ...COMPLETE },
   },
   {
-    // UTC+14: local March starts 02-28T10:00Z, the 15th starts 03-14T10:00Z.
     name: 'Pacific/Kiritimati (UTC+14)',
     timezone: 'Pacific/Kiritimati',
     now: '2026-03-15T09:00:00Z',
@@ -303,7 +287,6 @@ describe.skipIf(databaseUrl === undefined)(
         estimated_month_usd_micros: month.estimated,
         cost_complete: s.expected.complete,
       });
-      // Unpriced or estimated calls (all in the day here) make both queries incomplete.
       expect(day.complete && month.complete).toBe(s.expected.complete);
       if (!s.expected.complete) expect([day.complete, month.complete]).toEqual([false, false]);
     });
@@ -335,7 +318,6 @@ describe.skipIf(databaseUrl === undefined)(
           estimated: 0,
           complete: true,
         });
-        // The same event is visible to its own user: the zero above is isolation, not emptiness.
         expect(await workerSpend(userB, agentB, 'month', 'UTC', '2026-06-15T10:00:00Z')).toEqual({
           spent: 9,
           estimated: 0,
@@ -353,7 +335,6 @@ describe.skipIf(databaseUrl === undefined)(
           c.query("SELECT count(*)::int AS n FROM event_log.event WHERE type <> 'step.model_call'"),
         );
         expect(other.rows[0]).toEqual({ n: 0 });
-        // Confirm the event exists for a role without the worker's type restriction.
         const all = await withUserContext(admin, userA, (c) =>
           c.query(
             "SELECT count(*)::int AS n FROM event_log.event WHERE type = 'agent.message' AND agent_id = $1",

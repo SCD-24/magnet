@@ -1,6 +1,3 @@
-//! The `Desktop` gRPC service. Only the Computer Runtime may call it.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 use std::path::PathBuf;
@@ -50,29 +47,19 @@ use crate::token::{self, Ledger};
 
 pub use crate::api_util::check_caller;
 
-/// Workload path of the Computer Runtime, the only permitted caller.
 pub const COMPUTER_RUNTIME_WORKLOAD: &str = "/computer-runtime";
-/// Env prefix for `VM_DAEMON_TLS_*` mTLS material.
 pub const TLS_ENV_PREFIX: &str = "VM_DAEMON";
-/// How long `SyncFilesystems` lets `sync` run before it answers `sync_timed_out`.
 pub const SYNC_FILESYSTEMS_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// The `Desktop` service.
 pub struct DesktopService {
     manager: Arc<DesktopManager>,
     keys: Arc<TrustedKeys>,
     ledger: Arc<Ledger>,
-    /// The host whose clock `SetClock` sets and whose filesystems `SyncFilesystems` syncs, and the
-    /// sync wake `SetClock` sends after a forward step.
     clock: (Arc<dyn Host>, WakeHandle),
-    /// What `PostRestore` resets and checks besides the clock: the egress relay's connections and
-    /// the daemon's own leaf certificate file.
     restore: (RelayReset, Option<PathBuf>),
 }
 
 impl DesktopService {
-    /// Creates the service. `AgentInput` is authorized by action tokens verified against `keys`,
-    /// each decision at most once per `ledger`.
     #[must_use]
     pub fn new(manager: Arc<DesktopManager>, keys: Arc<TrustedKeys>, ledger: Arc<Ledger>) -> Self {
         Self {
@@ -84,23 +71,18 @@ impl DesktopService {
         }
     }
 
-    /// The service resetting `relay` and checking the leaf certificate at `cert` on
-    /// `PostRestore`, instead of the process-wide egress relay and `VM_DAEMON_TLS_CERT`.
     #[must_use]
     pub fn with_restore(mut self, relay: RelayReset, cert: Option<PathBuf>) -> Self {
         self.restore = (relay, cert);
         self
     }
 
-    /// The service setting `host`'s clock on `SetClock` and waking `wakes` after a forward step,
-    /// instead of the system clock and the process-wide sync wake.
     #[must_use]
     pub fn with_clock(mut self, host: Arc<dyn Host>, wakes: WakeHandle) -> Self {
         self.clock = (host, wakes);
         self
     }
 
-    /// Wraps the service for a tonic server.
     #[must_use]
     pub fn into_server(self) -> DesktopServer<Self> {
         DesktopServer::new(self)
@@ -176,8 +158,6 @@ impl Desktop for DesktopService {
         }))
     }
 
-    // CheckPackages and ReinstallPackages take no Guard token: only the Computer Runtime may call
-    // them, and it sends only names on the user's approved package list that the user accepted.
     async fn check_packages(
         &self,
         request: Request<CheckPackagesRequest>,
@@ -208,8 +188,6 @@ impl Desktop for DesktopService {
         Ok(Response::new(out.map_err(|e| status_of(&e))?))
     }
 
-    // Takes no Guard token: the Computer Runtime starts this stop itself, for an agent that may no
-    // longer exist, so none could be minted. Only the Computer Runtime may call it.
     async fn stop_agent_programs(
         &self,
         request: Request<StopAgentProgramsRequest>,
@@ -222,8 +200,6 @@ impl Desktop for DesktopService {
         Ok(Response::new(StopAgentProgramsResponse {}))
     }
 
-    // Takes no Guard token: the idle scan asks this about an agent with no action in hand. It only
-    // reads, and only the Computer Runtime may call it.
     async fn list_agent_programs(
         &self,
         request: Request<ListAgentProgramsRequest>,
@@ -244,9 +220,6 @@ impl Desktop for DesktopService {
         }))
     }
 
-    // Takes no Guard token, like ListAgentPrograms: the idle scan asks about an agent's programs
-    // with no action in hand. It reads file metadata (size, mtime) of the agent's own logs as the
-    // agent's uid, never content, and only the Computer Runtime may call it.
     async fn get_program_log_marks(
         &self,
         request: Request<GetProgramLogMarksRequest>,
@@ -263,7 +236,6 @@ impl Desktop for DesktopService {
         }))
     }
 
-    // Takes no Guard token, like ListAgentPrograms: the runtime sets the clock on every wake.
     async fn set_clock(
         &self,
         request: Request<SetClockRequest>,
@@ -271,7 +243,6 @@ impl Desktop for DesktopService {
         clock::set_clock_rpc(&request, self.clock.0.as_ref(), &self.clock.1)
     }
 
-    // Takes no Guard token, like SetClock: the runtime sends it once a restored guest answers.
     async fn post_restore(
         &self,
         request: Request<PostRestoreRequest>,
@@ -285,7 +256,6 @@ impl Desktop for DesktopService {
         post_restore::post_restore_rpc(&request, targets)
     }
 
-    // Takes no Guard token, like SetClock: the runtime sends it once a restored guest answers.
     async fn reseed_entropy(
         &self,
         request: Request<ReseedEntropyRequest>,
@@ -293,7 +263,6 @@ impl Desktop for DesktopService {
         entropy::reseed_entropy_rpc(&request, self.clock.0.as_ref())
     }
 
-    // Takes no Guard token, like SetClock: the runtime asks before every pause and reset.
     async fn sync_filesystems(
         &self,
         request: Request<SyncFilesystemsRequest>,
@@ -303,8 +272,6 @@ impl Desktop for DesktopService {
         Ok(Response::new(SyncFilesystemsResponse {}))
     }
 
-    // Takes no Guard token, like StopAgentPrograms: the runtime starts again, after a cold boot,
-    // programs an agent started before it, and no agent asks now. Only the Computer Runtime may.
     async fn start_agent_programs(
         &self,
         request: Request<StartAgentProgramsRequest>,
@@ -326,7 +293,6 @@ impl Desktop for DesktopService {
         }))
     }
 
-    // Takes no Guard token: the runtime makes the workspace of a sub-agent it starts itself.
     async fn prepare_workspace(
         &self,
         request: Request<PrepareWorkspaceRequest>,
@@ -335,7 +301,6 @@ impl Desktop for DesktopService {
         api_workspace::prepare_workspace(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token, like PrepareWorkspace. Only the Computer Runtime may call it.
     async fn finish_workspace(
         &self,
         request: Request<FinishWorkspaceRequest>,
@@ -344,7 +309,6 @@ impl Desktop for DesktopService {
         api_workspace::finish_workspace(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token, like PrepareWorkspace. Only the Computer Runtime may call it.
     async fn merge_workspaces(
         &self,
         request: Request<MergeWorkspacesRequest>,
@@ -353,7 +317,6 @@ impl Desktop for DesktopService {
         api_workspace::merge_workspaces(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token: the runtime starts a verify run itself. Only the Computer Runtime may.
     async fn start_verify(
         &self,
         request: Request<StartVerifyRequest>,
@@ -362,7 +325,6 @@ impl Desktop for DesktopService {
         api_verify::start_verify(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token, like StartVerify. Only the Computer Runtime may call it.
     async fn get_verify(
         &self,
         request: Request<GetVerifyRequest>,
@@ -371,7 +333,6 @@ impl Desktop for DesktopService {
         api_verify::get_verify(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token, like StartVerify. Only the Computer Runtime may call it.
     async fn stop_verify(
         &self,
         request: Request<StopVerifyRequest>,
@@ -380,7 +341,6 @@ impl Desktop for DesktopService {
         api_verify::stop_verify(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token, like StartVerify. Only the Computer Runtime may call it.
     async fn start_checked_verify(
         &self,
         request: Request<StartVerifyRequest>,
@@ -389,7 +349,6 @@ impl Desktop for DesktopService {
         api_verify::start_checked_verify(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token, like StartVerify. Only the Computer Runtime may call it.
     async fn repo_facts(
         &self,
         request: Request<RepoFactsRequest>,
@@ -398,8 +357,6 @@ impl Desktop for DesktopService {
         api_repo_facts::repo_facts(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token, like PrepareWorkspace: the Computer Runtime clears a task's scratch
-    // folder once the task ended, with no action in hand. Only the Computer Runtime may call it.
     async fn clear_task_scratch(
         &self,
         request: Request<ClearTaskScratchRequest>,
@@ -408,9 +365,6 @@ impl Desktop for DesktopService {
         api_scratch::clear_task_scratch(&self.manager, request.into_inner()).await
     }
 
-    // Takes no Guard token: the real-boot test asks a guest which network interfaces it has, with
-    // no action in hand. It lists the names under /sys/class/net, nothing else, and only the
-    // Computer Runtime may call it.
     async fn list_interfaces(
         &self,
         request: Request<ListInterfacesRequest>,
@@ -436,8 +390,6 @@ impl Desktop for DesktopService {
             .vnc_socket(&first.agent_id)
             .map_err(|e| status_of(&e))?;
         let io = stream::connect(&path).await?;
-        // The viewer's input reaches the desktop only while the user holds the agent's lock and
-        // this stream holds a valid control token for the agent.
         let (manager, agent_id) = (self.manager.clone(), first.agent_id.clone());
         let grant = Arc::new(StreamGrant::new(&agent_id));
         let inbound = tokio_stream::once(Ok(first)).chain(inbound);

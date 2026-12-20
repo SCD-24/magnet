@@ -7,10 +7,6 @@ import { wrapUpActivities } from './delegation-wrap-up.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * #884 B2a: requestWrapUp sets runtime.task.wrap_up_requested_at once, on an unfinished direct
- * child of the asking task, as runtime_service under row-level security.
- */
 describe.skipIf(!DATABASE_URL)('requestWrapUp against postgres (0301)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });

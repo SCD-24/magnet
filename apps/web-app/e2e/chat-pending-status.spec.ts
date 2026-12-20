@@ -20,10 +20,6 @@ const RETRYING = {
 } as const;
 const RETRY_TEXT = "The model provider isn't responding. Retrying, attempt 2 of 6…";
 
-/**
- * The running task's task.created (Stop is offered only once its id is known); waits until the
- * page applied it, which shows Send now, so a clock run after it starts from the event.
- */
 async function created(page: Page, app: Harness): Promise<void> {
   app.push({
     id: 'created-stop',
@@ -34,7 +30,6 @@ async function created(page: Page, app: Harness): Promise<void> {
 }
 
 test.describe('live model status', () => {
-  /** Starts a turn whose task exists and has just reported a retrying step with a backoff. */
   async function backingOff(page: Page): Promise<Harness> {
     const app = await open(page);
     await start(page, app);

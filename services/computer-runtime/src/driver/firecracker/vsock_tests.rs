@@ -1,6 +1,3 @@
-//! Tests of `vsock.rs`: the `CONNECT` handshake against a stand-in Firecracker vsock muxer.
-//! Also holds the stand-ins the relay tests share.
-
 use std::sync::{Arc, Mutex};
 
 use tokio::net::UnixListener;
@@ -8,11 +5,8 @@ use tokio::task::{JoinHandle, JoinSet};
 
 use super::*;
 
-/// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(5);
 
-/// A spawned task that is aborted when dropped, so a test that fails early leaves nothing
-/// running.
 pub(crate) struct Task(pub(crate) JoinHandle<()>);
 
 impl Drop for Task {
@@ -21,19 +15,13 @@ impl Drop for Task {
     }
 }
 
-/// What the stand-in muxer does after its reply.
 #[derive(Clone, Copy)]
 pub(crate) enum Then {
-    /// Echoes every byte back.
     Echo,
-    /// Holds the connection open and sends nothing more.
     Hold,
-    /// Closes the connection.
     Close,
 }
 
-/// A stand-in for Firecracker's vsock muxer at `uds`: reads each `CONNECT <port>\n`, records
-/// the line, writes `reply` and then does `then`. It runs until the task is dropped.
 pub(crate) fn fake_mux(
     uds: &Path,
     reply: impl Into<Vec<u8>>,
@@ -53,7 +41,6 @@ pub(crate) fn fake_mux(
     (Task(task), seen)
 }
 
-/// One muxer connection: records the `CONNECT` line, writes `reply`, then does `then`.
 async fn answer(
     mut stream: UnixStream,
     log: Arc<Mutex<Vec<String>>>,
@@ -87,7 +74,6 @@ async fn answer(
 async fn the_handshake_asks_for_the_port_and_then_carries_the_guest_bytes() {
     let dir = tempfile::tempdir().unwrap();
     let uds = dir.path().join("vsock.sock");
-    // The reply and the guest's first bytes arrive in one read: nothing past the line is lost.
     let (_mux, seen) = fake_mux(&uds, b"OK 1073741824\nhello", Then::Echo);
 
     let mut stream = connect(&uds, DAEMON_PORT, WAIT).await.unwrap();
@@ -159,7 +145,6 @@ async fn a_missing_socket_is_an_error() {
     assert_eq!(err.kind(), io::ErrorKind::NotFound, "{err}");
 }
 
-/// The port numbers are the contract with the VM daemon; changing one breaks the guest.
 #[test]
 fn the_vsock_ports_are_pinned() {
     assert_eq!(DAEMON_PORT, 4231);

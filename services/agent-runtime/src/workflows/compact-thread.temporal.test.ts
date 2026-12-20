@@ -10,7 +10,6 @@ import { COMPACT_WORKFLOW_NAME, compactWorkflowId } from '../thread-compact-reco
 import type { CompactThreadInput, RecordThreadSummaryInput } from '../thread-compact-record.js';
 import { IDLE_CHECK_INTERVAL_MS, IDLE_WAIT_CAP_MS } from './compact-thread.js';
 
-/* Needs the Temporal test server; runs only when TEMPORAL_TEST_SERVER is set (CI sets it). */
 const INPUT: CompactThreadInput = { userId: 'U', threadId: 'TH', agentId: 'A', room: false };
 const SUMMARY = { summary: 'earlier talk', summaryUntil: '2026-01-02T03:04:05.678Z', turnCount: 4 };
 type History = { events?: { timerStartedEventAttributes?: unknown }[] };
@@ -18,7 +17,6 @@ type History = { events?: { timerStartedEventAttributes?: unknown }[] };
 const timersOf = (history: unknown): number =>
   ((history as History).events ?? []).filter((e) => e.timerStartedEventAttributes != null).length;
 
-/** What the fake activities do and saw. */
 interface Fakes {
   calls: string[];
   running: () => boolean;

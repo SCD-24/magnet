@@ -235,7 +235,6 @@ describe('useChat pending turn', () => {
       expect(view.result.current.state.taskPhase['T1']).toBe('stalled');
     });
 
-    /** A sub-agent's child task: same agent, its own private thread (the spawn request id). */
     const subAgentCreated = {
       id: 'C-SUB1',
       type: 'task.created',
@@ -247,8 +246,6 @@ describe('useChat pending turn', () => {
       payload: { taskId: 'SUB1', requestId: id, toolRef: 'shell', action: 'run' },
     });
 
-    // The sub-agent's own events and frames name its child task and private thread, so they are
-    // not this chat's; the stream repeats each of its alive frames for the waiting parent task.
     it('keeps a parent waiting on a live sub-agent out of stalled by the frames sent for it', async () => {
       const { view, emit, alive } = setup();
       await sendAndSettle(view);

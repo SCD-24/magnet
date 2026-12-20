@@ -138,8 +138,6 @@ fn c4_proactive_mode_wins_over_taint() {
 
 #[test]
 fn c7_unattended_tainted_message_asks_it_is_not_blocked_as_high_risk() {
-    // A message is a reversible write, so hard::unattended (high risk only) does not apply: the
-    // taint ASK stands and record.rs gives the unattended approval its fixed 24 h lifetime.
     let c = Case::new();
     let r = Recipient::Owned("OTHER");
     let taint = vec!["web".to_string()];
@@ -158,7 +156,6 @@ fn members() -> Vec<String> {
     vec!["SENDER".to_string(), "OTHER".to_string()]
 }
 
-/// The task's place (user `USER`, room `ROOM`, chain `CHAIN`) with a live scope for exactly it.
 fn chain_facts(members: &[String]) -> RoomChainFacts<'_> {
     RoomChainFacts {
         task: TaskRoom {
@@ -257,8 +254,6 @@ fn room_chain_scope_never_lifts_a_deny_a_rule_ask_or_a_hard_block() {
 
 #[test]
 fn room_chain_scope_does_not_reach_a_tainted_delegation() {
-    // Delegation has no room-chain input at all: the same tainted context that a scope lets
-    // through as a message still asks as a delegation.
     let m = members();
     let c = Case::new();
     let r = Recipient::Owned("OTHER");
@@ -271,7 +266,6 @@ fn room_chain_scope_does_not_reach_a_tainted_delegation() {
     assert_taint_ask(&evaluate_delegate(&ctx, &r, &["OTHER".to_string()], 0));
 }
 
-/// A tainted message in `mode`, as the guard decides it: the evaluation, then the lift.
 fn tainted_msg_in(
     gate: GateMode,
     c: &Case,

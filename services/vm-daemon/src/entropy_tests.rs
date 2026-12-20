@@ -1,7 +1,3 @@
-//! `entropy.rs`: the seed checks, what reaches the host, the kernel request encoding, that no seed
-//! byte is logged, and `ReseedEntropy` behind the real mTLS listener. The ioctl itself needs
-//! `CAP_SYS_ADMIN` in a guest and is not run here (see the last test).
-
 use std::cell::RefCell;
 use std::io::Write;
 use std::sync::{Arc, Once};
@@ -23,7 +19,6 @@ use crate::token::Ledger;
 
 const RUNTIME: &str = "spiffe://magnet.local/computer-runtime";
 
-/// A seed whose bytes are all different, so no run of them can occur by chance in a log line (3 is coprime to 256).
 fn seed() -> Vec<u8> {
     (0..SEED_LEN)
         .map(|i| u8::try_from((i * 3 + 101) % 256).unwrap())
@@ -99,16 +94,12 @@ fn a_host_without_the_capability_says_so_instead_of_pretending() {
     ));
 }
 
-/// The numbers `linux/random.h` defines on x86-64 and arm64: `RNDADDENTROPY` is
-/// `_IOW('R', 0x03, int[2])` and `RNDRESEEDCRNG` is `_IO('R', 0x07)`.
 #[test]
 fn the_ioctl_numbers_are_the_kernels() {
     assert_eq!(RNDADDENTROPY, 0x4008_5203);
     assert_eq!(RNDRESEEDCRNG, 0x5207);
 }
 
-/// `struct rand_pool_info { int entropy_count; int buf_size; __u32 buf[]; }`: bits credited,
-/// bytes, then the seed.
 #[test]
 fn the_pool_info_credits_every_bit_and_carries_the_seed_after_two_header_words() {
     let seed = seed();
@@ -129,13 +120,9 @@ fn a_seed_that_is_not_a_whole_number_of_words_is_padded_with_zeros() {
 }
 
 thread_local! {
-    /// What `tracing` printed on this thread, at every level. The test body, the server task it
-    /// spawns and the handler all run on the one thread of a `#[tokio::test]` runtime, so a test
-    /// reads exactly its own lines, whatever the other tests are logging on their threads.
     static LOGGED: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Writes into this thread's [`LOGGED`].
 struct Lines;
 
 impl Write for Lines {
@@ -149,10 +136,6 @@ impl Write for Lines {
 }
 
 impl Lines {
-    /// Installs the capturing subscriber for every thread of the process, once. A subscriber set
-    /// for one thread only (`set_default`) races with the other tests: a call site first reached
-    /// on a thread that has none is cached as disabled, and the warning and error lines of this
-    /// test went missing. A global one is seen by every call site from the start.
     fn install() {
         static INSTALLED: Once = Once::new();
         INSTALLED.call_once(|| {
@@ -166,7 +149,6 @@ impl Lines {
         });
     }
 
-    /// Forgets what this thread logged so far.
     fn clear() {
         LOGGED.with(|logged| logged.borrow_mut().clear());
     }
@@ -176,8 +158,6 @@ impl Lines {
     }
 }
 
-/// The spellings a seed could take in a log line: hex, a debug list of bytes, base64's source
-/// alphabet is not tried (the daemon never encodes the seed), and a run of its raw bytes.
 fn spellings(seed: &[u8]) -> Vec<String> {
     let head = &seed[..8];
     vec![
@@ -286,8 +266,6 @@ async fn a_bad_seed_is_invalid_argument_and_a_failing_guest_is_internal() {
     assert_no_seed_in(err.message(), &seed(), "status");
 }
 
-/// Success, every refusal and a failing guest are all logged, and none of those lines holds the
-/// seed in any spelling (a wrong-length seed included: its own bytes are not logged either).
 #[tokio::test]
 async fn no_seed_byte_is_ever_logged() {
     let (ca, host) = (TestCa::new(), Arc::new(FakeHost::new()));
@@ -313,9 +291,6 @@ async fn no_seed_byte_is_ever_logged() {
     assert_no_seed_in(&text, &long, "log");
 }
 
-/// The kernel call itself. It needs `CAP_SYS_ADMIN`, so as an unprivileged user it must fail with
-/// a message naming the call and nothing of the seed. As root it is skipped: it would credit a
-/// known seed to the machine running the tests. A real guest is the only place it is proven.
 #[test]
 fn the_system_host_without_privilege_fails_cleanly() {
     // SAFETY: `geteuid` has no preconditions and cannot fail.

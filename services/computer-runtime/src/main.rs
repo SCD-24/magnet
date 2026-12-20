@@ -1,6 +1,3 @@
-//! Computer Runtime binary: health endpoint, the mTLS `Computer` gRPC server, the idle loop and
-//! the orphan reconcile of deleted agents' rows.
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 
@@ -26,21 +23,13 @@ use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use service_kit::mtls::MtlsConfig;
 use token_verify::keys::{KeyPublisher, KeyState};
 
-/// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "computer-runtime";
-/// Default health HTTP port.
 const DEFAULT_PORT: u16 = 4240;
-/// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4241;
-/// How often locks are scanned for expiry and idle warnings.
 const CONTROL_SCAN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
-/// The only workload that may publish execution-token keys.
 const GUARD_WORKLOAD: &str = "/policy-guard";
-/// Host the guests' sync relay dials: this process's own gRPC listener, over loopback.
 const SYNC_RELAY_HOST: &str = "127.0.0.1";
 
-/// Process-wide setup that must run first: every TLS config built later, and
-/// tonic, take the process default crypto provider.
 fn init_process() -> Result<(), Box<dyn std::error::Error>> {
     service_kit::tls_provider::install_default()?;
     service_kit::init_tracing_from_env(SERVICE_NAME);
@@ -147,8 +136,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The object store of the shared files, or `None` (with a warning) when `SHARED_FILES_S3_*` is
-/// not set.
 fn shared_objects(cfg: &Config) -> Result<Option<Arc<dyn ObjectStore>>, &'static str> {
     let Some(s3) = &cfg.shared_s3 else {
         tracing::warn!("SHARED_FILES_S3_* not set: the shared-file RPCs answer UNAVAILABLE");
@@ -158,8 +145,6 @@ fn shared_objects(cfg: &Config) -> Result<Option<Arc<dyn ObjectStore>>, &'static
     Ok(Some(Arc::new(objects)))
 }
 
-/// Starts the one-off startup recovery tasks: booting the VMs the reconcile failed that have
-/// recorded programs, and waking the hibernated VMs that have them. Both are best effort.
 fn spawn_startup_recovery(lifecycle: &Arc<Lifecycle>, lost: Vec<VmRow>) {
     let recovering = lifecycle.clone();
     tokio::spawn(async move { recovering.recover_lost_programs(lost).await });
@@ -170,8 +155,6 @@ fn spawn_startup_recovery(lifecycle: &Arc<Lifecycle>, lost: Vec<VmRow>) {
     });
 }
 
-/// Starts the background loops: the idle loop, the control lock scan, the orphan reconcile and,
-/// unless `SHARED_RELEASE_SWEEP` is `off`, the sweep of released shared objects.
 fn spawn_loops(
     lifecycle: &Arc<Lifecycle>,
     cfg: &Config,
@@ -202,8 +185,6 @@ fn spawn_loops(
     loops
 }
 
-/// The driver configuration as the binary runs it: with Firecracker, the guests' sync relay
-/// points at this process's gRPC listener on `grpc_port`.
 fn driver_config(cfg: &DriverConfig, grpc_port: u16) -> DriverConfig {
     match cfg {
         DriverConfig::Fake => DriverConfig::Fake,
@@ -215,9 +196,6 @@ fn driver_config(cfg: &DriverConfig, grpc_port: u16) -> DriverConfig {
     }
 }
 
-/// How agent desktops are reached: with the Firecracker driver, each VM's daemon is dialed
-/// over its vsock device; otherwise by `VM_DAEMON_URL_TEMPLATE`, or the in-memory fake
-/// desktops when that is unset.
 fn desktops_for(
     cfg: &Config,
     driver: &DriverConfig,
@@ -249,8 +227,6 @@ fn desktops_for(
     }
 }
 
-/// Refuses to start unless the target image `version` is installed with a digest
-/// ([`host::target_image`]); the fake driver has no images.
 fn check_target_image(cfg: &DriverConfig, version: &str) -> Result<(), DriverError> {
     let DriverConfig::Firecracker(fc) = cfg else {
         return Ok(());
@@ -267,7 +243,6 @@ fn check_target_image(cfg: &DriverConfig, version: &str) -> Result<(), DriverErr
     }
 }
 
-/// Whether image `version` is on disk; the fake driver has no images, so it never warns.
 fn image_installed(cfg: &DriverConfig, version: &str) -> bool {
     match cfg {
         DriverConfig::Firecracker(fc) => host::image_installed(fc, version),
@@ -275,7 +250,6 @@ fn image_installed(cfg: &DriverConfig, version: &str) -> bool {
     }
 }
 
-/// Builds the configured VM driver and logs which one runs.
 async fn start_driver(cfg: &DriverConfig) -> Result<Arc<dyn VmDriver>, DriverError> {
     let driver = match build(cfg).await {
         Ok(driver) => driver,

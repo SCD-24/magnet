@@ -24,7 +24,6 @@ const SPEC = { instructions: 'Do the work.', model_class: 'coordinator', tools: 
 const EVENTS =
   "SELECT payload FROM event_log.event WHERE type = 'work_item.transitioned' ORDER BY id";
 
-/** Gives `agent` of `user` an active definition without any tool (an agent made before work_item was a default). */
 async function define(c: pg.Client, agent: string, user: string): Promise<void> {
   await adminRows(
     c,
@@ -40,7 +39,6 @@ async function define(c: pg.Client, agent: string, user: string): Promise<void> 
   );
 }
 
-/** The tools of the agent's active definition, as the registry reports them to the runtime. */
 async function toolsOf(c: pg.Client, agent: string, user: string): Promise<string[]> {
   const rows = await adminRows<{ tool_id: string }>(
     c,
@@ -75,7 +73,6 @@ describe.skipIf(!dbUrl)('work_item without the tool, and across tenants (WP6, in
       const events = (await adminRows(c, EVENTS)).map(
         (e) => e['payload'] as Record<string, unknown>,
       );
-      // The platform wakes it: the subscriber (agent-runtime) is what skips it, not the function.
       const toPeer = events.filter((e) => JSON.stringify(e['recipientAgentIds']) === `["${PEER}"]`);
       expect(toPeer).toHaveLength(2);
     });
@@ -94,7 +91,6 @@ describe.skipIf(!dbUrl)('work_item without the tool, and across tenants (WP6, in
       await define(c, OWNER, USER);
       await define(c, foreign, OTHER_USER);
       await reapplyMigrationSql(c, BACKFILL);
-      // Both were backfilled, each in its own tenant.
       expect(await toolsOf(c, OWNER, USER)).toEqual(['work_item']);
       expect(await toolsOf(c, foreign, OTHER_USER)).toEqual(['work_item']);
       const grants = await adminRows<{ user_id: string }>(
@@ -121,7 +117,6 @@ describe.skipIf(!dbUrl)('work_item without the tool, and across tenants (WP6, in
         { fn: 'state', taskId: task, args: { item: id, to: 'blocked', waiting_on: foreign } },
         'work_item_agent_unknown',
       );
-      // Nothing moved, no access row for the foreign agent, no event addressed to it.
       const [row] = await ownerRows(
         c,
         'SELECT owner_agent_id, state, rev FROM runtime.work_item WHERE id = $1',
@@ -132,7 +127,6 @@ describe.skipIf(!dbUrl)('work_item without the tool, and across tenants (WP6, in
       const payloads = JSON.stringify(await adminRows(c, EVENTS));
       expect(payloads).not.toContain(foreign);
 
-      // And the other way round: the foreign agent cannot reach the item of this tenant.
       const theirs = await taskOf(c, foreign, { user: OTHER_USER });
       await expectWorkRefused(
         c,

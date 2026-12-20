@@ -6,7 +6,6 @@ const NO_PREVIEW = 'No preview for this file type';
 const TOO_LARGE = 'Too large to preview';
 const NO_PDF = "Your browser can't show this PDF here.";
 
-/** Download button naming the file, for the places a preview is missing. */
 export function DownloadButton({ name, onDownload }: { name: string; onDownload: () => void }) {
   return (
     <button type="button" className="button" aria-label={`Download ${name}`} onClick={onDownload}>
@@ -15,11 +14,6 @@ export function DownloadButton({ name, onDownload }: { name: string; onDownload:
   );
 }
 
-/**
- * No preview, only Download: for unknown types, text that is not UTF-8 and files over the limit.
- * @param props - why there is no preview, the file name and the download action.
- * @returns the note and the button.
- */
 export function NoPreview(props: { tooLarge?: boolean; name: string; onDownload: () => void }) {
   return (
     <div className="file-view-none">
@@ -29,10 +23,8 @@ export function NoPreview(props: { tooLarge?: boolean; name: string; onDownload:
   );
 }
 
-/** Text in a scrollable monospace block; never parsed as HTML. */
 function TextBlock({ name, text }: { name: string; text: string }) {
   return (
-    // A scrollable region must be reachable by keyboard.
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <pre className="file-view-text" role="region" aria-label={`Contents of ${name}`} tabIndex={0}>
       {text}
@@ -40,7 +32,6 @@ function TextBlock({ name, text }: { name: string; text: string }) {
   );
 }
 
-/** Rendered markdown with a Rendered/Source toggle. */
 function MarkdownPreview({ name, text }: { name: string; text: string }) {
   const [source, setSource] = useState(false);
   return (
@@ -71,7 +62,6 @@ function RenderedMarkdown({ text }: { text: string }) {
   );
 }
 
-/** A PDF in the browser's own viewer; browsers without one show the Download fallback. */
 function PdfPreview(props: { url: string; name: string; onDownload: () => void }) {
   return (
     <object
@@ -89,18 +79,12 @@ function PdfPreview(props: { url: string; name: string; onDownload: () => void }
   );
 }
 
-/** Props of FilePreview. */
 export interface FilePreviewProps {
   view: ReadyView;
   name: string;
   onDownload: () => void;
 }
 
-/**
- * The file's contents by type: text, rendered markdown, an image, a PDF, or no preview.
- * @param props - the loaded file, its name and the download action.
- * @returns the preview.
- */
 export function FilePreview({ view, name, onDownload }: FilePreviewProps) {
   const { kind, text = '', url = '' } = view;
   if (kind === 'text') return <TextBlock name={name} text={text} />;

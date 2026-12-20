@@ -20,7 +20,6 @@ vi.mock('@magnet/db', async (original) => ({
   ...(await original<object>()),
   skillsForAgent: mocks.skills,
 }));
-/** A stand-in for a built-in that needs a tool action, so the test does not depend on the shipped ones. */
 vi.mock('@magnet/api-contract/skills', async (original) => {
   const real = await original<typeof import('@magnet/api-contract/skills')>();
   const standIn = (s: (typeof real.BUILTIN_SKILLS)[number]) =>
@@ -50,7 +49,6 @@ const SUB_AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
 const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
 
 const ref = (toolId: string, ...actions: string[]): ToolRef => ({ toolId, version: 1, actions });
-/** The parent of the plan: files, computer with desktop input and root, skills, web_fetch. */
 const PARENT_TOOLS = [
   ref('files', 'read', 'write'),
   ref('computer', 'exec', 'click', 'exec_root'),
@@ -67,7 +65,6 @@ const request = (body: unknown): PrepareSubAgentInput => ({
   ...{ requestId: REQUEST, input: body, threadId: THREAD },
 });
 
-/** The pairs `held` grants a sub-agent by default, from the two lists and not from the resolver. */
 const grantablePairs = (held: ToolRef[]): string[] =>
   held
     .flatMap((t) => t.actions.map((a) => `${t.toolId}.${a}`))
@@ -80,7 +77,6 @@ const grantablePairs = (held: ToolRef[]): string[] =>
 const pairsOf = (tools: Ceiling): string[] =>
   tools.flatMap((t) => t.actions.map((a) => `${t.tool_id}.${a}`)).sort();
 
-/** The parent task, and when `ceiling` is set the sub-agent row it runs under. */
 function rowsFor(sql: string, params: unknown[], inserts: unknown[][], sub?: object): unknown[] {
   const row = inserts[0];
   if (sql.includes('t.delegation_depth')) {

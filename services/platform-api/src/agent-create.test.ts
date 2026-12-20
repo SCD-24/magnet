@@ -244,7 +244,6 @@ describe('POST /v1/agents validation', () => {
       expect(res.status).toBe(400);
       const { code, message } = (await res.json()) as { code: string; message: string };
       expect(code).toBe('invalid_handle');
-      // '@everyone' is well-formed but reserved (#377).
       expect(message).toMatch(handle === '@everyone' ? /reserved/ : /3-32/);
       expect(createAgent).not.toHaveBeenCalled();
     },

@@ -1,6 +1,3 @@
-//! Local-deb approvals in the in-memory store: a newer deb replaces the row, an apt approval
-//! never downgrades a deb row, and rows stay per user.
-
 use std::sync::Arc;
 
 use super::store::{DebEntry, LocalDeb, PackageSource, PackageStore};

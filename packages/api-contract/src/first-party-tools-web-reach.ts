@@ -1,13 +1,6 @@
-/**
- * The `resolve_link` and `linkedin_jobs` tool seed schemas.
- */
-/** LinkedIn host the `linkedin_jobs` tool is bound to; it needs no credential. */
 const LINKEDIN_JOBS_HOST = 'www.linkedin.com';
-/** Public job search endpoint of `linkedin_jobs` search. */
 const LINKEDIN_JOBS_SEARCH_DESTINATION = `https://${LINKEDIN_JOBS_HOST}/jobs-guest/jobs/api/seeMoreJobPostings/search`;
-/** Public job posting endpoint of `linkedin_jobs` read; the job id is the next path segment. */
 const LINKEDIN_JOBS_POSTING_DESTINATION = `https://${LINKEDIN_JOBS_HOST}/jobs-guest/jobs/api/jobPosting`;
-/** Most job results one `linkedin_jobs` search may return. */
 const LINKEDIN_JOBS_MAX_LIMIT = 25;
 
 export const RESOLVE_LINK_SCHEMA: Record<string, unknown> = {

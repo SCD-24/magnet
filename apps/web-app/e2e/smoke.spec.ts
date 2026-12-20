@@ -3,14 +3,12 @@ import { AGENT_HANDLE } from './support/visual';
 
 const SIGN_IN_PROMPT = 'Sign in to talk to your agents';
 
-/** Records uncaught page errors so the test can assert there were none. */
 function collectPageErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   return errors;
 }
 
-/** Keeps the live-stream WebSocket (not served by the mock) from erroring. */
 async function stubStream(page: Page): Promise<void> {
   await page.routeWebSocket(/\/v1\/stream/, () => undefined);
 }

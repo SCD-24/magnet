@@ -1,11 +1,8 @@
-//! Decoding of multi-header (`injections`) records from a fake local Vault.
-
 use serde_json::{json, Value};
 
 use crate::credentials::{CredError, CredentialRecord, CredentialStore, VaultStore};
 use crate::test_util::{fake_server, http_response};
 
-/// `resolve_record` over a Vault whose one record is `data`.
 async fn decode(data: Value) -> Result<CredentialRecord, CredError> {
     let body = json!({ "data": { "data": data } }).to_string();
     let (addr, _log) = fake_server(move |_| http_response("200 OK", "", &body)).await;
@@ -21,7 +18,6 @@ fn key() -> Value {
     entry("X-Api-Key", "key-value", true)
 }
 
-/// The record's headers as `(name, value, secret)`, the primary one first.
 fn headers(record: &CredentialRecord) -> Vec<(&str, &str, bool)> {
     let first = (&record.cred, true);
     let rest = record.extra.iter().map(|i| (&i.cred, i.secret));
@@ -69,14 +65,12 @@ async fn old_shape_has_no_extra_headers() {
     assert!(record.extra.is_empty());
 }
 
-/// A valid second entry with `field` set to `v`.
 fn with(field: &str, v: Value) -> Value {
     let mut bad = entry("X-Other", "v", true);
     bad[field] = v;
     bad
 }
 
-/// Second entries that are incomplete or badly typed, labelled by the fault.
 fn malformed_entries() -> Vec<(&'static str, Value)> {
     let without = |field: &str| {
         let mut bad = entry("X-Other", "v", true);
@@ -92,7 +86,6 @@ fn malformed_entries() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// Complete second entries that may not be injected.
 fn refused_entries() -> Vec<(&'static str, Value)> {
     vec![
         ("in query", with("in", json!("query"))),
@@ -107,12 +100,10 @@ fn refused_entries() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// A valid two-entry list.
 fn two() -> Value {
     json!([key(), entry("X-Other", "v", true)])
 }
 
-/// Records not holding exactly one shape, or pinned to a blank host.
 fn bad_shapes() -> Vec<(&'static str, Value)> {
     let with = |field: &str| {
         let mut data = json!({ "injections": two() });
@@ -130,7 +121,6 @@ fn bad_shapes() -> Vec<(&'static str, Value)> {
     ]
 }
 
-/// Records whose `injections` list is wrong as a whole.
 fn bad_lists() -> Vec<(&'static str, Value)> {
     let list = |l: Value| json!({ "injections": l });
     let five: Vec<Value> = (0..5)

@@ -1,5 +1,3 @@
-//! Seeding of rooms, room members and room-chain tasks for the room-chain approval tests.
-
 use async_trait::async_trait;
 use guard_proto::guard::v1::{
     ActionKind, ActionRequest, AgentPrincipal, GetAgentPrincipalRequest, ListGrantsRequest,
@@ -10,17 +8,12 @@ use sqlx::PgPool;
 
 use super::{new_id, Seed, DEF_VERSION};
 
-/// Tool ref of delegations.
 pub const DELEGATE_TOOL_REF: &str = "magnet.delegate";
-/// Number of agents (members) in a seeded room.
 pub const MEMBERS: usize = 3;
-/// Source and trust of the runtime's own `task.created` event.
 const EVENT_SOURCE: &str = "agent-runtime";
 const EVENT_TRUST: &str = "system";
-/// SHA-256 (hex) placeholder of the delegated task text: 64 hex digits.
 const TASK_SHA256: &str = "0000000000000000000000000000000000000000000000000000000000000000";
 
-/// A user's room with `MEMBERS` agent members.
 pub struct Room {
     pub pool: PgPool,
     pub user: String,
@@ -29,12 +22,10 @@ pub struct Room {
 }
 
 impl Room {
-    /// A room of a brand-new user.
     pub async fn new(pool: PgPool) -> Self {
         Self::for_user(pool, new_id()).await
     }
 
-    /// Another room of the same user.
     pub async fn sibling(&self) -> Self {
         Self::for_user(self.pool.clone(), self.user.clone()).await
     }
@@ -107,15 +98,10 @@ impl Room {
         }
     }
 
-    /// A task of `agent` in this room, in conversation chain `chain`: its `correlation_id` is
-    /// the chain and its `task.created` event carries this room as `threadId`.
     pub async fn task(&self, agent: &str, chain: &str) -> Seed {
         self.task_in(agent, Some(chain)).await
     }
 
-    /// A task of `agent` in this room outside any chain, as agent-runtime's keep-awake check
-    /// creates it: no `correlation_id`, and a `task.created` event carrying this room as
-    /// `threadId`.
     pub async fn unchained_task(&self, agent: &str) -> Seed {
         self.task_in(agent, None).await
     }
@@ -155,7 +141,6 @@ impl Room {
         seed
     }
 
-    /// Makes `agent` (a member) the room's lead, as Platform API does on create or lead change.
     pub async fn set_lead(&self, agent: &str) {
         let mut tx = self.tx().await;
         sqlx::query("UPDATE runtime.room SET lead_agent_id = $2::text WHERE id = $1::text")
@@ -167,7 +152,6 @@ impl Room {
         tx.commit().await.unwrap();
     }
 
-    /// Adds a new agent of the user to the room; returns its id.
     pub async fn add_member(&mut self) -> String {
         let agent = new_id();
         let mut tx = self.tx().await;
@@ -194,7 +178,6 @@ impl Room {
         agent
     }
 
-    /// Makes every room-chain scope of this user already expired.
     pub async fn expire_scopes(&self) {
         let seed = self.seed_for(&self.agents[0], &new_id());
         seed.exec(
@@ -205,7 +188,6 @@ impl Room {
         .await;
     }
 
-    /// Removes the scopes, the task rows of `seed`, the room (members cascade) and its registry rows.
     pub async fn cleanup(&self, seed: &Seed) {
         for table in [
             "policy.room_chain_approval",
@@ -224,9 +206,6 @@ impl Room {
     }
 }
 
-/// A task of `agent` that `parent`'s task delegated, as agent-runtime creates it: linked to the
-/// parent, one delegation deeper, in the parent's chain (`chain`), and with a `task.created` event
-/// whose thread is the delegation message, not a room.
 pub async fn delegated_task(parent: &Seed, agent: &str, chain: Option<&str>, depth: i32) -> Seed {
     let seed = Seed {
         pool: parent.pool.clone(),
@@ -268,14 +247,12 @@ pub async fn delegated_task(parent: &Seed, agent: &str, chain: Option<&str>, dep
     seed
 }
 
-/// A tainted `MESSAGE` from `seed`'s agent to `recipient`.
 pub fn tainted_message(seed: &Seed, recipient: &str) -> ActionRequest {
     let mut req = seed.message_request(recipient);
     req.taint = vec!["web".into()];
     req
 }
 
-/// A `DELEGATE` from `seed`'s agent to `recipient`, optionally web-tainted.
 pub fn delegation(seed: &Seed, recipient: &str, tainted: bool) -> ActionRequest {
     let arguments = format!(
         r#"{{"acceptance_criteria_sha256":null,"recipient_agent_id":"{recipient}","task_sha256":"{TASK_SHA256}"}}"#
@@ -290,7 +267,6 @@ pub fn delegation(seed: &Seed, recipient: &str, tainted: bool) -> ActionRequest 
     req
 }
 
-/// Principals that may delegate to any agent in `targets`.
 pub struct DelegatingPrincipals {
     pub targets: Vec<String>,
 }

@@ -1,31 +1,19 @@
-//! The size of an agent's isolated VM: what the user may ask for within the deployment's caps, and
-//! what a cold boot then uses. CPU and memory apply at the next cold boot only; a snapshot restore
-//! keeps the size it was taken at. The workspace volume grows at a cold boot and never shrinks.
-
 use tonic::Status;
 
-/// CPU, memory and workspace of a VM, each concrete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VmSize {
-    /// Guest vCPUs.
     pub vcpus: u32,
-    /// Guest memory in MiB.
     pub mem_mib: u32,
-    /// Workspace volume in GiB.
     pub workspace_gib: u32,
 }
 
-/// The deployment's default and largest size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SizeLimits {
-    /// What a VM with nothing stored boots at; also the least that can be stored.
     pub default: VmSize,
-    /// The most that can be stored.
     pub max: VmSize,
 }
 
 impl SizeLimits {
-    /// The limits of a driver with no deployment configuration behind it.
     pub const UNCONFIGURED: Self = Self {
         default: VmSize {
             vcpus: 2,
@@ -40,25 +28,19 @@ impl SizeLimits {
     };
 }
 
-/// What the user stored; unset means the deployment default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SizeRequest {
-    /// Guest vCPUs.
     pub vcpus: Option<u32>,
-    /// Guest memory in MiB.
     pub mem_mib: Option<u32>,
-    /// Workspace volume in GiB.
     pub workspace_gib: Option<u32>,
 }
 
 impl SizeRequest {
-    /// Whether anything is stored.
     #[must_use]
     pub fn is_set(&self) -> bool {
         *self != Self::default()
     }
 
-    /// Whether a value is above `max`, as a stored value is once a cap was lowered.
     #[must_use]
     pub fn above(&self, max: VmSize) -> bool {
         self.vcpus.is_some_and(|v| v > max.vcpus)
@@ -67,36 +49,23 @@ impl SizeRequest {
     }
 }
 
-/// What a cold boot uses, reaching the driver through [`crate::driver::VmSpec`]. Unset means the
-/// deployment default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct BootSize {
-    /// Guest vCPUs.
     pub vcpus: Option<u32>,
-    /// Guest memory in MiB.
     pub mem_mib: Option<u32>,
-    /// The size the workspace volume should reach; a larger volume stays as it is.
     pub workspace_gib: Option<u32>,
-    /// A workspace that cannot grow is logged and the boot goes on at its present size: an earlier
-    /// boot at this size failed, and the VM must not stay down for it.
     pub grow_best_effort: bool,
 }
 
-/// Why a VM does not boot at its stored size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SizeFailure {
-    /// The host has less memory available than the size asks for.
     HostMemoryInsufficient,
-    /// The workspace volume could not be grown.
     WorkspaceGrowFailed,
-    /// The boot failed some other way.
     BootFailed,
-    /// A stored value is above a cap lowered since it was saved.
     AboveCap,
 }
 
 impl SizeFailure {
-    /// The stable name, stored and sent to the caller.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -107,7 +76,6 @@ impl SizeFailure {
         }
     }
 
-    /// Parses a stored name.
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
         [
@@ -121,20 +89,12 @@ impl SizeFailure {
     }
 }
 
-/// A size above a deployment cap.
 pub const SIZE_ABOVE_CAP: &str = "size_above_cap";
-/// A size below the deployment default.
 pub const SIZE_BELOW_DEFAULT: &str = "size_below_default";
-/// A workspace below the value stored now.
 pub const WORKSPACE_CANNOT_SHRINK: &str = "workspace_cannot_shrink";
-/// A cold boot refused because the host lacks the memory it asks for.
 pub const HOST_MEMORY_INSUFFICIENT: &str = "host_memory_insufficient";
-/// A workspace volume that could not be grown.
 pub const WORKSPACE_GROW_FAILED: &str = "workspace_grow_failed";
 
-/// Refuses `new` unless it is within `limits` and keeps the workspace at or above `stored`, whoever
-/// the caller is. Nothing is clamped. Clearing a value is always allowed, and a value left as it
-/// is stands even when a cap was lowered since. `INVALID_ARGUMENT` with a stable message.
 #[allow(clippy::result_large_err)]
 pub fn validate(
     new: &SizeRequest,
@@ -160,7 +120,6 @@ pub fn validate(
     Ok(())
 }
 
-/// Refuses `value` outside `least..=most`, unless it is unset or the value already `stored`.
 #[allow(clippy::result_large_err)]
 fn check_value(
     value: Option<u32>,
@@ -175,11 +134,6 @@ fn check_value(
     }
 }
 
-/// What an isolated VM cold-boots at. The stored size, unless a boot at it failed (`failure`) or a
-/// value is above a cap lowered since it was saved: then the last `booted` vCPUs and memory, else
-/// the defaults, and never the size that failed. The workspace stays as requested in either case,
-/// as a boot that keeps the VM up must not forget it, but may then fail to grow without failing
-/// the boot.
 #[must_use]
 pub fn boot_size(
     stored: &SizeRequest,

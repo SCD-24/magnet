@@ -7,7 +7,6 @@ const UNIQUE_VIOLATION = '23505';
 const INSERT_LEASE = "INSERT INTO runtime.instance_lease (status) VALUES ('none')";
 const READ_LEASE = 'SELECT status FROM runtime.instance_lease';
 
-/** Comment on one column of runtime.instance_lease, or null when none is set. */
 async function columnComment(c: pg.Client, column: string): Promise<string | null> {
   const { rows } = await c.query<{ comment: string | null }>(
     `SELECT pg_catalog.col_description(a.attrelid, a.attnum) AS comment

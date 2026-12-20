@@ -9,13 +9,10 @@ import { readGuidanceOverrides, withUserContext } from '@magnet/db';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 
-/** Path of the guidance list (GET). */
 export const SYSTEM_GUIDANCE_PATH = '/v1/me/system-guidance';
 
-/** Path of one guidance section (PUT, DELETE); capture 1 is the section key. */
 export const SYSTEM_GUIDANCE_KEY_PATH = /^\/v1\/me\/system-guidance\/([^/]+)$/;
 
-/** Dependencies of the guidance routes. */
 export interface SystemGuidanceDeps {
   pool: pg.Pool;
 }
@@ -23,11 +20,8 @@ export interface SystemGuidanceDeps {
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
 const HTTP_BAD_REQUEST = 400;
-/** Longest JSON encoding of one character: a six-byte `\uXXXX` escape. */
 const UTF8_MAX_BYTES = 6;
-/** Room for the JSON braces, the `text` key and escapes' overhead. */
 const ENVELOPE_BYTES = 256;
-/** Bytes of a JSON body holding the longest text: six bytes per character plus the envelope. */
 const MAX_BODY_BYTES = SYSTEM_GUIDANCE_MAX_CHARS * UTF8_MAX_BYTES + ENVELOPE_BYTES;
 
 const UPSERT_SQL = `INSERT INTO runtime.user_system_guidance (user_id, key, text)
@@ -36,17 +30,11 @@ const UPSERT_SQL = `INSERT INTO runtime.user_system_guidance (user_id, key, text
 const DELETE_SQL = `DELETE FROM runtime.user_system_guidance
   WHERE user_id = current_setting('app.user_id', true) AND key = $1`;
 
-/**
- * Whether a request is one of the system guidance routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isSystemGuidanceRoute(method: string | undefined, path: string): boolean {
   if (path === SYSTEM_GUIDANCE_PATH) return method === 'GET';
   return (method === 'PUT' || method === 'DELETE') && SYSTEM_GUIDANCE_KEY_PATH.test(path);
 }
 
-/** One section as the API reports it, given the user's override text (if any). */
 function toSection(
   def: (typeof SYSTEM_GUIDANCE_SECTIONS)[number],
   override: string | undefined,
@@ -73,7 +61,6 @@ async function listSections(
   sendJson(res, HTTP_OK, { sections });
 }
 
-/** The validated PUT body, or undefined after answering 400 / 413. */
 async function parseBody(
   req: IncomingMessage,
   res: ServerResponse,
@@ -116,18 +103,6 @@ function unknownKey(res: ServerResponse): void {
   sendError(res, HTTP_BAD_REQUEST, 'unknown_key', 'unknown guidance section');
 }
 
-/**
- * Handle `GET /v1/me/system-guidance` (every built-in section with the caller's effective text),
- * `PUT /v1/me/system-guidance/:key` (store the caller's text for one section) and
- * `DELETE /v1/me/system-guidance/:key` (reset it to the default; idempotent). Rows are per user
- * under row-level security.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when no guidance route matches.
- */
 export function dispatchSystemGuidance(
   deps: SystemGuidanceDeps,
   userId: string,

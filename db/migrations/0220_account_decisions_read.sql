@@ -1,13 +1,3 @@
--- Owning component: operational-store (schema registry; admin activity log, read-only).
--- registry.list_account_decisions lists the admin approve/reject decisions of 0136, newest first,
--- one page at a time. The event payload holds ids only, so usernames are joined at read time; a
--- user that no longer exists comes back with a NULL username (the UI shows "Deleted user"). No
--- email, display name or event payload is returned.
--- registry_owner gets a narrow read on event_log.event: only the columns the function needs and
--- only account.approved / account.rejected rows written by agent-registry. EXECUTE is for
--- registry_service only (no tenant role can call it).
--- Paging: ULID event ids sort by time, so the cursor is the last event id of the page.
-
 GRANT SELECT (id, type, payload, occurred_at, source, trust) ON event_log.event TO registry_owner;
 DROP POLICY IF EXISTS registry_owner_select_decisions ON event_log.event;
 CREATE POLICY registry_owner_select_decisions ON event_log.event FOR SELECT TO registry_owner

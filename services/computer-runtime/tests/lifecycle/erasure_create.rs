@@ -1,6 +1,3 @@
-//! A VM is not created for a user whose account erasure is running (it would outlive the purge),
-//! the check fails closed, and neither a wake nor another user is affected.
-
 use crate::common::{isolated, shared, Fixture, AGENT, USER};
 use computer_runtime::lifecycle::ERASURE_RUNNING;
 use computer_runtime::machine::VmState;
@@ -55,7 +52,6 @@ async fn a_failed_erasure_read_refuses_creating_and_no_row_appears() {
     assert_eq!(f.store.rows(), vec![]);
     assert_eq!(f.driver.count("start"), 0);
 
-    // Once the read works again, the same call creates.
     f.store.fail_erasure_reads(false);
     f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
     assert_eq!(f.store.rows().len(), 1);
@@ -69,7 +65,6 @@ async fn an_existing_vm_still_wakes_during_a_running_erasure_so_the_erase_can_cl
     let asleep = f.lifecycle.sleep(&key).await.unwrap();
     assert_eq!(asleep.state, VmState::Paused);
     f.store.set_erasure_running(USER, true);
-    // A failing read is also harmless here: a wake never reads the erasure state.
     f.store.fail_erasure_reads(true);
 
     let woken = f.lifecycle.ensure_running(&key).await.unwrap();

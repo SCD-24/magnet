@@ -1,6 +1,3 @@
-//! The `policy.pr_approval_changed` event `SetPrApproval` appends in the transaction of a change:
-//! old and new values, nothing for a no-op or a refusal, user scope (DB-gated on `DATABASE_URL`;
-//! the event insert is checked by the Guard login's `policy_guard_insert_types` policy).
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -31,13 +28,11 @@ async fn set(f: &Fixture, req: SetPrApprovalRequest) {
     set_pr_approval(&f.h.deps, req).await.unwrap();
 }
 
-/// The payloads of the user's audit events, oldest first.
 async fn payloads(f: &Fixture) -> Vec<Value> {
     let rows = f.switch_events(EVENT).await;
     rows.into_iter().map(|(_, payload)| payload).collect()
 }
 
-/// One choice's side of the payload.
 fn pair(from: Option<&str>, to: Option<&str>) -> Value {
     json!({"from": from, "to": to})
 }

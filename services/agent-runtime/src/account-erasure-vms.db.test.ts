@@ -10,10 +10,6 @@ import type { ErasureComputerClient } from './account-erasure-vms.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * Which agents the VM stop asks about, as runtime_service: the event user's own agents only. The
- * unit tests use a fake pool, so only this proves registry.agent's RLS and the owner filter.
- */
 describe.skipIf(!DATABASE_URL)('account erasure VM stop against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });

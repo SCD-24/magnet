@@ -1,7 +1,4 @@
 #!/bin/sh
-# DEV ONLY: Compose `spire-bootstrap` one-shot. Registers agent-worker as a workload of
-# spire-agent, giving it the SPIFFE ID spire-agent's authorized_delegates names, so it may call
-# the Delegated Identity API. Idempotent: an existing entry is left alone.
 set -eu
 
 SOCKET=/tmp/spire-server/private/api.sock

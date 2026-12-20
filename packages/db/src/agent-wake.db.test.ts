@@ -15,11 +15,8 @@ import {
 } from './__fixtures__/db.js';
 
 const PG_CHECK_VIOLATION = '23514';
-/** Epoch seconds of the earliest test deadline. */
 const DEADLINE = 1_800_000_000;
-/** Page size wide enough for every pending wake a test seeds. */
 const PAGE = 10;
-/** Keyset start before any real deadline and id. */
 const START_DEADLINE = 0;
 const START_ID = '';
 
@@ -40,7 +37,6 @@ const agentB = fixture('B1');
 const vmA = fixture('VA');
 const vmB = fixture('VB');
 
-/** One tenant's user, agent and running VM, inserted as the migrator. */
 async function seedTenant(c: pg.Client, user: string, agent: string, vm: string): Promise<void> {
   await asTenant(c, user);
   await c.query(USER_SQL, [user, `wake-${user}`]);
@@ -48,7 +44,6 @@ async function seedTenant(c: pg.Client, user: string, agent: string, vm: string)
   await c.query(VM_SQL, [vm, user, agent]);
 }
 
-/** Seeds tenants A and B, then switches to computer_service with no tenant set. */
 async function seed(c: pg.Client): Promise<void> {
   await seedTenant(c, A, agentA, vmA);
   await seedTenant(c, B, agentB, vmB);
@@ -56,7 +51,6 @@ async function seed(c: pg.Client): Promise<void> {
   await c.query('SET LOCAL ROLE computer_service');
 }
 
-/** Inserts one pending timer wake as computer_service in `user`'s tenant; returns its id. */
 async function addWake(c: pg.Client, user: string, deadline: number): Promise<string> {
   const id = randomUlid();
   const [agent, vm] = user === A ? [agentA, vmA] : [agentB, vmB];

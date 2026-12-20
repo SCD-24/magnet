@@ -3,7 +3,6 @@ import { MOCK_URL } from './support/visual';
 
 type NewAccount = 'new' | 'new-failing';
 
-/** Opens the app as a brand-new account, whose first agent the mock creates (or fails to create). */
 async function openNewAccount(
   page: Page,
   request: APIRequestContext,

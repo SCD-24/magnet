@@ -1,19 +1,9 @@
-//! The origin of a proposal, as stored on its approval card.
-//!
-//! Origin comes from the untrusted worker, so it is display data: it is capped here, never read by
-//! a decision, and never part of the action hash. Anything unusable reads as unknown (`None`)
-//! instead of failing or changing the proposal.
-
 use serde_json::{json, Value};
 
-/// Most entries kept; the worker caps its own list at the same number.
 pub const MAX_ORIGIN_ENTRIES: usize = 16;
-/// Most characters kept of any one entry field (a DNS name is at most 253).
 pub const MAX_ORIGIN_FIELD_CHARS: usize = 253;
-/// Largest raw value looked at; a larger one is treated as unrecorded.
 pub const MAX_ORIGIN_JSON_BYTES: usize = 64 * 1024;
 
-/// The text of `entry[key]`, cut to `MAX_ORIGIN_FIELD_CHARS`.
 fn field(entry: &Value, key: &str) -> Option<String> {
     let text = entry.get(key)?.as_str()?;
     Some(text.chars().take(MAX_ORIGIN_FIELD_CHARS).collect())
@@ -25,8 +15,6 @@ fn entry(raw: &Value) -> Option<Value> {
     Some(json!({"host": host, "firstSeen": first_seen, "via": via}))
 }
 
-/// The origin to store for the wire value `raw`: `None` when absent, oversized or not a JSON array;
-/// otherwise the first `MAX_ORIGIN_ENTRIES` well-formed entries (possibly none).
 pub fn normalize(raw: Option<&str>) -> Option<Value> {
     let raw = raw.filter(|r| r.len() <= MAX_ORIGIN_JSON_BYTES)?;
     let Value::Array(items) = serde_json::from_str::<Value>(raw).ok()? else {

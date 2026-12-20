@@ -73,7 +73,6 @@ async fn a_refused_decision_executes_nothing_and_is_audited() {
     assert_eq!(err.message(), "decision_not_found");
     assert_eq!(e.files.files_of(USER).len(), 0);
     assert_eq!(e.actions.events()[0].event_type, EVENT_REFUSED);
-    // A token that had expired when the call arrived does not authorize this write.
     let mut req = e.request("write", &args);
     req.token_expired = true;
     let err = e.svc.execute(&req, &action).await.unwrap_err();
@@ -129,7 +128,6 @@ async fn without_an_object_store_the_call_is_unavailable_and_claims_nothing() {
     assert_eq!(actions.status_of("D"), None);
 }
 
-/// The single action audit reason recorded so far, with its event type.
 fn only_event(e: &Env) -> (&'static str, Value) {
     let events = e.actions.events();
     assert_eq!(events.len(), 1);
@@ -190,7 +188,6 @@ async fn a_failure_to_store_the_object_releases_the_decision_and_the_same_reques
 #[tokio::test]
 async fn a_failure_of_the_write_transaction_consumes_the_decision_and_never_writes_twice() {
     let e = env();
-    // The write lands but its commit reply is lost.
     e.files.fail_after_commit(1);
     let args = json!({"path": "a.txt", "content": "x"});
     let req = e.request("write", &args);
@@ -208,7 +205,6 @@ async fn a_failure_of_the_write_transaction_consumes_the_decision_and_never_writ
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].version, 1);
     assert_eq!(e.files.events().len(), 1);
-    // The row that landed still finds its object.
     assert_eq!(
         e.objects.bytes(&files[0].object_key).as_deref(),
         Some(&b"x"[..])
@@ -321,7 +317,6 @@ async fn audit_events_are_untrusted_agent_events_without_content() {
         assert_eq!(keys, ["path", "sha256", "size_bytes", "version"]);
         assert!(!ev.payload.to_string().contains("SECRET"));
     }
-    // The decision audit events carry identifiers only.
     for ev in e.actions.events() {
         assert!(!ev.payload.to_string().contains("SECRET"));
     }

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { type BuiltinSkill, builtinSkill } from '../skills.js';
 import { namedActions, skillFacts, unknownTokenProblems } from './consistency.js';
 
-/** The general built-in skills. */
 const GENERAL_KEYS = [
   'install-non-debian-app',
   'share-screenshot-or-file',
@@ -14,7 +13,6 @@ const GENERAL_KEYS = [
   'computer-use-safety',
 ];
 
-/** Tool ids and action names that are not names the model sees. */
 const BARE_NAMES = [
   'web_search',
   'web_fetch',
@@ -25,14 +23,12 @@ const BARE_NAMES = [
   'linkedin_jobs',
 ];
 
-/** The built-in skill with a key; fails the test when there is none. */
 function general(key: string): BuiltinSkill {
   const skill = builtinSkill(key);
   if (skill === undefined) throw new Error(`no built-in skill '${key}'`);
   return skill;
 }
 
-/** The description and instructions of one general skill. */
 function textOf(key: string): string {
   const skill = general(key);
   return `${skill.description}\n${skill.instructions}`;
@@ -119,7 +115,6 @@ describe('general built-in skills', () => {
     expect(reach).toMatch(
       /403 use_connector, stop, save the text in your own folder .* and tell the user/,
     );
-    // a merge is not a plain write: it must not sit in the list of writes sent with computer__exec
     expect(reach).not.toMatch(/\(create an issue, comment, merge\)/);
     expect(reach).not.toMatch(/comment, merge/);
     const install = textOf('install-non-debian-app');

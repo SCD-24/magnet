@@ -125,7 +125,6 @@ describe('routines tool execution after the Guard decides', () => {
   });
 
   describe('whether the call counts as executed', () => {
-    /** A later model-round failure is retryable unless an action already committed. */
     const roundTwoFailure = (h: ReturnType<typeof harness>, unattended = false) =>
       h.acts.runAgentStep({ ...input, unattended }).catch((e: unknown) => e);
 

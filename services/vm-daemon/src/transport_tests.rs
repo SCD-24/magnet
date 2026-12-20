@@ -1,5 +1,3 @@
-//! Unit tests of the transport and sync settings from the environment.
-
 use std::collections::HashMap;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
@@ -16,7 +14,6 @@ use crate::transport::{
     EGRESS_PROXY_PORT, EGRESS_PROXY_URL, OBJECT_STORE_SOCKET,
 };
 
-/// A variable lookup over `vars`.
 fn env(vars: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
     let map: HashMap<String, String> = vars
         .iter()
@@ -201,8 +198,6 @@ fn transparent_egress_starts_only_when_switched_on_over_vsock() {
     }
 }
 
-/// A loopback port free for both UDP and TCP, as the DNS listener binds it for both. A port
-/// probed for one protocol only can be held in the other, by this test or a parallel one.
 fn free_udp_and_tcp_port() -> SocketAddr {
     loop {
         let tcp = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();

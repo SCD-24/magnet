@@ -18,7 +18,6 @@ const TASK = fixture('TS1');
 const MAX_INSTRUCTIONS = 16000;
 const PENDING_CAP = 3;
 
-/** The 9-argument call of 0127; the uncounted keys default to none. */
 const FILE_SQL = `SELECT runtime.file_skill_proposal($1, $2, $3, $4, $5, $6, $7, $8, $9) AS id`;
 const FILE_UNCOUNTED_SQL = `SELECT runtime.file_skill_proposal($1, $2, $3, $4, $5, $6, $7, $8, $9,
   $10::text[]) AS id`;
@@ -37,7 +36,6 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
     await c.end();
   });
 
-  /** Runs `fn` as `role` for `user` in a transaction that is always rolled back. */
   async function asRole(role: string, user: string, fn: () => Promise<void>): Promise<void> {
     await c.query('BEGIN');
     try {
@@ -49,7 +47,6 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
     }
   }
 
-  /** Files one proposal through the function and returns its id. */
   async function file(
     agent = AGENT,
     opts: { key?: string; instructions?: string; uncounted?: string[] } = {},
@@ -70,7 +67,6 @@ describe.skipIf(!dbUrl)('skill proposals migration 0127 (integration)', () => {
     return res.rows[0]!.id;
   }
 
-  /** Expects `fn` to fail with the raised message, then restores the transaction. */
   async function expectRaised(fn: () => Promise<unknown>, message: string): Promise<void> {
     await c.query('SAVEPOINT raised');
     await expect(fn()).rejects.toMatchObject({ message });

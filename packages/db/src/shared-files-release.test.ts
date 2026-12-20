@@ -9,8 +9,6 @@ import {
 import { A, fixture } from './__fixtures__/db.js';
 import { fakePool } from './testing/index.js';
 
-// #1430 step 2: a path that drops a reference writes a computer.shared_object_release row in its
-// own transaction, under the tenant lock. Unit level: a scripted pool, no live store.
 const agent = fixture('A1');
 const body = new Uint8Array(3);
 const user = { kind: 'user' } as const;
@@ -46,7 +44,6 @@ const store = (): SharedObjectStore => ({
   delete: vi.fn(() => Promise.resolve()),
 });
 
-/** The release upserts of a run, with what had run before each. */
 const releases = (log: Call[]): { params: unknown[]; locked: boolean; committed: boolean }[] =>
   log.flatMap((l, i) =>
     l.sql.includes('computer.shared_object_release')
@@ -75,8 +72,6 @@ describe('release rows', () => {
     const sql = log.find((l) => l.sql.includes('shared_object_release'))?.sql ?? '';
     expect(sql).toContain('ON CONFLICT (user_id, object_key) DO UPDATE');
     expect(sql).toContain('clock_timestamp()');
-    // The window comes from the column default (migration 0306), so the upsert moves it on a
-    // repeated release but never passes a value for it.
     expect(sql).toContain('delete_after = EXCLUDED.delete_after');
     expect(sql).not.toMatch(/INSERT INTO[^)]*delete_after/);
     expect(log.at(-1)?.sql).toBe('COMMIT');

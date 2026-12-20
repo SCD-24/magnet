@@ -1,19 +1,12 @@
-/** Schedules the offline brain job: one run per interval, never two at once. */
 import type { Logger } from '@magnet/service-kit';
 
-/** Handle to a running loop. */
 export interface BrainLoop {
-  /** Whether runs are scheduled; false when the interval is 0. */
   readonly enabled: boolean;
-  /** Cancel the next run and wait for one in flight to finish. */
   stop(): Promise<void>;
 }
 
-/** Options for startBrainLoop. */
 export interface BrainLoopOptions {
-  /** Milliseconds between the end of one run and the start of the next; 0 disables the loop. */
   readonly intervalMs: number;
-  /** One job run; a rejection is logged and the loop carries on. */
   readonly run: () => Promise<unknown>;
   readonly logger: Logger;
 }
@@ -36,12 +29,6 @@ function runOnce({ run, logger }: BrainLoopOptions): Promise<void> {
   );
 }
 
-/**
- * Start the brain job loop. The first run starts one interval after the call, and each later run
- * one interval after the previous one ended, so runs never overlap.
- * @param options - interval, the run, and the logger.
- * @returns the loop handle; a disabled no-op handle when intervalMs is 0.
- */
 export function startBrainLoop(options: BrainLoopOptions): BrainLoop {
   const { intervalMs, logger } = options;
   if (intervalMs === 0) {

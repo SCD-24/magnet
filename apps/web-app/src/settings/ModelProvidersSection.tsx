@@ -101,7 +101,6 @@ function startDescribedBy(row: ModelProviderStatus, mp: ModelProviders): string 
   return mp.subErrors[row.provider] ? subErrorId(row) : undefined;
 }
 
-/** The label of the sign-in button, when this provider offers a subscription and it is available. */
 function subscriptionLabel(row: ModelProviderStatus): string | undefined {
   return row.subscriptionAvailable ? COPY[row.provider].subscriptionButton : undefined;
 }
@@ -143,15 +142,12 @@ function RowStatusLine({ row }: { row: ModelProviderStatus }) {
 }
 
 interface Parts {
-  /** Whether the Add key opener belongs in this row. */
   addKey: boolean;
-  /** Whether the start-subscription button (and its note) belongs in this row. */
   start: boolean;
   reauth: boolean;
   switchMode: boolean;
 }
 
-/** Which controls the row shows, from its credentials. */
 function partsOf(row: ModelProviderStatus, mp: ModelProviders): Parts {
   const label = subscriptionLabel(row);
   const awaiting = mp.awaiting === row.provider;
@@ -199,7 +195,6 @@ function ReauthNote() {
   );
 }
 
-/** The subscription controls of the detail area: code form, sign-in note, switch. */
 function SubscriptionDetail({ row, mp, parts }: RowProps & { parts: Parts }) {
   const label = subscriptionLabel(row);
   return (
@@ -212,7 +207,6 @@ function SubscriptionDetail({ row, mp, parts }: RowProps & { parts: Parts }) {
   );
 }
 
-/** The key entry, or the last key error when the entry is closed (a Disconnect error). */
 function KeyDetail({ row, mp, entry }: RowProps & { entry: KeyEntryState }) {
   const error = mp.errors[row.provider];
   if (!entry.open) return <ErrorText id={`${row.provider}-error`} text={error} />;
@@ -284,19 +278,12 @@ function LoadState({ mp }: { mp: ModelProviders }) {
   return <LoadError mp={mp} />;
 }
 
-/** Props of ModelProvidersSection. */
 export interface ModelProvidersSectionProps {
   api: Parameters<typeof useModelProviders>[0];
   onUnauthorized: () => void;
-  /** Called after a connect or disconnect so session readiness refreshes. */
   onChanged: (ready?: boolean) => void;
 }
 
-/**
- * Connect, reconnect or disconnect each model provider, then the web search key.
- * @param props - backend, unauthorized handler and change callback.
- * @returns the section.
- */
 export function ModelProvidersSection(props: ModelProvidersSectionProps) {
   const mp = useModelProviders(props.api, props.onUnauthorized, props.onChanged);
   return (

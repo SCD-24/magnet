@@ -6,7 +6,6 @@ import { readCancelledContext } from './cancelled-context.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** Monotonic, so the tasks seeded in order sort in that order by id. */
 const ulid = monotonicFactory();
 
 describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
@@ -17,7 +16,6 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
   const agentId = ulid();
   let threadId = ulid();
 
-  /** The user and agent exist, so thread_state rows naming the agent pass row-level security. */
   beforeAll(async () => {
     await withUserContext(admin, userId, async (c) => {
       await c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
@@ -36,7 +34,6 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
     await admin.end();
   });
 
-  /** `at` shifts occurred_at from now(), e.g. '-2 seconds'. */
   const event = (
     c: pg.PoolClient,
     e: { id?: string; task?: string; type: string; body: object; at?: string },
@@ -47,7 +44,6 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
       [e.id ?? ulid(), e.task ?? null, e.type, JSON.stringify(e.body), userId, 'user', e.at ?? '0'],
     );
 
-  /** A user task with its message.received and task.created events, as routing writes them. */
   const seedTask = (status: string, text: string, side?: boolean, at?: string): Promise<string> => {
     const id = ulid();
     const messageId = ulid();
@@ -95,7 +91,6 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
     const out = await readCancelledContext(runtime, { userId, agentId, threadId, taskId });
     return out.messages.map((m) => m.text);
   };
-  /** A thread of its own, so the cases do not see each other's tasks. */
   const isolate = (): void => {
     threadId = ulid();
   };
@@ -148,7 +143,6 @@ describe.skipIf(!DATABASE_URL)('readCancelledContext against postgres', () => {
     TIMEOUT_MS,
   );
 
-  /** Write the thread's state row; `untilAgo` / `cutoffAgo` are intervals before now(). */
   const setState = (
     thread: string,
     fields: { untilAgo?: string; parent?: string; cutoffAgo?: string },

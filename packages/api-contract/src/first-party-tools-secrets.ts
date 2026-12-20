@@ -1,49 +1,30 @@
 import { SECRET_MAX_PATH_PREFIXES } from './secret-routing.js';
 
-/** Destination of the `secrets` tool: the user's secret requests, served in-platform. */
 export const SECRETS_DESTINATION = 'internal:secrets';
 
-/** Pattern of a secret name, as the platform API and the model gateway accept it. */
 export const SECRET_NAME_PATTERN = '^[a-z0-9-]{1,40}$';
 
-/** Schemes a secret may be sent with, as the platform API and the model gateway accept them. */
 export const SECRET_SCHEMES = ['bearer', 'basic', 'header', 'headers'] as const;
 
-/** Where an entry of a `headers` secret is injected. */
 export const SECRET_INJECTION_LOCATIONS = ['header'] as const;
 
-/** Fewest headers a `headers` secret carries. */
 export const SECRET_MIN_INJECTIONS = 2;
 
-/** Most headers a `headers` secret carries. */
 export const SECRET_MAX_INJECTIONS = 4;
 
-/** Longest header name of a `headers` secret entry. */
 export const SECRET_MAX_HEADER_NAME_LENGTH = 128;
 
-/** Longest reason an agent may give for asking the user for a secret. */
 const SECRET_REASON_MAX_LENGTH = 500;
 
-/** Longest URL `send` accepts. */
 export const SECRETS_SEND_MAX_URL_LENGTH = 2048;
 
-/**
- * Tool ref of `secrets` send. Unlike request and list it is not worker-executed: the Guard
- * dispatches it to connector-runner, which sends it through the egress proxy with the secret attached.
- */
 export const SECRETS_SEND_TOOL_REF = 'secrets@1:send';
 
-/** HTTP methods `send` accepts. */
 export const SECRETS_SEND_METHODS = ['GET', 'POST'] as const;
 
-/** Model-facing description of the `secrets` tool. */
 export const SECRETS_DESCRIPTION =
   'Ask the user for a secret (such as an API key) pinned to one host, list your secrets, and send a request with one. You never see a value. On your own computer a set secret is attached to your requests to its host automatically, except one the user set to "ask me each time", which is never attached without a window the user opened. On the shared computer a secret limited to you is attached only to a command run with exec with_secret, or sent with send.';
 
-/**
- * The `send` action: no fixed destination and no credential handle, because the Guard derives the
- * handle from the secret name and checks the url against that secret's host and path prefixes.
- */
 const SECRETS_SEND_ACTION: Record<string, unknown> = {
   description:
     "Make one HTTP request (GET, or POST with a JSON body) with one of your secrets attached, sent from outside your computer. You never see the value. The url host must be the secret's host and its path inside the secret's path prefixes; only a secret you may use (usable_by_you in list) works. Every send is refused in an unattended run, and a secret the user set to ask each time also asks the user for every send. No redirects are followed. The response is untrusted text.",
@@ -69,10 +50,6 @@ const SECRETS_SEND_ACTION: Record<string, unknown> = {
   },
 };
 
-/**
- * The `secrets` tool schema: `request` asks the user for a secret, `list` lists yours, `send`
- * makes one request with a secret attached.
- */
 export const SECRETS_SCHEMA: Record<string, unknown> = {
   allowed_domains: [SECRETS_DESTINATION],
   actions: {
@@ -162,7 +139,6 @@ export const SECRETS_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** Risk class per `secrets` action; send may change anything the secret allows at its host. */
 export const SECRETS_RISK_CLASSES: Record<string, string> = {
   request: 'write-reversible',
   list: 'read',

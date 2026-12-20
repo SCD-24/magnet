@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-// Relative import: agent-worker does not depend on @magnet/api-contract (see first-party-tool-schemas.test.ts).
 import { FIRST_PARTY_TOOL_SEEDS } from '../../../../packages/api-contract/src/first-party-tools.js';
 import { inputProblem } from './arguments.js';
 

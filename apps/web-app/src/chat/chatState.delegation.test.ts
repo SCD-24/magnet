@@ -21,7 +21,6 @@ const item = (id: string, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-/** A delegation row as the system writes it: in the new child thread, sender thread recorded. */
 const delegation = (over: Record<string, unknown> = {}) =>
   item(CHILD, { hop: 0, kind: 'delegation', thread_id: CHILD, sender_thread_id: THREAD, ...over });
 

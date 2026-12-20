@@ -56,7 +56,6 @@ const DOCUMENTS = [
   },
 ];
 
-/** The names of the skills that fail a predicate, for readable assertions. */
 function namesWhere(skills: SourceSkill[], failing: (skill: SourceSkill) => boolean): string[] {
   return skills.filter(failing).map((skill) => skill.name);
 }

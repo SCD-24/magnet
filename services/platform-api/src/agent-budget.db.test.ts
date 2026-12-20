@@ -1,14 +1,3 @@
-/**
- * GET/PUT/DELETE /v1/agents/{id}/budget over real Postgres RLS (pool = a test role inheriting
- * platform_api_budgets and platform_api_reader, like the deployed service role): spent amounts
- * match the fixture events across midnight and month end in Europe/Berlin, cost_complete,
- * optimistic versioning, the source of the limits in force (agent, user default, deployment
- * default, none), DELETE back to the default, validation and isolation between users.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it. event_log.event is append-only, so the fixtures (unique ids per run) are
- * never cleaned up.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { AgentBudget } from '@magnet/api-contract';
@@ -43,10 +32,8 @@ const INSERT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, NULL, 'step.model_call', $3, $4, $5, 'agent-worker', 'untrusted')`;
 
-/** 12:00 in Europe/Berlin (UTC+2) on 2025-06-15. */
 const NOW = Date.parse('2025-06-15T10:00:00Z');
 const BERLIN = 'Europe/Berlin';
-/** The built-in deployment default (10 / 100 USD) a server without `deploymentBudget` applies. */
 const BUILT_IN = { daily_usd_micros: 10_000_000, monthly_usd_micros: 100_000_000 };
 const UNLIMITED = { daily_usd_micros: null, monthly_usd_micros: null };
 const UPSERT_DEFAULT = `INSERT INTO runtime.agent_budget_default (user_id, daily_usd_micros, monthly_usd_micros)
@@ -76,7 +63,6 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
   let api: pg.Pool;
   let server: HttpServer;
   let base: string;
-  /** A server whose deployment default has no limit. */
   let serverOff: HttpServer;
   let baseOff: string;
 
@@ -117,7 +103,6 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     call('PUT', agent, user, body);
   const setUserDefault = (user: string, daily: number | null, monthly: number | null) =>
     withUserContext(admin, user, (c) => c.query(UPSERT_DEFAULT, [user, daily, monthly]));
-  // Read as the agent's owner: row-level security hides every row outside a user context.
   const stored = (agent: string): Promise<unknown[]> =>
     withUserContext(admin, owner.get(agent) ?? '', async (c) => {
       const res = await c.query('SELECT * FROM runtime.agent_budget WHERE agent_id = $1', [agent]);
@@ -191,8 +176,6 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     base = `http://127.0.0.1:${server.port}`;
     serverOff = await start(UNLIMITED);
     baseOff = `http://127.0.0.1:${serverOff.port}`;
-    // Berlin: 23:30 on the 14th (yesterday), 00:30 and 10:00 on the 15th (today), 00:30 on the
-    // 1st (this month); May 31st 23:59 is last month. In UTC the 00:30 events fall a day earlier.
     await seed(userA, agentX, '2025-05-31T21:59:00Z', priced(4000));
     await seed(userA, agentX, '2025-05-31T22:30:00Z', priced(1000));
     await seed(userA, agentX, '2025-06-14T21:30:00Z', priced(200));
@@ -207,7 +190,6 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
       pricingKnown: false,
     });
     await seed(userB, agentB, '2025-06-15T08:00:00Z', priced(9));
-    // A priced call plus a conservatively estimated one (pricingKnown false, costEstimated true).
     await seed(userA, agentE, '2025-06-15T08:00:00Z', priced(500));
     await seed(userA, agentE, '2025-06-15T09:00:00Z', {
       ...priced(150),
@@ -350,7 +332,6 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
     const userDefault = { daily_usd_micros: 3_000_000, monthly_usd_micros: null };
     expect(await inForce()).toEqual({ source: 'user_default', effective: userDefault });
     expect(await inForce(baseOff)).toEqual({ source: 'user_default', effective: userDefault });
-    // A saved default with both limits null is the user's choice of no limit, not the deployment's.
     await setUserDefault(userC, null, null);
     expect(await inForce()).toEqual({ source: 'user_default', effective: UNLIMITED });
 
@@ -379,7 +360,6 @@ describe.skipIf(databaseUrl === undefined)('agent budget API (requires DATABASE_
       version: 0,
     });
     expect((await call('DELETE', agentC, 'c')).status).toBe(HTTP_NO_CONTENT);
-    // Saved again from version 0 after the reset.
     expect((await put(agentC, limits(6, null, 'UTC', 0), 'c')).status).toBe(HTTP_OK);
   });
 

@@ -1,8 +1,3 @@
-/**
- * Certificates for the egress gate end-to-end test, generated at test time into a temp dir with the
- * repo's own dev generator (scripts/dev-all-tls.mjs, openssl): one test CA and one leaf per workload,
- * each carrying its real SPIFFE id, plus the Guard's signing key. Nothing is committed.
- */
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,10 +8,8 @@ const KEY = 'tls.key';
 const BUNDLE = 'ca.crt';
 const SIGNING_DIR = 'guard-keys';
 const GUARD = 'policy-guard';
-/** Every workload on the real paths under test, each with its own SPIFFE id. */
 const WORKLOADS = [GUARD, 'egress-proxy', 'computer-runtime', 'platform-api', 'agent-registry'];
 
-/** A workload's PEM files. */
 export interface Leaf {
   certPath: string;
   keyPath: string;
@@ -26,13 +19,9 @@ export interface Leaf {
   ca: string;
 }
 
-/** The generated material. */
 export interface Pki {
-  /** @returns the leaf of a workload named in the generator's manifest. */
   leaf(workload: string): Leaf;
-  /** Directory of the Guard's signing key. */
   signingKeyDir: string;
-  /** Removes all of it. */
   remove(): void;
 }
 
@@ -64,11 +53,6 @@ function readLeaf(dir: string, workload: string): Leaf {
   };
 }
 
-/**
- * Generate the CA, the leaves and the signing key.
- * @returns the material; pair with {@link Pki.remove}.
- * @throws Error when openssl is missing.
- */
 export function generatePki(): Pki {
   const dir = mkdtempSync(join(tmpdir(), 'egress-gate-e2e-'));
   try {

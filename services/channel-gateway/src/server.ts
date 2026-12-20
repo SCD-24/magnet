@@ -24,23 +24,19 @@ import {
   readRawBody,
 } from './http-utils.js';
 
-/** Handles a verified inbound message or approval action (runs after the provider is acked). */
 export type InboundHandler = (
   adapter: ChannelAdapter,
   event: InboundMessage | ApprovalAction,
 ) => Promise<void>;
 
-/** Handles a decoded /internal/notify body. */
 export type NotifyHandler = (body: unknown) => Promise<{ status: number; body: unknown }>;
 
-/** Dependencies of the public webhook handler. */
 export interface WebhookContext {
   adapters: AdapterMap;
   inbound: InboundHandler;
   logger: Logger;
 }
 
-/** Dependencies of the internal notify handler. */
 export interface InternalContext {
   allowedCallers: readonly string[];
   notify: NotifyHandler;
@@ -80,11 +76,6 @@ function dispatch(
   });
 }
 
-/**
- * Public handler for POST /channels/:channel/webhook.
- * The provider is answered before downstream work starts.
- * @param ctx - adapters, inbound handler, logger.
- */
 export function createWebhookHandler(ctx: WebhookContext): RequestListener {
   return async (req, res) => {
     const adapter = req.method === 'POST' ? matchAdapter(ctx.adapters, pathOf(req)) : undefined;
@@ -118,10 +109,6 @@ async function readNotifyBody(req: Parameters<RequestListener>[0]): Promise<unkn
   }
 }
 
-/**
- * Internal mTLS handler for POST /internal/notify (allowed callers only).
- * @param ctx - allowed SPIFFE ids and the notify handler.
- */
 export function createInternalHandler(ctx: InternalContext): RequestListener {
   return async (req, res) => {
     if (req.method !== 'POST' || pathOf(req) !== NOTIFY_PATH) {

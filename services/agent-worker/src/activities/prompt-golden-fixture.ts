@@ -1,8 +1,3 @@
-/**
- * Fixed inputs for the golden test of the assembled agent prompt (prompt-golden.test.ts), and the
- * `promptLines` helper that compares two requests by meaning rather than by position.
- * No clock, no random ids: every value is a literal, so a render is the same on every run.
- */
 import {
   AGENT_MESSAGE_TOOL_REF,
   DELEGATE_TOOL_REF,
@@ -21,7 +16,6 @@ const ULID_TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 const ULID_THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 const ULID_MATE = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 
-/** One offered tool action, as the worker receives it; description and schema are not rendered. */
 export function tool(toolId: string, action: string, toolRef?: string): AgentTool {
   return {
     ...{ modelName: `${toolId}_${action}`, toolRef: toolRef ?? `${toolId}@1:${action}` },
@@ -71,9 +65,7 @@ const ROUTINE_SNAPSHOT: RoutinesSnapshot = {
   ],
 };
 
-/** One scenario: the step input and the other arguments `buildGenerateRequest` is given. */
 export interface GoldenScenario {
-  /** File-name stem of its golden files. */
   name: string;
   input: RunAgentStepInput;
   routines?: RoutinesSnapshot;
@@ -90,7 +82,6 @@ function step(over: Partial<RunAgentStepInput>, context: Partial<RunContext>): R
   };
 }
 
-/** More cases for the split: partial grants, each rule group alone, and missing identity. */
 const shared = { computerGuidance: true, computer: { isolated: false, sharedEnabled: true } };
 const isolated = { computerGuidance: true, computer: { isolated: true, sharedEnabled: false } };
 const exec = (...more: string[]) => ['exec', ...more].map((a) => tool('computer', a));
@@ -150,7 +141,6 @@ const MORE_SCENARIOS: GoldenScenario[] = [
   },
 ];
 
-/** The scenarios of the golden test, in the order of their files. */
 export const GOLDEN_SCENARIOS: readonly GoldenScenario[] = [
   { name: 'no-tools', input: step({}, { teammates: [MATE], memoryItems: [fact()] }) },
   {
@@ -264,13 +254,6 @@ function legacyMessage(): ModelMessage {
   };
 }
 
-/**
- * The prompt of a request by meaning, not position: the non-empty lines of `system` and `context`,
- * sorted. Two requests that say the same lines in another order or another field give the same
- * result, so a later split of the prompt can be compared to today's.
- * @param req - the gateway request.
- * @returns the sorted non-empty lines; a repeated line is kept as many times as it occurs.
- */
 export function promptLines(req: Pick<GenerateRequest, 'system' | 'context'>): string[] {
   return [req.system, req.context]
     .flatMap((text) => text.split('\n'))

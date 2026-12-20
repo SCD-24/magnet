@@ -1,5 +1,3 @@
-//! Tests of `fake.rs`: the lenient and strict fakes over every operation.
-
 use std::time::Duration;
 
 use super::{FakeDriver, Observe, Observed, VmDriver, VmSpec, VmmState};

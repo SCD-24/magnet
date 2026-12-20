@@ -209,7 +209,6 @@ describe('main', () => {
 describe('main with a visual-only file filter', () => {
   const NO_TESTS_TEXT = 'Error: No tests found';
 
-  /** Fake playwright: behavioural (chromium) listing finds nothing, visual lists 4 tests. */
   function fakeSpawn(_cmd: string, args: string[]) {
     const isList = args.includes('--list');
     const none = isList && args.includes('--project=chromium');
@@ -225,7 +224,6 @@ describe('main with a visual-only file filter', () => {
     return child;
   }
 
-  /** Runs main with the given filters; returns its exit code, logs and the non-list playwright runs. */
   async function runMain(filters: string[]) {
     jest.mocked(spawn).mockClear();
     const dir = mkdtempSync(join(tmpdir(), 'run-shards-main-'));
@@ -392,7 +390,6 @@ describe('run-visual-docker', () => {
     const pkg = readFileSync(require.resolve('@playwright/test/package.json'), 'utf8');
     const workflow = resolve(__dirname, '../../../.github/workflows/web-e2e.yml');
     const image = playwrightImage((JSON.parse(pkg) as { version: string }).version);
-    // Both parallel jobs (shards and visual) must use the image the baselines were rendered in.
     expect(readFileSync(workflow, 'utf8').split(`image: ${image}\n`)).toHaveLength(3);
   });
 });

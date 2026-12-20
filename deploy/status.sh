@@ -1,53 +1,15 @@
 #!/usr/bin/env bash
-# One command that says whether the whole Compose stack of a deploy/install.sh install is healthy (#1020).
-#
-#   deploy/status.sh [--wait SECONDS] [--light] [--local]
-#
-# Exit 0 only when every service that Compose would start for this install is in the state it should be in.
-# Exit 1 when at least one is not (the list says which and why), 2 when the script cannot tell (no .env, no
-# docker, Compose cannot read the configuration).
-#
-# For each service of `docker compose config --services` (the services of the active profiles, so the opt-in
-# `apps`, `temporal-ui` and `tools` services count only when COMPOSE_PROFILES asks for them):
-#   long-running  must be `running`, and when it has a healthcheck, `healthy` (not `starting`, not `unhealthy`).
-#   one-shot      must have run and `exited` with code 0 (ONESHOTS below; the services with `restart: 'no'`).
-#   either        a service with no container at all fails: it was never started. The one exception is an
-#                 on-demand one-shot (ONDEMAND below: seed-agent), which is run by hand with `--rm` and leaves
-#                 no container: it shows OK "no container" when COMPOSE_PROFILES=tools lists it.
-#
-# --wait SECONDS   keep checking, every MAGNET_STATUS_POLL_S seconds (default 3), until the stack is healthy or
-#                  SECONDS have passed (0 to 3600, default 0 = check once). Use it right after install or update,
-#                  while healthchecks are still `starting`. Only the last round is printed.
-#
-# --light          the install runs the light override (deploy/compose/light.yml, #1017): add it to the Compose
-#                  command, so minio, minio-init and the computer services are not expected. Without it a light
-#                  install shows those services as FAIL (no container). Same flag as deploy/update.sh --light.
-#
-# --local          the install is `deploy/install.sh local` (no proxy overlay): use its Compose flags. It does not
-#                  combine with --light.
-#
-# It uses the installer's Compose flags, like update.sh and uninstall.sh. It prints service names, states and exit
-# codes only: never a log line, an environment value or a secret.
-#
-# This looks at Compose from inside the server. It does not prove that the proxy answers on your domain or that a
-# login works: run deploy/acceptance.sh from another host for that.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 POLL_S="${MAGNET_STATUS_POLL_S:-3}"
-# The installer's flags. Without production.env and proxy.yml the guards are dropped.
 COMPOSE=(docker compose --env-file .env --env-file deploy/compose/production.env
   -f docker-compose.yml -f deploy/compose/proxy.yml)
-# Services that run once and exit (every `restart: 'no'` service). scripts/status.test.mjs checks this list against
-# the Compose files, so a new one-shot that is not listed here fails the test instead of the install.
 ONESHOTS=(
   bind-guard db-bootstrap temporal-schema temporal-init keycloak-realm-security vault-volume-init vault-init
   seed-agent minio-init computer-cold-tier-init spire-socket-init spire-agent-preflight spire-bootstrap
   migrate tls-init proxy-guard signup-guard erasure-guard
 )
-# One-shots that an operator starts by hand with `docker compose run --rm` (seed-agent, profile `tools`). The
-# container is removed when the run ends, so having no container is the normal state, not a failure. A container
-# that does exist (a run without --rm, or one still running) is judged like any other one-shot.
 ONDEMAND=(seed-agent)
 
 die() { echo "status: $*" >&2; exit 2; }
@@ -74,7 +36,6 @@ done
 [[ "$POLL_S" =~ ^[0-9]{1,3}$ ]] && [ "$POLL_S" -ge 1 ] || die "MAGNET_STATUS_POLL_S must be a whole number of seconds, at least 1"
 
 [ "$light" = 0 ] || [ "$local_mode" = 0 ] || die "--local and --light cannot be combined"
-# A local install has no proxy overlay (that one needs MAGNET_REALM_DIR, which a local install does not render).
 [ "$local_mode" = 0 ] || COMPOSE=(docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml)
 [ "$light" != 1 ] || COMPOSE+=(-f deploy/compose/light.yml)
 
@@ -93,11 +54,8 @@ is_oneshot() {
   return 1
 }
 
-# Keep only characters that a service name, a state or a number can hold, so that nothing odd reaches the terminal.
 clean() { tr -cd 'A-Za-z0-9_.:|\n -'; }
 
-# The services Compose would start. Its stderr can hold a secret (a failed `config` prints values), so only the
-# names of missing variables are shown, as update.sh does.
 list_services() {
   local out err err_file
   err_file="$(mktemp)"
@@ -111,7 +69,6 @@ list_services() {
   printf '%s\n' "$out" | clean | grep -E '^[a-z0-9][a-z0-9_-]*$' || true
 }
 
-# Verdict for one container: prints "ok TEXT" or "bad TEXT". $1 kind (oneshot|long), $2 state, $3 health, $4 exit code.
 judge() {
   local kind="$1" state="$2" health="$3" code="$4"
   if [ "$kind" = oneshot ]; then
@@ -136,7 +93,6 @@ judge() {
   esac
 }
 
-# One round: sets REPORT (the lines) and FAILED (how many services failed) and TOTAL.
 check_once() {
   local services ps_out svc kind found bad line label s state health code verdict
   services="$(list_services)"

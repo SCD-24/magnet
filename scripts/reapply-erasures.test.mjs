@@ -18,9 +18,6 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// deploy/backup/reapply-erasures.sh (#179, D4, first store: Keycloak). `docker compose exec -T keycloak sh -c SCRIPT`
-// is replaced by a fake docker that runs SCRIPT here, against a fake kcadm that keeps the realm's users in a file.
-// So the script that would run inside the container is the real one; Keycloak itself is not.
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -41,7 +38,6 @@ fi
 exit 98
 `;
 
-// users file: one id per line. FAKE_KC_LOGIN_FAIL, FAKE_KC_GARBAGE, FAKE_KC_DELETE_FAIL, FAKE_KC_DELETE_NOOP model failures.
 const FAKE_KCADM = `#!/bin/sh
 echo "$* [pw=\${KC_CLI_PASSWORD:-}]" >> "$FAKE_STATE/kcadm.log"
 case "$1 $2" in
@@ -76,7 +72,6 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
   });
   after(() => rmSync(base, { recursive: true, force: true }));
 
-  /** A fake checkout with the script, a marker listing `erased` ids by hash, and a realm holding `users`. */
   function makeInstall({ erased = [], users = [], marker } = {}) {
     const dir = join(base, `i${n++}`);
     const repo = join(dir, 'p');
@@ -153,7 +148,6 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
   });
 
   test('a marker of thousands of entries still finds the erased user, whose hash sorts first (infosec H1)', () => {
-    // `printf hashes | grep -q` under pipefail loses a match once the marker outgrows the pipe buffer.
     let victim = 1;
     while (!sha(uuid(victim)).startsWith('0')) victim++;
     const filler = Array.from({ length: 4000 }, (_, i) => `ff${String(i).padStart(62, '0')}`);
@@ -182,7 +176,6 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
 
   test('without a working sha256 tool nothing is deleted or recorded (infosec F1)', () => {
     const inst = makeInstall({ erased: [uuid(2)], users: [uuid(1), uuid(2)] });
-    // a PATH of symlinks to every command the scripts use, except sha256sum and shasum
     const tools = join(inst.dir, 'tools');
     mkdirSync(tools);
     const need =
@@ -264,7 +257,6 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
     assert.doesNotMatch(calls, /pw-secret/, 'no password on a docker command line');
     const kc = readFileSync(join(inst.state, 'kcadm.log'), 'utf8');
     assert.match(kc, /config credentials .*\[pw=pw-secret\]/);
-    // each `compose exec` logs in again (list, delete, read-back list); no other kcadm call sees the password
     const withPw = kc.split('\n').filter((l) => l.includes('pw-secret'));
     assert.ok(withPw.length >= 1 && withPw.every((l) => l.startsWith('config credentials')));
     assert.doesNotMatch(
@@ -321,8 +313,6 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
   });
 });
 
-// --store uids: `docker compose exec -T postgres sh -c PSQL_CMD` runs here with a fake psql that records its
-// environment and stdin and prints the rows of a file (`<user id> <sha256 of oidc_subject>`, as the real SQL does).
 const FAKE_DOCKER_PG = `#!/bin/sh
 echo "$*" >> "$FAKE_STATE/calls.log"
 [ "$1" = compose ] || exit 99
@@ -354,7 +344,6 @@ describe('deploy/backup/reapply-erasures.sh --store uids', () => {
   });
   after(() => rmSync(base, { recursive: true, force: true }));
 
-  /** `subjects`: oidc_subject of each registry user (user i has id ulid(i+1)); `erased`: subjects in the marker. */
   function makeInstall({ erased = [], subjects = [], rows, marker } = {}) {
     const dir = join(base, `i${n++}`);
     const repo = join(dir, 'p');
@@ -584,11 +573,6 @@ function statModeOf(file) {
   return parseInt(r.stdout.trim(), 8);
 }
 
-// --store postgres (third store of #179): `docker compose exec -T postgres sh -c PSQL_CMD` runs here with a fake psql
-// (a node script) that models the three constant SQL blocks over a JSON file of users and erasure requests:
-// the read-only dry run, the one-transaction apply and the read-back. It records the SQL text (everything but the COPY
-// data) and the COPY data apart, so a test can assert that no id or hash ever reaches the SQL text. The real SQL runs
-// against a real Postgres only by hand (see the PR text); this model proves the script's own logic.
 const FAKE_PSQL_PG = `#!/usr/bin/env node
 const fs = require('fs');
 const st = process.env.FAKE_STATE;
@@ -654,10 +638,6 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
   const uidOf = (s) => ulid(SUBJECTS.indexOf(s) + 1);
   const hasUid = (id) => new RegExp(id);
 
-  /**
-   * `marker`: subjects in the marker; `uids`: subjects listed in erasure-uids (default: the marker's);
-   * `users`: subjects that have a registry row; `reqs`: [subject, state, graceOver] rows of erasure_request.
-   */
   function makeInstall({ marker = [], uids, users = [], reqs = [], uidsText } = {}) {
     const dir = join(base, `i${n++}`);
     const repo = join(dir, 'p');
@@ -727,7 +707,6 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
     const before = readFileSync(inst.uidsPath, 'utf8');
     const r = apply(inst);
     assert.equal(r.status, 0, r.stderr);
-    // a: no open request -> one running row with its grace over; b: pending -> running; c: running, untouched; d: no row.
     assert.deepEqual(
       reqsOf(inst, 'sub-a').map((x) => [x.state, x.grace_past]),
       [['running', true]],
@@ -816,7 +795,7 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
     assert.equal(log.length, 1);
     assert.match(log[0], /PGOPTIONS=-c default_transaction_read_only=on/);
     const sql = readFileSync(join(inst.state, 'psql.sql'), 'utf8');
-    const readSql = sql.replace(/CREATE TEMP TABLE[^;]*;/, ''); // the temp table is the only write of a dry run
+    const readSql = sql.replace(/CREATE TEMP TABLE[^;]*;/, '');
     assert.doesNotMatch(readSql, /\b(INSERT|UPDATE|DELETE|DROP|TRUNCATE)\b/i);
     assert.equal(JSON.stringify(db(inst)), before);
     assert.equal(existsSync(note(inst)), false);
@@ -924,8 +903,6 @@ describe('deploy/backup/reapply-erasures.sh --store postgres', () => {
       assert.match(r.stderr, /erasure-uids/);
       noCalls(inst, label);
     }
-    // Not faked here: a file owned by another uid (the test cannot chown without root); the owner check is the same
-    // code path as the marker's, which the keycloak and uids suites exercise.
   });
 
   test('one hash on two lines, or one id on two lines, is refused with counts only (N1)', () => {

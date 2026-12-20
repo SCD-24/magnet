@@ -10,14 +10,12 @@ const ROOM_SQL = `INSERT INTO runtime.room (id, user_id, title) VALUES ($1, $2, 
 const STATE_SQL = `INSERT INTO runtime.thread_state (thread_id, user_id, title, archived_at)
   VALUES ($1, $2, $3, $4)`;
 
-// Monotonic so back-to-back events within one millisecond still sort in insertion order.
 const ulid = monotonicFactory();
 const agent = fixture('T1');
 const other = fixture('T2');
 
 const asStore = (c: pg.Client): pg.PoolClient => c as unknown as pg.PoolClient;
 
-/** Archive and permanently delete the room, as DELETE /v1/rooms/:id does (runtime.purge_room). */
 async function purgeRoom(c: pg.Client, room: string): Promise<void> {
   await c.query('UPDATE runtime.room SET archived_at = now() WHERE id = $1', [room]);
   const res = await c.query<{ r: string }>('SELECT runtime.purge_room($1, $2) AS r', [
@@ -61,7 +59,6 @@ describe.skipIf(!dbUrl)('agent threads (integration)', () => {
       await reply(c, ulid());
       await reply(c, room, 'routine_delivery');
       const last = await reply(c, delivered, 'routine_delivery');
-      // A purged room's events stay in the log; its thread is still no 1:1 thread.
       await received(c, purged, agent);
       await reply(c, purged, 'routine_delivery');
       await purgeRoom(c, purged);
@@ -88,7 +85,6 @@ describe.skipIf(!dbUrl)('agent threads (integration)', () => {
       const threads = await listAgentThreads(asStore(c), A, agent, 10);
       expect(threads.map((t) => t.thread_id)).toEqual([noticeOnly, chat]);
       expect(await latestAgentThread(asStore(c), A, agent)).toBe(noticeOnly);
-      // Another agent's notice opens nothing for this one.
       expect(await listAgentThreads(asStore(c), A, other, 10)).toEqual([]);
     });
   });
@@ -114,8 +110,6 @@ describe.skipIf(!dbUrl)('agent threads (integration)', () => {
       ]);
       const all = await listAgentThreads(asStore(c), A, agent, 10, true);
       expect(all.find((t) => t.thread_id === archived)?.archived).toBe(true);
-      // The limit counts only listed threads, and latestAgentThread skips archived ones too, even
-      // the one with the newest activity.
       expect(await listAgentThreads(asStore(c), A, agent, 1)).toHaveLength(1);
       await received(c, archived, agent);
       expect(await latestAgentThread(asStore(c), A, agent)).toBe(bare);
@@ -132,8 +126,6 @@ describe.skipIf(!dbUrl)('agent threads (integration)', () => {
       ]);
       const parent = ulid();
       await received(c, parent, agent, 'kept');
-      // The fork keeps the parent up to now(); later messages are after it. The newest message is
-      // a side question, which no preview shows.
       const cutoff = (await c.query<{ now: Date }>('SELECT now()')).rows[0]?.now;
       const LATER_SQL = `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source,
         trust) VALUES ($1, 'message.received', $2, now() + interval '1 second', $3, 'test', 'user')`;
@@ -159,8 +151,6 @@ describe.skipIf(!dbUrl)('agent threads (integration)', () => {
       const all = await listAgentThreads(asStore(c), A, agent, 10, true);
       expect(all.map((t) => t.thread_id)).toEqual([archivedFork, fork, parent]);
       expect(await listAgentThreads(asStore(c), A, other, 10)).toEqual([]);
-      // After /rewind (fork, archive the parent) deliveries go to the fork before its first
-      // message, never to the archived fork; with every thread archived there is none.
       expect(await latestAgentThread(asStore(c), A, agent)).toBe(fork);
       await c.query(STATE_SQL, [parent, A, null, new Date()]);
       expect(await latestAgentThread(asStore(c), A, agent)).toBe(fork);

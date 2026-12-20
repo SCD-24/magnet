@@ -13,7 +13,6 @@ import {
 
 const SECRET = 'p@ss/w:rd';
 const ENCODED_SECRET = encodeURIComponent(SECRET);
-/** Fake password whose `#` makes `new URL` throw, and whose bare `%` is not decodable. */
 const BAD_HASH_PASSWORD = 'pa#ss';
 const BAD_HASH_URL = `postgres://magnet:${BAD_HASH_PASSWORD}@localhost:5432/magnet`;
 const BAD_PERCENT_PASSWORD = 'p%ZZ';

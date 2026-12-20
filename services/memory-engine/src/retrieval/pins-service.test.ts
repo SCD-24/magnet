@@ -11,7 +11,6 @@ const USER = '01HZZZZZZZZZZZZZZZZZZZZZZZ';
 const AGENT = '01HYYYYYYYYYYYYYYYYYYYYYYY';
 const PIN = '01HXXXXXXXXXXXXXXXXXXXXXXX';
 
-/** A pool that records every statement and answers each with no rows. */
 function fakePool(): { pool: pg.Pool; statements: string[] } {
   const statements: string[] = [];
   const client = {
@@ -42,7 +41,6 @@ const errorOf = (p: Promise<unknown>): Promise<ConnectError> =>
     (e: unknown) => ConnectError.from(e),
   );
 
-/** One call of each gated handler. */
 function gatedCalls(handlers: ReturnType<typeof pinsHandlers>, ctx: HandlerContext) {
   const agent = { userId: USER, agentId: AGENT };
   const pin = { ...agent, pinId: PIN };

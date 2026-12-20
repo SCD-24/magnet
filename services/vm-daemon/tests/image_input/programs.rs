@@ -1,8 +1,3 @@
-//! Proofs of the background-program sandbox on the built image. The VMs run the tcp transport,
-//! where the daemon refuses `start_program`, and a container has no vsock. So the units here are
-//! the exact `systemd-run` lines the daemon generates for the vsock transport, run as root in the
-//! VM, and the daemon's own `list_programs`, `program_logs` and `stop_program` act on them.
-
 use std::sync::Arc;
 
 use serde_json::Value;
@@ -18,7 +13,6 @@ mod lifecycle;
 #[path = "programs_limits.rs"]
 mod limits;
 
-/// Answers one request per connection and records its first line.
 const FAKE_PROXY: &str = r#"
 import socket
 s = socket.socket(); s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -57,9 +51,6 @@ except OSError as e:
 a, b = socket.socketpair(); a.send(b"x"); print("socketpair", b.recv(1).decode())
 "#;
 
-/// What a program can see and do to the agent's other processes. `XVFB` is replaced by its pid.
-/// A process that exits between the `/proc` listing and the read is skipped; any other read
-/// error still fails the probe.
 const NAMESPACE_PROBE: &str = r#"
 import errno, os
 xvfb = XVFB
@@ -86,13 +77,10 @@ except OSError as e:
     print("sysctl", errno.errorcode[e.errno])
 "#;
 
-/// The agent's Xvfb, run through the host's `/proc`.
 const FIND_XVFB: &str = r#"for p in /proc/[0-9]*; do [ "$(cat $p/comm 2>/dev/null)" = Xvfb ] && [ "$(stat -c %u $p)" = "$(id -u)" ] && basename $p; done; true"#;
 
-/// Counts the processes that are exactly `sleep 613`.
 const COUNT_CHILDREN: &str = r"for p in /proc/[0-9]*; do tr '\0' ' ' <$p/cmdline 2>/dev/null | grep -qx 'sleep 613 ' && echo x; done | wc -l";
 
-/// The proof that a program is shut off from the agent's other processes.
 pub(super) fn assert_namespace_probe(log: &str, xvfb: &str, uid: &str) {
     for line in [
         "CapInh: 0000000000000000",
@@ -137,7 +125,6 @@ fn run_cmd(vm: &Vm, cmd: &Cmd) -> Out {
     exec(vm, &args)
 }
 
-/// Starts a program exactly as the daemon would on vsock; returns its unit.
 fn start_program(vm: &Vm, id: &str, name: &str, command: &str) -> String {
     let lower = id.to_ascii_lowercase();
     let m = vsock_manager();
@@ -152,7 +139,6 @@ fn sub_state(vm: &Vm, unit: &str) -> String {
     show(vm, unit, "SubState")
 }
 
-/// Waits until the program has ended and returns its log.
 fn log_when_finished(vm: &Vm, id: &str, unit: &str, name: &str) -> String {
     wait_until("the program to end", || sub_state(vm, unit) != "running");
     let home = user_of(id);
@@ -219,7 +205,6 @@ async fn the_daemon_sets_the_port_floor_and_a_program_binds_and_connects_as_allo
     let unit = start_program(&vm, &id, "ports", &python(PORT_PROBE));
     let log = log_when_finished(&vm, &id, &unit, "ports");
     eprintln!("PORT PROOF\n{log}");
-    // bind(2) answers EACCES for a port below the floor.
     for line in [
         "bind 127.0.0.1 3128 EACCES",
         "bind 127.0.0.1 4230 EACCES",
@@ -249,7 +234,6 @@ async fn the_daemon_sets_the_port_floor_and_a_program_binds_and_connects_as_allo
         "kept loaded after a clean exit"
     );
 
-    // Chromium's proxy connection, from a unit with the desktop's vsock sandbox.
     let m = vsock_manager();
     let lower = id.to_ascii_lowercase();
     let chromium = "timeout 45 chromium --headless=new --no-sandbox --disable-gpu --no-first-run \
@@ -275,7 +259,6 @@ async fn a_program_with_a_copied_cookie_cannot_reach_x_while_exec_and_xdotool_st
     let run_dir = format!("/run/magnet/{user}");
     let copy = format!("cp {run_dir}/Xauthority $HOME/copied && chmod 600 $HOME/copied");
     as_agent(&vm, &id, &copy).must("copy the cookie");
-    // The copied cookie is good: the same client works outside a program unit.
     let control =
         format!("DISPLAY=:{display} XAUTHORITY=/home/{user}/copied xdotool getmouselocation");
     as_agent(&vm, &id, &control).must("the copied cookie works outside a program");

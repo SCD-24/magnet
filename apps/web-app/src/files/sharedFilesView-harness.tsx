@@ -8,10 +8,8 @@ import type { RoomLister } from './useRoomTitles';
 
 const SHA256_HEX_LENGTH = 64;
 const DEFAULT_SIZE = 2048;
-/** Version of every listed file. */
 export const VERSION = 3;
 
-/** A listed file at `path`, last changed by `actor`. */
 export const file = (
   path: string,
   actor: SharedFile['last_actor'],
@@ -25,17 +23,13 @@ export const file = (
   last_actor: actor,
 });
 
-/** The agents shown in the "changed by" column. */
 export const agents = [{ id: 'ag1', handle: 'researcher' }] as unknown as Agent[];
 
-/** The signed-in user as a file's last actor. */
 export const ME = { kind: 'user', id: 'u1' } as const;
-/** The fixture agent as a file's last actor. */
 export const AGENT = { kind: 'agent', id: 'ag1' } as const;
 
 type BatchItems = Parameters<SharedFilesApi['batchDeleteSharedFiles']>[0];
 
-/** A fake client over a mutable file list; every call succeeds unless a test overrides it. */
 function fakeApi(list: () => SharedFile[]) {
   return {
     listSharedFiles: jest.fn(),
@@ -53,16 +47,8 @@ function fakeApi(list: () => SharedFile[]) {
   } as unknown as jest.Mocked<SharedFilesApi>;
 }
 
-/** A rooms call answering one page that holds `rooms`. */
 export const roomsPage = (rooms: Room[]) => jest.fn(async () => ({ rooms, nextPageToken: '' }));
 
-/**
- * Renders the view over `initial`; `change` swaps the list the next load returns and `emit`
- * delivers a stream event.
- * @param initial - the files the first load returns.
- * @param listRooms - the rooms call that names the room folders; answers no rooms by default.
- * @returns the fake client, the unauthorized spy and the list controls.
- */
 export function setup(initial: SharedFile[], listRooms: jest.Mock = roomsPage([])) {
   let files = initial;
   const api = fakeApi(() => files);

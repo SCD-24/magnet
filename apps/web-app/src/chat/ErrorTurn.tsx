@@ -2,16 +2,10 @@ import type { Turn } from './chatState';
 
 interface ErrorTurnProps {
   turn: Turn;
-  /** Sends the previous user text again; undefined hides Retry. */
   resend?: () => void;
   disabled?: boolean;
 }
 
-/**
- * A failed send: the error bubble, with Retry when the previous user text can be sent again.
- * @param props - the error turn, the resend and whether it is disabled.
- * @returns the list item.
- */
 export function ErrorTurn({ turn, resend, disabled }: ErrorTurnProps) {
   return (
     <li className="turn turn-error status-error">

@@ -7,13 +7,6 @@ import type { WorkItemNoticeDeps } from './work-item-notice.js';
 import { createWorkItemSubscriber } from './work-item-subscriber.js';
 import type { WorkItemWakeBudget } from './work-item-subscriber.js';
 
-/**
- * The budget the work-item subscriber runs: the counter of work-item-budget.ts and, when it
- * refuses, the once-per-window notice of work-item-notice.ts, both on the transaction the
- * subscriber passes in. A refused wake is `dropped`; the notice is written by the same call, so
- * the subscriber needs to know nothing about either.
- * @param deps - the caps, id factory and clock.
- */
 export function createWorkItemWakeBudget(deps: WorkItemNoticeDeps): WorkItemWakeBudget {
   return async (c, request) => {
     const now = deps.now?.() ?? Date.now();
@@ -38,13 +31,6 @@ export function createWorkItemWakeBudget(deps: WorkItemNoticeDeps): WorkItemWake
   };
 }
 
-/**
- * Create the work-item wake subscriber the runtime registers: the subscriber with the budget and
- * notice wired to the configured caps (`workItemWakeLimits` of the deps; the contract defaults
- * when unset).
- * @param deps - subscriber dependencies.
- * @returns start/stop/drain controls.
- */
 export function createWorkItemWakeSubscriber(deps: SubscriberDeps): Subscriber {
   const limits: WorkItemWakeLimits = deps.workItemWakeLimits ?? DEFAULT_WORK_ITEM_WAKE_LIMITS;
   const noticeDeps: WorkItemNoticeDeps = {

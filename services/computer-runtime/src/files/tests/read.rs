@@ -164,8 +164,6 @@ async fn binary_objects_are_not_text() {
         .insert(USER, &format!("agents/{AGENT}/a.png"), "png", 6);
     let got = e.call("read", json!({"path": "a.png"})).await;
     assert_eq!(got["error"], "not_text");
-    // Valid UTF-8 with a NUL and an image type is still not text; plain text with an
-    // unspecific content type is.
     e.objects.insert("nul", b"a\0b", "application/octet-stream");
     e.files
         .insert(USER, &format!("agents/{AGENT}/nul.bin"), "nul", 3);
@@ -191,7 +189,6 @@ async fn binary_objects_are_not_text() {
         e.call("read", json!({"path": "up.txt"})).await["text"],
         "plain"
     );
-    // Larger than the fetch limit.
     e.objects
         .insert("huge", &vec![b'x'; MAX_FETCH_BYTES + 1], "text/plain");
     e.files.insert(
@@ -206,7 +203,6 @@ async fn binary_objects_are_not_text() {
     );
 }
 
-/// Stores a root file and one in another agent's folder, plus this agent's own `a.txt`.
 fn seed_shared(e: &Env) {
     e.files.insert(USER, "test-upload.txt", "k0", 5);
     e.files
@@ -334,7 +330,6 @@ async fn write_and_delete_refuse_the_root_and_another_agents_folder() {
     assert_eq!(e.files.files_of(USER).len(), 0);
 }
 
-/// Stores `bytes` as the agent's own `name` with `content_type`.
 fn seed_file(e: &Env, name: &str, bytes: &[u8], content_type: &str) {
     let path = format!("agents/{AGENT}/{name}");
     e.objects.insert(name, bytes, content_type);
@@ -385,7 +380,6 @@ async fn pdf_size_caps_and_unchanged_text_and_image_results() {
         let got = e.call("read", json!({"path": name})).await;
         assert_eq!(got, json!({"error": error}), "{name}");
     }
-    // An image type stays an image, whatever its bytes; text keeps its result.
     seed_file(&e, "x.png", b"%PDF-1.7", "image/png");
     let got = e.call("read", json!({"path": "x.png"})).await;
     assert_eq!(got, json!({"error": "not_text"}));

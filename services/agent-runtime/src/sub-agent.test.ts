@@ -60,12 +60,10 @@ interface Opts {
   maxConcurrent?: number;
   maxDepth?: number;
   noParent?: boolean;
-  /** The parent task's stored inherited_taint. */
   parentTaint?: string[];
 }
 
 const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
-/** The skills tool as an agent with skills holds it, and its read as a ceiling stores it. */
 const SKILLS = { toolId: 'skills', version: 1, actions: ['read'] };
 const SKILLS_READ = { tool_id: 'skills', actions: ['read'] };
 const TOOLS = [{ toolId: 'web', version: 1, actions: ['read', 'search'] }, SKILLS];
@@ -155,7 +153,6 @@ const request = (
   ...(taint === undefined ? {} : { taint }),
 });
 
-/** The child workflow input of a started result. */
 function childInput(res: PrepareSubAgentResult) {
   if (res.status !== 'started') throw new Error(`not started: ${res.status}`);
   return res.childInput;

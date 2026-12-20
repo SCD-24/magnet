@@ -1,10 +1,3 @@
--- Owning component: operational-store (runtime.task unattended flag; additive, idempotent).
--- runtime.task.unattended marks a task that runs without a user present. Existing rows and tasks
--- that do not set it read as false.
--- policy.task_principal also returns unattended as its last column. The return type changes, so the
--- function is dropped and recreated as in 0105 (same signature, SECURITY DEFINER owned by
--- runtime_owner, EXECUTE only for policy_owner). The Guard selects its columns by name, so its
--- query keeps working.
 ALTER TABLE runtime.task ADD COLUMN IF NOT EXISTS unattended boolean NOT NULL DEFAULT false;
 
 DROP FUNCTION IF EXISTS policy.task_principal(public.ulid);

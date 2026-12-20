@@ -1,5 +1,3 @@
-//! Tests of `exec` and of the `systemd-run` units' sandbox.
-
 use std::time::Duration;
 
 use super::capture::RESULT_MAX_BYTES;
@@ -173,7 +171,6 @@ async fn exec_at_its_timeout_reports_timed_out_and_stops_its_unit() {
 
 #[test]
 fn the_largest_exec_result_fits_the_daemon_result_cap() {
-    // Worst case exec JSON: every byte a control character, escaped as \u00XX.
     let full = crate::host::Limited {
         stdout: vec![1; EXEC_STDOUT_MAX_BYTES],
         stderr: vec![1; EXEC_STDERR_MAX_BYTES],
@@ -250,8 +247,6 @@ async fn tcp_desktops_are_unix_only_with_no_ip_rules_or_proxy_env() {
 async fn vsock_desktops_reach_loopback_and_never_bind_ip() {
     let args = unit_args(Transport::Vsock).await;
     let proxy = "http://127.0.0.1:3128";
-    // NO_PROXY names the destination host, not the relay: the relay (127.0.0.1:3128) is still
-    // reached through the proxy, while loopback destinations such as a test server go direct.
     for prop in [
         "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6".to_string(),
         "IPAddressDeny=any".to_string(),
@@ -434,7 +429,6 @@ async fn a_new_user_gets_the_vm_ca_and_a_failing_install_does_not_fail_ensure_us
         let m = manager(&host);
         host.add_path(&m.home(USER));
         host.add_path(crate::trust::INSTALLED_CA);
-        // The scripted host never reports the user afterwards: that, not the install, is the error.
         m.ensure_user(USER).await.unwrap_err();
         let lines = host.lines();
         let add = format!("certutil -d sql:{}/.pki/nssdb -A ", m.home(USER));

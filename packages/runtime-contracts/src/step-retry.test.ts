@@ -22,7 +22,6 @@ describe('step retry policy', () => {
       wait += Math.min(delay, STEP_RETRY_MAXIMUM_INTERVAL_MS);
       delay *= STEP_RETRY_BACKOFF_COEFFICIENT;
     }
-    // 5 + 10 + 20 + 40 + 60 s.
     expect(wait).toBe(135_000);
   });
 

@@ -1,7 +1,3 @@
-//! Tests of the home file inputs: the command the daemon runs, the hold rules and the agent check
-//! (with the fake host), and the embedded helper itself, run with python3 against a temp home
-//! when python3 is on `PATH` (skipped otherwise).
-
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{symlink, PermissionsExt};
@@ -31,7 +27,6 @@ const CHANGES: [(&str, &[&str]); 3] = [
     ("home_delete", &["a.txt", ""]),
 ];
 
-/// A host where the agent's home is owned by uid 20001 and the helper answers [`ANSWER`].
 fn home_host() -> Arc<FakeHost> {
     let host = Arc::new(FakeHost::new());
     host.reply("stat -c %u", 0, "20001\n");
@@ -141,7 +136,6 @@ async fn an_expected_failure_is_a_result_and_a_crash_is_an_error() {
     assert!(matches!(garbled, Err(DesktopError::Host(_))));
 }
 
-/// A temp home for the helper; `None` (the test is skipped) when python3 is not on `PATH`.
 fn temp_home() -> Option<tempfile::TempDir> {
     let probe = Command::new("python3").arg("--version").output();
     if !probe.is_ok_and(|out| out.status.success()) {
@@ -151,7 +145,6 @@ fn temp_home() -> Option<tempfile::TempDir> {
     Some(tempfile::tempdir().unwrap())
 }
 
-/// Runs the helper as the daemon does (cleared environment, request on stdin) and parses it.
 fn helper(home: &Path, kind: &str, args: &[&str]) -> Value {
     let mut child = Command::new("python3")
         .args(["-I", "-c", HOME_FILES_SCRIPT])

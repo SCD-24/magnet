@@ -1,10 +1,3 @@
-//! `RepoFacts`: what a gate decides on about an agent's repository. Step one reads the head, the
-//! remote base and the origin URL as the agent, in its repository, through devflow, with ref and
-//! config plumbing only, and refuses a shallow repository or one with grafts. Step two fetches
-//! the commits it names with their full history into a fresh bare repository of the verify user
-//! and computes everything else there, so no git config the agent wrote is read. What either
-//! step prints is the agent's text: it is read strictly and never logged.
-
 use std::collections::HashSet;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
@@ -27,37 +20,22 @@ use crate::host::{Host, HostError, Limits};
 use crate::shared::run_ok;
 use crate::sync::safe_fs;
 
-/// Most commits one request may test for being ancestors of the head.
 const MAX_ANCESTORS: usize = 64;
-/// Longest origin URL answered, in bytes.
 const MAX_ORIGIN_BYTES: usize = 2048;
-/// Bound of the whole call.
 const CALL_LIMIT: Duration = Duration::from_secs(240);
-/// Bound of each read in the agent's repository.
 const READ_LIMIT: Duration = Duration::from_secs(30);
-/// Bytes kept of what a read in the agent's repository prints.
 pub(super) const READ_MAX_BYTES: usize = 4096;
-/// The cache key of the places of a facts run; nothing is kept under it.
 const FACTS_KEY: &str = "facts";
-/// The digits of a ULID, lowercase.
 const ULID_DIGITS: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";
-/// Code of a shallow repository, or one with grafts: its history can be rewritten.
 const REPO_GRAFTS: &str = "repo_grafts";
-/// Code of a stage that reached its cap.
 pub(super) const REPO_TOO_LARGE: &str = "repo_too_large";
-/// Code of a call refused because another one is running.
 const REPO_FACTS_BUSY: &str = "repo_facts_busy";
 
-/// The home roots, one per daemon, with a facts call running.
 static RUNNING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
-/// The one facts call a daemon runs at a time, held until dropped: also on an error, and when
-/// the call's future is dropped.
 struct Slot(String);
 
 impl Slot {
-    /// Takes the slot of `home_root`; [`REPO_FACTS_BUSY`] while another call holds it, never
-    /// waited for.
     fn take(home_root: &str) -> Ws<Self> {
         let mut running = RUNNING.lock().unwrap_or_else(PoisonError::into_inner);
         if running.insert(home_root.to_string()) {
@@ -75,8 +53,6 @@ impl Drop for Slot {
     }
 }
 
-/// Removes the stage `.1` if dropped before the call disarmed it: on a panic, or when the call's
-/// future is dropped. Drop cannot wait, so the removal runs on a task of the runtime.
 struct StageGuard(Arc<dyn Host>, Option<String>);
 
 impl Drop for StageGuard {
@@ -90,9 +66,6 @@ impl Drop for StageGuard {
 }
 
 impl DesktopManager {
-    /// The facts `req` asks for about the agent's repository. Every field is checked before
-    /// any command runs, then the daemon's one slot is taken; the stage is removed when the call
-    /// ends, also on an error, and by [`StageGuard`] on a panic.
     pub(crate) async fn repo_facts(&self, req: &RepoFactsRequest) -> Ws<RepoFactsResponse> {
         let (id, rel) = check(req)?;
         let _slot = Slot::take(&self.cfg.home_root)?;
@@ -118,10 +91,8 @@ impl DesktopManager {
         done.map(|()| facts)
     }
 
-    /// The agent `id` as a [`Target`] with no workspace; refused when it has no home.
     fn facts_target(&self, id: String) -> Ws<Target> {
         let home = self.home(&user_name(&id));
-        // The home's own owner, read without following a link, is taken to be the agent.
         let owner = std::fs::symlink_metadata(&home).map_err(|_| WorkspaceError::Refused)?;
         let (rel, branch) = (String::new(), String::new());
         let uid = owner.uid();
@@ -134,8 +105,6 @@ impl DesktopManager {
         })
     }
 
-    /// Step one, as the agent in its repository `repo`: the head, the shallow and grafts
-    /// refusal, the remote base and the origin URL.
     async fn read_agent_repo(
         &self,
         t: &Target,
@@ -171,7 +140,6 @@ impl DesktopManager {
         })
     }
 
-    /// Refuses a shallow repository, and one whose grafts file may hold grafts.
     async fn refuse_grafts(&self, t: &Target, repo: &str, deadline: Instant) -> Ws<()> {
         let shallow = ["rev-parse", "--is-shallow-repository"].map(String::from);
         match self
@@ -190,8 +158,6 @@ impl DesktopManager {
         Ok(())
     }
 
-    /// Runs one read `git <args>` as the agent in `repo`, within [`READ_LIMIT`] and the call's
-    /// deadline; an answer that reached the cap is nothing, which no strict shape accepts.
     async fn facts_read(
         &self,
         t: &Target,
@@ -209,8 +175,6 @@ impl DesktopManager {
         Ok(if cut { Vec::new() } else { said })
     }
 
-    /// [`Self::facts_read`] where a git that ran and failed (a ref or a key that is not there) is
-    /// nothing.
     async fn facts_optional(
         &self,
         t: &Target,
@@ -225,12 +189,9 @@ impl DesktopManager {
     }
 }
 
-/// Checks every field of `req` before anything runs: the agent's lowercase id and the
-/// repository relative to the home.
 fn check(req: &RepoFactsRequest) -> Ws<(String, &str)> {
     let id = validate_agent(&req.agent_id).map_err(|_| invalid("agent_id must be a ULID"))?;
     let rel = repo_rel(&req.repo_path)?.ok_or_else(|| invalid("repo_path is required"))?;
-    // git decodes `%` in a `file://` URL after the path was checked.
     if rel.contains('%') {
         return Err(invalid("repo_path must not hold %"));
     }
@@ -247,8 +208,6 @@ fn check(req: &RepoFactsRequest) -> Ws<(String, &str)> {
     Ok((id, rel))
 }
 
-/// Empty, or `^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$` with no `..` or `//` and not ending in `/`
-/// or `.lock`.
 pub(super) fn ref_ok(name: &str) -> bool {
     let rest = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-');
     name.is_empty()
@@ -264,7 +223,6 @@ pub(super) fn ref_ok(name: &str) -> bool {
             && !name.as_bytes().ends_with(b".lock"))
 }
 
-/// `rev-parse --verify --quiet <name>^{commit}`.
 fn verify_args(name: &str) -> [String; 4] {
     let spec = format!("{name}^{{commit}}");
     [
@@ -275,8 +233,6 @@ fn verify_args(name: &str) -> [String; 4] {
     ]
 }
 
-/// The origin URL git printed: one line of at most [`MAX_ORIGIN_BYTES`] printable bytes, else
-/// empty. It is only answered, never used as a remote.
 fn origin_of(said: &[u8]) -> String {
     let line = said.strip_suffix(b"\n").unwrap_or(said);
     let printable = line.iter().all(|b| (0x20..0x7f).contains(b));
@@ -287,9 +243,6 @@ fn origin_of(said: &[u8]) -> String {
     }
 }
 
-/// Whether the grafts file git named (`said`: relative to `repo`, or absolute) may hold grafts.
-/// Only a missing file or an empty regular file of the home, reached with no link anywhere in
-/// its path, holds none.
 fn grafted(t: &Target, repo: &str, said: &[u8]) -> bool {
     let path = std::str::from_utf8(said)
         .ok()
@@ -312,12 +265,10 @@ fn grafted(t: &Target, repo: &str, said: &[u8]) -> bool {
     }
 }
 
-/// What is left of the time until `until`.
 pub(super) fn left(until: Instant) -> Duration {
     until.saturating_duration_since(Instant::now())
 }
 
-/// A new lowercase ULID: the time in milliseconds and 80 random bits.
 fn new_run_id() -> Result<String, DesktopError> {
     let mut random = [0_u8; 16];
     std::fs::File::open("/dev/urandom")

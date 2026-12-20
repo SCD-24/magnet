@@ -88,7 +88,6 @@ describe('App', () => {
   it('returns to the sign-in prompt when the stream reports auth failure', async () => {
     renderApp(makeApi([ATLAS]));
     await findComposer();
-    // The chat subscribes after its thread lookup settles (the rail stream registers first): retry.
     await waitFor(() => {
       act(() => handlers.onAuthError());
       expect(screen.getByText(SIGN_IN_PROMPT)).toBeInTheDocument();

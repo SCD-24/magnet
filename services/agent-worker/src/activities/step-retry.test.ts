@@ -187,14 +187,12 @@ describe('retryReasonOf', () => {
   });
 });
 
-/** The `status` of each task_alive ping the harness pool recorded, in order (undefined: none). */
 const statuses = (h: { queries: { sql: string; params: unknown[] }[] }) =>
   liveness.alive(h).map((q) => (JSON.parse(String(q.params[0])) as { status?: unknown }).status);
 
 const overloaded = () =>
   new ConnectError('overloaded', Code.Unavailable, { 'x-magnet-upstream-status': '529' });
 
-/** A harness whose attempts share one checkpoint, as Temporal's retries of one activity do. */
 function attempts(
   responses: Parameters<typeof harness>[0],
   attempt: { n: number },

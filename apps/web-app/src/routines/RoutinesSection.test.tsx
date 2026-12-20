@@ -60,7 +60,6 @@ function setup(api = makeApi()) {
   return { api, onUnauthorized };
 }
 
-/** A stream whose subscribers the test can feed. */
 function fakeStream() {
   const handlers: StreamHandlers[] = [];
   const stream: StreamFactory = (h) => {

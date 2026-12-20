@@ -27,7 +27,6 @@ const WINDOW = 1_000_000;
 
 type Row = Record<string, unknown>;
 
-/** In-memory stand-ins for the tables the thread routes read and write. */
 const db = {
   states: new Map<string, Row>(),
   agents: new Map<string, string>(),
@@ -39,7 +38,6 @@ const db = {
   roles: [] as string[],
 };
 
-/** The row an UPDATE of the thread state writes, or undefined when the version is stale. */
 function update(p: unknown[]): Row | undefined {
   const row = db.states.get(String(p[0]));
   if (row === undefined || row.version !== p[2]) return undefined;
@@ -63,7 +61,6 @@ function insert(p: unknown[]): Row | undefined {
 
 const rowsOf = (row: Row | undefined): Row[] => (row === undefined ? [] : [row]);
 
-/** Answers the statements of thread-store.ts, agent-threads.ts and thread-context.ts. */
 function answer(sql: string, p: unknown[]): Row[] {
   if (sql.includes('ORDER BY a.rank')) {
     const agent = db.agents.get(String(p[1]));

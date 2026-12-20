@@ -1,6 +1,3 @@
-//! `computer.vm.fresh_root_next` against Postgres: false by default, set and cleared by the
-//! store, set by a failure in the same write, and left alone by a `vmm_lost` failure.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::machine::VmState;
 use computer_runtime::store::VmStore;
@@ -83,7 +80,6 @@ async fn the_root_taint_is_set_without_a_version_bump_and_only_a_fresh_disk_boot
         "no version bump, so the stale row still writes"
     );
 
-    // A boot that settles RUNNING but kept its disk (no fresh_root_next) keeps the taint.
     let now = e.clock.now_secs();
     let starting = e
         .store
@@ -94,7 +90,6 @@ async fn the_root_taint_is_set_without_a_version_bump_and_only_a_fresh_disk_boot
         .transition(&starting, VmState::Running, "started", now, true, None);
     assert!(kept.await.unwrap().unwrap().root_tainted);
 
-    // A Reset asks for a fresh disk; the boot that follows clears the taint. A wake does not.
     let asked = e
         .store
         .set_fresh_root_next(&kept_row(&e, &user).await, true)
@@ -112,7 +107,6 @@ async fn the_root_taint_is_set_without_a_version_bump_and_only_a_fresh_disk_boot
     assert!(!started.root_tainted);
     assert!(!started.fresh_root_next);
 
-    // A failure leaves it set.
     e.store.mark_root_tainted(&started).await.unwrap();
     let current = kept_row(&e, &user).await;
     let failed = e

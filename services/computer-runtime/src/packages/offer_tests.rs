@@ -1,5 +1,3 @@
-//! The offer check after a bring-up, over the in-memory lifecycle.
-
 use serde_json::Value;
 
 use super::*;
@@ -15,7 +13,6 @@ use crate::store::VmKey;
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const START: i64 = 1_000_000;
-/// Long enough for a bring-up to settle and its check to finish (virtual time).
 const SETTLED: Duration = Duration::from_secs(5);
 
 struct Fx {
@@ -24,8 +21,6 @@ struct Fx {
     packages: Arc<PackagesMem>,
 }
 
-/// The in-memory lifecycle, with the user's `auto_reinstall` switch off: these tests cover
-/// the offer that waits for an answer (the automatic one is in `packages_reinstall_tests`).
 async fn fixture() -> Fx {
     let store = Arc::new(MemStore::new());
     let desktops = Arc::new(FakeDesktopDriver::new());
@@ -60,7 +55,6 @@ impl Fx {
         self.packages.approve(USER, AGENT, &names).await.unwrap();
     }
 
-    /// Approves a local `.deb` of `name` from the agent's home.
     async fn approve_deb(&self, name: &str) {
         let entry = crate::packages::DebEntry {
             package: name.to_owned(),
@@ -74,7 +68,6 @@ impl Fx {
             .unwrap();
     }
 
-    /// Starts the VM with nothing approved yet, so the start itself opens no offer.
     async fn start_then_approve(&self, names: &[&str]) -> VmRow {
         let row = self.lc.ensure_running(&key()).await.unwrap();
         tokio::time::sleep(SETTLED).await;
@@ -82,7 +75,6 @@ impl Fx {
         row
     }
 
-    /// The payloads of every offer-opened event so far.
     fn opened(&self) -> Vec<Value> {
         let events = self.packages.events().into_iter();
         events
@@ -203,8 +195,6 @@ async fn checks_never_exceed_the_daemon_limit() {
     assert_eq!(f.opened().len(), 1);
 }
 
-/// #925: a missing local `.deb` is never reinstalled without an answer, whatever the switch
-/// says: the offer opens, stays pending and nothing is sent to the daemon.
 #[tokio::test(start_paused = true)]
 async fn a_missing_deb_waits_for_an_answer_even_with_auto_reinstall_on() {
     let f = fixture().await;
@@ -235,7 +225,6 @@ async fn a_missing_deb_waits_for_an_answer_even_with_auto_reinstall_on() {
     assert!(!row.root_tainted, "nothing ran as root");
 }
 
-/// #925: the switch still reinstalls apt names on its own when no deb is missing.
 #[tokio::test(start_paused = true)]
 async fn apt_names_still_reinstall_on_their_own_when_only_a_present_deb_is_approved() {
     let f = fixture().await;

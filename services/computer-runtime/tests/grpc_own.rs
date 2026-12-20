@@ -1,5 +1,3 @@
-//! The own-computer side of the `Computer` service over a real mTLS gRPC channel: `GetStatus`'s
-//! `own_computer` and `DeleteOwnComputer`.
 mod common;
 
 use common::grpc::{ensure, serve, status, update};
@@ -52,7 +50,6 @@ async fn only_the_platform_api_may_delete_an_own_computer() {
     assert_eq!(env.fixture.driver.count("destroy"), 0);
 }
 
-/// `own_computer` reports an isolated VM left behind once the agent went back to the shared VM.
 #[tokio::test]
 async fn get_status_reports_an_own_computer_only_while_placed_on_the_shared_vm() {
     let env = serve().await;
@@ -98,9 +95,6 @@ async fn get_status_reports_an_own_computer_only_while_placed_on_the_shared_vm()
     );
 }
 
-/// A leftover own VM is reported even when the shared VM was never started: `GetStatus`
-/// answers OK with the never-started shape (no VM id, no state) and `own_computer`. Once the
-/// own VM is gone too, it answers `NOT_FOUND` as before.
 #[tokio::test]
 async fn get_status_reports_an_own_computer_when_the_shared_vm_was_never_started() {
     let env = serve().await;

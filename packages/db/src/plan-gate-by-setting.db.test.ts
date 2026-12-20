@@ -48,7 +48,6 @@ const CLAUSE_IDS = [
 
 type Row = Record<string, unknown>;
 type Breaker = (c: pg.Client, p: GatePlan) => Promise<Row>;
-/** The answer of plan_gate_finish with the gate's `reduced` and each clause's `off`. */
 type Answer = Omit<GateAnswer, 'gate'> & {
   gate: Omit<GateAnswer['gate'], 'clauses'> & {
     clauses: (Clause & { off?: boolean })[];
@@ -59,7 +58,6 @@ type Answer = Omit<GateAnswer, 'gate'> & {
 const owner = (c: pg.Client, sql: string, params: unknown[]): Promise<Row[]> =>
   asOwner(c, U, sql, params);
 
-/** For each clause, a change of a ready plan that makes that clause, and only it, fail. */
 const BREAKERS: Record<string, Breaker> = {
   tasks: async (c, p) => {
     await setTaskStatus(c, U, p.planId, 't1', 'started');
@@ -91,37 +89,31 @@ const BREAKERS: Record<string, Breaker> = {
   check_files: () => Promise.resolve(facts({ check_files: ['package.json'] })),
 };
 
-/** Writes settings of one scope as the user, through the Platform API's function. */
 async function put(c: pg.Client, scope: 'user' | 'agent', set: PlanArgs): Promise<void> {
   await asRole(c, SETTINGS_ROLE, U);
   await c.query(PUT_SQL, [scope, scope === 'agent' ? AGENT : '', JSON.stringify(set)]);
 }
 
-/** Seeds a plan of AGENT whose gate passes, with the gate required. */
 async function seed(c: pg.Client, extra: PlanArgs = {}): Promise<GatePlan> {
   await put(c, 'agent', { require_gate: true });
   return seedGatePlan(c, U, AGENT, extra);
 }
 
-/** Breaks the clause `broken` (if any) of `p` and finishes a new gate run of it. */
 async function finish(c: pg.Client, p: GatePlan, broken?: string): Promise<Answer> {
   const run = await seedGateRun(c, U, { agentId: AGENT, planId: p.planId });
   const f = broken ? await BREAKERS[broken]!(c, p) : facts();
   return (await finishGate(c, U, run, f)) as Answer;
 }
 
-/** Seeds a gated plan of AGENT, breaks the clause `broken` (if any) and finishes its gate. */
 async function gate(c: pg.Client, broken?: string, extra: PlanArgs = {}): Promise<Answer> {
   return finish(c, await seed(c, extra), broken);
 }
 
-/** The Guard's gate_acked of the plan on REPO_KEY and branch feature/x. */
 async function guardAcked(c: pg.Client): Promise<unknown> {
   await asRole(c, GUARD_ROLE, U);
   return (await c.query(BRANCH_SQL, [AGENT, REPO_KEY, 'feature/x'])).rows[0]!['gate_acked'];
 }
 
-/** Expects a gate answer that passed only because `id` is off. */
 function expectPassedOff(res: Answer, id: string): void {
   expect(res).toMatchObject({ required: true, ready: true, gate: { state: 'passed' } });
   expect(res.gate.reduced).toBe(true);

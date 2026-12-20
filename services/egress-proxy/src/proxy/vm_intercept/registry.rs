@@ -1,8 +1,3 @@
-//! TLS interception for a `nocred` connection to a package registry: the leaf
-//! is minted as for any intercepted host, but each request is a body-less GET
-//! or HEAD that carries no credential, the client's own included. Nothing is
-//! read from the credential store and no user id is needed.
-
 use std::sync::Arc;
 
 use http::header::{HeaderValue, TRANSFER_ENCODING};
@@ -25,8 +20,6 @@ use crate::vm::gate::{until_cut, Who};
 use crate::vm::policy::HTTPS_PORT;
 use crate::vm::quota::VmSlot;
 
-/// One registry connection: who it is for and what it holds. It has no user
-/// id, no routes and no credential cache by construction.
 struct Registry {
     state: Arc<ProxyState>,
     vm_id: String,
@@ -35,9 +28,6 @@ struct Registry {
     slot: Arc<VmSlot>,
 }
 
-/// Mints the leaf, answers the CONNECT and serves the connection in the
-/// background. No CA, or a leaf that cannot be minted, refuses: never a blind
-/// tunnel.
 pub(in crate::proxy) fn begin(
     state: &Arc<ProxyState>,
     req: Request<Incoming>,
@@ -69,8 +59,6 @@ pub(in crate::proxy) fn begin(
     connect_ok()
 }
 
-/// Serves one request and logs its `egress.decision` line: never a credential
-/// handle, and the `cred_match` of a request with no route.
 async fn logged(session: &Registry, req: Request<Incoming>) -> Response<ProxyBody> {
     let method = req.method().to_string();
     let resp = respond(session, req).await;
@@ -96,7 +84,6 @@ async fn logged(session: &Registry, req: Request<Incoming>) -> Response<ProxyBod
     resp
 }
 
-/// True unless `value` is a `Content-Length` of exactly zero.
 fn nonzero_length(value: &HeaderValue) -> bool {
     let length = value
         .to_str()
@@ -105,14 +92,11 @@ fn nonzero_length(value: &HeaderValue) -> bool {
     length != Some(0)
 }
 
-/// True when the request declares a body: any `Transfer-Encoding`, or a
-/// `Content-Length` that is not zero (an unreadable one counts as a body).
 fn declares_body(headers: &HeaderMap) -> bool {
     let sized = headers.get_all(CONTENT_LENGTH).iter().any(nonzero_length);
     sized || headers.contains_key(TRANSFER_ENCODING)
 }
 
-/// Why a request may not go to a registry: only a body-less GET or HEAD may.
 fn refusal(req: &Request<Incoming>) -> Option<ReasonCode> {
     if req.method() != Method::GET && req.method() != Method::HEAD {
         return Some(METHOD_NOT_ALLOWED);
@@ -120,20 +104,15 @@ fn refusal(req: &Request<Incoming>) -> Option<ReasonCode> {
     declares_body(req.headers()).then_some(REGISTRY_BODY_NOT_ALLOWED)
 }
 
-/// Outbound headers: the client's own minus the hop-by-hop ones and every
-/// header that can carry a credential. Nothing is added.
 fn outbound_headers(mut headers: HeaderMap) -> HeaderMap {
     strip_request_headers(&mut headers, true);
     headers.remove(EXPECT);
-    // Named here too, so this path does not depend on what the shared strip covers.
     for name in [AUTHORIZATION, COOKIE, PROXY_AUTHORIZATION] {
         headers.remove(name);
     }
     headers
 }
 
-/// Sends a body-less request to `https://<CONNECT host><path>` with the public
-/// client and relays the answer, a redirect included: none is ever followed.
 async fn respond(session: &Registry, req: Request<Incoming>) -> Response<ProxyBody> {
     if let Some(reason) = refusal(&req) {
         return refuse(reason);
@@ -146,7 +125,6 @@ async fn respond(session: &Registry, req: Request<Incoming>) -> Response<ProxyBo
         Err(refusal) => return *refusal,
     };
     let vm = &session.state.vm;
-    // The request body, if the client sends one anyway, is dropped unread.
     let (parts, _body) = req.into_parts();
     let outbound = vm.egress.public.request(parts.method, url);
     let outbound = outbound.headers(outbound_headers(parts.headers));

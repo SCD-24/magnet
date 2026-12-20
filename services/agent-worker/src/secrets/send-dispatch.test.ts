@@ -21,7 +21,6 @@ import { runToolUses } from '../activities/tools.js';
 import type { ToolContext } from '../activities/tools.js';
 import type { GuardClient } from '../guard/client.js';
 
-/** The send tool as tool-mcp-registry describes it: url names the destination, no handle. */
 const SEND: AgentTool = {
   ...{ modelName: 'secrets__send', toolRef: 'secrets@1:send', toolId: 'secrets', version: 1 },
   ...{ action: 'send', description: 'sends', inputSchema: { type: 'object' } },

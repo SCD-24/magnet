@@ -1,5 +1,3 @@
-//! Policy Guard: the single authority for agent actions.
-
 pub mod api;
 pub mod clients;
 pub mod config;

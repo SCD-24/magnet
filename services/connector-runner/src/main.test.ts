@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { start } from './main.js';
 
-// start() serves plaintext gRPC (no GRPC_TLS_*): opt in to the dev-only mode.
 beforeEach(() => {
   vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
 });

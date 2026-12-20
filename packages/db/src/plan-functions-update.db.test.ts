@@ -31,7 +31,6 @@ interface Plan {
   id: string;
 }
 
-/** Creates a plan from a fresh task of AGENT; `inheritedTaint` taints that task. */
 async function start(
   c: pg.Client,
   extra: PlanArgs = {},
@@ -42,28 +41,23 @@ async function start(
   return { task, id: res.plan.id };
 }
 
-/** Updates `plan` from its creating task and returns the summary. */
 async function update(c: pg.Client, plan: Plan, args: PlanArgs): Promise<PlanSummary> {
   return (await callPlan(c, U, 'update', plan.task, { plan: plan.id, ...args })).plan;
 }
 
-/** Expects an update of `plan` from its creating task to be refused with `code`. */
 function refused(c: pg.Client, plan: Plan, args: PlanArgs, code: string): Promise<void> {
   const call = { fn: 'update' as const, taskId: plan.task, args: { plan: plan.id, ...args } };
   return expectRefused(c, U, call, code);
 }
 
-/** Sets columns of the plan row as the table owner. */
 async function setPlan(c: pg.Client, plan: Plan, set: string): Promise<void> {
   await asOwner(c, U, `UPDATE runtime.plan SET ${set} WHERE id = $1`, [plan.id]);
 }
 
-/** `task id -> status` of a summary. */
 function statuses(summary: PlanSummary): Record<string, string> {
   return Object.fromEntries(summary.tasks.map((task) => [task.id, task.status]));
 }
 
-/** `task id -> tainted` of the plan's task rows. */
 async function taskTaints(c: pg.Client, plan: Plan): Promise<Record<string, unknown>> {
   const rows = await readPlanTasks(c, U, plan.id);
   return Object.fromEntries(rows.map((row) => [row['id'] as string, row['tainted']]));
@@ -277,7 +271,6 @@ describe.skipIf(!dbUrl)('plan functions: update (0179, integration)', () => {
     await planTx(async (c) => {
       const plan = await start(c, { risk: { deletes_data: true } });
       await setPlan(c, plan, 'approved_at = now()');
-      // 0184 part F: a fingerprinted field (goal) change clears the approval.
       expect((await update(c, plan, { goal: 'Reworded.' })).approved).toBe(false);
       await setPlan(c, plan, 'approved_at = now()');
       expect((await readPlan(c, U, plan.id))['approved_at']).not.toBeNull();

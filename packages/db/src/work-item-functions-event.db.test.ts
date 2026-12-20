@@ -21,7 +21,6 @@ const EVENTS =
   "SELECT payload, source, trust, user_id FROM event_log.event WHERE type = 'work_item.transitioned' ORDER BY id";
 
 describe.skipIf(!dbUrl)('work-item functions: the transition event (0262, integration)', () => {
-  /** Runs one state change; returns the event it appended (exactly one). */
   async function transition(
     c: Parameters<typeof createItem>[0],
     setup: string,

@@ -1,13 +1,4 @@
 #!/usr/bin/env bash
-# Kind smoke check for the Temporal frontend mTLS and authorizer (#906, #946): a client with a certificate from
-# the CA the frontend trusts completes the handshake, one without a certificate or in plaintext is refused, the
-# Magnet authorizer (infra/temporal-server, enforce mode) lets each platform client do only what its policy
-# lists, and the platform's own Temporal clients (task-scheduler, agent-runtime, agent-worker) do not crash-loop.
-# Uses the admin-tools pod of the Temporal subchart as the CLI. Its default target is the internal frontend
-# (internode certificate, no Magnet authorizer), so every public-frontend call below overrides the address,
-# the server name and the client certificate; the service certificates are the <release>-<svc>-tls Secrets.
-# Usage: deploy/ci/check-temporal-tls.sh   (env: NAMESPACE, default magnet)
-# Needs: kubectl with access to the cluster, jq, base64.
 set -euo pipefail
 
 ns=${NAMESPACE:-magnet}
@@ -18,14 +9,9 @@ fe_name=temporal-frontend
 kubectl -n "$ns" rollout status "$tools" --timeout=120s
 kubectl -n "$ns" rollout status deploy/temporal-internal-frontend --timeout=120s
 
-# Client certificates and the CA, copied from the services' own <release>-<svc>-tls Secrets into the pod
-# (kubectl exec -i, never printed): the smoke CA signed them and the frontend certificate.
 certs=/tmp/magnet-check
 kubectl -n "$ns" exec "$tools" -- mkdir -p "$certs"
-# kubectl exec -i can exit 0 without delivering piped stdin (the WebSocket stream may close stdin before the
-# data is written, kubernetes/kubernetes#112834), which leaves an empty file the CLI later rejects ("failed to
-# find any PEM data"). So the Secret key must hold PEM data and every copy is checked by SHA-256 in the pod.
-put_secret() { # <svc> <secret key> <file in the pod>
+put_secret() {
   local b64 want got try
   b64=$(kubectl -n "$ns" get secret "magnet-$1-tls" -o json | jq -r --arg k "$2" '.data[$k] // empty') || {
     echo "::error::cannot read Secret magnet-$1-tls in namespace ${ns}"

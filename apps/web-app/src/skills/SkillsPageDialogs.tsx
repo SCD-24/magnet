@@ -4,7 +4,6 @@ import type { PageState } from './SkillsPage';
 import type { SkillItem } from './skillsApi';
 import type { SkillsState } from './useSkills';
 
-/** Confirmation text of Reset defaults. */
 export const RESET_DEFAULTS_TEXT =
   'Restore the built-in skills to their defaults? Your own skills are not changed.';
 
@@ -14,7 +13,6 @@ type ConfirmTexts = Pick<
 >;
 type Done = (text: string) => void;
 
-/** Texts and action of the Reset defaults confirmation. */
 function resetAllProps(skills: SkillsState, done: Done): ConfirmTexts {
   return {
     title: 'Reset defaults',
@@ -26,7 +24,6 @@ function resetAllProps(skills: SkillsState, done: Done): ConfirmTexts {
   };
 }
 
-/** Texts and action of resetting one built-in skill, or deleting one of the user's own. */
 function removeOneProps(skill: SkillItem, skills: SkillsState, done: Done): ConfirmTexts {
   const { builtin, name } = skill;
   const confirm = (): Promise<void> => skills.remove(skill.key);
@@ -50,14 +47,12 @@ function removeOneProps(skill: SkillItem, skills: SkillsState, done: Done): Conf
   };
 }
 
-/** What the dialogs of the Skills page need from it. */
 export interface DialogsProps {
   state: PageState;
   skills: SkillsState;
   onUnauthorized: () => void;
 }
 
-/** The editor of the open skill, or of a new one. */
 function EditorSlot({ state, skills, onUnauthorized }: DialogsProps) {
   const { editing } = state;
   if (!editing) return null;
@@ -77,11 +72,6 @@ function EditorSlot({ state, skills, onUnauthorized }: DialogsProps) {
   );
 }
 
-/**
- * The open dialog of the Skills page: the skill editor, or a reset or delete confirmation.
- * @param props - the page state, the skills and the unauthorized handler.
- * @returns the dialog, or nothing when none is open.
- */
 export function Dialogs(props: DialogsProps) {
   const { state, skills, onUnauthorized } = props;
   if (state.editing) return <EditorSlot {...props} />;

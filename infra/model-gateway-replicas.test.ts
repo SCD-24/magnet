@@ -20,7 +20,6 @@ interface Parsed {
   services?: Record<string, { replicas?: number; deploy?: { replicas?: number } }>;
 }
 
-/** Replicas model-gateway is configured with in one file; an unset value is a single replica. */
 function modelGatewayReplicas(text: string, kind: Kind): number {
   const svc = (parse(text) as Parsed | null)?.services?.['model-gateway'];
   const configured = kind === 'helm' ? svc?.replicas : svc?.deploy?.replicas;

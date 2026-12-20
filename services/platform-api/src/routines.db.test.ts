@@ -1,10 +1,3 @@
-/**
- * Routines API end to end over real Postgres RLS: CRUD round trip, timezone-aware next fire
- * time, optimistic concurrency, the per-user limit and cross-user isolation.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
- * the DB CI job.
- */
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -55,7 +48,6 @@ interface RoutineJson {
   delivery_room_id: string | null;
 }
 
-/** Local wall-clock hour and minute of an instant in a timezone. */
 function localTime(iso: string, timeZone: string): { hour: number; minute: number } {
   const parts = new Intl.DateTimeFormat('en-GB', {
     timeZone,
@@ -169,7 +161,6 @@ describe.skipIf(databaseUrl === undefined)('routines API (requires DATABASE_URL)
     const utc = await create({ name: 'utc', timezone: 'UTC' });
     expect(localTime(berlin.next_fire_at ?? '', 'Europe/Berlin')).toEqual({ hour: 9, minute: 0 });
     expect(localTime(utc.next_fire_at ?? '', 'UTC')).toEqual({ hour: 9, minute: 0 });
-    // Winter UTC+1 / summer UTC+2: the UTC hour tracks the zone's current offset.
     const utcHour = localTime(berlin.next_fire_at ?? '', 'UTC').hour;
     expect([7, 8]).toContain(utcHour);
   });
@@ -232,7 +223,6 @@ describe.skipIf(databaseUrl === undefined)('routines API (requires DATABASE_URL)
     expect(rows.find((r) => r.id === mine.id)?.name).toBe('private');
   });
 
-  /** Seed one routine task (and, when given, its end event) at minute `minute`. */
   async function seedTask(
     routineId: string,
     minute: number,
@@ -262,7 +252,6 @@ describe.skipIf(databaseUrl === undefined)('routines API (requires DATABASE_URL)
     return { taskId, threadId };
   }
 
-  /** Seed a routine.run.skipped event at minute `minute`; returns its id. */
   async function seedSkipped(routineId: string, minute: number, reason: string): Promise<string> {
     const startMs = BASE_TIME + minute * STEP_MS;
     const id = ulid(startMs);

@@ -1,18 +1,3 @@
-/**
- * The plan check routes (plan-checks.ts through plans.ts) over real Postgres RLS, called as a test
- * role that inherits platform_api_plans and platform_api_reader, like the deployed service role:
- * proposals decided on one request, another tenant's hash refused as unknown, a check switched
- * off and removed, and the "no checks" setting.
- *
- * Each test runs in one transaction that is always rolled back and takes the migration lock first,
- * as planTx (packages/db/src/__fixtures__/plan.ts, not exported to this service) does: other test
- * files re-apply the plan migrations, whose DDL locks the plan tables. The routes' own
- * transactions become savepoints. Rows are seeded as the store's owner, the way
- * packages/db/src/__fixtures__/repo-checks.ts seeds them (copied, not imported).
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { PlanChecksView, PlanDetail } from '@magnet/api-contract/plan-view';
@@ -23,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { dispatchPlans } from './plans.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const OWNER_ROLE = 'runtime_owner';
 const TEST_ROLE = 'platform_api_plan_checks_test';
@@ -38,7 +22,6 @@ const CREATE_ROLE_SQL = `DO $$ BEGIN
 END $$`;
 const PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, repo_label, request, goal)
   VALUES ($1, $2, $3, $4, 'team/app', 'Fix the parser.', 'The parser accepts empty input.')`;
-/** A pending proposal with the script hash and approval hash the store computes; returns the hash. */
 const PROPOSAL_SQL = `INSERT INTO runtime.repo_check_proposal (user_id, repo_key, approval_hash,
     check_id, tier, command, script_text, script_sha256, timeout_s, agent_id)
   SELECT $1, $2, runtime.repo_check_hash('fast', $4, h.sha, NULL, NULL, 600), $3, 'fast', $4, $5,
@@ -53,14 +36,12 @@ const CHECK_SQL = `INSERT INTO runtime.repo_check (user_id, repo_key, id, tier, 
 const PROPOSAL_STATE_SQL = `SELECT check_id, state FROM runtime.repo_check_proposal
   WHERE user_id = $1 ORDER BY check_id`;
 
-/** The routes' transaction statements, as savepoints of the test transaction. */
 const NESTED: Record<string, string> = {
   BEGIN: 'SAVEPOINT plan_checks',
   COMMIT: 'RELEASE SAVEPOINT plan_checks',
   ROLLBACK: 'ROLLBACK TO SAVEPOINT plan_checks',
 };
 
-/** A pool whose one client is the test transaction, switched to the test role. */
 function txPool(c: pg.Client): pg.Pool {
   const client = {
     query: (sql: string, params?: unknown[]) => c.query(NESTED[sql] ?? sql, params),
@@ -74,7 +55,6 @@ function txPool(c: pg.Client): pg.Pool {
   return { connect } as unknown as pg.Pool;
 }
 
-/** Runs `sql` as the store's owner under `user`; answers its rows. */
 async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[] = []) {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
@@ -82,7 +62,6 @@ async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[
   return (await c.query<Record<string, string>>(sql, params)).rows;
 }
 
-/** One tenant's repository: its plan, and seeds of its proposals and approved checks. */
 function seeder(c: pg.Client, user: string, repoKey: string) {
   const agent = ulid();
   const plan = async (): Promise<string> => {
@@ -98,7 +77,6 @@ function seeder(c: pg.Client, user: string, repoKey: string) {
   return { plan, proposal, check };
 }
 
-/** Calls a Plan route as `user` with the flag on; answers the status and the parsed body. */
 async function call(pool: pg.Pool, user: string, method: string, path: string, body?: unknown) {
   const raw = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
   const req = Object.assign(Readable.from(raw), {
@@ -120,7 +98,6 @@ describe.skipIf(databaseUrl === undefined)('Plan checks routes (requires DATABAS
   const repoKey = `git.example.org/${ulid()}`;
   let admin: pg.Pool;
 
-  /** Runs `fn` in a transaction that takes the migration lock first and is always rolled back. */
   async function planTx(fn: (c: pg.Client, pool: pg.Pool) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {
@@ -139,7 +116,6 @@ describe.skipIf(databaseUrl === undefined)('Plan checks routes (requires DATABAS
     await admin.query(CREATE_ROLE_SQL);
   });
   afterAll(async () => {
-    // The pool is unset when beforeAll failed; teardown must not throw over that setup error.
     await (admin as pg.Pool | undefined)?.end();
   });
 

@@ -25,7 +25,6 @@ const INSERT_SQL = `INSERT INTO runtime.sub_agent
    workspace_branch, workspace_base_sha, workspace_head_sha, workspace_state)
   VALUES ($1, $2, $2, $3, $3, $4, 1, 'n', 'b', '[]', 'running', $5, $6, $7, $8, $9, $10, $11, $12)`;
 
-/** The workspace fields of one sub-agent row. */
 interface Workspace {
   isolation: string;
   path: string | null;
@@ -48,14 +47,12 @@ const ISOLATED: Workspace = {
   state: 'ready',
 };
 
-/** Insert parameters for a row of tenant U with workspace `w`; returns them and the child task. */
 function rowParams(w: Workspace): { params: unknown[]; child: string } {
   const child = randomUlid();
   const params = [randomUlid(), U, randomUlid(), child, w.isolation, w.path, w.repo, w.kind];
   return { params: [...params, w.branch, w.baseSha, w.headSha, w.state], child };
 }
 
-/** Runs `fn` as runtime_service for tenant U, the migration lock taken first. */
 function serviceTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);

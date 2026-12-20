@@ -4,11 +4,9 @@ import { ClampedText } from './ClampedText';
 import { ProfileEditForm } from './ProfileEditForm';
 import { useProfileEditor, type ProfileEditor } from './useProfileEditor';
 
-/** Props of ProfileSection. */
 export interface ProfileSectionProps {
   api: Pick<Api, 'updateAgentProfile'>;
   agent: Agent;
-  /** Receives the agent the server returned after a save or a version conflict. */
   onSaved: (agent: Agent) => void;
   onUnauthorized: () => void;
 }
@@ -16,16 +14,13 @@ export interface ProfileSectionProps {
 const ARCHIVED_TEXT = "Archived agents can't be edited.";
 const UNSAVED_TEXT = 'You have unsaved profile edits.';
 const SAVED_TEXT = 'Profile saved';
-/** How long Profile saved stays in the live region. */
 const SAVED_VISIBLE_MS = 4000;
 
 interface ReadValueProps {
   label: string;
   value?: string;
   empty: string;
-  /** Extra class of a filled value. */
   tone?: string;
-  /** Shows the value clamped to four lines with Show all. */
   clamp?: boolean;
 }
 
@@ -68,7 +63,6 @@ function ReadMode({ editor, archived }: { editor: ProfileEditor; archived: boole
   );
 }
 
-/** Moves focus into the title when editing starts and back to Edit profile when it ends. */
 function useEditFocus(
   editing: boolean,
   titleInput: RefObject<HTMLInputElement | null>,
@@ -94,10 +88,6 @@ function EditButton(props: {
   );
 }
 
-/**
- * The text of the Profile saved live region: set on save, cleared after a while and on the next
- * edit (the editor drops justSaved then).
- */
 function useSavedText(justSaved: boolean): string {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -109,14 +99,11 @@ function useSavedText(justSaved: boolean): string {
   return justSaved && visible ? SAVED_TEXT : '';
 }
 
-/** Profile saved after a save, else the unsaved-edits line while a draft waits in read mode. */
 function useStatusText(editor: ProfileEditor): string {
   const saved = useSavedText(editor.justSaved);
   return saved || (editor.hasUnsaved ? UNSAVED_TEXT : '');
 }
 
-/** Mounted for the whole section lifetime, empty until a save or until the draft is left unsaved:
- * screen readers skip a live region that appears already holding its text. */
 function SavedStatus({ text }: { text: string }) {
   return (
     <p role="status" className="settings-status profile-status">
@@ -125,13 +112,6 @@ function SavedStatus({ text }: { text: string }) {
   );
 }
 
-/**
- * Profile of one agent: title, description and instructions, read-only until Edit profile is
- * pressed. Saving sends only the changed fields with the agent's version; a conflict keeps the
- * draft on top of the newer copy. Archived agents are read-only.
- * @param props - backend, the agent and the callbacks.
- * @returns the section.
- */
 export function ProfileSection({ api, agent, onSaved, onUnauthorized }: ProfileSectionProps) {
   const editor = useProfileEditor({ agent, api, onSaved, onUnauthorized });
   const titleInput = useRef<HTMLInputElement>(null);

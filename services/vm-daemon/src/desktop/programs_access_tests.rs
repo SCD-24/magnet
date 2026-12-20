@@ -1,6 +1,3 @@
-//! Tests of who may reach a program: the takeover and broken-desktop gates, the units a stop can
-//! touch, the uid a log is read with, and the log wrapper.
-
 use std::sync::Arc;
 
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
@@ -205,7 +202,6 @@ async fn stop_all_stops_every_loaded_program() {
     assert!(m.stop_all_programs("bad").await.is_err());
 }
 
-/// A `Desktop` server over `host` behind the real mTLS listener; returns its port.
 async fn serve_desktop(ca: &TestCa, host: &Arc<FakeHost>) -> u16 {
     let m = Arc::new(DesktopManager::new(host.clone(), DesktopConfig::default()));
     let keys = Arc::new(TrustedKeys::new(None));
@@ -274,8 +270,6 @@ async fn stop_agent_programs_refuses_every_caller_but_the_runtime() {
             "{uri}"
         );
     }
-    // A local process in the guest trusts the CA at best, but holds no client certificate: the
-    // listener ends the handshake before any handler runs.
     let anonymous = ClientTlsConfig::new()
         .ca_certificate(Certificate::from_pem(ca.ca_pem()))
         .domain_name(TEST_DNS_NAME);
@@ -342,7 +336,6 @@ async fn the_largest_log_result_fits_the_daemon_result_cap() {
     assert_eq!(json_of(&out)["truncated"], true);
 }
 
-/// Runs the real wrapper with `/bin/sh`, with this log segment size.
 fn run_wrapper(command: &str, segment: u32) -> (i32, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let log_dir = dir.path().join("logs");

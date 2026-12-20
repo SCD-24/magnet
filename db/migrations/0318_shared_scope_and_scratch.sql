@@ -1,12 +1,3 @@
--- Owning component: computer-runtime (schema computer; additive, idempotent).
---
--- 1. computer.agent_in_room(user, agent, room): whether the agent is a current member of a
---    non-archived room of that user (runtime.room / runtime.room_member, 0030). A SECURITY DEFINER
---    function hands out only that answer, so computer_service gets no read of rooms. As 0090, rows
---    stay filtered by the tables' own tenant_isolation on app.user_id: the caller sets it, and
---    without it, or for another user's id, the answer is false.
--- 2. computer.scratch_clear_pending: one row per scratch-folder wipe owed to a sleeping VM. Same
---    owner, row-level security and grants as computer.agent_wake (0154); a VM's rows go with it.
 GRANT USAGE ON SCHEMA runtime TO computer_owner;
 GRANT SELECT (id, user_id, archived_at) ON runtime.room TO computer_owner;
 GRANT SELECT (room_id, user_id, agent_id) ON runtime.room_member TO computer_owner;
@@ -46,6 +37,5 @@ CREATE POLICY tenant_isolation ON computer.scratch_clear_pending
   WITH CHECK (user_id = current_setting('app.user_id', true));
 GRANT SELECT, INSERT, UPDATE, DELETE ON computer.scratch_clear_pending TO computer_service;
 
--- The ON DELETE CASCADE from computer.vm and the per-VM lookup when it wakes.
 CREATE INDEX IF NOT EXISTS scratch_clear_pending_vm_idx
   ON computer.scratch_clear_pending (vm_id);

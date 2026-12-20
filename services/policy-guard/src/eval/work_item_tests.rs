@@ -1,7 +1,3 @@
-//! Evaluation tests for the worker-executed `work_item@` tool on `internal:work_item` (ADR 0003,
-//! WP3): the exact-ref rule, the judge skips, the pairing with its destination, the taint ASK on a
-//! write with no exemption and its lift in enforce only, and the labels a read writes.
-
 use serde_json::{json, Value};
 
 use super::work_item::{
@@ -39,7 +35,6 @@ const JUDGES: [JudgeResult; 4] = [
     JudgeResult::Block,
 ];
 
-/// A work-item call; `destination` and `domains` default to the legitimate pairing.
 struct ItemCase {
     tool_ref: &'static str,
     destination: &'static str,
@@ -50,7 +45,6 @@ struct ItemCase {
 }
 
 impl ItemCase {
-    /// `tool_ref` at its catalogue risk class: READ for show and list, a reversible write else.
     fn new(tool_ref: &'static str) -> Self {
         let risk = if is_work_item_read(tool_ref) {
             RiskClass::Read
@@ -79,7 +73,6 @@ impl ItemCase {
         let g = Grant {
             mode: GrantMode::Allow,
             limits: Value::Null,
-            // Every action named here, so the grant gate passes and the destination check decides.
             actions: Some(
                 crate::eval::every_test_actions()
                     .into_iter()
@@ -120,7 +113,6 @@ impl ItemCase {
         self.with_ctx(|ctx| evaluate(ctx, judge))
     }
 
-    /// The decision after the handler's hand-off lift in `gate_mode`.
     fn eval_lifted(&self, gate_mode: GateMode, judge: JudgeResult) -> Decision {
         self.with_ctx(|ctx| lift_room_post(gate_mode, ctx, evaluate(ctx, judge)))
     }
@@ -193,7 +185,6 @@ fn an_untainted_read_or_write_skips_the_judge() {
 
 #[test]
 fn a_mismatched_risk_class_gets_no_skip() {
-    // A write labelled READ, or a read labelled a write, takes no skip: the judge decides.
     for tool_ref in [WORK_ITEM_SHOW_REF, WORK_ITEM_CREATE_REF] {
         let mut c = ItemCase::new(tool_ref);
         c.risk = if c.risk == RiskClass::Read {
@@ -232,9 +223,6 @@ fn a_proactive_task_cannot_write_an_item() {
 
 #[test]
 fn an_unknown_action_or_version_is_invalid() {
-    // The refs with an action reach the destination check; `work_item@` and `work_item` name no
-    // action, so the grant gate blocks them first (`the_accepted_pairing_is_internal_runtime`
-    // covers them as well).
     let invalid = (Outcome::Block, STAGE_HARD, "destination_invalid");
     for tool_ref in INVALID[..4].iter().copied() {
         let mut c = ItemCase::new(tool_ref);
@@ -269,7 +257,6 @@ fn a_wrong_destination_or_pairing_is_invalid() {
             assert_eq!(verdict(&d), invalid, "{} {:?}", c.tool_ref, c.domains);
         }
     }
-    // Another tool on the work-item destination.
     let mut plan_on_item = ItemCase::new(WORK_ITEM_SHOW_REF);
     plan_on_item.tool_ref = "plan@1:show";
     assert_eq!(verdict(&plan_on_item.eval(JudgeResult::Allow)), invalid);
@@ -289,8 +276,6 @@ fn the_accepted_pairing_is_internal_runtime() {
 
 #[test]
 fn a_tainted_write_asks_and_only_enforce_lifts_it() {
-    // No taint exemption for `internal:work_item` (ADR 0003): the taint ASK stays in every gate
-    // mode, and only the hand-off lift in enforce turns it into an ALLOW.
     for tool_ref in WRITES {
         let c = ItemCase::tainted(tool_ref);
         for judge in JUDGES {
@@ -353,7 +338,6 @@ fn the_lift_leaves_other_decisions_and_refs_alone() {
     let c = ItemCase::tainted(WORK_ITEM_STATE_REF);
     let kept = c.with_ctx(|ctx| lift_room_post(GateMode::Enforce, ctx, rule_ask.clone()));
     assert_eq!(verdict(&kept), verdict(&rule_ask));
-    // A read, an invalid ref or another version is never lifted, even with a taint ASK in hand.
     for tool_ref in READS.into_iter().chain(INVALID) {
         let mut c = ItemCase::tainted(WORK_ITEM_STATE_REF);
         c.tool_ref = tool_ref;
@@ -386,7 +370,6 @@ fn show_and_list_label_the_task_web_only_in_enforce() {
             );
         }
     }
-    // An invalid READ-risk ref is not worker-executed, so it falls to the generic read rule.
     assert_eq!(
         labels_to_write(
             "work_item@2:show",

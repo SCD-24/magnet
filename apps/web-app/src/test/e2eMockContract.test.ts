@@ -1,9 +1,3 @@
-/**
- * Guards the Playwright mock server against drifting from the web app's zod schemas: each
- * mock route that has a schema (rooms list/detail, routines list, routine runs) must answer
- * 200 with a body the schema accepts. Routes with no zod schema (approvals, channel
- * identities, model providers, etc.) are out of scope.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
 import { AgentPin, AgentPins, RetrievalStatus } from '@magnet/api-contract/retrieval';
@@ -11,7 +5,6 @@ import { AgentSkillList, Skill, SkillList } from '@magnet/api-contract/skills';
 import { AgentSetupState, SetupItem, SetupList, SetupPreview } from '@magnet/api-contract/setups';
 import { PlanChecksView, PlanDetail, PlanList } from '@magnet/api-contract/plan-view';
 import { z, type ZodType } from 'zod';
-// A relative path: the web app's jest and vite configs do not map this contract entry.
 import { SecretSummary } from '../../../../packages/api-contract/src/secrets';
 import { AGENT_A_ID, AGENT_B_ID, AGENT_C_ID, fixtureId } from '../../e2e/mock/ids.js';
 import { handleAgentTemplates, resetAgentTemplates } from '../../e2e/mock/agentTemplates.js';
@@ -28,7 +21,6 @@ import { RoutineRunsPage, RoutinesPage } from '../routinesApi';
 
 type Handle = (req: IncomingMessage, res: ServerResponse, url: URL) => boolean;
 
-/** Calls a handler with a fake GET and returns the recorded status and parsed JSON body. */
 function get(handle: Handle, path: string): { status: number; body: unknown } {
   let status = 0;
   let raw = '';
@@ -47,7 +39,6 @@ function get(handle: Handle, path: string): { status: number; body: unknown } {
   return { status, body: JSON.parse(raw) };
 }
 
-/** Sends a JSON write to the rooms handler; resolves with the recorded status and body. */
 function write(method: string, path: string, body: unknown, defaultAgentId?: string) {
   return new Promise<{ status: number; body: Record<string, unknown> }>((resolve) => {
     let status = 0;
@@ -69,7 +60,6 @@ function write(method: string, path: string, body: unknown, defaultAgentId?: str
   });
 }
 
-/** Sends a JSON write to any handler; resolves with the recorded status and raw body text. */
 function send(handle: Handle, method: string, path: string, body?: unknown) {
   return new Promise<{ status: number; body: unknown }>((resolve) => {
     let status = 0;
@@ -308,7 +298,6 @@ describe('e2e mock server matches the web app schemas', () => {
   describe('knowledge routes (retrieval and pins)', () => {
     const pins = `/v1/agents/${AGENT_A_ID}/pins`;
 
-    /** Pins a typed text to the fixture agent; resolves with the pin's id. */
     async function pinText(): Promise<string> {
       const made = await send(handleKnowledge, 'POST', pins, { title: 'Notes', text: 'Short.' });
       return AgentPin.parse(made.body).id;

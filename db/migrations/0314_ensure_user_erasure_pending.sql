@@ -1,18 +1,3 @@
--- Owning component: operational-store (schema registry; account erasure sign-in block for Platform
--- API, additive, idempotent). Refs #1430 (E2 slice 2, part 2).
--- registry.ensure_user is what Platform API's gate reads. For an existing user it returned the
--- STORED account status, so an account with an open erasure request (pending or running, 0310)
--- stayed 'approved' there while registry.get_account_status already answered 'erasure_pending'
--- (0313). It now returns registry.get_account_status(user), so the two readers agree. The status
--- is still derived and never stored: a cancel lifts it on the next call, and an admin approve or
--- restore cannot lift it. A user created by this call has no request, so the insert path is
--- unchanged. Same signature, return shape, owner, SECURITY DEFINER, search_path and EXECUTE grants
--- as 0251; the body is the 0251 body with the one RETURN QUERY changed.
--- get_account_status is owned by registry_owner and reads registry.erasure_request through the
--- SELECT-only policy of 0313, so no role gains anything: registry_service still cannot read the
--- table.
--- Locks: CREATE OR REPLACE FUNCTION locks no table.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION registry.ensure_user(

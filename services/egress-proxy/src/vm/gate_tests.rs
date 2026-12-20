@@ -1,5 +1,3 @@
-//! Enforcing gate against a fake Guard: what it refuses, raises, caches and cuts.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -46,7 +44,6 @@ pub(crate) enum Reply<T> {
     Hang,
 }
 
-/// Answers as scripted; raises at most one card, as the Guard does per agent, run and host.
 pub(crate) struct FakeGuard {
     check: Mutex<Reply<GuardAnswer>>,
     raise: Mutex<Reply<EgressApprovalResult>>,
@@ -84,7 +81,6 @@ impl FakeGuard {
         *self.delay.lock().unwrap() = delay;
     }
 
-    /// The host of the latest shadow-mode check.
     pub(super) fn last_host(&self) -> String {
         self.last_host.lock().unwrap().clone()
     }
@@ -98,7 +94,7 @@ impl FakeGuard {
     }
 }
 
-#[allow(clippy::result_large_err)] // `Status` is what the trait it serves returns.
+#[allow(clippy::result_large_err)]
 async fn reply<T: Copy>(reply: Reply<T>) -> Result<T, Status> {
     match reply {
         Reply::Say(v) => Ok(v),
@@ -137,7 +133,6 @@ impl GateBackend for FakeGuard {
     }
 }
 
-/// So a shadow-mode test can run the real checker against the same script.
 #[tonic::async_trait]
 impl EgressCheck for FakeGuard {
     async fn check(&self, _: &str, _: &str, host: &str) -> Result<EgressDecision, Status> {

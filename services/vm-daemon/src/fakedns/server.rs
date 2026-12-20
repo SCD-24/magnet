@@ -1,5 +1,3 @@
-//! The UDP and TCP servers of the stub, on the loopback sockets it is given.
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -11,17 +9,12 @@ use tokio::task::JoinSet;
 
 use super::{answer, FakeDns};
 
-/// Largest UDP query; a bigger datagram is dropped.
 pub const MAX_UDP: usize = 512;
-/// Largest TCP query (after its 2-byte length); a bigger one closes the connection.
 pub const MAX_TCP: usize = 1024;
-/// Most TCP connections served at once; one over the cap is closed at once.
 pub const MAX_TCP_CONNECTIONS: usize = 16;
-/// Longest wait for the next query on a TCP connection before it is closed.
 pub const TCP_IDLE: Duration = Duration::from_secs(5);
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
-/// Answers DNS queries on `udp` and `tcp` from `map` until the task is dropped.
 pub async fn serve(map: FakeDns, udp: UdpSocket, tcp: TcpListener) {
     tokio::join!(serve_udp(map.clone(), udp), serve_tcp(map, tcp));
 }
@@ -69,7 +62,6 @@ async fn serve_tcp(map: FakeDns, tcp: TcpListener) {
     }
 }
 
-/// Serves `stream` when a slot is free; otherwise dropping it closes it.
 fn admit(map: &FakeDns, stream: TcpStream, permits: &Arc<Semaphore>, conns: &mut JoinSet<()>) {
     if let Ok(permit) = permits.clone().try_acquire_owned() {
         conns.spawn(serve_conn(map.clone(), stream, permit));
@@ -81,7 +73,6 @@ fn admit(map: &FakeDns, stream: TcpStream, permits: &Arc<Semaphore>, conns: &mut
     }
 }
 
-/// Answers length-prefixed queries on `stream` until it ends, idles, or sends a bad frame.
 async fn serve_conn(map: FakeDns, mut stream: TcpStream, _permit: OwnedSemaphorePermit) {
     let mut buf = [0u8; MAX_TCP];
     while let Ok(Some(n)) = tokio::time::timeout(TCP_IDLE, read_frame(&mut stream, &mut buf)).await

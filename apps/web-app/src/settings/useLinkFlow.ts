@@ -9,20 +9,17 @@ const EMPTY_CODE = 'Enter the code the bot sent you.';
 const BAD_CODE = 'Codes have 8 letters and numbers. Check yours and try again.';
 const STEP_UP_NOTE = "Confirm it's you to finish linking…";
 
-/** Props of the link flow. */
 export interface LinkFlowProps {
   api: Api;
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
   onLinked: () => void;
-  /** Code to re-enter after returning from a step-up redirect. */
   initialCode?: string;
 }
 
 interface LinkState {
   code: string;
   preview: ChannelLinkPreview | null;
-  /** The exact code that produced `preview`; Confirm submits this. */
   previewCode: string;
   error: string;
   status: string;
@@ -31,7 +28,6 @@ interface LinkState {
 
 type Patch = (change: Partial<LinkState>) => void;
 
-/** What useLinkFlow returns. */
 export interface LinkFlow extends LinkState {
   setCode: (code: string) => void;
   check: () => void;
@@ -106,18 +102,12 @@ function previewer(props: LinkFlowProps, code: string, seq: { current: number },
         const preview = await props.api.previewChannelLink(code);
         if (mine === seq.current) patch({ preview, previewCode: code });
       } catch (error) {
-        // A failure for a code the user has since edited is stale: drop it.
         if (mine === seq.current) throw error;
       }
     });
   };
 }
 
-/**
- * State machine of linking: enter code, preview, confirm (with step-up when required).
- * @param props - backend, step-up trigger and callbacks.
- * @returns state and actions.
- */
 export function useLinkFlow(props: LinkFlowProps): LinkFlow {
   const { initialCode = '' } = props;
   const seq = useRef(0);

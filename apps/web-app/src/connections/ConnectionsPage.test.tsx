@@ -107,7 +107,6 @@ function fill(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 }
 
-/** Opens the dialog, fills the details and previews; resolves on the review step. */
 async function openReview(key = '') {
   fireEvent.click(screen.getByRole('button', { name: 'Add connector' }));
   fill('Server address', 'https://mcp.tracker.example/mcp');

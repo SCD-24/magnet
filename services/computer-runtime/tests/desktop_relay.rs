@@ -1,5 +1,3 @@
-//! The runtime's relay to a stub VM daemon over mTLS: a key push, then the input with its token;
-//! and the desktop stream with the viewer's control tokens.
 mod common;
 
 use std::sync::{Arc, Mutex};
@@ -41,7 +39,6 @@ use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
 use tonic::transport::Server;
 use tonic::{Code, Request, Response, Status, Streaming};
 
-/// What the stub daemon was sent, in order.
 #[derive(Debug, Clone, PartialEq)]
 enum Seen {
     Keys(ProtoKeySet),
@@ -52,19 +49,15 @@ enum Seen {
     LogMarks(GetProgramLogMarksRequest),
 }
 
-/// How the stub daemon fails an input.
 type FailInput = fn() -> Status;
 
-/// A VM daemon that records key pushes and inputs and refuses them with the given messages.
 #[derive(Clone, Default)]
 struct StubDaemon {
     seen: Arc<Mutex<Vec<Seen>>>,
     recorded: Arc<Notify>,
     refuse_keys: Option<&'static str>,
     refuse_input: Option<&'static str>,
-    /// What the daemon does with each input instead of carrying it out.
     fail_input: Arc<Mutex<Option<FailInput>>>,
-    /// Bytes of output the daemon answers each input with.
     result_len: usize,
 }
 
@@ -78,7 +71,6 @@ impl StubDaemon {
         self.recorded.notify_one();
     }
 
-    /// What the daemon was sent once it holds `n` messages, or after 5 s, whichever is first.
     async fn wait_for(&self, n: usize) -> Vec<Seen> {
         let enough = async {
             while self.seen().len() < n {
@@ -345,7 +337,6 @@ fn mtls(ca: &TestCa, uri: &str) -> MtlsConfig {
     MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
 }
 
-/// The runtime's key state as the guard's push leaves it: one key and an opaque signed set.
 fn published_keys() -> Arc<KeyState> {
     let key = PublicKey {
         kid: "guard-1".into(),
@@ -365,7 +356,6 @@ fn published_keys() -> Arc<KeyState> {
     Arc::new(state)
 }
 
-/// A lifecycle executing actions through a `GrpcDesktopDriver` against `daemon`.
 struct Relay {
     lifecycle: Arc<Lifecycle>,
     desktops: Arc<GrpcDesktopDriver>,
@@ -426,7 +416,6 @@ async fn relay(daemon: &StubDaemon) -> Relay {
     }
 }
 
-/// The click `request()` names, with a destination and credential handle to relay.
 fn click() -> ActionRequest {
     ActionRequest {
         destination: "https://example.test".into(),
@@ -441,7 +430,6 @@ async fn execute(r: &Relay, req: &ActionRequest) -> Result<(), Status> {
     r.lifecycle.execute_action(req, &input).await.map(|_| ())
 }
 
-/// The input the daemon must get for `req` on display 1.
 fn expected_input(req: &ActionRequest) -> AgentInputRequest {
     AgentInputRequest {
         agent_id: AGENT.into(),
@@ -564,7 +552,6 @@ async fn a_refused_key_push_still_sends_the_input() {
 
 #[tokio::test]
 async fn an_output_of_the_full_result_cap_decodes_and_is_passed_on() {
-    // Over tonic's default 4 MiB decode limit once framed: the driver must raise it.
     let daemon = StubDaemon {
         result_len: MAX_RESULT_BYTES,
         ..StubDaemon::default()
@@ -607,13 +594,10 @@ async fn a_daemon_refusal_consumes_the_decision_as_execution_failed() {
     }
 }
 
-/// Kills the stub's call, so the client sees a broken call and no answer from the daemon.
 fn break_the_call() -> Status {
     panic!("the stub daemon dies mid-input")
 }
 
-/// The daemon's own answer and a broken call, over the wire: `daemon_answered_failure`'s table has
-/// the codes tonic's client makes from HTTP/2 errors.
 #[tokio::test]
 async fn only_the_daemons_own_answer_counts_as_a_failed_input() {
     let cases: [(FailInput, bool); 2] = [
@@ -653,7 +637,6 @@ async fn only_the_daemons_own_answer_counts_as_a_failed_input() {
     }
 }
 
-/// What the stub daemon gets for a stream message: the first names the agent.
 fn to_daemon(agent_id: &str, data: &[u8], control_token: &str) -> Seen {
     let (agent_id, data, control_token) = (agent_id.into(), data.to_vec(), control_token.into());
     Seen::Stream(StreamDesktopRequest {
@@ -663,7 +646,6 @@ fn to_daemon(agent_id: &str, data: &[u8], control_token: &str) -> Seen {
     })
 }
 
-/// What the viewer sends on `OpenStream`: the first names the user and agent.
 fn from_viewer(user_id: &str, agent_id: &str, data: &[u8], token: &str) -> OpenStreamRequest {
     let (user_id, agent_id, control_token) = (user_id.into(), agent_id.into(), token.into());
     OpenStreamRequest {

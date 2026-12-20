@@ -3,13 +3,11 @@ import type { AccountDecision, DecisionsPage } from './adminApi';
 
 export const FORBIDDEN_TEXT = 'You need admin access.';
 
-/** Message of a failed load: the 403 text, else a generic one with Retry. */
 export function errorText(error: unknown): string {
   const forbidden = error instanceof ApiError && error.status === HTTP_FORBIDDEN;
   return forbidden ? FORBIDDEN_TEXT : "Couldn't load decisions.";
 }
 
-/** What the Activity section renders, plus its two actions. */
 export interface ActivityState {
   rows: AccountDecision[];
   loading: boolean;
@@ -22,7 +20,6 @@ export interface ActivityState {
   showOlder: () => void;
 }
 
-/** Raw load state kept by the reducer. */
 export interface ActivityData {
   rows: AccountDecision[];
   next: string | null;
@@ -32,7 +29,6 @@ export interface ActivityData {
   announce: string;
 }
 
-/** Events the reducer understands. */
 export type ActivityAction =
   | { type: 'start' }
   | { type: 'page'; page: DecisionsPage; older: boolean }
@@ -47,12 +43,6 @@ export const INITIAL: ActivityData = {
   announce: '',
 };
 
-/**
- * Pure merge/error reducer: a page appends to the rows; a failure keeps rows already loaded.
- * @param state - the current data.
- * @param action - what happened.
- * @returns the next data.
- */
 export function reduce(state: ActivityData, action: ActivityAction): ActivityData {
   switch (action.type) {
     case 'start':
@@ -73,11 +63,6 @@ export function reduce(state: ActivityData, action: ActivityAction): ActivityDat
   }
 }
 
-/**
- * Derives the render state from the raw data.
- * @param d - the reducer data.
- * @returns everything except the actions.
- */
 export function view(d: ActivityData): Omit<ActivityState, 'retry' | 'showOlder'> {
   const failed = d.error !== null;
   return {

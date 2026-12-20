@@ -1,6 +1,3 @@
-//! When the development rules are on: exactly with a Guard client, never from
-//! an env switch, and the production refusal of `off` beside a Guard URL.
-
 use std::sync::Arc;
 
 use guard_proto::guard::v1::DevEgressMode;
@@ -12,7 +9,6 @@ use super::{VmConfig, NODE_ENV, VM_GATE_ALLOW_OFF_ENV, VM_GATE_MODE_ENV};
 
 const GUARD: &str = "https://guard.example.org:4201";
 
-/// Reads the configuration from `pairs` only.
 fn config(pairs: &[(&str, &str)]) -> Result<VmConfig, String> {
     let pairs: Vec<(String, String)> = pairs
         .iter()
@@ -21,12 +17,10 @@ fn config(pairs: &[(&str, &str)]) -> Result<VmConfig, String> {
     VmConfig::from_vars(move |key| pairs.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone()))
 }
 
-/// A development gate over a fake Guard, as the binary attaches it.
 fn guard() -> Arc<dyn DevGate> {
     Arc::new(FakeDev::new(Ok(DevEgressMode::None)).gate())
 }
 
-/// `pairs` read, then a Guard client attached as `main.rs` does.
 fn with_guard(pairs: &[(&str, &str)]) -> VmConfig {
     let mut cfg = config(pairs).unwrap();
     cfg.attach_dev_gate(guard());

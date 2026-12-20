@@ -5,12 +5,6 @@ import {
   RESTART_ROUTINE_TEXT,
 } from './computerRestartNote';
 
-/**
- * Wording that says or implies the computer is up. `computer.restore_fell_back` can be appended
- * before the desktop-ready step fails (infosec-mag's note on #182), so the notice may sit in a
- * thread whose computer never came up: it reports what happened to the old state, never the state
- * now. Bare "running" is allowed, as in "running programs were lost"; only the claims are matched.
- */
 const CLAIMS_COMPUTER_IS_UP =
   /\b(now|again|ready|back|online|available|working|resumed|up and running|is running|are running|running again|is up|is started|has started)\b/i;
 
@@ -41,7 +35,6 @@ describe('computer restart note copy', () => {
   });
 
   it('says only what is true of the routine cold boot: windows closed, home folder kept', () => {
-    // Files outside /home live on the root disk, which a cold boot may replace from the image.
     expect(RESTART_ROUTINE_TEXT).toBe(
       'Your computer restarted for a routine security refresh. Open windows were closed. Files in your home folder are kept.',
     );
@@ -51,7 +44,6 @@ describe('computer restart note copy', () => {
     'names no snapshot and no reason code: %s',
     (text) => {
       expect(text.toLowerCase()).not.toContain('snapshot');
-      // The note reasons and the computer.restore_fell_back reasons (runtime-contracts).
       const codes = [
         RESTART_FALLBACK_REASON,
         RESTART_ROUTINE_REASON,

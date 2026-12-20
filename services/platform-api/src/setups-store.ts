@@ -4,7 +4,6 @@ import type { BuiltinSetup } from '@magnet/api-contract/setups';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 
-/** One of the user's saved setups (a row of runtime.user_setup). */
 export interface SavedSetup {
   key: string;
   title: string;
@@ -14,13 +13,11 @@ export interface SavedSetup {
   subAgents: boolean;
 }
 
-/** A setup an agent can be set up with: a built-in or one of the caller's saved setups. */
 export interface ResolvedSetup {
   key: string;
   builtin: boolean;
   title: string;
   description: string;
-  /** 'user-defaults' means the caller's new-agent tool defaults. */
   tools: 'user-defaults' | readonly AgentToolGrant[];
   skills: readonly string[];
   subAgents: boolean;
@@ -35,7 +32,6 @@ interface SetupRow {
   sub_agents: boolean;
 }
 
-/** Prefix of a saved setup's key. */
 const CUSTOM_SETUP_PREFIX = 'custom-';
 const COLUMNS = 'key, title, description, tools, skills, sub_agents';
 const OWN = "user_id = current_setting('app.user_id', true)";
@@ -57,20 +53,10 @@ const toSaved = (r: SetupRow): SavedSetup => ({
   subAgents: r.sub_agents,
 });
 
-/**
- * The user's saved setups, oldest first.
- * @param client - a client running under the user's RLS context.
- */
 export async function readSetups(client: pg.PoolClient): Promise<SavedSetup[]> {
   return (await client.query<SetupRow>(ROWS_SQL)).rows.map(toSaved);
 }
 
-/**
- * One saved setup of the user.
- * @param client - a client running under the user's RLS context.
- * @param key - a saved setup key.
- * @returns the setup, or undefined when the user has none with that key.
- */
 export async function readSetup(
   client: pg.PoolClient,
   key: string,
@@ -80,14 +66,6 @@ export async function readSetup(
   return row === undefined ? undefined : toSaved(row);
 }
 
-/**
- * Save a setup under a per-user transaction lock, so concurrent saves cannot pass the limit
- * together.
- * @param client - a client running under the user's RLS context, inside its transaction.
- * @param userId - tenant ULID (names the lock).
- * @param setup - the setup's texts, grants, skills and sub-agent setting.
- * @returns the saved setup, or null when the user already has MAX_SAVED_SETUPS.
- */
 export async function createSetup(
   client: pg.PoolClient,
   userId: string,
@@ -103,24 +81,11 @@ export async function createSetup(
   return { key, ...setup };
 }
 
-/**
- * Delete one saved setup of the user. Agents that applied it keep their recorded setup.
- * @param client - a client running under the user's RLS context.
- * @param key - the setup key.
- * @returns whether a row was deleted.
- */
 export async function deleteSetup(client: pg.PoolClient, key: string): Promise<boolean> {
   if (!CustomSetupKey.safeParse(key).success) return false;
   return ((await client.query(DELETE_SQL, [key])).rowCount ?? 0) > 0;
 }
 
-/**
- * The setup with a key: one of `builtins`, else the caller's saved setup.
- * @param client - a client running under the user's RLS context.
- * @param key - a setup key.
- * @param builtins - the built-in setups to resolve against.
- * @returns the setup, or undefined for an unknown key.
- */
 export async function resolveSetup(
   client: pg.PoolClient,
   key: string,

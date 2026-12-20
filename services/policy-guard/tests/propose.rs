@@ -1,4 +1,3 @@
-//! `ProposeAction` integration tests (DB-gated on `DATABASE_URL`, fake clients).
 mod common;
 
 use common::{connect, lazy_store, new_id, Harness, Seed, MESSAGE_TEXT_SHA256, MESSAGE_TOOL_REF};
@@ -53,7 +52,6 @@ async fn allowed_computer_action_is_recorded_but_never_dispatched() {
     seed.cleanup().await;
 }
 
-/// A `files@1:write` request against the `internal:files` destination (tainted when asked).
 fn files_request(
     seed: &Seed,
     destination: &str,
@@ -102,7 +100,6 @@ async fn other_internal_destinations_are_blocked() {
         .lock()
         .unwrap()
         .push(("files".into(), guard_proto::guard::v1::GrantMode::Allow));
-    // Taint never turns a hard-rule block into anything else: no other internal:* is exempt.
     for tainted in [false, true] {
         for dest in ["internal:other", "internal:files/x", "internal:"] {
             let req = files_request(&seed, dest, tainted);
@@ -110,7 +107,6 @@ async fn other_internal_destinations_are_blocked() {
             assert_eq!(out.outcome(), Outcome::Block, "{dest} tainted={tainted}");
         }
     }
-    // A non-runtime-executed tool may not use internal:files either.
     let mut req = seed.request();
     req.destination = "internal:files".into();
     let out = propose_action(&h.deps, &seed.agent, req).await.unwrap();
@@ -156,7 +152,6 @@ async fn tainted_http_write_still_asks() {
 
 const FETCH_URL: &str = "https://docs.example.org/page";
 
-/// A `web_fetch@1:fetch` request bound to `url`, proposed to `destination`.
 fn fetch_request(
     seed: &Seed,
     destination: &str,
@@ -171,7 +166,6 @@ fn fetch_request(
     req
 }
 
-/// Harness whose `web_fetch` is a wildcard tool with an allow grant.
 fn fetch_harness(pool: sqlx::PgPool, domains: &[&str]) -> Harness {
     let h = Harness::new(Store::from_pool(pool));
     h.principals
@@ -283,7 +277,6 @@ async fn taint_asks_for_write_and_allows_read_end_to_end() {
     seed.cleanup().await;
 }
 
-/// Proposes the default request and returns the request the executor received.
 async fn dispatched(read: bool) -> Option<(guard_proto::guard::v1::ExecuteRequest, Vec<u8>)> {
     let pool = connect().await?;
     let seed = Seed::new(pool.clone()).await;
@@ -495,7 +488,6 @@ async fn message_deny_rule_on_pinned_ref_ignores_request_tool_ref() {
     seed.cleanup().await;
 }
 
-/// A blocked or failed message leaves no approval, token or dispatch behind.
 async fn assert_no_side_effects(seed: &Seed, h: &Harness) {
     assert_eq!(seed.count_rows("policy.approval").await, 0);
     assert_eq!(seed.count_rows("policy.execution_token").await, 0);
@@ -567,8 +559,6 @@ async fn tainted_message_asks_at_the_taint_stage_while_untainted_is_allowed() {
     seed.cleanup().await;
 }
 
-/// A task the runtime routed carries the owner agent's active definition version (#350): an
-/// untainted MESSAGE proposal for it is ALLOW and the same with web taint is ASK `tainted_input`.
 #[tokio::test]
 async fn message_of_a_routed_task_with_a_pinned_version_allows_untainted_and_asks_tainted() {
     let Some(pool) = connect().await else { return };
@@ -594,8 +584,6 @@ async fn message_of_a_routed_task_with_a_pinned_version_allows_untainted_and_ask
     seed.cleanup().await;
 }
 
-/// A task woken by a tainted turn carries its taint in the store (#378): a MESSAGE proposal with an
-/// empty request taint is ASK `tainted_input` for it, and still ALLOW for an untainted task.
 #[tokio::test]
 async fn message_of_a_task_with_inherited_taint_asks_even_with_an_empty_request_taint() {
     let Some(pool) = connect().await else { return };
@@ -620,7 +608,6 @@ async fn message_of_a_task_with_inherited_taint_asks_even_with_an_empty_request_
     seed.cleanup().await;
 }
 
-/// The failure mode the runtime pinning prevents: a task without a version blocks every proposal.
 #[tokio::test]
 async fn message_of_a_task_without_a_pinned_version_is_blocked() {
     let Some(pool) = connect().await else { return };

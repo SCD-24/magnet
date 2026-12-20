@@ -1,24 +1,3 @@
--- Owning component: operational-store (per-thread state for slash commands; additive, idempotent).
--- One row per thread (an agent chat or a room: a room id is its thread id, 0030) holds what the
--- slash commands set on it: title, archive, goal, the compaction summary and the fork origin.
--- A missing row means none of these is set.
--- 1. runtime.thread_state, tenant-scoped like runtime.room (0030): RLS forced, tenant_isolation
---    on user_id, and the WITH CHECK also requires a non-NULL agent_id to be one of the user's
---    agents (agent_id is NULL for a room thread). The check reads registry.agent as the invoking
---    role, so both writers hold SELECT (id, owner_id) on it.
--- 2. summary_until: turns with created_at <= summary_until are replaced by summary when the
---    thread history is built for the model. parent_thread_id / parent_cutoff_at: a forked
---    thread shows its parent's history up to the cutoff.
--- 3. Writers, INSERT and UPDATE column-scoped: platform_api_threads (new role, one per feature
---    as for the other Platform API roles) inserts thread_id, user_id, agent_id, title,
---    archived_at, goal and parent_*, and updates title, archived_at, goal, parent_*, version and
---    updated_at; runtime_service (agent-runtime) inserts thread_id, user_id, agent_id, summary
---    and summary_until, and updates summary, summary_until, version and updated_at. Both read
---    whole rows. Rows are never deleted by a service role.
--- 4. Readers, SELECT column-scoped: memory_engine_reader reads the summary and fork columns (to
---    build a thread's turns); event_ingestion_writer reads thread_id, user_id and archived_at
---    (whether a thread is archived). Neither reads title or goal.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_threads') THEN
@@ -84,7 +63,6 @@ GRANT SELECT (thread_id, agent_id, summary, summary_until, parent_thread_id, par
   ON runtime.thread_state TO memory_engine_reader;
 GRANT SELECT (thread_id, user_id, archived_at) ON runtime.thread_state TO event_ingestion_writer;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

@@ -14,7 +14,6 @@ const PLAN = ulid();
 const THREAD = ulid();
 const AT = new Date('2026-01-01T00:00:00Z');
 
-/** A plan as the list query reads it: open, waiting on nothing, one live task. */
 const listRow = (extra: Record<string, unknown> = {}) => ({
   id: PLAN,
   agent_id: AGENT,
@@ -31,7 +30,6 @@ const listRow = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-/** The plan row as the detail query reads it. */
 const planRow = (extra: Record<string, unknown> = {}) => ({
   ...listRow(),
   repo_key: 'git.example.org/team/app',
@@ -87,14 +85,12 @@ interface Rows {
   plan?: unknown[];
   reviews?: unknown[];
   pendingPlans?: unknown[];
-  /** The gate row, the dev setting row, the newest block notice and the list-side gate needs. */
   gate?: unknown[];
   dev?: unknown[];
   notice?: unknown[];
   needs?: unknown[];
 }
 
-/** A pool whose queries answer by the table they read. */
 function pool(rows: Rows) {
   return fakePool({
     handler: (sql) => {
@@ -116,7 +112,6 @@ function pool(rows: Rows) {
 
 type ListWakes = (...args: unknown[]) => Promise<{ wakes: unknown[] }>;
 
-/** Deps with a computer client whose listWakes answers `listWakes`; none when it is undefined. */
 function deps(p: ReturnType<typeof fakePool>, listWakes?: ListWakes) {
   const calls = vi.fn(listWakes ?? (() => Promise.resolve({ wakes: [] })));
   const computer = { listWakes: calls } as unknown as Client<typeof Computer>;
@@ -124,7 +119,6 @@ function deps(p: ReturnType<typeof fakePool>, listWakes?: ListWakes) {
   return { d, calls };
 }
 
-/** Deps with the NATIVE_DEVELOPMENT flag on. */
 function flagged(p: ReturnType<typeof fakePool>, on = true): PlansDeps {
   return { pool: p.pool, nativeDevelopment: on };
 }

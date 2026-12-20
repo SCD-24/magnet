@@ -1,5 +1,3 @@
-//! The hardened git wrapper, `devflow git` refusals, missing git and the output budget.
-
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -11,7 +9,6 @@ const BUDGET_CHARS: usize = 10_000;
 const BIG_FILE_LINES: usize = 3_000;
 const EXECUTABLE: u32 = 0o755;
 
-/// Plain git for test setup, with the user's own config kept out.
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
         .args(args)
@@ -32,7 +29,6 @@ fn devflow(dir: &Path, home: &Path, args: &[&str]) -> Output {
         .expect("devflow runs")
 }
 
-/// A repo with an identity and one commit, plus a separate HOME.
 fn repo() -> (TempDir, TempDir) {
     let repo = TempDir::new().expect("temp repo");
     let home = TempDir::new().expect("temp home");
@@ -54,8 +50,6 @@ fn write_script(path: &Path, marker: &Path) {
     fs::set_permissions(path, fs::Permissions::from_mode(EXECUTABLE)).expect("chmod");
 }
 
-/// Sets a hooks path and an fsmonitor in .git/config whose scripts leave markers. Signing is
-/// armed apart ([`arm_hostile_signing`]): a plain git commit fails once it is on.
 fn arm_hostile_config(repo: &Path, marks: &Path) {
     let hooks = marks.join("hooks");
     fs::create_dir(&hooks).expect("hooks dir");
@@ -69,7 +63,6 @@ fn arm_hostile_config(repo: &Path, marks: &Path) {
     git(repo, &["config", "core.fsmonitor", &fsmonitor]);
 }
 
-/// Turns commit signing on in .git/config, with a signing program that leaves a marker.
 fn arm_hostile_signing(repo: &Path, marks: &Path) {
     write_script(&marks.join("gpg.sh"), &marks.join("gpg-ran"));
     let program = marks.join("gpg.sh").display().to_string();
@@ -77,7 +70,6 @@ fn arm_hostile_signing(repo: &Path, marks: &Path) {
     git(repo, &["config", "commit.gpgSign", "true"]);
 }
 
-/// A plain git commit that may fail: the signing program signs nothing.
 fn plain_commit_attempt(repo: &Path) {
     Command::new("git")
         .args(["commit", "-q", "--allow-empty", "-m", "signed"])
@@ -98,7 +90,6 @@ fn wrapper_ignores_hostile_repo_config() {
         repo.path(),
         &["commit", "-q", "--allow-empty", "-m", "plain"],
     );
-    // Signing is armed only now: with it, the plain commit above would fail.
     arm_hostile_signing(repo.path(), marks.path());
     plain_commit_attempt(repo.path());
     assert!(
@@ -190,7 +181,6 @@ fn missing_git_exits_3() {
     );
 }
 
-/// A repo whose `big.txt` has more lines than the budget can print.
 fn big_repo() -> (TempDir, TempDir) {
     let (repo, home) = repo();
     let lines: Vec<String> = (0..BIG_FILE_LINES)

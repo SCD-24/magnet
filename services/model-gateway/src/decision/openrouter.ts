@@ -5,21 +5,14 @@ import type { DecisionAdapter, DecisionResult } from './types.js';
 
 const PROVIDER = 'openrouter';
 
-/**
- * System One model ids OpenRouter documents (its `/models` listing does not include them):
- * the alias for the newest TypeSafe jev release.
- */
 export const OPENROUTER_DECISION_MODELS: readonly string[] = ['~typesafe/jev-latest'];
 
-/** Options for {@link createOpenrouterDecisionAdapter}. */
 export interface OpenrouterDecisionOptions {
   store: KeyStore;
-  /** OpenRouter API base URL including `/api/v1` (config OPENROUTER_BASE_URL). */
   baseUrl: string;
   fetch?: typeof fetch;
 }
 
-/** Cost from OpenRouter's `usage.cost` (credits, 1 credit = 1 USD); unknown when absent. */
 function priced(a: SystemOneAnswer): DecisionResult {
   const out: DecisionResult = {
     choice: a.choice,
@@ -32,13 +25,6 @@ function priced(a: SystemOneAnswer): DecisionResult {
   return out;
 }
 
-/**
- * The OpenRouter decision adapter: one choice question to OpenRouter's POST /systemone with the
- * user's own OpenRouter api key; the cost is OpenRouter's `usage.cost`. Never logs the key or
- * the state.
- * @param opts - credential store, base URL and fetch.
- * @returns the adapter.
- */
 export function createOpenrouterDecisionAdapter(opts: OpenrouterDecisionOptions): DecisionAdapter {
   const url = `${trimSlash(opts.baseUrl)}/systemone`;
   const doFetch = opts.fetch ?? fetch;

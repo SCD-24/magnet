@@ -3,21 +3,13 @@ import type pg from 'pg';
 import type { ApprovedCheck, PlanRunRow } from './plan-run-store.js';
 
 const MS_PER_SECOND = 1000;
-/** How many of a check's newest passing results the query keeps; the budget uses these. */
 const SAMPLES = 10;
 
-/** A check's usual duration and the time it may take, in milliseconds. */
 export interface Budget {
   medianMs: number;
   budgetMs: number;
 }
 
-/*
- * The first-attempt passes of the given checks of one repository, per check newest first, of
- * results that ran the check's approved full command. A result records the approved text of the
- * command it ran, so an affected run (its own command text) never matches. The user is the one
- * of the client's transaction (row-level security).
- */
 const RECENT_DURATIONS = `
 SELECT t.check_id, t.duration_ms
   FROM (
@@ -39,14 +31,6 @@ SELECT t.check_id, t.duration_ms
  WHERE t.n <= $3
  ORDER BY t.check_id, t.n`;
 
-/**
- * The durations of the newest passing first-attempt results of each check that ran its approved
- * full command, in one query.
- * @param c - a client inside the user's withUserContext (app.user_id set).
- * @param repoKey - the repository key of the plan.
- * @param checkIds - the check ids to read.
- * @returns the durations in milliseconds per check id, newest first; a check without any is absent.
- */
 export async function recentDurations(
   c: pg.PoolClient,
   repoKey: string,
@@ -64,14 +48,6 @@ export async function recentDurations(
   return byCheck;
 }
 
-/**
- * The time budget of every non-setup check of a run that has enough history.
- * @param c - a client inside the user's withUserContext (app.user_id set).
- * @param run - the run; its plan's repository key names the history.
- * @param checks - the checks the run will start.
- * @param percent - the user's check_budget_percent.
- * @returns the median and budget per check id; a check with fewer than 3 samples is absent.
- */
 export async function loadBudgets(
   c: pg.PoolClient,
   run: Pick<PlanRunRow, 'plan'>,
@@ -88,21 +64,10 @@ export async function loadBudgets(
   return budgets;
 }
 
-/**
- * The timeout a check gets under check_budget `fail`: its budget in whole seconds, never above the
- * approved timeout and at least 1 s.
- * @param approvedTimeoutS - the approved timeout in seconds.
- * @param budgetMs - the check's budget in milliseconds.
- */
 export function budgetTimeoutS(approvedTimeoutS: number, budgetMs: number): number {
   return Math.max(1, Math.min(approvedTimeoutS, Math.ceil(budgetMs / MS_PER_SECOND)));
 }
 
-/**
- * Whether a result took longer than its budget.
- * @param result - the result's duration in milliseconds (null when none was reported).
- * @param budget - the check's budget.
- */
 export function overBudget(result: { durationMs: number | null }, budget: Budget): boolean {
   return result.durationMs !== null && result.durationMs > budget.budgetMs;
 }

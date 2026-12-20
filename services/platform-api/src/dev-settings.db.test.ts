@@ -1,17 +1,3 @@
-/**
- * The follow-up setting routes (dev-settings.ts) over real Postgres, called as a test role that
- * inherits platform_api_plans and platform_api_reader, like the deployed service role: the
- * defaults without a row, a round trip, 422 for days outside 1..30 and tenants that never see each
- * other's setting.
- *
- * Each test runs in one transaction that is always rolled back and takes the migration lock first,
- * as planTx (packages/db/src/__fixtures__/plan.ts, not exported to this service) does: other test
- * files re-apply the plan migrations, whose DDL locks the plan tables. The routes' own
- * transactions become savepoints.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { createPool, migrate } from '@magnet/db';
@@ -21,7 +7,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { dispatchDevSettings } from './dev-settings.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const OWNER_ROLE = 'runtime_owner';
 const TEST_ROLE = 'platform_api_dev_settings_test';
@@ -42,14 +27,12 @@ const ROWS_SQL = `SELECT
   HAVING count(*) > 0`;
 const URL_PATH = '/v1/me/dev-settings';
 
-/** The routes' transaction statements, as savepoints of the test transaction. */
 const NESTED: Record<string, string> = {
   BEGIN: 'SAVEPOINT dev_settings',
   COMMIT: 'RELEASE SAVEPOINT dev_settings',
   ROLLBACK: 'ROLLBACK TO SAVEPOINT dev_settings',
 };
 
-/** A pool whose one client is the test transaction, switched to the test role. */
 function txPool(c: pg.Client): pg.Pool {
   const client = {
     query: (sql: string, params?: unknown[]) => c.query(NESTED[sql] ?? sql, params),
@@ -63,7 +46,6 @@ function txPool(c: pg.Client): pg.Pool {
   return { connect } as unknown as pg.Pool;
 }
 
-/** The stored rows the owner sees under `user`. */
 async function rowsOf(c: pg.Client, user: string): Promise<unknown[]> {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
@@ -71,7 +53,6 @@ async function rowsOf(c: pg.Client, user: string): Promise<unknown[]> {
   return (await c.query(ROWS_SQL)).rows;
 }
 
-/** One request as `user`. */
 async function call(pool: pg.Pool, user: string, method: string, body?: unknown) {
   const raw = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
   const req = Object.assign(Readable.from(raw), { method, url: URL_PATH }) as IncomingMessage;
@@ -89,7 +70,6 @@ describe.skipIf(databaseUrl === undefined)('dev-settings routes (requires DATABA
   const userB = ulid();
   let admin: pg.Pool;
 
-  /** Runs `fn` in a transaction that takes the migration lock first and is always rolled back. */
   async function planTx(fn: (c: pg.Client, pool: pg.Pool) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {
@@ -108,7 +88,6 @@ describe.skipIf(databaseUrl === undefined)('dev-settings routes (requires DATABA
     await admin.query(CREATE_ROLE_SQL);
   });
   afterAll(async () => {
-    // The pool is unset when beforeAll failed; teardown must not throw over that setup error.
     await (admin as pg.Pool | undefined)?.end();
   });
 

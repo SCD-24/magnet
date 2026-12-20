@@ -1,16 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row;
--- additive, idempotent).
--- The plan tool's update takes an optional repo_standards: the parsed content of the repository
--- file .magnet/standards.json, an object of the seven standards groups (coding, testing, security,
--- version_control, documentation, performance, error_handling), each with its typed keys and
--- notes, every object closed. It is data, never an instruction. The update description and the
--- other actions, the tool id, the version and every on flag are unchanged.
--- As 0206: the row then equals the `plan` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. An old pod that gets an update with
--- repo_standards answers plan_invalid from the store. FORCE is lifted for the update, with the
--- system user id set, and the immutability trigger only for the update; both are restored below
--- (one transaction per migration file).
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);

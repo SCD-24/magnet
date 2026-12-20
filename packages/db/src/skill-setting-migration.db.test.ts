@@ -33,11 +33,6 @@ const ROWS_SQL = `SELECT agent_id, skill_key, enabled, source FROM runtime.skill
 
 const asRole = (c: pg.Client, role: string): Promise<unknown> => c.query(`SET LOCAL ROLE ${role}`);
 
-/**
- * Runs `fn` in a transaction that is always rolled back, holding the migration lock first: other
- * files re-apply migration 0175, which locks skill_setting and then agent_skill_optouts, while an
- * opt-out insert here locks them in the opposite order through the mirror trigger.
- */
 function lockedTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   return inTx(async (c) => {
     await lockMigrationDdl(c);
@@ -46,7 +41,6 @@ function lockedTx(fn: (c: pg.Client) => Promise<void>): Promise<void> {
   });
 }
 
-/** User `user`'s skill_setting rows as [agent_id, skill_key, enabled, source]. */
 async function settings(c: pg.Client, user = A): Promise<unknown[][]> {
   return (await c.query({ text: ROWS_SQL, values: [user], rowMode: 'array' })).rows;
 }
@@ -57,7 +51,6 @@ describe.skipIf(!dbUrl)('runtime.skill_setting (0175, integration)', () => {
       const agent = randomUlid();
       await asTenant(c, A);
       await c.query(OPTOUT_SQL, [A, agent, KEY]);
-      // The pre-0175 state: the opt-out exists and nothing mirrored it.
       await c.query('DELETE FROM runtime.skill_setting WHERE user_id = $1', [A]);
 
       await reapplyMigrationSql(c, MIGRATION_SQL);

@@ -42,10 +42,8 @@ const DROP_NOTES = [
   ['rate_limit', 'Stopped: hourly agent message limit reached'],
 ] as const;
 
-/** The rail row of the recipient agent, wherever the rail currently lives. */
 const row = (page: Page): Locator => page.locator(`.rail-item[data-agent-id="${RECIPIENT_ID}"]`);
 
-/** The status region of the chat header. */
 const headerStatus = (page: Page): Locator =>
   page.getByRole('status').filter({ hasText: 'Working for' });
 
@@ -137,7 +135,6 @@ function statusTests(): void {
     viewMessageTest({ page, request }));
 }
 
-/** Real drop events carry no threadId, so they go straight to the app, not through `push`. */
 function pushDrop({ app, push }: Opened, reason: string): void {
   push('task.created', { taskId: SENDER_TASK_ID, ownerAgentId: SENDER_ID }, `ev-sender-${reason}`);
   app.push({

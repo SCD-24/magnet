@@ -29,7 +29,6 @@ afterAll(async () => {
   await h.close();
 });
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('BuildContext (requires DATABASE_URL)', () => {
   const pool = (): ContextHarness['pool'] => h.pool;
   const client = (): ContextHarness['client'] => h.client;
@@ -162,7 +161,6 @@ interface Extra {
   chunk?: string;
 }
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE_URL)', () => {
   const SETTINGS = { intervalMs: 0, embeddingModel: undefined, gatewayUrl: undefined };
   const warn = vi.fn();
@@ -181,7 +179,6 @@ describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE
   const longText = 'p'.repeat(24_000);
   const recency = Array.from({ length: 20 }, (_, i) => `new${20 - i}`);
 
-  /** Commits `fn`'s writes as `user` in a transaction that takes the migration lock first. */
   async function commitAs(fn: (c: pg.PoolClient) => Promise<void>): Promise<void> {
     const c = await h.pool.connect();
     try {
@@ -198,7 +195,6 @@ describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE
     }
   }
 
-  /** An item of `user` with updated_at `at` seconds after BASE and, with `chunk`, its chunk. */
   async function ranked(c: pg.PoolClient, name: string, at: number, extra: Extra = {}) {
     const id = unique();
     const [scope, owner, trust] = [
@@ -236,7 +232,6 @@ describe.skipIf(!hasDb)('BuildContext with the retrieval flag (requires DATABASE
     harnesses.failing = await startContextHarness(failing);
     harnesses.off = await startContextHarness(off);
     harnesses.pinsDown = await startContextHarness(pinsDown);
-    // The pins commit through the pool; the guard holds the migration lock meanwhile.
     await withGuard(h.pool, [], async () => {
       const first = await typed(user, agent, 'first', 'trusted text');
       await setPinTrusted(h.pool, user, agent, first.id, true);

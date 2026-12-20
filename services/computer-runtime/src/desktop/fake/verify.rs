@@ -1,5 +1,3 @@
-//! The fake daemon's verify-run seam.
-
 use std::collections::HashMap;
 
 use async_trait::async_trait;
@@ -8,51 +6,21 @@ use super::super::{VerifyDriver, VerifySpec, VerifyState, VerifyStatus};
 use super::FakeDesktopDriver;
 use crate::driver::{DriverError, VmSpec};
 
-/// One recorded verify call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum VerifyCall {
-    /// A `start_verify`.
-    Start {
-        /// The VM the call was for.
-        vm_id: String,
-        /// The run it asked for.
-        spec: VerifySpec,
-    },
-    /// A `start_checked_verify`.
-    StartChecked {
-        /// The VM the call was for.
-        vm_id: String,
-        /// The run it asked for.
-        spec: VerifySpec,
-    },
-    /// A `get_verify`.
-    Get {
-        /// The VM the call was for.
-        vm_id: String,
-        /// The run asked about.
-        run_id: String,
-    },
-    /// A `stop_verify`.
-    Stop {
-        /// The VM the call was for.
-        vm_id: String,
-        /// The run to stop.
-        run_id: String,
-    },
+    Start { vm_id: String, spec: VerifySpec },
+    StartChecked { vm_id: String, spec: VerifySpec },
+    Get { vm_id: String, run_id: String },
+    Stop { vm_id: String, run_id: String },
 }
 
-/// What the fake verify seam answers and what it saw.
 #[derive(Debug, Default)]
 pub(super) struct FakeVerify {
-    /// What each known run reports, by run id.
     runs: HashMap<String, VerifyStatus>,
-    /// The error every later call fails with, while set.
     failure: Option<String>,
-    /// Every call, in order.
     calls: Vec<VerifyCall>,
 }
 
-/// What a run reports before a test sets anything: `state` and nothing else.
 fn bare(state: VerifyState) -> VerifyStatus {
     VerifyStatus {
         state,
@@ -64,7 +32,6 @@ fn bare(state: VerifyState) -> VerifyStatus {
 }
 
 impl FakeVerify {
-    /// Records `call`, then the failure set with [`FakeDesktopDriver::fail_verify`], if any.
     fn record(&mut self, call: VerifyCall) -> Result<(), DriverError> {
         self.calls.push(call);
         self.failure
@@ -72,8 +39,6 @@ impl FakeVerify {
             .map_or(Ok(()), |e| Err(DriverError::new(e)))
     }
 
-    /// Records the start `call`, then makes `run_id` a known run, [`VerifyState::Queued`], or
-    /// answers the state of the known one.
     fn start(&mut self, call: VerifyCall, run_id: &str) -> Result<VerifyState, DriverError> {
         self.record(call)?;
         let run = self.runs.entry(run_id.to_string());
@@ -82,19 +47,15 @@ impl FakeVerify {
 }
 
 impl FakeDesktopDriver {
-    /// Makes run `run_id` known and report `status` until set again.
     pub fn set_verify_status(&self, run_id: &str, status: VerifyStatus) {
         let mut state = self.verify.lock().unwrap();
         state.runs.insert(run_id.to_string(), status);
     }
 
-    /// Makes every later verify call fail with `error` (after it is recorded), or, with `None`,
-    /// answer again.
     pub fn fail_verify(&self, error: Option<&str>) {
         self.verify.lock().unwrap().failure = error.map(str::to_string);
     }
 
-    /// Every verify call so far, in order; these are not in [`FakeDesktopDriver::calls`].
     #[must_use]
     pub fn verify_calls(&self) -> Vec<VerifyCall> {
         self.verify.lock().unwrap().calls.clone()
@@ -103,7 +64,6 @@ impl FakeDesktopDriver {
 
 #[async_trait]
 impl VerifyDriver for FakeDesktopDriver {
-    /// A new run id becomes a known run, [`VerifyState::Queued`]; a known one answers its state.
     async fn start_verify(
         &self,
         vm: &VmSpec,
@@ -116,8 +76,6 @@ impl VerifyDriver for FakeDesktopDriver {
         self.verify.lock().unwrap().start(call, &spec.run_id)
     }
 
-    /// As [`Self::start_verify`], recorded as [`VerifyCall::StartChecked`]. The spec's new fields
-    /// are kept in the record; the fake runs nothing, so it resolves nothing either.
     async fn start_checked_verify(
         &self,
         vm: &VmSpec,
@@ -130,7 +88,6 @@ impl VerifyDriver for FakeDesktopDriver {
         self.verify.lock().unwrap().start(call, &spec.run_id)
     }
 
-    /// What the run reports; a run the fake does not know is [`VerifyState::Unknown`].
     async fn get_verify(&self, vm: &VmSpec, run_id: &str) -> Result<VerifyStatus, DriverError> {
         let mut state = self.verify.lock().unwrap();
         state.record(VerifyCall::Get {
@@ -141,7 +98,6 @@ impl VerifyDriver for FakeDesktopDriver {
         Ok(known.unwrap_or_else(|| bare(VerifyState::Unknown)))
     }
 
-    /// A queued or running run becomes stopped and [`VerifyState::Done`]; any other is left alone.
     async fn stop_verify(&self, vm: &VmSpec, run_id: &str) -> Result<(), DriverError> {
         let mut state = self.verify.lock().unwrap();
         state.record(VerifyCall::Stop {

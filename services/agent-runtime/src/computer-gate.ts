@@ -1,12 +1,9 @@
 import type { AgentTool } from '@magnet/runtime-contracts';
 import type { RuntimeActivityDeps } from './activities.js';
 
-/** Tool references the Computer Runtime executes. */
 export const COMPUTER_TOOL_PREFIX = 'computer@';
-/** Tool references the Computer Runtime executes on the agent's own shared folder. */
 const FILES_TOOL_PREFIX = 'files@';
 
-/** Drops the tools of one runtime-executed family; warns once per task when it dropped any. */
 function withoutFamily(
   deps: RuntimeActivityDeps,
   tools: AgentTool[],
@@ -22,10 +19,6 @@ function withoutFamily(
   return kept;
 }
 
-/**
- * Drops computer tools unless the Computer Runtime drives VMs, and files tools unless the
- * Computer Runtime is configured; warns once per task for each family dropped.
- */
 export function withoutDisabledComputer(
   deps: RuntimeActivityDeps,
   tools: AgentTool[],

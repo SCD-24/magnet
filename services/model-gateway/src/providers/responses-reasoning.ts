@@ -1,6 +1,5 @@
 import type { ParamBlock, ReasoningReply } from './types.js';
 
-/** A Responses API reasoning item, sent back unchanged in a stateless (`store: false`) request. */
 export interface ReasoningItem {
   type: 'reasoning';
   id: string;
@@ -8,27 +7,18 @@ export interface ReasoningItem {
   encrypted_content: string;
 }
 
-/** Reasoning output item fields read here. */
 interface RawItem {
   id?: string;
   summary?: { type?: string; text?: string }[];
   encrypted_content?: string | null;
 }
 
-/** What `opaque_state` holds for a Responses reasoning item. */
 interface ReasoningState {
   id: string;
   encrypted_content: string;
-  /** The item's summary texts, kept so the item goes back exactly as it came. */
   summary: string[];
 }
 
-/**
- * A completed reasoning output item as a neutral reasoning block. Only an item with encrypted
- * content can be sent back statelessly, so one without it yields nothing.
- * @param item - the `response.output_item.done` reasoning item.
- * @returns the reasoning block, or undefined when the item has no id or encrypted content.
- */
 export function toReasoningReply(item: RawItem): ReasoningReply | undefined {
   const { id, encrypted_content } = item;
   if (typeof id !== 'string' || typeof encrypted_content !== 'string') return undefined;
@@ -50,12 +40,6 @@ function parseState(raw: string): ReasoningState | undefined {
   }
 }
 
-/**
- * The reasoning items of an assistant turn, in block order; blocks whose state this adapter did
- * not write are dropped.
- * @param blocks - the assistant message blocks (reasoning already filtered to this provider).
- * @returns reasoning input items.
- */
 export function reasoningItems(blocks: ParamBlock[]): ReasoningItem[] {
   return blocks.flatMap((b): ReasoningItem[] => {
     if (b.type !== 'reasoning') return [];

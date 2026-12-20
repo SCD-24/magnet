@@ -40,16 +40,11 @@ import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatu
 
 const DEFAULT_SCOPE = 'default';
 
-/** Props of ChatView. */
 export interface ChatViewProps extends PanelConnections, Pick<ConversationProps, 'onNewAgentFrom'> {
   agents: Agent[];
-  /** Archived agents: listed under ARCHIVED in the rail; they can be unarchived or deleted. */
   archivedAgents?: Agent[];
-  /** The user's first agent, which can be neither archived nor deleted. */
   defaultAgentId?: string;
-  /** Files an agent the server returned (after archive or unarchive); enables the lifecycle UI. */
   onAgentPlaced?: (agent: Agent) => void;
-  /** Drops a permanently deleted agent; enables the lifecycle UI. */
   onAgentRemoved?: (id: string) => void;
   onDefaultChanged?: (agentId: string) => void;
   api: Api;
@@ -57,41 +52,20 @@ export interface ChatViewProps extends PanelConnections, Pick<ConversationProps,
   newId: () => string;
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
-  /** Step-up state from the redirect; the first conversation reopens that thread. */
   resume?: StepUpState;
-  /** Deep-linked approval to open and focus. */
   focus?: StepUpState;
-  /** Rendered at the bottom of the agent rail. */
   railFooter?: ReactNode;
-  /** Called with an agent's pin after a model save, a stale conflict or a refetch. */
   onAgentChanged?: ModelSectionProps['onAgentChanged'];
-  /** Called with the agent the server returned after a profile save or a profile conflict. */
   onAgentSaved?: (agent: Agent) => void;
-  /**
-   * Focus the first conversation's composer when the view mounts. One-shot: picking another agent
-   * does not move focus.
-   */
   focusComposer?: boolean;
-  /** Whose hidden/unread rail preferences to use (the username); defaults to 'default'. */
   storageScope?: string;
-  /** Opens the New agent modal; shows the '+ New agent' button at the top of the rail. */
   onNewAgent?: () => void;
-  /** Opens the New agent modal and hands the created agent to `onCreated` (a room's "New agent"). */
   onNewAgentThen?: (onCreated: (agent: Agent) => void) => void;
-  /** Opens Settings (where model providers are connected); the Overview tab's provider action uses it. */
   onOpenSettings?: () => void;
-  /** Opens the Shared files view; adds a 'Shared files' rail item and a link in the agent panel. */
   onOpenSharedFiles?: () => void;
-  /** Opens the Computer page; the agent panel's Computer tab links to it. */
   onOpenComputer?: () => void;
-  /** Computer status and live view for the Computer tab; without it the tab says it is unavailable. */
   computer?: ComputerAccess;
-  /**
-   * Agent to open with the composer focused. A new nonce re-applies the request; the value present
-   * at mount is ignored (the first conversation follows focusComposer instead).
-   */
   openAgent?: { id: string; nonce: number; link?: ReopenTarget; section?: AgentPanelSection };
-  /** Agent that Magnet created for a new user; its empty chat greets them. */
   greetAgentId?: string;
 }
 
@@ -106,7 +80,6 @@ interface RailControls {
   drawer: RailDrawerState;
 }
 
-/** Hidden and unread state of the rail, with its unhide rules and the selection it picks with. */
 function useRailPrefs(props: ChatViewProps, selection: SelectionControl) {
   const { agents, stream, storageScope: scope = DEFAULT_SCOPE } = props;
   const selectedId = selection.agent.id;
@@ -117,7 +90,6 @@ function useRailPrefs(props: ChatViewProps, selection: SelectionControl) {
   return { ...rail, picking: pickingSelection(selection, rail.dismissBlocked) };
 }
 
-/** Visible rail agents plus the context-menu props for the rail. */
 function useRailMenu(
   props: ChatViewProps,
   selection: SelectionControl,
@@ -144,7 +116,6 @@ function useRailMenu(
   };
 }
 
-/** Rail callbacks that also close the phone drawer. */
 function drawerHandlers(
   props: ChatViewProps,
   select: (id: string) => void,
@@ -190,7 +161,6 @@ function railNode({ props, selection, rooms, drawer, menu, jump }: RailNodeArgs)
   );
 }
 
-/** The agent rail, the quick switcher and the selection handlers that close the phone drawer. */
 function useRailLayout(
   props: ChatViewProps,
   selection: SelectionControl,
@@ -217,7 +187,6 @@ function useRailLayout(
   };
 }
 
-/** The phone agent drawer around the rail while it is open. */
 function DrawerSlot({ drawer, children }: { drawer: RailDrawerState; children: ReactNode }) {
   if (!drawer.open) return null;
   return (
@@ -232,18 +201,13 @@ interface ChatMainProps {
   panel: ReturnType<typeof useAgentPanel>;
   drawer: RailDrawerState;
   mobile: boolean;
-  /** Set while the agent works for another agent. */
   working?: WorkingStatus;
-  /** What the agent is doing; moves the avatar in the phone header. */
   markState?: AgentMarkState;
-  /** Opens a message in the working agent's chat. */
   onOpenAgentChat: (link: AgentChatLink) => void;
-  /** Starts a fresh thread; given once the open thread has messages. */
   onNewChat?: () => void;
   children: ReactNode;
 }
 
-/** The header of the selected agent above its conversation; on phones the header opens the drawer. */
 function ChatMain(props: ChatMainProps) {
   const { agent, panel, drawer, mobile, working, markState, onOpenAgentChat, onNewChat } = props;
   const { children } = props;
@@ -272,20 +236,15 @@ interface MainSlotProps
   layout: ReturnType<typeof useChatLayout>;
   selection: ReturnType<typeof useSelection>;
   working?: WorkingStatus;
-  /** What the selected agent is doing. */
   markState?: AgentMarkState;
-  /** Agents with unread replies; their member rows in a room show a dot. */
   unreadIds?: ReadonlySet<string>;
-  /** A room the Platform returned after a lead change. */
   onRoomChange?: (room: Room) => void;
 }
 
-/** Remounts the conversation when the agent changes or the user reopens or starts a fresh thread. */
 function conversationKey({ agent, selected, freshNonce }: ReturnType<typeof useSelection>) {
   return `${agent.id}:${String(selected.reopen?.nonce ?? 0)}:${String(freshNonce)}`;
 }
 
-/** The selected agent's header and conversation. */
 function AgentSlot(props: MainSlotProps) {
   const { layout, selection, working } = props;
   const { agent, openAgentChat } = selection;
@@ -312,7 +271,6 @@ function AgentSlot(props: MainSlotProps) {
   );
 }
 
-/** A placeholder while the remembered room is checked, then the room or the agent's chat. */
 function MainSlot(props: MainSlotProps) {
   const { room, layout, selection } = props;
   if (selection.pendingRoomId !== undefined) return <RestoringRoom {...layout} />;
@@ -332,9 +290,7 @@ function MainSlot(props: MainSlotProps) {
   );
 }
 
-/** The selection, the layout, the rooms and the rail that ChatView puts together. */
 function useChatParts(props: ChatViewProps) {
-  // Read once: only the initial selection needs it; the rail tracks later changes.
   const scope = props.storageScope ?? DEFAULT_SCOPE;
   const [hiddenIds] = useState(() => new Set(loadIds('hidden', scope)));
   const selection = useSelection({ ...props, hiddenIds, storageScope: scope });
@@ -361,13 +317,6 @@ function PanelSlot({ props, selection, lifecycle, panel }: PanelSlotArgs) {
   return <ChatPanel {...props} {...{ selection, lifecycle, panel }} agent={selection.agent} />;
 }
 
-/**
- * Agent rail, a header and the conversation of the selected agent or room, plus an optional agent
- * panel. Each selection starts a new thread; the panel stays open and follows the selected agent.
- * Under 640px the rail lives in a left drawer that the header's menu button opens.
- * @param props - agents (default first), backend, stream, id generator and unauthorized handler.
- * @returns the chat layout.
- */
 export function ChatView(props: ChatViewProps) {
   const parts = useChatParts(props);
   const { selection, layout, rooms, rail, working, switcher, roomRail } = parts;

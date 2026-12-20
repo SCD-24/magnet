@@ -74,14 +74,12 @@ function settle(state: ChatState): ChatState {
   return { ...state, working, phase: working ? state.phase : 'thinking' };
 }
 
-/** The "@handle is working…" status: clears on stall, though `working` stays true for Retry. */
 export function showsWorking(state: ChatState): boolean {
   if (!state.working || state.phase === 'stalled') return false;
   if (state.awaiting > 0 || state.pending.length === 0) return true;
   return state.pending.some((id) => !taskStalled(state, id));
 }
 
-/** Agents that own a pending task right now; none while stalled (the turn, or that task). */
 export function workingAgentIds(state: ChatState): string[] {
   if (state.phase === 'stalled') return [];
   const ids = state.pending
@@ -91,7 +89,6 @@ export function workingAgentIds(state: ChatState): string[] {
   return [...new Set(ids)];
 }
 
-/** Where and by whom a failure was reported, when the event says. */
 interface FailureMeta extends FailureFacts {
   at?: string;
   agentId?: string;
@@ -151,7 +148,6 @@ function closeTask(
   return settle({ ...base, closed, pending, turns });
 }
 
-/** A task the server cancelled: it ends quietly with the same 'Stopped.' note. */
 function closeCancelled(state: ChatState, taskId: string): ChatState {
   if (!taskId) return state;
   const known = state.pending.includes(taskId);
@@ -159,7 +155,6 @@ function closeCancelled(state: ChatState, taskId: string): ChatState {
   return known ? { ...next, turns: [...next.turns, stoppedNote(next.turns)] } : next;
 }
 
-/** True when the event belongs to this thread's conversation (directly or through its tasks). */
 function concerns(state: ChatState, event: ThreadItem, threadId: string): boolean {
   if (isAgentMessageItem(event)) return belongsToThread(event, threadId);
   const own = text(event.payload, 'threadId');
@@ -168,14 +163,12 @@ function concerns(state: ChatState, event: ThreadItem, threadId: string): boolea
   return taskId !== '' && (state.pending.includes(taskId) || state.tasks.includes(taskId));
 }
 
-/** Any new event of the pending turn restarts its clock. */
 function touch(state: ChatState, event: ThreadItem, threadId: string): ChatState {
   if (!state.working || state.seen.includes(event.id)) return state;
   if (!concerns(state, event, threadId)) return state;
   return { ...state, phase: 'thinking', activity: state.activity + 1 };
 }
 
-/** Forgets every pending task and send: late events of theirs no longer show as working. */
 function abandon(state: ChatState): ChatState {
   const closed = { ...state.closed };
   state.pending.forEach((id) => {
@@ -195,12 +188,6 @@ function abandon(state: ChatState): ChatState {
   });
 }
 
-/**
- * The user message a failed or stalled turn belongs to.
- * @param state - current state.
- * @param id - id of the failure turn, or STALLED_ID.
- * @returns the user turn, or undefined when the turn is gone (already retried).
- */
 export function retryTurn(state: ChatState, id: string): Turn | undefined {
   const failure = state.turns.find((turn) => turn.id === id && turn.role === 'failure');
   if (id !== STALLED_ID && !failure) return undefined;
@@ -271,7 +258,6 @@ function applyTaskCreated(state: ChatState, event: ApiEvent, threadId: string): 
   return settle({ ...state, ...clocks, awaiting, pending, turns, tasks, ...ids });
 }
 
-/** The owner and correlation id a task.created event records for its task. */
 function taskIds(state: ChatState, payload: Record<string, unknown>, taskId: string) {
   const ownerId = text(payload, 'ownerAgentId');
   const correlation = text(payload, 'correlationId');
@@ -347,12 +333,6 @@ function applySent(state: ChatState, turn: Turn, quiet: boolean): ChatState {
   return settle({ ...state, turns: [...state.turns, turn], awaiting });
 }
 
-/**
- * Reducer of a conversation: optimistic user turns, streamed replies and per-task failures.
- * @param state - current state.
- * @param action - what happened.
- * @returns the next state.
- */
 export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   switch (action.type) {
     case 'sent':
@@ -379,12 +359,6 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
   }
 }
 
-/**
- * The pending row's view of a conversation.
- * @param state - current state.
- * @param waiting - an approval is open; `asking` - a question is open.
- * @returns the view, or undefined when no turn is pending.
- */
 export function pendingView(state: ChatState, waiting: boolean, asking = false) {
   if (!state.working) return undefined;
   const userId = lastThreadUser(state.turns)?.id;

@@ -8,7 +8,6 @@ import { useQuickSwitcherKeys } from './useQuickSwitcherKeys';
 import { useQuickSwitcherState } from './useQuickSwitcherState';
 import type { WorkingStatus } from './WorkingStatus';
 
-/** Props of QuickSwitcher. */
 export interface QuickSwitcherProps {
   agents: readonly SwitcherAgent[];
   rooms: readonly Room[];
@@ -16,9 +15,7 @@ export interface QuickSwitcherProps {
   hiddenIds: ReadonlySet<string>;
   working: Record<string, WorkingStatus>;
   currentId: string;
-  /** Recently opened ids, most recent first. */
   recents: string[];
-  /** Full-screen sheet with a Back button instead of the centred modal. */
   mobile?: boolean;
   onChooseAgent: (id: string) => void;
   onChooseRoom: (id: string) => void;
@@ -87,7 +84,6 @@ function SearchBar({ mobile, onBack, ...input }: SearchBarProps) {
   );
 }
 
-/** Scrolls the active option into view when it changes. */
 function useScrollActive(activeId: string | undefined): void {
   useEffect(() => {
     const node = activeId ? document.getElementById(activeId) : null;
@@ -166,12 +162,6 @@ function Dialog(props: QuickSwitcherProps & { mobile: boolean }) {
   );
 }
 
-/**
- * The Cmd/Ctrl+K "Jump to…" dialog: a search combobox over agents and rooms. DOM focus stays in
- * the input; the active option is tracked with aria-activedescendant.
- * @param props - the data, flags, current selection and callbacks.
- * @returns the dialog with its scrim.
- */
 export function QuickSwitcher(props: QuickSwitcherProps) {
   const { mobile = false, onClose } = props;
   const close = (): void => onClose();

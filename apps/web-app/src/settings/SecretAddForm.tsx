@@ -18,7 +18,6 @@ import { SecretHeaderRows } from './SecretHeaderRows';
 import { SecretRoutingFields, routingInvalid } from './SecretRoutingFields';
 import type { RowProps } from './SecretsSection';
 
-/** A compile error here means the contract gained a scheme this form does not offer. */
 const SCHEME_LABELS: Record<SecretScheme, string> = {
   bearer: 'Bearer token',
   basic: 'Basic sign-in (username and password)',
@@ -138,7 +137,6 @@ function AddFields({ fields, set, agents, entry }: AddFieldsProps) {
   );
 }
 
-/** What the form sends as the value: the header values for `headers`, else the one value. */
 function enteredOf(fields: SecretFields, value: string, values: string[]): SecretEntry {
   return fields.scheme === 'headers' ? alignedValues(fields.headers, values) : value;
 }
@@ -146,7 +144,6 @@ function enteredOf(fields: SecretFields, value: string, values: string[]): Secre
 const ADD_HINT_ID = 'secret-add-hint';
 const ADD_HINT = 'Fill in every field to add the secret.';
 
-/** The submit button; while it waits for input, a text hint beside it says so. */
 function AddButton({ blocked, incomplete }: { blocked: boolean; incomplete: boolean }) {
   return (
     <div className="settings-actions">
@@ -167,7 +164,6 @@ function AddButton({ blocked, incomplete }: { blocked: boolean; incomplete: bool
   );
 }
 
-/** The value input (header rows hold their own), its error and the submit button. */
 function AddSubmit({ fields, entry }: { fields: SecretFields; entry: Entry }) {
   const several = fields.scheme === 'headers';
   const entered = enteredOf(fields, entry.value, entry.values);
@@ -185,12 +181,6 @@ function AddSubmit({ fields, entry }: { fields: SecretFields; entry: Entry }) {
   );
 }
 
-/**
- * Adds a secret. The other fields stay on a failure so they can be corrected; the values do not
- * (see useSecretValueEntry).
- * @param props - the secrets client and the section's control.
- * @returns the form.
- */
 export function SecretAddForm({ secrets, control }: Omit<RowProps, 'row'>) {
   const [fields, setFields] = useState(NO_SECRET_FIELDS);
   const send = (value: string, values: string[]) => {

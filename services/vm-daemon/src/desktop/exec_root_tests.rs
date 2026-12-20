@@ -1,6 +1,3 @@
-//! Tests of `exec_root`: the root unit, its result, the setuid strip, the single-run guard and
-//! the local `.deb` files it reports.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +16,6 @@ const ROOT_UNIT: &str = "systemd-run --unit=magnet-execroot-";
 const UNIT_NAME: &str = "magnet-execroot-01arz3ndektsv4rrffq69g5faw-1";
 const PROXY: &str = "http://127.0.0.1:3128";
 const CA_ENV: &str = "Environment=SSL_CERT_FILE=/test/ca.pem";
-/// Properties of the agents' sandbox that would stop root from working.
 const DROPPED: &[&str] = &[
     "NoNewPrivileges=",
     "RestrictSUIDSGID=",
@@ -227,8 +223,6 @@ async fn malformed_exec_root_arguments_are_refused_before_anything_runs() {
 
 const SHA: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
-/// Scripts `host` so that `<home>/hello.deb` is a regular file in the agent's home whose copy is
-/// package hello 1.0 and dpkg lists hello 1.0, and the root command answers `reply`.
 fn script_deb(host: &FakeHost, home: &str, reply: LimitedReply) -> String {
     let deb = format!("{home}/hello.deb");
     for path in [home, deb.as_str()] {
@@ -248,7 +242,6 @@ fn script_deb(host: &FakeHost, home: &str, reply: LimitedReply) -> String {
     deb
 }
 
-/// Runs `command` as an `exec_root` and returns its result and `.deb` list.
 async fn run_root(
     host: &Arc<FakeHost>,
     reply: LimitedReply,

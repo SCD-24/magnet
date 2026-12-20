@@ -1,6 +1,3 @@
-//! Tests of the report a check leaves in the tree: what is read, how it is capped, and how
-//! `GetVerify` answers it. The files are made in a temp dir by the test's own user.
-
 use std::fs;
 use std::os::unix::fs::{symlink, MetadataExt};
 use std::path::Path;
@@ -14,7 +11,6 @@ use super::super::Status;
 use super::{read_report, read_tree_report, save_report, REPORT_MAX_BYTES};
 use crate::transport::Transport;
 
-/// A tree in a temp dir with the report `out/report.txt` of `len` bytes, and its owner.
 fn tree(len: usize) -> (tempfile::TempDir, u32) {
     let dir = tempfile::tempdir().unwrap();
     fs::create_dir(dir.path().join("out")).unwrap();
@@ -92,7 +88,6 @@ fn the_per_check_and_the_per_run_caps_cut_and_flag() {
     let (exact, _) = tree(REPORT_MAX_BYTES);
     let (bytes, cut) = read_report(exact.path(), "out/report.txt", uid, 1_048_576);
     assert_eq!((bytes.len(), cut), (REPORT_MAX_BYTES, false));
-    // What is left of the run's budget caps the next report.
     let (bytes, cut) = read_report(exact.path(), "out/report.txt", uid, 10);
     assert_eq!((bytes, cut), (vec![b'r'; 10], true));
     assert_eq!(

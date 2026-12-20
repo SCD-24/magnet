@@ -1,9 +1,3 @@
-//! Execution tokens: PASETO `v4.public` tokens minted by policy-guard and
-//! verified by the egress proxy (egress tokens) and the computer runtime and
-//! VM daemon (action tokens), plus key sets signed by the key-set root key
-//! for the VM daemon, plus control tokens verified by the VM daemon. Pure
-//! logic, no I/O.
-
 mod action;
 mod claims;
 mod control;

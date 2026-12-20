@@ -1,7 +1,3 @@
-//! A restore whose snapshot is unusable comes up by a cold boot (the workspace volume kept); a
-//! transient failure keeps the snapshot restorable. Stand-in `firecracker` and API, as in
-//! `ops_tests`.
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -13,18 +9,14 @@ use super::super::tests::{layout, running, serve_seen, spec, Seen, FAULT, ID};
 use super::super::{process, ImageDriver};
 use crate::driver::{ColdBootReason, DriverErrorKind, Observe, Restored, VmDriver, VmmState};
 
-/// What Firecracker v1.17.0 answers (400) to a load of a vmstate file with a bad checksum.
 const CORRUPT: &str = r#"{"fault_message":"Load snapshot error: Failed to restore from snapshot: Failed to get snapshot state from file: Failed to load snapshot state from file: CRC64 validation failed"}"#;
 
-/// What it answers (also 400) when it cannot open the memory file: a host fault.
 const HOST_FAULT: &str = r#"{"fault_message":"Load snapshot error: Failed to restore from snapshot: Failed to load guest memory: Error creating guest memory from file: Failed to load guest memory: Permission denied (os error 13)"}"#;
 
-/// A stand-in `then` that appends the stand-in's pid (kept across its `exec`) to `log`.
 fn log_pid(log: &Path) -> String {
     format!("echo $$ >> '{}'", log.display())
 }
 
-/// Every pid the stand-in logged, in launch order.
 fn pids(log: &Path) -> Vec<u32> {
     std::fs::read_to_string(log)
         .unwrap()
@@ -41,8 +33,6 @@ fn count(seen: &Seen, prefix: &str) -> usize {
         .count()
 }
 
-/// A hibernated VM (a snapshot, archived when `archived`) on a driver whose stand-in API answers
-/// `reply` to `PUT /snapshot/load` and `PATCH /vm` and `running` to the rest.
 struct Case {
     env: Env,
     l: VmLayout,
@@ -93,10 +83,6 @@ async fn wake(c: &Case, archived: bool) -> Result<Restored, crate::driver::Drive
     }
 }
 
-/// Firecracker answering `PUT /snapshot/load` with a fault that names a bad vmstate file rejects
-/// the snapshot: the restore, from the local files and from cold storage, cold-boots with the
-/// volume kept. The VMM that rejected it is dead before the next one launches, so only one ever
-/// runs, and the snapshot is not deleted but quarantined, bytes intact, in the VM's directory.
 #[tokio::test]
 async fn a_snapshot_firecracker_rejects_cold_boots_and_keeps_the_volume() {
     for archived in [false, true] {
@@ -141,7 +127,6 @@ async fn a_snapshot_firecracker_rejects_cold_boots_and_keeps_the_volume() {
     }
 }
 
-/// The quarantined snapshot directories in the VM's directory.
 fn quarantined(l: &VmLayout) -> Vec<std::path::PathBuf> {
     std::fs::read_dir(l.vm_dir())
         .unwrap()
@@ -155,10 +140,6 @@ fn quarantined(l: &VmLayout) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// A load that fails without a verdict on the snapshot (a 5xx reply, a 400 for a host fault such
-/// as an unreadable memory file, a 400 with a message this build does not know) fails the
-/// restore, the VMM is dead and the snapshot stays restorable, in place and not quarantined.
-/// (A timeout and a socket error are plain failures too: `api_tests`.)
 #[tokio::test]
 async fn a_load_that_fails_without_a_verdict_keeps_the_snapshot_restorable() {
     let replies = [
@@ -187,8 +168,6 @@ async fn a_load_that_fails_without_a_verdict_keeps_the_snapshot_restorable() {
     }
 }
 
-/// A resume that fails once the snapshot was consumed leaves only a cold boot: the restore cold-boots
-/// the same volume, as `AfterConsume`, and leaves no consumed snapshot.
 #[tokio::test]
 async fn a_failed_resume_after_consume_cold_boots() {
     for archived in [false, true] {
@@ -217,14 +196,10 @@ async fn a_failed_resume_after_consume_cold_boots() {
     }
 }
 
-/// A VMM that cannot be launched says nothing about the snapshot: the restore fails and the
-/// snapshot stays restorable.
 #[tokio::test]
 async fn a_failed_launch_keeps_the_snapshot_restorable() {
     for archived in [false, true] {
         let c = case(archived, (204, ""), (204, "")).await;
-        // The stand-in stops being executable after the driver checked it, so the spawn fails.
-        // (Another binary name would be another VM directory: `exec_name` is part of the layout.)
         let script = c
             .env
             .cfg
@@ -241,7 +216,6 @@ async fn a_failed_launch_keeps_the_snapshot_restorable() {
     }
 }
 
-/// Never created is not unusable: a VM with no snapshot is refused, not cold-booted.
 #[tokio::test]
 async fn a_missing_snapshot_is_refused_not_cold_booted() {
     let c = case(false, (204, ""), (204, "")).await;

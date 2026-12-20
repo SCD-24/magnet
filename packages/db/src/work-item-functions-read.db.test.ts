@@ -36,7 +36,6 @@ describe.skipIf(!dbUrl)('work-item functions: show and list (0261, integration)'
       }
       const outsider = await taskOf(c, OUTSIDER);
       await expectWorkRefused(c, { fn: 'show', taskId: outsider, args: { item: id } }, NOT_FOUND);
-      // The same error as an item that does not exist.
       const missing = { fn: 'show' as const, taskId: outsider, args: { item: randomUlid() } };
       await expectWorkRefused(c, missing, NOT_FOUND);
     });
@@ -83,7 +82,6 @@ describe.skipIf(!dbUrl)('work-item functions: show and list (0261, integration)'
       };
       expect(await stale(pinned.id)).toEqual({ 'at A': false, 'at B': true, 'no ref': true });
       expect(await stale(plain.id)).toEqual({ 'at A': false, 'at B': false, 'no ref': false });
-      // Nothing is stored: re-pinning the item flips the answer with no write to the facts.
       await setItem(c, pinned.id, `ref_kind = 'git_commit', ref_value = '${REF_B.value}'`);
       expect(await stale(pinned.id)).toEqual({ 'at A': true, 'at B': false, 'no ref': true });
       const cols = await adminRows(
@@ -164,7 +162,6 @@ describe.skipIf(!dbUrl)('work-item functions: show and list (0261, integration)'
         { fn: 'list', taskId: await taskOf(c, OWNER), args: { x: 1 } },
         'work_item_invalid',
       );
-      // Items of another tenant never list, even for the same agent id.
       const none = await callWork(
         c,
         'list',

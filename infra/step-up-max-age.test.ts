@@ -3,18 +3,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/**
- * The step-up freshness limit (#948). The Policy Guard (Rust) and the Platform API (TypeScript)
- * cannot share one constant, so this test is the single check that keeps every copy equal:
- *
- * - policy-guard `DEFAULT_STEP_UP_MAX_AGE_SECS` (judges approvals and gate-switch changes),
- * - platform-api `STEP_UP_MAX_AGE_SECS` (`hasFreshStepUp`, the computer root switch),
- * - the Keycloak `loa2-condition` `loa-max-age` (how long the realm treats WebAuthn as fresh),
- *   in the Compose copy and the Helm copy of the realm.
- *
- * No deployment sets `STEP_UP_MAX_AGE_SECS` for the Guard: the Platform API has no such knob, so an
- * override on one side only would let them drift.
- */
 const LIMIT_SECS = 300;
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8');

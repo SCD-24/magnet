@@ -1,6 +1,3 @@
-//! `Lifecycle::execute_action`: the runtime re-checks the Policy Guard decision itself, so a
-//! forged, stale, replayed or mismatched request executes nothing (fake VM + desktop drivers,
-//! in-memory stores).
 #[path = "../common/mod.rs"]
 mod common;
 

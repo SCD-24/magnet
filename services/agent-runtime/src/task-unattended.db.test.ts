@@ -18,12 +18,6 @@ const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
 
-/**
- * runtime.task.unattended is written by every task creator: true for the wake-fired, restart
- * continuation and keep-awake check tasks, false for a user message, and a delegated or sub-agent
- * child inherits its parent task's value, and so does an agent-message wake from its sender task
- * (a routine run counting as unattended).
- */
 describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -75,7 +69,6 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
     await admin.end();
   });
 
-  /** A running task of the agent with its task.created event (the thread the wakes resolve). */
   const taskWith = async (unattended: boolean): Promise<string> => {
     const id = ulid();
     await withUserContext(runtime, userId, (c) =>
@@ -98,7 +91,6 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
     return id;
   };
 
-  /** A running routine-run task (unattended flag unset: the routine id marks it). */
   const routineTask = async (): Promise<string> => {
     const id = await taskWith(false);
     await withUserContext(admin, userId, (c) =>
@@ -116,7 +108,6 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
       return res.rows[0]?.unattended;
     });
 
-  /** The routine a task stores as its origin (`origin_routine_id`, migration 0304). */
   const originOfTask = (id: string): Promise<string | null | undefined> =>
     withUserContext(runtime, userId, async (c) => {
       const res = await c.query<{ origin_routine_id: string | null }>(
@@ -126,7 +117,6 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
       return res.rows[0]?.origin_routine_id;
     });
 
-  /** The routine id a routine task was given by `routineTask`. */
   const routineOf = (id: string): Promise<string | undefined> =>
     withUserContext(runtime, userId, async (c) => {
       const res = await c.query<{ routine_id: string | null }>(
@@ -217,7 +207,6 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
     TIMEOUT_MS,
   );
 
-  /** An agent-message wake sent from the given task, as the Guard-cleared delivery makes it. */
   const wakeFrom = async (senderTaskId: string): Promise<boolean | undefined> => {
     const row = rowOf();
     const wake: AgentWake = {
@@ -229,7 +218,6 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
     return unattendedOfEvent(row.id);
   };
 
-  /** The `unattended` of the workflow input the latest start was given. */
   const startedUnattended = (): unknown => {
     const calls = (deps.temporal.workflow.start as ReturnType<typeof vi.fn>).mock.calls;
     return (calls.at(-1) as unknown as [string, { args: [{ unattended?: boolean }] }])[1].args[0]
@@ -312,7 +300,6 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
       expect(await originOfTask(child ?? '')).toBe(routine);
       expect(await originOfTask(sub)).toBe(routine);
       expect(await originOfTask(woken)).toBe(routine);
-      // A grandchild copies the origin its parent holds, though its parent has no routine_id.
       expect(await originOfTask((await delegateFrom(child ?? '')) ?? '')).toBe(routine);
     },
     TIMEOUT_MS,

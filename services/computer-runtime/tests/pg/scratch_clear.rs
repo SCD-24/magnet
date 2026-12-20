@@ -1,12 +1,8 @@
-//! Queued task scratch clears against Postgres (migration 0318): one row per agent's task, listed
-//! per VM oldest first, removed once delivered, and invisible to another user.
-
 use computer_runtime::store::{ScratchClear, ScratchClearStore, VmRow};
 
 use crate::common::pg::{env, seed, ulid, vms_undisturbed, Env};
 use crate::common::shared;
 
-/// A seeded user's RUNNING shared VM; returns `(user, agent, vm)`.
 async fn running(e: &Env) -> (String, String, VmRow) {
     let (user, agent) = seed(&e.admin).await;
     let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();

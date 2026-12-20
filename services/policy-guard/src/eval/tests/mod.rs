@@ -1,5 +1,3 @@
-//! Table-driven evaluation tests.
-
 use serde_json::{json, Value};
 
 use super::*;
@@ -205,10 +203,8 @@ fn grant_with_actions(actions: Option<&[&str]>) -> Grant {
 
 #[test]
 fn a_grant_with_actions_blocks_another_action_of_the_same_tool() {
-    let mut c = Case::new(); // proposes mail@1:send
+    let mut c = Case::new();
     c.grant = Some(grant_with_actions(Some(&["list"])));
-    // Not approvable and not a judge input: an approval, an allow rule and an allowing judge
-    // change nothing.
     c.approved = true;
     c.rules = vec![rule(RuleMode::Allow, Scope::User, None)];
     let d = c.eval(JudgeResult::Allow);
@@ -218,8 +214,6 @@ fn a_grant_with_actions_blocks_another_action_of_the_same_tool() {
     assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
 }
 
-/// #804 G4: an action list is matched literally and case-sensitively. A wildcard, an empty entry,
-/// another case or padding in the list covers no real action, so a list can only fail closed.
 #[test]
 fn an_action_list_is_matched_literally_so_wildcards_cases_and_blanks_cover_nothing() {
     for listed in [
@@ -232,13 +226,12 @@ fn an_action_list_is_matched_literally_so_wildcards_cases_and_blanks_cover_nothi
         "se*",
         "send|read",
     ] {
-        let mut c = Case::new(); // proposes mail@1:send
+        let mut c = Case::new();
         c.grant = Some(grant_with_actions(Some(&[listed])));
         let d = c.eval(JudgeResult::Allow);
         assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"), "{listed:?}");
         assert_eq!(d.reason, "action_not_granted", "{listed:?}");
     }
-    // The exact entry, alone or among others, is what covers it.
     for listed in [&["send"][..], &["*", "", "send"][..]] {
         let mut c = Case::new();
         c.grant = Some(grant_with_actions(Some(listed)));
@@ -248,14 +241,11 @@ fn an_action_list_is_matched_literally_so_wildcards_cases_and_blanks_cover_nothi
             "{listed:?}"
         );
     }
-    // An empty list covers nothing either.
     let mut c = Case::new();
     c.grant = Some(grant_with_actions(Some(&[])));
     assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
 }
 
-/// #804 G4: a tool ref without an action has the empty action, which no list covers, not even a
-/// list holding an empty entry.
 #[test]
 fn a_tool_ref_without_an_action_is_not_covered_even_by_an_empty_entry() {
     let g = grant_with_actions(Some(&["", "read"]));
@@ -269,13 +259,11 @@ fn a_tool_ref_without_an_action_is_not_covered_even_by_an_empty_entry() {
     }
 }
 
-/// #804 L1 regression: a call the grant blocks is blocked before any always-ask, so no approval
-/// card opens for it, and an approval changes nothing.
 #[test]
 fn an_ungranted_action_is_blocked_without_an_approval_card_even_when_always_ask_matches() {
     let mut always = rule(RuleMode::Allow, Scope::User, None);
     always.always_ask = true;
-    let mut c = Case::new(); // proposes mail@1:send
+    let mut c = Case::new();
     c.grant = Some(grant_with_actions(Some(&["list"])));
     c.rules = vec![always];
     for approved in [false, true] {
@@ -284,7 +272,6 @@ fn an_ungranted_action_is_blocked_without_an_approval_card_even_when_always_ask_
         assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"), "{approved}");
         assert_eq!(d.reason, "action_not_granted");
     }
-    // Granted again: the always-ask is what asks.
     c.approved = false;
     c.grant = Some(grant_with_actions(Some(&["send"])));
     assert_eq!(
@@ -293,8 +280,6 @@ fn an_ungranted_action_is_blocked_without_an_approval_card_even_when_always_ask_
     );
 }
 
-/// The built-in always-asks (install, desktop start, signed-in page read, connector) and a
-/// denied grant come after the grant checks too.
 #[test]
 fn an_ungranted_builtin_always_ask_action_is_blocked_not_asked() {
     let desktop = json!({"desktop": true});
@@ -334,7 +319,6 @@ fn an_ungranted_builtin_always_ask_action_is_blocked_not_asked() {
         let denied = grant(GrantMode::Deny);
         let d = evaluate(&ctx_of(tool_ref, &args, &denied), JudgeResult::Allow);
         assert_eq!(d.reason, "grant_denied", "{tool_ref}");
-        // Granted: the built-in always-ask asks, as before.
         let listed = grant_with_actions(Some(&[tool_ref.rsplit(':').next().unwrap()]));
         let d = evaluate(&ctx_of(tool_ref, &args, &listed), JudgeResult::Allow);
         assert_eq!(d.outcome, Outcome::Ask, "{tool_ref}");
@@ -343,9 +327,8 @@ fn an_ungranted_builtin_always_ask_action_is_blocked_not_asked() {
 
 #[test]
 fn a_null_action_list_fails_closed_and_a_listed_action_is_still_allowed() {
-    // #830: a non-deny grant without an action list (NULL, legacy) covers no action.
     for mode in [GrantMode::Allow, GrantMode::Approve] {
-        let mut c = Case::new(); // proposes mail@1:send
+        let mut c = Case::new();
         c.grant = Some(Grant {
             actions: None,
             ..grant(mode)
@@ -356,11 +339,9 @@ fn a_null_action_list_fails_closed_and_a_listed_action_is_still_allowed() {
             ((Outcome::Block, "hard_rules"), "action_not_granted"),
             "{mode:?}"
         );
-        // An approval does not lift it.
         c.approved = true;
         assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
     }
-    // The action in the list is allowed, another action of the same tool is not.
     let mut c = Case::new();
     c.grant = Some(grant_with_actions(Some(&["send"])));
     assert_eq!(
@@ -369,14 +350,12 @@ fn a_null_action_list_fails_closed_and_a_listed_action_is_still_allowed() {
     );
     c.grant = Some(grant_with_actions(Some(&["list"])));
     assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
-    // An empty list covers no action either.
     c.grant = Some(grant_with_actions(Some(&[])));
     assert_eq!(c.eval(JudgeResult::Allow).reason, "action_not_granted");
 }
 
 #[test]
 fn a_deny_grant_denies_whatever_its_action_list_holds() {
-    // A deny grant with an empty or NULL list must not read as "denies nothing" (#830).
     for actions in [None, Some(&[][..]), Some(&["send"][..])] {
         let mut c = Case::new();
         c.grant = Some(Grant {
@@ -398,9 +377,7 @@ fn a_tool_ref_without_an_action_is_blocked_by_a_grant_with_actions() {
     assert!(g.covers_action("send"));
     assert!(!g.covers_action(""));
     assert!(!g.covers_action("delete"));
-    // A ref without an action is not a ref, so it has no action at all.
     assert_eq!(crate::eval::parse_tool_ref("mail@1"), None);
-    // NULL covers nothing, not even an empty action.
     assert!(!grant_with_actions(None).covers_action(""));
     assert!(!grant_with_actions(None).covers_action("send"));
 }
@@ -423,7 +400,6 @@ fn wildcard_matches_any_host_only_without_credential() {
     let d = c.eval(JudgeResult::Allow);
     assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"));
     assert_eq!(d.reason, "wildcard_with_credential");
-    // Exact and suffix matching are unchanged with a credential.
     c.domains = vec!["example.com".into()];
     assert_eq!(c.eval(JudgeResult::Allow).outcome, Outcome::Allow);
 }

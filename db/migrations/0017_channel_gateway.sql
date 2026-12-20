@@ -1,4 +1,3 @@
--- Owning component: operational-store (channel gateway; additive, idempotent).
 CREATE TABLE IF NOT EXISTS registry.channel_identity (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL REFERENCES registry."user" (id),
@@ -40,8 +39,6 @@ CREATE TABLE IF NOT EXISTS registry.agent_notification_prefs (
   batch_window_secs int NOT NULL DEFAULT 900 CHECK (batch_window_secs BETWEEN 60 AND 86400)
 );
 
--- Tenant isolation, as for the other registry tables. channel_link_code holds
--- pre-link (tenantless) codes and is reachable only through registry_service.
 ALTER TABLE registry.channel_identity OWNER TO registry_owner;
 ALTER TABLE registry.channel_link_code OWNER TO registry_owner;
 ALTER TABLE registry.channel_thread OWNER TO registry_owner;
@@ -70,7 +67,6 @@ CREATE POLICY tenant_isolation ON registry.agent_notification_prefs
   USING (agent_id IN (SELECT a.id FROM registry.agent a
     WHERE a.owner_id = current_setting('app.user_id', true)));
 
--- A channel sender's user is unknown until resolved (cf. registry.resolve_user).
 CREATE OR REPLACE FUNCTION registry.resolve_channel_identity(
   p_kind text, p_external_user_id text
 )
@@ -91,7 +87,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   registry.channel_identity, registry.channel_link_code, registry.channel_thread,
   registry.agent_notification_prefs TO registry_service;
 
--- Runtime reads approvals to build notifications: column-level read only.
 GRANT USAGE ON SCHEMA policy TO runtime_service;
 GRANT SELECT (id, user_id, task_id, risk_class, action, action_hash, expires_at, status,
               channel_code)

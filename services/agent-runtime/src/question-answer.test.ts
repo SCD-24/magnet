@@ -21,7 +21,6 @@ const asked = {
   expiresAt: '2026-01-01T00:00:00Z',
 };
 
-/** A pool whose lookup finds `payload` (none = no stored question). */
 function acts(payload?: unknown) {
   const queries: { sql: string; params: unknown[] }[] = [];
   const client = {

@@ -27,13 +27,11 @@ const FIXED_ASKED =
 
 interface Setup {
   asked?: boolean | Error;
-  /** The row the after-the-request read returns; undefined = no row; an Error = the read fails. */
   late?: unknown;
 }
 
 type Query = (text: string, params?: unknown[]) => Promise<{ rows: unknown[] }>;
 
-/** A fake pool for a timed-out sub-agent; records every statement so a write would be seen. */
 function setup({ asked = true, late }: Setup = {}) {
   const query = vi.fn<Query>((text) => {
     if (text.includes('FROM event_log.event e')) {

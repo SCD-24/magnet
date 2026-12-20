@@ -1,30 +1,15 @@
-//! Counting the decisions that met a legacy grant (#804 I1, #830): a grant whose `actions` list is
-//! NULL covers no action of its tool (fail-closed since #830). The count shows how often a NULL
-//! grant still blocks an action, so a missed backfill is visible instead of silent.
-//!
-//! Each such decision blocks a user's tool, so it is an operational alert (#837): a `warn!` record
-//! with `alert = true` and `event = "policy.grant_actions_null"`, the same shape the other services'
-//! alert logs have. A log pipeline alerts on that event. It is rate limited to one record per
-//! [`ALERT_INTERVAL_SECS`] per process, so a looping agent cannot flood the log; the record carries
-//! the running total and how many decisions were not logged since the last record.
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::OnceLock;
 use std::time::Instant;
 
 use crate::eval::{Grant, GrantMode};
 
-/// Name of the alert log record, for log-based alert rules.
 pub const ALERT_EVENT: &str = "policy.grant_actions_null";
-/// At most one alert record per this many seconds per process.
 pub const ALERT_INTERVAL_SECS: u64 = 60;
 
-/// Counters and rate-limit window of the alert; one per process ([`PROCESS`]), a fresh one per test.
 struct AlertState {
     decisions: AtomicU64,
-    /// Counter value at the last alert record, to report how many were suppressed since.
     logged_total: AtomicU64,
-    /// Second (on the process's monotonic clock) of the last alert record; 0 means none yet.
     last_alert_secs: AtomicU64,
 }
 
@@ -39,21 +24,14 @@ impl AlertState {
 }
 
 static PROCESS: AlertState = AlertState::new();
-/// Start of the monotonic clock the rate limit reads, so a wall-clock step cannot mute alerts.
 static CLOCK_START: OnceLock<Instant> = OnceLock::new();
-/// Longest `tool_ref` copied into a log record; the caller chooses the text.
 const MAX_LOGGED_TOOL_REF: usize = 128;
 
-/// Decisions since the process started that were made against a non-deny grant without an action
-/// list.
 #[must_use]
 pub fn null_action_decisions() -> u64 {
     PROCESS.decisions.load(Ordering::Relaxed)
 }
 
-/// Counts one decision about `tool_ref` of `agent_id` if `grant` is a legacy grant that covers no
-/// action, and raises the rate-limited alert. A deny grant never reaches the action check, so it is
-/// not counted.
 pub(super) fn note(grant: Option<&Grant>, agent_id: &str, tool_ref: &str) {
     note_in(&PROCESS, monotonic_secs, grant, agent_id, tool_ref);
 }
@@ -92,9 +70,6 @@ fn note_in(
     );
 }
 
-/// Whether an alert record is due at `now` (seconds on the monotonic clock). When it is, claims the slot and returns
-/// how many counted decisions were not logged since the last record. Lock-free: of two callers in
-/// the same window exactly one wins the compare-exchange.
 fn alert_due(last: &AtomicU64, logged: &AtomicU64, total: u64, now: u64) -> Option<u64> {
     let prev = last.load(Ordering::Relaxed);
     if prev != 0 && now < prev.saturating_add(ALERT_INTERVAL_SECS) {
@@ -110,7 +85,6 @@ fn monotonic_secs() -> u64 {
     CLOCK_START.get_or_init(Instant::now).elapsed().as_secs()
 }
 
-/// The longest prefix of `s` of at most `max` bytes that ends on a char boundary.
 fn truncated(s: &str, max: usize) -> &str {
     let mut end = s.len().min(max);
     while !s.is_char_boundary(end) {
@@ -160,7 +134,6 @@ mod tests {
         assert_eq!(alert_due(&last, &logged, 5, t0 + ALERT_INTERVAL_SECS), None);
     }
 
-    /// Appends to the current thread's buffer, so parallel tests never see each other's logs.
     #[derive(Clone, Copy)]
     struct ThreadLog;
 
@@ -185,10 +158,6 @@ mod tests {
         }
     }
 
-    /// Runs `f` and returns the log records it wrote, parsed. One process-wide JSON subscriber
-    /// (the format `service_kit::init_tracing` installs, at TRACE) is installed once: a per-test
-    /// `with_default` loses events to callsite-interest caching when another test thread reaches
-    /// the same callsite without a subscriber (the other tests call `note` too).
     fn records(f: impl FnOnce()) -> Vec<serde_json::Value> {
         static ONCE: std::sync::Once = std::sync::Once::new();
         ONCE.call_once(|| {
@@ -214,7 +183,6 @@ mod tests {
         let long_ref = format!("files@1:{}", "x".repeat(300));
         let logs = records(|| {
             note_in(&state, || 1_000, Some(&g), "agent-1", &long_ref);
-            // Same window, then a deny grant and a grant with a list: no further record.
             note_in(&state, || 1_001, Some(&g), "agent-2", "files@1:read");
             note_in(
                 &state,

@@ -13,7 +13,6 @@ type Lists = ReturnType<typeof usePeopleLists>;
 const SELF_MESSAGE = 'You cannot decide your own account.';
 const FAILED_MESSAGE = 'That did not work. Try again.';
 
-/** Handles 401/403; true when the error was consumed. */
 export function useFail(onUnauthorized: () => void, onForbidden: () => void) {
   return useCallback(
     (error: unknown): boolean => {
@@ -26,7 +25,6 @@ export function useFail(onUnauthorized: () => void, onForbidden: () => void) {
   );
 }
 
-/** Loads the pending and rejected lists. */
 export function usePeopleLists(api: AdminApi, fail: Fail) {
   const [pending, setPending] = useState<Load>({ phase: 'loading' });
   const [rejected, setRejected] = useState<Load>({ phase: 'loading' });
@@ -46,7 +44,6 @@ export function usePeopleLists(api: AdminApi, fail: Fail) {
   return { pending, rejected, setPending, setRejected };
 }
 
-/** Moves focus to the row now at the decided index, else the list heading. */
 export function useFocusAfter(root: RefObject<HTMLElement | null>, focus: Focus | null) {
   useEffect(() => {
     if (!focus) return;
@@ -68,7 +65,6 @@ const append =
   (l: Load): Load =>
     l.phase === 'ready' ? { phase: 'ready', users: [...l.users, user] } : l;
 
-/** Moves a decided user between the lists. */
 export function applyDecision(
   sets: { pending: SetLoad; rejected: SetLoad },
   list: ListStatus,
@@ -79,17 +75,14 @@ export function applyDecision(
   if (verb === 'rejectUser') sets.rejected(append(user));
 }
 
-/** What went wrong with a decision: a sentence, or the account limit the server is at. */
 export type Problem = { text: string } | { cap: number };
 
-/** The account limit from a 409 account_cap_reached answer, or null when there is none. */
 function capOf(error: ApiError): number | null {
   const max = (error.body as { max_accounts?: unknown } | null)?.max_accounts;
   const atCap = error.reason === 'account_cap_reached';
   return atCap && typeof max === 'number' ? max : null;
 }
 
-/** Message for a failed decision. */
 export function problemFor(error: unknown): Problem {
   if (error instanceof ApiError) {
     const cap = capOf(error);
@@ -99,7 +92,6 @@ export function problemFor(error: unknown): Problem {
   return { text: self ? SELF_MESSAGE : FAILED_MESSAGE };
 }
 
-/** Busy row, announcement, problem and focus request of the decisions. */
 export function useDecisionState() {
   const [busy, setBusy] = useState<string | null>(null);
   const [announce, setAnnounce] = useState('');
@@ -108,7 +100,6 @@ export function useDecisionState() {
   return { busy, setBusy, announce, setAnnounce, problem, setProblem, focus, setFocus };
 }
 
-/** The action that approves or rejects a user. */
 export function useDecide(api: AdminApi, lists: Lists, fail: Fail) {
   const s = useDecisionState();
   const sets = { pending: lists.setPending, rejected: lists.setRejected };
@@ -135,7 +126,6 @@ export function useDecide(api: AdminApi, lists: Lists, fail: Fail) {
   return { focus: s.focus, busy: s.busy, announce: s.announce, problem: s.problem, decide };
 }
 
-/** The whole People state: lists, busy row, announcement, problem and focus. */
 export function usePeople(api: AdminApi, onUnauthorized: () => void, onForbidden: () => void) {
   const fail = useFail(onUnauthorized, onForbidden);
   const lists = usePeopleLists(api, fail);

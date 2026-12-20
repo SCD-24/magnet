@@ -1,15 +1,3 @@
-/**
- * Harness for the routines end-to-end suite: the real Platform API routines routes, its internal
- * routine-actions listener (mTLS, as agent-worker reaches it) and the real Task Scheduler (sync,
- * fire, cron and event loops) over ONE real Postgres. Only the Temporal client is a recording stub
- * and the scheduler clock is fake.
- *
- * Every service pool runs `SET ROLE <its service role>` so row-level security and grants apply
- * exactly as in production: the API as `platform_api_routines`, a read-only pool as
- * `platform_api_reader`, the scheduler as `scheduler_service`. Fixtures are seeded through the
- * service roles too (see routines-seed.ts); nothing touches a tenant table as the plain
- * `DATABASE_URL` login. Needs a migrated Postgres at `DATABASE_URL`.
- */
 import { readFileSync } from 'node:fs';
 import { saveCursor } from '@magnet/db';
 import { createLogger, spiffeId, startHttpServer } from '@magnet/service-kit';
@@ -45,19 +33,16 @@ import type {
   TriggerSourcesClient,
 } from '../../../../services/task-scheduler/src/sync.js';
 
-/** A seeded tenant: its user id and the bearer subject that authenticates as it. */
 export interface Person {
   id: string;
   subject: string;
 }
 
-/** Two isolated tenants: U owns agents X and Y, V owns agent W. */
 export interface Fixtures {
   u: Person & { x: string; y: string };
   v: Person & { w: string };
 }
 
-/** A `scheduling."trigger"` row as the scheduler stores it. */
 export interface TriggerRecord {
   id: string;
   agent_id: string;
@@ -68,7 +53,6 @@ export interface TriggerRecord {
   definition_version: number;
 }
 
-/** A `runtime.task` row. */
 export interface TaskRecord {
   id: string;
   goal: string;
@@ -77,7 +61,6 @@ export interface TaskRecord {
   owner_agent_id: string;
 }
 
-/** An `event_log.event` row. */
 export interface EventRecord {
   id: string;
   payload: Record<string, unknown>;
@@ -85,7 +68,6 @@ export interface EventRecord {
   source: string;
 }
 
-/** The workflow input the scheduler passed to `workflow.start`. */
 export interface StartedInput {
   taskId: string;
   userId: string;
@@ -93,56 +75,34 @@ export interface StartedInput {
   userText: string;
 }
 
-/** A running Platform API and Task Scheduler over one database. */
 export interface E2E {
-  /** Service-role pools for fixtures, assertions and raw SQL (see routines-seed.ts). */
   seed: Seed;
-  /** `platform_api_reader` pool (read-only). */
   reader: pg.Pool;
-  /** `platform_api_routines` pool: the one the API serves from. */
   routines: pg.Pool;
-  /** `scheduler_service` pool: the one the scheduler runs on. */
   scheduler: pg.Pool;
   logger: Logger;
-  /** Recording `workflow.start` stub. */
   start: ReturnType<typeof vi.fn>;
-  /** agent-worker's client of the internal routine-actions listener, over mTLS. */
   routinesClient: RoutinesClient;
-  /** Seed a fresh U(X, Y) and V(W); removed by {@link E2E.cleanup}. */
   fixtures(): Promise<Fixtures>;
-  /** Send a JSON request to the API as `who` (unauthenticated when null). */
   call(method: string, path: string, who: Person | null, body?: unknown): Promise<Response>;
-  /** Set the scheduler's fake clock. */
   at(iso: string): void;
-  /** Loop dependencies on the fake clock; `over` adds e.g. run-cap overrides or a cursor. */
   deps(over?: Partial<LoopDeps>): LoopDeps;
-  /** One routine + trigger sync pass at the fake clock (no definition triggers). */
   sync(): Promise<SyncResult>;
-  /** One cron tick at the fake clock. */
   tick(over?: Partial<LoopDeps>): Promise<number>;
-  /** A fresh event cursor positioned at "now"; drain with it so only new events are seen. */
   cursor(): Promise<string>;
-  /** One event drain on `cursorName`. */
   drain(cursorName: string, over?: Partial<LoopDeps>): Promise<number>;
-  /** Insert an external event (as the event-ingestion path would). */
   event(userId: string, type: string, payload: unknown, source?: string): Promise<string>;
-  /** Workflow starts whose input belongs to `userId`. */
   startsOf(userId: string): StartedInput[];
   triggers(routineId: string): Promise<TriggerRecord[]>;
   tasks(userId: string): Promise<TaskRecord[]>;
   events(userId: string, type: string): Promise<EventRecord[]>;
-  /** Insert finished routine tasks whose ULID time is each age (ms) before `at`. */
   seedRuns(userId: string, routineId: string, at: Date, ages: number[]): Promise<void>;
-  /** Insert a routine directly as `platform_api_routines` (bypassing the API's validation). */
   seedRoutine(userId: string, agentId: string, over?: Record<string, unknown>): Promise<string>;
-  /** Remove everything the test's fixtures created (events are append-only and stay). */
   cleanup(): Promise<void>;
-  /** Stop the server and close the pools. */
   close(): Promise<void>;
 }
 
 const START_CLOCK = '2026-01-01T00:00:00Z';
-/** service-kit's test PKI: a localhost/127.0.0.1 server cert and a client cert (SPIFFE `allowed`). */
 const FIXTURES = '../../../service-kit/src/__fixtures__/';
 const fx = (name: string): Buffer => readFileSync(new URL(FIXTURES + name, import.meta.url));
 
@@ -150,7 +110,6 @@ const none: TriggerSourcesClient = {
   listTriggerSources: () => Promise.resolve({ sources: [], nextPageToken: '' }),
 };
 
-/** A valid schedule-routine create body (the agent comes from the path). */
 export const scheduleBody = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   name: 'Morning digest',
   kind: 'schedule',
@@ -160,7 +119,6 @@ export const scheduleBody = (over: Record<string, unknown> = {}): Record<string,
   ...over,
 });
 
-/** A valid event-routine create body. */
 export const eventBody = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   name: 'Inbox triage',
   kind: 'event',
@@ -169,10 +127,6 @@ export const eventBody = (over: Record<string, unknown> = {}): Record<string, un
   ...over,
 });
 
-/**
- * Start the Platform API and wire the scheduler against `url`.
- * @param url - a migrated Postgres connection string.
- */
 export async function startE2E(url: string): Promise<E2E> {
   const seed = createSeed(url);
   const { routines, reader, scheduler } = seed;
@@ -180,11 +134,7 @@ export async function startE2E(url: string): Promise<E2E> {
   const subjects: Record<string, string> = {};
   const created: string[] = [];
   const clock = { now: new Date(START_CLOCK) };
-  // One strictly increasing id source for everything this harness writes (events, cursors and
-  // the scheduler's own rows), so ids made in the same millisecond still sort in creation order.
   const newId = monotonicFactory();
-  // Events and cursors written by the tests sort after any event another suite left stamped in the
-  // future; the scheduler's own rows keep real-time ids so the rolling 24h windows read them right.
   const eventId = await eventIds(scheduler);
   const start = vi.fn().mockResolvedValue({});
   const server: HttpServer = await startHttpServer({
@@ -201,7 +151,6 @@ export async function startE2E(url: string): Promise<E2E> {
     }),
   });
   const base = `http://127.0.0.1:${String(server.port)}`;
-  // The internal listener runs its own SET LOCAL ROLE platform_api_routines, as in production.
   const internal: HttpServer = await startHttpServer({
     ...{ service: 'platform-api-internal', port: 0, host: '127.0.0.1', logger },
     tls: { cert: fx('test-server.crt'), key: fx('test-server.key'), ca: fx('test-ca.crt') },
@@ -226,8 +175,6 @@ export async function startE2E(url: string): Promise<E2E> {
   };
   const asReader = async <T>(userId: string, sql: string, params: unknown[]): Promise<T[]> =>
     (await execAs(reader, userId, sql, params)).rows as T[];
-  // The loops scan every tenant, so their own return value would count rows other tests left
-  // behind. Count only the fires of this test's tenants instead.
   const firedCount = async (): Promise<number> => {
     let n = 0;
     for (const userId of created) {
@@ -315,8 +262,6 @@ export async function startE2E(url: string): Promise<E2E> {
       });
     },
     async cleanup() {
-      // Routines and triggers are the rows the services may delete; tasks, agents, users and
-      // events are append-only for every service role and stay (each test uses fresh ULID tenants).
       await purge(seed, created.splice(0));
       start.mockClear();
       clock.now = new Date(START_CLOCK);

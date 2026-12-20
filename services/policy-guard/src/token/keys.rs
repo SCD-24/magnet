@@ -1,5 +1,3 @@
-//! Signing keys loaded from `GUARD_SIGNING_KEY_DIR` and the rotation rule.
-
 use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -10,19 +8,14 @@ use exec_token::{SigningKey, MAX_TOKEN_TTL_SECS};
 use guard_proto::guard::v1::{KeySet, PublicKey};
 use serde_json::Value;
 
-/// A key must be valid for this long before it signs, so verifiers have it first.
 pub const ROTATION_LEAD_SECS: u64 = 120;
-/// DER prefix of a PKCS#8 Ed25519 private key (followed by the 32-byte seed).
 pub(super) const PKCS8_ED25519_PREFIX: [u8; 16] = [
     0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20,
 ];
-/// Length of an Ed25519 seed.
 const SEED_LEN: usize = 32;
-/// Permission bits that must not be set on a private key file (group and other).
 #[cfg(unix)]
 const GROUP_OTHER_MODE_MASK: u32 = 0o077;
 
-/// Failure loading signing keys.
 #[derive(Debug)]
 pub struct KeyError(pub String);
 
@@ -34,17 +27,12 @@ impl fmt::Display for KeyError {
 
 impl std::error::Error for KeyError {}
 
-/// A signing key with its validity window (unix seconds).
 pub struct LoadedKey {
-    /// The signing key (its `kid` goes in the token footer).
     pub signing: SigningKey,
-    /// First instant the key is valid for verification.
     pub not_before: u64,
-    /// Last instant the key is valid.
     pub not_after: u64,
 }
 
-/// All configured signing keys.
 pub struct Keyring {
     keys: Vec<LoadedKey>,
 }
@@ -108,13 +96,11 @@ fn load_key(pem_path: &Path) -> Result<LoadedKey, KeyError> {
 }
 
 impl Keyring {
-    /// Builds a keyring from already-loaded keys.
     #[must_use]
     pub fn new(keys: Vec<LoadedKey>) -> Self {
         Self { keys }
     }
 
-    /// Loads every `<kid>.pem` (+ `<kid>.json` sidecar) from `dir`.
     pub fn load_dir(dir: &Path) -> Result<Self, KeyError> {
         let entries = std::fs::read_dir(dir).map_err(|e| KeyError(format!("read dir: {e}")))?;
         let mut keys = Vec::new();
@@ -127,8 +113,6 @@ impl Keyring {
         Ok(Self { keys })
     }
 
-    /// The newest key whose `not_before` is at least [`ROTATION_LEAD_SECS`] old and which
-    /// stays valid for a whole token lifetime ([`MAX_TOKEN_TTL_SECS`]).
     #[must_use]
     pub fn active(&self, now: u64) -> Option<&LoadedKey> {
         let cutoff = now.saturating_sub(ROTATION_LEAD_SECS);
@@ -139,8 +123,6 @@ impl Keyring {
             .max_by_key(|k| k.not_before)
     }
 
-    /// The newest key whose `not_before` is at least [`ROTATION_LEAD_SECS`] old and which
-    /// stays valid until `until`.
     #[must_use]
     pub fn active_until(&self, now: u64, until: u64) -> Option<&LoadedKey> {
         let cutoff = now.saturating_sub(ROTATION_LEAD_SECS);
@@ -150,7 +132,6 @@ impl Keyring {
             .max_by_key(|k| k.not_before)
     }
 
-    /// The full set of unexpired public keys, including keys not yet active.
     #[must_use]
     pub fn key_set(&self, now: u64) -> KeySet {
         let ts = |s: u64| prost_types::Timestamp {
@@ -175,18 +156,15 @@ impl Keyring {
     }
 }
 
-/// A keyring that can be swapped atomically when the key directory is reloaded.
 #[derive(Clone)]
 pub struct SharedKeyring(Arc<RwLock<Arc<Keyring>>>);
 
 impl SharedKeyring {
-    /// Wraps an initial keyring.
     #[must_use]
     pub fn new(ring: Keyring) -> Self {
         Self(Arc::new(RwLock::new(Arc::new(ring))))
     }
 
-    /// The current keyring.
     #[must_use]
     pub fn current(&self) -> Arc<Keyring> {
         self.0
@@ -195,7 +173,6 @@ impl SharedKeyring {
             .clone()
     }
 
-    /// Reloads `dir`; on failure the previous keyring stays in place.
     pub fn reload(&self, dir: &Path) -> Result<(), KeyError> {
         let ring = Arc::new(Keyring::load_dir(dir)?);
         *self.0.write().unwrap_or_else(PoisonError::into_inner) = ring;
@@ -218,7 +195,6 @@ mod tests {
     #[test]
     fn newer_than_lead_published_not_used() {
         let ring = Keyring::new(vec![key("old", 1, 0, 10_000), key("new", 2, 950, 20_000)]);
-        // now = 1000: `new` is only 50 s old (< 120 s lead).
         assert_eq!(ring.active(1000).unwrap().signing.kid, "old");
         assert_eq!(ring.key_set(1000).keys.len(), 2);
         assert_eq!(ring.active(1070).unwrap().signing.kid, "new");

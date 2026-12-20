@@ -9,11 +9,6 @@ import { createSendAgentMessage } from './agent-message.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * #1214: an explicit reply (send_agent_message with in_reply_to) whose target thread was archived
- * is refused and writes nothing. The archive is read as runtime_service under row-level security,
- * as in production (the unit tests use a fake pool).
- */
 describe.skipIf(!DATABASE_URL)('agent-message reply into an archived thread (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -65,7 +60,6 @@ describe.skipIf(!DATABASE_URL)('agent-message reply into an archived thread (pos
       ),
     );
 
-  /** The answerer's running task, and the asker's message to it sent from `askerThread`. */
   async function seed(askerThread: string): Promise<{ taskId: string; parentId: string }> {
     const taskId = ulid();
     const parentId = ulid();

@@ -1,7 +1,3 @@
-//! `ExecuteFileAction` (the `files@1` tool) against a real database (skipped without
-//! `DATABASE_URL`, which CI sets): decisions are scoped to their user, the audit events are
-//! untrusted and carry no content, and agent writes share the per-user quota lock with every
-//! other shared-file writer.
 #[path = "../common/mod.rs"]
 mod common;
 
@@ -35,8 +31,6 @@ struct Env {
     control: Arc<Control>,
 }
 
-/// `None` when `DATABASE_URL` is unset; panics instead under `REQUIRE_INTEGRATION_SERVICES=1`.
-/// Refuses any database whose name does not end in `_test`.
 async fn env() -> Option<Env> {
     let Some(url) = service_kit::test_db::database_url() else {
         assert!(
@@ -95,13 +89,10 @@ impl Env {
         ))
     }
 
-    /// Seeds an allow decision for exactly `tool` with `args`, decided just now, for `agent` of
-    /// `user`; returns the request that executes it.
     async fn decision(&self, user: &str, agent: &str, tool: &str, args: &Value) -> ActionRequest {
         self.decision_on(user, agent, &ulid(), tool, args).await
     }
 
-    /// Like `decision`, for the existing `task`.
     async fn decision_on(
         &self,
         user: &str,
@@ -112,7 +103,6 @@ impl Env {
     ) -> ActionRequest {
         let (decision, request) = (ulid(), ulid());
         let hash = hash_of(user, agent, task, tool, "", "", args);
-        // Decisions are written by the policy engine, whose table owner is the only role that may.
         let mut tx = scoped(&self.admin, "policy_owner", user).await;
         sqlx::query(
             "INSERT INTO policy.policy_decision (id, user_id, agent_id, task_id, action_hash, \
@@ -146,7 +136,6 @@ impl Env {
         })
     }
 
-    /// Runs `tool` with `args` through a fresh allow decision.
     #[allow(clippy::result_large_err)]
     async fn run(
         &self,
@@ -161,7 +150,6 @@ impl Env {
         svc.execute(&req, &action).await
     }
 
-    /// Bytes the user keeps in the shared folder.
     async fn used(&self, user: &str) -> i64 {
         let mut tx = scoped(&self.admin, "computer_service", user).await;
         let total = sqlx::query_scalar(
@@ -177,7 +165,6 @@ impl Env {
     }
 }
 
-/// Seeds a user owning `n` agents; returns `(user, agents)`.
 async fn seed(pool: &PgPool, n: usize) -> (String, Vec<String>) {
     let user = ulid();
     let agents: Vec<String> = (0..n).map(|_| ulid()).collect();
@@ -210,8 +197,6 @@ async fn seed(pool: &PgPool, n: usize) -> (String, Vec<String>) {
 
 type EventRow = (String, String, String, Option<String>, Value);
 
-/// The user's `shared_file.*` events, oldest first, read as `platform_api_reader` scoped to the
-/// user so row-level security applies as for the product's own readers.
 async fn events(pool: &PgPool, user: &str) -> Vec<EventRow> {
     read_events(
         pool,

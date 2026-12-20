@@ -5,9 +5,7 @@ import type { RoomCommandContext } from './types';
 
 const HTTP_CONFLICT = 409;
 
-/** Title of the notice refusing to pause or resume an archived room. */
 export const ROOM_ARCHIVED_TITLE = 'This room is archived';
-/** Title of the notice of a room that is already paused. */
 export const ALREADY_PAUSED_TITLE = 'This room is already paused';
 const ALREADY_PAUSED_BODY = 'Type /resume to continue.';
 const FAIL_TITLE = "Couldn't pause the room";
@@ -18,7 +16,6 @@ function isArchivedRefusal(error: unknown): boolean {
   );
 }
 
-/** Pauses the room once confirmed; an archive that raced the confirmation is refused clearly. */
 async function applyPause(ctx: RoomCommandContext): Promise<void> {
   try {
     const result = await ctx.api.pauseRoom(ctx.room.id);
@@ -56,7 +53,6 @@ async function pause(ctx: RoomCommandContext): Promise<void> {
   });
 }
 
-/** /pause: stops the room's agents from starting new work until /resume (asks first). */
 export const roomPauseCommand = roomCommand(
   { name: 'pause', description: 'Pause this room until /resume' },
   pause,

@@ -19,7 +19,6 @@ const spec = {
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres (migration 0050).
 describe.skipIf(!hasDb)('archiveAgentTx (requires DATABASE_URL)', () => {
   const user = unique();
   const other = unique();
@@ -52,7 +51,6 @@ describe.skipIf(!hasDb)('archiveAgentTx (requires DATABASE_URL)', () => {
         c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [u, u]),
       );
     }
-    // The first agent created becomes the user's default agent.
     defaultAgent = (await mk()).id;
   });
 

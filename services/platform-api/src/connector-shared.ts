@@ -9,7 +9,6 @@ import type pg from 'pg';
 import type { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 
-/** Path of one connection (DELETE disconnects it). */
 export const CONNECTION_PATH = /^\/v1\/connections\/([^/]+)$/;
 
 export const HTTP_OK = 200;
@@ -22,7 +21,6 @@ const HTTP_TOO_LARGE = 413;
 const MAX_BODY_BYTES = 65_536;
 export const CONN_HANDLE_PREFIX = 'conn.';
 
-/** One request to a connector route. */
 export interface Ctx {
   userId: string;
   req: IncomingMessage;
@@ -32,7 +30,6 @@ export interface Ctx {
   logger?: Logger | undefined;
 }
 
-/** Fixed answer per registry message; the server's own text is never sent. */
 const BY_MESSAGE: Record<string, [number, string, string]> = {
   schema_changed_since_review: [
     HTTP_CONFLICT,
@@ -52,7 +49,6 @@ const BY_MESSAGE: Record<string, [number, string, string]> = {
   prefix_in_use: [HTTP_CONFLICT, 'prefix_in_use', 'the prefix is already in use'],
 };
 
-/** Fixed answer per registry code, for messages {@link BY_MESSAGE} does not know. */
 const BY_CODE: Partial<Record<Code, [number, string, string]>> = {
   [Code.InvalidArgument]: [
     HTTP_BAD_REQUEST,
@@ -63,18 +59,15 @@ const BY_CODE: Partial<Record<Code, [number, string, string]>> = {
   [Code.AlreadyExists]: [HTTP_CONFLICT, 'already_exists', 'the connector already exists'],
 };
 
-/** The fixed answer for a registry failure, if it has one. */
 export const mappedRegistry = (err: unknown): [number, string, string] | undefined =>
   err instanceof ConnectError ? (BY_MESSAGE[err.rawMessage] ?? BY_CODE[err.code]) : undefined;
 
-/** Answer a failed registry call with its fixed message; unmapped failures are 502 or 503. */
 export function failRegistry(res: ServerResponse, err: unknown): void {
   const mapped = mappedRegistry(err);
   if (mapped === undefined) return sendUpstreamError(res, err, 'registry_unavailable');
   sendError(res, ...mapped);
 }
 
-/** The validated body, or undefined after answering 400 (naming the bad fields) / 413. */
 export async function parseBody<T>(c: Ctx, schema: z.ZodType<T, unknown>): Promise<T | undefined> {
   let raw: unknown;
   try {
@@ -95,14 +88,12 @@ export async function parseBody<T>(c: Ctx, schema: z.ZodType<T, unknown>): Promi
   return undefined;
 }
 
-/** A registry tool as the API's tool reference. */
 export const toRef = (t: { toolId: string; name: string; version: number }): ConnectorToolRef => ({
   id: t.toolId,
   name: t.name,
   version: t.version,
 });
 
-/** A JSON object from registry text; empty or malformed text gives an empty object. */
 function jsonObject(text: string): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(text);
@@ -114,7 +105,6 @@ function jsonObject(text: string): Record<string, unknown> {
   }
 }
 
-/** The registry's `PreviewMcpServer` answer, as far as the API reads it. */
 interface RegistryPreview {
   schemaHash: string;
   tools: {
@@ -127,7 +117,6 @@ interface RegistryPreview {
   }[];
 }
 
-/** A registry preview as the API's preview response (without a connection id). */
 export const toPreview = (r: RegistryPreview): PreviewConnectorResponse => ({
   schema_hash: r.schemaHash,
   tools: r.tools.map((t) => ({

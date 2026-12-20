@@ -30,7 +30,6 @@ const POINTERS = [
   'Sub-agents are switched on or off per agent, in its setup.',
 ];
 
-/** Plain headings of the groups. */
 const GROUP_TITLES: Record<DevSettingGroup, string> = {
   planning: 'Planning',
   review: 'Review',
@@ -40,7 +39,6 @@ const GROUP_TITLES: Record<DevSettingGroup, string> = {
   after_pr: 'After the pull request',
 };
 
-/** One fixed sentence per key whose change can lower a safeguard, said before the step-up. */
 const LOOSENING: Partial<Record<DevSettingKey, string>> = {
   require_gate: 'This lets pull requests open without waiting for the gate.',
   plan_approval: 'This lets plans start without your approval.',
@@ -51,22 +49,16 @@ const LOOSENING: Partial<Record<DevSettingKey, string>> = {
 };
 const LOOSENING_FALLBACK = 'This lowers a safeguard.';
 
-/** The keys the Account page edits; here they are shown as text only. */
 const ACCOUNT_KEYS: ReadonlyArray<string> = ['follow_up', 'follow_up_days'];
 
-/** Props of DevelopmentPage. */
 export interface DevelopmentPageProps {
   client: DevelopmentApi;
-  /** Starts the step-up sign-in. */
   stepUp: (state: StepUpState) => Promise<void>;
   onUnauthorized: () => void;
-  /** Opens the Account page without a reload; the link works without it. */
   onOpenAccount?: () => void;
-  /** The settings that exist; only keys that are on and allow the user scope are shown. */
   catalogue?: Readonly<Record<string, DevSettingSpec>>;
 }
 
-/** The catalogue entries a user page shows, grouped in the page's order. */
 function groupsOf(catalogue: Readonly<Record<string, DevSettingSpec>>) {
   const shown = Object.values(catalogue).filter((s) => s.on && s.scopes.includes('user'));
   return DEV_SETTING_GROUPS.map((group) => ({
@@ -75,7 +67,6 @@ function groupsOf(catalogue: Readonly<Record<string, DevSettingSpec>>) {
   })).filter(({ specs }) => specs.length > 0);
 }
 
-/** The value in effect and its source; the default while the answer holds no entry. */
 function effective(values: DevelopmentValues, spec: DevSettingSpec) {
   const entry = values[spec.key as DevSettingKey];
   return {
@@ -218,12 +209,6 @@ function Standards(props: { client: DevelopmentApi; onUnauthorized: () => void }
   );
 }
 
-/**
- * The Development page: the settings that are on and belong to the user, by group, each built from
- * its catalogue entry, then the standards form.
- * @param props - the client, the step-up call, the expiry callback and the catalogue.
- * @returns the page.
- */
 export function DevelopmentPage(props: DevelopmentPageProps) {
   const { client, stepUp, onUnauthorized, onOpenAccount, catalogue = DEV_SETTINGS } = props;
   const settings = useDevelopmentSettings(client, onUnauthorized);

@@ -65,12 +65,6 @@ import { isAccountErasureRoute } from './account-erasure.js';
 import { dispatchUserPreferences, isUserPreferencesRoute } from './user-preferences.js';
 import type { UserPreferencesDeps } from './user-preferences.js';
 
-/**
- * Whether a request belongs to one of the feature modules that own their routes (shared files,
- * agent memories, channels, model providers, routines, computer, rooms), whatever the method.
- * @param method - request method.
- * @param path - request path.
- */
 export function isFeatureRoute(method: string | undefined, path: string): boolean {
   return (
     isSharedFilesRoute(method, path) ||
@@ -97,7 +91,6 @@ export function isFeatureRoute(method: string | undefined, path: string): boolea
   );
 }
 
-/** Whether a request is a routines route, a routine grant route or an account erasure route. */
 function isRoutineOrGrantRoute(method: string | undefined, path: string): boolean {
   return (
     isRoutineRoute(method, path) ||
@@ -106,22 +99,10 @@ function isRoutineOrGrantRoute(method: string | undefined, path: string): boolea
   );
 }
 
-/** Whether a request is a Plan view route (with its gate) or a development settings route. */
 function isPlanOrDevelopmentRoute(method: string | undefined, path: string): boolean {
   return isPlansRoute(method, path) || isDevelopmentRoute(method, path);
 }
 
-/**
- * Whether a request is a `/v1/me` settings route, a skill route (including its versions and the
- * review of agent proposals), a setup route, a secret route, a connector route
- * (custom or listed), a brain route, a connection route (`/v1/connections`, including its
- * change review) the task feedback route, the preferences route, the default agent budget route,
- * the retrieval route, a shared computer route
- * (`/v1/computer...`), a wake route (`/v1/computer/wakes...`), a thread route (state, patch,
- * fork, compact, context) or the feedback report route (`POST /v1/feedback`).
- * @param method - request method.
- * @param path - request path.
- */
 export function isUserSettingsRoute(method: string | undefined, path: string): boolean {
   return (
     isSkillSettingsRoute(method, path) ||
@@ -148,7 +129,6 @@ export function isUserSettingsRoute(method: string | undefined, path: string): b
   );
 }
 
-/** Dependencies of every route {@link dispatchUserSettings} can reach. */
 type UserSettingsDeps = SkillsDeps &
   SetupDeps &
   SecretsDeps &
@@ -168,11 +148,6 @@ type UserSettingsDeps = SkillsDeps &
   ThreadRoutesDeps &
   FeedbackDeps;
 
-/**
- * The `/v1/me` settings and skill routes (with versions and proposals), the setup routes, the
- * task status routes, the default agent budget routes, the thread routes, then feedback reports.
- * The secret routes sit here too and take `stepUp`, whether the caller holds a fresh step-up.
- */
 function dispatchSkillsAndSetups(
   deps: UserSettingsDeps,
   userId: string,
@@ -195,16 +170,6 @@ function dispatchSkillsAndSetups(
   );
 }
 
-/**
- * The `/v1/me` settings and skill routes, the secret routes, then the gate settings routes.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @param stepUp - the caller holds a fresh step-up (passed on to the secret routes).
- * @returns the handler promise, or null when none matches.
- */
 export function dispatchUserSettings(
   deps: UserSettingsDeps,
   userId: string,

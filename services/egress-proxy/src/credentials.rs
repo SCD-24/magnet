@@ -1,5 +1,3 @@
-//! Credential resolution: the `CredentialStore` trait and a Vault KV v2 implementation.
-
 use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
@@ -23,18 +21,11 @@ pub use host_index::{HostIndexCache, INDEX_CACHE_MAX, INDEX_TTL};
 pub use injections::Injection;
 use injections::Secret;
 
-/// Longest accepted `uid` / credential handle.
 pub const MAX_SEGMENT_LEN: usize = 128;
-/// Vault auth header.
-/// Environment variable naming the PEM file of the CA that signed Vault's certificate.
 const VAULT_CACERT_ENV: &str = "VAULT_CACERT";
 const VAULT_TOKEN_HEADER: &str = "X-Vault-Token";
-/// Timeout for Vault requests.
 const VAULT_TIMEOUT: Duration = Duration::from_secs(5);
-/// Handle prefix of user secrets, the only credentials the host index may name.
 pub(crate) const USER_HANDLE_PREFIX: &str = "user.";
-/// Header names a record may never inject: they decide the destination, the body
-/// framing or the connection, or belong to the proxy. `Authorization` is allowed.
 const BLOCKED_HEADERS: [&str; 11] = [
     "host",
     "content-length",
@@ -48,14 +39,10 @@ const BLOCKED_HEADERS: [&str; 11] = [
     "cookie",
     TOKEN_HEADER,
 ];
-/// Every header with this prefix is blocked too.
 const BLOCKED_PREFIX: &str = "proxy-";
 
-/// A header to inject into the outbound request. The value is a secret.
 pub struct Credential {
-    /// Header name, e.g. `Authorization`.
     pub header: String,
-    /// Header value, e.g. `Bearer ...`.
     pub value: String,
 }
 
@@ -68,27 +55,20 @@ impl fmt::Debug for Credential {
     }
 }
 
-/// A credential with the one host its record pins it to, when it names one.
 #[derive(Debug)]
 pub struct CredentialRecord {
-    /// The header to inject.
     pub cred: Credential,
-    /// The only destination host this credential may be sent to.
     pub host: Option<String>,
-    /// The other headers of a multi-header record, whose [`Self::cred`] is one
-    /// of its secret ones. Empty for a single-header record.
     pub extra: Vec<Injection>,
 }
 
 impl CredentialRecord {
-    /// A record that injects only `cred`.
     #[must_use]
     pub fn single(cred: Credential, host: Option<String>) -> Self {
         let extra = Vec::new();
         Self { cred, host, extra }
     }
 
-    /// True unless the record pins another host than `host`.
     #[must_use]
     pub fn allows(&self, host: &str) -> bool {
         self.host
@@ -97,55 +77,35 @@ impl CredentialRecord {
     }
 }
 
-/// Credential lookup failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CredError {
-    /// The handle does not exist for this user (maps to `credential_not_owned`).
     NotOwned,
-    /// The route exists but does not list the calling agent (`secret_not_attached_to_you`, the
-    /// Guard's code for the same condition).
     NotAttached,
-    /// The route lists the agent, but the request path is outside the secret's path prefixes
-    /// (`secret_prefix_mismatch`, the Guard's code for the same condition).
     PrefixMismatch,
-    /// The store failed; the proxy fails closed with 502.
     Unavailable,
-    /// The credential is pinned to another host (`credential_host_mismatch`).
     HostMismatch,
-    /// The Guard could not say which secret windows are open, so whether a secret may be used is
-    /// unknown (`secret_window_unavailable`, 503). Never read as "no window" and never as "open".
     WindowUnavailable,
 }
 
-/// Source of credentials, keyed by the owning user and handle.
 #[tonic::async_trait]
 pub trait CredentialStore: Send + Sync {
-    /// Resolves `handle` only if it belongs to `uid`.
     async fn resolve(&self, uid: &str, handle: &str) -> Result<Credential, CredError>;
 
-    /// [`Self::resolve`] plus the record's host pin; stores without pins have none.
     async fn resolve_record(&self, uid: &str, handle: &str) -> Result<CredentialRecord, CredError> {
         let cred = self.resolve(uid, handle).await?;
         Ok(CredentialRecord::single(cred, None))
     }
 
-    /// The handle of the legacy `{handle}` index entry `uid` stored for `host`, `None` if there is
-    /// none. A legacy entry lists no agent, so no agent may use it (#45 W8): this exists only for
-    /// stores that know no routes. Stores without a host index fail closed.
     async fn host_handle(&self, _uid: &str, _host: &str) -> Result<Option<String>, CredError> {
         Err(CredError::Unavailable)
     }
 
-    /// The routes `uid` stored for `host`, empty if there are none. Stores
-    /// that only know [`Self::host_handle`] yield one route with no agents, which no caller may use.
     async fn host_routes(&self, uid: &str, host: &str) -> Result<Vec<Route>, CredError> {
         let handle = self.host_handle(uid, host).await?;
         Ok(handle.map(default_route).into_iter().collect())
     }
 }
 
-/// The route a legacy `{handle}` index entry stands for: no agents and no prefixes. With no agent
-/// listed it is never selected and never eligible (#45 W8): the entry fails closed.
 fn default_route(handle: String) -> Route {
     Route {
         handle,
@@ -157,7 +117,6 @@ fn default_route(handle: String) -> Route {
     }
 }
 
-/// Store used when Vault is not configured: every lookup fails closed.
 pub struct NoCredentials;
 
 #[tonic::async_trait]
@@ -167,13 +126,11 @@ impl CredentialStore for NoCredentials {
     }
 }
 
-/// True if a credential record may not inject the header `name` (any case).
 fn is_blocked_header(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     name.starts_with(BLOCKED_PREFIX) || BLOCKED_HEADERS.contains(&name.as_str())
 }
 
-/// True for non-empty `[A-Za-z0-9_-]` strings of bounded length.
 #[must_use]
 pub fn safe_segment(s: &str) -> bool {
     !s.is_empty()
@@ -182,7 +139,6 @@ pub fn safe_segment(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
-/// True for credential handles: `[A-Za-z0-9._-]`, bounded, not empty/`.`/`..`.
 fn safe_handle(s: &str) -> bool {
     !s.is_empty()
         && s != "."
@@ -192,11 +148,6 @@ fn safe_handle(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
-/// Parses `handle=host` pins (comma-separated). Hosts are lower-cased.
-///
-/// # Errors
-/// Fails on an entry that is not `handle=host`, an unsafe handle, an empty or
-/// whitespace-containing host, or a handle pinned to two different hosts.
 pub fn parse_cred_pins(raw: &str) -> Result<HashMap<String, String>, String> {
     let mut pins = HashMap::new();
     for entry in raw.split(',').map(str::trim).filter(|e| !e.is_empty()) {
@@ -228,8 +179,6 @@ struct Inner<T> {
     data: T,
 }
 
-/// Vault KV v2 backed store (`secret/data/users/<uid>/creds/<handle>`, host
-/// index `secret/data/users/<uid>/hosts/<host>`).
 pub struct VaultStore {
     client: reqwest::Client,
     addr: String,
@@ -246,14 +195,6 @@ impl fmt::Debug for VaultStore {
 }
 
 impl VaultStore {
-    /// Creates a store talking to `addr` (e.g. `https://vault:8200`) with `token`.
-    ///
-    /// A private CA for an `https://` Vault comes from the PEM file named by `VAULT_CACERT`
-    /// (Compose: the dev CA that signed Vault's certificate); the client then trusts only that
-    /// file. Unset keeps the bundled public roots.
-    ///
-    /// # Errors
-    /// Fails if `VAULT_CACERT` names an unreadable or invalid file, or the client cannot be built.
     pub fn new(
         addr: &str,
         token: String,
@@ -270,14 +211,11 @@ impl VaultStore {
         })
     }
 
-    /// Keeps this store's own Vault token alive (#819): renews it at half its lease until the
-    /// returned handle is dropped. Must run inside a tokio runtime.
     #[must_use]
     pub fn spawn_renewal(&self) -> service_kit::vault_renew::TokenRenewal {
         service_kit::vault_renew::spawn(self.client.clone(), self.addr.clone(), self.token.clone())
     }
 
-    /// Builds from `VAULT_ADDR` and `VAULT_TOKEN`; `None` if unset or unusable.
     #[must_use]
     pub fn from_env() -> Option<Self> {
         let addr = std::env::var("VAULT_ADDR").ok()?;
@@ -304,7 +242,6 @@ impl VaultStore {
         })
     }
 
-    /// Reads a KV v2 document under `secret/data/`; `None` when it is missing.
     async fn read_kv<T: DeserializeOwned>(&self, path: &str) -> Result<Option<T>, CredError> {
         let url = format!("{}/v1/secret/data/{path}", self.addr);
         let resp = self.fetch(url).await?;

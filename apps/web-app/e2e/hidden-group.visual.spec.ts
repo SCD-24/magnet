@@ -3,7 +3,6 @@ import { expectScreen, isMobileProject, openApp, useFixedClock } from './support
 
 const TABLET_VIEWPORT = { width: 800, height: 900 };
 
-// The visual projects pin the time zone, locale and colour scheme; the clock is frozen here.
 useFixedClock();
 
 const rail = (page: Page) => page.getByRole('navigation', { name: 'Agents' });

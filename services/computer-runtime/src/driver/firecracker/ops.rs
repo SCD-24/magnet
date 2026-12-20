@@ -1,7 +1,3 @@
-//! The operations of [`ImageDriver`]. Each runs under the VM's lock and holds an
-//! [`OpGuard`] that is disarmed only once the operation succeeded, or once the guest runs:
-//! from then on the VMM is registered, and cleanup failures are logged, never returned.
-
 use super::layout::VmLayout;
 use super::{archive, files, renewal};
 use super::{ImageDriver, TERMINATE_WAIT};
@@ -10,7 +6,6 @@ use crate::driver::{ColdBootReason, DriverError, DriverErrorKind, Restored, VmSp
 use crate::metrics::{Outcome, Phase, Series};
 
 impl ImageDriver {
-    /// Boots from the image unless a registered VMM already answers.
     pub(super) async fn start_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         if self.answers(&layout).await {
@@ -25,8 +20,6 @@ impl ImageDriver {
         Ok(())
     }
 
-    /// `PATCH /vm`; `Ok` without a request when the guest is already in that state. On `Err`
-    /// the VMM stays registered as it was.
     pub(super) async fn set_paused(&self, vm: &VmSpec, paused: bool) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         let want = if paused {
@@ -49,14 +42,6 @@ impl ImageDriver {
         }
     }
 
-    /// Pauses if needed, snapshots to `snapshot/*.tmp`, renames into place, then kills the
-    /// VMM and releases its network. Without a VMM, `Ok` once an existing snapshot and the VM
-    /// root are fsynced (a retry makes an earlier call's renames durable). The snapshot is
-    /// complete once `vmstate` is renamed into place; from then on the VMM is killed whatever
-    /// fails (the `snapshot/` fsync, the release), so a guest never runs beside it; a failed
-    /// kill keeps its pidfile, sockets and network. A failure before that removes the partial
-    /// snapshot and keeps the VMM registered (paused once the pause went through), or kills the
-    /// VMM too when the removal fails.
     pub(super) async fn hibernate_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         let Some(reg) = self.take(&vm.id) else {
@@ -91,8 +76,6 @@ impl ImageDriver {
         synced
     }
 
-    /// Pauses the guest if `state` is running, then writes a complete snapshot: `mem` and
-    /// `vmstate` created as temp files, synced and renamed into a fresh `snapshot/`.
     async fn snapshot(
         &self,
         guard: &mut OpGuard,
@@ -119,13 +102,6 @@ impl ImageDriver {
         files::rename(&vmstate_tmp, &vmstate)
     }
 
-    /// Restores from the local snapshot unless a registered VMM already answers. Cold-boots
-    /// instead, as a reset does, when the identity the snapshot's guest serves is due for
-    /// renewal ([`renewal::restore_refused`]) or when the snapshot is unusable
-    /// ([`DriverErrorKind::SnapshotUnusable`]: refused before launch, rejected by Firecracker, or
-    /// consumed but not resumable); the workspace volume is kept, the guest's memory is lost. Any
-    /// other failure (I/O, a failed launch, a timeout) is returned and keeps the snapshot
-    /// restorable. A VM without a snapshot is refused, never cold-booted.
     pub(super) async fn restore_locked(&self, vm: &VmSpec) -> Result<Restored, DriverError> {
         let layout = self.layout(vm)?;
         if self.answers(&layout).await {
@@ -147,8 +123,6 @@ impl ImageDriver {
             Ok(()) => {}
             Err(e) => {
                 let reason = self.unusable(&mut guard, &layout, e).await?;
-                // The VMM is gone and its resources released: nothing is left for the guard to
-                // undo, and dropped armed it would remove the sockets of the rebuilt VM.
                 guard.disarm();
                 self.rebuild(vm, &layout).await?;
                 self.tidy(&layout, true, false).await;
@@ -160,14 +134,6 @@ impl ImageDriver {
         Ok(Restored::Guest)
     }
 
-    /// Handles a failed [`Self::load_snapshot`]: an error that is not
-    /// [`DriverErrorKind::SnapshotUnusable`] is returned as it is, with `guard` armed (it kills
-    /// the VMM when dropped and the snapshot stays restorable). For an unusable snapshot it
-    /// terminates the VMM and waits for it, releases the VM's runtime resources, disarms
-    /// `guard` of its VMM, logs the fallback once and returns the reason; the caller then
-    /// cold-boots, so only one VMM of the VM ever exists. A VMM that cannot be terminated is
-    /// that error. A snapshot Firecracker rejected is moved aside ([`archive::quarantine`]),
-    /// not deleted; when that fails the error is returned and nothing is cold-booted.
     async fn unusable(
         &self,
         guard: &mut OpGuard,
@@ -188,23 +154,18 @@ impl ImageDriver {
         }
         self.release(layout).await?;
         if reason == ColdBootReason::SnapshotRejected {
-            // Firecracker's verdict may be wrong: keep the snapshot aside, never delete it.
             let kept = archive::quarantine(layout).await?;
             tracing::warn!(vm_id = layout.vm_id(), path = %kept.display(), "snapshot quarantined");
         }
         Ok(reason)
     }
 
-    /// Kills any VMM, then [`Self::rebuild`]s the VM.
     pub(super) async fn reset_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         self.kill(&layout).await?;
         self.rebuild(vm, &layout).await
     }
 
-    /// With no VMM: drops the snapshot, then boots from the image (fetching an archived volume
-    /// back when there is no local one; the boot keeps or replaces the rootfs copy) and discards
-    /// any archive copy.
     async fn rebuild(&self, vm: &VmSpec, layout: &VmLayout) -> Result<(), DriverError> {
         let copy = archive::for_boot(&self.cfg, layout)?;
         files::remove(&layout.snapshot_dir()).await?;
@@ -215,13 +176,11 @@ impl ImageDriver {
         Ok(())
     }
 
-    /// Kills any VMM and releases its runtime resources; files stay.
     pub(super) async fn stop_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         self.kill(&layout).await
     }
 
-    /// Refuses while a VMM is registered; see [`archive::archive`].
     pub(super) async fn archive_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         if self.registry().contains_key(&vm.id) {
@@ -236,11 +195,6 @@ impl ImageDriver {
         Ok(())
     }
 
-    /// Fails first without the cold tier ([`archive::cold_tier`]), which may hold an archive.
-    /// Then kills any VMM, deletes the VM's whole directory ([`VmLayout::vm_dir`]: volume,
-    /// volume id, snapshot (consumed or not), rootfs and kernel copies, config drive, identity
-    /// expiry, run dir), discards its archive and removes its interrupted archives. Missing
-    /// files are not errors.
     pub(super) async fn destroy_locked(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let layout = self.layout(vm)?;
         archive::cold_tier(&self.cfg)?;
@@ -250,8 +204,6 @@ impl ImageDriver {
         archive::clean_tmp(&self.cfg, &vm.id).await
     }
 
-    /// Brings the archive back ([`Self::bring_back`]); the archive is deleted once the VM is
-    /// up.
     pub(super) async fn restore_archived_locked(
         &self,
         vm: &VmSpec,
@@ -276,11 +228,6 @@ impl ImageDriver {
         Ok(restored)
     }
 
-    /// Fetches the archive back unless a local volume (never older) exists, then restores the
-    /// snapshot if there is one whose identity is not due for renewal
-    /// ([`renewal::restore_refused`]; a refused snapshot is not fetched), else cold-boots. A
-    /// snapshot that turns out unusable ([`Self::unusable`]) cold-boots too, from the archive
-    /// already fetched: it is not fetched again. Returns how the VM came up.
     async fn bring_back(
         &self,
         guard: &mut OpGuard,
@@ -324,7 +271,6 @@ impl ImageDriver {
         Ok(Restored::ColdBoot(reason))
     }
 
-    /// Whether a registered VMM answers its control channel.
     pub(super) async fn answers(&self, layout: &VmLayout) -> bool {
         let probe = self.registry().get(layout.vm_id()).map(|r| r.vmm.probe());
         match probe {
@@ -333,8 +279,6 @@ impl ImageDriver {
         }
     }
 
-    /// Kills the registered VMM, if any, and releases the VM's runtime resources. A failed
-    /// kill releases nothing.
     pub(super) async fn kill(&self, layout: &VmLayout) -> Result<(), DriverError> {
         if let Some(reg) = self.take(layout.vm_id()) {
             reg.vmm.terminate(TERMINATE_WAIT).await?;
@@ -342,15 +286,10 @@ impl ImageDriver {
         self.release(layout).await
     }
 
-    /// Releases the VM's runtime resources through the launcher ([`crate::driver::launcher::VmLauncher::release`]: for
-    /// Firecracker its network namespace, sockets (relay sockets included) and pidfile). Runs
-    /// only once no VMM of the VM is held, so no relay of its own still listens there.
     pub(super) async fn release(&self, layout: &VmLayout) -> Result<(), DriverError> {
         self.launcher.release(layout).await
     }
 
-    /// After an `Err` that left the VMM usable: registers it back in `state`, disarms the
-    /// guard and returns `e`.
     fn keep(
         &self,
         mut guard: OpGuard,
@@ -365,7 +304,6 @@ impl ImageDriver {
         e
     }
 
-    /// Registers the guard's VMM in `state` and disarms the guard.
     fn finish(
         &self,
         mut guard: OpGuard,
@@ -381,9 +319,6 @@ impl ImageDriver {
     }
 }
 
-/// Whether a consumed snapshot may be left behind by a restore that ended as `restored`: after a
-/// loaded snapshot, or a fallback that is not about the identity or a missing snapshot, which
-/// never loaded one.
 fn snapshot_consumed(restored: Restored) -> bool {
     match restored {
         Restored::Guest => true,
@@ -430,10 +365,8 @@ mod destroy_tests {
     use super::super::ImageDriver;
     use crate::driver::{Observe, Observed, VmDriver, VmmState};
 
-    /// Another VM, whose files and archive destroy must never touch.
     const OTHER: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCE";
 
-    /// Where VM `ID` is when destroy is called.
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     enum Start {
         Running,
@@ -443,7 +376,6 @@ mod destroy_tests {
         Failed,
     }
 
-    /// Every state destroy is called from.
     const STARTS: [Start; 5] = [
         Start::Running,
         Start::Paused,
@@ -452,7 +384,6 @@ mod destroy_tests {
         Start::Failed,
     ];
 
-    /// Brings VM `ID` to `start`; returns the pid of the registered VMM, if any.
     async fn bring(d: &ImageDriver, l: &VmLayout, start: Start) -> Option<u32> {
         let snapshot = matches!(start, Start::Hibernated | Start::Archived);
         hibernated(l, snapshot);
@@ -465,7 +396,6 @@ mod destroy_tests {
                 None
             }
             Start::Failed => {
-                // A crashed VMM: still registered, its process gone, its files left behind.
                 std::fs::write(l.rootfs(), b"rootfs").unwrap();
                 std::fs::create_dir_all(l.snapshot_consumed()).unwrap();
                 let pid = register_stand_in(d, l, VmmState::Running);
@@ -477,7 +407,6 @@ mod destroy_tests {
         }
     }
 
-    /// The VM's own files destroy removes, ending with its root and per-VM directory.
     fn owned(l: &VmLayout) -> Vec<PathBuf> {
         vec![
             l.workspace(),
@@ -494,13 +423,10 @@ mod destroy_tests {
         ]
     }
 
-    /// The cold-storage directory an interrupted archive of `id` leaves behind.
     fn tmp_dir(cfg: &FirecrackerConfig, id: &str) -> PathBuf {
         cfg.archive_dir.join(format!("{id}.tmp-x"))
     }
 
-    /// Files a boot leaves beside the volume (config drive, identity expiry, kernel copy, run
-    /// dir) and an interrupted archive's `.tmp-` directory of both this VM and `OTHER`.
     fn leave_leftovers(cfg: &FirecrackerConfig, l: &VmLayout) {
         for file in [l.config_drive(), l.identity_expiry(), l.kernel()] {
             std::fs::write(file, b"left").unwrap();
@@ -511,7 +437,6 @@ mod destroy_tests {
         }
     }
 
-    /// Nothing of VM `ID` is left: no local file, archive, `.tmp-` directory or registry entry.
     async fn assert_destroyed(d: &ImageDriver, cfg: &FirecrackerConfig, l: &VmLayout, at: &str) {
         let left: Vec<_> = owned(l).into_iter().filter(|p| p.exists()).collect();
         assert!(left.is_empty(), "{at}: left {left:?}");
@@ -522,10 +447,6 @@ mod destroy_tests {
         assert_eq!(d.observe(&spec(ID)).await.unwrap(), Observed::default());
     }
 
-    /// From each state, destroy kills any VMM, removes the VM's whole directory (volume,
-    /// snapshot, rootfs, config drive, identity expiry, kernel, run dir), discards the cold
-    /// archive and any interrupted one, and leaves no registry entry; a second destroy
-    /// succeeds. A second VM's archive and interrupted archive stay.
     #[tokio::test]
     async fn destroy_removes_the_vm_for_good_from_every_state() {
         for start in STARTS {
@@ -554,8 +475,6 @@ mod destroy_tests {
         }
     }
 
-    /// Without the cold-tier marker an archive may sit on an unmounted tier: destroy fails
-    /// before touching anything, so it never reports a VM gone whose archive survives.
     #[tokio::test]
     async fn destroy_without_the_cold_tier_fails_and_keeps_everything() {
         let env = env();
@@ -568,7 +487,6 @@ mod destroy_tests {
         assert!(owned(&l).iter().take(3).all(|p| p.exists()));
     }
 
-    /// A VM never seen destroys cleanly: there is nothing to remove.
     #[tokio::test]
     async fn destroy_of_a_vm_never_seen_succeeds() {
         let env = env();

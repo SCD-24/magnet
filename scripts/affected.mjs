@@ -1,9 +1,3 @@
-/**
- * Prints which workspace packages / crates a branch affects, as one JSON line:
- * {"full":bool,"pnpm":[names],"cargo":[names],"integration":bool,"deploy":bool,"reason":string}.
- * Usage: node scripts/affected.mjs [--base <ref>] [--full] [--pnpm-flags|--cargo-flags|--is <what>]
- * Only node builtins: CI runs this before `pnpm install`.
- */
 import { spawnSync } from 'node:child_process';
 import console from 'node:console';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -20,7 +14,6 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KIB = 1024;
 const MAX_BUFFER_MIB = 256;
 const MAX_BUFFER = MAX_BUFFER_MIB * KIB * KIB;
-/** argv index of the first user argument (after node and the script path). */
 const FIRST_ARG_INDEX = 2;
 const SHORT_SHA_LENGTH = 7;
 const EXIT_TRUE = 0;
@@ -32,7 +25,6 @@ const INFRA_PNPM_PACKAGE = '@magnet/infra';
 const INFRA_PREFIXES = ['deploy/', '.github/workflows/'];
 const INFRA_FILES = ['docker-compose.yml', '.env.example'];
 
-/** Root files whose change forces a full run. */
 export const TRIGGER_FILES = [
   'package.json',
   'pnpm-lock.yaml',
@@ -45,33 +37,17 @@ export const TRIGGER_FILES = [
   '.github/workflows/ci.yml',
   '.forestree/checks.json',
 ];
-/** Directory prefixes whose change forces a full run. */
 export const TRIGGER_PREFIXES = ['scripts/', 'db/', '.github/actions/'];
-/** Root eslint / prettier config files (force a full run). */
 const LINT_CONFIG_PATTERN =
   /^(eslint\.config\.[cm]?[jt]s|\.eslintrc(\..*)?|\.prettierrc(\..*)?|prettier\.config\.[cm]?[jt]s|\.prettierignore|\.eslintignore)$/;
-/** Paths owned by no package that never affect builds/tests (infra is a pnpm package, so absent). */
 export const IGNORABLE_PREFIXES = ['docs/', '.forestree/', '.github/', PROTO_DIR];
 export const IGNORABLE_FILES = [];
 const MARKDOWN_SUFFIX = '.md';
-/** Mirror of the CI integration path filter. */
 export const INTEGRATION_PATTERN =
   /^(db\/|packages\/|services\/|crates\/|proto\/|infra\/postgres\/|infra\/minio\/|scripts\/|\.github\/workflows\/ci\.yml$|\.github\/actions\/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|vitest\.shared\.ts|tsconfig\.base\.json|Cargo\.toml|Cargo\.lock|rust-toolchain\.toml)$)/;
 export const DEPLOY_PREFIX = 'deploy/';
 export const DEPLOY_FILES = ['docker-compose.yml', 'scripts/gen-deploy.mjs'];
 
-/**
- * @typedef {import('./affected-graph.mjs').WorkspacePackage} WorkspacePackage
- * @typedef {{ full: boolean, pnpm: string[], cargo: string[], integration: boolean,
- *   deploy: boolean, reason: string }} Affected
- * @typedef {{ status: number | null, stdout: string }} RunResult
- */
-
-/**
- * Whether a changed path forces a full run.
- * @param {string} file - repo-relative path.
- * @returns {boolean} true for a trigger path.
- */
 export function isTrigger(file) {
   return (
     TRIGGER_FILES.includes(file) ||
@@ -80,11 +56,6 @@ export function isTrigger(file) {
   );
 }
 
-/**
- * Whether an unowned path is known not to matter.
- * @param {string} file - repo-relative path.
- * @returns {boolean} true when ignorable.
- */
 export function isIgnorable(file) {
   return (
     file.endsWith(MARKDOWN_SUFFIX) ||
@@ -93,12 +64,6 @@ export function isIgnorable(file) {
   );
 }
 
-/**
- * Name of the package whose dir most closely encloses a file.
- * @param {WorkspacePackage[]} packages - workspace packages.
- * @param {string} file - repo-relative path.
- * @returns {string | undefined} owning package name, if any.
- */
 export function ownerOf(packages, file) {
   let best;
   for (const pkg of packages) {
@@ -108,12 +73,6 @@ export function ownerOf(packages, file) {
   return best?.name;
 }
 
-/**
- * Seeds plus everything that transitively depends on them.
- * @param {WorkspacePackage[]} packages - workspace packages.
- * @param {Iterable<string>} seeds - directly affected names.
- * @returns {string[]} sorted unique names.
- */
 export function reverseClosure(packages, seeds) {
   const out = new Set(seeds);
   const queue = [...out];
@@ -129,21 +88,10 @@ export function reverseClosure(packages, seeds) {
   return [...out].sort();
 }
 
-/**
- * All names of a graph, sorted.
- * @param {WorkspacePackage[]} packages - workspace packages.
- * @returns {string[]} sorted names.
- */
 function allNames(packages) {
   return [...new Set(packages.map((p) => p.name))].sort();
 }
 
-/**
- * The full-run result.
- * @param {{ pnpmGraph: WorkspacePackage[], cargoGraph: WorkspacePackage[] }} graphs - graphs.
- * @param {string} reason - why the run is full.
- * @returns {Affected} full result.
- */
 export function fullResult({ pnpmGraph, cargoGraph }, reason) {
   return {
     full: true,
@@ -155,22 +103,10 @@ export function fullResult({ pnpmGraph, cargoGraph }, reason) {
   };
 }
 
-/**
- * Whether a root/deploy/workflow path is validated by `@magnet/infra` Vitest suites.
- * @param {string} file - repo-relative path.
- * @returns {boolean} true when `@magnet/infra` should be seeded.
- */
 export function isInfraSeed(file) {
   return INFRA_FILES.includes(file) || INFRA_PREFIXES.some((p) => file.startsWith(p));
 }
 
-/**
- * Seed special cross-directory mappings (proto and infra-tested root/deploy/workflow files).
- * @param {string} file - repo-relative path.
- * @param {Set<string>} pnpm - affected pnpm seed set.
- * @param {Set<string>} cargo - affected cargo seed set.
- * @returns {boolean} true when `file` matched a special seed.
- */
 function seedSpecial(file, pnpm, cargo) {
   if (file.startsWith(PROTO_DIR)) {
     pnpm.add(PROTO_PNPM_PACKAGE);
@@ -184,11 +120,6 @@ function seedSpecial(file, pnpm, cargo) {
   return false;
 }
 
-/**
- * Collect the directly affected names, or the path forcing a full run.
- * @param {{ changed: string[], pnpmGraph: WorkspacePackage[], cargoGraph: WorkspacePackage[] }} input - inputs.
- * @returns {{ pnpm: Set<string>, cargo: Set<string>, fullReason?: string }} seeds.
- */
 function collectSeeds({ changed, pnpmGraph, cargoGraph }) {
   const pnpm = new Set();
   const cargo = new Set();
@@ -206,12 +137,6 @@ function collectSeeds({ changed, pnpmGraph, cargoGraph }) {
   return { pnpm, cargo };
 }
 
-/**
- * Pure core: the affected sets of a changed-file list.
- * @param {{ changed: string[], pnpmGraph: WorkspacePackage[], cargoGraph: WorkspacePackage[],
- *   reason?: string }} input - changed paths, both graphs, optional reason for a partial run.
- * @returns {Affected} affected result.
- */
 export function computeAffected(input) {
   const seeds = collectSeeds(input);
   if (seeds.fullReason) return fullResult(input, seeds.fullReason);
@@ -226,13 +151,6 @@ export function computeAffected(input) {
   };
 }
 
-/**
- * Run a command, throwing a described error on failure.
- * @param {(cmd: string, args: string[]) => RunResult} run - command runner.
- * @param {string} cmd - executable.
- * @param {string[]} args - arguments.
- * @returns {string} trimmed stdout.
- */
 function mustRun(run, cmd, args) {
   const result = run(cmd, args);
   if (result.status !== 0) {
@@ -241,12 +159,6 @@ function mustRun(run, cmd, args) {
   return result.stdout.trim();
 }
 
-/**
- * Parse the flags this script understands.
- * @param {string[]} argv - CLI args (without node and script).
- * @param {Record<string, string | undefined>} env - environment.
- * @returns {{ full: boolean, base?: string, mode: string, is?: string }} options.
- */
 export function parseArgs(argv, env) {
   const valueOf = (flag) => {
     const i = argv.indexOf(flag);
@@ -264,12 +176,6 @@ export function parseArgs(argv, env) {
   };
 }
 
-/**
- * Changed paths (base vs working tree, plus untracked), deduped.
- * @param {(cmd: string, args: string[]) => RunResult} run - command runner.
- * @param {string} base - base ref.
- * @returns {string[]} repo-relative paths.
- */
 function changedFiles(run, base) {
   const diff = mustRun(run, 'git', ['diff', '--name-only', base]);
   const untracked = mustRun(run, 'git', ['ls-files', '--others', '--exclude-standard']);
@@ -277,13 +183,6 @@ function changedFiles(run, base) {
   return [...new Set(lines.filter(Boolean))];
 }
 
-/**
- * Resolve the graphs and changed files, then compute; any failure yields a full run.
- * @param {{ run: (cmd: string, args: string[]) => RunResult, readFile: (file: string) => string,
- *   listDirs: (dir: string) => string[], env: Record<string, string | undefined>,
- *   argv: string[] }} io - injected I/O.
- * @returns {Affected} affected result; never throws.
- */
 export function resolveAffected({ run, readFile, listDirs, env, argv }) {
   const graphs = { pnpmGraph: [], cargoGraph: [] };
   try {
@@ -309,32 +208,16 @@ export function resolveAffected({ run, readFile, listDirs, env, argv }) {
   }
 }
 
-/**
- * `pnpm` filter flags of a result.
- * @param {Affected} affected - result.
- * @returns {string} `-r`, `--filter <name>`..., or empty.
- */
 export function formatPnpmFlags(affected) {
   if (affected.full) return '-r';
   return affected.pnpm.map((name) => `--filter ${name}`).join(' ');
 }
 
-/**
- * `cargo` package flags of a result.
- * @param {Affected} affected - result.
- * @returns {string} `--workspace`, `-p <crate>`..., or empty.
- */
 export function formatCargoFlags(affected) {
   if (affected.full) return '--workspace';
   return affected.cargo.map((name) => `-p ${name}`).join(' ');
 }
 
-/**
- * Real command runner.
- * @param {string} cmd - executable.
- * @param {string[]} args - arguments.
- * @returns {RunResult} status and stdout.
- */
 function realRun(cmd, args) {
   const result = spawnSync(cmd, args, {
     cwd: root,
@@ -346,12 +229,6 @@ function realRun(cmd, args) {
   return { status: result.status, stdout: result.stdout ?? '' };
 }
 
-/**
- * Resolve against this checkout with the real git, cargo and file system.
- * @param {string[]} [argv] - CLI args (without node and script).
- * @param {Record<string, string | undefined>} [env] - environment (BASE, AFFECTED_FULL).
- * @returns {Affected} affected result; never throws.
- */
 export function resolveAffectedHere(argv = [], env = process.env) {
   return resolveAffected({
     run: realRun,
@@ -365,10 +242,6 @@ export function resolveAffectedHere(argv = [], env = process.env) {
   });
 }
 
-/**
- * CLI entry: print the requested view and set the exit code.
- * @returns {void}
- */
 function main() {
   preferRustup();
   const argv = process.argv.slice(FIRST_ARG_INDEX);

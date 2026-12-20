@@ -1,9 +1,3 @@
-/**
- * Connections across programs (brain spec section 6): the same fix for the same error class, earned
- * separately under at least CONNECTION_MIN_PROGRAMS different programs, links those lessons into
- * one brain.lesson_link row. A link is knowledge only: served as an analogy to another program
- * after an error, never as permission. Pure; no I/O.
- */
 import type { LessonFix } from './candidates.js';
 import type { CallShape } from './keys.js';
 import { isPaused } from './lifecycle.js';
@@ -11,23 +5,19 @@ import type { PausedGroups } from './lifecycle.js';
 import type { MarkedLesson } from './rollup.js';
 import { CONNECTION_MIN_PROGRAMS } from './thresholds.js';
 
-/** Names that fix almost anything by force or by privilege; a fix holding one is never linked. */
 export const GENERIC_FIX_NAMES: readonly string[] = ['--force', '-f', 'sudo', '--yes'];
 
-/** A link as computed from the lessons: its identity and its member lessons, ids sorted. */
 export interface WantedLink {
   readonly fix: LessonFix;
   readonly errorClass: string;
   readonly memberLessons: readonly string[];
 }
 
-/** A brain.lesson_link row as read. */
 export interface StoredLink extends WantedLink {
   readonly id: string;
   readonly excludedPrograms: readonly string[];
 }
 
-/** Links to write (new or with changed members) and link ids to delete. */
 export interface LinkChanges {
   readonly upserts: readonly WantedLink[];
   readonly removed: readonly string[];
@@ -41,12 +31,6 @@ function canonical(value: unknown): unknown {
   return Object.fromEntries(entries.map(([k, v]) => [k, canonical(v)]));
 }
 
-/**
- * The identity of a link: the fix (exact names, key order ignored) and the error class.
- * @param fix - the lesson fix.
- * @param errorClass - the error class.
- * @returns a string equal for, and only for, the same link.
- */
 export function linkKey(fix: LessonFix, errorClass: string): string {
   return JSON.stringify([canonical(fix), errorClass]);
 }
@@ -66,17 +50,10 @@ function namesOf(fix: LessonFix): string[] {
   ].concat(variant);
 }
 
-/**
- * Whether a fix holds a generic name (exact match on its added, removed, first, substitute or
- * variant names, its subcommand, and the program of a first or substitute call).
- * @param fix - the lesson fix.
- * @returns true when the fix must never be linked.
- */
 export function isGenericFix(fix: LessonFix): boolean {
   return namesOf(fix).some((n) => GENERIC_FIX_NAMES.includes(n));
 }
 
-/** A lesson that can join a link: earned in its own program, live, with a fix that names something. */
 function linkable(
   l: MarkedLesson,
   paused: PausedGroups,
@@ -87,14 +64,6 @@ function linkable(
   return live && earned && named && l.program !== undefined && l.errorClass !== null;
 }
 
-/**
- * The links the lessons call for: per fix and error class, every linkable lesson (active or
- * strong, not deleted, not a roll-up, not in a paused group, with a program and a non-generic
- * fix), when they span at least CONNECTION_MIN_PROGRAMS different programs.
- * @param lessons - the user's lessons with their roll-up marks, tombstones included.
- * @param paused - the user's paused groups.
- * @returns the wanted links, members sorted by id.
- */
 export function wantedLinks(lessons: readonly MarkedLesson[], paused: PausedGroups): WantedLink[] {
   const groups = new Map<string, (MarkedLesson & { errorClass: string })[]>();
   for (const l of lessons) {
@@ -114,14 +83,6 @@ export function wantedLinks(lessons: readonly MarkedLesson[], paused: PausedGrou
 const sameMembers = (a: readonly string[], b: readonly string[]): boolean =>
   [...a].sort().join() === [...b].sort().join();
 
-/**
- * What to write: new links and links whose members changed are upserted (their excluded programs
- * are kept); stored links no longer wanted (fewer than CONNECTION_MIN_PROGRAMS programs left) are
- * deleted. An unchanged link is left alone, so a re-run writes nothing.
- * @param wanted - from wantedLinks.
- * @param stored - the user's brain.lesson_link rows.
- * @returns the upserts and the ids to delete.
- */
 export function linkChanges(
   wanted: readonly WantedLink[],
   stored: readonly StoredLink[],
@@ -145,7 +106,6 @@ const label = (c: CallShape): string =>
     .filter((s) => s !== undefined && s !== '')
     .join(' ');
 
-/** The fix as words: "adding depth and removing url", "running git fetch first", ... */
 function fixWords(fix: LessonFix): string {
   const words: string[] = [];
   if (fix.added !== undefined && fix.added.length > 0) words.push(`adding ${fix.added.join(', ')}`);
@@ -161,20 +121,12 @@ function fixWords(fix: LessonFix): string {
   return words.join(' and ');
 }
 
-/** What an analogy block says: the link's fix and error class, and the programs it fixed. */
 export interface AnalogyInput {
   readonly fix: LessonFix;
   readonly errorClass: string;
   readonly programs: readonly string[];
 }
 
-/**
- * The analogy block shown to the agent, built in code and marked as a record from other programs;
- * the body is cut so the block fits the cap.
- * @param a - the link's fix, error class and member programs.
- * @param cap - most characters of the block, tags included.
- * @returns the block.
- */
 export function analogyText(a: AnalogyInput, cap: number): string {
   const body = `${fixWords(a.fix)} fixed ${a.errorClass} for ${a.programs.join(', ')}.`;
   const room = cap - ANALOGY_OPEN.length - ANALOGY_CLOSE.length;

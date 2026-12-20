@@ -1,8 +1,3 @@
-// Live-stack proof: spire-agent's Delegated Identity API hands agent-worker an agent SVID by
-// selector, and that SVID chains to the dev CA policy-guard trusts. Needs the compose stack up
-// (`docker compose up -d --build`); an integration-partition suite: skipped when the stack is
-// down, a failure under REQUIRE_INTEGRATION_SERVICES=1 (as `pnpm test:integration` sets it). COMPOSE_PROJECT_NAME and MAGNET_TLS_DIR
-// select a non-default stack, as they do for compose.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -18,21 +13,15 @@ const project = (process.env['COMPOSE_PROJECT_NAME'] ?? basename(root))
 const tlsDir = resolve(root, process.env['MAGNET_TLS_DIR'] ?? 'infra/tls/dev');
 const AGENT_NODE_ID = 'spiffe://magnet.local/spire/agent/x509pop/spire-agent';
 const ADMIN_DIR = '/run/spire/agent/admin';
-/** The app user of node-service.Dockerfile, which agent-worker runs as. */
 const APP_UID = '10001';
 const GRPCURL_IMAGE = 'fullstorydev/grpcurl:v1.9.1';
-/** Upper bound for the agent to sync a new entry and stream its SVID (sync interval is 5 s). */
 const FETCH_TIMEOUT_S = 30;
 const TEST_TIMEOUT_MS = 60_000;
-/** The proto dir must be readable inside the grpcurl container (mkdtemp makes it 0700). */
 const MODE_SHARED_DIR = 0o755;
 const CROCKFORD = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 const ULID_LENGTH = 26;
-/** ULID time part: 48 bits in 10 base-32 characters. */
 const ULID_TIME_CHARS = 10;
 
-// The slice of spire-api-sdk v1.11.0 delegatedidentity.proto (and spire/api/types) this test
-// calls: same package, service and field numbers, so it is wire-compatible.
 const PROTO = `syntax = "proto3";
 package spire.api.agent.delegatedidentity.v1;
 message SPIFFEID { string trust_domain = 1; string path = 2; }
@@ -61,7 +50,6 @@ const docker = (args: string[]): string => {
   return out.stdout.trim();
 };
 
-/** Running container id of a compose service of this project, or '' when there is none. */
 const containerOf = (service: string): string => {
   const labels = [`com.docker.compose.project=${project}`, `com.docker.compose.service=${service}`];
   const filters = labels.flatMap((l) => ['--filter', `label=${l}`]);
@@ -72,7 +60,6 @@ const containerOf = (service: string): string => {
 const server = containerOf('spire-server');
 const agent = containerOf('spire-agent');
 
-/** A fresh ULID (48-bit time, 80 random bits), the agent id format policy-guard expects. */
 const ulid = (): string => {
   let time = Date.now();
   let head = '';
@@ -88,7 +75,6 @@ const ulid = (): string => {
 const spireServer = (args: string[]): string =>
   docker(['exec', server, '/opt/spire/bin/spire-server', ...args]);
 
-/** Name of the volume holding spire-agent's admin (Delegated Identity API) socket. */
 const adminVolume = (): string =>
   docker([
     'inspect',
@@ -97,10 +83,6 @@ const adminVolume = (): string =>
     `{{range .Mounts}}{{if eq .Destination "${ADMIN_DIR}"}}{{.Name}}{{end}}{{end}}`,
   ]);
 
-/**
- * grpcurl, run in a container labelled as agent-worker so the docker attestor makes it the
- * delegate. As the app user: the admin socket is group 10001, mode 0770 (spire-socket-init).
- */
 const grpcurlArgs = (protoDir: string, selector: Selector): string[] => [
   'run',
   '--rm',
@@ -129,20 +111,16 @@ const grpcurlArgs = (protoDir: string, selector: Selector): string[] => [
   'spire.api.agent.delegatedidentity.v1.DelegatedIdentity/SubscribeToX509SVIDs',
 ];
 
-/** The first SVID in grpcurl's stream of pretty-printed JSON messages, if one arrived yet. */
 const firstSvid = (stdout: string): Svid | undefined => {
   for (const chunk of stdout.split(/\n(?=\{)/)) {
     try {
       const svids = (JSON.parse(chunk) as { x509Svids?: { x509Svid: Svid }[] }).x509Svids;
       if (svids?.length) return svids[0]?.x509Svid;
-    } catch {
-      // incomplete message: wait for more output
-    }
+    } catch {}
   }
   return undefined;
 };
 
-/** Subscribe by selector and resolve with the first SVID the agent streams. */
 const fetchSvid = (protoDir: string, selector: Selector): Promise<Svid> =>
   new Promise((done, fail) => {
     const child = spawn('docker', grpcurlArgs(protoDir, selector));

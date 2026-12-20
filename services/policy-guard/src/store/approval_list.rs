@@ -1,40 +1,24 @@
-//! An agent's approvals as listed to its owner.
-
 use serde_json::Value;
 use sqlx::Row;
 
 use super::Store;
 
-/// An approval as listed for one agent.
 #[derive(Debug, Clone)]
 pub struct AgentApprovalRow {
-    /// Approval id.
     pub id: String,
-    /// Task the approval belongs to.
     pub task_id: String,
-    /// Proposing agent.
     pub agent_id: String,
-    /// Action snapshot.
     pub action: Value,
-    /// Risk class name.
     pub risk_class: String,
-    /// Hex-encoded action hash.
     pub action_hash: String,
-    /// Status.
     pub status: String,
-    /// Expiry, microseconds since the Unix epoch.
     pub expires_micros: Option<i64>,
-    /// Decision time, microseconds since the Unix epoch.
     pub decided_micros: Option<i64>,
-    /// Display-only origin of the proposal; `None` when unknown.
     pub origin: Option<Value>,
-    /// Whether the destination gate asked for it; display only.
     pub destination_gate: bool,
 }
 
 impl Store {
-    /// Up to `limit` of the user's approvals for `agent_id`, oldest id first, optionally
-    /// restricted to `status` and to ids after `after`.
     pub async fn list_agent_approvals(
         &self,
         user_id: &str,

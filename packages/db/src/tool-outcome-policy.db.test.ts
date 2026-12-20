@@ -21,24 +21,17 @@ const GUARD_ROLE = 'magnet_policy_guard';
 const INSERT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
   VALUES ($1, $2, $3, now(), $4, $5)`;
 
-/** Role, source and trust of each writer that may append tool.outcome (its policy's shape). */
 const WRITERS = [
   { role: GUARD_ROLE, source: 'policy-guard', trust: 'system' },
   { role: 'computer_service', source: 'computer-runtime', trust: 'system' },
   { role: 'agent_worker_writer', source: 'agent-worker', trust: 'untrusted' },
 ] as const;
-/** Roles that hold INSERT on event_log.event but whose policies do not list tool.outcome. */
 const OTHER_ROLES = [
   { role: 'runtime_service', source: 'runtime', trust: 'system' },
   { role: 'scheduler_service', source: 'task-scheduler', trust: 'system' },
   { role: 'event_ingestion_writer', source: 'web-app', trust: 'user' },
 ] as const;
 
-/**
- * Makes sure the Guard role exists in this transaction (the bootstrap creates it as a plain
- * role) and re-applies 0113 so its policy exists too. False when a bootstrapped role exists
- * that the migrator cannot SET to; the caller then checks the policy definition instead.
- */
 async function prepareGuardRole(c: pg.Client): Promise<boolean> {
   await lockMigrationDdl(c);
   await c.query(

@@ -29,7 +29,6 @@ const APPLY = 'SELECT registry.apply_account_cap($1, $2)';
 const held = signToken(activePayload());
 
 type Reply = BodyResult | Error;
-/** A 200 answer carrying `token`. */
 const raw = (token: string): Reply => ({ status: 200, body: JSON.stringify({ response: token }) });
 const ok = (payload: unknown): Reply => raw(signToken(payload));
 const networkError = (): Reply => Object.assign(new Error('refused'), { code: 'ECONNREFUSED' });
@@ -42,7 +41,6 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-/** Start a loop over a fake pool; replies are served in order, then network errors. */
 function start(
   init: Partial<FakeLicenseState>,
   replies: Reply[] = [],
@@ -68,7 +66,6 @@ function start(
   return { loop, state, post, resolver, clearUserCache, logged };
 }
 
-/** Let the queue drain after moving the clock. */
 async function advance(ms: number): Promise<void> {
   await vi.advanceTimersByTimeAsync(ms);
   await loop?.idle();
@@ -161,7 +158,6 @@ describe('schedule', () => {
     const before = runs();
     await advance(3 * MINUTE);
     expect(runs() - before).toBe(1);
-    // The second failure in a row (the first request failed too) waits 10 min, not 0.
     await advance(2 * LEASE_BACKOFF_START_MS - 1);
     expect(runs() - before).toBe(1);
     await advance(1);
@@ -190,7 +186,6 @@ describe('handling an answer', () => {
     expect(t.clearUserCache).toHaveBeenCalled();
   });
 
-  // infosec #1152 Medium 1: a license server clock ahead of ours must not suspend accounts.
   it('keeps the cap for a fresh active answer whose server_time is 10 minutes ahead', async () => {
     const t = start({}, [ok(activePayload({ max_accounts: 5, server_time: NOW_S + 600 }))]);
     await t.loop.idle();
@@ -211,7 +206,6 @@ describe('handling an answer', () => {
     expect(t.state.applied.map((a) => a.cap)).toEqual([3, 1]);
   });
 
-  // During a clock rollback the lease does not count (cap 1), but it is still never deleted.
   const rolledBack = { last_server_time: new Date(NOW + DAY_S * 1000) };
   it.each<[string, Partial<FakeLeaseRow>, number]>([
     ['unknown_key', {}, 3],
@@ -324,7 +318,6 @@ describe('handling an answer', () => {
 
 describe('a key change', () => {
   const forNewKey = (over = {}) => activePayload({ key_id: OTHER_KEY_ID, ...over });
-  /** A loop whose key is now OTHER_KEY while the stored lease is for KEY. */
   const changed = (replies: Reply[], over: Partial<LeaseLoopOptions> = {}) =>
     start({ lease: activeRow(held) }, replies, { licenseKey: OTHER_KEY, ...over });
 

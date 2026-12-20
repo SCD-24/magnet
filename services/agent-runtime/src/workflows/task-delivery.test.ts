@@ -1,9 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/*
- * The archive check of approval prompts and blocker notices, without a Temporal server: the
- * workflow SDK is replaced by a stub whose activities are `acts`.
- */
 const acts = vi.hoisted(() => ({
   threadArchived: vi.fn(),
   deliverNotify: vi.fn(),

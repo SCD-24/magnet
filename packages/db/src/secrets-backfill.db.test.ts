@@ -6,7 +6,6 @@ import { A, asTenant, dbUrl, randomUlid } from './__fixtures__/db.js';
 import { migrate, migrationsDir } from './migrate.js';
 
 const MIGRATION_FILE = '0087_secrets_backfill.sql';
-/** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const SECRETS = { tool_id: 'secrets', version: 1, actions: ['request', 'list'] };
 const FILES = { tool_id: 'files', version: 1, actions: ['read', 'write'] };
@@ -14,7 +13,6 @@ const BASE = { instructions: 'Send the weekly report.', model_class: 'coordinato
 
 interface Seed {
   status?: string;
-  /** Specs of versions 1..n. */
   specs: object[];
   active: number;
   grantMode?: string;
@@ -43,7 +41,6 @@ describe.skipIf(!dbUrl)('secrets backfill migration 0087 (integration)', () => {
   async function inTx(fn: () => Promise<void>): Promise<void> {
     await c.query('BEGIN');
     try {
-      // Lock first, as a migrator does, so this transaction's row locks never wait on one.
       await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
       await asTenant(c, A);
       await fn();

@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-// Relative import: agent-worker does not depend on @magnet/api-contract, and the module
-// only has a type-level import, so it loads without pulling the package in.
 import { FIRST_PARTY_TOOL_SEEDS } from '../../../../packages/api-contract/src/first-party-tools.js';
 import { inputProblem } from './arguments.js';
 

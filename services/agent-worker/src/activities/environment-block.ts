@@ -1,11 +1,3 @@
-/**
- * The agent's own `<your_environment>` block of the gateway context: where its computer runs, its
- * folders, skills, sub-agent grants and the user's relevant guidance; the same for the agent from
- * task to task. What the offered tools are and how to use them is the shared base (prompt-base.ts),
- * which depends on the tools alone.
- * The per-task parts (its routines, whether a user is present) are separate blocks the caller puts
- * in the task's own context. Pure: the caller reads routines once per step and passes them in.
- */
 import { SYSTEM_GUIDANCE_SECTIONS } from '@magnet/api-contract/system-guidance';
 import type { RoutineJson } from '@magnet/db';
 import {
@@ -45,20 +37,14 @@ export {
 } from './prompt-base.js';
 export { neutraliseEnvironmentTags } from './environment-escape.js';
 
-/** Most routines listed; the rest are counted. */
 export const MAX_LISTED_ROUTINES = 20;
-/** Characters of a routine's prompt shown before it is cut off. */
 export const ROUTINE_PROMPT_CHARS = 160;
 
-/** This agent's routines as read at step start, or the fact that the read failed. */
 export type RoutinesSnapshot = { ok: true; routines: RoutineJson[] } | { ok: false };
 
-/** What the block is built from. */
 export interface EnvironmentInput {
-  /** The tools offered this turn, one per action. */
   tools: readonly AgentTool[];
   context: RunContext;
-  /** The agent's id, naming its own shared folder; absent = no folder lines. */
   agentId?: string | undefined;
 }
 
@@ -72,10 +58,8 @@ const COMPUTER_GUIDANCE_KEYS = [
 ];
 const ROUTINES_GUIDANCE_KEYS = ['routines'];
 const INSTALL_GUIDANCE_KEY = 'installing_software';
-/** Said right before the install guidance when install_packages is not granted. */
 const NO_INSTALL_LINE =
   'You do not have install_packages: you cannot install system packages; tell the user if something needs one.';
-/** Where the computer runs and whether /shared is there; unknown when not checked. */
 function placementLine(computer: RunContext['computer']): string {
   if (computer === undefined || computer === 'unknown') {
     return "Where your computer runs could not be checked, so you do not know whether it is shared with the user's other agents or whether /shared is available.";
@@ -90,7 +74,6 @@ function placementLine(computer: RunContext['computer']): string {
   return `${where} ${shared}`;
 }
 
-/** Where this agent's computer runs; only when a computer tool is granted. */
 function computerLines(tools: readonly AgentTool[], context: RunContext): string[] {
   if (!granted(tools, COMPUTER_TOOL)) return [];
   return [
@@ -98,13 +81,11 @@ function computerLines(tools: readonly AgentTool[], context: RunContext): string
   ];
 }
 
-/** The first characters of a routine prompt, escaped, with an ellipsis when cut. */
 function promptPreview(prompt: string): string {
   const cut = prompt.length > ROUTINE_PROMPT_CHARS;
   return `${escapeField(prompt.slice(0, ROUTINE_PROMPT_CHARS))}${cut ? '…' : ''}`;
 }
 
-/** One routine: name, schedule, state, next run and prompt preview, all escaped. */
 function routineLine(r: RoutineJson): string {
   const schedule =
     r.cron === null ? 'on event' : `${escapeField(r.cron)} (${escapeField(r.timezone)})`;
@@ -117,7 +98,6 @@ function routineLine(r: RoutineJson): string {
   ].join(' — ');
 }
 
-/** The routine lines, or why there are none; only when a routines tool is granted. */
 function routineLines(tools: readonly AgentTool[], snapshot?: RoutinesSnapshot): string[] {
   if (!granted(tools, ROUTINES_TOOL)) return [];
   if (snapshot === undefined || !snapshot.ok) return ['Your routines could not be loaded.'];
@@ -133,10 +113,6 @@ function routineLines(tools: readonly AgentTool[], snapshot?: RoutinesSnapshot):
   ];
 }
 
-/**
- * Tools and skills a sub-agent may be granted: what the parent itself has, minus built-ins and
- * what the Guard never lets a sub-agent hold (a spawn naming one of those is always blocked).
- */
 function grantableLines(tools: readonly AgentTool[], context: RunContext): string[] {
   const grantable = tools.filter(
     (t) => t.toolId !== BUILTIN_TOOL && !neverGrantableToSubAgents(t.toolId, t.action),
@@ -158,11 +134,6 @@ function grantableLines(tools: readonly AgentTool[], context: RunContext): strin
   ];
 }
 
-/**
- * What leaving the grant lists out gives: everything, except what the default grant never holds
- * (the rooms tool in a room turn, the mouse and keyboard actions when a desktop input action is
- * among the rows), and skills whose tools are not granted.
- */
 function leaveOutLine(desktop: boolean, inRoom: boolean): string {
   const left = [
     ...(inRoom ? ['the rooms tool'] : []),
@@ -172,10 +143,6 @@ function leaveOutLine(desktop: boolean, inRoom: boolean): string {
   return `Leave out tools and skills to give it all of these${except}; skills need their tools.`;
 }
 
-/**
- * The spawn_subagent guidance, the room line in a room turn, the complexity hint and grant lists;
- * only when the spawn tool is offered.
- */
 function spawnLines(tools: readonly AgentTool[], context: RunContext): string[] {
   if (!tools.some((t) => t.toolRef === SPAWN_SUBAGENT_TOOL_REF)) return [];
   const inRoom = (context.roomMembers?.length ?? 0) > 0;
@@ -187,7 +154,6 @@ function spawnLines(tools: readonly AgentTool[], context: RunContext): string[] 
   ];
 }
 
-/** The sub-agent's own working folder and the rule that calls start inside it; none without one. */
 function workspaceLines(workspace: { path: string; branch?: string } | undefined): string[] {
   if (workspace === undefined) return [];
   const branch =
@@ -199,7 +165,6 @@ function workspaceLines(workspace: { path: string; branch?: string } | undefined
   ];
 }
 
-/** A sub-agent's ceiling (the tools it was granted), its working folder, and that it has no memory. */
 function subAgentLines(context: RunContext): string[] {
   const sub = context.subAgent;
   if (sub === undefined) return [];
@@ -214,32 +179,17 @@ function subAgentLines(context: RunContext): string[] {
   ];
 }
 
-/**
- * The delimited <routines> block, or why there is none; empty when no routines tool is granted.
- * Per task: next runs and the list change, so it is not part of the environment block.
- * @param tools - the tools offered this turn.
- * @param snapshot - the routines read at step start; absent = could not be loaded.
- * @returns the block lines joined, or an empty string.
- */
 export function routinesBlock(tools: readonly AgentTool[], snapshot?: RoutinesSnapshot): string {
   return routineLines(tools, snapshot)
     .filter((l) => l !== '')
     .join('\n');
 }
 
-/** The granted actions an unattended run refuses, as the unattended block names them, once each. */
 function refusedItems(tools: readonly AgentTool[]): string[] {
   const named = UNATTENDED_REFUSALS.filter(([id, a]) => offers(tools, id, a)).map(([, , n]) => n);
   return [...new Set(named)];
 }
 
-/**
- * What an unattended run must not do, naming the granted actions that are refused; empty when a
- * user is present. Per task, so it is not part of the environment block.
- * @param context - the run context; only `unattended` is read.
- * @param tools - the tools offered this turn.
- * @returns the block, or an empty string.
- */
 export function unattendedBlock(context: RunContext, tools: readonly AgentTool[]): string {
   if (context.unattended !== true) return '';
   const items = refusedItems(tools);
@@ -249,10 +199,6 @@ export function unattendedBlock(context: RunContext, tools: readonly AgentTool[]
   return `${UNATTENDED_OPENING} Refused outright here: ${refused}.${create} ${UNATTENDED_CLOSING}`;
 }
 
-/**
- * The user's effective guidance for the granted tools, each under its title; defaults when absent.
- * Kept as written (only block tags neutralised), with the no-install note before the install section.
- */
 function guidanceLines(tools: readonly AgentTool[], context: RunContext): string[] {
   const keys = [
     ...(granted(tools, COMPUTER_TOOL) ? COMPUTER_GUIDANCE_KEYS : []),
@@ -266,12 +212,6 @@ function guidanceLines(tools: readonly AgentTool[], context: RunContext): string
   ]);
 }
 
-/**
- * Build the agent's own `<your_environment>` block: what differs per agent. The tool-only lines are
- * in `sharedBaseBlock` (prompt-base.ts).
- * @param input - the tools offered this turn and the run context.
- * @returns the block, or an empty string when the agent has no line of its own.
- */
 export function environmentBlock(input: EnvironmentInput): string {
   const { tools, context } = input;
   const lines = [

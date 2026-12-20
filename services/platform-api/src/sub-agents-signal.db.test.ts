@@ -13,7 +13,6 @@ const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 const databaseUrl = process.env.DATABASE_URL;
 const pool = createPool(databaseUrl ?? 'postgres://unused@localhost/unused');
-// Read as platform_api_reader, as the API does in production; `pool` seeds as the migrator.
 const readerPool = createPool(databaseUrl ?? 'postgres://unused@localhost/unused');
 readerPool.on('connect', (c) => void c.query('SET ROLE platform_api_reader'));
 
@@ -36,7 +35,6 @@ const INSERT_SUB_AGENT = `INSERT INTO runtime.sub_agent
   VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'the private brief',
     '[{"tool_id":"files","actions":["read"]}]', '["pdf"]', 'running', $10)`;
 
-/** One event of a task in a thread, with the event's task id set or only in its payload. */
 async function event(
   userId: string,
   type: string,
@@ -51,7 +49,6 @@ async function event(
   return id;
 }
 
-/** A running task of `userId` with its task.created event in `threadId`; returns the task id. */
 async function task(userId: string, threadId: string): Promise<string> {
   const taskId = ulid();
   await withUserContext(pool, userId, (c) => c.query(INSERT_TASK, [taskId, ulid(), userId]));
@@ -59,7 +56,6 @@ async function task(userId: string, threadId: string): Promise<string> {
   return taskId;
 }
 
-/** Where a sub-agent hangs in its tree; a nested one names its parent sub-agent. */
 interface Spawn {
   parent: string;
   root: string;
@@ -69,7 +65,6 @@ interface Spawn {
   id?: string;
 }
 
-/** A runtime.sub_agent row of `userId`, shaped as the runtime writes it; returns id and child. */
 async function subAgent(userId: string, s: Spawn): Promise<{ id: string; child: string }> {
   const [id, child] = [s.id ?? ulid(), ulid()];
   const nested = s.parentSubAgentId !== undefined;
@@ -79,7 +74,6 @@ async function subAgent(userId: string, s: Spawn): Promise<{ id: string; child: 
   return { id, child };
 }
 
-/** The sub-agent count each of the thread's events carries, by event type, as the reader role. */
 async function counts(userId: string, threadId: string): Promise<[string, number | undefined][]> {
   const items = await listThreadEvents(readerPool, userId, threadId, null, PAGE);
   return items.map((i) => [i.type, 'sub_agents' in i ? i.sub_agents : undefined]);
@@ -107,7 +101,6 @@ describe.skipIf(databaseUrl === undefined)('sub-agent signal (requires DATABASE_
     const first = await subAgent(USER_A, { parent: root, root });
     await subAgent(USER_A, { parent: first.child, root, parentSubAgentId: first.id });
     await event(USER_A, 'task.feedback', { threadId: thread, taskId: root });
-    // The count also resolves the task from the payload when the event's task_id column is empty.
     await event(USER_A, 'agent.reply', { threadId: thread, taskId: root, column: false });
     await event(USER_A, 'task.completed', { threadId: thread, taskId: root });
     expect(await counts(USER_A, thread)).toEqual([

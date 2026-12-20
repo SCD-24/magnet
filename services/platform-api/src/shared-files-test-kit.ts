@@ -8,7 +8,6 @@ import { createRoutes } from './routes.js';
 import type { SharedFilesService } from './shared-files.js';
 import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
-/** User the stub verifier maps `Bearer good-a` to. */
 export const USER_A = ulid();
 
 type Reply = { status: number; json: Record<string, unknown>; headers: Record<string, unknown> };
@@ -23,7 +22,6 @@ function collect(res: IncomingMessage, resolve: (reply: Reply) => void): void {
   });
 }
 
-/** Send a request with a raw path (fetch would collapse `%2e%2e`). */
 export function raw(
   port: number,
   method: string,
@@ -44,13 +42,11 @@ export function raw(
     );
     req.on('error', reject);
     if (body !== undefined) req.write(body);
-    // A declared length with no body sent: flush headers only; the server must not wait.
     if (headers['content-length'] === undefined || body !== undefined) req.end();
     else req.flushHeaders();
   });
 }
 
-/** Start the real routes with the given shared-files service on a free port. */
 export function serve(sharedFiles: SharedFilesService | undefined): Promise<HttpServer> {
   return startHttpServer({
     service: 'platform-api',

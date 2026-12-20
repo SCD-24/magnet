@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** When to use it, and where the standards come from. */
 const SOURCES: readonly string[] = [
   'Use this when you lead a plan in a repository: at its start, and again whenever the ' +
     'standards are unclear. The tool actions it uses are plan__show, plan__update, ' +
@@ -20,7 +19,6 @@ const SOURCES: readonly string[] = [
     'below the standards of the user, and it is never a standards value.',
 ];
 
-/** How the repository file is read and handed over. */
 const REPO: readonly string[] = [
   '2. Look for the repository file. If `.magnet/standards.json` exists, read it with ' +
     'files__read and parse it. Its content has the same shape as the standards of the user: ' +
@@ -42,7 +40,6 @@ const REPO: readonly string[] = [
     'to an agent until the user approves it.',
 ];
 
-/** How the merged set is applied and checked. */
 const APPLY: readonly string[] = [
   '4. Apply what you read. Look at the source of each value and each note.',
   '   - A typed value with source user or agent is a rule. Examples are ' +
@@ -82,7 +79,6 @@ const APPLY: readonly string[] = [
   '- Never raise a limit to pass the check.',
 ];
 
-/** dev-standards: read, hand over, apply and check the development standards. */
 export const DEV_STANDARDS_SKILL: DevSkill = {
   key: 'dev-standards',
   name: 'dev-standards',

@@ -1,4 +1,3 @@
-//! `ProposeAction` registry lookups: concurrency and error precedence (DB-gated, fake clients).
 mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -16,25 +15,18 @@ use policy_guard::clients::{ClientError, Principals, ToolRisk};
 use policy_guard::store::Store;
 use tonic::Status;
 
-/// Status of an agent that may not act.
 const INACTIVE: &str = "paused";
-/// Status of an agent that may act.
 const ACTIVE: &str = "active";
-/// Number of registry lookups one tool call makes.
 const LOOKUPS: usize = 3;
 
-/// A lookup that fails for want of the entity.
 fn missing() -> ClientError {
     ClientError::NotFound
 }
 
-/// A lookup that fails because the dependency is down.
 fn down() -> ClientError {
     ClientError::Unavailable("down".into())
 }
 
-/// Fake registries answering each of the three lookups as configured, and recording how many
-/// lookups were in flight at once.
 struct Lookups {
     status: &'static str,
     principal: Option<ClientError>,
@@ -46,7 +38,6 @@ struct Lookups {
 }
 
 impl Lookups {
-    /// All three lookups succeed for an active agent with a `grant` grant on the tool.
     fn ok(grant: GrantMode) -> Self {
         Self {
             status: ACTIVE,
@@ -59,7 +50,6 @@ impl Lookups {
         }
     }
 
-    /// Marks one lookup in flight across one yield to the executor, so concurrent lookups overlap.
     async fn enter(&self) {
         let now = self.in_flight.fetch_add(1, Ordering::SeqCst) + 1;
         self.most_in_flight.fetch_max(now, Ordering::SeqCst);
@@ -113,7 +103,6 @@ impl ToolRisk for Lookups {
         FakeRisk::default().get_tool_risk(req).await
     }
 
-    /// The single-proposal path never makes the batch lookup.
     async fn get_tool_risks(
         &self,
         _: GetToolRisksRequest,
@@ -122,7 +111,6 @@ impl ToolRisk for Lookups {
     }
 }
 
-/// `outcome/stage/reason` of a decision, or `code/message` of a failed call.
 fn verdict(r: Result<ActionOutcome, Status>) -> String {
     match r {
         Ok(o) => format!("{:?}/{}/{}", o.outcome(), o.stage, o.reason),
@@ -130,7 +118,6 @@ fn verdict(r: Result<ActionOutcome, Status>) -> String {
     }
 }
 
-/// Proposes the default tool call against `fakes`; `None` when no database is configured.
 async fn propose_with(fakes: Lookups) -> Option<(String, Arc<Lookups>)> {
     let pool = connect().await?;
     let seed = Seed::new(pool.clone()).await;
@@ -143,7 +130,6 @@ async fn propose_with(fakes: Lookups) -> Option<(String, Arc<Lookups>)> {
     Some((verdict(out), fakes))
 }
 
-/// The verdict of a tool call whose lookups fail as given, for an agent of `status`.
 async fn failing(
     status: &'static str,
     principal: Option<ClientError>,

@@ -3,35 +3,17 @@ import { z } from 'zod';
 import { AGENT_MESSAGE_TOOL_REF } from './agent-message.js';
 import { DELEGATE_TOOL_REF } from './delegation.js';
 
-/** Tool ref of the built-in spawn_subagent tool (the Guard rule scope and `tool_ref`). */
 export const SPAWN_SUBAGENT_TOOL_REF = 'magnet.spawn_subagent';
-/** Model-facing name of the built-in spawn_subagent tool. */
 export const SPAWN_SUBAGENT_TOOL_NAME = 'spawn_subagent';
-/** Guard ActionKind SPAWN_SUBAGENT numeric value (local constant until the stubs carry it). */
 export const SPAWN_SUBAGENT_ACTION_KIND = 8;
-/** Max length of a sub-agent name. */
 export const MAX_SUB_AGENT_NAME_LENGTH = 80;
-/** Max length of a sub-agent brief. */
 export const MAX_SUB_AGENT_BRIEF_LENGTH = 8000;
-/** Max length of a tool id, action or skill key. */
 export const MAX_SUB_AGENT_KEY_LENGTH = 200;
-/** Max entries of the tools and skills lists. */
 export const MAX_SUB_AGENT_LIST_ITEMS = 100;
-/** Max total characters of skill text put into a sub-agent's first prompt by `preload_skills`. */
 export const PRELOAD_SKILLS_MAX_CHARS = 48_000;
 
-/** Name of the reviewer sub-agent the runtime starts for a plan review. */
 export const REVIEWER_NAME = 'reviewer';
-/**
- * The built-in skill a reviewer gets when the agent has it. The key is reserved since set B-1
- * and its text arrives in set B-4.
- */
 export const REVIEW_SKILL_KEY = 'dev-review';
-/**
- * The tools and actions a reviewer sub-agent is granted. Mirrors `REVIEWER_REFS` of
- * `services/policy-guard/src/eval/reviewer.rs`; the Guard, not this list, is what limits a
- * reviewer.
- */
 export const REVIEWER_TOOL_ACTIONS: readonly {
   readonly tool_id: string;
   readonly actions: readonly string[];
@@ -42,27 +24,14 @@ export const REVIEWER_TOOL_ACTIONS: readonly {
   { tool_id: 'plan', actions: ['show', 'record_review'] },
 ];
 
-/** The allowed form of a sub-agent name, as told to the model on a refused name. */
 export const SUB_AGENT_NAME_RULE =
   'name must be one line of letters, digits, spaces, "_", "-" or "."';
 
-// The name is model-written and is later shown to the parent model outside the untrusted
-// envelope, so it may not carry a line break, markup or quotes. Letters and digits of any
-// script are allowed, so a name such as "Büro-Recherche" passes.
 const NAME_PATTERN = /^[\p{L}\p{M}\p{N} _.-]+$/u;
 
-/** A plan id (a ULID); equals `PLAN_ID_PATTERN` of `packages/api-contract/src/plan.ts`. */
 const PLAN_ID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-/** A plan task id; equals `PLAN_TASK_ID_PATTERN` of `packages/api-contract/src/plan.ts`. */
 const PLAN_TASK_ID_PATTERN = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
-/**
- * What a sub-agent can never be granted, whatever its parent holds. An entry is
- * `tool_id:action`, `tool_id:*` (every action) or a bare tool ref. Mirrors the Guard's
- * `NEVER_GRANTABLE_TO_SUB_AGENTS` in `services/policy-guard/src/config.rs`, which enforces it,
- * and must change with it: this copy only keeps the model from being offered a grant the
- * Guard always refuses.
- */
 export const NEVER_GRANTABLE_TO_SUB_AGENTS: readonly string[] = [
   'secrets:*',
   'routines:*',
@@ -84,13 +53,6 @@ export const NEVER_GRANTABLE_TO_SUB_AGENTS: readonly string[] = [
   AGENT_MESSAGE_TOOL_REF,
 ];
 
-/**
- * Whether a sub-agent can never be granted `toolId`'s `action`, as the Guard decides it
- * (`never_grantable` in `services/policy-guard/src/eval/spawn.rs`), so callers do not offer it.
- * @param toolId - the bare tool id such as `computer`, or a bare tool ref.
- * @param action - the tool's action.
- * @returns true when {@link NEVER_GRANTABLE_TO_SUB_AGENTS} lists the pair, the whole tool or the ref.
- */
 export function neverGrantableToSubAgents(toolId: string, action: string): boolean {
   return NEVER_GRANTABLE_TO_SUB_AGENTS.some((entry) => {
     if (entry === toolId) return true;
@@ -101,23 +63,12 @@ export function neverGrantableToSubAgents(toolId: string, action: string): boole
   });
 }
 
-/** Max length in UTF-8 bytes of a spawn's `repo`, the leading `~/` included. */
 const MAX_SPAWN_REPO_LENGTH = 1024;
 const SPAWN_REPO_PREFIX = '~/';
-// A backslash, any whitespace, a control character, ":" or ",".
 const SPAWN_REPO_FORBIDDEN = /[\\\s\p{Cc}:,]/u;
 
-/** The allowed form of a spawn's `repo`, as told to the model on a refused one. */
 const SPAWN_REPO_RULE = `repo must start with ~/ and name folders joined by single "/", none of them empty, "." or "..", with no backslash, whitespace, control character, ":" or ",", at most ${MAX_SPAWN_REPO_LENGTH} bytes`;
 
-/**
- * Whether `value` is a valid spawn `repo`: `~/` then one or more segments joined by single `/`,
- * none empty, `.` or `..`, no backslash, whitespace, control character, `:` or `,`, at most 1024
- * bytes (UTF-8) in all. Same rule as the Guard's spawn_repo_ok and the VM daemon's repo_rel
- * (`services/vm-daemon/src/desktop/workspace_target.rs`).
- * @param value - the model-written repo path.
- * @returns true when the path follows the rule.
- */
 export function isSpawnRepo(value: string): boolean {
   if (
     !value.startsWith(SPAWN_REPO_PREFIX) ||
@@ -129,12 +80,6 @@ export function isSpawnRepo(value: string): boolean {
   return segments.every((s) => s !== '' && s !== '.' && s !== '..');
 }
 
-/**
- * The isolation a spawn gets: `isolation` when given, else `workspace` when `repo` is given,
- * else `none`.
- * @param call - the spawn's `repo` and `isolation`.
- * @returns the effective isolation.
- */
 export function effectiveIsolation(call: {
   repo?: string;
   isolation?: 'workspace' | 'none';
@@ -145,13 +90,11 @@ export function effectiveIsolation(call: {
 
 const keySchema = z.string().trim().min(1).max(MAX_SUB_AGENT_KEY_LENGTH);
 
-/** One tool the parent grants a sub-agent, with the actions allowed. */
 export const spawnToolGrantSchema = z.object({
   tool_id: keySchema,
   actions: z.array(keySchema).min(1).max(MAX_SUB_AGENT_LIST_ITEMS),
 });
 
-/** Zod schema of the spawn_subagent tool input as written by the model (untrusted). */
 export const spawnToolInputSchema = z
   .object({
     name: z
@@ -192,16 +135,12 @@ export const spawnToolInputSchema = z
     });
   });
 
-/** One tool grant: a tool id and the actions allowed on it. */
 export type SpawnToolGrant = z.infer<typeof spawnToolGrantSchema>;
 
-/** Parsed spawn_subagent tool input as the model wrote it: `tools` and `skills` may be absent. */
 export type SpawnToolRequest = z.infer<typeof spawnToolInputSchema>;
 
-/** The resolved spawn call agent-runtime works with: `tools` and `skills` always present. */
 export type SpawnToolInput = SpawnToolRequest & { tools: SpawnToolGrant[]; skills: string[] };
 
-/** JSON Schema of the spawn_subagent tool input, exposed to the model. */
 export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
   type: 'object',
   properties: {
@@ -260,10 +199,6 @@ export const SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA = {
   additionalProperties: false,
 } as const;
 
-/**
- * JSON Schema of the spawn_subagent tool input when working folders are available: the schema
- * above plus `repo` and `isolation`.
- */
 export const SPAWN_SUBAGENT_WORKSPACE_INPUT_SCHEMA = {
   ...SPAWN_SUBAGENT_TOOL_INPUT_SCHEMA,
   properties: {

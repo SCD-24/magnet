@@ -44,7 +44,6 @@ const OPTOUT_SQL =
 const PROPOSAL_SQL = `INSERT INTO runtime.skill_proposal (id, user_id, agent_id, task_id, key, kind, name,
     description, instructions, from_outside_content)
   VALUES ($1, $2, $3, $4, $5, 'new', 'n', 'd', 'i', false)`;
-/** The keys user A holds, per table. */
 const KEYS_SQL = `SELECT 'user_skills' AS t, key FROM runtime.user_skills WHERE user_id = $1
   UNION ALL SELECT 'skill_version', key FROM runtime.skill_version WHERE user_id = $1
   UNION ALL SELECT 'skill_proposal', key FROM runtime.skill_proposal WHERE user_id = $1
@@ -59,7 +58,6 @@ const TABLES = [
   'user_skills',
 ];
 
-/** The pre-0175 state: the dev-* keys were valid custom keys, so the constraint is absent. */
 async function beforeReservedKeys(c: pg.Client): Promise<void> {
   await lockMigrationDdl(c);
   await restoreSkillOptouts(c);
@@ -67,7 +65,6 @@ async function beforeReservedKeys(c: pg.Client): Promise<void> {
   await asTenant(c, A);
 }
 
-/** One row keyed `key` in each dependent table; the opt-out insert mirrors into skill_setting. */
 async function addDependents(c: pg.Client, key: string): Promise<void> {
   const agent = randomUlid();
   await c.query(VERSION_SQL, [randomUlid(), A, key]);
@@ -75,7 +72,6 @@ async function addDependents(c: pg.Client, key: string): Promise<void> {
   await c.query(PROPOSAL_SQL, [randomUlid(), A, agent, randomUlid(), key]);
 }
 
-/** `table:key` for every row of user A in the five tables. */
 async function heldKeys(c: pg.Client): Promise<string[]> {
   const res = await c.query<{ t: string; key: string }>(KEYS_SQL, [A]);
   return res.rows.map((row) => `${row.t}:${row.key}`);
@@ -100,7 +96,6 @@ describe.skipIf(!dbUrl)('runtime.user_skills built-in key check (0129, integrati
     await inTx(async (c) => {
       const agent = randomUlid();
       const key = 'check-before-done';
-      // The pre-0129 state: the new keys were valid custom keys, so the constraint is absent.
       await lockMigrationDdl(c);
       await restoreSkillOptouts(c);
       await c.query('ALTER TABLE runtime.user_skills DROP CONSTRAINT user_skills_builtin_keys');

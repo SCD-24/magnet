@@ -1,5 +1,3 @@
-//! Unit tests of the wire handling: query parsing, the replies built from it, and garbage input.
-
 use std::net::Ipv4Addr;
 
 use crate::fakedns::{
@@ -90,7 +88,6 @@ async fn names_that_could_break_a_request_line_are_refused() {
         );
         assert_eq!(ask(&map, name, A).rcode, NXDOMAIN, "{name:?}");
     }
-    // A dot inside one wire label is not a separator.
     let mut q = query(1, "ab.com", A);
     q[13] = b'.';
     assert_eq!(decode(&answer(&map, &q).unwrap(), &q).rcode, NXDOMAIN);
@@ -107,7 +104,6 @@ fn label_and_name_length_limits() {
     assert!(normalize_name(&name253).is_some());
     assert!(normalize_name(&format!("{name253}.")).is_some());
     assert!(normalize_name(&format!("c{name253}")).is_none());
-    // On the wire a 64-byte label is not a label (the top bits mark a pointer or extension).
     let q = query(3, &format!("{label63}a.com"), A);
     assert!(matches!(
         parse_query(&q),

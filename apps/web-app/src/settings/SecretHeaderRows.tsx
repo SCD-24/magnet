@@ -12,10 +12,8 @@ const HELP = `Add ${MIN_SECRET_HEADERS} to ${MAX_SECRET_HEADERS} headers with di
 
 const HELP_ID = 'secret-add-headers-help';
 
-/** Props of SecretHeaderRows. */
 export interface SecretHeaderRowsProps {
   rows: SecretHeaderRow[];
-  /** One typed value per row. */
   values: string[];
   onChange: (rows: SecretHeaderRow[], values: string[]) => void;
 }
@@ -91,12 +89,10 @@ function RowFields(props: RowFieldsProps) {
   );
 }
 
-/** The list with one entry replaced. */
 function replaced<T>(list: T[], at: number, next: T): T[] {
   return list.map((old, index) => (index === at ? next : old));
 }
 
-/** The list without one entry. */
 function without<T>(list: T[], at: number): T[] {
   return list.filter((_old, index) => index !== at);
 }
@@ -116,10 +112,6 @@ function RowList(props: SecretHeaderRowsProps & { onRemove: (at: number) => void
   ));
 }
 
-/**
- * Focus for after a removal: the pressed button leaves or turns disabled, and the Add button,
- * which a removal always leaves usable, takes it once the new rows are on screen.
- */
 function useFocusAfterRemove(count: number) {
   const add = useRef<HTMLButtonElement>(null);
   const removed = useRef(false);
@@ -131,12 +123,6 @@ function useFocusAfterRemove(count: number) {
   return { add, mark: () => (removed.current = true) };
 }
 
-/**
- * The header rows of a new `headers` secret: name, value and whether it is secret, with rows
- * added and removed within the limits. Controlled.
- * @param props - rows, their values and the change callback.
- * @returns the fields.
- */
 export function SecretHeaderRows({ rows, values, onChange }: SecretHeaderRowsProps) {
   const focus = useFocusAfterRemove(rows.length);
   const remove = (at: number): void => {

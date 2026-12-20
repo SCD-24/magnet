@@ -1,7 +1,3 @@
-//! The wake-target gate end to end (DB-gated on `DATABASE_URL`): `computer@1:list_wakes` and
-//! `computer@1:cancel_wake` may name another agent's wakes (`agent_id`) only where the caller may
-//! delegate to that agent: the room lead to another member, outside a room an agent in its
-//! `can_delegate_to`. Every refusal has one reason, for an existing agent and an unknown id alike.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -23,7 +19,6 @@ const NOT_ALLOWED: &str = "wake_target_not_allowed";
 const LIST: &str = "computer@1:list_wakes";
 const CANCEL: &str = "computer@1:cancel_wake";
 
-/// Principals that may delegate to `targets`; ids in `not_owned` are not the user's agents.
 struct WakePrincipals {
     targets: Vec<String>,
     not_owned: HashSet<String>,
@@ -60,7 +55,6 @@ fn principals(targets: &[&String], not_owned: &[&String]) -> Arc<WakePrincipals>
     })
 }
 
-/// A `tool_ref` call by `seed`'s agent with `agent_id` (none when `None`).
 fn wake_call(seed: &Seed, tool_ref: &str, agent_id: Option<&str>) -> ActionRequest {
     let mut req = seed.computer_request();
     req.tool_ref = tool_ref.into();
@@ -84,7 +78,6 @@ async fn propose(
     propose_action(&h.deps, &seed.agent, req).await.unwrap()
 }
 
-/// Asserts the gate refuses (`blocked`) or lets through every wake ref naming `agent_id`.
 async fn expect(h: &Harness, seed: &Seed, agent_id: Option<&str>, blocked: bool) {
     for tool_ref in [LIST, CANCEL] {
         let out = propose(h, seed, tool_ref, agent_id).await;
@@ -102,7 +95,6 @@ async fn expect(h: &Harness, seed: &Seed, agent_id: Option<&str>, blocked: bool)
     }
 }
 
-/// A room led by its first agent and the lead's task in the room.
 async fn led_room() -> Option<(Room, Harness, Seed)> {
     let pool = connect().await?;
     let room = Room::new(pool.clone()).await;
@@ -128,7 +120,6 @@ async fn room_lead_may_name_a_member_and_nobody_else_may() {
         return;
     };
     let outsider = room.sibling().await;
-    // can_delegate_to lists everyone: in a room only the room rule counts.
     let everyone: Vec<&String> = room.agents.iter().chain(&outsider.agents).collect();
     h.deps.principals = principals(&everyone, &[]);
     expect(&h, &lead, Some(&room.agents[1]), false).await;
@@ -136,7 +127,6 @@ async fn room_lead_may_name_a_member_and_nobody_else_may() {
     let member = room.task(&room.agents[1], &new_id()).await;
     expect(&h, &member, Some(&room.agents[0]), true).await;
     expect(&h, &member, Some(&room.agents[2]), true).await;
-    // The member's own wakes still pass.
     expect(&h, &member, None, false).await;
     let unknown = new_id();
     expect(&h, &lead, Some(&unknown), true).await;
@@ -154,7 +144,6 @@ async fn outside_a_room_can_delegate_to_decides() {
     h.deps.principals = principals(&[&worker.agent], &[]);
     expect(&h, &top, Some(&worker.agent), false).await;
     expect(&h, &top, Some(&other.agent), true).await;
-    // An id that exists nowhere is refused exactly like an existing agent it may not name.
     let unknown = new_id();
     let a = propose(&h, &top, CANCEL, Some(&other.agent)).await;
     let b = propose(&h, &top, CANCEL, Some(&unknown)).await;
@@ -175,7 +164,6 @@ async fn another_users_agent_is_refused_even_when_listed() {
     let mut h = Harness::new(Store::from_pool(pool.clone()));
     let top = Seed::new(pool.clone()).await;
     let stranger = Seed::new(pool).await;
-    // Listed in can_delegate_to, but the registry does not find it for this user.
     h.deps.principals = principals(&[&stranger.agent], &[&stranger.agent]);
     expect(&h, &top, Some(&stranger.agent), true).await;
     top.cleanup_with_executions().await;

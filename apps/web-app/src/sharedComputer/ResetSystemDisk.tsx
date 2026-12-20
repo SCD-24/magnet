@@ -8,7 +8,6 @@ const PACKAGES_REMOVED =
   'Installed packages are removed. Approved packages reinstall when the automatic reinstall switch is on.';
 const PROGRAMS_STOP = 'Background programs stop.';
 
-/** What a reset of the shared computer's system disk does, one sentence each. */
 export const SHARED_RESET_EFFECTS: readonly string[] = [
   REPLACED,
   PACKAGES_REMOVED,
@@ -17,7 +16,6 @@ export const SHARED_RESET_EFFECTS: readonly string[] = [
   PROGRAMS_STOP,
 ];
 
-/** What a reset of one agent's own computer's system disk does, one sentence each. */
 export const OWN_RESET_EFFECTS: readonly string[] = [
   REPLACED,
   PACKAGES_REMOVED,
@@ -28,20 +26,12 @@ export const OWN_RESET_EFFECTS: readonly string[] = [
 
 const CANCEL_ID = 'reset-system-disk-cancel';
 
-/** Props of ResetSystemDisk. */
 export interface ResetSystemDiskProps {
-  /** The restart control of the computer to reset; the reset goes through it. */
   restart: RestartControl;
-  /** True while background programs run: the dialog then asks for the programs tick. */
   programsRunning: boolean;
-  /** What a reset does, one sentence each, listed before the user confirms. */
   effects: readonly string[];
 }
 
-/**
- * The dialog's open state. A confirmed reset keeps it open (busy) until the request settles, so
- * the button it returns focus to is enabled again by then.
- */
 function useResetDialog(restart: RestartControl) {
   const [open, setOpen] = useState(false);
   const sent = useRef(false);
@@ -134,14 +124,6 @@ function ResetButton({
   );
 }
 
-/**
- * Resets a computer's system disk: a button that opens a confirm dialog listing what happens.
- * Nothing is sent before the user confirms; the request then carries `reset_system_disk: true`
- * through the restart control, so it meets the same refusals as a restart (shown wherever the
- * caller shows the control's message). Focus returns to the button when the dialog closes.
- * @param props - the restart control, whether programs run and the list of effects.
- * @returns the button and, while asked, the dialog.
- */
 export function ResetSystemDisk({ restart, programsRunning, effects }: ResetSystemDiskProps) {
   const { open, setOpen, button, confirm } = useResetDialog(restart);
   const busy = restart.restarting;

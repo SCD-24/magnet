@@ -1,5 +1,3 @@
-//! What a decision on a proxy-raised card does: any approve writes a run grant, a denial holds for
-//! the rest of the run, and a run nobody attends gets no card (DB-gated on `DATABASE_URL`).
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -48,7 +46,6 @@ async fn set_card(f: &Fixture, id: &str, set: &str) {
     f.seed.exec(sqlx::AssertSqlSafe(sql), id).await;
 }
 
-/// The retry the proxy makes after an approval: the check passes and no new card appears.
 async fn assert_retry_passes(f: &Fixture) {
     assert!(f.egress_allowed(HOST).await);
     let again = f.raise(&f.seed.agent, HOST).await;
@@ -242,7 +239,6 @@ async fn an_expired_card_does_not_count_as_denied() {
     f.seed.cleanup().await;
 }
 
-/// A fixture whose user denied the card for `HOST`.
 async fn denied() -> Option<Fixture> {
     let f = enforce().await?;
     let id = raised_card(&f).await;

@@ -14,7 +14,6 @@ const STATUS_FIELD = /^\/v1\/agents\/([^/]+)\/computer$/;
 const TICKET_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/view-ticket$/;
 const CONTROL_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/control$/;
 const SETTINGS_FIELD = /^\/v1\/agents\/([^/]+)\/computer\/settings$/;
-/** The packages of an agent's computer or of the shared one (`GET /v1/computer/packages`). */
 const PACKAGES_FIELD = /^\/v1\/(?:agents\/[^/]+\/)?computer\/packages$/;
 const IDLE_SECONDS = 300;
 const MS_PER_SECOND = 1000;
@@ -26,39 +25,23 @@ type State = (typeof STATES)[number];
 
 interface Computer {
   state: State;
-  /** How long a wake takes before the computer runs. */
   wakeMs: number;
-  /** Reads of the status route (never wakes anything). */
   statusReads: number;
-  /** View tickets issued. */
   tickets: number;
-  /** Status the status route fails with, or 0 for none. */
   statusFailure: number;
-  /** False mimics a deployment without a real VM driver: the status says available: false. */
   vmsAvailable: boolean;
-  /** When true the ticket route answers 409 computer_not_ready. */
   ticketRefused: boolean;
-  /** Version of the input lock; bumped on every change. */
   lockVersion: number;
-  /** True while the agent has asked the user for control. */
   controlRequested: boolean;
-  /** Status the control route fails with, or 0 for none. */
   controlFailure: number;
-  /** When true the next control request loses to another tab that took the lock first. */
   nextControlConflict: boolean;
-  /** Bodies the control route received, in order. */
   controlPosts: { action: string; lock_version: number }[];
-  /** Stored placement settings, per agent id; an agent without an entry has the defaults. */
   settings: Record<string, StoredSettings>;
-  /** Status the next settings save fails with (then cleared), or 0 for none. */
   settingsFailure: number;
-  /** When true the next save answers 409 with the stored settings and a bumped version. */
   settingsConflict: boolean;
-  /** Bodies the settings route received, in order. */
   settingsPuts: Record<string, unknown>[];
 }
 
-/** One agent's stored placement settings. */
 interface StoredSettings {
   isolated: boolean;
   shared_enabled: boolean;
@@ -90,7 +73,6 @@ function initial(): Computer {
 let computer = initial();
 let wakeTimer: ReturnType<typeof setTimeout> | undefined;
 
-/** Puts the computer back to asleep with no counters. */
 export function resetComputer(): void {
   clearTimeout(wakeTimer);
   computer = initial();
@@ -120,7 +102,6 @@ function status(res: ServerResponse): void {
   });
 }
 
-/** Size fields the server sends besides the stored placement: defaults, caps, nothing booted. */
 const SIZE_FIELDS = {
   ...{ vcpus: null, mem_mib: null, workspace_gib: null },
   ...{ default_vcpus: 2, default_mem_mib: 2048, default_workspace_gib: 10 },
@@ -145,7 +126,6 @@ type SettingsPut = {
   expected_version: number;
 };
 
-/** True when the save loses: a forced conflict, or a stale version. */
 function losesSave(stored: StoredSettings, body: SettingsPut): boolean {
   if (computer.settingsConflict) {
     computer.settingsConflict = false;
@@ -180,7 +160,6 @@ async function settings(req: IncomingMessage, res: ServerResponse, agentId: stri
   }
 }
 
-/** Approved packages (`ComputerPackages`), so the packages section renders in screenshots. */
 const PACKAGES = {
   approved: [
     { name: 'jq', approvedAt: '2026-11-01T09:00:00Z', source: 'apt' },
@@ -247,7 +226,6 @@ function ticket(res: ServerResponse): void {
     issue();
     return;
   }
-  // Asking for a ticket wakes the computer; it answers once the computer runs.
   computer.state = 'waking';
   wakeTimer = setTimeout(() => {
     computer.state = 'agent';
@@ -255,14 +233,6 @@ function ticket(res: ServerResponse): void {
   }, computer.wakeMs);
 }
 
-/**
- * Serves the computer status, view-ticket, control, settings and packages routes of the fixture
- * agent, and the shared computer's packages.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the computer API.
- */
 export const handleComputer: Handler = (req, res, url) => {
   if (req.method === 'GET' && STATUS_FIELD.test(url.pathname)) status(res);
   else if (req.method === 'POST' && TICKET_FIELD.test(url.pathname)) ticket(res);
@@ -291,7 +261,6 @@ const FLAG_FIELDS = [
   'settingsConflict',
 ] as const;
 
-/** Applies a control body's `settings` to the agent named by `agentId` (default: the fixture). */
 function storeSettings(data: Partial<Computer>): void {
   const { settings: stored, agentId = AGENT_A_ID } = data as {
     settings?: Partial<StoredSettings>;
@@ -323,18 +292,6 @@ async function configure(req: IncomingMessage, res: ServerResponse): Promise<voi
   }
 }
 
-/**
- * Test-only route: POST /__mock/computer with { state?, wakeMs?, statusFailure?, ticketRefused? }
- * sets the fixture computer (also vmsAvailable: false for a deployment without a VM driver, lockVersion, controlRequested, controlFailure, nextControlConflict,
- * settingsFailure, settingsConflict, settings: { isolated?, shared_enabled?, root_enabled?, version? } stored for
- * agentId, default the fixture agent);
- * GET /__mock/computer returns { state, statusReads, tickets, lockVersion, controlPosts,
- * settingsPuts, settings } where settings is the stored settings per agent id.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the control.
- */
 export const handleComputerControl: Handler = (req, res, url) => {
   if (url.pathname !== '/__mock/computer') return false;
   if (req.method === 'GET') {

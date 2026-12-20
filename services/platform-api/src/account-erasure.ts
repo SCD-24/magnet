@@ -9,36 +9,19 @@ import { fail, invalidBody, readBody, send } from './rooms-http.js';
 import type { Outcome } from './rooms-http.js';
 import type { UserCache } from './user-cache.js';
 
-/** Path of the account erasure request (POST files it, GET reads it, DELETE cancels it). */
 export const ACCOUNT_ERASURE_PATH = '/v1/account/erasure';
 
-/**
- * Whether an account in `erasure_pending` may use the route: exactly `GET` or `DELETE` of
- * {@link ACCOUNT_ERASURE_PATH}, so the user can read and cancel the request. `POST` is not
- * allowed (a request is already open) and no prefix or variant of the path matches.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isErasureGateRoute(method: string | undefined, path: string): boolean {
   return path === ACCOUNT_ERASURE_PATH && (method === 'GET' || method === 'DELETE');
 }
 
-/** Dependencies of the account erasure routes. */
 export interface AccountErasureDeps {
   pool: pg.Pool;
-  /**
-   * EnsureUser cache of this replica. A POST or DELETE drops the user's entry after it commits,
-   * so the next request sees the new status here at once; other replicas converge within
-   * `USER_CACHE_TTL_MS` (30 s).
-   */
   userCache?: Pick<UserCache, 'invalidateUser'> | undefined;
-  /** Clock in epoch milliseconds, for the step-up age; defaults to `Date.now`. */
   now?: (() => number) | undefined;
-  /** Receives one line per outcome: the event name only, never an id or an address. */
   logger?: Logger | undefined;
 }
 
-/** The authenticated caller as far as the erasure routes care (step-up claims). */
 export interface AccountErasureCaller {
   userId: string;
   acr?: string | undefined;
@@ -54,18 +37,13 @@ const HTTP_CONFLICT = 409;
 const HTTP_TOO_MANY = 429;
 const HTTP_UNAVAILABLE = 503;
 const MS_PER_SEC = 1000;
-/** The routes take no body field: a stray `user_id` or `grace_until` is refused, not used. */
 const MAX_BODY_BYTES = 1024;
-/** Requests one user may file in an hour (a cancel and a new request count again). */
 export const ERASURE_HOURLY_LIMIT = 5;
 const ROLE_SQL = 'SET LOCAL ROLE platform_api_erasure';
-/** Serialises one user's requests until commit, so two concurrent ones cannot pass the limit. */
 const LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended('account_erasure:' || $1, 0))`;
-/** Seconds until the user's $2+1-th newest request is an hour old; no row means under the limit. */
 const WAIT_SQL = `SELECT ceil(extract(epoch FROM requested_at + interval '1 hour' - clock_timestamp()))::int
   AS wait FROM registry.erasure_request WHERE user_id = $1
   ORDER BY requested_at DESC OFFSET $2 LIMIT 1`;
-/** The grace period and the times come from the column defaults (the database clock). */
 const INSERT_SQL = `INSERT INTO registry.erasure_request (id, user_id, reauth_at)
   VALUES ($1, $2, to_timestamp($3::double precision))
   ON CONFLICT (user_id) WHERE state IN ('pending', 'running') DO NOTHING
@@ -90,11 +68,6 @@ interface Row {
 
 const noBody = z.object({}).strict();
 
-/**
- * Whether a request is an account erasure route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isAccountErasureRoute(method: string | undefined, path: string): boolean {
   return (
     path === ACCOUNT_ERASURE_PATH && (method === 'POST' || method === 'GET' || method === 'DELETE')
@@ -103,13 +76,11 @@ export function isAccountErasureRoute(method: string | undefined, path: string):
 
 const stepUpRequired = (): Outcome => fail(HTTP_FORBIDDEN, 'step_up_required', 'step-up required');
 
-/** Appends the audit event: the request id and `grace_until` only, no address and no path. */
 async function record(c: pg.PoolClient, userId: string, type: string, row: Row): Promise<void> {
   const payload = { request_id: row.id, grace_until: row.grace_until.toISOString() };
   await c.query(EVENT_SQL, [ulid(), type, JSON.stringify(payload), userId]);
 }
 
-/** The caller's open request as a 409, or the seconds to wait when the hourly limit is reached. */
 async function refusal(c: pg.PoolClient, userId: string): Promise<Outcome | undefined> {
   const open = (await c.query<Row>(OPEN_SQL, [userId])).rows[0];
   if (open !== undefined) {
@@ -177,7 +148,6 @@ async function read(c: pg.PoolClient, userId: string): Promise<Outcome> {
   };
 }
 
-/** Runs one request in the user's transaction; any failure fails closed with nothing written. */
 async function run(
   deps: AccountErasureDeps,
   userId: string,
@@ -187,13 +157,9 @@ async function run(
   let out: Outcome & { event?: string };
   try {
     out = await withUserContext(deps.pool, userId, work);
-    // After the commit and before the answer: a request or cancel changes the status, so this
-    // replica's cached `approved` answer goes and the user's next request reads afresh.
     if (out.event !== undefined) deps.userCache?.invalidateUser(userId);
   } catch (err) {
-    // The outcome of a failed commit is unknown, so the entry goes too.
     deps.userCache?.invalidateUser(userId);
-    // The error text can carry SQL and ids; the log line has the code only.
     const code = (err as { code?: string }).code ?? 'error';
     deps.logger?.error({ event: 'account.erasure_failed', code }, 'account erasure request failed');
     return send(res, fail(HTTP_UNAVAILABLE, 'erasure_unavailable', 'erasure is unavailable'));
@@ -206,18 +172,6 @@ async function run(
   send(res, out);
 }
 
-/**
- * Handle the account erasure routes. `POST` files a request after a fresh step-up: the server sets
- * `requested_at` and `grace_until` (14 days, the database clock) and takes no field from the body;
- * 202 `{id, grace_until}`, 409 `erasure_pending` while one is open, 429 over the hourly limit.
- * `DELETE` cancels the pending request (fresh step-up; 404 when none). `GET` answers the latest
- * request. Nothing is deleted or disabled by this slice. Another user's request is never visible:
- * every statement runs under the caller's tenant and the narrow `platform_api_erasure` role.
- * @param deps - database pool, clock and logger.
- * @param caller - authenticated caller with step-up claims.
- * @param req - request.
- * @param res - response.
- */
 export async function handleAccountErasure(
   deps: AccountErasureDeps,
   caller: AccountErasureCaller,

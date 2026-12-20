@@ -82,7 +82,6 @@ describe('turnSetup sub-agent turns', () => {
   });
 
   it('withholds only spawn_subagent when its spawn gate is off for a task that still messages', async () => {
-    // This gate set has messaging on and spawn off: only spawn is withheld.
     const delegatedFromRoom = { messaging: true, solo: true, delegateTo: [], spawn: false };
     const got = await names(deps(2), undefined, delegatedFromRoom);
     expect(got).not.toContain(SPAWN_SUBAGENT_TOOL_NAME);

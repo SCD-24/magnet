@@ -17,8 +17,6 @@ const USER_B = ulid();
 const ORIGIN = 'https://app.example';
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = createPool(process.env.DATABASE_URL ?? '');
-// The routes read as platform_api_reader, the deployed role (the only one that may run the
-// thread lookup functions); `pool` seeds.
 const reader = createPool(process.env.DATABASE_URL ?? '');
 reader.on('connect', (c) => void c.query('SET ROLE platform_api_reader'));
 let server: HttpServer;
@@ -68,7 +66,6 @@ describe.skipIf(!hasDb)('thread events (requires DATABASE_URL)', () => {
   });
 });
 
-/** A latest/before history page as the route answers it. */
 interface HistoryPage {
   events: { id: string; type: string }[];
   prevBefore: string | null;
@@ -76,7 +73,6 @@ interface HistoryPage {
   endedTasks: { id: string }[];
 }
 
-// Monotonic so the seeded events sort in insertion order.
 const nextId = monotonicFactory();
 const INSERT_EVENT = `INSERT INTO event_log.event
   (id, task_id, type, payload, occurred_at, user_id, source, trust)
@@ -93,7 +89,6 @@ async function seed(type: string, payload: object, taskId: string | null = null)
   return id;
 }
 
-/** An agent.message event of `threadId`, with a message row unless `hidden`. */
 async function seedAgentMessage(
   agents: { senderAgentId: string; recipientAgentId: string },
   threadId: string,
@@ -114,7 +109,6 @@ const page = async (path: string, user = 'a'): Promise<HistoryPage> => {
   return (await res.json()) as HistoryPage;
 };
 
-/** Every event id of a thread, read forwards with after/limit. */
 async function walkAfter(threadId: string): Promise<string[]> {
   const ids: string[] = [];
   let after: string | null = null;
@@ -128,7 +122,6 @@ async function walkAfter(threadId: string): Promise<string[]> {
   return ids;
 }
 
-/** Every event id of a thread, read backwards with latest then before; each cursor is older. */
 async function walkBack(threadId: string): Promise<string[]> {
   const pages: string[][] = [];
   let before: string | null = null;
@@ -171,8 +164,6 @@ describe.skipIf(!hasDb)('thread history pages (requires DATABASE_URL)', () => {
     expect(forwards).toHaveLength(10);
     expect(forwards[0]).toBe(first);
     expect(await walkBack(thread)).toEqual(forwards);
-    // Hidden agent messages are walked past but never counted as messages.
-    // The 4th message back is `asked` (agent message, reply, delegation, asked).
     const four = await page(`/v1/threads/${thread}/events?latest=true&messages=4`);
     expect(four.events[0]?.id).toBe(asked);
     expect(four.prevBefore).toBe(asked);

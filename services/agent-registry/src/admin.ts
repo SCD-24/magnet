@@ -41,7 +41,6 @@ import { unarchiveAgentTx } from './unarchive.js';
 const ids = (...services: string[]): readonly string[] => services.map(spiffeId);
 const PLATFORM = ids('platform-api');
 
-/** Allowed caller SPIFFE IDs per AgentAdmin RPC (documented in the README). */
 export const ALLOWED_CALLERS = {
   createAgent: PLATFORM,
   getAgent: PLATFORM,
@@ -73,7 +72,6 @@ export const ALLOWED_CALLERS = {
 
 const userOnly = z.object({ userId: userIdSchema });
 
-/** Wrap a transactional handler with the caller check and the acting user's RLS context. */
 function scopedFor(pool: pg.Pool) {
   return <R extends { userId: string }, T>(
       allowed: readonly string[],
@@ -86,7 +84,6 @@ function scopedFor(pool: pg.Pool) {
     };
 }
 
-/** ListTriggerSources handler: task-scheduler only, cross-tenant (no acting user). */
 function triggerSourcesHandler(pool: pg.Pool) {
   return (req: { pageSize: number; pageToken: string }, ctx: HandlerContext) => {
     requireCaller(ctx, ALLOWED_CALLERS.listTriggerSources);
@@ -94,7 +91,6 @@ function triggerSourcesHandler(pool: pg.Pool) {
   };
 }
 
-/** ResolveHandle handler: unscoped (no acting user), restricted to its allowed callers. */
 function resolveHandleHandler(pool: pg.Pool) {
   return (req: { handle: string }, ctx: HandlerContext) => {
     requireCaller(ctx, ALLOWED_CALLERS.resolveHandle);
@@ -102,7 +98,6 @@ function resolveHandleHandler(pool: pg.Pool) {
   };
 }
 
-/** Handlers without an acting user: ResolveHandle and ListTriggerSources. */
 function unscopedHandlers(pool: pg.Pool) {
   return {
     resolveHandle: resolveHandleHandler(pool),
@@ -110,7 +105,6 @@ function unscopedHandlers(pool: pg.Pool) {
   };
 }
 
-/** Archive, unarchive, set-default and permanent-delete handlers. */
 function retirementHandlers(scoped: ReturnType<typeof scopedFor>) {
   const a = ALLOWED_CALLERS;
   return {
@@ -121,7 +115,6 @@ function retirementHandlers(scoped: ReturnType<typeof scopedFor>) {
   };
 }
 
-/** UpdateAgentProfile and SetDelegationTargets handlers. */
 function profileHandlers(scoped: ReturnType<typeof scopedFor>) {
   const a = ALLOWED_CALLERS;
   return {
@@ -130,7 +123,6 @@ function profileHandlers(scoped: ReturnType<typeof scopedFor>) {
   };
 }
 
-/** Get/SetToolPermissions handlers. */
 function toolPermissionHandlers(scoped: ReturnType<typeof scopedFor>) {
   const a = ALLOWED_CALLERS;
   return {
@@ -139,7 +131,6 @@ function toolPermissionHandlers(scoped: ReturnType<typeof scopedFor>) {
   };
 }
 
-/** SetAgentModel and SetAgentEffort handlers. */
 function modelHandlers(scoped: ReturnType<typeof scopedFor>) {
   const a = ALLOWED_CALLERS;
   return {
@@ -148,11 +139,6 @@ function modelHandlers(scoped: ReturnType<typeof scopedFor>) {
   };
 }
 
-/**
- * Build the AgentAdmin handlers backed by Postgres (RLS-scoped per acting user).
- * @param pool - pg pool.
- * @returns the AgentAdmin service implementation.
- */
 export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmin> {
   const scoped = scopedFor(pool);
   const a = ALLOWED_CALLERS;
@@ -179,11 +165,6 @@ export function createAdminHandlers(pool: pg.Pool): ServiceImpl<typeof AgentAdmi
   };
 }
 
-/**
- * Register the AgentAdmin service on a Connect router.
- * @param router - router to register on.
- * @param pool - pg pool backing the handlers.
- */
 export function registerAdmin(router: ConnectRouter, pool: pg.Pool): void {
   router.service(AgentAdmin, createAdminHandlers(pool));
 }

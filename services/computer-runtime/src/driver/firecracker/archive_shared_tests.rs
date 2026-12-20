@@ -1,9 +1,5 @@
-//! Tests of the shared disk in cold storage: archived with or without a snapshot under its own
-//! manifest key, fetched back by both fetches, verified, and invisible to an older runtime.
-
 use super::*;
 
-/// Every path an archive may hold under the rules of commit ee88f128, before the shared disk.
 const OLD_KNOWN: [&str; 5] = [
     "workspace.ext4",
     "volume-id",
@@ -12,11 +8,8 @@ const OLD_KNOWN: [&str; 5] = [
     "snapshot/mem",
 ];
 
-/// What an older runtime reads of a manifest: (vm id, files, volume id checksum, has snapshot).
 type OldManifest = (String, Vec<(String, u64)>, Option<String>, bool);
 
-/// `Manifest::parse` as of commit ee88f128, unchanged but for its return type: an older runtime
-/// refuses any manifest this returns `None` for.
 fn old_parse(v: &Value) -> Option<OldManifest> {
     let file = |f: &Value| -> Option<(String, u64)> {
         let path = f.get("path")?.as_str()?;
@@ -40,14 +33,12 @@ fn old_parse(v: &Value) -> Option<OldManifest> {
     ))
 }
 
-/// Writes a sparse shared disk ([`sparse_file`]) and returns its content.
 fn shared(layout: &VmLayout) -> Vec<u8> {
     std::fs::create_dir_all(layout.root()).unwrap();
     sparse_file(&layout.shared_disk());
     std::fs::read(layout.shared_disk()).unwrap()
 }
 
-/// The archived manifest as written.
 fn raw(env: &Env) -> Value {
     serde_json::from_slice(&std::fs::read(cold(env).join(MANIFEST)).unwrap()).unwrap()
 }
@@ -157,7 +148,6 @@ async fn a_wrong_length_shared_copy_is_refused_and_a_partial_fetch_still_reads_a
             .unwrap();
         g.disarm();
     };
-    // Polled once: the copy is under way when the call is dropped.
     tokio::time::timeout(Duration::ZERO, call)
         .await
         .expect_err("the fetch finished in one poll");

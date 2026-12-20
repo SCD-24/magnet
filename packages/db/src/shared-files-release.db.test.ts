@@ -20,7 +20,6 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
     await Promise.all([admin?.end(), userPool?.end()]);
   });
 
-  // #1430 step 2: overwrite and delete release the old key, in the same transaction.
   it('records a release row for the key an overwrite or a delete drops', async () => {
     const user = randomUlid();
     const deps = { pool: userPool, store: memoryStore() };
@@ -42,7 +41,6 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
     const second = await putSharedFile(deps, { userId: user, path: 'r.txt', body, actor });
     const afterOverwrite = await releasesOf();
     expect(afterOverwrite.map((r) => r.object_key)).toEqual([first.objectKey]);
-    // The retention window (migration 0306) is the database's 7 days, set by the column default.
     const [released] = afterOverwrite;
     const window = released!.delete_after.getTime() - released!.released_at.getTime();
     expect(Math.abs(window - 7 * 24 * 60 * 60 * 1000)).toBeLessThan(1000);
@@ -50,15 +48,12 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
     expect((await releasesOf()).map((r) => r.object_key).sort()).toEqual(
       [first.objectKey, second.objectKey].sort(),
     );
-    // A refused delete releases nothing.
     await expect(
       deleteSharedFile(deps, { userId: user, path: 'r.txt', actor }),
     ).rejects.toMatchObject({ name: 'SharedFileNotFoundError' });
     expect(await releasesOf()).toHaveLength(2);
   });
 
-  // #1430 R10, the web writer. A key a VM sync made (`shared/<user>/<agent>/<sha256>`) is never
-  // discarded inline, so only its release row, and the sweep's window, bring it back.
   describe('a content-addressed key and a failing store (#1430 R10)', () => {
     const actor = { kind: 'user' } as const;
     const body = new Uint8Array(1);
@@ -74,7 +69,6 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
         );
         return { rows: res.rowCount ?? 0, sevenDays: res.rows[0]?.seven_days ?? null };
       });
-    /** A file row as VM sync writes it: its object is content-addressed. */
     const vmFile = (user: string, path: string): Promise<string> => {
       const key = `shared/${user}/${agentA}/${SHA}`;
       return withUserContext(userPool, user, async (c) => {
@@ -118,8 +112,6 @@ describe.skipIf(!dbUrl)('shared files operations (integration)', () => {
       expect(await releaseWindow(user, ca)).toEqual({ rows: 1, sevenDays: true });
     });
 
-    // T8, the TS half of the upsert parity with `record_release` (the Rust half is in
-    // `tests/shared/sweep.rs`, and `release_sql_matches_the_platform_api` pins the two texts).
     it('moves the window forward when the same key is released a second time', async () => {
       const user = randomUlid();
       const store = recording();

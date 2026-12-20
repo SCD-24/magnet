@@ -1,9 +1,3 @@
-/**
- * Internal listener handler for agent-initiated routine mutations. agent-worker (untrusted)
- * forwards a `routines` tool call the Policy Guard ALLOWed; this handler re-checks the Guard's
- * stored decision, claims it once in scheduling.routine_action and runs the unchanged routine
- * store as platform_api_routines, all in one user-context transaction.
- */
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
 import {
   RoutineStoreError,
@@ -34,17 +28,12 @@ import {
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 
-/** Route of the internal listener: POST one routine mutation. */
 export const ROUTINE_ACTIONS_PATH = '/v1/routine-actions';
-/** A decision older than this (seconds) may not be executed for the first time. */
 export const FIRST_EXECUTION_MAX_AGE_SECONDS = 900;
-/** Tool error when the routine store failed; nothing was changed. */
 export const ROUTINES_FAILED_TEXT =
   'routines_failed: the routine store is unavailable; nothing was changed, try again later';
-/** Tool error when the stored decision does not authorize the request. */
 export const DECISION_INVALID_TEXT =
   'decision_invalid: the policy decision does not authorize this action';
-/** Tool error when a first execution comes too late after the decision. */
 export const DECISION_EXPIRED_TEXT =
   'decision_expired: the policy decision is too old to execute; propose the action again';
 
@@ -56,7 +45,6 @@ const HTTP_METHOD_NOT_ALLOWED = 405;
 const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_INTERNAL_ERROR = 500;
-/** Prompt up to 16384 characters, each up to 4 bytes of UTF-8, plus the other fields. */
 const MAX_BODY_BYTES = 80_000;
 
 const ROLE_SQL = 'SET LOCAL ROLE platform_api_routines';
@@ -71,23 +59,18 @@ const UNATTENDED_SQL =
 const INSERT_CLAIM_SQL = `INSERT INTO scheduling.routine_action (decision_id, user_id, agent_id, result)
   VALUES ($1, $2, $3, $4::jsonb)`;
 
-/** Tool ref of a stored mutation decision; capture 1 is the action. */
 const STORED_TOOL_REF = new RegExp(`^routines@\\d+:(${ROUTINE_MUTATION_ACTIONS.join('|')})$`);
-/** Dependencies of the internal routine-actions handler. */
 export interface AgentRoutinesDeps {
   pool: pg.Pool;
   logger: Logger;
-  /** Permitted caller SPIFFE IDs; defaults to agent-worker. */
   allowedCallers?: string[];
 }
 
-/** HTTP status plus the response body. */
 interface Outcome {
   status: number;
   body: RoutineActionResponse;
 }
 
-/** The stored decision columns this handler re-checks. */
 interface DecisionRow {
   user_id: string;
   agent_id: string;
@@ -100,9 +83,7 @@ interface DecisionRow {
   is_fresh: boolean;
 }
 
-/** A verification failure: rolls the transaction back and answers `text`. */
 class Refusal extends Error {
-  /** @param status - HTTP status. @param text - tool error. @param reason - logged cause. */
   constructor(
     readonly status: number,
     readonly text: string,
@@ -127,13 +108,11 @@ const text = (args: Record<string, unknown>, key: string): string | undefined =>
 
 const author = (r: RoutineActionRequest) => `agent:${r.agentId}` as const;
 
-/** The tool's `delivery` and `room_id` as store fields; the store validates the values. */
 const delivery = (args: Record<string, unknown>) => ({
   delivery: text(args, 'delivery') as RoutineDelivery | undefined,
   deliveryRoomId: text(args, 'room_id'),
 });
 
-/** The model-facing view of a routine; `room_id` (as the tool names it) only for room delivery. */
 function view(r: RoutineJson) {
   const { id, name, cron, timezone, enabled, next_fire_at, prompt } = r;
   const room = r.delivery === 'room' ? { room_id: r.delivery_room_id } : {};
@@ -154,19 +133,11 @@ async function create(c: pg.PoolClient, r: RoutineActionRequest) {
   return { routine: view(routine) };
 }
 
-/**
- * True unless the request's task is known to be attended (read from the task row, not the
- * request). Fails closed: a missing row or a NULL flag counts as unattended.
- */
 async function unattendedTask(c: pg.PoolClient, taskId: string): Promise<boolean> {
   const found = await c.query<{ unattended: boolean | null }>(UNATTENDED_SQL, [taskId]);
   return found.rows[0]?.unattended !== false;
 }
 
-/**
- * Apply a patch to the agent's own routine. A resume from an unattended task is refused by the
- * store when a user paused the routine (#544); the Guard has already allowed the action itself.
- */
 async function patchRoutine(c: pg.PoolClient, r: RoutineActionRequest, patch: RoutinePatch) {
   const routineId = text(r.arguments, 'routine_id') ?? '';
   const scope = { userId: r.userId, agentId: r.agentId, routineId };
@@ -199,13 +170,11 @@ const HANDLERS: Record<RoutineMutationAction, Handler> = {
   delete: remove,
 };
 
-/** The action of a stored tool ref, or undefined when it is not a routine mutation. */
 function storedAction(toolRef: string | null): RoutineMutationAction | undefined {
   const match = toolRef === null ? null : STORED_TOOL_REF.exec(toolRef);
   return match?.[1] as RoutineMutationAction | undefined;
 }
 
-/** True when the stored decision row names exactly this request. */
 function sameIds(row: DecisionRow, r: RoutineActionRequest): boolean {
   return (
     row.user_id === r.userId &&
@@ -216,11 +185,6 @@ function sameIds(row: DecisionRow, r: RoutineActionRequest): boolean {
   );
 }
 
-/**
- * Load the Guard's decision and check it is a current ALLOW for exactly this request.
- * @returns the row and the action derived from the STORED tool ref.
- * @throws Refusal when it is missing, not allow, superseded, mismatched or not a mutation.
- */
 async function loadDecision(
   c: pg.PoolClient,
   r: RoutineActionRequest,
@@ -242,7 +206,6 @@ async function loadDecision(
   return { row, action };
 }
 
-/** The result a previous execution of this decision stored, or undefined for a first one. */
 async function storedResult(
   c: pg.PoolClient,
   decisionId: string,
@@ -252,7 +215,6 @@ async function storedResult(
   return row === undefined ? undefined : { result: row.result };
 }
 
-/** True when the request's envelope hashes to the decision's stored Action Hash. */
 async function hashMatches(row: DecisionRow, r: RoutineActionRequest): Promise<boolean> {
   const { userId, agentId, taskId, toolRef } = r;
   const envelope = routineActionEnvelope({
@@ -266,11 +228,6 @@ async function hashMatches(row: DecisionRow, r: RoutineActionRequest): Promise<b
   return expected.equals(row.action_hash);
 }
 
-/**
- * First-execution checks: decision age and Action Hash. Whether an unattended run may take the
- * action (resume yes, create only with a human's approval) is the Guard's decision (#544).
- * @throws Refusal for the first check that fails.
- */
 async function assertExecutable(r: RoutineActionRequest, row: DecisionRow): Promise<void> {
   if (!row.is_fresh) throw new Refusal(HTTP_FORBIDDEN, DECISION_EXPIRED_TEXT, 'expired');
   if (!(await hashMatches(row, r))) {
@@ -278,16 +235,11 @@ async function assertExecutable(r: RoutineActionRequest, row: DecisionRow): Prom
   }
 }
 
-/**
- * Verify, claim and execute one decision inside the caller's user-context transaction. A
- * decision already claimed returns its stored result without re-checking age or hash.
- */
 async function execute(
   c: pg.PoolClient,
   r: RoutineActionRequest,
 ): Promise<{ result: unknown; replay: boolean; action: RoutineMutationAction }> {
   await c.query(ROLE_SQL);
-  // Serialise executions of one decision so a concurrent duplicate waits and then replays.
   await c.query(LOCK_SQL, [`routine_action:${r.decisionId}`]);
   const decision = await loadDecision(c, r);
   const prior = await storedResult(c, r.decisionId);
@@ -298,7 +250,6 @@ async function execute(
   return { result, replay: false, action: decision.action };
 }
 
-/** Map a thrown error to the response; unexpected errors are logged and hidden. */
 function failed(deps: AgentRoutinesDeps, r: RoutineActionRequest, err: unknown): Outcome {
   const ids = { decisionId: r.decisionId, agentId: r.agentId, taskId: r.taskId };
   if (err instanceof Refusal) {
@@ -315,7 +266,6 @@ function failed(deps: AgentRoutinesDeps, r: RoutineActionRequest, err: unknown):
   return refused(HTTP_INTERNAL_ERROR, ROUTINES_FAILED_TEXT);
 }
 
-/** Run one request; never throws. */
 async function run(deps: AgentRoutinesDeps, r: RoutineActionRequest): Promise<Outcome> {
   try {
     const out = await withUserContext(deps.pool, r.userId, (c) => execute(c, r));
@@ -328,12 +278,10 @@ async function run(deps: AgentRoutinesDeps, r: RoutineActionRequest): Promise<Ou
   }
 }
 
-/** Answer a tool error without running anything. */
 function sendRefusal(res: ServerResponse, status: number, message: string): void {
   sendJson(res, status, refused(status, message).body);
 }
 
-/** Route, method and the strict SPIFFE gate: no peer certificate is always refused. */
 function admit(req: IncomingMessage, res: ServerResponse, allowed: readonly string[]): boolean {
   const path = (req.url ?? '').split('?')[0];
   if (path !== ROUTINE_ACTIONS_PATH) {
@@ -344,7 +292,6 @@ function admit(req: IncomingMessage, res: ServerResponse, allowed: readonly stri
     sendRefusal(res, HTTP_METHOD_NOT_ALLOWED, 'method_not_allowed: method not allowed');
     return false;
   }
-  // Not requireHttpCaller: that admits a peerless caller under MAGNET_INSECURE_DEV_AUTH=1.
   const peer = httpPeerSpiffeId(req);
   if (peer === undefined || !allowed.includes(peer)) {
     sendRefusal(res, HTTP_FORBIDDEN, 'caller_not_allowed: caller not allowed');
@@ -353,7 +300,6 @@ function admit(req: IncomingMessage, res: ServerResponse, allowed: readonly stri
   return true;
 }
 
-/** Read and validate the body; answers 413/400 itself and returns undefined on failure. */
 async function parseRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -377,11 +323,6 @@ async function parseRequest(
   return parsed.data;
 }
 
-/**
- * Create the request listener serving POST /v1/routine-actions (agent-worker over mTLS only).
- * @param deps - pool, logger and optional allowed caller SPIFFE IDs.
- * @returns a RequestListener answering a {@link RoutineActionResponse} on every status.
- */
 export function createAgentRoutinesHandler(deps: AgentRoutinesDeps): RequestListener {
   const allowed = deps.allowedCallers ?? [spiffeId('agent-worker')];
   return async (req, res) => {

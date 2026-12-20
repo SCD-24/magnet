@@ -1,11 +1,5 @@
-/** Label of the goal chip; the goal follows it. */
 export const GOAL_LABEL = 'Goal';
 
-/**
- * The thread's active goal, pinned as a small chip at the top of the conversation.
- * @param props - the goal; nothing is shown without one.
- * @returns the bar, or nothing.
- */
 export function GoalChip({ goal }: { goal: string | null | undefined }) {
   if (!goal) return null;
   return (
@@ -18,11 +12,6 @@ export function GoalChip({ goal }: { goal: string | null | undefined }) {
   );
 }
 
-/**
- * Says the chat is archived (a post was refused, or it was opened archived) and offers New chat.
- * @param props - whether it is archived, and the New chat action.
- * @returns the notice, or nothing.
- */
 export function ArchivedChatNotice({
   archived,
   onNewChat,

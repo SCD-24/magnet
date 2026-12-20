@@ -1,15 +1,3 @@
--- Owning component: operational-store (schemas tools and runtime; additive, idempotent).
--- Adds `skills` as the sixth first-party tool (read-only: loads one skill's instructions):
--- 1. Seeds it as a global catalogue row and approved version 1, as 0070 does for `routines`.
---    The row equals the `skills` entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts. Existing agents are not backfilled.
---    Grants for it pass the policy.registry_tool_visible fallback of 0064 once the row exists.
--- 2. Widens the tool_id CHECK of runtime.user_tool_defaults to name 'skills'.
-
--- 1. Seed. See 0056 for why the system user id is set and why the immutability trigger is lifted.
--- 0056's section 2 policies admit no NULL-owner INSERT on tools.tool, and the migrator is subject to
--- FORCE ROW LEVEL SECURITY, so as in 0050 FORCE is lifted for the seed and restored in this same
--- transaction (one transaction per migration file).
 ALTER TABLE tools.tool NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
@@ -88,8 +76,6 @@ ALTER TABLE tools.tool FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. user_tool_defaults CHECK. The constraint is unnamed in 0079, so Postgres named it
---    user_tool_defaults_tool_id_check; drop and re-add it with the wider list.
 ALTER TABLE runtime.user_tool_defaults DROP CONSTRAINT IF EXISTS user_tool_defaults_tool_id_check;
 ALTER TABLE runtime.user_tool_defaults ADD CONSTRAINT user_tool_defaults_tool_id_check
   CHECK (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills'));

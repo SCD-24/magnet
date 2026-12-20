@@ -14,9 +14,7 @@ import { approvalDomId } from './ApprovalCard';
 import { withPrAnswer } from './prAnswer';
 import { isEgressApproval } from './runScope';
 
-/** Stream event types that mean the approval list changed. */
 export const APPROVAL_EVENT_PREFIX = 'approval.';
-/** How long a decided card shows its outcome before it leaves the chat. */
 export const RESOLVED_LINGER_MS = 3000;
 const PENDING = 'pending';
 const ACTION_SELECTOR = 'button:not(:disabled), input:not(:disabled)';
@@ -28,9 +26,7 @@ const MESSAGE_CHANGED = 'This request changed. Review it and try again.';
 const MESSAGE_FAILED = 'Could not record your decision. Try again.';
 const MESSAGE_FORBIDDEN = 'You are not allowed to decide this request.';
 const MESSAGE_ONCE_ONLY = 'This approval can only be once. Use Approve once.';
-/** An egress card has no approve but the run grant, so after a refusal only Deny is left. */
 const MESSAGE_RUN_GONE = 'This approval is no longer available. Ask the agent to try again.';
-/** Guard refusals of a run-scoped decision: a tool's approval can still be given once. */
 const RUN_REFUSALS = new Set([
   'run_scope_high_risk',
   'run_scope_needs_host',
@@ -40,41 +36,31 @@ const RUN_REFUSALS = new Set([
 ]);
 const ROW_SELECTOR = '[data-approval-row]';
 
-/** Phase of one approval card. */
 export type CardPhase =
   'idle' | 'submitting' | 'step_up_required' | 'verified' | 'resolved' | 'error';
 
-/** How a resolved card ended. */
 export type CardOutcome = 'approved' | 'denied' | 'expired' | 'decided';
 
-/** UI state of one approval card. */
 export interface CardUi {
   phase: CardPhase;
-  /** Inline error text when phase is 'error'. */
   reason?: string;
   outcome?: CardOutcome;
-  /** Why 'Always allow' could not be saved, when the approval itself succeeded. */
   ruleError?: string;
-  /** Set when the Guard refused a run-scoped decision, so only 'once' is offered. */
   onlyOnce?: boolean;
 }
 
-/** State of the approvals of one thread. */
 export interface ApprovalsState {
   approvals: Approval[];
   ui: Record<string, CardUi>;
 }
 
-/** Actions accepted by approvalsReducer. */
 export type ApprovalsAction =
   | { type: 'loaded'; approvals: Approval[] }
   | { type: 'card'; id: string; ui: CardUi }
   | { type: 'remove'; id: string };
 
-/** No approvals loaded. */
 export const initialApprovalsState: ApprovalsState = { approvals: [], ui: {} };
 
-/** Idle card state. */
 export const IDLE: CardUi = { phase: 'idle' };
 
 function byId(a: Approval, b: Approval): number {
@@ -91,16 +77,10 @@ function withoutCard(state: ApprovalsState, id: string): ApprovalsState {
   return { approvals: state.approvals.filter((approval) => approval.id !== id), ui };
 }
 
-/** Whether a card shows its outcome briefly and then leaves on its own. */
 function lingers(ui: CardUi | undefined): boolean {
   return ui?.phase === 'resolved' && !ui.ruleError;
 }
 
-/**
- * Moves focus out of a card that is about to be removed, so it never falls to the page body.
- * @param id - the card being removed.
- * @param following - ids of the cards after it, in display order.
- */
 export function moveFocusFromCard(id: string, following: string[]): void {
   const card = document.getElementById(approvalDomId(id))?.closest('article');
   if (!card?.contains(document.activeElement)) return;
@@ -116,12 +96,6 @@ export function moveFocusFromCard(id: string, following: string[]): void {
   target?.focus();
 }
 
-/**
- * Groups approvals into cards: marked approvals of one run share a card, placed where the first
- * of them is; every other approval stands alone.
- * @param approvals - approvals in display order.
- * @returns the cards, each a non-empty list of approvals.
- */
 export function groupApprovals(approvals: Approval[]): Approval[][] {
   const groups: Approval[][] = [];
   const byRun = new Map<string, Approval[]>();
@@ -138,12 +112,6 @@ export function groupApprovals(approvals: Approval[]): Approval[][] {
   return groups;
 }
 
-/**
- * Reducer of the approval cards: server lists replace pending cards, cards resolved here stay.
- * @param state - current state.
- * @param action - what happened.
- * @returns the next state.
- */
 export function approvalsReducer(state: ApprovalsState, action: ApprovalsAction): ApprovalsState {
   if (action.type === 'card') {
     return { ...state, ui: { ...state.ui, [action.id]: action.ui } };
@@ -156,7 +124,6 @@ export function approvalsReducer(state: ApprovalsState, action: ApprovalsAction)
   return { ...state, approvals: [...action.approvals, ...kept].sort(byId) };
 }
 
-/** Translates a failed decision into the next card state; null means the session ended. */
 export function cardAfterError(error: unknown, approval: Approval): CardUi | null {
   if (!(error instanceof ApiError)) return { phase: 'error', reason: MESSAGE_FAILED };
   if (error.code === 'unauthorized') return null;
@@ -190,7 +157,6 @@ async function loadPending(api: Api, threadId: string): Promise<Approval[]> {
   return all;
 }
 
-/** Dependencies of useApprovals. */
 export interface ApprovalsDeps {
   api: Api;
   threadId: string;
@@ -198,10 +164,8 @@ export interface ApprovalsDeps {
   onUnauthorized: () => void;
 }
 
-/** What useApprovals returns. */
 export interface Approvals {
   state: ApprovalsState;
-  /** Re-fetches the pending approvals of the thread. */
   refresh: () => void;
   decide: (
     approval: Approval,
@@ -210,11 +174,8 @@ export interface Approvals {
     scope?: DecisionScope,
     prAnswer?: PrAnswer,
   ) => void;
-  /** Starts the step-up redirect for an approval. */
   verify: (approval: Approval) => void;
-  /** Marks an approval as verified after returning from the step-up redirect. */
   markVerified: (id: string) => void;
-  /** Removes a card at once, e.g. one kept because its always-allow rule failed to save. */
   dismiss: (id: string) => void;
 }
 
@@ -288,7 +249,6 @@ function useApprovalDecide(
 
 type Timers = Map<string, ReturnType<typeof setTimeout>>;
 
-/** Timers of lingering cards; all are cleared when the thread changes and on unmount. */
 function useLingerTimers(threadId: string): React.MutableRefObject<Timers> {
   const timers = useRef<Timers>(new Map());
   useEffect(() => {
@@ -301,7 +261,6 @@ function useLingerTimers(threadId: string): React.MutableRefObject<Timers> {
   return timers;
 }
 
-/** Starts one RESOLVED_LINGER_MS timer per lingering card that has none yet. */
 function useLingerSchedule(
   ui: ApprovalsState['ui'],
   threadId: string,
@@ -319,13 +278,6 @@ function useLingerSchedule(
   }, [ui, threadId, remove, timers]);
 }
 
-/**
- * Removes decided cards RESOLVED_LINGER_MS after they resolve; cards with a rule error stay.
- * @param state - current approvals state.
- * @param dispatch - reducer dispatch.
- * @param threadId - timers are dropped when it changes or on unmount.
- * @returns removes one card now, moving focus off it first.
- */
 function useResolvedLinger(state: ApprovalsState, dispatch: Dispatch, threadId: string) {
   const latest = useRef(state);
   const timers = useLingerTimers(threadId);
@@ -346,11 +298,6 @@ function useResolvedLinger(state: ApprovalsState, dispatch: Dispatch, threadId: 
   return remove;
 }
 
-/**
- * Loads the pending approvals of a thread and submits decisions.
- * @param deps - backend, thread, step-up trigger and unauthorized handler.
- * @returns state and actions.
- */
 export function useApprovals(deps: ApprovalsDeps): Approvals {
   const { stepUp, threadId } = deps;
   const [state, dispatch] = useReducer(approvalsReducer, initialApprovalsState);

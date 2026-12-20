@@ -1,11 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- `computer` action `click` gains optional integer x and y, so one call moves and clicks; the
--- tool description tells the model to use ui_tree first. The row then equals the `computer` entry
--- of FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts. As 0066 does for
--- its seed, the immutability trigger is lifted only for this update and restored in the same
--- transaction (one transaction per migration file). Risk classes are unchanged. As in 0066, the
--- migrator is subject to FORCE ROW LEVEL SECURITY, so FORCE is lifted for the update, with the
--- system user id set, and restored below.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

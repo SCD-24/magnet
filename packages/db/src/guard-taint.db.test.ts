@@ -19,7 +19,6 @@ const FLOOR_SQL = 'SELECT inherited_taint FROM policy.task_principal($1)';
 const SHRINK_SQL = "UPDATE runtime.task SET inherited_taint = '{}' WHERE id = $1";
 const TAINT_FN = 'policy.taint_task(public.ulid, text[])';
 
-/** Connection URL of the Guard's login on DATABASE_URL's database. */
 function loginUrl(): string {
   const password = process.env['POLICY_GUARD_DB_PASSWORD'];
   if (!password)
@@ -30,7 +29,6 @@ function loginUrl(): string {
   return url.toString();
 }
 
-/** Inserts (and commits) a task of `U` whose floor is `taint`, as runtime_owner. */
 async function seedTask(admin: pg.Client, id: string, taint: string[]): Promise<void> {
   await admin.query('BEGIN');
   await asTenant(admin, U);
@@ -57,7 +55,6 @@ async function floorOf(c: pg.Client, id: string): Promise<string[]> {
   return res.rows[0]?.inherited_taint ?? [];
 }
 
-/** Runs `fn` in a transaction on `c` that is always rolled back. */
 async function rolledBack(c: pg.Client, fn: () => Promise<void>): Promise<void> {
   await c.query('BEGIN');
   try {

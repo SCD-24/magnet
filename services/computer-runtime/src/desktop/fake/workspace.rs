@@ -1,5 +1,3 @@
-//! The fake daemon's sub-agent workspace seam.
-
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -12,62 +10,39 @@ use super::super::{
 use super::FakeDesktopDriver;
 use crate::driver::{DriverError, VmSpec};
 
-/// One recorded workspace call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum WorkspaceCall {
-    /// A `prepare_workspace`.
     Prepare {
-        /// The VM the call was for.
         vm_id: String,
-        /// What it asked for.
         request: WorkspaceRequest,
     },
-    /// A `finish_workspace`.
     Finish {
-        /// The VM the call was for.
         vm_id: String,
-        /// The agent whose home holds the workspace.
         agent_id: String,
-        /// The sub-agent whose workspace ends.
         sub_agent_id: String,
-        /// The repository the worktree was made from; `None` for a folder.
         repo_path: Option<String>,
-        /// The commit the workspace started at.
         base_sha: String,
     },
-    /// A `merge_workspaces`.
     Merge {
-        /// The VM the call was for.
         vm_id: String,
-        /// What it asked for.
         request: MergeRequest,
     },
 }
 
-/// What the fake workspace seam answers and what it saw.
 #[derive(Debug, Default)]
 pub(super) struct FakeWorkspaces {
-    /// The workspace each request id made, so a repeat answers it again.
     prepared: HashMap<String, PreparedWorkspace>,
-    /// What every later finish answers; not kept when unset.
     finish: FinishedWorkspace,
-    /// What every later merge answers; every branch merged when unset.
     merged: Option<MergedWorkspaces>,
-    /// How long every later merge waits after it is recorded.
     merge_delay: Duration,
-    /// The error every later call fails with, while set.
     failure: Option<String>,
-    /// Every call, in order.
     calls: Vec<WorkspaceCall>,
 }
 
-/// The base commit the fake reports for a worktree.
 pub const FAKE_BASE_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
-/// The target head the fake reports for a merge nobody set an answer for.
 pub const FAKE_MERGED_SHA: &str = "89abcdef0123456789abcdef0123456789abcdef";
 
-/// A merge of every branch of `req` into its target, moved to [`FAKE_MERGED_SHA`].
 fn all_merged(req: &MergeRequest) -> MergedWorkspaces {
     let merged = |b: &MergeBranch| MergedWorkspace {
         sub_agent_id: b.sub_agent_id.clone(),
@@ -82,7 +57,6 @@ fn all_merged(req: &MergeRequest) -> MergedWorkspaces {
     }
 }
 
-/// The workspace the fake daemon makes for `req`, as the daemon names it.
 fn workspace_for(req: &WorkspaceRequest) -> PreparedWorkspace {
     let path = format!("~/.sub-agents/{}", req.sub_agent_id);
     match req.repo_path {
@@ -102,7 +76,6 @@ fn workspace_for(req: &WorkspaceRequest) -> PreparedWorkspace {
 }
 
 impl FakeWorkspaces {
-    /// Records `call`, then the failure set with [`FakeDesktopDriver::fail_workspaces`], if any.
     fn record(&mut self, call: WorkspaceCall) -> Result<(), DriverError> {
         self.calls.push(call);
         self.failure
@@ -112,28 +85,22 @@ impl FakeWorkspaces {
 }
 
 impl FakeDesktopDriver {
-    /// Makes every later `finish_workspace` answer `finished`.
     pub fn set_finish_workspace(&self, finished: FinishedWorkspace) {
         self.workspaces.lock().unwrap().finish = finished;
     }
 
-    /// Makes every later `merge_workspaces` answer `merged`, or, with `None`, merge every branch.
     pub fn set_merge_workspaces(&self, merged: Option<MergedWorkspaces>) {
         self.workspaces.lock().unwrap().merged = merged;
     }
 
-    /// Makes every later `merge_workspaces` take `delay` before it answers (after it is recorded).
     pub fn set_merge_delay(&self, delay: Duration) {
         self.workspaces.lock().unwrap().merge_delay = delay;
     }
 
-    /// Makes every later workspace call fail with `error` (after it is recorded), or, with
-    /// `None`, answer again.
     pub fn fail_workspaces(&self, error: Option<&str>) {
         self.workspaces.lock().unwrap().failure = error.map(str::to_string);
     }
 
-    /// Every workspace call so far, in order; these are not in [`FakeDesktopDriver::calls`].
     #[must_use]
     pub fn workspace_calls(&self) -> Vec<WorkspaceCall> {
         self.workspaces.lock().unwrap().calls.clone()
@@ -142,9 +109,6 @@ impl FakeDesktopDriver {
 
 #[async_trait]
 impl WorkspaceDriver for FakeDesktopDriver {
-    /// Answers `~/.sub-agents/<sub_agent_id>`: a worktree on branch `sub/<sub_agent_id>` at
-    /// [`FAKE_BASE_SHA`] when a repository is named, else a folder. A repeated request id answers
-    /// the workspace it made first.
     async fn prepare_workspace(
         &self,
         vm: &VmSpec,
@@ -159,7 +123,6 @@ impl WorkspaceDriver for FakeDesktopDriver {
         Ok(made.or_insert_with(|| workspace_for(req)).clone())
     }
 
-    /// Answers what [`FakeDesktopDriver::set_finish_workspace`] set; not kept until then.
     async fn finish_workspace(
         &self,
         vm: &VmSpec,
@@ -179,9 +142,6 @@ impl WorkspaceDriver for FakeDesktopDriver {
         Ok(state.finish.clone())
     }
 
-    /// Answers what [`FakeDesktopDriver::set_merge_workspaces`] set, else every branch merged
-    /// into an updated target at [`FAKE_MERGED_SHA`], after the
-    /// [`FakeDesktopDriver::set_merge_delay`].
     async fn merge_workspaces(
         &self,
         vm: &VmSpec,

@@ -10,7 +10,6 @@ const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 const SURFACE_SQL = 'SELECT e.source';
 const SUB_SQL = 'FROM runtime.sub_agent WHERE child_task_id';
 
-/** A pool whose source-event read answers `source`, and finds a sub-agent row only when `sub`. */
 function poolFor(source: string | Error | undefined, sub = false): pg.Pool {
   const query = vi.fn((sql: string) => {
     if (sql.includes(SURFACE_SQL)) {

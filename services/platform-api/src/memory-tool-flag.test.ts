@@ -18,7 +18,6 @@ import {
   start,
 } from './agent-create-harness.js';
 
-/** A saved setup key as setups-store makes it: `custom-` and a lowercase ULID. */
 const SAVED = `custom-${ulid().toLowerCase()}`;
 const TEMPLATE = `custom-${ulid()}`;
 const FILES = ulid();
@@ -36,12 +35,7 @@ interface Grant {
 let active: { version: number; spec: { tools: Grant[] } };
 
 const rows = (r: object[]) => Promise.resolve({ rows: r, rowCount: r.length });
-/** The user's stored memory choice for new agents; undefined means no stored row. */
 let memoryChoice: boolean | undefined;
-/**
- * One custom template whose saved setup carries the memory tool, and the user's stored memory
- * choice; every other read has no rows.
- */
 function query(sql: string, p: unknown[] = []) {
   if (sql.includes('FROM runtime.user_agent_templates') && p[0] === TEMPLATE) {
     const texts = { title: 'Researcher', description: '', instructions: 'You look things up.' };

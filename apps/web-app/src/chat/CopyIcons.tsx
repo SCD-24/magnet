@@ -1,4 +1,3 @@
-/** 16px copy icon (two sheets). Decorative: the button carries the name. */
 export function CopyIcon() {
   return (
     <svg
@@ -19,7 +18,6 @@ export function CopyIcon() {
   );
 }
 
-/** 16px check icon shown after a successful copy. */
 export function CheckIcon() {
   return (
     <svg

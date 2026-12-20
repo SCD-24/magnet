@@ -1,9 +1,3 @@
-//! Execution-token keys and tokens for the image tests. The daemon trusts only key sets signed by
-//! the key-set root baked into the image; `scripts/agent-vm-test.sh` mounts a throwaway root's
-//! public half into every VM and passes its seed as `AGENT_VM_TEST_KEYSET_ROOT_SEED`, so the tests
-//! can play the Policy Guard (signing key sets) and the Computer Runtime (relaying them and sending
-//! `AgentInput` with an action token).
-
 use std::sync::OnceLock;
 
 use action_hash::{action_hash_value, canonical_arguments, HashInput, KIND_TOOL_CALL};
@@ -19,7 +13,6 @@ use tonic::{Code, Status};
 use super::{agent_input_with, as_agent_x, channel, ensure_on, new_agent, next_display};
 use super::{stop, unix_now, var, wait_until, Role, Vm, Who};
 
-/// The throwaway key-set root of this run.
 fn root() -> SigningKey {
     let hex_seed = var("AGENT_VM_TEST_KEYSET_ROOT_SEED")
         .expect("AGENT_VM_TEST_KEYSET_ROOT_SEED is not set: run scripts/agent-vm-test.sh");
@@ -30,8 +23,6 @@ fn root() -> SigningKey {
     SigningKey::from_secret_bytes(KEY_SET_ROOT_KID, &seed).expect("the root seed is a valid key")
 }
 
-/// The one throwaway Policy Guard key every test publishes and signs with, so that parallel tests
-/// replacing the VM's key set never swap the key under each other.
 fn guard() -> &'static SigningKey {
     static GUARD: OnceLock<SigningKey> = OnceLock::new();
     GUARD.get_or_init(|| SigningKey::generate("guard-test"))
@@ -46,7 +37,6 @@ fn published(key: &SigningKey, now: u64) -> PublishedKey {
     }
 }
 
-/// A key set of the guard key signed by `signer`.
 fn signed_set(signer: &SigningKey) -> String {
     let now = unix_now();
     let claims = KeySetClaims {
@@ -59,13 +49,11 @@ fn signed_set(signer: &SigningKey) -> String {
     mint_key_set(signer, &claims).expect("mint key set")
 }
 
-/// `KeyDistribution.PublishKeys` as the Computer Runtime; returns the accepted count.
 async fn publish(vm: &Vm, set: ProtoKeySet) -> Result<u32, Status> {
     let mut c = KeyDistributionClient::new(channel(vm, Who::Runtime).await?);
     c.publish_keys(set).await.map(|r| r.into_inner().accepted)
 }
 
-/// Makes the VM trust the guard key through a correctly signed set.
 pub async fn trust_guard(vm: &Vm) {
     let set = ProtoKeySet {
         signed_key_set: signed_set(&root()),
@@ -74,14 +62,12 @@ pub async fn trust_guard(vm: &Vm) {
     let accepted = publish(vm, set)
         .await
         .unwrap_or_else(|e| panic!("PublishKeys with a signed set failed: {e}"));
-    // 0 when a parallel test already published a newer set of the same guard key (older iat is a no-op).
     assert!(
         accepted <= 1,
         "the signed set carries only the guard key: {accepted}"
     );
 }
 
-/// The arguments of the tool call behind an input whose `args` are one value per name of `names`.
 fn named_call(kind: &str, args: &[&str]) -> serde_json::Map<String, serde_json::Value> {
     let names: &[&str] = match kind {
         "move" => &["x", "y"],
@@ -111,7 +97,6 @@ fn named_call(kind: &str, args: &[&str]) -> serde_json::Map<String, serde_json::
         .collect()
 }
 
-/// Adds the optional `cwd` (`~/` + `cwd_rel`) and `net` of an `exec` or `run_job`; empty is absent.
 fn add_cwd_and_net(
     object: &mut serde_json::Map<String, serde_json::Value>,
     cwd_rel: &str,
@@ -125,7 +110,6 @@ fn add_cwd_and_net(
     }
 }
 
-/// The arguments of an `exec` with options: `[command, timeout_s, cwd_rel, safe, net]`.
 fn exec_call(args: &[&str]) -> serde_json::Map<String, serde_json::Value> {
     let [command, timeout_s, cwd_rel, safe, net] = args else {
         panic!("exec with options takes 5 arguments: {args:?}");
@@ -139,7 +123,6 @@ fn exec_call(args: &[&str]) -> serde_json::Map<String, serde_json::Value> {
     object
 }
 
-/// The arguments of a `run_job`: `[name, command, minutes, cwd_rel, net]`.
 fn run_job_call(args: &[&str]) -> serde_json::Map<String, serde_json::Value> {
     let [name, command, minutes, cwd_rel, net] = args else {
         panic!("run_job takes 5 arguments: {args:?}");
@@ -153,7 +136,6 @@ fn run_job_call(args: &[&str]) -> serde_json::Map<String, serde_json::Value> {
     object
 }
 
-/// The tool call and canonical arguments a desktop input is derived from (`input_of`).
 fn tool_call(kind: &str, args: &[&str]) -> (String, serde_json::Value) {
     let object = match (kind, args.len()) {
         ("exec", 5) => exec_call(args),
@@ -167,8 +149,6 @@ fn tool_call(kind: &str, args: &[&str]) -> (String, serde_json::Value) {
     )
 }
 
-/// An `AgentInput` request with a guard action token bound to exactly this input; `did` names
-/// the decision (the daemon runs each decision once).
 pub fn signed_request(
     id: &str,
     display: i32,
@@ -207,7 +187,6 @@ pub fn signed_request(
     request
 }
 
-/// An `AgentInput` request carrying the tool call but no token.
 pub fn unsigned_request(id: &str, display: i32, kind: &str, args: &[&str]) -> AgentInputRequest {
     let (tool_ref, arguments) = tool_call(kind, args);
     AgentInputRequest {

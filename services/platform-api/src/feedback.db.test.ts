@@ -1,10 +1,3 @@
-/**
- * Feedback reports over real Postgres: row-level security per user, the hourly limit under
- * concurrent submissions, and the administrator list, with the pool as a role that holds
- * `platform_api_feedback` the way the deployed platform-api role does.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it.
- */
 import { withUserContext } from '@magnet/db';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startRoomsHarness } from './rooms-harness.js';
@@ -31,7 +24,6 @@ describe.skipIf(databaseUrl === undefined)('feedback (requires DATABASE_URL)', (
   beforeAll(async () => {
     h = await startRoomsHarness(databaseUrl ?? '');
     await h.admin.query('GRANT platform_api_feedback TO platform_api_rooms_test');
-    // The stub verifier's verified email for token good-a.
     process.env.MAGNET_ADMIN_EMAILS = 'a@example.com';
   });
   afterAll(async () => {

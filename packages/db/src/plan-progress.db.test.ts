@@ -69,20 +69,17 @@ interface MapRead {
   tainted: boolean;
 }
 
-/** Creates a plan from a fresh task of AGENT. */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<Plan> {
   const task = await seedTask(c, U, AGENT);
   const res = await callPlan(c, U, 'create', task, createArgs(extra));
   return { task, id: res.plan.id };
 }
 
-/** Records `checks` for `plan` from the runtime task `task`. */
 function verify(c: pg.Client, task: string, plan: Plan, args: PlanArgs): Promise<Verified> {
   const full = { plan: plan.id, scope: 'plan', commit: SHA, checks: [PASS], ...args };
   return callPlan<Verified>(c, U, 'record_checks', task, full);
 }
 
-/** Expects `fn` on `plan`, called as the runtime task `task`, to be refused with `code`. */
 function refused(
   c: pg.Client,
   call: { fn: PlanFn; task: string; plan: Plan },
@@ -93,20 +90,17 @@ function refused(
   return expectRefused(c, U, full, code);
 }
 
-/** `task id -> status` of the plan's task rows. */
 async function statuses(c: pg.Client, plan: Plan): Promise<Record<string, unknown>> {
   const rows = await readPlanTasks(c, U, plan.id);
   return Object.fromEntries(rows.map((row) => [row['id'], row['status']]));
 }
 
-/** The check rows of the plan. */
 function checkRows(c: pg.Client, plan: Plan): Promise<Record<string, unknown>[]> {
   const sql = `SELECT scope, wave, commit_sha, command, exit_code, summary, source, tainted
     FROM runtime.plan_check WHERE plan_id = $1 ORDER BY command, wave`;
   return asOwner(c, U, sql, [plan.id]);
 }
 
-/** Inserts a review with one finding as the table owner; returns the finding id. */
 async function seedFinding(
   c: pg.Client,
   plan: Plan,
@@ -120,7 +114,6 @@ async function seedFinding(
   return id;
 }
 
-/** A plan with one done task, ready for the ship gates. */
 async function finished(c: pg.Client, extra: PlanArgs = {}): Promise<Plan> {
   const plan = await start(c, { tasks: [taskItem('t1')], ...extra });
   await setTaskStatus(c, U, plan.id, 't1', 'done');

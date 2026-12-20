@@ -1,8 +1,3 @@
-//! #900: the agent a connection names must be placed on the connection's VM. A root agent writes
-//! the agent line itself, so an agent the Guard does not place there keeps no identity: it gets no
-//! secret attached to the agent it named, and with the development rules on it is refused
-//! `no_agent_identity`.
-
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -42,7 +37,6 @@ fn get() -> String {
     format!("GET / HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\n\r\n")
 }
 
-/// A rig whose Guard answers `placement`, with `routes` stored for the host.
 async fn rig_placed(
     placement: Result<bool, Code>,
     routes: Vec<Route>,
@@ -151,7 +145,6 @@ async fn without_a_placement_check_the_named_agent_stands() {
     assert_has(&seen(&r.log)[0], "authorization: bearer fake-user.docs");
 }
 
-/// The socket-free core of the same rule: what `confirm_agent` leaves of a head.
 mod confirm {
     use tonic::Code;
 
@@ -265,7 +258,6 @@ mod confirm {
         let off = VmConfig::from_vars(|_| None).unwrap();
         let out = confirm_agent(&off, head(Some("u1"), Some(AGENT), false)).await;
         assert_eq!(out.agent_id.as_deref(), Some(AGENT));
-        // Gate mode off drops a gate handed to it, as the binary does without a Guard URL.
         let fake = FakePlacement::new(Ok(false));
         let mut c = VmConfig::from_vars(|_| None).unwrap();
         c.attach_placement(fake.gate());
@@ -273,7 +265,6 @@ mod confirm {
     }
 }
 
-/// #900 part B, socket-free: the per-request decision of an open connection.
 mod per_request {
     use std::time::Duration;
 
@@ -298,7 +289,6 @@ mod per_request {
         }
     }
 
-    /// The handle `select` picks for the agent when `attached`.
     fn picked(routes: &[Route], attached: bool) -> Option<String> {
         let agent = attached.then_some(AGENT);
         select(routes, agent, false, HOST, "/").map(|s| s.route.handle.clone())

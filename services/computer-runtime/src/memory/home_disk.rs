@@ -1,6 +1,3 @@
-//! The in-memory [`HomeDiskStore`]: a VM without a recorded placement has the default one, as a
-//! row of the column defaults does in Postgres.
-
 use async_trait::async_trait;
 
 use crate::home_disk::{HomeDisk, HomeDiskStore};
@@ -9,7 +6,6 @@ use crate::store::{StoreError, VmStore};
 use super::MemStore;
 
 impl MemStore {
-    /// Records the placement of VM `vm_id` (a test stand-in for the later writers).
     pub fn set_home_disk(&self, vm_id: &str, disk: HomeDisk) {
         self.0
             .lock()

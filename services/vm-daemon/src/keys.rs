@@ -1,8 +1,3 @@
-//! Execution-token keys the daemon trusts. Keys reach the daemon from the Computer Runtime over
-//! `KeyDistribution`, but the runtime is not trusted with them: only a key set signed by the
-//! key-set root key baked into the VM image is accepted.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 use std::path::Path;
@@ -16,15 +11,10 @@ use guard_proto::guard::v1::{KeySet as ProtoKeySet, PublishKeysResponse};
 use service_kit::mtls::peer_spiffe_id;
 use tonic::{Request, Response, Status};
 
-/// Public half of the key-set root key, baked into the image by
-/// `deploy/docker/agent-vm.Dockerfile` (build arg `KEYSET_ROOT_PUBKEY`). Deliberately not
-/// configurable by env or `/etc/magnet`, which the VM provisioner writes.
 pub const KEY_SET_ROOT_PATH: &str = "/usr/local/share/magnet/keyset-root.pub";
 
 pub(crate) use service_kit::unix_now;
 
-/// Reads the root public key: 64 hex chars (surrounding whitespace ignored) of a raw 32-byte
-/// Ed25519 public key. The error names the reason, never the file's content.
 pub fn load_root(path: &Path) -> Result<[u8; ED25519_PUBLIC_KEY_LEN], String> {
     let text = std::fs::read_to_string(path)
         .map_err(|e| format!("cannot read {}: {}", path.display(), e.kind()))?;
@@ -50,14 +40,12 @@ struct Current {
     keys: Arc<KeySet>,
 }
 
-/// The keys of the newest root-signed key set. Starts empty (fail closed).
 pub struct TrustedKeys {
     root: Option<[u8; ED25519_PUBLIC_KEY_LEN]>,
     current: RwLock<Current>,
 }
 
 impl TrustedKeys {
-    /// Creates an empty state verifying sets against `root`; `None` refuses every set.
     #[must_use]
     pub fn new(root: Option<[u8; ED25519_PUBLIC_KEY_LEN]>) -> Self {
         Self {
@@ -66,11 +54,6 @@ impl TrustedKeys {
         }
     }
 
-    /// Cheap snapshot of the keys trusted at `now`: empty once the held set is past its
-    /// `exp` + [`CLOCK_SKEW_SECS`], until a fresh signed set arrives.
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     #[must_use]
     pub fn snapshot(&self, now: u64) -> Arc<KeySet> {
         let current = self.current.read().expect("key lock");
@@ -80,12 +63,6 @@ impl TrustedKeys {
         current.keys.clone()
     }
 
-    /// Accepts a root-signed key set at `now` and returns how many of its keys are not yet past
-    /// `not_after`. A valid set older (smaller `iat`) than the one held is ignored: `Ok(0)`, the
-    /// newer keys stay. Every refusal keeps the keys already trusted.
-    ///
-    /// # Panics
-    /// Panics if the lock is poisoned.
     pub fn accept(&self, signed: &str, now: u64) -> Result<u32, Status> {
         let Some(root) = self.root.as_ref() else {
             return Err(refuse("key_set_root_missing"));
@@ -114,22 +91,16 @@ impl TrustedKeys {
     }
 }
 
-/// `KeyDistribution` of the daemon: the Computer Runtime relays the Policy Guard's key set.
-///
-/// Only `signed_key_set` is read. The unsigned `keys` field is ignored entirely: the runtime
-/// relaying it is not trusted to choose the keys, the root key baked into the image is.
 pub struct RootedKeyPublisher {
     keys: Arc<TrustedKeys>,
 }
 
 impl RootedKeyPublisher {
-    /// Creates a publisher updating `keys`.
     #[must_use]
     pub fn new(keys: Arc<TrustedKeys>) -> Self {
         Self { keys }
     }
 
-    /// Wraps the publisher for a tonic server.
     #[must_use]
     pub fn into_server(self) -> KeyDistributionServer<Self> {
         KeyDistributionServer::new(self)

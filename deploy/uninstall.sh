@@ -45,10 +45,8 @@ set -euo pipefail
 umask 077
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# The installer's flags. Without production.env and proxy.yml the guards are dropped.
 COMPOSE=(docker compose --env-file .env --env-file deploy/compose/production.env
   -f docker-compose.yml -f deploy/compose/proxy.yml)
-# The volumes backup.sh requires; a derived list that lacks one of them is not this project's.
 BASE_VOLUMES=(postgres18-data minio-data vault-data vault-init-data spire-server-data spire-agent-data
   computer-runtime-state computer-runtime-cold-tier)
 IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
@@ -64,11 +62,6 @@ project=${COMPOSE_PROJECT_NAME:-$(basename "$ROOT" | tr '[:upper:]' '[:lower:]' 
 tls_dir=""
 tls_err=""
 
-# The TLS directory this install uses, the way Compose and restore.sh see it: MAGNET_TLS_DIR from .env (Compose reads
-# it from there), else from the shell, else infra/tls/dev. A shell value that differs from the .env value is refused,
-# as restore.sh does, because the script would delete a directory the stack does not use and leave the CA and
-# signing keys behind. A value that cannot be read as one plain path (variable expansion, quotes left over, spaces,
-# a comment, a '..' component, a '.' component after a directory name) is refused too. Sets tls_dir (absolute) and returns 0, or sets tls_err and returns 1.
 abs_path() {
   local p="$1"
   case "$p" in /*) ;; *) p=$ROOT/$p ;; esac
@@ -79,7 +72,6 @@ resolve_tls_dir() {
   local env_tls="" shell_tls=${MAGNET_TLS_DIR:-} cr
   cr=$(printf '\r')
   if [ -r "$ROOT/.env" ]; then
-    # Compose also accepts spaces around the key and a ':' for '=' (MAGNET_TLS_DIR = /x, MAGNET_TLS_DIR: /x).
     env_tls="$(grep -E '^[[:space:]]*(export[[:space:]]+)?MAGNET_TLS_DIR[[:space:]]*[=:]' "$ROOT/.env" | tail -n 1 |
       sed -E 's/^[[:space:]]*(export[[:space:]]+)?MAGNET_TLS_DIR[[:space:]]*[=:][[:space:]]*//' || true)"
   fi
@@ -101,23 +93,17 @@ resolve_tls_dir() {
   else
     tls_dir=${shell_tls:-infra/tls/dev}
   fi
-  # "link/." and "link/./x" name the directory behind a symbolic link, so the symlink test below would not see the
-  # link. rm refuses to remove ".", so nothing would be deleted, but the result must be this refusal and not a
-  # half-done purge (infosec note on #1111). A leading "./" and a bare "/." (refused as the root) are not matched.
   if [[ "$tls_dir" =~ [^/]/+\.(/|$) ]]; then
     tls_err="MAGNET_TLS_DIR ('$tls_dir') has a '.' component after a directory name, so this script cannot tell whether it is a symbolic link; write the plain path"
     return 1
   fi
-  # Absolute, without trailing slashes: "link/" would make the symlink test below look through the link.
   tls_dir="$(abs_path "$tls_dir")"
 }
 
-# A path that holds data this script deletes must not be the root, the home directory, the checkout or a
-# parent of it, whatever MAGNET_TLS_DIR says.
 safe_to_delete_dir() {
   local p="$1" real root_real home_real
   [ -n "$p" ] || return 1
-  real="$(cd "$p" 2>/dev/null && pwd -P)" || return 0 # not there: nothing to delete
+  real="$(cd "$p" 2>/dev/null && pwd -P)" || return 0
   root_real="$(cd "$ROOT" && pwd -P)"
   home_real="$(cd "${HOME:-/}" 2>/dev/null && pwd -P || echo /)"
   [ "$real" != / ] && [ "$real" != "$home_real" ] && [ "$real" != "$root_real" ] || return 1
@@ -125,8 +111,6 @@ safe_to_delete_dir() {
   return 0
 }
 
-# Remove a directory tree, also when a container created files in it as root: then the pinned helper image
-# empties it (the same way restore.sh does) and the directory itself goes.
 remove_tree() {
   local p="$1"
   [ -e "$p" ] || [ -L "$p" ] || return 0
@@ -143,7 +127,6 @@ remove_tree() {
   say "removed $p"
 }
 
-# The newest backup of $1 (a directory) by the timestamp in its name, as "path". Empty when there is none.
 newest_backup() {
   local d="$1" f n best="" best_stamp=""
   while IFS= read -r -d '' f; do
@@ -154,7 +137,6 @@ newest_backup() {
   printf '%s' "$best"
 }
 
-# Succeeds when OUT holds a complete backup younger than $2 hours; prints its path and sha256.
 check_recent_backup() {
   local out="$1" hours="$2" f n stamp iso then now sum want
   [ -d "$out" ] || die "--out $out is not a directory; give the directory of your backups, or --no-backup. Nothing was changed."
@@ -220,8 +202,6 @@ do_purge() {
   [[ "$domain" =~ $DOMAIN_RE ]] || die "MAGNET_DOMAIN in .env is empty or not a plain domain; nothing was changed"
   resolve_tls_dir || die "$tls_err. Nothing was changed."
   safe_to_delete_dir "$tls_dir" || die "MAGNET_TLS_DIR ($tls_dir) is the root, the home directory or the checkout (or contains it): refusing to delete it. Nothing was changed."
-  # A symlink would lose only the link (rm does not follow it) and keep the CA and signing keys it points to; a
-  # missing directory means the path is not where this install keeps them. Neither may end in "purged" (infosec L1).
   [ ! -L "$tls_dir" ] || die "MAGNET_TLS_DIR ($tls_dir) is a symbolic link: deleting it would leave the CA and signing keys it points to on disk. Point MAGNET_TLS_DIR in .env at the real directory, or remove the keys yourself. Nothing was changed."
   [ -d "$tls_dir" ] || die "MAGNET_TLS_DIR ($tls_dir) does not exist or is not a directory, so this script cannot tell where the CA and signing keys are. Fix MAGNET_TLS_DIR in .env, or remove the keys yourself. If the install has no TLS directory yet, mkdir the path and rerun. Nothing was changed."
   if [ -n "$identity" ]; then
@@ -242,8 +222,6 @@ EOF
   fi
   [ -z "$identity" ] || confirm_identity "$ident_ok"
 
-  # Names first, while .env still exists. `config --volumes` prints names only; its errors are not shown (they
-  # can quote the environment).
   local listed v name
   listed="$(compose config --volumes 2>/dev/null)" || die "docker compose could not list the volumes of this project (is .env complete?). Nothing was deleted."
   for v in "${BASE_VOLUMES[@]}"; do

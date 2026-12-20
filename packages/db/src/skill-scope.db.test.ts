@@ -32,7 +32,6 @@ const DRAFT: FileProposalArgs = {
 
 describe.skipIf(!dbUrl)('skill scope and proposals (integration)', () => {
   let c: pg.Client;
-  /** The test client as the pool client type the helpers take. */
   const db = (): pg.PoolClient => c as unknown as pg.PoolClient;
 
   beforeAll(async () => {
@@ -45,7 +44,6 @@ describe.skipIf(!dbUrl)('skill scope and proposals (integration)', () => {
     await c.end();
   });
 
-  /** Runs `fn` as `role` for user A in a transaction that is always rolled back. */
   async function asRole(role: string, fn: () => Promise<void>): Promise<void> {
     await c.query('BEGIN');
     try {
@@ -57,13 +55,11 @@ describe.skipIf(!dbUrl)('skill scope and proposals (integration)', () => {
     }
   }
 
-  /** Switches the open transaction to another role. */
   async function switchRole(role: string): Promise<void> {
     await c.query('RESET ROLE');
     await c.query(`SET LOCAL ROLE ${role}`);
   }
 
-  /** Stores one custom skill of user A, scoped to `scope` (null: all agents). */
   async function addSkill(key: string, scope: string | null): Promise<void> {
     await c.query(
       `INSERT INTO runtime.user_skills (user_id, key, builtin, name, description, instructions, scope_agent_id)

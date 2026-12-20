@@ -153,7 +153,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('agent-to-agent message deliv
           ...{ id: eventId, text: 'stream text' },
           ...{ sender_agent_id: x.id, recipient_agent_id: y.id },
         });
-        // The task.created frame follows the delivery, so earlier frames have been flushed.
         const task = (await tasksFromEvent(pools.runtime, s.fx.u.id, eventId))[0];
         await stream.waitForFrame(
           (f) => f.event?.type === 'task.created' && f.event['task_id'] === task?.id,
@@ -177,7 +176,7 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('agent-to-agent message deliv
       const forEvent = await tasksFromEvent(pools.runtime, s.fx.u.id, eventId);
       expect(forEvent.map((tk) => tk.owner_agent_id)).toEqual([y.id]);
       const ownedByX = await tasksOwnedBy(pools.runtime, s.fx.u.id, x.id);
-      expect(ownedByX.map((tk) => tk.id)).toEqual([taskId]); // only X's own sender task
+      expect(ownedByX.map((tk) => tk.id)).toEqual([taskId]);
       expect(await tasksOwnedBy(pools.runtime, s.fx.u.id, z.id)).toHaveLength(0);
       expect(await tasksOwnedBy(pools.runtime, s.fx.u.id, y.id)).toHaveLength(1);
       expect(await cursorOf(pools.admin, s.names.router)).not.toBe(eventId);
@@ -194,7 +193,7 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('agent-to-agent message deliv
       const { x, y } = s.fx.u.agents;
       const threadId = ulid();
       const mono = monotonicFactory();
-      const ids = [threadId]; // the first newId() is m1's message id, which names the thread
+      const ids = [threadId];
       const ctx = {
         runtime: pools.runtime,
         send: createSendAgentMessage({
@@ -276,7 +275,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('agent-to-agent message deliv
 
       await s.delivery.drain();
       await s.delivery.drain();
-      // Rewind the cursor by the lookback window, as a replay after a restart would.
       const current = (await cursorOf(pools.admin, s.names.agentMessages)) ?? eventId;
       const rewound = ulid(Math.max(decodeTime(current) - CURSOR_LOOKBACK_MS, 0));
       await kit.setCursor(s.names.agentMessages, rewound);
@@ -299,7 +297,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('agent-to-agent message deliv
       for (const text of ['b1', 'b2', 'b3']) {
         await sendAs(sendCtx(), x, y.handle, text, { taskId });
       }
-      // The second workflow start "crashes": its task row exists, the cursor stops after b1.
       const crashing = s.makeDelivery(scoped(s.fx, 2));
       await crashing.drain();
       expect(await tasksOwnedBy(pools.runtime, s.fx.u.id, y.id)).toHaveLength(2);

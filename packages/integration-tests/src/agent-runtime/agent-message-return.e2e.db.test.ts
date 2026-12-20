@@ -1,9 +1,3 @@
-/*
- * The answer to an agent message comes back to the sender (agent-reply-return.ts), against real
- * Postgres (RLS included) and Temporal: A, in a user chat thread T, messages @B; B's final answer
- * is returned to A in T and wakes A there, once. The Policy Guard and the model step are stubs.
- * Needs DATABASE_URL and TEMPORAL_TEST_SERVER (skipped otherwise).
- */
 import { afterAll, beforeAll, afterEach, describe, expect, it } from 'vitest';
 import {
   SERVER_TIMEOUT_MS,

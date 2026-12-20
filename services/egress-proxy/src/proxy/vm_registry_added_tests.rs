@@ -1,8 +1,3 @@
-//! The registries path for hosts a user added: off the fixed list, reached only
-//! when the proxy has a Guard client (development rules on) and the Guard's `CheckRegistryHost`
-//! allows the calling agent. A fake Guard backend behind the real development
-//! gate, a local TLS upstream at [`UP`], which is not on the default list.
-
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -24,17 +19,12 @@ use crate::vm::policy::HostList;
 use crate::vm::registry_hosts::{REGISTRY_ALLOW_TTL, REGISTRY_ASKS_PER_VM};
 use crate::vm::{GateMode, VmConfig};
 
-/// An added host that is not routed anywhere; it is refused before any dial.
 const OTHER: &str = "added.example.org";
 
-/// Connection head of a `nocred` agent of user `u1`.
 fn nocred() -> String {
     format!("{V2}MAGNET-AGENT {AGENT} nocred\r\n")
 }
 
-/// The rig with a real development gate over a fake Guard answering `answer`
-/// to `CheckRegistryHost`, attached as the binary attaches it: with `guard` in
-/// mode `shadow` (no shadow checker), without it in mode `off`, which drops it.
 async fn added_rig(
     guard: bool,
     answer: Result<bool, Code>,
@@ -54,7 +44,6 @@ async fn added_rig(
     (r, fake)
 }
 
-/// Asserts that `CONNECT target` from `head` is refused with `reason`.
 async fn assert_refused(r: &Rig, head: &str, target: &str, reason: &str) {
     let req = format!("{head}CONNECT {target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
     let (status, text) = raw(r.vm, &req).await;
@@ -62,7 +51,6 @@ async fn assert_refused(r: &Rig, head: &str, target: &str, reason: &str) {
     assert_has(&text, format!(r#"{{"reason":"{reason}"}}"#));
 }
 
-/// The fetched head of an intercepted GET to [`UP`] on a `nocred` connection.
 async fn fetch(r: &Rig) -> String {
     through(r.vm, &nocred(), &r.proxy_root, SPOOFY_GET).await
 }

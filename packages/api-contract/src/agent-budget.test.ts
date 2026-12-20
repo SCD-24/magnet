@@ -72,7 +72,6 @@ describe('AgentBudget', () => {
       estimated_month_usd_micros: 0,
     };
     expect(AgentBudget.safeParse(fresh).success).toBe(true);
-    // A never-saved budget under a default: own limits null, the default's limits in `effective`.
     const underDefault = {
       ...fresh,
       source: 'deployment_default',

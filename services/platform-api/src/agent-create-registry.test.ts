@@ -94,7 +94,6 @@ describe('POST /v1/agents idempotent replay', () => {
   };
 
   it('200 with the same agent when the stored version 1 spec matches', async () => {
-    // Stored key order differs from the built spec on purpose.
     const built = buildCreateSpec(CreateAgentRequest.parse(body), DEFAULT_MODEL);
     storeSpec(Object.fromEntries(Object.entries(built).reverse()));
     const res = await post(body, key);

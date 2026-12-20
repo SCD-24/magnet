@@ -54,10 +54,6 @@ interface Plan {
 
 type Call = { fn: RunFn; taskId: string; args: PlanArgs };
 
-/**
- * Creates a plan of AGENT (on branch `feature/x` unless `branch` is null): t1, t2 and t4 in wave
- * 1, t3 in wave 2. t1 and t2 are started, t3 is set started as the owner, t4 stays open.
- */
 async function start(
   c: pg.Client,
   opts: { branch?: string | null; taint?: string[] } = {},
@@ -99,7 +95,6 @@ const count = async (c: pg.Client, table: string, planId: string): Promise<numbe
   return (await asOwner<{ n: number }>(c, U, sql, [planId]))[0]!.n;
 };
 
-/** Sets every live run of the plan to `state` as the owner. */
 const finish = (c: pg.Client, planId: string, state = 'passed'): Promise<unknown> =>
   asOwner(
     c,

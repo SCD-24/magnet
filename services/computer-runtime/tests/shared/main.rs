@@ -1,6 +1,3 @@
-//! Shared-file RPC logic against a real database (skipped without `DATABASE_URL`, which CI
-//! sets): row-level security, optimistic versions, the per-user quota under concurrency, the
-//! change feed and the untrusted audit events.
 #[path = "../common/mod.rs"]
 mod common;
 
@@ -30,7 +27,6 @@ fn sha(n: u8) -> String {
     format!("{n:02x}").repeat(32)
 }
 
-/// Every object exists with the size the test declares for it.
 struct Present(i64);
 
 #[async_trait]
@@ -53,8 +49,6 @@ struct Env {
     clock: Arc<FakeClock>,
 }
 
-/// `None` when `DATABASE_URL` is unset; panics instead under `REQUIRE_INTEGRATION_SERVICES=1`.
-/// Refuses any database whose name does not end in `_test`.
 async fn env() -> Option<Env> {
     let Some(url) = service_kit::test_db::database_url() else {
         assert!(
@@ -101,7 +95,6 @@ async fn env() -> Option<Env> {
     })
 }
 
-/// Seeds a user owning one agent; returns `(user, agent)`.
 async fn seed(pool: &PgPool) -> (String, String) {
     let (user, agent) = (ulid(), ulid());
     let mut tx = pool.begin().await.unwrap();
@@ -128,7 +121,6 @@ async fn seed(pool: &PgPool) -> (String, String) {
     (user, agent)
 }
 
-/// A user with a running shared VM hosting the agent's desktop.
 async fn caller(e: &Env) -> Caller {
     let (user, agent) = seed(&e.admin).await;
     let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
@@ -153,9 +145,6 @@ fn service(e: &Env, size: i64, quota: i64) -> SharedFiles {
     )
 }
 
-/// `(type, trust, source, agent_id)` of the user's `shared_file.*` events, by type. Read as
-/// `platform_api_reader` scoped to the user, so row-level security applies as for the product's
-/// own readers (the plain login sees no event rows under CI's non-superuser `DATABASE_URL`).
 async fn events(pool: &PgPool, user: &str) -> Vec<(String, String, String, Option<String>)> {
     let mut tx = scoped(pool, "platform_api_reader", user).await;
     let mut rows: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
@@ -171,7 +160,6 @@ async fn events(pool: &PgPool, user: &str) -> Vec<(String, String, String, Optio
     rows
 }
 
-/// `(path, deleted)` of each change after `cursor`.
 async fn feed(svc: &SharedFiles, c: &Caller, cursor: &str) -> Vec<(String, bool)> {
     let page = svc.changes(c, cursor, 0).await.unwrap();
     page.files

@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The caching strategy engineering skill. */
 export const CACHING_STRATEGY: EngineeringSkill = {
   key: 'caching-strategy',
   name: 'caching-strategy',
@@ -31,7 +30,7 @@ export const CACHING_STRATEGY: EngineeringSkill = {
     '',
     '## The shape',
     '',
-    '1. **State the allowed staleness** in the wiring comment: "product names may be up to five minutes old". If no staleness is acceptable, there is no cache, only eviction-on-write with its own risks.',
+    '1. **State the allowed staleness** in the docs or the name of the wiring constant: "product names may be up to five minutes old". If no staleness is acceptable, there is no cache, only eviction-on-write with its own risks.',
     '2. **Choose placement.** In-process for small, hot, per-instance data where inconsistency across instances is acceptable. A shared store for anything that must agree across instances. HTTP caching headers for responses a client or CDN can hold.',
     '3. **Pattern.** Cache-aside by default: look up, on miss read the source and store. Read-through where a library provides it. Write-through only when writes are rare and reads must see them immediately.',
     '4. **The key contains everything that changes the answer**: tenant, user when the answer is per user, locale, version of the shape. A missing dimension is a data leak between callers.',

@@ -1,47 +1,21 @@
-//! One `ListObjectsV2` page of the shared-files bucket, parsed fail-closed (#1430, R6).
-//!
-//! The reader is deliberately small and strict, like [`BucketVersioning::parse`]
-//! (`objects.rs`): a document that is not a `ListBucketResult` of this bucket, a page that says it
-//! is truncated but has no key, keys out of order, an unreadable `LastModified` or `Size`, a
-//! `CommonPrefixes` or `EncodingType` element (the request asks for neither) all fail the page, so
-//! the backfill stops instead of acting on a page it did not understand. A key is the text between
-//! its tags with the XML entities decoded (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and numeric
-//! references), so the next page can start after it; any other `&` fails the page. A page that is
-//! truncated must also carry a `NextContinuationToken` (its value is never read or kept).
-//!
-//! [`BucketVersioning::parse`]: super::BucketVersioning::parse
-
-/// One object of a listing page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListedObject {
-    /// The object key, as the store reports it.
     pub key: String,
-    /// `LastModified` in Unix seconds, the store's clock.
     pub last_modified: i64,
-    /// Size in bytes.
     pub size: i64,
 }
 
-/// One page of keys in key order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListPage {
-    /// The page's objects, strictly ascending by key and all after the page's `start_after`.
     pub objects: Vec<ListedObject>,
-    /// More keys follow (`IsTruncated`). A truncated page always has at least one object.
     pub truncated: bool,
 }
 
-/// Why a page was refused. The text names no bucket, key or URL.
 fn bad(what: &str) -> String {
     format!("listing answer refused: {what}")
 }
 
 impl ListPage {
-    /// Reads one `ListBucketResult` page for `bucket`, asked for at most `max_keys` keys after
-    /// `start_after`.
-    ///
-    /// # Errors
-    /// A text without bucket, key or URL when the page is not understood or breaks a rule above.
     pub fn parse(
         xml: &str,
         bucket: &str,
@@ -113,8 +87,6 @@ impl ListPage {
                         return Err(bad("more keys than asked for"));
                     }
                 }
-                // The request names no delimiter and no encoding: either one means the answer is
-                // not to this request.
                 "CommonPrefixes" | "EncodingType" | "Delimiter" => {
                     return Err(bad("unexpected element"));
                 }
@@ -132,8 +104,6 @@ impl ListPage {
     }
 }
 
-/// The element at the start of `s`: its name, its text (everything up to the first closing tag of
-/// that name) and what follows it. A self-closing element has empty text.
 fn next_element(s: &str) -> Result<(&str, &str, &str), String> {
     let rest = s
         .strip_prefix('<')
@@ -185,8 +155,6 @@ fn parse_contents(mut body: &str) -> Result<ListedObject, String> {
     }
 }
 
-/// `text` with the XML entities decoded; a `&` that starts anything else, or a `<` left in the
-/// text, fails.
 fn unescape(text: &str) -> Result<String, String> {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
@@ -224,7 +192,6 @@ fn unescape(text: &str) -> Result<String, String> {
     Ok(out)
 }
 
-/// `YYYY-MM-DDTHH:MM:SS[.fraction]Z` as Unix seconds; `None` for any other form (no offsets).
 fn parse_utc(text: &str) -> Option<i64> {
     let text = text.strip_suffix('Z')?;
     let (whole, fraction) = match text.split_once('.') {
@@ -256,7 +223,6 @@ fn parse_utc(text: &str) -> Option<i64> {
     {
         return None;
     }
-    // Days from the civil date (Howard Hinnant's algorithm), the inverse of `amz_dates`.
     let year = if month <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
     let yoe = year.rem_euclid(400);

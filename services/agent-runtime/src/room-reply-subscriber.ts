@@ -32,25 +32,18 @@ import type { Subscriber, SubscriberDeps } from './subscriber.js';
 
 export { staleCheckOf } from './room-held-wake-stale.js';
 
-/** Default cursor name of the room-reply router. */
 export const ROOM_REPLY_CURSOR_NAME = 'room-reply-router';
 
 const SELECT_REPLIES = selectEventsSql(EVENT_TYPES.agentReply, 'untrusted');
 
-/** An agent.reply event's payload. */
 export const replySchema = z.object({
   taskId: z.string().min(1),
   threadId: z.string().min(1),
   agentId: z.string().min(1),
   text: z.string(),
-  // The replying round's taint labels; absent on events from before the field existed.
   taint: z.array(z.string()).optional(),
-  // Where that round read its content; display only, so a malformed value reads as absent.
   origin: originFieldSchema.optional(),
-  // The answer to a side question: shown, but it hands the conversation to nobody.
   side: z.boolean().optional(),
-  // Set on a room post, which is routed like a reply but is never its task's answer; and on a
-  // routine run's delivered result, which is shown where the routine delivers but wakes nobody.
   via: z.enum([AGENT_REPLY_VIA_ROOM_POST, AGENT_REPLY_VIA_ROUTINE_DELIVERY]).optional(),
 });
 export type Reply = z.infer<typeof replySchema>;
@@ -58,14 +51,12 @@ export type Reply = z.infer<typeof replySchema>;
 const SELECT_PARENT = `SELECT hop, correlation_id, definition_version FROM runtime.task
   WHERE id = $1 AND owner_agent_id = $2`;
 
-/** The replying task's place in its conversation and the definition version it runs under. */
 interface Parent {
   hop: number;
   correlationId: string;
   definitionVersion: string;
 }
 
-/** The replying task's place in its conversation; undefined when the task is unknown. */
 export async function parentOf(
   deps: RoutingDeps,
   row: EventRow,
@@ -88,14 +79,12 @@ export async function parentOf(
   });
 }
 
-/** The agent.message.dropped payload for a wake of `target` by `reply` (source event `row`). */
 export function droppedPayload(
   row: EventRow,
   reply: Reply,
   target: Target,
   why: { reason: AgentMessageDroppedPayload['reason']; limit: number; approvalId?: string },
 ): AgentMessageDroppedPayload {
-  // The wake cap is checked per wake, so a wake_limit row names only its own recipient.
   const held = why.reason === 'wake_limit' ? { heldAgentIds: [target.agentId] } : {};
   return {
     ...{ reason: why.reason, stage: 'delivery', userId: row.user_id, messageId: row.id },
@@ -108,14 +97,12 @@ export function droppedPayload(
   };
 }
 
-/** One member a mention would wake, with the hop and conversation its wake carries. */
 export interface Target {
   agentId: string;
   hop: number;
   correlationId: string;
 }
 
-/** The wake a mention makes for one member. */
 export function wakeOf(
   row: EventRow,
   reply: Reply,
@@ -133,12 +120,10 @@ export function wakeOf(
     taint: reply.taint ?? [],
     ...originField(reply.origin),
     wakeCap: { limit: maxWakes, dropped: droppedPayload(row, reply, target, wakeLimit) },
-    // The room's archive rule is read on the insert's transaction, not only before it (#1214 L1).
     skipIfArchived: true,
   };
 }
 
-/** The wake for one member with the sender framed by its handle (its id when none resolves). */
 export async function wakeWithHandle(
   deps: RoutingDeps,
   row: EventRow,
@@ -157,10 +142,6 @@ export async function wakeWithHandle(
 
 type HeldVerdict = Extract<WakeVerdict, { allowed: false }>;
 
-/**
- * Record a mention the Guard did not clear: nobody is woken, the reply stays posted. A taint hold
- * names the Guard approval it waits on, so approving it can wake the member (held-wake-approval-subscriber).
- */
 async function holdMention(
   deps: RoutingDeps,
   row: EventRow,
@@ -174,10 +155,6 @@ async function holdMention(
   await recordWakeHeld(deps, droppedPayload(row, reply, target, why));
 }
 
-/**
- * Propose a mention wake to the Policy Guard. The request id is stable per reply and member, so
- * re-proposing a wake whose approval was granted is answered ALLOW from that approval.
- */
 function proposeWake(
   deps: RoutingDeps,
   row: EventRow,
@@ -197,14 +174,6 @@ function proposeWake(
   );
 }
 
-/**
- * Ask the Policy Guard to clear a mention wake; a held wake is recorded. A replayed reply (each
- * drain re-reads a lookback window) whose wake already ran was cleared then: it is not proposed
- * again. A wake into a room the user paused is held before the Guard is asked (no approval card);
- * the resume's replay comes back here and asks it. An unreachable Guard throws, so the drain
- * retries the reply.
- * @returns whether the member may be woken.
- */
 export async function clearedByGuard(
   deps: RoutingDeps,
   row: EventRow,
@@ -221,19 +190,11 @@ export async function clearedByGuard(
   return verdict.allowed;
 }
 
-/** The hop limit of a room handoff: the configured maxHops raised to one turn per agent, capped. */
 function roomHopLimit(deps: RoutingDeps, agentCount: number): number {
   const maxHops = (deps.agentMessageLimits ?? DEFAULT_AGENT_MESSAGE_LIMITS).maxHops;
   return effectiveRoomHops(maxHops, agentCount);
 }
 
-/**
- * Wake one mentioned member, or record (never retry) why not: its hop is over the limit, or the
- * Policy Guard did not clear the wake (a tainted reply is held, ASK). There is no workflow to
- * resume for a room wake; approving a held wake's approval wakes the member through
- * {@link wakeApprovedMention}, still tainted. A wake stopped by the per-conversation wake cap is
- * recorded by the wake itself (agent-wake.ts): one pause row per capped recipient.
- */
 async function wakeMember(
   deps: RoutingDeps,
   row: EventRow,
@@ -251,11 +212,6 @@ async function wakeMember(
   await wakeAgent(deps, await wakeWithHandle(deps, row, reply, target));
 }
 
-/**
- * The members a room reply @mentions, each with the hop and conversation its wake would carry. A
- * routine's delivered result and a side question's answer mention nobody: they never wake, hold
- * or note a member.
- */
 async function mentionedMembers(
   deps: RoutingDeps,
   row: EventRow,
@@ -279,13 +235,11 @@ async function mentionedMembers(
   return { reply, targets, definitionVersion, agentCount: room.members.length };
 }
 
-/** Wake the members one room reply @mentions; also the replay of one a room pause held. */
 export async function handleReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const found = await mentionedMembers(deps, row);
   if (found === undefined) return;
   const { reply, targets, definitionVersion, agentCount } = found;
   const maxHops = roomHopLimit(deps, agentCount);
-  // Targets of one reply share a hop: all over the limit means ONE pause record naming every held agent.
   const over = targets.filter((t) => t.hop > maxHops);
   const [first] = over;
   if (first !== undefined) {
@@ -299,13 +253,6 @@ export async function handleReply(deps: RoutingDeps, row: EventRow): Promise<voi
   );
 }
 
-/**
- * Give up on a reply whose Guard call kept failing: every mentioned member still pending (not
- * woken, and not over the hop limit, which wakeMember records without the Guard) gets a
- * guard_unavailable note, so the wake fails closed and the reply stays posted. A member already
- * noted for this reply (held or denied) keeps that note: recordDropped writes one per recipient.
- * Throws when it cannot record, so the reply is retried rather than lost.
- */
 export async function abandonReply(deps: RoutingDeps, row: EventRow): Promise<void> {
   const found = await mentionedMembers(deps, row);
   if (found === undefined) return;
@@ -319,10 +266,6 @@ export async function abandonReply(deps: RoutingDeps, row: EventRow): Promise<vo
   });
 }
 
-/**
- * Whether an approved held wake may go ahead: a wake that already ran needs no new proposal;
- * otherwise re-propose it (the Guard answers ALLOW from the approval) and log if it does not clear.
- */
 async function approvedWakeCleared(
   deps: RoutingDeps,
   row: EventRow,
@@ -338,18 +281,6 @@ async function approvedWakeCleared(
   return false;
 }
 
-/**
- * Deliver a mention wake the Guard held for approval, after the user approved it: if the room
- * and the member still stand, re-propose it under the same request id (the Guard answers ALLOW
- * from the approval) and wake the member with the reply's taint, so the woken task keeps it for
- * its whole run. Idempotent: a wake that already ran is only re-ensured, never proposed or
- * created twice. A permanent Guard failure skips the wake; a transient one throws, so the
- * approval is retried.
- * @param deps - routing dependencies.
- * @param row - the agent.reply event that carried the mention.
- * @param held - the taint_held agent.message.dropped payload recorded for the member.
- * @returns whether the member was (or already had been) woken.
- */
 export async function wakeApprovedMention(
   deps: RoutingDeps,
   row: EventRow,
@@ -370,14 +301,7 @@ export async function wakeApprovedMention(
   return true;
 }
 
-/**
- * Create the room-reply subscriber: LISTEN event_log, and for each agent.reply in a room that
- * @mentions other members, wake them (hop + 1, same correlation, idempotent per reply and member).
- * @param deps - pool, LISTEN client factory, clients and logger.
- * @returns start/stop/drain controls.
- */
 export function createRoomReplySubscriber(deps: SubscriberDeps): Subscriber {
-  // A brand-new cursor starts at "now": replies from before this router existed are not replayed.
   return createEventSubscriberFromNow(deps, {
     cursorName: ROOM_REPLY_CURSOR_NAME,
     selectSql: SELECT_REPLIES,

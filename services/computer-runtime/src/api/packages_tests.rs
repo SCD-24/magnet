@@ -1,6 +1,3 @@
-//! The package RPCs over the in-memory lifecycle: listing, answering (validation, reinstall with
-//! busy retry and partial failure, dismissal) and forgetting.
-
 use serde_json::{json, Value};
 use tonic::Code;
 
@@ -26,11 +23,8 @@ const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
 const START: i64 = 1_000_000;
-/// Long enough for a bring-up and its package check to settle (virtual time).
 const SETTLED: Duration = Duration::from_secs(5);
-/// A base delay short enough not to matter to tests that do not time the retries.
 const FAST: Duration = Duration::from_millis(1);
-/// How long a driver call takes in the tests that time a wake (virtual time).
 const WAKE: Duration = Duration::from_secs(15);
 
 struct Fx {
@@ -88,7 +82,6 @@ fn answer(offer_id: &str, reinstall: &[&str], forget: &[&str]) -> AnswerOfferReq
 }
 
 impl Fx {
-    /// Starts the user's shared VM, approves `approved` and opens an offer for `offered`.
     async fn offer(&self, approved: &[&str], offered: &[&str]) -> Offer {
         let row = self.lc.ensure_running(&shared()).await.unwrap();
         tokio::time::sleep(SETTLED).await;
@@ -101,7 +94,6 @@ impl Fx {
         open.await.unwrap().unwrap()
     }
 
-    /// Answers and waits for the reinstall task, if any; the answered status.
     async fn answer(&self, r: &AnswerOfferRequest, base: Duration) -> OfferStatus {
         let (status, job) = self.svc.answer(r, base).await.unwrap();
         if let Some(job) = job {
@@ -110,12 +102,10 @@ impl Fx {
         status
     }
 
-    /// The user's shared VM as stored now.
     async fn vm(&self) -> VmRow {
         self.lc.store.get(&shared()).await.unwrap().unwrap()
     }
 
-    /// One idle scan with the default timers, once the clock passed the pause timeout.
     async fn idle_past_pause(&self) {
         self.clock.advance(DEFAULT_PAUSE_AFTER_SECS + 1);
         self.lc.idle_tick(&IdleTimers::default()).await;
@@ -126,7 +116,6 @@ impl Fx {
         latest.unwrap().unwrap()
     }
 
-    /// The `(type, payload)` of every reinstall outcome event.
     fn outcomes(&self) -> Vec<(String, Value)> {
         let events = self.packages.mem.events().into_iter();
         events

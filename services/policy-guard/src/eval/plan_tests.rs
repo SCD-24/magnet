@@ -1,5 +1,3 @@
-//! Tests of the plan tool's accepted refs and of its caller limits, one rule at a time.
-
 use serde_json::{json, Value};
 
 use super::plan::{is_worker_executed, PLAN_REFS};
@@ -26,14 +24,12 @@ const LEAD: PlanCaller<'static> = PlanCaller {
     plan_task_id: None,
     review_id: None,
 };
-/// A sub-agent started for task `TASK` of plan `PLAN`.
 const WORKER: PlanCaller<'static> = PlanCaller {
     is_sub: true,
     plan_id: Some(PLAN),
     plan_task_id: Some(TASK),
     review_id: None,
 };
-/// The reviewer the runtime starts for review `REVIEW` of plan `PLAN`.
 const REVIEWER: PlanCaller<'static> = PlanCaller {
     is_sub: true,
     plan_id: Some(PLAN),

@@ -28,7 +28,6 @@ const URL_OK = 'https://license.example.test';
 const originalEnv = process.env.MAGNET_ADMIN_EMAILS;
 let loop: LeaseLoop | undefined;
 
-/** The license server's answer to the next request. */
 const answerOf = (payload: unknown): BodyResult => ({
   status: 200,
   body: JSON.stringify({ response: signToken(payload) }),
@@ -47,11 +46,9 @@ interface Options {
   verified?: boolean;
   envKey?: string;
   failWrite?: boolean;
-  /** The license server's answers, in order; then a network error. */
   answers?: BodyResult[];
 }
 
-/** What a handler answered. */
 class Reply {
   constructor(
     readonly status: number,
@@ -65,10 +62,6 @@ class Reply {
   }
 }
 
-/**
- * Calls the request handler with a fake request and response: the sandbox does not allow listening
- * on a port, and the handler needs nothing else.
- */
 async function call(
   handler: (req: IncomingMessage, res: ServerResponse) => unknown,
   method: string,
@@ -102,7 +95,6 @@ async function call(
   return new Reply(status, raw);
 }
 
-/** A lease loop over the pool with a stubbed license server; PUT triggers it. */
 function leaseLoopOf(pool: ReturnType<typeof fakeLicensePool>['pool'], o: Options, logger: never) {
   const answers = [...(o.answers ?? [])];
   const post = vi.fn<PostForBody>(() => {

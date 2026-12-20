@@ -1,5 +1,3 @@
-//! Execution-token signing: key loading, rotation, minting and key push.
-
 mod keys;
 mod push;
 mod root;
@@ -12,24 +10,17 @@ pub use root::{load_root_key, sign_key_set, ROOT_KEY_FILE};
 
 pub use service_kit::unix_now;
 
-/// No usable signing key, or signing failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MintFailure {
-    /// No key is active at this time.
     NoActiveKey,
-    /// The token library refused to sign.
     Sign,
 }
 
-/// A minted token with the key id that signed it.
 pub struct Minted {
-    /// The serialized token (secret: never log).
     pub token: String,
-    /// Signing key id.
     pub kid: String,
 }
 
-/// Mints `claims` with the active key at `now`.
 pub fn mint(keyring: &Keyring, claims: &Claims, now: u64) -> Result<Minted, MintFailure> {
     let key = keyring.active(now).ok_or(MintFailure::NoActiveKey)?;
     let token = exec_token::mint(&key.signing, claims).map_err(|_| MintFailure::Sign)?;
@@ -39,12 +30,8 @@ pub fn mint(keyring: &Keyring, claims: &Claims, now: u64) -> Result<Minted, Mint
     })
 }
 
-/// Seconds past an action token's `exp` that the VM daemon still accepts it, so the signing key
-/// must stay valid (and published) at least that long after `exp`.
 pub const ACTION_TOKEN_GRACE_SECS: u64 = 420;
 
-/// Mints action `claims` with the newest active key that stays valid until `exp` plus
-/// [`ACTION_TOKEN_GRACE_SECS`].
 pub fn mint_action(
     keyring: &Keyring,
     claims: &ActionClaims,
@@ -61,7 +48,6 @@ pub fn mint_action(
     })
 }
 
-/// Mints control `claims` with the newest active key that stays valid until `exp`.
 pub fn mint_control(
     keyring: &Keyring,
     claims: &ControlClaims,

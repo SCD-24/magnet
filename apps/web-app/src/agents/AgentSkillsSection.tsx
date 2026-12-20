@@ -8,34 +8,25 @@ import { SearchField } from './SearchField';
 import { SkillsProposeSwitch } from './SkillsProposeSwitch';
 import { useLoad } from './useLoad';
 
-/** Props of AgentSkillsSection. */
 export interface AgentSkillsSectionProps {
   api: AgentSkillsApi & Pick<Api, 'getAgentTools' | 'putAgentTools'>;
   agent: Agent;
   onUnauthorized: () => void;
 }
 
-/** Status line of the section: a polite message, or an alert after a failure. */
 interface Notice {
   text: string;
   failed: boolean;
 }
 
-/** What the user changed on one skill: its switch, and the source the save answered with. */
 type Change = Pick<AgentSkillItem, 'enabled'> & Partial<Pick<AgentSkillItem, 'source'>>;
 
-/** The skills with the switches the user changed applied over the loaded ones. */
 function applied(skills: AgentSkillItem[], changed: Record<string, Change>): AgentSkillItem[] {
   return skills.map((skill) =>
     skill.key in changed ? { ...skill, ...changed[skill.key] } : skill,
   );
 }
 
-/**
- * The agent's skills and the toggle that saves one switch. The list changes at once and reverts
- * when the save fails; a second click on any switch while a save runs is ignored, so the switch
- * stays enabled and keeps its focus.
- */
 function useAgentSkills(props: AgentSkillsSectionProps) {
   const { api, agent, onUnauthorized } = props;
   const load = useLoad(() => api.listAgentSkills(agent.id), agent.id, onUnauthorized);
@@ -58,7 +49,6 @@ function useAgentSkills(props: AgentSkillsSectionProps) {
   return { load, skills, notice, toggle };
 }
 
-/** Saves one switch; resolves null when the save failed (an expired session is reported). */
 async function saveSwitch(
   props: AgentSkillsSectionProps,
   key: string,
@@ -88,11 +78,9 @@ function failedNotice(skill: AgentSkillItem): Notice {
 
 type AgentSkills = ReturnType<typeof useAgentSkills>;
 
-/** The section intro: what the switch does, and what the Needs tools badge means. */
 const SKILLS_INTRO =
   'Switch a skill on to let this agent load it, or off to keep the agent from loading it. A skill marked Needs tools is not loaded until the agent has the tool actions it needs.';
 
-/** Skills listed before Show all, and the count from which the search field appears. */
 const SHOW_FIRST = 6;
 
 interface SkillRowProps {
@@ -150,16 +138,10 @@ function SkillRow(props: SkillRowProps) {
   );
 }
 
-/**
- * Why a skill cannot work: the tool actions it needs that the agent's grants lack. Its switch
- * stays enabled either way, so a skill that needs tools can be switched on or off.
- * Runtime availability, such as the computer being off, is not reflected.
- */
 function missingText(missing: string[]): string {
   return `This agent lacks tool actions the skill needs: ${missing.join(', ')}. To add them, apply a setup that includes them in the Setup section above.`;
 }
 
-/** The state in a few words: how many skills are on, and how many need tools they lack. */
 function summaryOf(skills: readonly AgentSkillItem[]): { summary: string; detail: string } {
   if (skills.length === 0) return { summary: 'No skills', detail: '' };
   const on = skills.filter((s) => s.enabled).length;
@@ -171,7 +153,6 @@ function summaryOf(skills: readonly AgentSkillItem[]): { summary: string; detail
   };
 }
 
-/** The skills that match the search, and whether the list is cut at SHOW_FIRST. */
 function useSkillFilter(skills: AgentSkillItem[]) {
   const [query, setQuery] = useState('');
   const [all, setAll] = useState(false);
@@ -286,12 +267,6 @@ function SkillsContent({
   );
 }
 
-/**
- * Skills of one agent: every skill of the user with a switch that turns it on or off for this
- * agent only. Keyed by agent where it is mounted, so switching agents starts fresh.
- * @param props - the per-agent skills client, the agent and the unauthorized handler.
- * @returns the section.
- */
 export function AgentSkillsSection(props: AgentSkillsSectionProps) {
   const headingId = useId();
   const panelId = useId();

@@ -1,7 +1,3 @@
-//! `ClearTaskScratch` over mTLS: only the Computer Runtime gets past the caller check, ids are
-//! checked, and a home the walk refuses is answered `scratch_refused`. The walk itself is tested
-//! in `sync/safe_fs/list/remove_tree_tests.rs`.
-
 use std::fs;
 use std::path::Path;
 use std::sync::Arc;
@@ -25,7 +21,6 @@ const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
 const RUNTIME: &str = "spiffe://magnet.local/computer-runtime";
 
-/// Serves a `Desktop` service whose homes live under `home_root`; returns a client of `uri`.
 async fn client(home_root: &Path, uri: &str) -> DesktopClient<Channel> {
     let ca = TestCa::new();
     let config = DesktopConfig {
@@ -58,8 +53,6 @@ fn request(agent_id: &str, task_id: &str) -> ClearTaskScratchRequest {
     }
 }
 
-/// A home root with the agent's `~/scratch/<TASK>`, owned by the test's own (non-agent) uid;
-/// returns it and the task folder.
 fn home_with_task() -> (tempfile::TempDir, std::path::PathBuf) {
     let root = tempfile::tempdir().unwrap();
     let user = user_name(&AGENT.to_ascii_lowercase());

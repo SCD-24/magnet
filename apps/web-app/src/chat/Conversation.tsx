@@ -35,7 +35,6 @@ import { useChat, type Chat, type ChatDeps, type ReopenTarget } from './useChat'
 import { useThreadNudges, type RoomHint, type ThreadNudges } from './teammateNudgeSlot';
 import { useThreadMeta } from './useThreadMeta';
 
-/** The ChatViewProps a conversation uses. */
 export interface ConversationBaseProps {
   agents: Agent[];
   api: Api;
@@ -48,25 +47,16 @@ export interface ConversationBaseProps {
   focusComposer?: boolean;
 }
 
-/** Props of Conversation; the PaneLinks (spread in by ChatView) are what slash commands navigate with. */
 export interface ConversationProps extends ConversationBaseProps, PaneLinks {
   agent: Agent;
-  /** Thread and message opened from a card's 'View @recipient's chat'. */
   reopen?: ReopenTarget;
   onOpenAgentChat: (link: AgentChatLink) => void;
-  /** When set, this agent shows the first-agent greeting empty state. */
   greetAgentId?: string;
-  /** Start a new thread instead of reopening the agent's latest one. */
   fresh?: boolean;
-  /** Told whether the thread has any messages, so the header can offer New chat. */
   onHasMessages?: (has: boolean) => void;
-  /** Computer API; with it a pending package reinstall offer shows as a card in the chat. */
   computer?: ComputerAccess;
-  /** Opens the New agent modal with a definition picked; the "Add a teammate" card shows only with it. */
   onNewAgentFrom?: (template: string) => void;
-  /** Who per-user choices (the card's "Not now") are stored for: the username. */
   storageScope?: string;
-  /** The first-room hint; set while the preset applies. Under 1024px it shows as a card. */
   roomHint?: RoomHint;
 }
 
@@ -87,15 +77,11 @@ interface ConversationThreadProps {
   onPick: (text: string) => void;
   greeting?: boolean;
   reads: Pick<ThreadProps, 'onVote' | 'onAskStatus'>;
-  /** Slash command notices, shown in the thread (or under the empty state). */
   notices: CommandHost;
-  /** A fork's inherited turns, shown muted above the thread's own. */
   forked: Turn[];
-  /** The one-time cards: "Add a teammate" and the first-room card. */
   nudges: ThreadNudges;
 }
 
-/** The thread's pre-flight cards and empty state, each with the slash command notices. */
 function threadSlots(props: ConversationThreadProps, gate: ProviderGate | null) {
   const { agent, chat, onPick, notices } = props;
   const slots = withNotices(notices, {
@@ -197,14 +183,12 @@ function composerProps(
   };
 }
 
-/** Tells the parent whether the thread has any messages. */
 function useReportMessages(report: ((has: boolean) => void) | undefined, has: boolean): void {
   useEffect(() => {
     report?.(has);
   }, [report, has]);
 }
 
-/** Counts the agent's replies, updated only once the agent stopped working (a reply finished). */
 function useSettledReplies(chat: Chat): number {
   const settled = useRef(0);
   if (!chat.state.working) {
@@ -218,7 +202,6 @@ interface OfferCardProps {
   chat: Chat;
 }
 
-/** The package reinstall offer card, when the computer API is there. */
 function OfferCard({ conversation, chat }: OfferCardProps) {
   const { computer, agent, onUnauthorized } = conversation;
   const replies = useSettledReplies(chat);
@@ -234,15 +217,9 @@ function OfferCard({ conversation, chat }: OfferCardProps) {
 }
 
 interface WakesLineProps extends OfferCardProps {
-  /** Grows when the stream reports a fired wake or a started task of the agent. */
   signals: number;
 }
 
-/**
- * The agent's pending wakes, when the computer API is there. Read again whenever the chat's working
- * flag flips (the turn that registered a wake ended, or the woken task started) and on each wake
- * signal of the stream.
- */
 function WakesLine({ conversation, chat, signals }: WakesLineProps) {
   const { computer, agent, onUnauthorized } = conversation;
   if (!computer) return null;
@@ -257,7 +234,6 @@ function WakesLine({ conversation, chat, signals }: WakesLineProps) {
   );
 }
 
-/** One line per plan of the conversation's thread that waits on the user, read again when the chat's working flag flips. */
 function PlanStrip({ conversation, chat }: OfferCardProps) {
   const { api, agent, onUnauthorized } = conversation;
   return (
@@ -271,15 +247,11 @@ function PlanStrip({ conversation, chat }: OfferCardProps) {
   );
 }
 
-/** The offer and secret cards (if any), pending wakes, the working status and the composer. */
 interface FooterParts {
   draft: ComposerDraft | undefined;
   commands: PaneCommands;
-  /** Grows when the stream reports a fired wake or a started task of the agent. */
   signals: number;
-  /** Told whether a secret request of the thread waits for a value. */
   onSecretWaiting: (waiting: boolean) => void;
-  /** True while no model provider is connected. */
   gated: boolean;
 }
 
@@ -309,7 +281,6 @@ function renderFooter(props: ConversationProps, chat: Chat, parts: FooterParts) 
   );
 }
 
-/** Tells the away notices which chat is open, so one for it goes (or never shows). */
 function useMarkOpenChat(threadId: string | undefined): void {
   useEffect(() => {
     markOpenChat(threadId ?? '');
@@ -317,10 +288,6 @@ function useMarkOpenChat(threadId: string | undefined): void {
   }, [threadId]);
 }
 
-/**
- * The chat with the thread's stored state, the composer draft and the slash commands. A thread
- * stored as archived counts as archived from the start.
- */
 function useConversation(props: ConversationProps) {
   const { agent, agents, api } = props;
   const { stream, signals } = useWakeSignals(props.stream, agent.id);
@@ -346,7 +313,6 @@ interface BodyProps {
   parts: ConversationParts;
 }
 
-/** The thread's props: the chat, a fork's inherited turns and where it was opened at. */
 function threadPropsOf({ conversation, parts }: BodyProps): ConversationThreadProps {
   const { agent, agents, focus, reopen, api } = conversation;
   return {
@@ -361,7 +327,6 @@ function threadPropsOf({ conversation, parts }: BodyProps): ConversationThreadPr
   };
 }
 
-/** The goal chip and the thread, whose replies offer 'Fork from here' when /fork is available. */
 function ConversationBody(props: BodyProps) {
   const { chat, commands, meta } = props.parts;
   return (
@@ -376,11 +341,6 @@ function ConversationBody(props: BodyProps) {
   );
 }
 
-/**
- * One agent's thread and composer.
- * @param props - agent, backend, stream and focus targets.
- * @returns the conversation.
- */
 export function Conversation(props: ConversationProps) {
   const parts = useConversation(props);
   const { chat, draft, commands, signals, onSecretWaiting } = parts;

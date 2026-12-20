@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import type { RailTooltipControl } from './RailTooltip';
 
-/** The 'Shared files' item at the bottom of the rail; its text is the name on the icon rail too. */
 function SharedFilesItem(props: { onOpen: () => void; tooltip?: RailTooltipControl }) {
   const { onOpen, tooltip } = props;
   return (
@@ -29,11 +28,9 @@ function SharedFilesItem(props: { onOpen: () => void; tooltip?: RailTooltipContr
 export interface BottomProps {
   onSharedFiles?: () => void;
   footer?: ReactNode;
-  /** The rail tooltip, so the icon rail names the item on hover and focus. */
   tooltip?: RailTooltipControl;
 }
 
-/** Shared files item and the footer, pinned to the bottom of the rail. */
 export function RailBottom({ onSharedFiles, footer, tooltip }: BottomProps) {
   return (
     <>

@@ -25,7 +25,6 @@ const AGED = '61 minutes';
 
 type Row = Record<string, unknown>;
 
-/** Runs one statement as `role` under the tenant `user`. */
 async function run(
   c: pg.Client,
   role: string,
@@ -39,11 +38,9 @@ async function run(
   return c.query<Row>(sql, params);
 }
 
-/** The users memory.list_index_users returns, read as the writer with no tenant. */
 const listed = async (c: pg.Client): Promise<unknown[]> =>
   (await run(c, WRITER, NO_TENANT, LIST_SQL)).rows.map((r) => r['user_id']);
 
-/** Runs `fn` in a transaction of `c` that takes the migration lock first and is committed. */
 async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   await c.query('BEGIN');
   try {
@@ -57,12 +54,6 @@ async function committed<T>(c: pg.Client, fn: () => Promise<T>): Promise<T> {
   }
 }
 
-/**
- * Runs `fn` with a guard connection that holds the migration lock for its session and two
- * connections `a` and `b` that commit rows of the fresh user `user`, and removes those rows
- * afterwards. `a` and `b` must run at the same time, so neither takes the lock itself; the guard
- * holds it before either touches a table, until it closes.
- */
 async function withPair(
   user: string,
   fn: (a: pg.Client, b: pg.Client, guard: pg.Client) => Promise<void>,
@@ -82,13 +73,11 @@ async function withPair(
         }
       });
     } finally {
-      // Closing the guard releases its session lock.
       await Promise.all(clients.map((c) => c.end()));
     }
   }
 }
 
-/** Runs `fn` in a transaction of `c` that takes the migration lock first and is rolled back. */
 async function rolledBack(c: pg.Client, fn: () => Promise<void>): Promise<void> {
   await c.query('BEGIN');
   try {
@@ -105,13 +94,11 @@ describe.skipIf(!dbUrl)('memory.list_index_users: the first hour (0189, integrat
     await withPair(user, async (a, b, guard) => {
       await committed(guard, () => run(guard, WRITER, user, MEMORY_SQL, [item, user]));
 
-      // A deletes the item before the user is indexed: no tombstone, no chunk to remove.
       await a.query('BEGIN');
       expect(
         (await run(a, WRITER, user, 'DELETE FROM memory.memory_item WHERE id = $1', [item]))
           .rowCount,
       ).toBe(1);
-      // Meanwhile the indexer enables the user, backfills and sweeps, and chunks the item.
       await b.query('BEGIN');
       await run(b, WRITER, user, STATE_SQL, [user, ALL_DONE, '0 minutes']);
       await run(b, WRITER, user, CHUNK_SQL, [randomUlid(), user, item]);

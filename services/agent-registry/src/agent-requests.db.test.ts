@@ -27,8 +27,6 @@ const spec = {
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
-// Rows are left in place (agent_definition rows are immutable); IDs are random per run.
 describe.skipIf(!hasDb)('agent requests (requires DATABASE_URL)', () => {
   const user = unique();
   let requester = '';

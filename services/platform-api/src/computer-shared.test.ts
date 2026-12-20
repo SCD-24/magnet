@@ -32,7 +32,6 @@ const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 
-/** The registry's agents: id -> handle and name; any other id is NOT_FOUND. */
 const KNOWN: Record<string, { handle: string; name: string }> = {
   [AGENT_1]: { handle: 'ada', name: 'Ada' },
   [AGENT_2]: { handle: 'bob', name: 'Bob' },

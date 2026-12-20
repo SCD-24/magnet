@@ -1,19 +1,3 @@
-/**
- * Static first-party price tables, USD per million tokens.
- *
- * Sources (fetched 2026-11-11):
- * - Anthropic pricing: https://platform.claude.com/docs/en/about-claude/pricing
- *   (redirected from https://docs.claude.com/en/docs/about-claude/pricing)
- * - Anthropic model ids: https://platform.claude.com/docs/en/about-claude/models/overview
- *   and https://platform.claude.com/docs/en/about-claude/models/model-ids-and-versions
- * - OpenAI pricing: https://developers.openai.com/api/docs/pricing
- *   (redirected from https://platform.openai.com/docs/pricing)
- * - Google Gemini pricing (fetched 2026-12-10): https://aistudio.google.com/docs/pricing
- *
- * claude-haiku-5-5 uses the tier for prompts up to 100,000 tokens.
- */
-
-/** USD per one million tokens. Structurally compatible with `CatalogPricing`. */
 export interface StaticPrice {
   inputPerMillion: number;
   outputPerMillion: number;
@@ -22,7 +6,6 @@ export interface StaticPrice {
   cacheWrite1hPerMillion?: number;
 }
 
-/** Anthropic prompt-cache write TTL. */
 export type StaticCacheTtl = '5m' | '1h';
 
 interface AnthropicPrice {
@@ -33,13 +16,10 @@ interface AnthropicPrice {
   cacheWrite1hPerMillion: number;
 }
 
-/** ISO date the price tables were fetched from the official pages. */
 export const PRICES_AS_OF = '2026-11-11';
 
-/** ISO date the TypeSafe jev price was taken. */
 export const TYPESAFE_PRICES_AS_OF = '2026-11-14';
 
-/** TypeSafe jev model ids: `jev` or `jev-<suffix>`. */
 const TYPESAFE_JEV_ID = /^jev(-|$)/;
 const TYPESAFE_JEV_PRICE: StaticPrice = { inputPerMillion: 0.042, outputPerMillion: 0 };
 
@@ -176,11 +156,6 @@ const ANTHROPIC_PRICES: Readonly<Record<string, AnthropicPrice>> = {
   },
 };
 
-/**
- * Google Gemini standard-tier prices (paid tier, text input; the cache price is the implicit
- * cache-read price and cache writes are not billed separately). Exact ids only, read from
- * https://aistudio.google.com/docs/pricing on 2026-12-10. Thinking tokens bill as output.
- */
 const GEMINI_PRICES: Readonly<Record<string, StaticPrice>> = {
   'gemini-4-carbon': { inputPerMillion: 4, outputPerMillion: 20, cacheReadPerMillion: 0.2 },
   'gemini-4-neon': { inputPerMillion: 3, outputPerMillion: 15, cacheReadPerMillion: 0.15 },
@@ -192,7 +167,6 @@ const GEMINI_PRICES: Readonly<Record<string, StaticPrice>> = {
   },
 };
 
-/** OpenAI standard text-token prices; cached input is the cache read price. */
 const OPENAI_PRICES: Readonly<Record<string, StaticPrice>> = {
   'gpt-5': { inputPerMillion: 1.25, outputPerMillion: 10, cacheReadPerMillion: 0.125 },
   'gpt-5-mini': { inputPerMillion: 0.25, outputPerMillion: 2, cacheReadPerMillion: 0.025 },
@@ -224,7 +198,6 @@ function toAnthropic(entry: AnthropicPrice, cacheTtl: StaticCacheTtl): StaticPri
   };
 }
 
-/** Every static price as a flat list, for table-wide invariants. */
 export function allStaticPrices(): StaticPrice[] {
   return [
     ...Object.values(ANTHROPIC_PRICES).flatMap((entry) => [
@@ -236,13 +209,6 @@ export function allStaticPrices(): StaticPrice[] {
   ];
 }
 
-/**
- * Looks up a first-party price by exact model id, then by the id with one
- * dated suffix removed. Never prefix-matches; unknown ids and providers other
- * than `anthropic`, `openai`, `gemini` and `typesafe` (jev ids only) return undefined. For Anthropic,
- * `cacheWritePerMillion` follows `cacheTtl` (default `5m`) and `cacheWrite1hPerMillion` is
- * always the 1h write price.
- */
 export function staticPricing(
   provider: string,
   model: string,

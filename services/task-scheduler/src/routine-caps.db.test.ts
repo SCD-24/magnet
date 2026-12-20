@@ -23,8 +23,6 @@ const none: TriggerSourcesClient = {
 };
 
 describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
-  // Fixtures go through the service roles (see routines-seed.ts); the scheduler under test runs
-  // as scheduler_service.
   const seed = createSeed(DATABASE_URL ?? '');
   const pool = seed.scheduler;
   const logger = createLogger('test', 'silent');
@@ -79,7 +77,6 @@ describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
         temporal: { workflow: { start } },
         now: () => new Date(iso),
       });
-      // 47 runs in the last 24h (all under 23h old) -> the next fire is the 48th.
       const ages = Array.from({ length: 47 }, (_, i) => (i % 23) * HOUR + 60_000 * (i + 1));
       await seedRuns(userId, id, new Date('2025-06-01T11:00:10Z'), ages);
       await cronTick(at('2025-06-01T11:00:10Z'));
@@ -88,7 +85,6 @@ describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
       expect(await tasks(userId)).toHaveLength(48);
       expect(await reasons(userId)).toEqual([]);
 
-      // 49th: the routine is idle again but the cap is reached -> no task, cap_routine skip.
       await setTaskStatus(seed, userId, 'done', { id: fired?.id });
       await cronTick(at('2025-06-01T12:00:10Z'));
       expect(await tasks(userId)).toHaveLength(48);
@@ -98,13 +94,11 @@ describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
         trust: 'system',
         source: 'task-scheduler',
       });
-      // cronTick also fires other tests' due triggers: count only this user's starts.
       const ours = start.mock.calls.filter(
         (call) => (call[1] as { args: [{ userId: string }] }).args[0].userId === userId,
       );
       expect(ours).toHaveLength(1);
 
-      // Two days later every seeded run is outside the window -> fires again.
       await cronTick(at('2025-06-03T12:00:10Z'));
       expect(await tasks(userId)).toHaveLength(49);
       expect(await reasons(userId)).toEqual(['cap_routine']);
@@ -132,12 +126,10 @@ describe.skipIf(!DATABASE_URL)('routine run caps against postgres', () => {
         userRoutineMaxRunsPerDay: 3,
       };
       await cronTick(deps);
-      // Two seeded + one new = 3: the user's second routine hits cap_user.
       const userTasks = await tasks(userId);
       expect(userTasks.filter((t) => t.status === 'queued')).toHaveLength(1);
       expect(userTasks).toHaveLength(3);
       expect(await reasons(userId)).toEqual(['cap_user']);
-      // The other user has 2 seeded + 1 new, untouched by the first user's cap.
       expect(await tasks(other)).toHaveLength(3);
       expect(await reasons(other)).toEqual([]);
     },

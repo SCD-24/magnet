@@ -13,7 +13,6 @@ const NOT_FOUND = bytes({ error: 'edit_not_found', message: '3: line' });
 const AMBIGUOUS = bytes({ error: 'edit_ambiguous', message: 'line' });
 const OTHER_ERROR = bytes({ error: 'not_found' });
 
-/** The taint `taintFiles` leaves on a files@1 call of `action` with `input` and runtime result `res`. */
 async function taintOf(action: string, input: unknown, res: Uint8Array) {
   const a = { tool: { toolRef: `files@1:${action}`, action }, call: { input } };
   const out = await taintFiles(settled, a, { result: res }, gate);

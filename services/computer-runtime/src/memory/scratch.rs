@@ -1,20 +1,15 @@
-//! The in-memory [`ScratchClearStore`]: the lifecycle's default and the tests'. Mirrors the
-//! Postgres rules: one clear per agent's task, a repeat kept as it was, oldest first per VM.
-
 use std::sync::{Mutex, MutexGuard};
 
 use async_trait::async_trait;
 
 use crate::store::{ScratchClear, ScratchClearStore, StoreError};
 
-/// The in-memory [`ScratchClearStore`]; clears in the order they were queued.
 #[derive(Debug, Default)]
 pub struct MemScratchClears {
     clears: Mutex<Vec<ScratchClear>>,
 }
 
 impl MemScratchClears {
-    /// Empty.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -26,7 +21,6 @@ impl MemScratchClears {
             .map_err(|e| StoreError::Backend(e.to_string()))
     }
 
-    /// Every owed clear, in the order queued.
     #[must_use]
     pub fn rows(&self) -> Vec<ScratchClear> {
         self.clears

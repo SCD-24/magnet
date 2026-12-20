@@ -3,12 +3,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { canonicalize } from './jcs.js';
 
-/*
- * Shared vectors: crates/action-hash/tests/vectors.rs reads the same file, so the TypeScript
- * canonicalizer (from @magnet/runtime-contracts: Policy Guard and Computer Runtime requests,
- * platform-api's routine action re-check) and the Rust one (Guard and Computer Runtime hash
- * recomputation) are pinned to identical bytes, hashes and rejections.
- */
 interface Vectors {
   envelope: Record<string, string>;
   cases: {
@@ -28,7 +22,6 @@ const vectors = JSON.parse(readFileSync(FILE, 'utf8')) as Vectors;
 const text = (v: unknown): string => new TextDecoder().decode(canonicalize(v));
 const sha256 = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex');
 
-/** The check the Rust side makes: the bytes must parse and already be canonical. */
 function acceptsAsArguments(raw: string): boolean {
   try {
     return text(JSON.parse(raw)) === raw;

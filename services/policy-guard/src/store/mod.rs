@@ -1,6 +1,3 @@
-//! Postgres access (sqlx). Every tenant-scoped statement runs in a transaction that
-//! first sets `app.user_id`, because the tables use FORCED row-level security.
-
 mod approval_list;
 mod approvals;
 mod control;
@@ -56,18 +53,12 @@ pub use sub_agent::SubAgentRow;
 pub use sweep::SweepCounts;
 pub use user_secret::UserSecret;
 
-/// An open transaction scoped to one user.
 pub type Tx = sqlx::Transaction<'static, sqlx::Postgres>;
 
-/// Maximum pool connections.
 const MAX_CONNECTIONS: u32 = 8;
-/// How long a request waits for a pooled connection before the store answers "unavailable".
-/// sqlx waits 30 s by default, which outlasts the callers' own timeouts (#42).
 const ACQUIRE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
-/// Postgres `unique_violation` SQLSTATE.
 const UNIQUE_VIOLATION: &str = "23505";
 
-/// True when `e` is a unique-constraint violation.
 #[must_use]
 pub fn is_unique_violation(e: &sqlx::Error) -> bool {
     e.as_database_error()
@@ -75,8 +66,6 @@ pub fn is_unique_violation(e: &sqlx::Error) -> bool {
         .is_some_and(|c| c == UNIQUE_VIOLATION)
 }
 
-/// Adds `labels` to the task's inherited taint in `tx`, through the `SECURITY DEFINER` function
-/// (the guard cannot update the task itself). Idempotent: labels already present are skipped.
 pub async fn taint_task(tx: &mut Tx, task_id: &str, labels: &[String]) -> Result<(), sqlx::Error> {
     sqlx::query("SELECT policy.taint_task(($1::text)::public.ulid, $2)")
         .bind(task_id)
@@ -86,48 +75,26 @@ pub async fn taint_task(tx: &mut Tx, task_id: &str, labels: &[String]) -> Result
     Ok(())
 }
 
-/// The user's own request that started the run of task `$1`, read for the transaction's user only
-/// (`policy.run_request`); NULL when the run has no root user request or the task no run.
 const RUN_REQUEST_SQL: &str = "SELECT policy.run_request(run_id::text) \
      FROM policy.task_principal(($1::text)::public.ulid)";
 
-/// The guard's own lookup of a task.
 #[derive(Debug, Clone)]
 pub struct TaskPrincipal {
-    /// Owning user.
     pub user_id: String,
-    /// Owning agent.
     pub owner_agent_id: Option<String>,
-    /// Task mode (`normal` / `proactive`).
     pub mode: String,
-    /// Pinned definition version.
     pub definition_version: Option<i32>,
-    /// The task's goal text, if any.
     pub goal: Option<String>,
-    /// Agent-message hops from the user's own request (0 when started by a user or routine).
     pub hop: i32,
-    /// Delegations between the user's own task and this one (0 for a top-level task).
     pub delegation_depth: i32,
-    /// Origin recorded by the creator (`user`, `scheduler`, `agent:<id>`).
     pub requested_by: Option<String>,
-    /// Routine that created the task, if any.
     pub routine_id: Option<String>,
-    /// Taint labels the task inherited from the tainted agent turn that woke it (empty when none).
     pub inherited_taint: Vec<String>,
-    /// The task's stored unattended fact (`runtime.task.unattended`): no user attends it.
     pub unattended: bool,
-    /// Who wrote the goal of a routine task (`runtime.task.goal_author`, copied from the routine
-    /// at the fire): `user` or `agent:<id>`. `None` is "not known to be the user's": a routine
-    /// task fired before the column existed, or by a trigger not yet re-synced.
     pub goal_author: Option<String>,
 }
 
 impl TaskPrincipal {
-    /// True when the goal is the user's own words: the task was typed by the user, or started by
-    /// a routine whose prompt the user wrote. A goal written by another agent's message (`hop > 0`,
-    /// or `requested_by = agent:<id>`) is untrusted data, and so is the prompt of a routine an
-    /// agent created or edited (#897) or one whose author is not recorded: for a routine task the
-    /// recorded `goal_author` must be `user`.
     #[must_use]
     pub fn goal_trusted(&self) -> bool {
         self.hop == 0
@@ -138,23 +105,18 @@ impl TaskPrincipal {
             && (self.routine_id.is_none() || self.goal_author.as_deref() == Some("user"))
     }
 
-    /// True when no user attends the task: the stored unattended fact, or a routine firing. A
-    /// proposal carries that flag itself and the two only tighten each other; the egress proxy has
-    /// no proposal, so it reads the same fact from the task.
     #[must_use]
     pub fn unattended(&self) -> bool {
         self.unattended || self.routine_id.is_some()
     }
 }
 
-/// Handle to the guard's database.
 #[derive(Clone)]
 pub struct Store {
     pool: PgPool,
 }
 
 impl Store {
-    /// Connects to `url`.
     pub async fn connect(url: &str) -> Result<Self, sqlx::Error> {
         let pool = PgPoolOptions::new()
             .max_connections(MAX_CONNECTIONS)
@@ -164,13 +126,11 @@ impl Store {
         Ok(Self { pool })
     }
 
-    /// Wraps an existing pool.
     #[must_use]
     pub fn from_pool(pool: PgPool) -> Self {
         Self { pool }
     }
 
-    /// Begins a transaction with `app.user_id` set for row-level security.
     pub async fn begin(&self, user_id: &str) -> Result<Tx, sqlx::Error> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -180,7 +140,6 @@ impl Store {
         Ok(tx)
     }
 
-    /// Resolves a task through the `SECURITY DEFINER` function; `None` if unknown.
     pub async fn task_principal(
         &self,
         task_id: &str,
@@ -216,9 +175,6 @@ impl Store {
         .transpose()
     }
 
-    /// The root user message of the run of `task_id`, read with `app.user_id` set to `user_id` so
-    /// another user's run is never read; `None` when the run has none (a routine or agent run, or
-    /// a task without a run).
     pub async fn run_request(
         &self,
         user_id: &str,
@@ -268,7 +224,6 @@ mod tests {
     fn user_goals_are_trusted() {
         assert!(principal(0, Some("user"), None).goal_trusted());
         assert!(principal(0, None, None).goal_trusted());
-        // A task with no routine has no goal author; that is not an untrusted signal.
         assert!(principal(0, Some("scheduler"), None).goal_trusted());
     }
 
@@ -278,24 +233,19 @@ mod tests {
         assert!(t.goal_trusted());
     }
 
-    /// #897: the prompt of an agent-created (or agent-edited) routine is the agent's text.
     #[test]
     fn a_goal_of_an_agent_written_routine_is_untrusted() {
         let agent = Some("agent:01ARZ3NDEKTSV4RRFFQ69G5FAV");
-        // Whatever requested_by says: the recorded goal author decides.
         for by in [Some("scheduler"), Some("user"), agent, None] {
             let t = routine_principal(0, by, Some("R"), agent);
             assert!(!t.goal_trusted(), "requested_by {by:?}");
         }
     }
 
-    /// #897: a routine task with no recorded author (fired before 0226, or by a trigger not yet
-    /// re-synced) is not known to be the user's, so it is untrusted.
     #[test]
     fn a_goal_of_a_routine_with_no_recorded_author_is_untrusted() {
         assert!(!routine_principal(0, Some("scheduler"), Some("R"), None).goal_trusted());
         assert!(!routine_principal(0, None, Some("R"), None).goal_trusted());
-        // Anything but the exact word `user` is not the user.
         for other in ["", "User", "scheduler", "agent:"] {
             let t = routine_principal(0, Some("scheduler"), Some("R"), Some(other));
             assert!(!t.goal_trusted(), "goal_author {other:?}");
@@ -318,7 +268,6 @@ mod tests {
 
     #[test]
     fn a_verify_full_url_with_a_root_certificate_parses() {
-        // The URL shape that the Compose and Helm packages write. No socket is opened.
         use sqlx::postgres::{PgConnectOptions, PgSslMode};
         use std::str::FromStr;
         let options = PgConnectOptions::from_str(

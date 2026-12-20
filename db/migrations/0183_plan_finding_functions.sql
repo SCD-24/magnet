@@ -1,22 +1,3 @@
--- Owning component: operational-store (the plan function finding, and what a reviewer may read
--- of its plan; additive, idempotent).
--- Built on the helpers of 0179 to 0182. The lead closes a review finding only here: with words
--- (resolve) or by turning it into a task of the plan (fix_task). A blocking finding the lead
--- resolves with words needs the user's acknowledgement before the plan ships; no agent function
--- sets acked_at.
--- 1. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 2. runtime.plan_finding_set, EXECUTE only for agent_worker_plan.
--- 3. plan_show, plan_show_brief and plan_show_findings of 0181, replaced: a reviewer reads the
---    summary, the brief of any task, the findings and the checks of its own plan, never `next`;
---    the findings view also returns the plan's last reviews.
--- Every function calls plan_actor first and uses its `tainted`, never p_tainted itself. A row into
--- which a call writes model text is marked tainted when that value is true; no flag is cleared.
--- A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one plan error code.
--- Lock order: the runtime.plan row FOR UPDATE, then its finding rows; never a finding row first.
-
--- 1. Helpers. The findings p_ids names on p_plan, each locked after the plan row: 1..40 distinct
--- ids of findings of this plan ('plan_invalid'), every one open ('plan_finding_state'). Returns
--- whether any of them is tainted.
 CREATE OR REPLACE FUNCTION runtime.plan_finding_lock(p_plan runtime.plan, p_ids jsonb)
 RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -46,8 +27,6 @@ BEGIN
   RETURN v_tainted;
 END $$;
 
--- Op fix_task: one new task (a TASK_ITEM, as plan_create takes) of p_plan, with p_tainted, under
--- the caps and refusals of plan_put_tasks. A task change needs the approval again.
 CREATE OR REPLACE FUNCTION runtime.plan_finding_fix(
   p_plan runtime.plan, p_task jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -57,8 +36,6 @@ BEGIN
   WHERE id = p_plan.id AND user_id = p_plan.user_id;
 END $$;
 
--- 2. plan_finding_set -> {plan, findings: [{id, status}]}: the `finding` action. The lead closes
--- open findings of an open plan: op resolve with a reason, or op fix_task with one new task.
 CREATE OR REPLACE FUNCTION runtime.plan_finding_set(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
@@ -94,9 +71,6 @@ BEGIN
         AND f.id::text IN (SELECT jsonb_array_elements_text(p_args->'ids'))));
 END $$;
 
--- 3. Reads. View brief: every stored field of the tasks in p_ids (at most 10, else 'plan_cap'), or
--- of the `next` tasks. A sub-agent reads only the task it was spawned for; a reviewer any task of
--- its plan, and without ids the first 10 by wave and position.
 CREATE OR REPLACE FUNCTION runtime.plan_show_brief(
   p runtime.plan, a runtime.plan_caller, p_ids jsonb)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -124,9 +98,6 @@ BEGIN
     WHERE t.plan_id = p.id AND t.user_id = p.user_id AND t.id = ANY (v_ids));
 END $$;
 
--- View findings: the review findings of the plan, oldest first, each with whether it is
--- acknowledged, and the plan's last 5 reviews, newest first. A running review whose reviewer row
--- no longer runs is shown as failed.
 CREATE OR REPLACE FUNCTION runtime.plan_show_findings(p runtime.plan) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object('findings', f.list, 'reviews', r.list,
@@ -146,10 +117,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
             ORDER BY z.created_at DESC, z.id DESC LIMIT 5) y) r
 $$;
 
--- plan_show -> {view, ..., tainted}. VOLATILE: plan_load records the link of the reading task.
--- A lead that names nothing gets the list, and with a repo key the plan of that key that is not
--- shipped or abandoned. A sub-agent reads the summary and the brief of its own task, no more; a
--- reviewer reads the summary, the brief, the findings and the checks of its plan.
 CREATE OR REPLACE FUNCTION runtime.plan_show(p_task_id public.ulid, p_args jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public AS $$
@@ -183,7 +150,6 @@ BEGIN
     v_plan.tainted OR coalesce((r->>'tainted')::boolean, false));
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN

@@ -1,7 +1,3 @@
-//! Tests of the Egress Proxy relay's identity line: the kernel-table lookup, the uid mapping,
-//! and the relay around them with in-memory connections. The rows below are from the Firecracker
-//! guest kernel: client uid 20000 on port 0xBA40 connected to 127.0.0.1:3128.
-
 use std::net::{SocketAddr, SocketAddrV4};
 use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -19,21 +15,15 @@ use crate::peer_uid::{identity_line, uid_of_client, EgressIdentity, ProcTables, 
 use crate::relay::{serve_with_head, Accept, Accepted, RelayTarget, TcpEnds, HEAD_TIMEOUT};
 use crate::vsock::{BoxIo, Dial};
 
-/// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
 const BUFFER: usize = 1024;
-/// Tokio rounds a timer up to its next tick, so a deadline can lie just past its duration.
 const TIMER_TICK: Duration = Duration::from_millis(1);
 
 const HEADER: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode                                                     \n";
 const LISTENING: &str = "   0: 0100007F:0C38 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 441 1 00000000f5f94be4 100 0 0 10 0                      \n";
 const CLIENT_AGENT: &str = "   1: 0100007F:BA40 0100007F:0C38 01 00000000:00000000 00:00000000 00000000 20000        0 443 2 000000007fc1ad21 20 0 0 10 -1                     \n";
-/// The relay's own side of the same connection: the daemon's uid, whoever connected.
 const SERVER_SIDE: &str = "   2: 0100007F:0C38 0100007F:BA40 01 00000000:00000000 00:00000000 00000000     0        0 442 1 000000002f972fc5 20 0 0 10 -1                     \n";
-/// The client's row once it closed: the kernel shows uid 0 and inode 0 for a socket no process
-/// holds, whoever opened it.
 const CLIENT_CLOSED: &str = "   1: 0100007F:BA40 0100007F:0C38 05 00000000:00000000 03:0000173E 00000000     0        0 0 3 000000004aa9901b                                      \n";
-/// A root client's row.
 const CLIENT_ROOT: &str = "   1: 0100007F:BA40 0100007F:0C38 01 00000000:00000000 00:00000000 00000000     0        0 443 2 000000007fc1ad21 20 0 0 10 -1                     \n";
 
 const AGENT_LINE: &str = "MAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAV\r\n";
@@ -115,7 +105,6 @@ fn only_a_live_row_with_the_full_address_and_port_counts() {
             peer(),
             relay_end(),
         ),
-        // Connect, write and close at once must not read as root.
         (
             "closed client",
             table(&[CLIENT_CLOSED, SERVER_SIDE]),
@@ -163,11 +152,9 @@ fn a_uid_maps_to_its_line_and_any_other_uid_has_none() {
     assert_eq!(identity_line(0, "").as_deref(), Some(SYSTEM_LINE));
 }
 
-/// Scripted tables; `net_tcp` may stall its first read until released.
 struct FakeTables {
     net_tcp: io::Result<String>,
     stall: StdMutex<Option<Stall>>,
-    /// The stall ran out instead of being released: the lookup blocked the test's runtime.
     blocked_runtime: Arc<AtomicBool>,
 }
 
@@ -188,7 +175,6 @@ impl FakeTables {
 
 impl Tables for FakeTables {
     fn net_tcp(&self) -> io::Result<String> {
-        // Taken first: the lock must not be held through the stall, other lookups need it.
         let stall = self.stall.lock().unwrap().take();
         if let Some(stall) = stall {
             let _ = stall.entered.send(());
@@ -207,7 +193,6 @@ impl Tables for FakeTables {
     }
 }
 
-/// A listener fed with in-memory connections; quiet once they run out.
 struct FeedListener(Mutex<mpsc::UnboundedReceiver<Accepted>>);
 
 #[async_trait]
@@ -220,7 +205,6 @@ impl Accept for FeedListener {
     }
 }
 
-/// A target whose connections come out on a channel.
 #[derive(Debug)]
 struct FeedDial(mpsc::UnboundedSender<DuplexStream>);
 
@@ -233,7 +217,6 @@ impl Dial for FeedDial {
     }
 }
 
-/// An egress relay on scripted tables, stopped when dropped.
 struct Rig {
     conns: mpsc::UnboundedSender<Accepted>,
     upstreams: mpsc::UnboundedReceiver<DuplexStream>,
@@ -264,7 +247,6 @@ impl Rig {
         }
     }
 
-    /// A new connection into the relay, as seen by the connecting process.
     fn connect(&self, ends: Option<TcpEnds>) -> DuplexStream {
         let (near, far) = duplex(BUFFER);
         let io = Box::new(far);
@@ -272,7 +254,6 @@ impl Rig {
         near
     }
 
-    /// The next upstream connection.
     async fn upstream(&mut self) -> DuplexStream {
         tokio::time::timeout(WAIT, self.upstreams.recv())
             .await
@@ -290,7 +271,6 @@ async fn read_exactly(io: &mut DuplexStream, len: usize) -> Vec<u8> {
     got
 }
 
-/// The relay closed `client` without sending anything, and nothing was dialled.
 async fn closed_with_nothing_forwarded(what: &str, rig: &mut Rig, mut client: DuplexStream) {
     let mut buf = [0u8; 1];
     let n = tokio::time::timeout(WAIT, client.read(&mut buf))
@@ -311,7 +291,6 @@ async fn an_agent_gets_its_line_first_and_cannot_forge_another() {
     let mut client = rig.connect(Some(ends()));
     let forged =
         "MAGNET-AGENT 7ZZZZZZZZZZZZZZZZZZZZZZZZZ\r\nMAGNET-AGENT system\r\nGET / HTTP/1.1\r\n\r\n";
-    // Already buffered when the relay looks at the connection.
     client.write_all(forged.as_bytes()).await.unwrap();
 
     let mut upstream = rig.upstream().await;
@@ -385,7 +364,6 @@ async fn a_stalled_lookup_neither_stalls_others_nor_keeps_its_slot() {
     tokio::time::advance(HEAD_TIMEOUT + TIMER_TICK).await;
     closed_with_nothing_forwarded("stalled", &mut rig, stalled).await;
 
-    // Both slots would be taken if the stalled lookup still held one.
     let _third = rig.connect(Some(ends()));
     let mut upstream = rig.upstream().await;
     assert_eq!(

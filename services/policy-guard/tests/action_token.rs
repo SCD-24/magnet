@@ -1,8 +1,4 @@
-//! The action token on every ALLOW of a runtime-executed tool: fresh, race loser, replay and
-//! batch; none on messages, ASK or BLOCK; never persisted; UNAVAILABLE without a signing key.
-//! DB-gated on `DATABASE_URL`, fake clients.
 mod common;
-// Not in `common`: computer-runtime includes `common/mod.rs` by path and has no tracing-subscriber.
 #[path = "common/log_capture.rs"]
 mod log_capture;
 
@@ -18,9 +14,7 @@ use policy_guard::eval::{action_hash, HashInput};
 use policy_guard::store::{insert_decision, NewDecision, Store};
 use policy_guard::token::{unix_now, Keyring, SharedKeyring};
 
-/// The harness's `computer_decision_ttl_secs`.
 const TTL_SECS: u64 = 60;
-/// How long the racing proposal must still be waiting on the held insert.
 const STILL_WAITING: Duration = Duration::from_millis(300);
 
 async fn setup() -> Option<(Seed, Harness)> {
@@ -44,7 +38,6 @@ fn files_request(seed: &Seed) -> ActionRequest {
     req
 }
 
-/// The harness keyring's published keys as the verifier's key set.
 fn verifier_keys(h: &Harness) -> KeySet {
     let mut keys = KeySet::new();
     for k in h.deps.keyring.current().key_set(unix_now()).keys {
@@ -72,7 +65,6 @@ fn hash_of(seed: &Seed, req: &ActionRequest) -> [u8; 32] {
     action_hash(&input, &req.arguments).unwrap()
 }
 
-/// `decided_at` (unix seconds) of decision `id`, as the guard reads it.
 async fn decided_at(seed: &Seed, id: &str) -> u64 {
     let mut tx = seed.tx().await;
     let (at,): (i64,) = sqlx::query_as(
@@ -87,7 +79,6 @@ async fn decided_at(seed: &Seed, id: &str) -> u64 {
     u64::try_from(at).unwrap()
 }
 
-/// Rows of this user containing `token` in decisions, events or execution tokens.
 async fn rows_holding(seed: &Seed, token: &str) -> i64 {
     let mut tx = seed.tx().await;
     let (n,): (i64,) = sqlx::query_as(
@@ -149,7 +140,6 @@ async fn an_unattended_task_gets_a_token_that_says_so_and_an_attended_one_does_n
     let attended = propose(&h, &seed, &exec_request()).await;
     assert_eq!(attended.outcome(), Outcome::Allow);
     assert!(!claims_of(&h, &attended).una);
-    // A new request is a new decision; the flag is the proposal's own.
     let mut req = exec_request();
     req.unattended = true;
     let unattended = propose(&h, &seed, &req).await;

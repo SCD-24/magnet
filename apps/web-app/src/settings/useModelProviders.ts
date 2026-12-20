@@ -13,10 +13,6 @@ import type { ModelProviderAuthMode } from '../modelProviderTypes';
 import { usePatchState } from './usePatchState';
 
 const UNREACHABLE = "Couldn't reach the model service. Try again.";
-/**
- * Error codes with their own text: the web search key routes' codes the UI can meet (a missing
- * provider name or a subscription call cannot come from the Settings row), plus the provider ones.
- */
 type ReasonCode =
   | Exclude<WebSearchErrorCode, 'invalid_provider' | 'subscription_not_supported'>
   | 'invalid_code'
@@ -36,40 +32,27 @@ const REASON_TEXTS = {
 const REASON_TEXT: Record<string, string | undefined> = REASON_TEXTS;
 const FALLBACK = 'Something went wrong. Try again.';
 
-/** Name a key can be stored under: a model provider or the web search key. */
 export type ConnectionName = ModelProvider | WebSearchConnection;
 
 const WEB_SEARCH: WebSearchConnection = 'web-search';
 
-/** What useModelProviders returns. */
 export interface ModelProviders {
-  /** Null until the first load finishes. */
   rows: ModelProviderStatus[] | null;
-  /** Inline error text per provider. */
   errors: Partial<Record<ConnectionName, string>>;
-  /** Inline error text from subscription sign-in, per provider. */
   subErrors: Partial<Record<ModelProvider, string>>;
-  /** Web search state; null until the first load finishes. */
   webSearch: WebSearchStatus | null;
-  /** True when the first load failed. */
   loadFailed: boolean;
   status: string;
-  /** Result of the last web search key save or removal; kept apart from `status`. */
   webStatus: string;
   busy: boolean;
-  /** Provider whose sign-in link was opened and awaits a pasted code. */
   awaiting: ModelProvider | null;
   saveKey: (provider: ModelProvider, apiKey: string) => Promise<boolean>;
   startSubscription: (provider: ModelProvider) => Promise<void>;
   completeSubscription: (provider: ModelProvider, code: string) => Promise<boolean>;
   disconnect: (provider: ModelProvider) => Promise<void>;
-  /** Picks the stored credential that serves the provider; true when the backend accepted it. */
   setAuthMode: (provider: ModelProvider, authMode: ModelProviderAuthMode) => Promise<boolean>;
-  /** Stores the web search key; true when it was saved. */
   saveWebSearchKey: (apiKey: string) => Promise<boolean>;
-  /** Removes the web search key; true when it was removed. */
   removeWebSearchKey: () => Promise<boolean>;
-  /** Fetches the list again. */
   retry: () => void;
 }
 
@@ -88,11 +71,6 @@ type State = Pick<
 type Patch = (change: Partial<State>) => void;
 type Field = 'errors' | 'subErrors';
 
-/**
- * Whether any provider can serve requests right now.
- * @param rows - the loaded rows, or null when the load failed.
- * @returns readiness, or undefined when the rows are unknown.
- */
 export function readyFromRows(rows: ModelProviderStatus[] | null): boolean | undefined {
   return rows?.some((row) => row.status === 'active' || row.hasApiKey);
 }
@@ -102,11 +80,6 @@ function withError(state: State, field: Field, provider: ConnectionName, text: s
   return field === 'errors' ? { errors: next } : { subErrors: next };
 }
 
-/**
- * Turns a failure into a fix-it sentence.
- * @param error - the thrown value.
- * @returns text safe to show next to the field.
- */
 export function providerErrorText(error: unknown): string {
   const reason = error instanceof ApiError ? error.reason : '';
   return REASON_TEXT[reason] ?? FALLBACK;
@@ -134,13 +107,6 @@ function useRunner(state: State, patch: Patch, onUnauthorized: () => void) {
   };
 }
 
-/**
- * Loads provider connections and offers connect, subscription and disconnect.
- * @param api - backend client.
- * @param onUnauthorized - called when the session ended.
- * @param onChanged - called after a connect or disconnect with readiness when the rows are known.
- * @returns rows, messages and actions.
- */
 export function useModelProviders(
   api: Api,
   onUnauthorized: () => void,

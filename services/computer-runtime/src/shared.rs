@@ -1,11 +1,3 @@
-//! Shared-folder writes by an agent running in a VM: validation, authorization, presigned
-//! upload/download URLs and the persistence seam (`SharedStore`, implemented by `PgStore`).
-//!
-//! File bytes live in S3/MinIO under `shared/<user_id>/<agent_id>/<sha256>` (content addressed
-//! per uploading agent; an upload link accepts only the declared hash and length); only the
-//! metadata row (`computer.shared_file`) and one untrusted `shared_file.*` audit event per
-//! change are written here.
-
 mod backfill;
 mod error;
 mod listing;
@@ -39,23 +31,14 @@ pub use sweep::{
     RELEASE_SWEEP_INTERVAL, RELEASE_WINDOW_SECS, STALL_ALERT_SECS,
 };
 
-/// Content type when a write names none.
 pub const DEFAULT_CONTENT_TYPE: &str = "application/octet-stream";
-/// Longest accepted content type.
 const MAX_CONTENT_TYPE_BYTES: usize = 255;
-/// Page size when a request names none.
 pub const DEFAULT_PAGE: i32 = 100;
-/// Largest page.
 pub const MAX_PAGE: i32 = 500;
-/// Event types appended per change.
 pub const EVENT_WRITTEN: &str = "shared_file.written";
-/// See [`EVENT_WRITTEN`].
 pub const EVENT_MOVED: &str = "shared_file.moved";
-/// See [`EVENT_WRITTEN`].
 pub const EVENT_DELETED: &str = "shared_file.deleted";
 
-/// Fails with [`SharedError::ObjectMissing`] unless `key` exists in `objects` with exactly
-/// `size_bytes` bytes.
 pub async fn ensure_object(
     objects: &dyn ObjectStore,
     key: &str,
@@ -69,30 +52,20 @@ pub async fn ensure_object(
     }
 }
 
-/// A presigned upload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Upload {
-    /// Where to PUT the bytes.
     pub url: String,
-    /// `shared/<user_id>/<agent_id>/<sha256>`
     pub object_key: String,
-    /// Unix seconds at which `url` stops working.
     pub expires_at: i64,
 }
 
-/// A page of the change feed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Changes {
-    /// Changes with their download URL (empty for a tombstone or a key outside the user's
-    /// prefix).
     pub files: Vec<(Change, String)>,
-    /// Cursor to continue from.
     pub next_cursor: String,
-    /// Unix seconds at which the URLs stop working.
     pub expires_at: i64,
 }
 
-/// The shared-file service.
 pub struct SharedFiles {
     vms: Arc<dyn VmStore>,
     store: Arc<dyn SharedStore>,
@@ -120,7 +93,6 @@ fn expected_of(v: Option<i32>) -> Result<Option<i32>, SharedError> {
 }
 
 impl SharedFiles {
-    /// Creates the service; without `objects`, every call fails with `Unavailable`.
     #[must_use]
     pub fn new(
         vms: Arc<dyn VmStore>,
@@ -139,17 +111,12 @@ impl SharedFiles {
         }
     }
 
-    /// Holds put, commit, move and delete to `scope` (here [`SyncWriteScope::Off`] until set;
-    /// the runtime passes its configured scope, [`SyncWriteScope::Enforce`] by default).
     #[must_use]
     pub fn with_write_scope(mut self, scope: SyncWriteScope) -> Self {
         self.write_scope = scope;
         self
     }
 
-    /// Refuses a write to the stored `path` that the write scope keeps from the caller (see
-    /// [`check_write`]): `OutsideAgentFolder`, whose `path_outside_agent_folder` the VM daemon
-    /// answers by moving the file to the writer's `misplaced/` folder.
     async fn check_scope(&self, c: &Caller, path: &str) -> Result<(), SharedError> {
         if self.write_scope == SyncWriteScope::Off {
             return Ok(());
@@ -161,9 +128,6 @@ impl SharedFiles {
         self.objects.as_ref().ok_or(SharedError::Unavailable)
     }
 
-    /// The caller's VM must belong to the user, host an open desktop of the agent and be a
-    /// shared VM or, for an isolated VM, the agent's stored `shared_enabled` setting must be on
-    /// right now (read live, so turning it off denies the very next call).
     async fn authorize(&self, c: &Caller) -> Result<(), SharedError> {
         let vm = self
             .vms
@@ -199,7 +163,6 @@ impl SharedFiles {
         })
     }
 
-    /// Validates a write and presigns its upload; changes nothing in the database.
     pub async fn put(
         &self,
         c: &Caller,
@@ -229,7 +192,6 @@ impl SharedFiles {
         })
     }
 
-    /// Records an uploaded object as the file at `path`.
     pub async fn commit(
         &self,
         c: &Caller,
@@ -246,15 +208,12 @@ impl SharedFiles {
         let objects = self.objects()?;
         let key = object_key(&c.user_id, &c.agent_id, sha256);
         let now = self.clock.now_secs();
-        // Early, lock-free check: refuses a missing upload before a transaction is opened. The
-        // store repeats it under the per-user lock.
         ensure_object(objects.as_ref(), &key, size_bytes, now).await?;
         self.store
             .commit(c, &file, expected, self.quota, objects.as_ref(), now)
             .await
     }
 
-    /// Renames a file.
     pub async fn rename(
         &self,
         c: &Caller,
@@ -273,7 +232,6 @@ impl SharedFiles {
         self.store.rename(c, &from, &to, expected).await
     }
 
-    /// Deletes a file.
     pub async fn delete(
         &self,
         c: &Caller,
@@ -287,7 +245,6 @@ impl SharedFiles {
         self.store.remove(c, &path, expected).await
     }
 
-    /// Changes after `cursor` in commit order, with download URLs for live files.
     pub async fn changes(
         &self,
         c: &Caller,

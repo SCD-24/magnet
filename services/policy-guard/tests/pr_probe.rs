@@ -1,6 +1,3 @@
-//! The Guard's own head and base probes before a pull-request call leaves, through the public
-//! handler with a recording executor (DB-gated on `DATABASE_URL`; the registry, the executor and
-//! the judge are fakes).
 mod common;
 
 use std::sync::Arc;
@@ -20,7 +17,6 @@ const MERGE_TOOL: &str = "mcp_code_merge";
 const BASE_1: &str = "cccccccccccccccccccccccccccccccccccccccc";
 const BASE_2: &str = "dddddddddddddddddddddddddddddddddddddddd";
 
-/// A fixture whose dev tools have their roles and whose executor records every request.
 async fn fixture() -> Option<(Fixture, Arc<RecordingExec>)> {
     let mut f = Fixture::new(GateMode::Off).await?;
     f.h.risk.dev_roles.set(OPEN_TOOL, "open_pr");
@@ -65,15 +61,12 @@ fn assert_ask(out: &ActionOutcome) {
     );
 }
 
-/// The fixture agent requires the gate; a plan on the branch passed on `COMMIT_A` against
-/// `BASE_1`, and `COMMIT_A` was seen pushed to the branch. Returns the plan id.
 async fn gated_plan(f: &Fixture) -> String {
     f.seed.require_gate(true).await;
     pushed(f, COMMIT_A).await;
     passed_plan(f).await
 }
 
-/// The Guard saw `commit` pushed to the plan's branch.
 async fn pushed(f: &Fixture, commit: &str) {
     let update = RefUpdate {
         r#ref: format!("refs/heads/{BRANCH}"),
@@ -93,7 +86,6 @@ async fn passed_plan(f: &Fixture) -> String {
     plan
 }
 
-/// Proposes `req`, approves its ASK and proposes it again.
 async fn approved(f: &Fixture, req: &ActionRequest) -> ActionOutcome {
     assert_ask(&f.propose(req.clone()).await);
     f.seed
@@ -180,7 +172,6 @@ async fn a_moved_base_or_another_base_branch_blocks_the_call() {
     assert_eq!(rec.names(), [BRANCH_PROBE, BASE_PROBE]);
     let sent = rec.sent.lock().unwrap().clone();
     assert_eq!(envelope(&sent[1])["params"]["arguments"]["branch"], "main");
-    // The code host gets the base as written: only the plan's exact base counts as the plan's.
     for base in ["develop", "origin/main", "refs/heads/main"] {
         rec.sent.lock().unwrap().clear();
         let out = approved(&f, &open_call(&f, OWNER, base)).await;
@@ -217,7 +208,6 @@ async fn auto_sends_the_call_after_the_gates_head_with_no_approval() {
     f.seed.cleanup_dev().await;
 }
 
-/// A call that ran taints its task, so the asks are proposed on a task that ran nothing.
 #[tokio::test]
 async fn auto_asks_on_another_head_or_a_failed_probe_and_sends_nothing() {
     let Some((f, rec)) = fixture().await else {
@@ -377,11 +367,8 @@ async fn a_merge_is_blocked_on_a_newer_head_another_base_or_a_head_other_than_ap
     f.seed.cleanup_dev().await;
 }
 
-// ---- work items linked to the pull request (migration 0267) ----
-
 const PR_NUMBER: i32 = 7;
 
-/// A not done item of the fixture's user, pinned to `pinned`, linked to the call's pull request.
 fn item(f: &Fixture, pinned: Option<&'static str>) -> LinkedItem {
     LinkedItem {
         user: f.seed.user.clone(),
@@ -391,7 +378,6 @@ fn item(f: &Fixture, pinned: Option<&'static str>) -> LinkedItem {
     }
 }
 
-/// The merge `merge_call` names, approved: the merge is allowed unless a check stops it.
 async fn merged(f: &Fixture) -> ActionOutcome {
     approved(f, &merge_call(f)).await
 }
@@ -445,8 +431,6 @@ async fn a_linked_item_makes_the_probe_run_for_a_user_with_no_gated_agent() {
     let Some((f, rec)) = fixture().await else {
         return;
     };
-    // No require_gate: this is the user `a_merge_for_a_user_without_a_gated_agent_sends_no_probe`
-    // covers, and without a linked item that test still sees no probe.
     f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
     rec.pull(COMMIT_B, BRANCH, "main");
     assert_block(&merged(&f).await, "work_item_ref_mismatch");
@@ -460,22 +444,18 @@ async fn an_item_that_does_not_apply_leaves_the_merge_as_it_was() {
         return;
     };
     let others = [
-        // No pinned ref.
         LinkedItem {
             pinned: None,
             ..item(&f, None)
         },
-        // Done.
         LinkedItem {
             state: "done",
             ..item(&f, Some(COMMIT_A))
         },
-        // Another tenant's item on the same pull request.
         LinkedItem {
             user: OTHER_TENANT.into(),
             ..item(&f, Some(COMMIT_A))
         },
-        // Another pull request number, and another repository.
         LinkedItem {
             pr: (REPO_KEY, PR_NUMBER + 1),
             ..item(&f, Some(COMMIT_A))
@@ -491,7 +471,6 @@ async fn an_item_that_does_not_apply_leaves_the_merge_as_it_was() {
     rec.pull(COMMIT_B, BRANCH, "main");
     let out = merged(&f).await;
     assert_eq!(out.outcome(), Outcome::Allow, "{out:?}");
-    // No probe: nothing applied, and no gated agent either.
     assert_eq!(rec.names(), [MERGE_TOOL]);
     f.seed.cleanup_dev().await;
 }
@@ -542,7 +521,6 @@ async fn a_merge_that_does_not_name_its_repository_readably_is_blocked_for_a_lin
         return;
     };
     f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
-    // The number is fine; the owner or the repository is missing, not a string, or not a name.
     for args in [
         json!({"number": 7, "repo": REPO}),
         json!({"number": 7, "owner": OWNER}),
@@ -569,7 +547,6 @@ async fn a_gated_merge_with_a_matching_linked_item_is_decided_by_the_gate_as_bef
     gated_plan(&f).await;
     f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
     rec.commit(BASE_PROBE, BASE_1);
-    // The item and the gate agree: sent, with the one head probe at dispatch (and one at the ask).
     rec.pull(COMMIT_A, BRANCH, "main");
     let req = merge_call(&f);
     assert_ask(&f.propose(req.clone()).await);
@@ -585,11 +562,8 @@ async fn a_gated_merge_with_a_matching_linked_item_is_decided_by_the_gate_as_bef
     f.seed.cleanup_dev().await;
 }
 
-// ---- the verified head is sent as the merge's expected head ----
-
 const HEAD_ARG: &str = "expectedHeadSha";
 
-/// A merge by the gated user, approved at `COMMIT_A`, on a catalogue that names `HEAD_ARG`.
 async fn gated_merge(f: &Fixture, rec: &RecordingExec, req: &ActionRequest) -> ActionOutcome {
     gated_plan(f).await;
     rec.pull(COMMIT_A, BRANCH, "main");
@@ -597,7 +571,6 @@ async fn gated_merge(f: &Fixture, rec: &RecordingExec, req: &ActionRequest) -> A
     approved(f, req).await
 }
 
-/// The last request the executor got, which is the merge.
 fn merge_sent(rec: &RecordingExec) -> guard_proto::guard::v1::ExecuteRequest {
     let sent = rec.sent.lock().unwrap().clone();
     let last = sent.last().unwrap().clone();
@@ -630,14 +603,12 @@ async fn a_gated_merge_sends_the_probed_head_as_the_expected_head_under_the_body
         sent_arguments(&sent),
         json!({"expectedHeadSha": COMMIT_A, "number": 7, "owner": OWNER, "repo": REPO})
     );
-    // The token binds the body that was sent; the action hash is the agent's call as proposed.
     let claims = claims_of(&sent.execution_token);
     assert_eq!(
         claims.bh.as_deref(),
         Some(exec_token::body_hash(&sent.request_body).as_str())
     );
     assert_eq!(sent.arguments, req.arguments);
-    // The note of the outcome says which head was sent; the agent's arguments are not rewritten.
     let notes = f.seed.task_events("tool.outcome").await;
     let note = notes.last().unwrap();
     assert_eq!(note["expectedHeadSha"], COMMIT_A);
@@ -702,7 +673,6 @@ async fn a_merge_with_no_gate_and_no_pinned_item_is_sent_exactly_as_proposed() {
         return;
     };
     f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
-    // A linked item with no pinned ref does not make the Guard verify anything either.
     f.seed.add_linked_item(&item(&f, None)).await;
     let req = merge_call(&f);
     let out = approved(&f, &req).await;
@@ -795,7 +765,6 @@ async fn an_uppercase_full_expected_head_equals_the_probed_head_and_the_lowercas
         sent_arguments(&merge_sent(&rec)),
         json!({"expectedHeadSha": COMMIT_A, "number": 7, "owner": OWNER, "repo": REPO})
     );
-    // The call as proposed keeps the agent's spelling.
     assert_eq!(merge_sent(&rec).arguments, req.arguments);
     let notes = f.seed.task_events("tool.outcome").await;
     assert_eq!(notes.last().unwrap()["expectedHeadSha"], COMMIT_A);
@@ -810,7 +779,6 @@ async fn a_user_with_no_gate_whose_linked_item_pins_a_head_is_blocked_on_another
     f.h.risk.dev_roles.set_head_sha_arg(Some(HEAD_ARG));
     f.seed.add_linked_item(&item(&f, Some(COMMIT_A))).await;
     rec.pull(COMMIT_A, BRANCH, "main");
-    // Another commit, and a prefix of the right one: neither is the probed head.
     let short = COMMIT_A[..7].to_string();
     for sent_head in [
         COMMIT_B.to_string(),

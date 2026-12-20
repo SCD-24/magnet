@@ -18,9 +18,6 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 
-// deploy/get.sh: download (file:// here, never the network), sha256 check, safe unpack, run install.sh.
-// The tarballs are built here around a stub deploy/install.sh that records its arguments. This does not
-// test GitHub, TLS or the real installer.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const GET = join(root, 'deploy/get.sh');
 const tmpDirs = [];
@@ -40,7 +37,6 @@ pwd >"$PWD/install-cwd.txt"
 exit "\${STUB_EXIT:-0}"
 `;
 
-/** A release tarball: top/deploy/install.sh (stub) plus extras. `mutate(treeDir)` can add bad members. */
 function release({
   top = 'magnet-v1',
   withInstaller = true,
@@ -52,7 +48,7 @@ function release({
   mkdirSync(join(tree, 'deploy'), { recursive: true });
   if (withInstaller) {
     writeFileSync(join(tree, 'deploy/install.sh'), STUB);
-    chmodSync(join(tree, 'deploy/install.sh'), 0o644); // like an archive that lost the mode
+    chmodSync(join(tree, 'deploy/install.sh'), 0o644);
   }
   writeFileSync(join(tree, 'README.md'), 'x');
   mutate(tree);
@@ -63,7 +59,6 @@ function release({
   assert.equal(r.status, 0, r.stderr);
   return { dir, tarball, hash: sha(tarball) };
 }
-/** A gzip tarball built by hand, so it can hold a hardlink whose target names no member (tar(1) cannot make one). */
 function rawTarball(entries) {
   const blocks = [];
   for (const { name, type = '0', linkname = '', body = '' } of entries) {
@@ -247,7 +242,6 @@ describe('deploy/get.sh', () => {
     const rel = release();
     const evil = release({ mutate: (t) => writeFileSync(join(t, 'EVIL'), 'x') });
     const out = outDir();
-    // A fake `cp` stands in for the moment right after the copy: it copies, then swaps the caller's file.
     const bin = join(scratch(), 'bin');
     mkdirSync(bin);
     const realCp = spawnSync('which', ['cp'], { encoding: 'utf8' }).stdout.trim();
@@ -343,11 +337,7 @@ describe('deploy/get.sh', () => {
         { mutate: (t) => symlinkSync('../../x', join(t, 'evil')) },
         /link .* outside/,
       ],
-      [
-        'a second top-level entry',
-        { mutate: () => {}, tarArgs: [] },
-        null, // built separately below
-      ],
+      ['a second top-level entry', { mutate: () => {}, tarArgs: [] }, null],
     ];
     for (const [name, opts, message] of cases) {
       if (!message) continue;
@@ -372,7 +362,6 @@ describe('deploy/get.sh', () => {
       });
     }
 
-    // The listing is checked before anything is written, so the refusal comes with nothing on disk.
     const linkCases = [
       ['a symlink to an absolute path', { type: '2', linkname: '/etc/passwd' }],
       ['a symlink that climbs out', { type: '2', linkname: 'a/../../x' }],
@@ -398,7 +387,6 @@ describe('deploy/get.sh', () => {
         { name: 'magnet-v1/deploy/install.sh', body: STUB },
         { name: 'magnet-v1/evil', type: '1', linkname: '../../x' },
       ]);
-      // A fake tar that is "translated" unless it runs with LC_ALL=C: it prints ` Verknüpfung zu ` for ` link to `.
       const bin = join(scratch(), 'bin');
       mkdirSync(bin);
       const realTar = spawnSync('which', ['tar'], { encoding: 'utf8' }).stdout.trim();

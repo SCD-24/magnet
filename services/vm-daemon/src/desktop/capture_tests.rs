@@ -1,6 +1,3 @@
-//! Tests of the `ui_tree` and `screenshot` inputs, of the observation after an input, and of
-//! the X cookie every client presents.
-
 use serde_json::{json, Value};
 use tokio::time::Instant;
 
@@ -16,7 +13,6 @@ use crate::error::DesktopError;
 use crate::host::{FakeHost, LimitedReply};
 use crate::shared::VmKind;
 
-/// The `runuser ... env -i` prefix every helper of `AGENT` on display 3 starts with.
 pub(super) fn helper_prefix(m: &DesktopManager) -> Vec<String> {
     strings(&[
         "-u",
@@ -224,7 +220,6 @@ async fn every_x_client_of_an_agent_presents_its_own_cookie_and_never_another_ag
             ("ui_tree", vec![]),
             ("screenshot", vec![]),
         ] {
-            // The canned reply fits only one of ui_tree / screenshot; the call is what counts.
             let _ = m.agent_input(agent, display, kind, &args).await;
         }
         let own = format!("XAUTHORITY=/run/magnet/{user}/Xauthority");
@@ -260,7 +255,6 @@ async fn every_x_client_of_an_agent_presents_its_own_cookie_and_never_another_ag
     )));
 }
 
-/// The command line of `AGENT`'s helper in `mode` on display 3, up to the mode's arguments.
 pub(super) fn mode_line(m: &DesktopManager, mode: &str) -> String {
     format!(
         "runuser {} python3 -I -c {UI_TREE_SCRIPT} {mode}",
@@ -268,7 +262,6 @@ pub(super) fn mode_line(m: &DesktopManager, mode: &str) -> String {
     )
 }
 
-/// Makes `AGENT`'s helper in `mode` print `json`.
 pub(super) fn reply_mode(host: &FakeHost, m: &DesktopManager, mode: &str, json: &Value) {
     let reply = LimitedReply {
         stdout: json.to_string().into_bytes(),
@@ -277,7 +270,6 @@ pub(super) fn reply_mode(host: &FakeHost, m: &DesktopManager, mode: &str, json: 
     host.reply_limited(&mode_line(m, mode), reply);
 }
 
-/// `set_value` at 5,6 to `7`, with the element set as a slider.
 async fn set_slider(host: &FakeHost, m: &DesktopManager) -> Value {
     let ok = json!({"ok": true, "role": "slider", "name": "Volume", "value_after": "7.0"});
     reply_mode(host, m, "set_value", &ok);
@@ -372,7 +364,6 @@ fn a_hostile_focus_field_is_cut_before_redaction_and_fast() {
         start.elapsed()
     );
     assert!(out.chars().count() <= FIELD_MAX_CHARS, "{}", out.len());
-    // A secret split by the input cut is gone whole.
     let split = json!(format!(
         "{}ghp_abcdefghijklmnopqrstuvwxyz0123456789",
         "x ".repeat(FIELD_MAX_CHARS * 2 - 3)

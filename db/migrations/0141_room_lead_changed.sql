@@ -1,12 +1,3 @@
--- Owning component: operational-store (adds the room.lead_changed event type to two
--- event_log.event policies; additive, idempotent). Each policy is re-created from its newest
--- definition with every predicate kept and only the new type added.
--- 1. platform_api_room_events_insert_types (0124): Platform API also appends room.lead_changed
---    (user trust, source platform-api) when a room's lead leaves and the earliest-joined
---    remaining member becomes lead.
--- 2. scheduler_subscriber_read (0136): room.lead_changed is platform-internal, so it joins the
---    NOT IN list (keep it in step with EVENT_TYPES in packages/runtime-contracts/src/index.ts).
-
 DROP POLICY IF EXISTS platform_api_room_events_insert_types ON event_log.event;
 CREATE POLICY platform_api_room_events_insert_types ON event_log.event
   AS RESTRICTIVE FOR INSERT TO platform_api_room_events

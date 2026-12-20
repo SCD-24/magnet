@@ -20,15 +20,10 @@ import type { PinnedDocMsg } from './retrieval/pins.js';
 import { selectTurns } from './thread-turns.js';
 import type { TurnRow } from './thread-turns.js';
 
-/** Default number of turns returned when max_turns is unset. */
 export const DEFAULT_MAX_TURNS = 20;
-/** Upper bound on max_turns. */
 export const MAX_TURNS_CAP = 50;
-/** Maximum memory items returned. */
 export const MAX_MEMORY_ITEMS = 20;
-/** Longest task text the ranking uses, in UTF-16 code units. */
 export const MAX_QUERY_CHARS = 2000;
-/** agent-runtime is the only caller of MemoryContext. */
 export const CONTEXT_CALLERS = [spiffeId('agent-runtime')] as const;
 
 export const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
@@ -41,7 +36,6 @@ const userIdSchema = z.string().superRefine((id, ctx) => {
   });
 });
 const requestSchema = z.object({ userId: userIdSchema, agentId: ulid, threadId: ulid });
-/** The stored origin column; a malformed value reads as none: origin is display data only. */
 const storedOrigin = z
   .array(z.object({ host: z.string(), firstSeen: z.string(), via: z.string() }))
   .catch([]);
@@ -60,20 +54,14 @@ interface Request {
   query: string;
 }
 
-/** What ranking the memory items by the task's text needs; absent means the flag is off. */
 export interface ContextDeps {
-  /** The retrieval view of the configuration: the flag and the deployment's embedding model. */
   readonly retrieval: RetrievalSettings;
-  /** The embedding client; undefined means the ranking is keyword-only. */
   readonly embedder: Embedder | undefined;
   readonly logger: Logger;
-  /** Replaces rankedItems of retrieval/context-rank.ts (tests). */
   readonly rank?: typeof rankedItems;
-  /** Replaces pinnedFor of retrieval/pins.ts (tests). */
   readonly pinned?: typeof pinnedFor;
 }
 
-/** One flagged build: the cut query, its vector, and whether a failure was logged already. */
 interface Ranking {
   readonly deps: ContextDeps;
   readonly userId: string;
@@ -109,7 +97,6 @@ async function selectItems(c: pg.PoolClient, agentId: string): Promise<ItemRow[]
   return res.rows;
 }
 
-/** Logs the first ranking failure of a build; the error's label only, never the query. */
 function noteFailure(ranking: Ranking, err: unknown): void {
   if (ranking.failed) return;
   ranking.failed = true;
@@ -117,7 +104,6 @@ function noteFailure(ranking: Ranking, err: unknown): void {
   ranking.deps.logger.warn(meta, 'context ranking failed; memory items by recency');
 }
 
-/** The query's vector with the user's wanted model; undefined without a model or embedder. */
 async function queryVector(pool: pg.Pool, ranking: Ranking): Promise<QueryVector | undefined> {
   const { deps, userId, query } = ranking;
   if (query === '' || deps.embedder === undefined) return undefined;
@@ -127,10 +113,6 @@ async function queryVector(pool: pg.Pool, ranking: Ranking): Promise<QueryVector
   return vector === undefined ? undefined : { model: model.name, vector };
 }
 
-/**
- * The ranking of a flagged build. The embedding call runs here, before the context transaction
- * opens; a failure leaves the ranking keyword-only.
- */
 async function startRanking(
   pool: pg.Pool,
   deps: ContextDeps,
@@ -147,7 +129,6 @@ async function startRanking(
   return ranking;
 }
 
-/** Runs `fn` under a savepoint; a failure is rolled back to it, logged, and gives `fallback`. */
 async function guarded<T>(
   c: pg.PoolClient,
   ranking: Ranking,
@@ -166,10 +147,6 @@ async function guarded<T>(
   }
 }
 
-/**
- * The memory items: by recency with the flag off or without a query, else ranked by the query.
- * With the flag on the user is made indexed first. Any ranking failure falls back to recency.
- */
 async function memoryItems(
   c: pg.PoolClient,
   agentId: string,
@@ -183,11 +160,6 @@ async function memoryItems(
   return (await guarded(c, ranking, run, undefined)) ?? selectItems(c, agentId);
 }
 
-/**
- * The agent's pinned documents, read in their own transaction after the context one so that a
- * failed read never aborts the turns and memory items. A failure is logged by its label only,
- * never with pin text, and gives no pins: a context build never fails because of them.
- */
 async function readPins(
   pool: pg.Pool,
   deps: ContextDeps,
@@ -204,10 +176,6 @@ async function readPins(
   }
 }
 
-/**
- * The BuildContextResponse fields of a build; `pinned` is undefined exactly when the flag is off.
- * It is then left out, which the client reads as an empty list.
- */
 function toResponse(
   turns: readonly TurnRow[],
   items: readonly ItemRow[],
@@ -228,13 +196,6 @@ function toResponse(
   };
 }
 
-/**
- * Build the MemoryContext RPC handlers (RLS-scoped per user; agent-runtime only).
- * @param pool - pg pool used for all queries.
- * @param deps - the retrieval settings, the embedding client and a logger; absent means the
- *   flag is off. With the flag on the agent's pinned documents come back with their taint.
- * @returns handler implementations for the MemoryContext service.
- */
 export function createContextHandlers(pool: pg.Pool, deps?: ContextDeps) {
   return {
     async buildContext(req: Request, ctx: HandlerContext) {
@@ -252,12 +213,6 @@ export function createContextHandlers(pool: pg.Pool, deps?: ContextDeps) {
   };
 }
 
-/**
- * Register the MemoryContext service on a Connect router.
- * @param router - router to register on.
- * @param pool - pg pool backing the handlers.
- * @param deps - the retrieval deps; absent means the flag is off.
- */
 export function registerContext(router: ConnectRouter, pool: pg.Pool, deps?: ContextDeps): void {
   router.service(MemoryContext, createContextHandlers(pool, deps));
 }

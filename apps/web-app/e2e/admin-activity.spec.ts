@@ -22,7 +22,6 @@ const NEWEST = [
 ];
 const OLDER = [decision('d3', '2025-05-12T08:00:00.000Z', { person: party('kim') })];
 
-/** Answers the decisions list: the newest page, then the older one for the cursor. */
 async function stubDecisions(page: Page): Promise<void> {
   await page.route('**/v1/admin/decisions*', (route) => {
     const cursor = new URL(route.request().url()).searchParams.get('cursor');

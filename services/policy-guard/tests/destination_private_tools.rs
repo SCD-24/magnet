@@ -1,5 +1,3 @@
-//! The destination gate's research-only exception: what counts as a private-data tool comes from
-//! the tool catalogue, never from a tool's name.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -56,7 +54,6 @@ async fn the_catalogue_decides_what_is_private_by_data_not_by_name() {
     }
 }
 
-/// A user's own `http` tool with one read action on an outside domain.
 async fn insert_read_connector(seed: &common::Seed, id: &str) {
     let mut tx = seed.tx().await;
     sqlx::query("INSERT INTO tools.tool (id, owner_id, kind) VALUES ($1, $2::text, 'http')")

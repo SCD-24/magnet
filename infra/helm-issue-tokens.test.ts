@@ -15,12 +15,6 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { fakeVault } from './helm-issue-tokens-harness.js';
 
-/**
- * #819 (ADR 0002), Helm: infra/vault/helm-issue-tokens.sh issues the three per-service tokens, records each
- * token's accessor (in the same KV write and in a ledger outside magnet/*) and revokes the tokens they
- * replace by accessor. A stand-in `vault` CLI keeps its state in files, so the real script runs end to end
- * without a Vault server. Nothing here talks to a real Vault.
- */
 const path = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url));
 const SCRIPT = path('./vault/helm-issue-tokens.sh');
 const POLICY_DIR = path('./vault/policies');
@@ -51,21 +45,18 @@ const stored = (svc: string, version?: number): string =>
   kvKey(`magnet/${svc}/vault`, 'token', version);
 const storedAccessor = (svc: string, version?: number): string =>
   kvKey(`magnet/${svc}/vault`, 'accessor', version);
-/** The accessors the ledger holds for a service (the current version of its `pending` key). */
 const ledger = (svc: string): string[] =>
   existsSync(kvDir(`${LEDGER}/${svc}`))
     ? kvKey(`${LEDGER}/${svc}`, 'pending').split('\n').filter(Boolean)
     : [];
 const accessorOf = (token: string): string =>
   readFileSync(join(state, `acc.${token}`), 'utf8').trim();
-/** Seed an entry the way an operator did before accessors were recorded: a stored token that is valid in Vault. */
 const seed = (svc: string, token: string): void => {
   const p = `magnet/${svc}/vault`;
   mkdirSync(join(kvDir(p), String(currentVersion(p) + 1)), { recursive: true });
   const n = currentVersion(p) + 1;
   writeFileSync(join(kvDir(p), String(n), 'token'), `${token}\n`);
   writeFileSync(join(kvDir(p), 'current'), `${n}\n`);
-  // The same legacy token may sit in all three entries; it is one token with one accessor.
   if (!lines('tokens').includes(token)) {
     const accessor = token === OLD_SHARED ? 'acc-shared-seed' : `acc-legacy-${svc}`;
     register(token, accessor, 'true', 'default,magnet-services', 'token-magnet-services');
@@ -96,7 +87,6 @@ const setMeta = (accessor: string, orphan: string, policies: string, display: st
   );
 const flag = (name: string, text = ''): void => writeFileSync(join(state, name), text);
 const revokedAccessors = (): string[] => lines('revoked.log');
-/** No token value that ever existed (or the operator or old shared token) is in the output or the call log. */
 const expectNoTokenValues = (res: { stdout: string; stderr: string }): void => {
   const all = `${res.stdout}\n${res.stderr}\n${calls().join('\n')}`;
   for (const t of [...lines('ever'), OPERATOR, OLD_SHARED]) expect(all).not.toContain(t);
@@ -152,7 +142,6 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
       expect(storedAccessor(svc)).toBe(`acc-${i + 1}`);
       expect(storedAccessor(svc)).toBe(accessorOf(stored(svc)));
       expect(ledger(svc)).toEqual([`acc-${i + 1}`]);
-      // One KV version holds both keys; the ledger is outside magnet/*, which External Secrets reads.
       expect(existsSync(kvDir(`magnet/${svc}/vault`))).toBe(true);
       expect(existsSync(join(kvDir(`magnet/${svc}/vault`), '1', 'accessor'))).toBe(true);
       expect(existsSync(kvDir(`magnet/${LEDGER}/${svc}`))).toBe(false);
@@ -173,7 +162,6 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     const ledgerPuts = calls().filter((c) => c.startsWith('kv put') && c.includes('magnet-ops/'));
     expect(ledgerPuts.filter((c) => c.includes('-cas=0'))).toHaveLength(3);
     expect(ledgerPuts.filter((c) => c.includes('-cas=1'))).toHaveLength(3);
-    // A lost race (the version moved after the read) is refused by the store, not overwritten.
     expect(ledgerPuts.every((c) => /-cas=\d/.test(c))).toBe(true);
   });
 
@@ -246,7 +234,6 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     expect(lines('tokens')).toEqual([OPERATOR]);
     expect(revokedAccessors()).toEqual(['acc-1']);
     expect(calls().filter((c) => c.startsWith('token create'))).toHaveLength(1);
-    // A token that was not stored is not put in the ledger.
     expect(ledger('model-gateway')).toEqual([]);
     expectNoTokenValues(res);
   });
@@ -259,9 +246,7 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     expect(res.stderr).toContain('could not store');
     expect(res.stderr).toContain('still valid');
     expect(res.stderr).not.toContain('it was revoked again');
-    // The accessor is printed, so the operator can paste the revoke command (the token value never is).
     expect(res.stderr).toContain('vault token revoke -accessor acc-1');
-    // The Vault CLI rejects -mode=orphan together with -accessor, so the message must not offer it.
     expect(res.stderr).not.toContain('-mode=orphan');
     expect(lines('tokens')).toHaveLength(2);
     expect(ledger('model-gateway')).toEqual([]);
@@ -275,7 +260,6 @@ describe('infra/vault/helm-issue-tokens.sh issue', () => {
     expect(res.stderr).toContain('accessor acc-1');
     expect(res.stderr).toContain('ledger');
     expect(res.stderr).toContain('stored at magnet/model-gateway/vault and valid');
-    // The token is stored and may be in use: it is not revoked.
     expect(calls().some((c) => c.includes('auth/token/revoke'))).toBe(false);
     expect(lines('tokens')).toContain(stored('model-gateway'));
     expect(storedAccessor('model-gateway')).toBe('acc-1');
@@ -379,12 +363,10 @@ describe('infra/vault/helm-issue-tokens.sh revoke-previous', () => {
     const lost = stored('model-gateway', 1);
     expect(run('issue').status).toBe(0);
     expect(run('issue').status).toBe(0);
-    // Versions 1 and 2 of model-gateway were destroyed: their tokens are still valid in Vault.
     rmSync(join(kvDir('magnet/model-gateway/vault'), '1'), { recursive: true });
     rmSync(join(kvDir('magnet/model-gateway/vault'), '2'), { recursive: true });
     const res = run('revoke-previous');
     expect(res.status, res.stderr).toBe(0);
-    // The two unreadable versions are still reported (the ledger found their tokens, the script cannot know).
     expect(res.stderr).toContain('WARNING');
     expect(res.stderr).toContain('version 1 of magnet/model-gateway/vault');
     expect(res.stderr).toContain('2 older KV version(s)');
@@ -475,7 +457,6 @@ describe('infra/vault/helm-issue-tokens.sh revoke-previous', () => {
       expect(revokedAccessors()).not.toContain(odd);
       expect(lines('tokens')).toContain('tok-1-magnet-model-gateway');
       expect(lines('tokens')).not.toContain('tok-2-magnet-oauth-broker');
-      // It stays in the ledger: it was not revoked.
       expect(ledger('model-gateway')).toEqual([odd, 'acc-4']);
       expectNoTokenValues(res);
     },
@@ -504,7 +485,6 @@ describe('infra/vault/helm-issue-tokens.sh revoke-previous', () => {
   it('counts an invalid accessor as already gone, drops it from the ledger and exits 0', () => {
     expect(run('issue').status).toBe(0);
     expect(run('issue').status).toBe(0);
-    // The first tokens expired in Vault: their accessors are no longer valid.
     writeFileSync(
       join(state, 'tokens'),
       `${[OPERATOR, ...SERVICES.map((s) => stored(s))].join('\n')}\n`,
@@ -546,7 +526,6 @@ describe('infra/vault/helm-issue-tokens.sh revoke-previous', () => {
       expect(ledger('model-gateway')).toEqual(['acc-1', 'acc-4']);
       expect(lines('tokens')).toContain('tok-1-magnet-model-gateway');
       expectNoTokenValues(res);
-      // Once the lookup works again, the same run revokes them: nothing was lost by failing.
       rmSync(join(state, 'lookup-accessor-fails'));
       const again = run('revoke-previous');
       expect(again.status, again.stderr).toBe(0);
@@ -598,7 +577,6 @@ describe('infra/vault/helm-issue-tokens.sh revoke-previous', () => {
     expect(run('issue').status).toBe(0);
     expect(run('issue').status).toBe(0);
     rmSync(join(state, 'calls.log'));
-    // The stand-in kills the operator token at the first lookup of an accessor.
     flag('kill-operator-on-lookup');
     const res = run('revoke-previous');
     expect(res.status).toBe(1);
@@ -663,7 +641,6 @@ describe('static wiring', () => {
     expect(sh.startsWith('#!/bin/sh\n')).toBe(true);
     expect(sh).toMatch(/^set -eu$/m);
     expect(sh).not.toMatch(/echo[^\n]*\$(token|now|prev|candidate|old_shared)\b/);
-    // The JSON of token create and lookup holds the token: it stays in a variable.
     expect(sh).not.toMatch(/echo[^\n]*\$(created|info|op_json|aot_out|lookup_err)\b/);
     expect(sh).not.toMatch(/printf[^\n]*\$(created|info|op_json|aot_out)\b[^\n|]*>&2/);
     expect(sh).not.toMatch(/-field=token[^\n]*\|\s*tee/);
@@ -671,7 +648,6 @@ describe('static wiring', () => {
 
   it('never passes a token as an argument to vault (it would show in ps)', () => {
     expect(sh).not.toMatch(/vault token (revoke|lookup)(?! -accessor| -self)/);
-    // `vault token revoke -mode=orphan -accessor` is rejected by the Vault CLI (#819).
     expect(sh).not.toMatch(/-mode=orphan\s+-accessor|-accessor\s+\S+\s+-mode=orphan/);
     expect(sh).not.toMatch(/auth\/token\/revoke token=/);
     expect(sh).not.toMatch(/auth\/token\/lookup token=[^-]/);
@@ -681,7 +657,6 @@ describe('static wiring', () => {
 
   it('reads the accessor and the JSON from vault in the variables only', () => {
     expect(sh).toMatch(/vault token create [^\n]*-format=json/);
-    // A ledger line is removed as a fixed string: an accessor may hold a '.', which a regex would read as any character.
     expect(sh).toMatch(/grep -vxF -e "\$2"/);
     expect(sh).toMatch(/vault write -format=json auth\/token\/lookup token=-/);
     expect(sh).toMatch(/vault write -format=json auth\/token\/lookup-accessor accessor=/);

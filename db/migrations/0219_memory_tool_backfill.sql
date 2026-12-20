@@ -1,29 +1,3 @@
--- Owning component: operational-store (backfill of the registry and policy schemas; idempotent)
--- Input F-R1: gives every existing agent the `memory` first-party tool, now a default tool of a
--- new agent. For each agent, archived ones included so a restored agent has the tool, whose
--- active definition has no `memory` entry in spec.tools (spec.tools missing or not an array
--- counts as empty; a spec that is not an object is skipped):
--- 1. A new definition version at max(version) + 1 (a rollback can leave higher versions than the
---    active one): the active spec with { tool_id: 'memory', version: 1, actions: ['search'] }
---    appended to spec.tools and every other key kept, spec.setup included as it is. risky is
---    true, as for any change to the tool set (setAgentToolsTx); created_by is this migration.
--- 2. registry.agent.active_definition_version moves to it, and a registry.deployment row
---    (kind 'deploy', previous_version = the old active version, eval_status
---    'acknowledged_unevaluated' as an acknowledged tool-set change, deployed_by this migration)
---    records it, as definition-store.ts activate does.
--- Then, for every agent whose active definition has `memory` (including one that already had
--- it): the allow grant syncFirstPartyGrants adds, kept as is when a grant of any mode exists.
--- `memory` has no default always-ask rule (DEFAULT_ASK_RULES of first-party-grants.ts has none
--- for it), so no policy_rule rows. The `plan` tool, setups, skill settings and tool defaults are
--- not touched. Old definition versions are never touched (rows are immutable). Tasks pin their
--- own definition version, so a running task keeps the version it started on.
--- As in 0089, FORCE RLS is lifted only for the backfill (the migrator has no app.user_id) on the
--- four tables written or read here, and restored in this same transaction. The ALTER TABLE
--- statements hold ACCESS EXCLUSIVE locks on the four tables until commit.
--- It is safe to run a second time by hand with psql in one transaction (psql -1 -f): a pod of
--- the previous release creates agents without memory until it is replaced, and a second run
--- gives those the tool and changes nothing else.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text

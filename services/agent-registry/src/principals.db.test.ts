@@ -25,7 +25,6 @@ afterAll(async () => {
   await pool.end();
 });
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
   const userA = unique();
   const userB = unique();
@@ -59,7 +58,6 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
   });
 
   afterAll(async () => {
-    // By owner, not by id: tests below add more agents (and grants) to userA.
     const ownAgents = 'SELECT id FROM registry.agent WHERE owner_id = $1';
     for (const user of [userA, userB]) {
       await withUserContext(pool, user, async (c) => {
@@ -103,7 +101,6 @@ describe.skipIf(!hasDb)('Principals (requires DATABASE_URL)', () => {
   });
 
   it('fills canDelegateTo from the ACTIVE definition only', async () => {
-    // Definition rows are undeletable (0011), so this uses its own user and agent and leaves them.
     const owner = unique();
     const lead = unique();
     const mate = unique();

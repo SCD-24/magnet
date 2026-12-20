@@ -1,5 +1,3 @@
-//! The runtime's start of an agent's recorded programs takes the same start as `start_program`.
-
 use std::sync::Arc;
 
 use super::programs_tests::{start_args, started, vsock};

@@ -32,7 +32,6 @@ const defaultTlsBase = resolve(composeDir, '../../infra/tls/dev-all');
 const filled = (): Record<string, string> =>
   Object.fromEntries(exampleKeys.map((key) => [key, `${key.toLowerCase()}-value`]));
 
-/** Filled .env minus the keys that would override localized values or TLS/port defaults. */
 const localDotenv = (extra: Record<string, string> = {}): Record<string, string> => {
   const dotenv = filled();
   for (const key of ['REGISTRY_URL', 'TEMPORAL_ADDRESS', 'VAULT_ADDR', 'MAGNET_TLS_DIR']) {
@@ -269,7 +268,6 @@ describe('buildServiceList over the real manifest', () => {
     for (const name of ['model-gateway', 'oauth-broker', 'egress-proxy']) {
       const { env } = forService(name);
       expect(env.VAULT_ADDR, name).toBe('https://localhost:8210');
-      // The CA that signed Vault's cert (tls-init), not the separate dev:all CA or the container bundle.
       if (name === 'model-gateway') expect(env.NODE_EXTRA_CA_CERTS, name).toBe(composeCa);
       else expect(env.VAULT_CACERT, name).toBe(composeCa);
       expect(JSON.stringify(env), name).not.toContain('8200');
@@ -344,13 +342,10 @@ describe('buildServiceList over the real manifest', () => {
   });
 
   it('drops manifest values that are empty', () => {
-    // oauth-broker's RUST_LOG is '' in the manifest env and set nowhere else: dropped, not ''.
     const broker = manifest.services.find((s) => s.name === 'oauth-broker');
     expect(broker?.env).toHaveProperty('RUST_LOG', '');
     expect(forService('oauth-broker').env).not.toHaveProperty('RUST_LOG');
     const api = forService('platform-api').env;
-    // Set (not empty) for the default stack, localized for the host process (#335): the
-    // platform-api client cert (GUARD_TLS_*) is mapped to the dev:all TLS directory.
     expect(api.GUARD_URL).toBe('https://localhost:4201');
     expect(api.GUARD_TLS_CERT).toBe(join(defaultTlsBase, 'platform-api', 'tls.crt'));
     expect(api.GUARD_TLS_CA).toBe(join(defaultTlsBase, 'platform-api', 'bundle.pem'));
@@ -365,7 +360,6 @@ describe('buildServiceList over the real manifest', () => {
     expect(Object.keys(expected).length).toBeGreaterThan(0);
     const env = forService('web-app').env;
     expect(env).toEqual(expected);
-    // The version build args stay off the dev server: dev:all shows no version (#396).
     for (const key of ['GIT_SHA', 'BUILT_AT']) expect(env).not.toHaveProperty(key);
     const web = manifest.services.filter((svc) => svc.name === 'web-app');
     const [only] = buildServiceList({ services: web }, {}, { composeDir });

@@ -26,7 +26,6 @@ const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
 type TargetsResult = { definition?: { version: number }; deployment?: unknown; changed: boolean };
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('setDelegationTargets (requires DATABASE_URL)', () => {
   const user = unique();
   const other = unique();

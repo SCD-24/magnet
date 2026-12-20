@@ -17,17 +17,11 @@ const path = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url
 const SCHEMA = path('./temporal/schema.sh');
 const INIT = path('./temporal/init.sh');
 
-// Versioned schema dirs of the fake image. 1.10 is the latest main version, so a string compare
-// (where '1.9' > '1.10') would get every case below wrong.
 const MAIN_VERSIONS = ['1.0', '1.1', '1.9', '1.10'];
 const VIS_VERSIONS = ['1.0', '1.1', '1.2'];
 const MAIN_LATEST = '1.10';
 const VIS_LATEST = '1.2';
 
-// A stand-in `temporal-sql-tool`. Per database, in $FAKE_TEMPORAL_DIR: <db> holds the schema version
-// (absent: no schema_version table), <db>.norow: no version row for this database name, <db>.tables:
-// the database holds relations (what empty-check.sql detects). Its stderr lines are the ones
-// temporal-sql-tool in admin-tools:1.32.2 logs for the same cases, timestamps and callers trimmed.
 const FAKE_SQL_TOOL = `#!/bin/sh
 d="$FAKE_TEMPORAL_DIR"
 echo "$*" >> "$d/sql-calls.log"
@@ -86,8 +80,6 @@ const FAKE_NC = `#!/bin/sh
 exit 0
 `;
 
-// A stand-in `temporal` CLI; the namespace exists when $FAKE_TEMPORAL_DIR/ns exists. The create
-// error is the one the real CLI prints for a duplicate namespace.
 const FAKE_TEMPORAL = `#!/bin/sh
 d="$FAKE_TEMPORAL_DIR"
 echo "$*" >> "$d/cli-calls.log"
@@ -120,8 +112,6 @@ const lines = (file: string): string[] => {
   const full = join(state, file);
   return existsSync(full) ? readFileSync(full, 'utf8').split('\n').filter(Boolean) : [];
 };
-// Calls other than the read-only probes: version (`update-schema ... -v 0.0`) and emptiness
-// (`setup-schema --disable-versioning -f .../empty-check.sql`).
 const READ_ONLY_PROBE =
   / (update-schema -d \S+ -v 0\.0|setup-schema --disable-versioning -f \S+\/empty-check\.sql)$/;
 const schemaChanges = (): string[] =>
@@ -130,7 +120,6 @@ const version = (db: string): string | undefined => {
   const file = join(state, db);
   return existsSync(file) ? readFileSync(file, 'utf8').trim() : undefined;
 };
-// A database at a schema version also holds Temporal's tables.
 const setVersions = (main: string, vis: string) => {
   for (const [db, v] of Object.entries({ temporal: main, temporal_visibility: vis })) {
     writeFileSync(join(state, db), `${v}\n`);
@@ -138,7 +127,6 @@ const setVersions = (main: string, vis: string) => {
   }
 };
 const touch = (file: string) => writeFileSync(join(state, file), '');
-// The probe outputs that carry no readable version, per database: [label, files to create].
 const NO_VERSION_STATES: [string, (db: string) => void][] = [
   ['no schema_version table', () => {}],
   ['no version row for this database name', (db) => touch(`${db}.norow`)],
@@ -208,7 +196,7 @@ describe('infra/temporal/schema.sh', () => {
   it.each(NO_VERSION_STATES)(
     'refuses a database with tables whose probe reports %s, even with the opt-in',
     (_, arrange) => {
-      arrange('temporal_visibility'); // main is empty and fresh: it must not be set up either
+      arrange('temporal_visibility');
       touch('temporal_visibility.tables');
       for (const extra of [{}, { TEMPORAL_SCHEMA_ALLOW_UPDATE: 'true' }]) {
         const res = run(SCHEMA, extra);
@@ -222,7 +210,7 @@ describe('infra/temporal/schema.sh', () => {
   );
 
   it('fails closed when the emptiness check cannot run', () => {
-    const copy = join(work, 'schema.sh'); // without empty-check.sql beside it
+    const copy = join(work, 'schema.sh');
     writeFileSync(copy, readFileSync(SCHEMA, 'utf8'));
     const res = run(copy);
     expect(res.status).toBe(1);
@@ -251,7 +239,7 @@ describe('infra/temporal/schema.sh', () => {
   });
 
   it('checks both databases before changing either', () => {
-    writeFileSync(join(state, 'temporal_visibility'), '1.1\n'); // main fresh, visibility behind
+    writeFileSync(join(state, 'temporal_visibility'), '1.1\n');
     const res = run(SCHEMA);
     expect(res.status).toBe(1);
     expect(res.stderr).toContain('database temporal_visibility from schema version 1.1 to 1.2');
@@ -344,7 +332,6 @@ describe('infra/temporal/init.sh', () => {
     expect(res.stdout).toContain('namespace default is ready');
   });
 
-  // [case, fake state file, expected stderr]
   it.each([
     ['a different namespace "already exists"', 'other-exists', 'creating namespace default failed'],
     ['any other create error', 'create-fails', 'creating namespace default failed'],
@@ -360,7 +347,6 @@ describe('infra/temporal/init.sh', () => {
 });
 
 describe('temporal scripts', () => {
-  // [variable, value, script, fake state file that keeps it retrying]
   it.each([
     ['TEMPORAL_SCHEMA_TRIES', 'abc', SCHEMA, 'pg-down'],
     ['TEMPORAL_SCHEMA_TRIES', '0', SCHEMA, 'pg-down'],
@@ -386,10 +372,6 @@ describe('temporal scripts', () => {
   });
 
   it('schema.sh checks every failing $(...) explicitly: busybox sh skips set -e inside it', () => {
-    // busybox sh (admin-tools) turns set -e off inside $(...): a function run there keeps going after
-    // a failed command, so its caller sees only its last status. The host `sh` here (bash in POSIX
-    // mode) keeps set -e on inside $(...) and stops at the first failure, so the behaviour tests
-    // above pass with or without these guards; only this check catches a missing one.
     const guarded = /\$\((plan_action|current_version|latest_version|version_cmp|dirname) /;
     const calls = readFileSync(SCHEMA, 'utf8')
       .split('\n')

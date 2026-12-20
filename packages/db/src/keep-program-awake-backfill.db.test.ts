@@ -7,7 +7,6 @@ import { A, asTenant, dbUrl, randomUlid } from './__fixtures__/db.js';
 import { migrate, migrationsDir } from './migrate.js';
 
 const MIGRATION_FILE = '0136_keep_program_awake.sql';
-/** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const BASE = { instructions: 'Serve the dashboard.', model_class: 'coordinator' };
 const computer = (...actions: string[]) => ({ tool_id: 'computer', version: 1, actions });

@@ -221,7 +221,6 @@ describe('buildUsageReport', () => {
   });
 });
 
-/** A fake `https.request`: records the call; the test drives the response or the error. */
 function fakeTransport() {
   const req = Object.assign(new EventEmitter(), { end: vi.fn(), destroy: vi.fn() });
   const transport = vi.fn(() => req) as unknown as typeof https.request;

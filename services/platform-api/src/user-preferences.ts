@@ -4,19 +4,15 @@ import { withUserContext } from '@magnet/db';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import type pg from 'pg';
 
-/** Path of the caller's preferences (GET, PUT). */
 export const USER_PREFERENCES_PATH = '/v1/me/preferences';
 
-/** Dependencies of the preferences routes. */
 export interface UserPreferencesDeps {
   pool: pg.Pool;
 }
 
 const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
-/** Largest accepted JSON body: the `{"theme":"..."}` envelope has room to spare. */
 const MAX_BODY_BYTES = 1024;
-/** Theme reported for a user with no stored row; matches the column default. */
 const DEFAULT_THEME: Theme = 'auto';
 
 const SELECT_SQL = `SELECT theme FROM runtime.user_preferences
@@ -25,11 +21,6 @@ const UPSERT_SQL = `INSERT INTO runtime.user_preferences (user_id, theme)
   VALUES (current_setting('app.user_id', true), $1)
   ON CONFLICT (user_id) DO UPDATE SET theme = EXCLUDED.theme, updated_at = now()`;
 
-/**
- * Whether a request is one of the preferences routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isUserPreferencesRoute(method: string | undefined, path: string): boolean {
   return path === USER_PREFERENCES_PATH && (method === 'GET' || method === 'PUT');
 }
@@ -44,7 +35,6 @@ async function getPreferences(
   sendJson(res, HTTP_OK, { theme: stored.success ? stored.data : DEFAULT_THEME });
 }
 
-/** The validated PUT body, or undefined after answering 400 / 413. */
 async function parseBody(
   req: IncomingMessage,
   res: ServerResponse,
@@ -69,16 +59,6 @@ async function putPreferences(
   sendJson(res, HTTP_OK, { theme: body.theme });
 }
 
-/**
- * Handle `GET /v1/me/preferences` (the caller's stored preferences; `auto` theme when none) and
- * `PUT /v1/me/preferences` (store the caller's theme). Rows are per user under row-level security.
- * @param deps - route dependencies.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when no preferences route matches.
- */
 export function dispatchUserPreferences(
   deps: UserPreferencesDeps,
   userId: string,

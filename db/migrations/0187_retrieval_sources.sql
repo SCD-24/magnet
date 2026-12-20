@@ -1,27 +1,5 @@
--- Owning component: memory-engine (schemas memory, history and runtime; additive, idempotent).
--- The sources feed the retrieval index (0186): triggers on memory items, turns and skills queue a
--- changed source for chunking and forget a deleted one in the transaction that deletes it.
--- CREATE TRIGGER takes a strong lock on each of the three source tables.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- Lock order: the per-user advisory lock (only the indexer takes it), then the source row (held
--- only by its writer), then the source's memory.index_queue row (a trigger touches it before any
--- chunk; the indexer takes it FOR UPDATE SKIP LOCKED), then memory.index_chunk. Never a chunk
--- before the queue row. So a source write never deadlocks with the indexer; it may wait for at
--- most one drain batch.
-
--- Both trigger functions are SECURITY DEFINER, owned by memory_owner: they read and write the
--- retrieval store whatever role and app.user_id the source write runs under (memory_owner_all,
--- 0186), so a trigger never changes whether a source write succeeds. TG_ARGV[0] is the source
--- name, TG_ARGV[1] the name of the column that is the source id; reading the id through to_jsonb
--- is how one function serves every source table.
-
--- index_enqueue (AFTER INSERT OR UPDATE) queues the written source once. A user without a
--- memory.index_state row is not indexed: the function then does one index lookup and nothing
--- else. A queued source is queued again from the start (attempts 0, no error). An UPDATE that
--- changes the id (a skill key) queues the old id too, for the same user: the indexer then finds
--- that source gone and removes its chunks.
 CREATE OR REPLACE FUNCTION memory.index_enqueue() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, memory, public
@@ -47,12 +25,6 @@ ALTER FUNCTION memory.index_enqueue() OWNER TO memory_owner;
 REVOKE ALL ON FUNCTION memory.index_enqueue() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION memory.index_enqueue() TO memory_owner;
 
--- index_forget (AFTER DELETE, where NEW is null, so it reads OLD) is exactly two statements, in
--- this order, so that deleted content never survives. First, for an indexed user, it queues the
--- deleted source: a tombstone the deleting transaction holds until it commits, so a concurrent
--- backfill or sweep that queues the same source waits for it, and after the commit the indexer
--- finds the source gone and removes any chunk written meanwhile. Then it deletes the source's
--- chunks. It has no other statement and no exception handler.
 CREATE OR REPLACE FUNCTION memory.index_forget() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, memory, public
@@ -73,8 +45,6 @@ ALTER FUNCTION memory.index_forget() OWNER TO memory_owner;
 REVOKE ALL ON FUNCTION memory.index_forget() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION memory.index_forget() TO memory_owner;
 
--- Memory items and skills are edited, so they queue on INSERT and UPDATE. Turns are never
--- updated, so they queue on INSERT only.
 DROP TRIGGER IF EXISTS index_enqueue ON memory.memory_item;
 CREATE TRIGGER index_enqueue
   AFTER INSERT OR UPDATE ON memory.memory_item
@@ -102,15 +72,9 @@ CREATE TRIGGER index_forget
   AFTER DELETE ON runtime.user_skills
   FOR EACH ROW EXECUTE FUNCTION memory.index_forget('skill', 'key');
 
--- The Memory & Context Engine chunks skills, so its reader role reads them. It already reads
--- turns and memory items (0012).
 GRANT USAGE ON SCHEMA runtime TO memory_engine_reader;
 GRANT SELECT ON runtime.user_skills TO memory_engine_reader;
 
--- retrieval_task_scope answers who asks: the agent that owns the caller's task and whether that
--- task is a sub-agent's. It returns no row when the task is not the caller's (app.user_id). It
--- does not say which skills that caller may search: a skill search is limited by the request's
--- only_refs.
 CREATE OR REPLACE FUNCTION runtime.retrieval_task_scope(p_task_id public.ulid)
 RETURNS TABLE (agent_id public.ulid, sub_agent boolean)
 LANGUAGE sql STABLE SECURITY DEFINER

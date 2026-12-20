@@ -11,7 +11,6 @@ test.afterEach(async ({ request }) => {
   await request.post(`${MOCK_URL}/__mock/reset`);
 });
 
-/** The texts of every POST /v1/messages the page makes from now on. */
 function recordPosts(page: Page): string[] {
   const posts: string[] = [];
   page.on('request', (request) => {
@@ -30,10 +29,6 @@ const notice = (page: Page, title: string | RegExp): Locator =>
 const panelSection = (page: Page, section: string): Locator =>
   page.locator(`[data-panel-section='${section}']`);
 
-/**
- * Sends composer text with Enter. The trailing space (trimmed on send) closes the command and
- * mention popups, so neither takes the Enter.
- */
 async function send(page: Page, text: string): Promise<void> {
   await box(page).fill(`${text} `);
   await box(page).press('Enter');
@@ -49,7 +44,6 @@ async function openRoom(page: Page): Promise<void> {
   await expect(page.getByRole('button', { name: 'Members, 2' })).toBeVisible();
 }
 
-/** Opens the popup, filters it, closes it with Escape and picks a command with the keyboard. */
 async function usePopup(page: Page, offered: string, hidden: string): Promise<void> {
   await box(page).pressSequentially('/');
   await expect(option(page, 'help')).toHaveAttribute('aria-selected', 'true');
@@ -67,7 +61,6 @@ async function usePopup(page: Page, offered: string, hidden: string): Promise<vo
   await expect(box(page)).toHaveValue('');
 }
 
-/** An unknown command is reported and kept; '//' posts the text with one '/'. */
 async function unknownAndEscape(page: Page, posts: string[]): Promise<void> {
   await send(page, '/bogus');
   await expect(notice(page, 'Unknown command /bogus - type /help')).toBeVisible();
@@ -138,7 +131,6 @@ test.describe('slash commands in a room', () => {
     await expect(notice(page, 'Members (2)')).toContainText('@second-bot');
     await send(page, '/invite @qa-bot');
     await expect(page.getByRole('button', { name: 'Members, 3' })).toBeVisible();
-    // Typed as a user would: the first Enter completes the member's mention, the second runs.
     await box(page).pressSequentially('/remove @qa-bot');
     await box(page).press('Enter');
     await box(page).press('Enter');

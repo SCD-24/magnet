@@ -1,7 +1,3 @@
-//! Tests that a command whose script devflow cannot resolve is never bound or run: an unresolved
-//! check reports `script_changed` with an empty hash, which is not the hash of the empty text,
-//! and an unresolved setup runs nothing. No unit is started; devflow's answers are scripted.
-
 use guard_proto::vmdaemon::v1::VerifyCheckResult;
 use serde_json::json;
 
@@ -9,18 +5,15 @@ use super::super::tests::{reply, request, unit_line, with_setup, Fixture};
 use super::tests::{answers, bound, machine, machine_none, queue_fixture, sha, steps};
 use super::{setup_refused, Resolved, SETUP_CHANGED, SETUP_UNRESOLVED};
 
-/// devflow's `--machine` answer for a command whose runner is known and whose script is not.
 fn unresolved() -> String {
     json!({"head": ["script unresolved"], "data": null, "exit": 1}).to_string()
 }
 
-/// Makes every resolve of the unit of `step` answer [`unresolved`].
 fn refuses(f: &Fixture, step: &str) {
     f.host
         .reply_limited(&unit_line(step), reply(1, &unresolved(), false));
 }
 
-/// Whether `r` is refused as unresolved: not run, changed, and with no script at all.
 fn is_unresolved(r: &VerifyCheckResult) -> bool {
     !r.ran && r.script_changed && r.script_text.is_empty() && r.script_sha256.is_empty()
 }

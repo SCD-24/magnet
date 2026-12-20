@@ -24,7 +24,6 @@ interface Version {
   deleted: boolean;
 }
 
-/** Minimal Vault KV v2 stub that records every request. */
 function stubVault() {
   const secrets = new Map<string, Version[]>();
   const requests: { method: string; kind: string; path: string }[] = [];
@@ -270,7 +269,6 @@ describe('Generate', () => {
     expect(await codeOf(impl?.generate?.(pinned, worker) ?? Promise.reject(new Error('x')))).toBe(
       Code.InvalidArgument,
     );
-    // Class routing: only real providers are read from llm/, and no credential means no call.
     expect(await codeOf(impl?.generate?.(base, worker) ?? Promise.reject(new Error('x')))).toBe(
       Code.FailedPrecondition,
     );

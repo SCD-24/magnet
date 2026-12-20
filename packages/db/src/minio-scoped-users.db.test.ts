@@ -1,13 +1,3 @@
-/**
- * Per-service MinIO users created by `infra/minio/bootstrap-buckets.sh`, against a real MinIO:
- * agent-worker (the untrusted tier) reaches only its checkpoint prefix, platform-api and
- * computer-runtime keep the access their real flows need, memory-engine only reads user files,
- * and re-running the script keeps data.
- *
- * Needs MinIO started with root credentials and the script run once (see the CI step): the
- * variables in REQUIRED_ENV, plus `MINIO_MC_IMAGE`, an image with `mc` that the test runs the
- * script in (`docker run --network host`). Fails, not skips, under REQUIRE_INTEGRATION_SERVICES=1.
- */
 import { randomUUID } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -34,11 +24,9 @@ if (missing.length > 0 && process.env['REQUIRE_INTEGRATION_SERVICES'] === '1') {
   });
 }
 
-/** Pinned here (not imported from shared-files-core) so the policy is checked against the literal name. */
 const SHARED_BUCKET = 'magnet-shared';
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
-/** Each bootstrap run starts a container (about 2.5 s); the default 5 s covers neither run. */
 const SCRIPT_RUNS_TIMEOUT_MS = 60_000;
 const SCRIPT = fileURLToPath(new URL('../../../infra/minio/bootstrap-buckets.sh', import.meta.url));
 const env = (name: string): string => process.env[name] ?? '';
@@ -63,7 +51,6 @@ const memory = () => service('magnet-memory-engine', 'MINIO_MEMORY_ENGINE_PASSWO
 const storeOf = (creds: Creds, bucket = SHARED_BUCKET) =>
   createS3Store({ endpoint: env('SHARED_FILES_S3_ENDPOINT'), bucket, ...creds });
 
-/** One signed request with no query string; the status and S3 error body come back as data. */
 async function raw(creds: Creds, method: string, path: string, body = '') {
   const cfg = { endpoint: env('SHARED_FILES_S3_ENDPOINT'), ...creds };
   const headers = signRequest(cfg, method, path, sha256Hex(body), new Date());
@@ -76,7 +63,6 @@ async function raw(creds: Creds, method: string, path: string, body = '') {
 const objectPath = (key: string, bucket = SHARED_BUCKET) =>
   `/${bucket}/${key.split('/').map(encodeSegment).join('/')}`;
 
-/** Asserts the request is refused with S3's AccessDenied (not any other error). */
 async function expectDenied(creds: Creds, method: string, path: string, body = '') {
   const res = await raw(creds, method, path, body);
   expect(`${method} ${path} ${res.status}`).toBe(`${method} ${path} ${HTTP_FORBIDDEN}`);
@@ -89,7 +75,6 @@ async function expectStatus(creds: Creds, method: string, path: string, status: 
   );
 }
 
-/** Runs the real bootstrap script (twice in a row is the point) inside the `mc` image. */
 function runBootstrap(overrides: Record<string, string> = {}) {
   const passEnv = [...REQUIRED_ENV.slice(1, -1), 'MINIO_ENDPOINT'];
   const args = ['run', '--rm', '--network', 'host', '-v', `${SCRIPT}:/bootstrap-buckets.sh:ro`];
@@ -112,7 +97,6 @@ function runBootstrap(overrides: Record<string, string> = {}) {
 describe.skipIf(missing.length > 0)('scoped MinIO users (real MinIO)', () => {
   const id = randomUUID();
   const seeded: string[] = [];
-  /** Object written by root, as another service's data would be. */
   const seed = async (key: string, body = 'seed') => {
     seeded.push(key);
     await storeOf(root()).put(key, Buffer.from(body), 'text/plain');
@@ -185,7 +169,6 @@ describe.skipIf(missing.length > 0)('scoped MinIO users (real MinIO)', () => {
     await seed(`${id}/01ATTACH`, 'attachment');
     expect(await read(`${id}/01ATTACH`, runtime())).toBe('attachment');
     await expectDenied(runtime(), 'PUT', objectPath(`${id}/runtime-made`), 'x');
-    // Deleting the object an agent delete or overwrite orphans, even a platform-api upload.
     await storeOf(runtime()).delete(`${id}/01ATTACH`);
     await expectStatus(root(), 'GET', objectPath(`${id}/01ATTACH`), HTTP_NOT_FOUND);
     await expectDenied(runtime(), 'DELETE', objectPath(`step-checkpoints/${id}-rt-del`));

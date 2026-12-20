@@ -15,12 +15,9 @@ import { MEMORY_DESTINATION, MEMORY_TOOL_ID, SEARCH_QUERY_MAX, SearchInput } fro
 import { SETUP_ONLY_TOOL_IDS } from './setups.js';
 import { TOOL_RISKS } from './tool-catalog.js';
 
-// The memory@1 seed that migration 0188 writes into tools.tool and tools.tool_version. The seed
-// here must stay equal to it, so the test reads the literals out of the committed migration.
 const MIGRATION = new URL('../../../db/migrations/0188_memory_tool.sql', import.meta.url);
 const SQL = readFileSync(MIGRATION, 'utf8');
 
-/** The seed row of the migration: id, name, description, schema and risk classes. */
 const SEED_ROW =
   /\(\s*'([^']*)',\s*'([^']*)',\s*'([^']*)',\s*\$json\$([\s\S]*?)\$json\$::jsonb,\s*'([^']*)'::jsonb\s*\)/;
 

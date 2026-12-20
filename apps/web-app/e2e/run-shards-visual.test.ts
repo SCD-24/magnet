@@ -61,7 +61,6 @@ describe('E2E_VISUAL', () => {
 });
 
 describe('main with E2E_VISUAL', () => {
-  /** Fake playwright: every listing finds 4 tests; every run exits 0 and writes nothing. */
   function fakeSpawn(_cmd: string, args: string[]) {
     const out = args.includes('--list') ? ['Total: 4 tests in 1 file'] : [];
     const child = Object.assign(new EventEmitter(), {

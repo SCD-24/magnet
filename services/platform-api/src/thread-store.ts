@@ -1,8 +1,3 @@
-/**
- * SQL of the thread routes (thread-routes.ts). Every function runs on a client already inside the
- * caller's user context, so row-level security limits it to the caller's rows; the statements also
- * name the user, so a role that bypasses row-level security still reads one tenant.
- */
 import type { PatchThread, ThreadState } from '@magnet/api-contract';
 import type pg from 'pg';
 
@@ -10,12 +5,10 @@ const COLUMNS = `thread_id, agent_id, title, archived_at, goal, parent_thread_id
   version`;
 
 const SELECT_SQL = `SELECT ${COLUMNS} FROM runtime.thread_state WHERE thread_id = $1 AND user_id = $2`;
-/** First write of a thread's state; nothing when a row exists already (a stale version 0). */
 const INSERT_SQL = `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id, title, archived_at,
     goal)
   VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END, $6)
   ON CONFLICT (user_id, thread_id) DO NOTHING RETURNING ${COLUMNS}`;
-/** Change the named fields of the row at version $3; nothing when the version moved on. */
 const UPDATE_SQL = `UPDATE runtime.thread_state SET
     title = CASE WHEN $4::boolean THEN $5 ELSE title END,
     archived_at = CASE WHEN $6::boolean IS NULL THEN archived_at
@@ -27,12 +20,6 @@ const FORK_SQL = `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id
     parent_thread_id, parent_cutoff_at)
   VALUES ($1, $2, $3, $4, $5, $6)`;
 const ROOM_SQL = 'SELECT 1 FROM runtime.room WHERE id = $1 AND user_id = $2';
-/**
- * The shared per-thread and per-agent state locks, released when the transaction ends. The keys
- * must stay equal to the ones runtime.purge_room (0281) and registry.purge_agent (0282) lock
- * exclusively: 'thread-state:' || user || ':' || thread and 'thread-state-agent:' || user || ':'
- * || agent.
- */
 const LOCK_THREAD_SQL =
   "SELECT pg_advisory_xact_lock_shared(hashtextextended('thread-state:' || $1::text || ':' || $2::text, 0))";
 const LOCK_AGENT_SQL =
@@ -41,17 +28,6 @@ const AGENT_SQL = 'SELECT 1 FROM registry.agent WHERE id = $1 AND owner_id = $2'
 const MEMBER_SQL = `SELECT 1 FROM runtime.room_member
   WHERE room_id = $1 AND agent_id = $2 AND user_id = $3`;
 
-/**
- * The fork cutoff of message $2 in thread $3 (agent $4), to the millisecond. The worker writes a
- * step's user and agent history turns in the transaction of its agent.reply (or of a silent
- * step.model_call), so their created_at is that event's occurred_at: a reply's cutoff is its own
- * time, and a user message's is the time of the event that recorded its task's turns (which takes
- * in that task's reply too: both turns share one created_at). A message with no recorded turn yet
- * cuts at its own time. memory-engine keeps parent turns whose created_at, cut to the
- * millisecond, is at most the cutoff. Only a reply in the thread itself counts: a message the
- * task posted to a room on its way (an agent.reply via `room_post`, in the room's thread) comes
- * before the task's turns are written.
- */
 const CUTOFF_SQL = `SELECT date_trunc('milliseconds', COALESCE((
       SELECT r.occurred_at FROM runtime.task t
       JOIN event_log.event r ON r.task_id = t.id AND r.user_id = $1
@@ -63,7 +39,6 @@ const CUTOFF_SQL = `SELECT date_trunc('milliseconds', COALESCE((
   FROM event_log.event m
   WHERE m.user_id = $1 AND m.id = $2 AND m.payload->>'threadId' = $3
     AND m.type IN ('message.received', 'agent.reply')`;
-/** A thread's stored title, else its first user message cut to 80 characters. */
 const TITLE_SQL = `SELECT COALESCE(
     (SELECT s.title FROM runtime.thread_state s WHERE s.thread_id = $2 AND s.user_id = $1),
     (SELECT left(e.payload->>'text', 80) FROM event_log.event e
@@ -94,10 +69,6 @@ function toState(r: StateRow): ThreadState {
   };
 }
 
-/**
- * The state of a thread with no stored row (version 0).
- * @param threadId - thread ULID.
- */
 export function defaultState(threadId: string): ThreadState {
   return {
     thread_id: threadId,
@@ -111,7 +82,6 @@ export function defaultState(threadId: string): ThreadState {
   };
 }
 
-/** The thread's stored state, or the defaults when it has none. */
 export async function readState(
   c: pg.PoolClient,
   userId: string,
@@ -121,14 +91,12 @@ export async function readState(
   return row === undefined ? defaultState(threadId) : toState(row);
 }
 
-/** Where a patch applies: the thread, its owner and the agent of a 1:1 thread (null for a room). */
 export interface PatchTarget {
   threadId: string;
   userId: string;
   agentId: string | null;
 }
 
-/** Write the patch at `expected_version`; null when that version is stale. */
 export async function writeState(
   c: pg.PoolClient,
   t: PatchTarget,
@@ -148,11 +116,6 @@ export async function writeState(
   return row === undefined ? null : toState(row);
 }
 
-/**
- * Take the shared state lock of a thread, so a room purge (which deletes the room's state row)
- * waits for this transaction, or this transaction reads the room as gone. Call it before
- * {@link isRoom} in a transaction that writes the thread's state row.
- */
 export async function lockThread(
   c: pg.PoolClient,
   userId: string,
@@ -161,10 +124,6 @@ export async function lockThread(
   await c.query(LOCK_THREAD_SQL, [userId, threadId]);
 }
 
-/**
- * Whether the user's agent still exists, read under its shared state lock: an agent purged
- * meanwhile gets no 1:1 thread state row back (its purge deleted the ones it had).
- */
 export async function agentStands(
   c: pg.PoolClient,
   userId: string,
@@ -174,12 +133,10 @@ export async function agentStands(
   return (await c.query(AGENT_SQL, [agentId, userId])).rows.length > 0;
 }
 
-/** Whether a thread id is one of the user's rooms. */
 export async function isRoom(c: pg.PoolClient, userId: string, threadId: string): Promise<boolean> {
   return (await c.query(ROOM_SQL, [threadId, userId])).rows.length > 0;
 }
 
-/** Whether an agent is a member of the user's room. */
 export async function isRoomMember(
   c: pg.PoolClient,
   userId: string,
@@ -189,7 +146,6 @@ export async function isRoomMember(
   return (await c.query(MEMBER_SQL, [roomId, agentId, userId])).rows.length > 0;
 }
 
-/** The fork cutoff of a message or reply of the thread, or null when it is not one of them. */
 export async function messageCutoff(
   c: pg.PoolClient,
   ids: { userId: string; threadId: string; agentId: string; messageId: string },
@@ -199,7 +155,6 @@ export async function messageCutoff(
   return row?.cutoff ?? null;
 }
 
-/** The thread's stored title, else its first user message's text (cut), else null. */
 export async function threadTitle(
   c: pg.PoolClient,
   userId: string,
@@ -209,7 +164,6 @@ export async function threadTitle(
   return row?.title ?? null;
 }
 
-/** A new fork's state row. */
 export interface ForkRow {
   threadId: string;
   userId: string;
@@ -219,17 +173,11 @@ export interface ForkRow {
   parentCutoffAt: Date;
 }
 
-/** Store a new fork's state row. */
 export async function insertFork(c: pg.PoolClient, f: ForkRow): Promise<void> {
   const params = [f.threadId, f.userId, f.agentId, f.title, f.parentThreadId, f.parentCutoffAt];
   await c.query(FORK_SQL, params);
 }
 
-/**
- * Append thread.compact_requested as the event-insert role (the grant lives on
- * `platform_api_room_events`, which nothing inherits). `SET LOCAL` ends with the transaction, so
- * this must be the last statement.
- */
 export async function appendCompactRequest(
   c: pg.PoolClient,
   e: { id: string; userId: string; threadId: string; agentId: string | null },

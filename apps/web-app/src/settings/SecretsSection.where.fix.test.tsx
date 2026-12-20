@@ -111,7 +111,6 @@ describe('Check all agents', () => {
         },
       ),
     );
-    // @cygnus is archived, so it is left out.
     expect(view.secrets.updateRouting).toHaveBeenCalledWith(SET.id, { agentIds: ['A1', 'A2'] });
     expect(view.secrets.updateRouting).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('status')).toHaveTextContent(

@@ -23,7 +23,6 @@ let download: jest.Mock;
 let showModal: jest.Mock;
 let anchorClicks: jest.SpyInstance;
 
-/** jsdom has no modal <dialog>: stand in for the browser's open/close and its close event. */
 function installDialog(): void {
   showModal = jest.fn(function (this: HTMLDialogElement) {
     this.setAttribute('open', '');
@@ -82,7 +81,6 @@ describe('image viewer for chat attachments', () => {
     expect(trigger.tagName).toBe('BUTTON');
     trigger.focus();
     expect(trigger).toHaveFocus();
-    // A button turns Enter and Space into a click; the click is what opens the viewer.
     fireEvent.click(trigger);
     expect(viewer()).toBeInTheDocument();
   });

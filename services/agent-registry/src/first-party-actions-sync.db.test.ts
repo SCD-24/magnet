@@ -32,8 +32,6 @@ const specWith = (tools: object[]): Uint8Array =>
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-// #830: a first-party action name the tool does not have would be written as a grant that the
-// Guard answers action_not_granted for, so the sync must fail loudly and write nothing instead.
 describe.skipIf(!hasDb)('first-party action names at sync time (requires DATABASE_URL)', () => {
   const user = unique();
   const run = <T>(fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>

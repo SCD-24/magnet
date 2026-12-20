@@ -1,44 +1,26 @@
-//! Path rules of the shared folder: a port of `packages/db/src/shared-path.ts`. Both suites read
-//! `packages/db/src/shared-path-vectors.json`, so the two implementations cannot drift.
-
 use std::fmt;
 
 use unicode_normalization::UnicodeNormalization;
 
-/// Longest accepted path, in UTF-8 bytes (matches the CHECK on `computer.shared_file.path`).
 pub const MAX_PATH_BYTES: usize = 1024;
-/// Longest single path segment, in UTF-8 bytes.
 pub const MAX_SEGMENT_BYTES: usize = 255;
-/// Deepest accepted nesting (segments, file name included).
 pub const MAX_DEPTH: usize = 32;
 
-/// Why a shared path was rejected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PathError {
-    /// The path is empty.
     Empty,
-    /// The path starts with `/`.
     Absolute,
-    /// The path ends with `/`.
     TrailingSlash,
-    /// Two `/` in a row.
     EmptySegment,
-    /// A `.` or `..` segment.
     DotSegment,
-    /// The path contains a backslash.
     Backslash,
-    /// The path contains a control character.
     ControlCharacter,
-    /// A segment exceeds [`MAX_SEGMENT_BYTES`].
     SegmentTooLong,
-    /// The path exceeds [`MAX_PATH_BYTES`].
     PathTooLong,
-    /// The path has more than [`MAX_DEPTH`] segments.
     TooDeep,
 }
 
 impl PathError {
-    /// The code shared with the TypeScript implementation.
     #[must_use]
     pub fn code(self) -> &'static str {
         match self {
@@ -84,7 +66,6 @@ fn check_whole(path: &str) -> Result<(), PathError> {
     if path.contains('\\') {
         return Err(PathError::Backslash);
     }
-    // `char::is_control` is exactly U+0000..U+001F and U+007F..U+009F.
     if path.chars().any(char::is_control) {
         return Err(PathError::ControlCharacter);
     }
@@ -100,9 +81,6 @@ fn check_whole(path: &str) -> Result<(), PathError> {
     Ok(())
 }
 
-/// Validates and canonicalises a path inside the shared folder: NFC-normalised, relative,
-/// `/`-separated with no empty, `.` or `..` segments, no backslashes or control characters, at
-/// most 1024 bytes, 255 bytes per segment and 32 segments.
 pub fn normalize(input: &str) -> Result<String, PathError> {
     let path: String = input.nfc().collect();
     check_whole(&path)?;

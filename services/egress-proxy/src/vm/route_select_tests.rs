@@ -1,5 +1,3 @@
-//! Route selection: every row of the shared contract vectors, plus named edge cases.
-
 use serde::Deserialize;
 
 use super::route_select::{needs_windows, path_within_prefixes, select, select_open, Route, Tier};
@@ -45,7 +43,6 @@ impl From<VectorRoute> for Route {
     }
 }
 
-/// `(handle, tier label)` as the vectors spell them; `none` for no selection.
 fn pick(
     routes: &[Route],
     agent: Option<&str>,
@@ -81,7 +78,6 @@ fn route(handle: &str, prefixes: &[&str], agents: &[&str]) -> Route {
     }
 }
 
-/// A prefixed route `A` for `/repos/x/magnet` and a default `B`, both ticked for `agent-1`.
 fn magnet_and_default() -> Vec<Route> {
     vec![
         route("A", &["/repos/x/magnet"], &["agent-1"]),
@@ -293,7 +289,6 @@ fn the_path_check_folds_case_on_github_hosts_only() {
     ));
 }
 
-/// Secret windows: what an open window grants, and what it never does.
 mod windows {
     use super::super::route_select::{select, select_open, window_grants, Route, Tier};
 
@@ -389,8 +384,6 @@ mod windows {
         assert!(select_open(&mine, Some(AGENT), true, false, HOST, "/", &handles).is_none());
     }
 }
-
-// ---- "ask me each time" (#45, infosec G1) ----
 
 const ASKED: &str = "user.asked";
 

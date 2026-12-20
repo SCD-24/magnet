@@ -9,7 +9,6 @@ import type pg from 'pg';
 import { WorkspaceRefused } from './sub-agent-workspace.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
 
-/** The base of a folder that is not a worktree of a plan's branch. */
 const HEAD = 'HEAD';
 
 const NO_PLAN_BRANCH =
@@ -23,7 +22,6 @@ const ENDED = 'workspace: the sub-agent ended before its folder was ready';
 const NOT_MADE = 'workspace: the working folder could not be made';
 const NOT_AVAILABLE = 'workspace: not available';
 
-/** The fixed text of each VM refusal code; any other code is NOT_MADE. Never the VM's message. */
 const REFUSAL_TEXT: Readonly<Record<string, string>> = {
   workspace_no_git: 'workspace: the repo is not a git repository',
   workspace_git_failed:
@@ -31,7 +29,6 @@ const REFUSAL_TEXT: Readonly<Record<string, string>> = {
   vm_image_outdated: 'workspace: restart the computer to update it, then spawn again',
 };
 
-// Whitespace, a control character, "..", "~", "^", ":", "?", "*", "[" or a backslash.
 const BRANCH_FORBIDDEN = /[\s\p{Cc}~^:?*[\\]|\.\./u;
 
 const SELECT_PLAN_BRANCH = 'SELECT branch FROM runtime.plan WHERE id = $1';
@@ -47,7 +44,6 @@ const MARK_READY = `UPDATE runtime.sub_agent SET workspace_path = $2, workspace_
 const MARK_FAILED = `UPDATE runtime.sub_agent SET workspace_state = 'failed'
   WHERE id = $1 AND workspace_state = 'pending'`;
 
-/** The sub-agent row as the activity reads it. */
 interface SubAgentRow {
   id: string;
   agent_id: string;
@@ -61,7 +57,6 @@ interface SubAgentRow {
   plan_task_id: string | null;
 }
 
-/** A made folder, as its line in the child's first text names it. */
 interface Folder {
   path: string;
   kind: string;
@@ -69,12 +64,9 @@ interface Folder {
   branch: string | null;
 }
 
-/** Dependencies of the prepareSubAgentWorkspace activity. */
 export interface WorkspacePrepareDeps {
   pool: pg.Pool;
-  /** The VM's workspace operations; without them every folder is refused. */
   workspaces?: WorkspaceClient;
-  /** Receives `sub_agent.workspace_refused` warnings with the refusal code. */
   logger?: { warn(obj: object, msg: string): void };
 }
 
@@ -83,7 +75,6 @@ const failed = (error: string): PrepareSubAgentWorkspaceResult => ({ status: 'fa
 const usableBranch = (branch: string): boolean =>
   !BRANCH_FORBIDDEN.test(branch) && !branch.startsWith('-') && !branch.startsWith('/');
 
-/** The base of a worktree for a plan task: the plan's branch, or why there is none to use. */
 async function planBase(c: pg.PoolClient, planId: string): Promise<{ baseRef: string } | string> {
   const res = await c.query<{ branch: string | null }>(SELECT_PLAN_BRANCH, [planId]);
   const branch = res.rows[0]?.branch ?? null;
@@ -92,7 +83,6 @@ async function planBase(c: pg.PoolClient, planId: string): Promise<{ baseRef: st
   return { baseRef: `refs/heads/${branch}` };
 }
 
-/** A worktree for a plan task starts from the plan's branch; any other folder from HEAD. */
 function baseFor(
   c: pg.PoolClient,
   repo: string | null,
@@ -102,14 +92,6 @@ function baseFor(
   return planBase(c, planId);
 }
 
-/**
- * The ref a spawn's folder starts from, or why it cannot be made; read before any VM call. A
- * spawn without a folder of its own, or with one that is not a worktree for a plan task, starts
- * from HEAD; a worktree for a plan task (`repo` and `plan_task`) from the plan's branch.
- * @param c - a client in the user's context.
- * @param call - the spawn's `repo`, `isolation` and `plan_task`.
- * @returns the base ref, or the refusal text.
- */
 export function workspaceBase(
   c: pg.PoolClient,
   call: Pick<SpawnToolInput, 'repo' | 'isolation' | 'plan_task'>,
@@ -118,10 +100,6 @@ export function workspaceBase(
   return baseFor(c, call.repo ?? null, call.plan_task?.plan ?? null);
 }
 
-/**
- * The child's first text with the line naming its folder. Written by the runtime, so it follows
- * the framed brief, outside its untrusted envelope.
- */
 function briefWith(brief: string, f: Folder): string {
   const worktree = f.kind === 'worktree';
   const of = worktree ? `, a git worktree of ${f.repo ?? ''} on branch ${f.branch ?? ''}` : '';
@@ -141,7 +119,6 @@ function ready(input: PrepareSubAgentWorkspaceInput, f: Folder): PrepareSubAgent
   return { status: 'ready', childInput };
 }
 
-/** The row and the base of its folder, read in one user transaction. */
 function readRow(
   deps: WorkspacePrepareDeps,
   input: PrepareSubAgentWorkspaceInput,
@@ -154,12 +131,10 @@ function readRow(
   });
 }
 
-/** Mark a still-pending folder failed; nothing else changes. */
 async function markFailed(deps: WorkspacePrepareDeps, input: PrepareSubAgentWorkspaceInput) {
   await withUserContext(deps.pool, input.userId, (c) => c.query(MARK_FAILED, [input.subAgentId]));
 }
 
-/** Ask the VM for the folder; a refusal marks it failed, any other error is rethrown. */
 async function makeFolder(
   deps: WorkspacePrepareDeps & { workspaces: WorkspaceClient },
   input: PrepareSubAgentWorkspaceInput,
@@ -185,7 +160,6 @@ async function makeFolder(
   }
 }
 
-/** Record the made folder on a still-pending row; false when the sub-agent ended meanwhile. */
 async function markReady(
   deps: WorkspacePrepareDeps,
   input: PrepareSubAgentWorkspaceInput,
@@ -199,7 +173,6 @@ async function markReady(
   return res.rows.length === 1;
 }
 
-/** A folder already recorded, or why the row cannot have one made now; undefined to make it. */
 function settled(
   row: SubAgentRow | undefined,
   input: PrepareSubAgentWorkspaceInput,
@@ -216,15 +189,6 @@ function settled(
   return undefined;
 }
 
-/**
- * Build the prepareSubAgentWorkspace activity: make the folder of a sub-agent whose row is still
- * 'pending' (idempotent on the spawn's request id), record it 'ready' and return the child's input
- * with the line naming its folder after the framed brief. A row already 'ready' returns that input
- * again. A VM refusal marks the folder 'failed' and answers a fixed text per refusal code; a row
- * that ended while the VM worked answers failed, so no child is started. Any other error is
- * thrown, so Temporal retries.
- * @param deps - pool, workspace client and logger.
- */
 export function prepareSubAgentWorkspace(
   deps: WorkspacePrepareDeps,
 ): (input: PrepareSubAgentWorkspaceInput) => Promise<PrepareSubAgentWorkspaceResult> {

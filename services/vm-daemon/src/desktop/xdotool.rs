@@ -1,5 +1,3 @@
-//! The `xdotool` argv for the input kinds, and running one as the agent.
-
 use serde_json::Map;
 
 use super::input::{bad_input, is_int, user_name, InputOutput};
@@ -9,16 +7,13 @@ use crate::host::Cmd;
 use crate::shared::run_ok;
 use token_verify::input::{SCROLL_AMOUNT_MAX, SCROLL_AMOUNT_MIN};
 
-/// Milliseconds `xdotool type` waits between characters.
 const TYPE_DELAY_MS: &str = "5";
-/// Milliseconds `xdotool click --repeat` waits between wheel notches.
 const SCROLL_DELAY_MS: &str = "50";
 
 fn is_button(s: &str) -> bool {
     matches!(s, "1" | "2" | "3")
 }
 
-/// Whether `combo` is a non-empty key combination of at most 64 letters, digits, `_` and `+`.
 fn is_key_combo(combo: &str) -> bool {
     !combo.is_empty()
         && combo.len() <= 64
@@ -27,7 +22,6 @@ fn is_key_combo(combo: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '+')
 }
 
-/// The `xdotool` argv for a click of button `b`, optionally at `x y`.
 fn click_args(b: &str, at: &[&str]) -> Result<Vec<String>, DesktopError> {
     let argv: &[&str] = match at {
         [] => &["click", b],
@@ -37,8 +31,6 @@ fn click_args(b: &str, at: &[&str]) -> Result<Vec<String>, DesktopError> {
     Ok(argv.iter().map(|s| (*s).to_string()).collect())
 }
 
-/// The notch count and optional point after a scroll direction: `[]`, `[amount]` or
-/// `[amount, x, y]`.
 fn scroll_extent<'a>(rest: &[&'a str]) -> Option<(i64, Option<(&'a str, &'a str)>)> {
     let amount = |s: &str| {
         let n = s.parse::<i64>().ok().filter(|_| is_int(s))?;
@@ -54,8 +46,6 @@ fn scroll_extent<'a>(rest: &[&'a str]) -> Option<(i64, Option<(&'a str, &'a str)
     }
 }
 
-/// The `xdotool` argv for a scroll (wheel buttons 4 to 7): `[direction]` is one notch at the
-/// pointer, `[direction, amount]` that many, and `x y` after them moves the pointer there first.
 fn scroll_args(dir: &str, rest: &[&str]) -> Result<Vec<String>, DesktopError> {
     let button = match dir {
         "up" => "4",
@@ -78,7 +68,6 @@ fn scroll_args(dir: &str, rest: &[&str]) -> Result<Vec<String>, DesktopError> {
     Ok(argv)
 }
 
-/// The byte length of the text an `xdotool type` argv types, or None for any other argv.
 fn typed_text_len(cmd_args: &[String]) -> Option<usize> {
     let at = cmd_args.iter().position(|a| a == "xdotool")?;
     match &cmd_args[at + 1..] {
@@ -87,7 +76,6 @@ fn typed_text_len(cmd_args: &[String]) -> Option<usize> {
     }
 }
 
-/// Replaces the typed text in a failure's command line with its length: the line is logged.
 fn redact_typed_text(err: DesktopError, cmd: &Cmd, typed: Option<usize>) -> DesktopError {
     let (Some(len), DesktopError::CommandFailed { status, .. }) = (typed, &err) else {
         return err;
@@ -102,8 +90,6 @@ fn redact_typed_text(err: DesktopError, cmd: &Cmd, typed: Option<usize>) -> Desk
     }
 }
 
-/// The `xdotool` argv for one input action; the action is validated, never interpreted by a
-/// shell.
 pub(super) fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, DesktopError> {
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
     let words = |v: &[&str]| v.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
@@ -127,7 +113,6 @@ pub(super) fn xdotool_args(kind: &str, args: &[String]) -> Result<Vec<String>, D
 }
 
 impl DesktopManager {
-    /// Runs one `xdotool` invocation as the agent, between a screen hash and the observation.
     pub(super) async fn xdotool(
         &self,
         target: (&str, i32),

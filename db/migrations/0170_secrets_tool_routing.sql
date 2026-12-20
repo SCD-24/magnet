@@ -1,12 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- The secrets tool's request action gains path_prefixes (up to 8 URL path prefixes of the host) and
--- only_this_agent (attach the secret to only the calling agent), and its list action states that it
--- shows path prefixes and whether the caller may use each secret (usable_by_you).
--- As 0168: the row then equals the `secrets` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. The tool description and risk classes are
--- unchanged, so no agent definition moves (a definition lists actions, not their schemas). FORCE is
--- lifted for the update, with the system user id set, and the immutability trigger only for the
--- update; both are restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

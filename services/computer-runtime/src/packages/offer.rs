@@ -1,11 +1,3 @@
-//! Offers a reinstall when a VM comes up missing packages its user approved. The check runs on
-//! its own task once the bring-up settled RUNNING, so it never delays or fails the bring-up.
-//! With the user's `auto_reinstall` switch on, the offer is started at once and the missing
-//! packages are installed without an answer; with it off, or unreadable, it installs nothing:
-//! the offer waits for the user's answer. A missing local `.deb` is never reinstalled without
-//! an answer, whatever the switch says (#925): root authored that file, and its maintainer
-//! scripts would run as root on a VM whose root taint a Reset just cleared.
-
 use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
@@ -21,32 +13,20 @@ use crate::desktop::{PackageDriver, MAX_PACKAGES_PER_CALL};
 use crate::machine::VmState;
 use crate::store::{VmRow, VmStore};
 
-/// Pause between looks at a VM whose bring-up has not settled yet.
 const SETTLE_POLL: Duration = Duration::from_secs(1);
-/// Most looks at a VM that has not settled before the check gives up (five minutes).
 const SETTLE_LOOKS: u32 = 300;
-/// Wait before an automatic reinstall's first busy retry.
 const BUSY_BASE_DELAY: Duration = Duration::from_secs(BUSY_BASE_DELAY_S);
 
-/// One check after one bring-up: what it reads and calls, and the VM it is about.
 pub(crate) struct OfferCheck {
-    /// Where the VM's row is read, to wait for the bring-up to settle.
     pub(crate) vms: Arc<dyn VmStore>,
-    /// The user's approved packages and offers.
     pub(crate) packages: Arc<dyn PackageStore>,
-    /// The VM daemon's package calls.
     pub(crate) driver: Arc<dyn PackageDriver>,
-    /// The time an automatic reinstall records the VM's activity at.
     pub(crate) clock: Arc<dyn Clock>,
-    /// The idle pause timeout, in seconds, an automatic reinstall paces its VM activity to.
     pub(crate) pause_after: i64,
-    /// The row the bring-up held.
     pub(crate) row: VmRow,
 }
 
 impl OfferCheck {
-    /// Runs the check on its own task, unless one already runs for the VM. The VM's hold on
-    /// `gate` lasts until the check ends, or until the automatic reinstall it starts finished.
     pub(crate) fn spawn(self, gate: &OfferGate) {
         let Some(held) = gate.hold(&self.row.id) else {
             tracing::debug!(vm_id = %self.row.id, "package check already running");
@@ -57,8 +37,6 @@ impl OfferCheck {
         });
     }
 
-    /// Acts on the approved packages the VM is missing, once it is RUNNING; `held` is passed to
-    /// an automatic reinstall, or dropped when the check ends.
     async fn run(&self, held: OfferHold) {
         let vm_id = &self.row.id;
         if !self.settled_running().await {
@@ -89,9 +67,6 @@ impl OfferCheck {
         }
     }
 
-    /// Reinstalls `missing` at once, under `held`, when the user's switch is on and none of it is
-    /// a local `.deb` (`has_deb`); otherwise opens an offer that waits for the answer. The
-    /// switch is not even read when a deb is missing.
     async fn act_on(&self, missing: &[String], has_deb: bool, held: OfferHold) {
         if !has_deb && self.auto().await {
             self.reinstall(missing, held).await;
@@ -100,7 +75,6 @@ impl OfferCheck {
         }
     }
 
-    /// The user's `auto_reinstall` switch; `false` (offer and wait) when it cannot be read.
     async fn auto(&self) -> bool {
         match self.packages.auto_reinstall(&self.row.user_id).await {
             Ok(on) => on,
@@ -111,9 +85,6 @@ impl OfferCheck {
         }
     }
 
-    /// Opens an offer for `missing`, starts it and spawns its reinstall on the RUNNING VM. An
-    /// offer that cannot be started stays pending for the user to answer. The reinstall keeps
-    /// `held` until it finished the offer.
     async fn reinstall(&self, missing: &[String], held: OfferHold) {
         let Some(offer) = self.open(missing).await else {
             return;
@@ -137,7 +108,6 @@ impl OfferCheck {
             .spawn(BUSY_BASE_DELAY);
     }
 
-    /// Moves `offer` to installing; `None`, logged, when it could not be started.
     async fn start(&self, offer: &Offer) -> Option<Offer> {
         let vm_id = &self.row.id;
         match self
@@ -152,8 +122,6 @@ impl OfferCheck {
         None
     }
 
-    /// Waits until no claim holds the VM; whether it is then RUNNING. `false` when the row is
-    /// gone or unreadable, or still claimed after [`SETTLE_LOOKS`] looks.
     async fn settled_running(&self) -> bool {
         for _ in 0..SETTLE_LOOKS {
             match self.vms.get_by_id(&self.row.user_id, &self.row.id).await {
@@ -165,8 +133,6 @@ impl OfferCheck {
         false
     }
 
-    /// Which of `names` the VM is missing, checked [`MAX_PACKAGES_PER_CALL`] at a time; `None`
-    /// when a check fails (the VM left RUNNING, or its daemon did not answer).
     async fn missing(&self, names: &[String]) -> Option<Vec<String>> {
         let spec = self.row.spec();
         let mut missing = Vec::new();
@@ -182,8 +148,6 @@ impl OfferCheck {
         Some(missing)
     }
 
-    /// Opens an offer for `missing`; the offer, or `None` while one is already open or when it
-    /// could not be opened.
     async fn open(&self, missing: &[String]) -> Option<Offer> {
         let (user_id, vm_id) = (&self.row.user_id, &self.row.id);
         match self.packages.open_offer(user_id, vm_id, missing).await {
@@ -199,8 +163,6 @@ impl OfferCheck {
         }
     }
 
-    /// Appends `offer`'s opened event, marked `auto: true` only when `auto`: the offer was
-    /// started without an answer.
     async fn record_opened(&self, offer: &Offer, auto: bool) {
         let (user_id, vm_id) = (&self.row.user_id, &self.row.id);
         let mut payload =

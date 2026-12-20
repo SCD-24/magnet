@@ -4,23 +4,19 @@ import type { GuidanceItem } from './systemApi';
 
 type Mode = 'view' | 'edit' | 'confirm';
 
-/** Visible lines of the editor. */
 const EDITOR_ROWS = 8;
 
-/** Props of GuidanceSection. */
 export interface GuidanceSectionProps {
   section: GuidanceItem;
   onSave: (text: string) => Promise<void>;
   onReset: () => Promise<void>;
 }
 
-/** Status line of a card: a polite message, or an alert after a failure. */
 interface Notice {
   text: string;
   failed: boolean;
 }
 
-/** Busy flag and status line of a card, with a runner that reports an action's outcome. */
 function useRunner(onDone: () => void) {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -38,13 +34,11 @@ function useRunner(onDone: () => void) {
   return { busy, notice, setNotice, run };
 }
 
-/** Mode of a card; focus returns to Edit after a save, reset or cancel brings it back to view, and moves to Confirm reset when that opens. */
 function useMode() {
   const [mode, setMode] = useState<Mode>('view');
   const editButton = useRef<HTMLButtonElement>(null);
   const confirmButton = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
-  // The Edit and Confirm buttons only exist once their mode renders, so focus follows the render.
   useEffect(() => {
     if (mode === 'view' && refocus.current) editButton.current?.focus();
     if (mode === 'confirm') confirmButton.current?.focus();
@@ -60,7 +54,6 @@ function useMode() {
 type ModeState = ReturnType<typeof useMode>;
 type Runner = ReturnType<typeof useRunner>;
 
-/** Draft text and the edit, cancel, save and reset actions of one card. */
 function useEdit(props: GuidanceSectionProps, { setMode, backToView }: ModeState, runner: Runner) {
   const { section, onSave, onReset } = props;
   const [draft, setDraft] = useState(section.text);
@@ -81,7 +74,6 @@ function useEdit(props: GuidanceSectionProps, { setMode, backToView }: ModeState
   return { draft, setDraft, startEdit, cancel, save, reset };
 }
 
-/** Everything one card needs: its mode, status line and actions. */
 function useCard(props: GuidanceSectionProps) {
   const modeState = useMode();
   const runner = useRunner(modeState.backToView);
@@ -173,7 +165,6 @@ function Actions({ section, card }: { section: GuidanceItem; card: Card }) {
   );
 }
 
-/** The editor with the description, or the one-line preview with the buttons of the card's mode. */
 function Body({ section, card }: { section: GuidanceItem; card: Card }) {
   if (card.mode === 'edit') {
     return (
@@ -186,11 +177,6 @@ function Body({ section, card }: { section: GuidanceItem; card: Card }) {
   return card.mode === 'view' ? <Actions section={section} card={card} /> : <Confirm card={card} />;
 }
 
-/**
- * Collapsed row of one guidance section: title, badge, one-line preview, and inline edit and reset.
- * @param props - the section and the save and reset actions.
- * @returns the row.
- */
 export function GuidanceSection(props: GuidanceSectionProps) {
   const { section } = props;
   const card = useCard(props);

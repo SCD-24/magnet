@@ -71,7 +71,6 @@ describe('a resumed step', () => {
     const req = buildGenerateRequest(legacy);
     const volatile = volatileContext(input.context, input);
     expect(volatile).toContain('Known facts:\n- likes tea');
-    // Profile first, then the task's own context, then the stable context.
     const profile = profileBlock(legacy);
     expect(profile).toBe('be nice');
     expect(req.context).toBe([profile, volatile, stable].filter((p) => p !== '').join('\n\n'));

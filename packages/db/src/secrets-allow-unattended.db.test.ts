@@ -32,7 +32,6 @@ describe.skipIf(!dbUrl)('user secret allow_unattended, migration 0345 (integrati
     await c.end();
   });
 
-  /** Runs `fn` as `role` for `user` in a transaction that is always rolled back. */
   async function asRole(role: string, user: string, fn: () => Promise<void>): Promise<void> {
     await c.query('BEGIN');
     try {
@@ -90,13 +89,11 @@ describe.skipIf(!dbUrl)('user secret allow_unattended, migration 0345 (integrati
         }),
       ).rejects.toMatchObject({ code: PG_CHECK_VIOLATION, constraint: CHECK });
       await c.query('ROLLBACK TO sp_both_at_once');
-      // Turning ask_each_time off and the flag on in one change is a legal end state.
       const swapped = await updateSecretRouting(c, {
         ...{ userId: A, secretId: row.id },
         ...{ allowUnattended: true, askEachTime: false },
       });
       expect(swapped).toMatchObject({ allow_unattended: true, ask_each_time: false });
-      // And the other way round is refused again.
       await c.query('SAVEPOINT sp_back');
       await expect(
         updateSecretRouting(c, { userId: A, secretId: row.id, askEachTime: true }),
@@ -183,7 +180,7 @@ describe.skipIf(!dbUrl)('user secret allow_unattended, migration 0345 (integrati
       "SELECT with_check FROM pg_policies WHERE policyname = 'policy_guard_insert_types'",
     );
     const check = def.rows[0]?.with_check;
-    if (check === undefined) return; // the Guard role is not bootstrapped in this database
+    if (check === undefined) return;
     for (const type of [
       'policy.decision',
       'policy.pr_approval_changed',

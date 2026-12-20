@@ -1,6 +1,3 @@
-//! `devflow find`, `tests-for` and `impact` against a small multi-language repo,
-//! with and without rg and ctags on PATH.
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -28,7 +25,6 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
-/// The path of `tool` on the real PATH.
 fn locate(tool: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
     std::env::split_paths(&path)
@@ -52,7 +48,6 @@ fn put(repo: &Path, name: &str, text: &str) {
     fs::write(path, text).expect("write");
 }
 
-/// A Python, TypeScript and Go repo with tests, one orphan test and a noisy file.
 fn fixture() -> Fixture {
     let repo = TempDir::new().expect("repo");
     git(repo.path(), &["init", "-q"]);
@@ -113,8 +108,6 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    /// Runs devflow; `tools` is the only set of programs on the child's PATH
-    /// (git is always there), or the real PATH when `None`.
     fn run(&self, tools: Option<&[&str]>, args: &[&str]) -> Output {
         let mut command = Command::new(env!("CARGO_BIN_EXE_devflow"));
         command

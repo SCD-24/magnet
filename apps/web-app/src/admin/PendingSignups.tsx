@@ -5,11 +5,9 @@ import type { AdminApi, ListStatus } from './adminApi';
 import { PeopleList, PendingEmpty } from './PeopleList';
 import { usePeople, type Load, type Problem } from './usePeople';
 
-/** Props of PendingSignups. */
 export interface PendingSignupsProps {
   api: AdminApi;
   onUnauthorized: () => void;
-  /** Called when the API answers 403. */
   onForbidden: () => void;
 }
 
@@ -17,7 +15,6 @@ function pendingLabel(pending: Load): string {
   return pending.phase === 'ready' ? `Pending (${pending.users.length})` : 'Pending';
 }
 
-/** The alert text for a decision problem; the account limit links to the License page. */
 function problemContent(problem: Problem): ReactNode {
   if (!('cap' in problem)) return problem.text;
   return (
@@ -57,11 +54,6 @@ function peoplePanels(p: People): Record<ListStatus, ReactNode> {
   };
 }
 
-/**
- * People section: Pending (Approve/Reject) and Rejected (Approve) tabs.
- * @param props - the admin client and the error callbacks.
- * @returns the section.
- */
 export function PendingSignups({ api, onUnauthorized, onForbidden }: PendingSignupsProps) {
   const p = usePeople(api, onUnauthorized, onForbidden);
   const [tab, setTab] = useState<ListStatus>('pending');

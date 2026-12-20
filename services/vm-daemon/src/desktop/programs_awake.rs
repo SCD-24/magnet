@@ -1,6 +1,3 @@
-//! `keep_program_awake`: asks whether an agent's named program is still running. The Computer
-//! Runtime keeps the check-in times; the daemon only answers and changes nothing in the VM.
-
 use serde_json::json;
 use token_verify::input::{program_name_ok, KEEP_AWAKE_MINUTES_CODEC_MAX, KEEP_AWAKE_MINUTES_MIN};
 
@@ -9,7 +6,6 @@ use super::programs::{json_output, State};
 use super::DesktopManager;
 use crate::error::DesktopError;
 
-/// Checks `name` is a valid program name.
 pub(super) fn parse_name(name: &str) -> Result<&str, DesktopError> {
     if program_name_ok(name) {
         Ok(name)
@@ -18,7 +14,6 @@ pub(super) fn parse_name(name: &str) -> Result<&str, DesktopError> {
     }
 }
 
-/// Checks `minutes` is plain decimal digits within the codec's range.
 fn parse_minutes(minutes: &str) -> Result<i64, DesktopError> {
     minutes
         .chars()
@@ -30,9 +25,6 @@ fn parse_minutes(minutes: &str) -> Result<i64, DesktopError> {
 }
 
 impl DesktopManager {
-    /// Answers `{name, running}` for the agent's program `name`; an unknown or ended program is
-    /// `running: false`. Validates `minutes` but does not use it. A job is refused: its life is
-    /// its minutes.
     pub(super) async fn keep_program_awake(
         &self,
         id: &str,

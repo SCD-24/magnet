@@ -1,9 +1,3 @@
-/**
- * BrainAdmin threshold RPC handlers (proto/platform/v1/brain.proto): list the brain's tunable
- * thresholds, lock one (optionally at a value inside its band), unlock it, and read the change
- * log. Every query runs in withUserContext(user_id) as brain_writer, so RLS scopes it to the
- * tenant. Callers are the same as the other BrainAdmin RPCs (ADMIN_CALLERS).
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { invalidArgument, requireCaller } from '@magnet/service-kit';
@@ -16,14 +10,9 @@ import { TUNABLE } from './brain/thresholds.js';
 import { isWholeNumber } from './brain/thresholds-load.js';
 import type { Tunable } from './brain/thresholds.js';
 
-/** Changes returned when the request names no limit. */
 export const DEFAULT_CHANGE_LIMIT = 50;
-/** Most changes one call returns. */
 export const MAX_CHANGE_LIMIT = 200;
 
-// The job lock is a copy of brain-admin.ts (JOB_LOCK_SQL, the `brain.job:<user>` key) and
-// brain/job.ts:257: that file imports this one and is not ours to change. A test holds the same
-// key from a second connection, so drift fails it.
 const JOB_LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 const jobLockKey = (userId: string): string => `brain.job:${userId}`;
 
@@ -96,7 +85,6 @@ async function listThresholds({ pool }: Deps, req: UserReq) {
   return { thresholds: TUNABLE.map((t) => toThreshold(t, byName.get(t.name))) };
 }
 
-/** Inside the user's transaction, under the job lock: store the threshold and log the change. */
 async function writeLocked(c: pg.PoolClient, req: LockReq, t: Tunable, locked: boolean) {
   const kind = locked ? 'locked' : 'unlocked';
   await c.query(JOB_LOCK_SQL, [jobLockKey(req.userId)]);
@@ -109,7 +97,6 @@ async function writeLocked(c: pg.PoolClient, req: LockReq, t: Tunable, locked: b
   return saved;
 }
 
-/** Set `locked` on one threshold (at `value`, else its current value) under the job lock. */
 async function setLocked({ pool, logger }: Deps, req: LockReq, locked: boolean) {
   checkId('user_id', req.userId);
   const tunable = tunableOf(req.name);
@@ -155,12 +142,6 @@ async function listThresholdChanges({ pool }: Deps, req: ChangesReq) {
   };
 }
 
-/**
- * Build the threshold RPC handlers of the BrainAdmin service (platform-api only).
- * @param pool - pg pool whose login can SET ROLE brain_writer.
- * @param logger - structured logger for lock and unlock events (ids and names only).
- * @returns handler implementations for the four threshold RPCs.
- */
 export function thresholdHandlers(pool: pg.Pool, logger: Logger) {
   const deps: Deps = { pool, logger };
   const guard =

@@ -7,7 +7,6 @@ import { A, asTenant, dbUrl, randomUlid } from './__fixtures__/db.js';
 import { migrate, migrationsDir } from './migrate.js';
 
 const MIGRATION_FILE = '0157_guidance_round2_seeds.sql';
-/** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const BASE = { instructions: 'Review the diff.', model_class: 'coordinator' };
 const skills = (...actions: string[]) => ({ tool_id: 'skills', version: 1, actions });

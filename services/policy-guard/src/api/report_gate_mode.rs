@@ -1,9 +1,3 @@
-//! `ReportEgressGateMode`: the egress proxy reports its VM gate mode at startup and every 10 s.
-//!
-//! The computer taint exemption needs the proxy to really enforce, so the Guard grants it only
-//! while it holds an `enforce` report no older than [`REPORT_FRESH_FOR`]. No report, a stale one,
-//! `off` or `shadow` count as off and a tainted computer write asks.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -14,19 +8,14 @@ use tonic::Status;
 use super::Deps;
 use crate::config::GateMode;
 
-/// Longest a proxy report counts as the proxy's current mode.
 pub const REPORT_FRESH_FOR: Duration = Duration::from_secs(30);
-/// Every mode a report may name.
 const MODES: [GateMode; 3] = [GateMode::Off, GateMode::Shadow, GateMode::Enforce];
 
-/// The time source that ages a report.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
-/// The proxy's last reported VM gate mode and when it arrived.
 pub struct GateReport {
     last: Mutex<Option<(GateMode, Instant)>>,
     clock: Clock,
-    /// Set once the missing or stale report is logged; a fresh report clears it.
     warned: AtomicBool,
 }
 
@@ -37,7 +26,6 @@ impl Default for GateReport {
 }
 
 impl GateReport {
-    /// No report yet, aged by `clock`.
     #[must_use]
     pub fn new(clock: Clock) -> Self {
         Self {
@@ -47,7 +35,6 @@ impl GateReport {
         }
     }
 
-    /// Stores `raw` as the proxy's mode now. An empty or unknown mode is refused and not stored.
     pub fn record(&self, raw: &str) -> Result<(), Status> {
         let mode = MODES.into_iter().find(|m| m.as_str() == raw);
         let mode = mode.ok_or_else(|| Status::invalid_argument("unknown_gate_mode"))?;
@@ -57,8 +44,6 @@ impl GateReport {
         Ok(())
     }
 
-    /// The reported mode while it is no older than [`REPORT_FRESH_FOR`]; `None` when there is no
-    /// report or it is stale.
     #[must_use]
     pub fn fresh(&self) -> Option<GateMode> {
         let last = *self.last.lock().unwrap_or_else(PoisonError::into_inner);
@@ -67,7 +52,6 @@ impl GateReport {
         (age <= REPORT_FRESH_FOR).then_some(mode)
     }
 
-    /// Logs, once until a fresh report arrives, that the exemption is withheld for want of one.
     fn warn_once(&self) {
         if self.warned.swap(true, Ordering::SeqCst) {
             return;
@@ -86,8 +70,6 @@ impl GateReport {
 }
 
 impl Deps {
-    /// The VM gate the computer taint exemption reads: this process's `vm_gate_mode` while the
-    /// proxy's fresh report is `enforce`, otherwise off.
     #[must_use]
     pub fn effective_vm_gate(&self) -> GateMode {
         match self.vm_gate_report.fresh() {
@@ -103,7 +85,6 @@ impl Deps {
     }
 }
 
-/// Stores the proxy's reported mode. The caller is checked to be the egress proxy.
 pub fn handle(
     d: &Deps,
     req: &ReportEgressGateModeRequest,
@@ -116,7 +97,6 @@ pub fn handle(
 mod tests {
     use super::*;
 
-    /// A report on a clock the test moves by hand.
     fn manual() -> (GateReport, Arc<Mutex<Instant>>) {
         let now = Arc::new(Mutex::new(Instant::now()));
         let read = now.clone();

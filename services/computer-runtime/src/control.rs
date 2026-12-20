@@ -1,19 +1,3 @@
-//! The control lock: who drives an agent's desktop, the agent or the user who took over.
-//!
-//! One lock per `(user, agent)`. No row means the agent holds it at version 0. Every change
-//! bumps the version (callers pass the version they saw as `expected_version`) and appends one
-//! `computer.control_changed` event in the same transaction. States and edges:
-//!
-//! ```text
-//! agent  --take_over--> user          agent --request--> requested
-//! requested --take_over--> user       requested --hand_back / timeout--> agent
-//! user --hand_back / idle timeout--> agent
-//! user --last viewer left--> handoff_pending --viewer back--> user
-//! handoff_pending --hand_back / grace elapsed--> agent
-//! ```
-//!
-//! The agent may only drive in `agent` and `requested`; `user` and `handoff_pending` keep it out.
-
 #![allow(clippy::missing_panics_doc)]
 
 use std::collections::HashMap;
@@ -26,38 +10,24 @@ use tonic::Status;
 use crate::clock::Clock;
 use crate::store::StoreError;
 
-/// Event type appended with every lock change.
 pub const EVENT_TYPE: &str = "computer.control_changed";
-/// Idle time of a user hold after which the lock returns to the agent (5 minutes).
 pub const IDLE_SECS: i64 = 300;
-/// How long before the idle timeout the user is warned (30 seconds, i.e. at 4:30).
 pub const WARN_AHEAD_SECS: i64 = 30;
-/// Grace after the last viewer disconnected before the lock returns to the agent.
 pub const VIEWER_GONE_SECS: i64 = 60;
-/// How long an agent's request for control stays open.
 pub const REQUEST_SECS: i64 = 300;
-/// Minimum seconds between two persisted activity refreshes of one lock.
 const ACTIVITY_THROTTLE_SECS: i64 = 5;
-/// Most locks handled per tick.
 const BATCH: i64 = 100;
-/// How many times a change re-reads after losing a race before giving up.
 const MAX_ATTEMPTS: usize = 5;
 
-/// Who holds the lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlState {
-    /// The agent drives.
     Agent,
-    /// The user holds it, but the last viewer left: it returns to the agent when the grace ends.
     HandoffPending,
-    /// The user drives.
     User,
-    /// The agent asked the user for control and waits.
     Requested,
 }
 
 impl ControlState {
-    /// Database / event name.
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
@@ -68,7 +38,6 @@ impl ControlState {
         }
     }
 
-    /// Parses [`Self::as_str`].
     #[must_use]
     pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
@@ -80,7 +49,6 @@ impl ControlState {
         })
     }
 
-    /// Whether the user's hold keeps the agent's input out.
     #[must_use]
     pub fn blocks_agent(self) -> bool {
         matches!(self, Self::User | Self::HandoffPending)
@@ -93,25 +61,17 @@ impl fmt::Display for ControlState {
     }
 }
 
-/// One lock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockRow {
-    /// Owning user.
     pub user_id: String,
-    /// The agent whose desktop is locked.
     pub agent_id: String,
-    /// Current state.
     pub state: ControlState,
-    /// Optimistic-concurrency version; 0 while the lock never changed.
     pub version: i32,
-    /// When the state lapses back to the agent; `None` at rest.
     pub expires_at: Option<i64>,
-    /// Whether the idle warning of the current user hold was already emitted.
     pub warned: bool,
 }
 
 impl LockRow {
-    /// The lock nobody ever changed: the agent holds it.
     #[must_use]
     pub fn initial(user_id: &str, agent_id: &str) -> Self {
         Self {
@@ -124,7 +84,6 @@ impl LockRow {
         }
     }
 
-    /// The principal that holds the input.
     #[must_use]
     pub fn holder(&self) -> &str {
         if self.state.blocks_agent() {
@@ -135,44 +94,28 @@ impl LockRow {
     }
 }
 
-/// What a caller asks of the lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
-    /// The user takes the lock.
     TakeOver,
-    /// The user gives it back (or declines a request).
     HandBack,
-    /// The agent asks the user for control.
     Request,
-    /// The last viewer disconnected.
     ViewerGone,
-    /// A viewer connected again.
     ViewerBack,
-    /// The timer of the current state elapsed.
     Expire,
 }
 
-/// The state a lock moves to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Next {
-    /// New state.
     pub state: ControlState,
-    /// New expiry.
     pub expires_at: Option<i64>,
-    /// Why: recorded on the event.
     pub reason: &'static str,
 }
 
-/// Why a lock change was refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ControlError {
-    /// The caller's `expected_version` is stale; carries the current lock.
     Conflict(LockRow),
-    /// The action does not apply in the current state.
     Invalid(ControlState),
-    /// The agent is not the user's.
     AgentNotOwned,
-    /// The database failed.
     Backend(String),
 }
 
@@ -199,16 +142,11 @@ impl From<ControlError> for Status {
     }
 }
 
-/// Timers of the lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ControlTimers {
-    /// Idle time of a user hold before the lock returns to the agent.
     pub idle: i64,
-    /// Warning lead time before the idle timeout.
     pub warn_ahead: i64,
-    /// Grace after the last viewer left.
     pub viewer_gone: i64,
-    /// Lifetime of an agent's request.
     pub request: i64,
 }
 
@@ -223,8 +161,6 @@ impl Default for ControlTimers {
     }
 }
 
-/// Decides the move `action` makes from `row`: `Ok(None)` when it changes nothing (already
-/// there, or a timer that has not elapsed), `Err` when it does not apply.
 pub fn plan(
     row: &LockRow,
     action: Action,
@@ -269,16 +205,10 @@ pub fn plan(
     })
 }
 
-/// Lock persistence. Every change also appends one `computer.control_changed` event in the same
-/// transaction.
 #[async_trait]
 pub trait LockStore: Send + Sync {
-    /// The lock of `(user_id, agent_id)`; [`LockRow::initial`] when it never changed.
     async fn get(&self, user_id: &str, agent_id: &str) -> Result<LockRow, StoreError>;
 
-    /// Moves `row` to `next` if its stored version still equals `row.version` (0: no row yet),
-    /// bumping the version and appending the event. `Ok(None)` when another writer got there
-    /// first. `AgentNotOwned` when the user does not own the agent.
     async fn transition(
         &self,
         row: &LockRow,
@@ -286,16 +216,10 @@ pub trait LockStore: Send + Sync {
         now: i64,
     ) -> Result<Option<LockRow>, StoreError>;
 
-    /// Pushes the expiry of a user hold out to `expires_at` and re-arms its warning. Neither
-    /// bumps the version nor appends an event: the state did not change.
     async fn extend(&self, row: &LockRow, expires_at: i64) -> Result<(), StoreError>;
 
-    /// Marks the idle warning as sent and appends a `computer.control_changed` event with reason
-    /// `idle_warning`, without bumping the version. `Ok(None)` when the lock moved on.
     async fn warn(&self, row: &LockRow, now: i64) -> Result<Option<LockRow>, StoreError>;
 
-    /// Locks across users that lapsed by `now`, or whose user hold is within `warn_ahead`
-    /// seconds of lapsing and unwarned, soonest first.
     async fn list_due(
         &self,
         now: i64,
@@ -304,22 +228,14 @@ pub trait LockStore: Send + Sync {
     ) -> Result<Vec<(String, String)>, StoreError>;
 }
 
-/// One `computer.control_changed` event, as appended with every change.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ControlChange {
-    /// Owning user.
     pub user_id: String,
-    /// The agent whose lock changed.
     pub agent_id: String,
-    /// State before.
     pub from: ControlState,
-    /// State after.
     pub to: ControlState,
-    /// Version after.
     pub version: i32,
-    /// Why.
     pub reason: String,
-    /// Unix seconds.
     pub at: i64,
 }
 
@@ -330,21 +246,15 @@ struct MemInner {
     agents: Vec<(String, String)>,
 }
 
-/// A process-local [`LockStore`].
 #[derive(Default)]
 pub struct MemLockStore(Mutex<MemInner>);
 
 impl MemLockStore {
-    /// An empty store.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Declares that `user_id` owns `agent_id`.
-    ///
-    /// # Panics
-    /// Only if the mutex is poisoned.
     pub fn add_agent(&self, user_id: &str, agent_id: &str) {
         self.0
             .lock()
@@ -353,10 +263,6 @@ impl MemLockStore {
             .push((user_id.to_string(), agent_id.to_string()));
     }
 
-    /// Every event appended so far, in order.
-    ///
-    /// # Panics
-    /// Only if the mutex is poisoned.
     #[must_use]
     pub fn events(&self) -> Vec<ControlChange> {
         self.0.lock().unwrap().events.clone()
@@ -486,16 +392,11 @@ impl LockStore for MemLockStore {
 
 type Key = (String, String);
 
-/// Told after every lock change so the VM daemon can gate the agent's input.
 #[async_trait]
 pub trait ControlSink: Send + Sync {
-    /// The lock of `(user_id, agent_id)` now is `state`. Failures are the sink's to log: the
-    /// lock change itself already happened.
     async fn changed(&self, user_id: &str, agent_id: &str, state: ControlState);
 }
 
-/// One counted viewer of a desktop. Dropping it lowers the count exactly once, on every exit
-/// path: a cancelled call, an early error, or the end of the relay it moves into.
 pub struct ViewerGuard {
     control: Arc<Control>,
     key: Key,
@@ -503,7 +404,6 @@ pub struct ViewerGuard {
 }
 
 impl ViewerGuard {
-    /// Lowers the count and waits for the lock change the last viewer leaving causes.
     pub async fn close(mut self) {
         self.closed = true;
         let (user_id, agent_id) = &self.key;
@@ -512,7 +412,6 @@ impl ViewerGuard {
 }
 
 impl Drop for ViewerGuard {
-    /// The count drops at once; the lock change follows on a task, as a drop cannot await.
     fn drop(&mut self) {
         if self.closed {
             return;
@@ -533,7 +432,6 @@ impl Drop for ViewerGuard {
     }
 }
 
-/// The control-lock service: applies [`Action`]s, tracks viewers and activity, and expires locks.
 pub struct Control {
     locks: Arc<dyn LockStore>,
     clock: Arc<dyn Clock>,
@@ -544,7 +442,6 @@ pub struct Control {
 }
 
 impl Control {
-    /// Creates the service over `locks` with the default timers.
     #[must_use]
     pub fn new(locks: Arc<dyn LockStore>, clock: Arc<dyn Clock>) -> Self {
         Self {
@@ -557,16 +454,12 @@ impl Control {
         }
     }
 
-    /// Reports every lock change to `sink`.
     #[must_use]
     pub fn with_sink(mut self, sink: Arc<dyn ControlSink>) -> Self {
         self.sink = Some(sink);
         self
     }
 
-    /// Tells the sink about a user hold when a desktop starts: a daemon that restarted forgot it
-    /// and would let the agent drive. A lock the agent holds is the daemon's default, so it is
-    /// not pushed.
     pub async fn resync(&self, user_id: &str, agent_id: &str) {
         if let (Some(sink), Ok(row)) = (&self.sink, self.locks.get(user_id, agent_id).await) {
             if row.state.blocks_agent() {
@@ -575,13 +468,10 @@ impl Control {
         }
     }
 
-    /// The current lock.
     pub async fn get(&self, user_id: &str, agent_id: &str) -> Result<LockRow, ControlError> {
         Ok(self.locks.get(user_id, agent_id).await?)
     }
 
-    /// Applies `action`. With `expected_version`, a stale version is a [`ControlError::Conflict`]
-    /// carrying the current lock; without it, a lost race is simply retried.
     pub async fn apply(
         &self,
         user_id: &str,
@@ -613,16 +503,12 @@ impl Control {
         Err(ControlError::Backend("lock kept changing".into()))
     }
 
-    /// A viewer opened a stream on the desktop: a lock in its viewer-gone grace is the user's
-    /// again.
     pub async fn viewer_opened(&self, user_id: &str, agent_id: &str) {
         self.raise(user_id, agent_id);
         self.best_effort(user_id, agent_id, Action::ViewerBack)
             .await;
     }
 
-    /// [`Self::viewer_opened`], returning the [`ViewerGuard`] that lowers the count again. The
-    /// count is raised before the first await, so the guard covers a cancellation anywhere after.
     pub async fn open_viewer(self: &Arc<Self>, user_id: &str, agent_id: &str) -> ViewerGuard {
         self.raise(user_id, agent_id);
         let guard = ViewerGuard {
@@ -635,7 +521,6 @@ impl Control {
         guard
     }
 
-    /// A viewer's stream ended: when it was the last, a user hold enters its grace period.
     pub async fn viewer_closed(&self, user_id: &str, agent_id: &str) {
         if self.lower(user_id, agent_id) {
             self.best_effort(user_id, agent_id, Action::ViewerGone)
@@ -652,7 +537,6 @@ impl Control {
             .or_default() += 1;
     }
 
-    /// Lowers the viewer count; whether that was the last viewer.
     fn lower(&self, user_id: &str, agent_id: &str) -> bool {
         let mut v = self.viewers.lock().unwrap();
         let k = key(user_id, agent_id);
@@ -665,8 +549,6 @@ impl Control {
         n == 0
     }
 
-    /// Whether a viewer has a stream open on `agent_id`'s desktop: one opened
-    /// ([`Self::viewer_opened`]) and not yet closed ([`Self::viewer_closed`]).
     #[must_use]
     pub fn viewing(&self, user_id: &str, agent_id: &str) -> bool {
         self.viewers
@@ -675,8 +557,6 @@ impl Control {
             .contains_key(&key(user_id, agent_id))
     }
 
-    /// The user acted on the desktop: pushes the idle timeout out (persisted at most every few
-    /// seconds).
     pub async fn activity(&self, user_id: &str, agent_id: &str) {
         let now = self.clock.now_secs();
         {
@@ -704,8 +584,6 @@ impl Control {
         }
     }
 
-    /// One expiry scan: lapsed locks return to the agent, user holds near their idle timeout are
-    /// warned. Returns the changes made.
     pub async fn tick(&self) -> usize {
         let now = self.clock.now_secs();
         let due = match self
@@ -752,7 +630,6 @@ fn key(user_id: &str, agent_id: &str) -> Key {
     (user_id.to_string(), agent_id.to_string())
 }
 
-/// Runs [`Control::tick`] every `interval` until the task is dropped.
 pub async fn run_control_loop(control: Arc<Control>, interval: std::time::Duration) {
     let mut ticker = tokio::time::interval(interval);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -977,7 +854,6 @@ mod tests {
         assert!(control.viewing(USER, AGENT), "the other viewer remains");
     }
 
-    /// A sink that never answers once its flag is set.
     struct Stalled(std::sync::atomic::AtomicBool);
 
     #[async_trait]
@@ -1003,7 +879,6 @@ mod tests {
             .unwrap();
         control.viewer_closed(USER, AGENT).await;
         sink.0.store(true, std::sync::atomic::Ordering::SeqCst);
-        // The lock is in its grace, so reopening changes it and reaches the stalled sink.
         tokio::select! {
             biased;
             _ = control.open_viewer(USER, AGENT) => panic!("the sink never answers"),

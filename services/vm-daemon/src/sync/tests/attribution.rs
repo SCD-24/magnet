@@ -1,25 +1,18 @@
-//! A change without an agent writer under `agents/<id>/` is credited to agent `<id>` when that
-//! agent has a user on this VM; the default agent (`AGENT_A` here) only otherwise.
-
 use super::*;
 use crate::sync::attribution::folder_agent;
 
-/// A well-formed agent id with no user on this VM.
 const STRANGER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAC";
-/// A uid outside the agent range: the owner of files the tests create.
 const PLAIN_UID: u32 = 1000;
 
 fn in_b(name: &str) -> String {
     format!("agents/{AGENT_B}/{name}")
 }
 
-/// The calls that change the server, without the pulls' `list`.
 fn writes(env: &Env) -> Vec<String> {
     let calls = env.fake.calls().into_iter();
     calls.filter(|c| !c.starts_with("list ")).collect()
 }
 
-/// `rel` synced as `AGENT_B`'s own write, with the call log cleared.
 async fn synced_by_b(env: &mut Env, rel: &str) {
     env.write(rel, "data");
     env.settle(written(rel), Some(UID_B)).await;

@@ -12,7 +12,6 @@ import {
   viewBasis,
 } from './slab';
 
-/** The size the slit is judged at, the least it may be across there and between the two, CSS px. */
 const JUDGED_PX = 32;
 const MIN_SLIT_PX = 1.5;
 const MIN_APART_PX = 1;
@@ -20,17 +19,12 @@ const EYE_LEFT = [73, 105];
 const FRAME_S = 1 / 30;
 const SPAN_S = 12;
 
-/** Every waiting frame, blinks included, and the still pose. */
 function* waiting(): Generator<Pose> {
   yield statePose({ state: 'waiting', time: 0, stateAge: 0, seed: 1, reducedMotion: true });
   for (let t = 0; t < SPAN_S; t += FRAME_S)
     yield statePose({ state: 'waiting', time: t, stateAge: t, seed: 1, reducedMotion: false });
 }
 
-/**
- * How thick a level band `height` units tall is drawn on screen, CSS px at JUDGED_PX: the face's
- * area scale over its stretch along the band.
- */
 function drawnThickness(pose: Pose, height: number): number {
   const [a, b, c, d] = mul(rootMatrix(pose), planeMatrix(viewBasis(pose), FACE_Z));
   return ((Math.abs(a * d - b * c) * height) / Math.hypot(a, b)) * (JUDGED_PX / MARK_SIZE);
@@ -72,7 +66,6 @@ describe('eye shapes', () => {
   it('keeps a gap between the outlines of the two arcs at 32px, at rest', () => {
     const [left, right] = EYE_LEFT.map(arcShape);
     const xs = (d = '') => [...d.matchAll(/-?[\d.]+/g)].map(Number);
-    // Each path is M x0 base Q x peak x1 base.
     const [leftEnd, rightStart] = [xs(left?.d)[4] ?? 0, xs(right?.d)[0] ?? 0];
     const under = (left?.strokeWidth ?? 0) + OUTLINE_WIDTH;
     const [a, b] = mul(rootMatrix(basePose()), planeMatrix(viewBasis(basePose()), FACE_Z));

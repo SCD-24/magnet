@@ -1,7 +1,3 @@
-//! The verify RPCs: `StartVerifyRun`, `GetVerifyRun`, `StopVerifyRun` and `GetRepoFacts`. They
-//! run commands in, or read a repository of, a user's VM without an action token, so only the
-//! Agent Runtime may call them. The checks here only refuse early: the VM daemon validates again.
-
 use std::collections::HashSet;
 
 use guard_proto::computer::v1::{
@@ -18,36 +14,24 @@ use crate::desktop::{
     RepoFacts, RepoFactsRequest, VerifyCheck, VerifyResult, VerifySpec, VerifyState, VerifyStatus,
 };
 
-/// How a `repo_path` starts: a path in the agent's home.
 const HOME_PREFIX: &str = "~/";
-/// Most checks of one run.
 const MAX_CHECKS: usize = 16;
-/// Longest command, in characters.
 const MAX_COMMAND_CHARS: usize = 4096;
-/// Longest time limit of a command, in seconds.
 const MAX_TIMEOUT_S: u32 = 7200;
-/// Longest check id, in bytes.
 const MAX_CHECK_ID_BYTES: usize = 32;
-/// Longest `report_path`, in bytes.
 const MAX_REPORT_PATH_BYTES: usize = 300;
-/// Longest `cache_seed`, in characters.
 const MAX_CACHE_SEED_CHARS: usize = 128;
-/// Most `ancestor_shas` of one request.
 const MAX_ANCESTORS: usize = 64;
-/// Longest `branch` or `base_ref`, in bytes.
 const MAX_REF_BYTES: usize = 200;
 
-/// `INVALID_ARGUMENT` naming `field`, which breaks `rule`.
 fn invalid(field: &str, rule: &str) -> Status {
     Status::invalid_argument(format!("{field} {rule}"))
 }
 
-/// Whether `sha` is a commit id: 40 or 64 lowercase hex characters.
 fn is_commit(sha: &str) -> bool {
     matches!(sha.len(), 40 | 64) && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Validates a `run_id`: a ULID.
 fn run_id(id: &str) -> Result<(), Status> {
     if !is_ulid(id) {
         return Err(invalid("run_id", "must be a ULID"));
@@ -55,7 +39,6 @@ fn run_id(id: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates a `repo_path`: a `~/` path.
 fn repo_path(path: &str) -> Result<(), Status> {
     if !path.starts_with(HOME_PREFIX) {
         return Err(invalid("repo_path", "must start with ~/"));
@@ -63,7 +46,6 @@ fn repo_path(path: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the commit id in `field`: a commit id, or empty when `optional`.
 fn commit(field: &str, sha: &str, optional: bool) -> Result<(), Status> {
     if !(is_commit(sha) || optional && sha.is_empty()) {
         return Err(invalid(field, "must be 40 or 64 lowercase hex characters"));
@@ -71,7 +53,6 @@ fn commit(field: &str, sha: &str, optional: bool) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the script hash in `field`: empty, or 64 lowercase hex characters.
 fn script_hash(field: &str, hash: &str) -> Result<(), Status> {
     if !(hash.is_empty() || hash.len() == 64 && is_commit(hash)) {
         return Err(invalid(
@@ -82,8 +63,6 @@ fn script_hash(field: &str, hash: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the command of `step` (`setup` or `checks`): 1 to 4096 characters without NUL, with
-/// a time limit of 1 to 7200 seconds.
 fn command(step: &str, command: &str, timeout_s: u32) -> Result<(), Status> {
     let chars = command.chars().count();
     if !(1..=MAX_COMMAND_CHARS).contains(&chars) || command.contains('\0') {
@@ -96,7 +75,6 @@ fn command(step: &str, command: &str, timeout_s: u32) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates a check id: `[a-z0-9][a-z0-9_-]{0,31}`, as it is part of a daemon unit name.
 fn check_id(id: &str) -> Result<(), Status> {
     let lower = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit();
     let rest = |b: u8| lower(b) || matches!(b, b'_' | b'-');
@@ -107,8 +85,6 @@ fn check_id(id: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates a `report_path`: empty, or a path relative to the tree of at most 300 bytes with no
-/// `..` segment, no leading `/`, and no NUL, backslash or other control character.
 fn report_path(path: &str) -> Result<(), Status> {
     let unfit = |c: char| c.is_control() || c == '\\';
     let fits = path.len() <= MAX_REPORT_PATH_BYTES
@@ -124,7 +100,6 @@ fn report_path(path: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the checks of a run: 1 to 16, each well formed, with distinct ids.
 fn checks(checks: &[VerifyRunCheck]) -> Result<(), Status> {
     if checks.is_empty() || checks.len() > MAX_CHECKS {
         return Err(invalid("checks", "must hold 1 to 16"));
@@ -145,7 +120,6 @@ fn checks(checks: &[VerifyRunCheck]) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the optional setup of a run.
 fn setup(setup: Option<&VerifyRunSetup>) -> Result<(), Status> {
     let Some(setup) = setup else {
         return Ok(());
@@ -157,7 +131,6 @@ fn setup(setup: Option<&VerifyRunSetup>) -> Result<(), Status> {
     )
 }
 
-/// Validates a `cache_seed`: 1 to 128 characters of `[A-Za-z0-9_-]`.
 fn cache_seed(seed: &str) -> Result<(), Status> {
     let allowed = |b: u8| b.is_ascii_alphanumeric() || b == b'_' || b == b'-';
     if seed.is_empty() || seed.len() > MAX_CACHE_SEED_CHARS || !seed.bytes().all(allowed) {
@@ -169,8 +142,6 @@ fn cache_seed(seed: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates the git ref in `field`: empty, or `[A-Za-z0-9][A-Za-z0-9._/-]{0,199}` with no `..`
-/// or `//` and not ending in `/` or `.lock`.
 fn git_ref(field: &str, name: &str) -> Result<(), Status> {
     let rest = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'/' | b'-');
     let first = name
@@ -190,7 +161,6 @@ fn git_ref(field: &str, name: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates every field of a start.
 fn start_fields(r: &StartVerifyRunRequest) -> Result<(), Status> {
     ids(&r.user_id, &r.agent_id)?;
     run_id(&r.run_id)?;
@@ -201,7 +171,6 @@ fn start_fields(r: &StartVerifyRunRequest) -> Result<(), Status> {
     cache_seed(&r.cache_seed)
 }
 
-/// Validates every field of a repo-facts read.
 fn facts_fields(r: &GetRepoFactsRequest) -> Result<(), Status> {
     ids(&r.user_id, &r.agent_id)?;
     repo_path(&r.repo_path)?;
@@ -216,7 +185,6 @@ fn facts_fields(r: &GetRepoFactsRequest) -> Result<(), Status> {
         .try_for_each(|sha| commit("ancestor_shas", sha, false))
 }
 
-/// What the driver must start for `r`; the lifecycle sets the cache key.
 fn spec_of(r: StartVerifyRunRequest) -> VerifySpec {
     let check = |c: VerifyRunCheck| VerifyCheck {
         id: c.id,
@@ -239,7 +207,6 @@ fn spec_of(r: StartVerifyRunRequest) -> VerifySpec {
     }
 }
 
-/// The wire form of a run's state.
 fn state_of(state: VerifyState) -> VerifyRunState {
     match state {
         VerifyState::Queued => VerifyRunState::Queued,
@@ -250,7 +217,6 @@ fn state_of(state: VerifyState) -> VerifyRunState {
     }
 }
 
-/// The wire form of how one command ended.
 fn result_of(r: VerifyResult) -> VerifyRunResult {
     VerifyRunResult {
         id: r.id,
@@ -267,7 +233,6 @@ fn result_of(r: VerifyResult) -> VerifyRunResult {
     }
 }
 
-/// The wire form of a run's state and results.
 fn run_of(s: VerifyStatus) -> GetVerifyRunResponse {
     GetVerifyRunResponse {
         state: state_of(s.state) as i32,
@@ -278,7 +243,6 @@ fn run_of(s: VerifyStatus) -> GetVerifyRunResponse {
     }
 }
 
-/// The wire form of a repository's facts.
 fn facts_of(f: RepoFacts) -> GetRepoFactsResponse {
     GetRepoFactsResponse {
         head_sha: f.head_sha,
@@ -296,7 +260,6 @@ fn facts_of(f: RepoFacts) -> GetRepoFactsResponse {
 }
 
 impl ComputerService {
-    /// `StartVerifyRun`.
     pub(super) async fn start_verify_run_of(
         &self,
         request: Request<StartVerifyRunRequest>,
@@ -314,7 +277,6 @@ impl ComputerService {
         }))
     }
 
-    /// `GetVerifyRun`.
     pub(super) async fn get_verify_run_of(
         &self,
         request: Request<GetVerifyRunRequest>,
@@ -329,7 +291,6 @@ impl ComputerService {
         Ok(Response::new(run_of(status.await?)))
     }
 
-    /// `StopVerifyRun`.
     pub(super) async fn stop_verify_run_of(
         &self,
         request: Request<StopVerifyRunRequest>,
@@ -345,7 +306,6 @@ impl ComputerService {
         Ok(Response::new(StopVerifyRunResponse {}))
     }
 
-    /// `GetRepoFacts`.
     pub(super) async fn get_repo_facts_of(
         &self,
         request: Request<GetRepoFactsRequest>,

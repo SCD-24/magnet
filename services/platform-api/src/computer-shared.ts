@@ -19,33 +19,21 @@ import { failRestart, parseRestart, sendRestarted } from './computer-settings.js
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-/** Path of the caller's shared computer status (GET). */
 export const SHARED_COMPUTER_PATH = '/v1/computer';
-/** Path of the caller's shared computer restart (POST). */
 export const SHARED_RESTART_PATH = '/v1/computer/restart';
-/** Path of the caller's shared computer packages (GET). */
 export const SHARED_PACKAGES_PATH = '/v1/computer/packages';
-/** Path of the caller's package settings (PUT). */
 export const SHARED_PACKAGE_SETTINGS_PATH = '/v1/computer/package-settings';
-/** Path of an offer of the shared computer (POST); capture 1 is the offer id. */
 export const SHARED_OFFER_PATH = /^\/v1\/computer\/packages\/offers\/([^/]+)$/;
-/** Path of one approved package (DELETE); capture 1 is the package name. */
 export const SHARED_PACKAGE_PATH = /^\/v1\/computer\/packages\/([^/]+)$/;
 
 const HTTP_OK = 200;
 const HTTP_UNAVAILABLE = 503;
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
-/** Dependencies of the shared computer routes. */
 export type SharedComputerDeps = Pick<ComputerDeps, 'agents' | 'computer' | 'computerVmsAvailable'>;
 
 type RuntimeShared = Awaited<ReturnType<Client<typeof Computer>['getSharedComputer']>>;
 
-/**
- * Whether a request is one of the shared computer routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isSharedComputerRoute(method: string | undefined, path: string): boolean {
   if (path === SHARED_COMPUTER_PATH || path === SHARED_PACKAGES_PATH) return method === 'GET';
   if (path === SHARED_RESTART_PATH || SHARED_OFFER_PATH.test(path)) return method === 'POST';
@@ -53,7 +41,6 @@ export function isSharedComputerRoute(method: string | undefined, path: string):
   return SHARED_PACKAGE_PATH.test(path) && method === 'DELETE';
 }
 
-/** The agent as the registry names it; undefined when the registry no longer knows it. */
 async function nameOf(
   agents: Client<typeof Agents>,
   userId: string,
@@ -68,7 +55,6 @@ async function nameOf(
   }
 }
 
-/** The named agents of `ids`, in order; ids the registry does not know are dropped. */
 async function namesOf(
   agents: Client<typeof Agents>,
   userId: string,
@@ -79,7 +65,6 @@ async function namesOf(
   return new Map(named.flatMap((a) => (a === undefined ? [] : [[a.id, a] as const])));
 }
 
-/** The shared computer as the REST contract has it, agents named through `names`. */
 function toStatus(r: RuntimeShared, names: Map<string, SharedComputerAgent>): SharedComputerStatus {
   const pick = (ids: string[]) => ids.flatMap((id) => names.get(id) ?? []);
   return {
@@ -93,7 +78,6 @@ function toStatus(r: RuntimeShared, names: Map<string, SharedComputerAgent>): Sh
   };
 }
 
-/** Answer the caller's shared computer; it never wakes the VM. */
 async function status(
   agents: Client<typeof Agents>,
   computer: Client<typeof Computer>,
@@ -114,7 +98,6 @@ async function status(
   }
 }
 
-/** Restart the caller's shared computer; the runtime decides whether it may. */
 async function restart(
   computer: Client<typeof Computer>,
   userId: string,
@@ -135,7 +118,6 @@ async function restart(
   }
 }
 
-/** Run one package route against the caller's shared computer. */
 async function runPackages(
   computer: Client<typeof Computer>,
   userId: string,
@@ -156,19 +138,6 @@ async function runPackages(
   sendPackages(res, await computer.listSharedPackages({ userId }, RPC));
 }
 
-/**
- * Handle the caller's shared computer routes: `GET /v1/computer` (status, agents named through
- * the registry), `POST /v1/computer/restart` (200, 409 with the runtime's refusal code, 404
- * `vm_not_found`, 400 `invalid_request`) and the package routes `GET /v1/computer/packages`,
- * `POST /v1/computer/packages/offers/:offerId`, `DELETE /v1/computer/packages/:name` and
- * `PUT /v1/computer/package-settings`, answered as the agent-scoped package routes are. Every
- * route acts for the authenticated caller only; no user id is read from the request.
- * @param deps - registry and Computer Runtime clients.
- * @param userId - authenticated caller.
- * @param path - request path.
- * @param req - request.
- * @param res - response.
- */
 export async function handleSharedComputer(
   deps: SharedComputerDeps,
   userId: string,
@@ -189,14 +158,6 @@ export async function handleSharedComputer(
   }
 }
 
-/**
- * The shared computer handler for a matching request, or null when none matches.
- * @param deps - registry and Computer Runtime clients.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 export function dispatchSharedComputer(
   deps: SharedComputerDeps,
   userId: string,

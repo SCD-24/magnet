@@ -1,12 +1,9 @@
-//! Evaluation tests for the worker-executed `skills@` tool on `internal:skills`.
-
 use serde_json::json;
 
 use super::*;
 
 const SKILLS_DEST: &str = "internal:skills";
 
-/// A skills action; `destination` and `domains` default to the legitimate pairing.
 struct SkillsCase {
     tool_ref: &'static str,
     destination: &'static str,

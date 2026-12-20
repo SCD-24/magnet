@@ -40,7 +40,6 @@ const SHA = 'c'.repeat(64);
 
 type PutAnswer = { sha256: string; state: string; loosens: number } | null;
 
-/** Stores `doc` as the repo standards of `user` through repo_standard_put, as the owner. */
 async function put(c: pg.Client, user: string, doc: unknown): Promise<PutAnswer> {
   const rows = await asOwner<{ r: PutAnswer }>(c, user, PUT_SQL, [
     user,
@@ -51,7 +50,6 @@ async function put(c: pg.Client, user: string, doc: unknown): Promise<PutAnswer>
   return rows[0]!.r;
 }
 
-/** Answers runtime.dev_standards_valid for `doc`, as the owner. */
 async function valid(c: pg.Client, doc: unknown): Promise<boolean> {
   const rows = await asOwner<{ r: boolean }>(c, A, 'SELECT runtime.dev_standards_valid($1) AS r', [
     JSON.stringify(doc),
@@ -84,7 +82,6 @@ const FULL = {
 const NOTE_GROUPS = STANDARD_GROUPS.slice(0, 6).map((group) => group.id);
 const CJK = '中';
 
-/** A valid document whose compact JSON is exactly `bytes` long: 3-byte notes, a few set keys. */
 function docOfBytes(bytes: number): Record<string, Record<string, unknown>> {
   const doc = (notes: string[]) => ({
     ...Object.fromEntries(NOTE_GROUPS.map((id, i) => [id, { notes: notes[i] }])),
@@ -103,13 +100,6 @@ function docOfBytes(bytes: number): Record<string, Record<string, unknown>> {
   return doc(notes);
 }
 
-/**
- * Spaces jsonb's text form adds over compact JSON for the largest catalogue-valid document: every
- * group, every key of it and one `notes` member per group. With G groups and M members inside the
- * groups, ':' follows each group name and member name (G + M) and ',' separates the groups
- * (G - 1) and the members inside each group (M - G): (G + M) + (M - 1). For 7 groups and 22 keys:
- * M = 22 + 7 = 29, ':' = 36, ',' = 6 + 22 = 28, total 64.
- */
 function maxJsonbExtraSpaces(catalogue: Readonly<Record<string, object>>): number {
   const groups = Object.keys(catalogue).length;
   const members = Object.values(catalogue).reduce((n, g) => n + Object.keys(g).length + 1, 0);
@@ -121,7 +111,7 @@ const BOUND_RE = /octet_length\(p_doc::text\)\s*<=\s*(\d+)/;
 describe('maxJsonbExtraSpaces', () => {
   it('counts 64 for the catalogue and grows with it', () => {
     expect(maxJsonbExtraSpaces(DEV_STANDARDS)).toBe(64);
-    expect(maxJsonbExtraSpaces({ ...DEV_STANDARDS, extra: { one: {} } })).toBe(69); // G = 8, M = 29 + 2 = 31: 39 + 30
+    expect(maxJsonbExtraSpaces({ ...DEV_STANDARDS, extra: { one: {} } })).toBe(69);
   });
 });
 

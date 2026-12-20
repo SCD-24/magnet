@@ -1,7 +1,3 @@
-//! `HomeDiskStore` against Postgres (migration 0344): a VM with no recorded placement reads the
-//! column defaults, a written placement reads back, another user's VM is invisible, and a row
-//! written around the decoder's checks is reported instead of returned.
-
 use computer_runtime::home_disk::{BootPlacement, DurableDisk, HomeDisk, HomeDiskStore};
 use sqlx::postgres::PgPool;
 

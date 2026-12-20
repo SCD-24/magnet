@@ -1,13 +1,4 @@
 #!/usr/bin/env node
-/**
- * Root lint entrypoint.
- * Always lints the whole repo: Prettier, one cached ESLint run over
- * packages/services/infra, the web-app lint, buf lint, then rustfmt and clippy.
- * `--only=a,b` runs just the named steps (unknown name: exit 2). Other file
- * arguments (appended by changed-files check runners) are ignored on purpose:
- * cargo and buf lint operate on whole workspaces, and a full pass is cheap.
- * The step list is exported so `pnpm gate` runs the same steps one by one.
- */
 import { spawnSync } from 'node:child_process';
 import { dirname, resolve } from 'node:path';
 import process from 'node:process';
@@ -16,13 +7,13 @@ import { preferRustup } from './rustup-path.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
-/** Lint steps in run order; `name` is the short id the gate records. */
 export const LINT_STEPS = [
   {
     name: 'prettier',
     cmd: 'prettier',
     args: ['--check', '--cache', '--cache-strategy', 'content', '.'],
   },
+  { name: 'no-comments', cmd: 'node', args: ['scripts/strip-comments.mjs', '--check'] },
   {
     name: 'eslint',
     cmd: 'eslint',
@@ -47,12 +38,6 @@ export const LINT_STEPS = [
   },
 ];
 
-/**
- * Pick lint steps by name, keeping run order.
- * @param {string[] | undefined} only step names; undefined selects all.
- * @returns {typeof LINT_STEPS} the selected steps.
- * @throws {Error} when a name matches no step.
- */
 export function selectSteps(only) {
   if (!only) return LINT_STEPS;
   if (only.length === 0) throw new Error('--only needs at least one step name');
@@ -64,11 +49,6 @@ export function selectSteps(only) {
   return LINT_STEPS.filter((s) => only.includes(s.name));
 }
 
-/**
- * Run the lint steps, continuing after a failure so all problems show at once.
- * @param {string[]} argv CLI arguments; only `--only=a,b` is honoured.
- * @returns {number} process exit code (2 for an unknown step name).
- */
 export function main(argv = process.argv.slice(2)) {
   const flag = argv.find((a) => a.startsWith('--only='));
   let steps;

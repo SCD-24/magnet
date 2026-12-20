@@ -1,7 +1,3 @@
-//! Deleting an agent's own VM row over `computer.vm`: the row, its agent's settings and one
-//! `computer.deleted` event in one transaction. Also `AgentRows`: a deleted agent's desktop and
-//! control-lock rows on the VMs it does not own.
-
 use std::collections::BTreeSet;
 
 use async_trait::async_trait;
@@ -16,22 +12,15 @@ use super::rows::{desktop_of, DESKTOP_COLUMNS};
 use super::shared::{lock_user, record_release};
 use super::{backend, PgStore, Tx, EVENT_SOURCE};
 
-/// Event type appended when an agent's own VM row is deleted.
 const DELETED_EVENT_TYPE: &str = "computer.deleted";
 
-/// Event type appended once per non-empty batch of an agent folder release.
 const FOLDER_EVENT_TYPE: &str = "shared_file.agent_folder_released";
 
-/// The rows of the agent's own folder (`agents/<agent>/…`, and a bare `agents/<agent>` row, which
-/// a VM sync with `SHARED_SYNC_WRITE_SCOPE=off` can write), oldest path first. `starts_with` on a
-/// bound parameter in the byte-wise collation: never `LIKE`, whose `_` and `%` are wildcards. The
-/// trailing `/` keeps `agents/<agent>x/…` out.
 const FOLDER_ROWS_SQL: &str = "SELECT id::text AS id, object_key FROM computer.shared_file \
      WHERE user_id = $1::text \
      AND (starts_with(path COLLATE \"C\", $2::text COLLATE \"C\") OR path = $3::text) \
      ORDER BY path LIMIT $4::bigint FOR UPDATE";
 
-/// Appends one `computer.deleted` event for `row` inside `tx`.
 async fn insert_deleted_event(
     tx: &mut Tx,
     row: &VmRow,
@@ -60,8 +49,6 @@ async fn insert_deleted_event(
     Ok(())
 }
 
-/// Appends the system event of a non-empty folder release batch: the agent and counts only, never
-/// a path or an object key (the change feed's tombstones carry the paths, as for any delete).
 async fn insert_folder_event(
     tx: &mut Tx,
     user_id: &str,
@@ -90,7 +77,6 @@ async fn insert_folder_event(
     Ok(())
 }
 
-/// Deletes the settings row of `agent_id` inside `tx`, if any.
 async fn delete_settings_row(
     tx: &mut Tx,
     user_id: &str,
@@ -106,9 +92,6 @@ async fn delete_settings_row(
     Ok(())
 }
 
-/// Deletes `row` inside `tx` if its stored version is still `row.version` (its desktops
-/// cascade), and for [`DeleteReason::AgentDeleted`] its agent's settings; `false` when the
-/// version moved on.
 async fn delete_rows(tx: &mut Tx, row: &VmRow, reason: DeleteReason) -> Result<bool, sqlx::Error> {
     let deleted = sqlx::query(
         "DELETE FROM computer.vm WHERE id = $1::text AND user_id = $2::text AND version = $3",
@@ -130,10 +113,6 @@ async fn delete_rows(tx: &mut Tx, row: &VmRow, reason: DeleteReason) -> Result<b
 }
 
 impl PgStore {
-    /// Deletes `row` if its version still matches (its desktops cascade), for
-    /// [`DeleteReason::AgentDeleted`] its agent's settings too, and appends one
-    /// `computer.deleted` event, in one transaction; `false` (nothing changed) when the
-    /// version moved on.
     pub(super) async fn delete_own_vm(
         &self,
         row: &VmRow,
@@ -155,7 +134,6 @@ impl PgStore {
         Ok(true)
     }
 
-    /// One batch of [`AgentRows::release_folder_batch`], in one transaction.
     async fn release_folder_rows(
         &self,
         user_id: &str,
@@ -180,7 +158,6 @@ impl PgStore {
         let ids: Vec<String> = ids.collect::<Result<_, _>>().map_err(|e| backend(&e))?;
         let keys = rows.iter().map(|r| r.try_get::<String, _>("object_key"));
         let keys: BTreeSet<String> = keys.collect::<Result<_, _>>().map_err(|e| backend(&e))?;
-        // The 0059 trigger writes each tombstone and the 0189 trigger makes retrieval forget it.
         sqlx::query(
             "DELETE FROM computer.shared_file \
              WHERE user_id = $1::text AND id::text = ANY($2::text[])",
@@ -208,7 +185,6 @@ impl PgStore {
         Ok(batch)
     }
 
-    /// Deletes the settings row of `agent_id`, if any.
     pub(super) async fn delete_agent_settings(
         &self,
         user_id: &str,
@@ -272,8 +248,6 @@ impl AgentRows for PgStore {
     }
 
     async fn agent_exists(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
-        // Under the user's tenant, as `open_desktop` checks ownership: registry.agent's
-        // tenant_isolation shows only this user's agents.
         let mut tx = self.begin(user_id).await.map_err(|e| backend(&e))?;
         let (exists,): (bool,) = sqlx::query_as(
             "SELECT EXISTS (SELECT 1 FROM registry.agent \
@@ -306,7 +280,6 @@ impl AgentRows for PgStore {
         after: Option<&AgentRef>,
         limit: i64,
     ) -> Result<Vec<AgentRef>, StoreError> {
-        // Cross-tenant by design: only the SECURITY DEFINER function sees every tenant's rows.
         let rows = sqlx::query(
             "SELECT user_id::text AS user_id, agent_id::text AS agent_id \
              FROM computer.list_agents_with_rows($1, $2, $3::bigint::int)",
@@ -333,7 +306,6 @@ impl AgentRows for PgStore {
         after: Option<&AgentRef>,
         limit: i64,
     ) -> Result<Vec<AgentRef>, StoreError> {
-        // Cross-tenant by design: only the SECURITY DEFINER function sees every tenant's rows.
         let rows = sqlx::query(
             "SELECT user_id, agent_id FROM computer.list_agents_with_folders($1, $2, $3::bigint::int)",
         )

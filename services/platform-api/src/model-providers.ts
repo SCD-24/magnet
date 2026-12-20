@@ -12,15 +12,11 @@ import type { ProviderConnections } from '@magnet/guard-proto';
 import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { z } from 'zod';
 
-/** Dependencies of the model-provider endpoints. */
 export interface ModelProvidersDeps {
-  /** ProviderConnections client; absent when MODEL_GATEWAY_URL is unset (routes answer 503). */
   providerConnections?: Client<typeof ProviderConnections> | undefined;
-  /** WEB_SEARCH_PROVIDER; unset or empty means web search is not available here. */
   webSearchProvider?: string | undefined;
 }
 
-/** Providers listed by GET /v1/model-providers, in order. */
 export const MODEL_PROVIDER_NAMES = ['anthropic', 'openai', 'openrouter', 'gemini'] as const;
 
 interface Ctx {
@@ -54,7 +50,6 @@ const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 8192;
 const MAX_SECRET_LEN = 4096;
-/** Providers that take an API key only: no subscription sign-in is ever offered. */
 const NO_SUBSCRIPTION: readonly string[] = ['openrouter', 'gemini'];
 const AUTH_MODES: readonly string[] = ['api_key', 'subscription'];
 const CODE_SHAPE = /^[a-z][a-z_]{0,63}$/;
@@ -75,11 +70,6 @@ const ACTIONS: Record<string, [string, Handler]> = {
   'PUT /auth-mode': ['PUT', putAuthMode],
 };
 
-/**
- * Whether the request targets a model-provider route.
- * @param method - HTTP method.
- * @param path - URL pathname.
- */
 export function isModelProviderRoute(method: string | undefined, path: string): boolean {
   if (ROOT.test(path)) return method === 'GET';
   const m = ROUTE.exec(path)?.groups;
@@ -131,13 +121,6 @@ function toRow(
   return { provider, connected: true, ...stored, ...sub };
 }
 
-/**
- * Build the complete row (incl. subscriptionAvailable) for the ctx provider. Model providers take
- * the row from the fresh list (the write RPCs do not set hasApiKey/hasSubscription/authMode); the
- * web-search credential handle keeps the written connection.
- * @param ctx - request context.
- * @param written - connection returned by the write RPC.
- */
 async function fullRow(
   ctx: Ctx,
   written: ConnectionLike | undefined,
@@ -150,7 +133,6 @@ async function fullRow(
   return toRow(ctx.provider, conn, subscriptionOffered(ctx.provider, r.subscriptionProviders));
 }
 
-/** Whether the gateway offers subscription sign-in for the provider (never openrouter, gemini or web-search). */
 function subscriptionOffered(provider: string, subscriptionProviders: string[]): boolean {
   return (
     !NO_SUBSCRIPTION.includes(provider) &&
@@ -159,12 +141,6 @@ function subscriptionOffered(provider: string, subscriptionProviders: string[]):
   );
 }
 
-/**
- * Web search status: whether the deployment can serve web search, and whether the caller stored
- * a key (only its hint is ever returned). Only reached with the model-gateway client (no client =>
- * 503), so `available` means provider set AND credential client present; compose/helm give
- * agent-runtime the same provider and MODEL_GATEWAY_URL (checked in infra/compose.test.ts).
- */
 function webSearchStatus(ctx: Ctx, conns: ConnectionLike[]): WebSearchStatus {
   const conn = conns.find((c) => c.provider === WEB_SEARCH_CONNECTION);
   return {
@@ -216,7 +192,6 @@ async function completeLink(ctx: Ctx): Promise<void> {
   sendJson(ctx.res, HTTP_OK, await fullRow(ctx, r.connection));
 }
 
-/** PUT /v1/model-providers/:provider/auth-mode: switch the caller's credential mode, return the row. */
 async function putAuthMode(ctx: Ctx): Promise<void> {
   if (ctx.provider === WEB_SEARCH_CONNECTION) return bad(ctx.res, 'invalid_provider');
   const raw = await readJsonOr413(ctx.req, ctx.res, MAX_BODY_BYTES);
@@ -250,14 +225,6 @@ function pick(req: IncomingMessage, path: string): [Handler, string] | undefined
   return action === undefined ? undefined : [action[1], name];
 }
 
-/**
- * Handle a model-provider route (already matched with {@link isModelProviderRoute}).
- * @param deps - ProviderConnections client.
- * @param userId - authenticated caller; the only source of the user id.
- * @param req - request.
- * @param path - URL pathname.
- * @param res - response.
- */
 export async function handleModelProviders(
   deps: ModelProvidersDeps,
   userId: string,

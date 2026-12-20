@@ -1,4 +1,3 @@
-/** Raised when the viewer's byte stream is not a well-formed RFB client stream we support. */
 export class RfbProtocolError extends Error {
   constructor(message: string) {
     super(message);
@@ -8,7 +7,6 @@ export class RfbProtocolError extends Error {
 
 type Phase = 'version' | 'security' | 'auth' | 'init' | 'messages';
 
-/** RFB client message types. */
 const MSG_SET_PIXEL_FORMAT = 0;
 const MSG_SET_ENCODINGS = 2;
 const MSG_UPDATE_REQUEST = 3;
@@ -29,13 +27,11 @@ const SUPPORTED_VERSIONS = new Set(['RFB 003.007\n', 'RFB 003.008\n']);
 const QEMU_KEY_BYTES = 12;
 const SET_ENCODING_BYTES = 4;
 const SCREEN_BYTES = 16;
-/** Offsets of the length fields inside message heads. */
 const ENCODING_COUNT_AT = 2;
 const CUT_LENGTH_AT = 4;
 const FENCE_LENGTH_AT = 8;
 const SCREEN_COUNT_AT = 6;
 
-/** Bytes of a message needed to know its total length. */
 const HEAD_BYTES: Record<number, number> = {
   [MSG_SET_PIXEL_FORMAT]: 20,
   [MSG_SET_ENCODINGS]: 4,
@@ -49,7 +45,6 @@ const HEAD_BYTES: Record<number, number> = {
   [MSG_QEMU]: 2,
 };
 
-/** Messages that act on the desktop; only the user holding the input lock may send them. */
 const INPUT_TYPES = new Set([MSG_KEY, MSG_POINTER, MSG_CUT_TEXT, MSG_XVP, MSG_SET_DESKTOP_SIZE]);
 
 function totalLength(head: Buffer): number {
@@ -74,24 +69,12 @@ function isInput(head: Buffer): boolean {
   return INPUT_TYPES.has(head[0] ?? -1) || (head[0] === MSG_QEMU && head[1] === QEMU_EXTENDED_KEY);
 }
 
-/**
- * Server-side filter for the RFB client-to-server stream. It follows the handshake, then splits
- * the stream into messages and drops every input message (key, pointer, clipboard, resize, xvp,
- * QEMU extended key) unless input is allowed; everything else passes through byte-exact. The
- * stream is parsed, not pattern-matched, so a message cannot be smuggled across chunk borders.
- * Anything unsupported or unknown throws {@link RfbProtocolError} (fail closed).
- */
 export class RfbInputFilter {
   private phase: Phase = 'version';
   private head: Buffer = Buffer.alloc(0);
   private remaining = 0;
   private pass = true;
 
-  /**
-   * Feed viewer bytes; returns the bytes that may be forwarded to the desktop.
-   * @param chunk - bytes from the viewer.
-   * @param allowInput - whether the viewer holds the input lock.
-   */
   push(chunk: Buffer, allowInput: boolean): Buffer {
     const out: Buffer[] = [];
     let at = 0;

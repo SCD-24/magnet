@@ -1,16 +1,3 @@
-//! The per-routine grant of #860 section 1, as the Guard reads it: whether the grant the user gave
-//! a routine covers one program start of that routine's unattended run. Pure: the store loads the
-//! facts, the caller supplies the call, and the DB clock supplies `now` (never the agent's).
-//!
-//! This is the Rust twin of `routineGrantCovers` and `routineSpecHash` in
-//! `packages/runtime-contracts/src/routine-grant.ts`; both read the shared vectors in
-//! `services/policy-guard/testdata/routine-grant-vectors.json`, so a change to one side that the
-//! other does not follow fails a test. The stage only ever refuses: it never lifts the unattended
-//! high-risk block or any other rule, so a covered call is decided by the stages after it.
-//!
-//! Fail closed: a missing, revoked, expired, unreadable or not-matching grant, a routine that no
-//! longer exists, and an argument the grant does not know are all refusals.
-
 use std::collections::BTreeSet;
 
 use ring::digest::{digest, SHA256};
@@ -19,63 +6,38 @@ use serde_json::{Map, Value};
 
 use crate::store::{RoutineGrantFacts, StoredGrant};
 
-/// The routine's spec changed since the user granted (agent, kind, event filter or prompt).
 pub const REASON_SPEC_CHANGED: &str = "grant_spec_changed";
-/// The grant starts in the future.
 pub const REASON_NOT_YET_VALID: &str = "grant_not_yet_valid";
-/// The grant ended.
 pub const REASON_EXPIRED: &str = "grant_expired";
-/// The action is not one a grant can name, or the call asks for the real desktop.
 pub const REASON_ACTION_NOT_COVERED: &str = "grant_action_not_covered";
-/// No entry of the grant names this exact call.
 pub const REASON_COMMAND_NOT_GRANTED: &str = "grant_command_not_granted";
-/// The call runs longer than the grant's wall clock.
 pub const REASON_LIMIT_EXCEEDED: &str = "grant_limit_exceeded";
-/// The routine has no grant, or no longer exists.
 pub const REASON_MISSING: &str = "grant_missing";
-/// The user revoked the grant (or replaced it, and this is not the newest, which is not read).
 pub const REASON_REVOKED: &str = "grant_revoked";
-/// The stored grant does not parse as a grant.
 pub const REASON_UNREADABLE: &str = "grant_unreadable";
-/// An unattended task that may belong to a routine could not be traced to it or to none: its
-/// command is refused, never passed as "no routine".
 pub const REASON_ORIGIN_UNRESOLVED: &str = "grant_origin_unresolved";
 
-/// The tool id of the computer tool.
 const COMPUTER_TOOL: &str = "computer";
-/// Longest a grant lives, in seconds (`ROUTINE_GRANT_MAX_TTL_S`).
 const MAX_TTL_S: i64 = 2_592_000;
-/// Most entries one grant lists (`ROUTINE_GRANT_MAX_COMMANDS`).
 const MAX_COMMANDS: usize = 32;
-/// What an `exec` runs for at most (`ROUTINE_GRANT_EXEC_TIMEOUT_MAX_S`).
 const EXEC_TIMEOUT_MAX_S: i64 = 600;
-/// What `run_job` runs for when `minutes` is left out (`ROUTINE_GRANT_RUN_JOB_DEFAULT_MINUTES`).
 const RUN_JOB_DEFAULT_MINUTES: i64 = 30;
 const SECONDS_PER_MINUTE: i64 = 60;
 
-/// The computer actions a grant can cover.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Action {
-    /// `start_program`.
     StartProgram,
-    /// `exec`.
     Exec,
-    /// `run_job`.
     RunJob,
 }
 
-/// What a computer tool ref names, as far as the stage is concerned.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandAction {
-    /// A grantable action.
     Grantable(Action),
-    /// `exec_root`: runs a command and is never grantable.
     Never,
 }
 
-/// The command-running computer action `tool_ref` names, at any tool version; `None` for every
-/// other tool and action, which the stage leaves alone.
 #[must_use]
 pub fn command_action(tool_ref: &str) -> Option<CommandAction> {
     let (tool, _version, action) = super::parse_tool_ref(tool_ref)?;
@@ -91,7 +53,6 @@ pub fn command_action(tool_ref: &str) -> Option<CommandAction> {
     }
 }
 
-/// Whether the program gets a hidden display (`display`) or none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Mode {
@@ -101,7 +62,7 @@ enum Mode {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(clippy::struct_field_names)] // The stored entry's own field names.
+#[allow(clippy::struct_field_names)]
 struct Command {
     action: Action,
     command: String,
@@ -113,7 +74,6 @@ struct Command {
 }
 
 impl Command {
-    /// The refinements of `routineGrantCommandSchema`, checked again on read.
     fn well_formed(&self) -> bool {
         let shell = self.action != Action::StartProgram;
         (!shell || (self.mode == Mode::None && self.ports.is_empty()))
@@ -126,7 +86,7 @@ impl Command {
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[allow(dead_code)] // The caps the runtime enforces are parsed so an odd shape is refused.
+#[allow(dead_code)]
 struct Limits {
     wall_clock_s: i64,
     cpu_s: i64,
@@ -134,7 +94,6 @@ struct Limits {
     processes: i64,
 }
 
-/// A grant as stored, parsed strictly.
 #[derive(Debug)]
 struct Grant {
     spec_hash: String,
@@ -169,8 +128,6 @@ fn is_sha256_hex(s: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// `routineSpecHash`: lowercase hex SHA-256 over the RFC 8785 form of
-/// `{agent_id, kind, event_filter, prompt}`; a missing event filter is `null`.
 #[must_use]
 pub fn spec_hash(agent_id: &str, kind: &str, event_filter: Option<&Value>, prompt: &str) -> String {
     let mut spec = Map::new();
@@ -185,7 +142,6 @@ pub fn spec_hash(agent_id: &str, kind: &str, event_filter: Option<&Value>, promp
     hex::encode(digest(&SHA256, &bytes))
 }
 
-/// An integer argument as given: absent, present but not an integer, or the integer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Num {
     Absent,
@@ -193,7 +149,6 @@ enum Num {
     Int(i64),
 }
 
-/// The call a routine task proposes, as far as the grant judges it.
 #[derive(Debug)]
 struct Call {
     action: Action,
@@ -208,8 +163,6 @@ struct Call {
     keep_awake_minutes: Num,
 }
 
-/// The argument names each action takes; a name outside the list refuses the call, so a new tool
-/// input is never silently outside the grant (the seed test in `api-contract` pins the same lists).
 fn known_keys(action: Action) -> &'static [&'static str] {
     match action {
         Action::Exec => &["command", "cwd", "net", "safe", "timeout_s"],
@@ -234,7 +187,6 @@ fn num(args: &Map<String, Value>, key: &str) -> Num {
     }
 }
 
-/// A string argument: `Ok(None)` when absent, `Err` when present and not a string.
 fn text(args: &Map<String, Value>, key: &str) -> Result<Option<String>, ()> {
     match args.get(key) {
         None => Ok(None),
@@ -243,7 +195,6 @@ fn text(args: &Map<String, Value>, key: &str) -> Result<Option<String>, ()> {
     }
 }
 
-/// A boolean argument: `Ok(None)` when absent, `Err` when present and not a boolean.
 fn flag(args: &Map<String, Value>, key: &str) -> Result<Option<bool>, ()> {
     match args.get(key) {
         None => Ok(None),
@@ -253,8 +204,6 @@ fn flag(args: &Map<String, Value>, key: &str) -> Result<Option<bool>, ()> {
 }
 
 impl Call {
-    /// `None` when the arguments are not an object, hold an argument the action does not take, or
-    /// give an option the wrong type: the grant cannot judge such a call, so it is refused.
     fn from_arguments(action: Action, arguments: &Value) -> Option<Self> {
         let args = arguments.as_object()?;
         if !args
@@ -279,7 +228,6 @@ impl Call {
     }
 }
 
-/// Whether one entry names the call's action, text, display mode, `cwd`, `net` and `safe`.
 fn entry_covers(c: &Command, call: &Call) -> bool {
     let mode = if call.display {
         Mode::Display
@@ -318,7 +266,6 @@ fn fits_wall_clock(grant: &Grant, call: &Call) -> bool {
     }
 }
 
-/// `routineGrantCovers` after the grant is parsed: the first failing check names the refusal.
 fn covers(grant: &Grant, spec: &str, call: &Call, now_s: i64) -> Result<(), &'static str> {
     if grant.spec_hash != spec {
         return Err(REASON_SPEC_CHANGED);
@@ -342,9 +289,6 @@ fn covers(grant: &Grant, spec: &str, call: &Call, now_s: i64) -> Result<(), &'st
     }
 }
 
-/// The refusal reason for one command-running call of a routine's run, or `None` when the routine's
-/// grant covers it. `facts` is what the store read for the task's routine (`None`: no such
-/// routine); `agent_id` is the proposing agent.
 #[must_use]
 pub fn refusal(
     facts: Option<&RoutineGrantFacts>,
@@ -352,7 +296,6 @@ pub fn refusal(
     action: CommandAction,
     arguments: &Value,
 ) -> Option<&'static str> {
-    // A grant is the routine's agent's: any other agent's task naming this routine has none.
     let Some(facts) = facts.filter(|f| f.agent_id == agent_id) else {
         return Some(REASON_MISSING);
     };
@@ -372,7 +315,6 @@ pub fn refusal(
         &facts.prompt,
     );
     let CommandAction::Grantable(action) = action else {
-        // Root is never granted; the time and spec checks still come first, as in the contract.
         return Some(
             first_failure(&grant, &spec, facts.now_s).unwrap_or(REASON_ACTION_NOT_COVERED),
         );
@@ -385,7 +327,6 @@ pub fn refusal(
     covers(&grant, &spec, &call, facts.now_s).err()
 }
 
-/// The spec or time refusal of `grant`, if any.
 fn first_failure(grant: &Grant, spec: &str, now_s: i64) -> Option<&'static str> {
     if grant.spec_hash != spec {
         Some(REASON_SPEC_CHANGED)
@@ -398,7 +339,6 @@ fn first_failure(grant: &Grant, spec: &str, now_s: i64) -> Option<&'static str> 
     }
 }
 
-/// Every reason the stage can give, for the tests that keep the worker's hints in step.
 #[must_use]
 pub fn reasons() -> BTreeSet<&'static str> {
     BTreeSet::from([

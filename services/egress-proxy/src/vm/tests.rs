@@ -201,8 +201,6 @@ async fn preamble_rejects_bad_input() {
     );
 }
 
-// A zero deadline elapses on first poll: deterministic, no real wait (tokio
-// `test-util` paused time is not enabled for this crate).
 #[tokio::test]
 async fn preamble_times_out() {
     let (_c, mut s) = tokio::io::duplex(64);

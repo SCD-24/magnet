@@ -84,7 +84,6 @@ async function settle(): Promise<void> {
   });
 }
 
-/** Renders the section with the agent's handle (or none) and opens a live view. */
 async function startWatching(access: ComputerAccess, handle?: string, connect = true) {
   render(
     <ComputerSection

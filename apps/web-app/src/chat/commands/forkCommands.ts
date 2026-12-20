@@ -19,19 +19,15 @@ import {
 import type { ChatCommandContext, CommandArgs, NoticeItem, SlashCommand } from './types';
 
 const TYPE_AGENT_REPLY = 'agent.reply';
-/** How many recent messages /rewind offers. */
 export const REWIND_CHOICES = 10;
-/** Longest excerpt of a message in the /rewind list. */
 const EXCERPT_MAX = 80;
 
-/** Said before a rewind: forking the chat does not reach outside it. */
 export const NOT_UNDONE_TEXT = 'Files and actions on the computer are not undone.';
 export const NO_FORK_POINT_TEXT = 'There is no message in this chat to fork from yet.';
 export const KEEPS_REPLY_TEXT = 'The new chat keeps everything up to and including this reply.';
 export const KEEPS_MESSAGE_TEXT =
   'The new chat keeps everything up to this message, and its reply if it has one.';
 
-/** A message of the thread a fork can be made at: a user message or an agent reply. */
 interface ForkPoint {
   id: string;
   mine: boolean;
@@ -58,14 +54,12 @@ function forkPoint(item: ThreadItem, threadId: string): ForkPoint[] {
   ];
 }
 
-/** The thread's messages a fork can be made at, newest first, from its latest history page. */
 async function forkPoints(ctx: ChatCommandContext): Promise<ForkPoint[]> {
   const page = await ctx.api.getLatestThreadEvents(ctx.threadId);
   const points = page.events.flatMap((item) => forkPoint(item, ctx.threadId));
   return points.sort((a, b) => (a.id < b.id ? 1 : -1));
 }
 
-/** A chat's title, or '' when it has none or cannot be read: a notice must not wait on it. */
 async function titleOf(threads: ThreadsApi, threadId: string): Promise<string> {
   try {
     return (await threads.getThreadState(threadId)).title ?? '';
@@ -74,7 +68,6 @@ async function titleOf(threads: ThreadsApi, threadId: string): Promise<string> {
   }
 }
 
-/** Tells a user who is in another chat that the new chat exists (or that the command failed). */
 async function tellAway(
   ctx: ChatCommandContext,
   threads: ThreadsApi,
@@ -88,7 +81,6 @@ async function tellAway(
   publishAway({ ...outcome, source, title: failed ? source : fresh });
 }
 
-/** Opens the new chat, or, when the user has gone to another chat, says it is ready. */
 function arrive(
   ctx: ChatCommandContext,
   threads: ThreadsApi,
@@ -100,7 +92,6 @@ function arrive(
   void tellAway(ctx, threads, { kind, failed: false, link, partial });
 }
 
-/** Runs the work; a failure while the user is in another chat is also told there. */
 async function reportingAway(
   ctx: ChatCommandContext,
   threads: ThreadsApi,
@@ -118,7 +109,6 @@ async function reportingAway(
   }
 }
 
-/** Forks at the message and opens the new chat. */
 async function forkAndOpen(ctx: ChatCommandContext, threads: ThreadsApi, at: string) {
   const agentId = ctx.agent.id;
   const { threadId } = await threads.forkThread(ctx.threadId, { agentId, atMessageId: at });
@@ -139,7 +129,6 @@ async function fork(ctx: ChatCommandContext, args: CommandArgs): Promise<void> {
   );
 }
 
-/** Forks, archives this chat and opens the fork; a failed archive still offers the fork. */
 async function rewindTo(ctx: ChatCommandContext, threads: ThreadsApi, point: ForkPoint) {
   const link = await forkAndOpen(ctx, threads, point.id);
   try {
@@ -196,7 +185,6 @@ async function rewind(ctx: ChatCommandContext): Promise<void> {
   });
 }
 
-/** /fork and /rewind of a 1:1 chat. */
 export const forkCommands: readonly SlashCommand[] = [
   chatCommand(
     { name: 'fork', description: 'Continue in a new chat that keeps the messages so far' },

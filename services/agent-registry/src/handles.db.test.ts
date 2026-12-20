@@ -11,8 +11,6 @@ const suffix = (): string => unique().slice(-SUFFIX_LEN).toLowerCase();
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
-// Rows are left in place (agent_definition rows are immutable); IDs are random per run.
 describe.skipIf(!hasDb)('handles (requires DATABASE_URL)', () => {
   const owner = unique();
   const other = unique();

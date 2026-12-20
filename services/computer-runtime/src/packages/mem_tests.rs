@@ -1,5 +1,3 @@
-//! Tests of `mem.rs`: the in-memory package store.
-
 use serde_json::json;
 
 use super::*;

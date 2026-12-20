@@ -1,9 +1,3 @@
-/*
- * Per-test scenario plumbing of the agent-message delivery E2E (agent-message.e2e.db.test.ts):
- * fresh tenants, subscribers with their own primed cursors, a starter scoped to those tenants,
- * and the platform / workflow assertions the tests share. Never imported by production code
- * (excluded from the build).
- */
 import { workflowIdFor } from '@magnet/runtime-contracts';
 import type { SendAgentMessageResult } from '@magnet/runtime-contracts';
 import { createLogger } from '@magnet/service-kit';
@@ -39,56 +33,42 @@ import type {
   SubscriberDeps,
 } from '../../../../services/agent-runtime/src/subscriber.js';
 
-/** Live handles of the suite, read lazily because they are created in `beforeAll`. */
 export interface ScenarioEnv {
   pools(): E2ePools;
   temporal(): E2eTemporal;
   databaseUrl: string;
 }
 
-/** One test's isolated tenants and subscribers. */
 export interface Scenario {
   fx: E2eFixtures;
   names: ReturnType<typeof cursorNames>;
   router: Subscriber;
   delivery: Subscriber;
-  /** A new agent.message subscriber on the scenario's cursor (a "restarted" process). */
   makeDelivery(starter?: WorkflowStarter): Subscriber;
-  /** Drain both subscribers until nothing changes any more. */
   settle(): Promise<number>;
 }
 
-/** The messageId of a `sent` result; throws for any other outcome. */
 export const sentId = (r: SendAgentMessageResult): string => {
   if (r.status !== 'sent') throw new Error(`expected sent, got ${r.status}`);
   return r.messageId;
 };
 
-/** Wait until the real clock moved on, so ULIDs of consecutive rows sort in creation order. */
 export const tick = async (): Promise<void> => {
   const t0 = Date.now();
   await waitFor(() => Date.now() > t0, { intervalMs: 1 });
 };
 
-/** Helpers bound to the suite's pools and Temporal environment. */
 export interface ScenarioKit {
   scenario(): Promise<Scenario>;
-  /** Workflow starter limited to the scenario's users; `failNth` makes that start throw. */
   scoped(fx: E2eFixtures, failNth?: number): WorkflowStarter;
-  /** Upsert a subscriber cursor (also rewinds it). */
   setCursor(name: string, lastEventId: string): Promise<unknown>;
-  /** Cursor names created by scenarios so far. */
   readonly cursors: string[];
   withPlatform<T>(fx: E2eFixtures, fn: (p: PlatformHarness) => Promise<T>): Promise<T>;
-  /** Block until `/v1/stream` is LISTENing (frames of probe events arrive). */
   awaitStreamReady(stream: StreamCapture, fx: E2eFixtures): Promise<void>;
-  /** The user's agent.message event for a message id. */
   eventOf(userId: string, messageId: string): Promise<EventLogRow>;
-  /** Wait for the task's workflow, then assert it ran (and its step ran) exactly once. */
   expectRanOnce(taskId: string): Promise<void>;
 }
 
-/** Build the scenario helpers for one suite. */
 export function createScenarioKit(env: ScenarioEnv): ScenarioKit {
   const cursors: string[] = [];
   const setCursor = (name: string, lastEventId: string): Promise<unknown> => {
@@ -125,7 +105,6 @@ export function createScenarioKit(env: ScenarioEnv): ScenarioKit {
       cursors.push(name);
     }
     const build = (temporal: WorkflowStarter, cursorName: string): SubscriberDeps => ({
-      // Only this scenario's tenants: parallel DB test files share the event log (see #192).
       pool: scopePoolToTenants(runtime, fx.userIds),
       listenClientFactory: () => Promise.reject(new Error('unused')),
       agents: createRegistryAgents(admin, fx.userIds),
@@ -188,7 +167,6 @@ export function createScenarioKit(env: ScenarioEnv): ScenarioKit {
     expect(t.record.steps.filter((s) => s.taskId === taskId)).toHaveLength(1);
     expect(await t.countExecutions(taskId)).toBe(1);
     const starts = t.record.starts.filter((s) => s.taskId === taskId);
-    // Exactly one start was accepted; every further attempt (lookback re-reads) was rejected.
     expect(starts).toHaveLength(1);
     expect(new Set(starts.map((s) => s.workflowId))).toEqual(new Set([workflowIdFor(taskId)]));
   }

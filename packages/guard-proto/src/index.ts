@@ -24,8 +24,6 @@ export * from './gen/spire/api/types/status_pb.js';
 export * from './gen/spire/api/types/x509svid_pb.js';
 export * from './gen/spire/api/types/jwtsvid_pb.js';
 export * from './gen/spire/api/agent/delegatedidentity/v1/delegatedidentity_pb.js';
-// The SPIRE Entry service shares its name with the spire.api.types Entry message, so the
-// service descriptor is exported as EntryService and the bare name stays the message type.
 export {
   file_spire_api_server_entry_v1_entry,
   type CountEntriesRequest,
@@ -72,9 +70,6 @@ export {
   EntryRevisionSchema,
   Entry as EntryService,
 } from './gen/spire/api/server/entry/v1/entry_pb.js';
-// platform.v1 (Agents) and registry.v1 (AgentAdmin) both define these messages; the
-// star exports would be ambiguous, so the bare names resolve to registry.v1. platform.v1
-// callers use only the Agents service descriptor, whose methods carry their own schemas.
 export {
   type Agent,
   AgentSchema,

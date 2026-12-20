@@ -23,7 +23,6 @@ const step = (extra: Partial<ReviewStep> = {}): ReviewStep => ({
   ...extra,
 });
 const use = { toolUseId: 'tu1', input: { plan: PLAN, commit: COMMIT, context: CONTEXT } };
-/** The query mock answers the role statement, then the function result. */
 const answer = (result: Record<string, unknown>) =>
   mocks.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ result }] });
 

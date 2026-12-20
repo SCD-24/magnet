@@ -1,6 +1,3 @@
-//! Tests of hibernate's failure paths, with a stand-in API: once the snapshot is complete its
-//! VMM never stays, and a partial snapshot that cannot be removed takes the VMM with it.
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,9 +13,6 @@ use super::super::{process, ImageDriver};
 use super::tests::{as_root, guest_ran, image, pid_of, stand_in_cfg, writable};
 use crate::driver::{Observe, VmDriver, VmmState};
 
-/// Answers as a running guest; the first `PUT /snapshot/create` writes the snapshot's temp
-/// files (its `vmstate` naming the config drive, as Firecracker's does), then runs `fault` on
-/// the snapshot directory.
 fn serve_snapshot(
     socket: &Path,
     l: &VmLayout,
@@ -40,22 +34,15 @@ fn serve_snapshot(
     })
 }
 
-/// Write and search but no read: the renames into `dir` work, opening it (its `fsync`, its
-/// removal) fails.
 fn unreadable(dir: &Path) {
     std::fs::set_permissions(dir, PermissionsExt::from_mode(0o300)).unwrap();
 }
 
-/// A non-empty directory where `vmstate` goes, so its rename fails after `mem`'s, and an
-/// unreadable snapshot directory, so removing the partial snapshot fails too.
 fn vmstate_in_the_way(dir: &Path) {
     std::fs::create_dir_all(dir.join("vmstate").join("in-the-way")).unwrap();
     unreadable(dir);
 }
 
-/// The snapshot is complete once renamed into place: an error after that (here the directory
-/// `fsync`) kills the VMM, keeps the snapshot restorable and fails the call; a retry finds the
-/// snapshot and succeeds only once it has made the renames durable.
 #[tokio::test]
 async fn a_failure_after_the_snapshot_is_complete_kills_the_vmm_and_keeps_the_snapshot() {
     if as_root("a_failure_after_the_snapshot_is_complete_kills_the_vmm_and_keeps_the_snapshot") {
@@ -86,9 +73,6 @@ async fn a_failure_after_the_snapshot_is_complete_kills_the_vmm_and_keeps_the_sn
     server.abort();
 }
 
-/// Before the snapshot is complete (here the `vmstate` rename fails) the VMM stays only if
-/// the partial snapshot is removed. When removing it fails too, the VMM is killed and no
-/// restorable snapshot is left.
 #[tokio::test]
 async fn a_partial_snapshot_that_cannot_be_removed_kills_the_vmm() {
     if as_root("a_partial_snapshot_that_cannot_be_removed_kills_the_vmm") {
@@ -116,9 +100,6 @@ async fn a_partial_snapshot_that_cannot_be_removed_kills_the_vmm() {
     server.abort();
 }
 
-/// The review sequence: hibernate fails after the snapshot is complete, the VM is woken
-/// (`resume`), the runtime restarts, hibernates again and restores. No guest runs while the
-/// snapshot stays restorable, so the restore never loads memory older than the volume.
 #[tokio::test]
 async fn a_failed_hibernate_never_leaves_a_stale_snapshot_to_restore() {
     if as_root("a_failed_hibernate_never_leaves_a_stale_snapshot_to_restore") {
@@ -154,8 +135,6 @@ async fn a_failed_hibernate_never_leaves_a_stale_snapshot_to_restore() {
     server.abort();
 }
 
-/// An unregistered VMM of the VM's own (startup could not identify it then, or a kill failed
-/// once it left the registry) is adopted and hibernated, not reported as missing.
 #[tokio::test]
 async fn hibernate_adopts_an_unregistered_vmm_of_its_own() {
     let env = env();
@@ -177,10 +156,6 @@ async fn hibernate_adopts_an_unregistered_vmm_of_its_own() {
     server.abort();
 }
 
-/// A kill that fails once the snapshot is complete (here `/proc` stops being able to identify
-/// the adopted VMM, so it is never signalled nor taken for gone) fails the call and keeps the
-/// VMM's pidfile and socket: it may still run, so the next call refuses instead of launching
-/// beside it.
 #[tokio::test(start_paused = true)]
 async fn a_failed_kill_after_the_snapshot_keeps_the_pidfile() {
     let env = env();

@@ -31,7 +31,6 @@ const a1 = fixture('A1');
 const a2 = fixture('A2');
 const b1 = fixture('B1');
 
-/** Seed users A and B, agents a1/a2 owned by A and b1 owned by B (as the migrator). */
 async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `am-${A}`]);

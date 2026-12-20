@@ -1,5 +1,3 @@
-//! Tests of the UFFD page server: handshake parsing, the planner over a simulated 96 MiB
-//! two-region guest, error paths, and (when the sandbox allows it) the real ioctls.
 #![allow(clippy::cast_possible_truncation, clippy::many_single_char_names)]
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -44,8 +42,6 @@ fn layout_json(regions: &[Region]) -> String {
             .join(",")
     )
 }
-
-// ------------------------------------------------------------------ handshake: layout JSON
 
 #[test]
 fn parses_the_layout_firecracker_sends() {
@@ -206,9 +202,6 @@ fn refuses_too_many_regions() {
     assert!(check_regions(&many).is_err());
 }
 
-// ------------------------------------------------------------------ handshake: socket and fd
-
-/// Sends `data` with `fds` as one `SCM_RIGHTS` message.
 fn send_with_fds(sock: &UnixStream, data: &[u8], fds: &[RawFd]) {
     let mut iov = libc::iovec {
         iov_base: data.as_ptr().cast_mut().cast(),
@@ -246,7 +239,6 @@ fn send_with_fds(sock: &UnixStream, data: &[u8], fds: &[RawFd]) {
     );
 }
 
-/// A harmless fd to stand in for the userfaultfd: the read end of a pipe.
 fn fake_fd() -> OwnedFd {
     let mut ends = [0; 2];
     // SAFETY: `ends` has room for two fds.
@@ -348,7 +340,6 @@ fn refuses_a_truncated_or_garbage_layout_and_closes_the_fd() {
 #[test]
 fn does_not_leak_the_received_fd_on_an_invalid_layout() {
     let (tx, rx) = UnixStream::pair().unwrap();
-    // The fd numbers of this process are visible: the receiver's new fd is the lowest free one.
     let probe = fake_fd();
     let expected = probe.into_raw_fd();
     // SAFETY: closing the probe frees its number again.
@@ -390,11 +381,6 @@ fn refuses_an_oversized_layout() {
     );
 }
 
-// ------------------------------------------------------------------ the simulated guest
-
-/// File pages of the 96 MiB guest that hold data, with a fill byte each. Region A is file pages
-/// 0..16384, region B 16384..24576, so the run 16383..16387 crosses the boundary and the run
-/// 20000..20600 needs several COPY calls.
 fn data_pages() -> BTreeMap<u64, u8> {
     let mut pages = BTreeMap::new();
     let runs = [0..4, 100..110, 16383..16387, 20000..20600, 24575..24576];
@@ -418,7 +404,6 @@ fn page_bytes(fill: u8) -> Vec<u8> {
     vec![fill; PAGE as usize]
 }
 
-/// Packs the sparse 96 MiB memory file described by `pages`.
 async fn pack_of(pages: &BTreeMap<u64, u8>) -> (Vec<u8>, PackSummary) {
     use std::io::{Seek, SeekFrom, Write};
     let dir = tempfile::tempdir().unwrap();
@@ -462,7 +447,6 @@ enum Page {
     Data(Vec<u8>),
 }
 
-/// A userfaultfd that records every call and refuses to install a page twice.
 #[derive(Default)]
 struct Fake {
     calls: Vec<Call>,
@@ -536,7 +520,6 @@ async fn extents_of(bytes: &[u8], summary: &PackSummary) -> Vec<Extent> {
     reader(bytes, summary).await.manifest().extents.clone()
 }
 
-/// Every page of the layout is installed once, with the right content.
 fn assert_every_page_once(fake: &Fake, pages: &BTreeMap<u64, u8>) {
     assert_eq!(
         fake.pages.len() as u64,
@@ -593,7 +576,6 @@ async fn copies_never_cross_a_region_or_exceed_the_copy_cap() {
         let in_b = dst >= BASE_B && dst + len <= BASE_B + 32 * MIB;
         assert!(in_a || in_b, "{call:?} crosses a region");
     }
-    // The run across the region boundary became (at least) two copies, one per region.
     let copies = s
         .uffd()
         .calls
@@ -609,12 +591,10 @@ async fn on_fault_mode_installs_zero_pages_only_around_faults() {
     let (bytes, summary) = pack_of(&pages).await;
     let extents = extents_of(&bytes, &summary).await;
     let mut fake = Fake::default();
-    // Page 5 (zero, next data page is 100) and an unaligned address inside page 30.
     fake.batches.push_back(vec![host_of(5), host_of(30) + 123]);
     let mut s = server(&summary, ZeroFill::OnFault, fake, &extents);
     s.run(&mut reader(&bytes, &summary).await).await.unwrap();
     let r = s.report();
-    // Zero run 1: pages 5..69 (64 pages); the fault in page 30 is inside it and gets no call.
     assert_eq!(r.faults, 2);
     assert_eq!(r.duplicate_faults, 1);
     assert_eq!(r.zero_calls, 1);
@@ -637,7 +617,7 @@ async fn a_zero_run_stops_before_the_next_data_page() {
     let (bytes, summary) = pack_of(&pages).await;
     let extents = extents_of(&bytes, &summary).await;
     let mut fake = Fake::default();
-    fake.batches.push_back(vec![host_of(96)]); // pages 96..100 are zero, 100 is data
+    fake.batches.push_back(vec![host_of(96)]);
     let mut s = server(&summary, ZeroFill::OnFault, fake, &extents);
     s.absorb_faults().unwrap();
     assert_eq!(
@@ -655,7 +635,6 @@ async fn a_zero_run_stops_at_the_region_end_and_at_an_installed_page() {
     let (bytes, summary) = pack_of(&pages).await;
     let extents = extents_of(&bytes, &summary).await;
     let mut fake = Fake::default();
-    // Page 16380 is the 4th from the end of region A; 16383 is data.
     fake.batches.push_back(vec![host_of(16382)]);
     fake.batches.push_back(vec![host_of(16380)]);
     let mut s = server(&summary, ZeroFill::OnFault, fake, &extents);
@@ -678,8 +657,6 @@ async fn a_zero_run_stops_at_the_region_end_and_at_an_installed_page() {
 
 #[tokio::test]
 async fn a_data_page_fault_waits_and_is_served_first_when_its_chunk_arrives() {
-    // One 4 MiB chunk of 1024 pages from file page 30000.. is not possible in a 96 MiB guest, so
-    // use the 600-page run: its chunk is split into 256-page copies, and the fault is in the third.
     let pages = data_pages();
     let (bytes, summary) = pack_of(&pages).await;
     let extents = extents_of(&bytes, &summary).await;
@@ -702,7 +679,6 @@ async fn a_data_page_fault_waits_and_is_served_first_when_its_chunk_arrives() {
     })
     .unwrap();
     let calls = &s.uffd().calls;
-    // Copies are cut at 256 pages: 0..256, 256..512, 512..600. The third holds the fault.
     assert_eq!(
         calls[0],
         Call::Copy {
@@ -722,7 +698,7 @@ async fn a_fault_on_an_installed_page_gets_a_wake_not_a_second_install() {
     let extents = extents_of(&bytes, &summary).await;
     let mut fake = Fake::default();
     fake.batches.push_back(vec![]);
-    fake.batches.push_back(vec![host_of(2)]); // seen after the first chunk (pages 0..4) is in
+    fake.batches.push_back(vec![host_of(2)]);
     let mut s = server(&summary, ZeroFill::OnFault, fake, &extents);
     s.run(&mut reader(&bytes, &summary).await).await.unwrap();
     assert!(s.uffd().calls.contains(&Call::Wake {
@@ -731,8 +707,6 @@ async fn a_fault_on_an_installed_page_gets_a_wake_not_a_second_install() {
     }));
     assert_eq!(s.report().duplicate_faults, 1);
 }
-
-// ------------------------------------------------------------------ errors the driver sees
 
 #[tokio::test]
 async fn a_truncated_pack_ends_the_run_with_a_pack_error() {
@@ -776,7 +750,6 @@ async fn a_pack_that_ends_before_every_data_page_arrived_is_an_accounting_error(
     let (_, summary) = pack_of(&pages).await;
     let (other, other_summary) = pack_of(&BTreeMap::from([(0, 1u8)])).await;
     let _ = summary;
-    // Layout from the big pack's extents, stream from the small one.
     let extents = vec![Extent {
         start_page: 0,
         page_count: 4,
@@ -804,7 +777,6 @@ fn a_chunk_that_does_not_fit_the_layout_installs_nothing() {
         file_offset: off,
         data: vec![7u8; pages * 4096].into(),
     };
-    // Outside every extent, leaving its extent, unaligned, empty, partial page.
     for bad in [
         chunk(0, 1),
         chunk(9 * PAGE, 2),
@@ -823,7 +795,6 @@ fn a_chunk_that_does_not_fit_the_layout_installs_nothing() {
     }
     assert_eq!(s.uffd().calls.len(), 0);
     s.apply_chunk(&chunk(10 * PAGE, 2)).unwrap();
-    // The same pages again are refused before any call is made.
     let before = s.uffd().calls.len();
     assert!(matches!(
         s.apply_chunk(&chunk(11 * PAGE, 2)),
@@ -879,7 +850,6 @@ fn a_kernel_error_ends_the_call() {
 
 #[test]
 fn the_layout_refuses_extents_no_region_maps() {
-    // A hole in the file between the regions: file pages 16384.. are not mapped.
     let regions = vec![
         Region {
             base: BASE_A,
@@ -967,11 +937,8 @@ fn a_memory_file_hole_is_not_part_of_the_layout() {
 
 #[test]
 fn frame_max_is_a_whole_number_of_copy_runs() {
-    // Documents why one chunk is at most FRAME_MAX bytes: it splits into at most 16 copies.
     assert_eq!(u64::from(FRAME_MAX) / (COPY_MAX_PAGES * PAGE), 4);
 }
-
-// ------------------------------------------------------------------ real ioctls
 
 struct Mapping {
     addr: u64,
@@ -1005,10 +972,6 @@ impl Drop for Mapping {
     }
 }
 
-/// Serves two real faults (a data page and a zero page) of an anonymous mapping.
-///
-/// Skipped, with a message, where the sandbox refuses `userfaultfd` (seccomp, or
-/// `vm.unprivileged_userfaultfd=0` without `UFFD_USER_MODE_ONLY` support).
 #[test]
 fn real_userfaultfd_serves_a_data_page_and_a_zero_page() {
     let map = Mapping::new(4 * PAGE).expect("mmap");
@@ -1057,7 +1020,6 @@ fn real_userfaultfd_serves_a_data_page_and_a_zero_page() {
             "the faulting thread was never served"
         );
         s.absorb_faults().unwrap();
-        // Hand over the chunk once the guest waits on its page.
         if !applied && s.pending() > 0 {
             s.apply_chunk(&data).unwrap();
             applied = true;

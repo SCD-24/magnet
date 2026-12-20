@@ -26,7 +26,6 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
   const asUser = <T>(user: string, fn: (c: pg.PoolClient) => Promise<T>) =>
     withUserContext(admin, user, fn);
 
-  /** One opening message of `agent` in `thread`: the event that lists the thread for the agent. */
   const seedThread = (user: string, agent: string, thread: string) =>
     asUser(user, (c) =>
       c.query(
@@ -90,7 +89,6 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
         [thread],
       ),
     );
-  /** The ids event_log.thread_event_ids returns for a thread, called as the history reader. */
   const historyOf = (user: string, thread: string) =>
     withUserContext(reader, user, (c) =>
       c.query<{ id: string }>('SELECT id FROM event_log.thread_event_ids($1, NULL, 50)', [thread]),
@@ -167,7 +165,6 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
         kind: 'isolated',
         agent_id: otherAgent,
       });
-      // The registry stub finds every agent, so only RLS keeps the notice out of the other thread.
       await handleRestoreFellBack(deps(), event);
       for (const user of [userId, otherUser]) {
         const found = await asUser(user, (c) =>
@@ -213,7 +210,6 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
   it(
     'admits the type for no other role that can insert into event_log.event',
     async () => {
-      // Discovered, not listed: a role added later that can insert is tried too.
       const roles = await admin.query<{ rolname: string }>(
         `SELECT rolname FROM pg_roles
           WHERE rolname <> 'runtime_service' AND rolname !~ '^pg_'
@@ -224,18 +220,11 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
           ORDER BY rolname`,
       );
       expect(roles.rows.length).toBeGreaterThan(0);
-      // Not tried: the connecting migrator (current_user), and the two NOLOGIN owner roles that
-      // no policy restricts by type. event_log_owner owns the table (FORCE RLS leaves it bound only
-      // by tenant_isolation); registry_owner's 0136 policy is PERMISSIVE, so it restricts nothing
-      // (see 0262). Both are reachable only through SECURITY DEFINER functions, never a login.
       const owners = await admin.query<{ rolname: string; rolcanlogin: boolean }>(
         `SELECT rolname, rolcanlogin FROM pg_roles
           WHERE rolname IN ('event_log_owner', 'registry_owner')`,
       );
       expect(owners.rows.filter((r) => r.rolcanlogin)).toEqual([]);
-      // A role we cannot SET ROLE to would be skipped silently. Login roles such as magnet_runtime
-      // only inherit INSERT from the service roles tried here, so the check is on roles that hold
-      // an INSERT grant on the table directly (a group role cannot be skipped through inheritance).
       const unreachable = await admin.query<{ rolname: string }>(
         `SELECT r.rolname FROM pg_class c
            CROSS JOIN LATERAL aclexplode(c.relacl) a
@@ -245,9 +234,6 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
             AND r.rolname NOT IN ('event_log_owner', 'registry_owner')
             AND NOT pg_has_role(current_user, r.rolname, 'SET')`,
       );
-      // A direct-grant login role the migrator cannot SET ROLE to (magnet_policy_guard) cannot be
-      // tried by insert here. It must instead be bound by a RESTRICTIVE insert policy whose check
-      // is an explicit allow-list: no wildcard, and the new type not named.
       for (const { rolname } of unreachable.rows) {
         const pol = await admin.query<{ with_check: string | null }>(
           `SELECT with_check FROM pg_policies
@@ -262,7 +248,6 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
           );
         }
       }
-      // Every source in use, so a role's own source pin cannot be what rejects the insert.
       const sources = [
         'agent-runtime',
         'platform-api',
@@ -297,7 +282,6 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
           () => true,
           () => false,
         );
-      // Positive control through the same SET ROLE setup: proves a rejection is the policy's.
       const control = new pg.Pool({ connectionString: DATABASE_URL, max: 1 });
       control.on('connect', (c) => void c.query('SET ROLE runtime_service'));
       try {
@@ -364,7 +348,6 @@ describe.skipIf(!DATABASE_URL)('restart notice against postgres', () => {
         `SELECT rolname FROM pg_roles
           WHERE rolbypassrls AND NOT rolsuper AND rolname !~ '^pg_'`,
       );
-      // The login role CI connects as is not an application role and may differ; list what we find.
       expect(bypass.rows.map((r) => r.rolname).filter((n) => n !== 'migrator')).toEqual([]);
     },
     TIMEOUT_MS,

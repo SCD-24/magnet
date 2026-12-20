@@ -9,7 +9,6 @@ interface StartOverProps {
   onClose: () => void;
 }
 
-/** The tick state, failure text and submit handler of the Start over form. */
 function useStartOver({ api, brain, page }: Context) {
   const [forget, setForget] = useState(false);
   const [error, setError] = useState('');
@@ -51,7 +50,6 @@ function StartOverFields(props: {
   );
 }
 
-/** Dialog that confirms Start over, with a tick to also forget the user's deletions. */
 function StartOverDialog({ ctx, onClose }: StartOverProps) {
   const { forget, setForget, error, submit } = useStartOver(ctx);
   return (
@@ -76,7 +74,6 @@ function StartOverDialog({ ctx, onClose }: StartOverProps) {
   );
 }
 
-/** The delete confirmation for one lesson or one group. */
 function DeleteDialog({ target, ctx }: { target: BrainLesson | BrainLessonGroup; ctx: Context }) {
   const { api, brain, page } = ctx;
   const isLesson = 'template' in target;
@@ -97,11 +94,6 @@ function DeleteDialog({ target, ctx }: { target: BrainLesson | BrainLessonGroup;
   );
 }
 
-/**
- * The open confirmation, if any: delete a lesson, delete a group, or Start over.
- * @param props - the page context.
- * @returns the dialog, or nothing.
- */
 export function Dialogs({ ctx }: { ctx: Context }) {
   const { confirming, setConfirming } = ctx.page;
   if (confirming === null) return null;

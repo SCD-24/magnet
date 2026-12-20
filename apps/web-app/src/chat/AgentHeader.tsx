@@ -9,30 +9,16 @@ import { modelLabel } from './modelLabel';
 import { AGENT_PANEL_ID, type AgentPanelSection } from './useAgentPanel';
 import { RAIL_DRAWER_ID } from './useRailDrawer';
 
-/** Props of AgentHeader. */
 export interface AgentHeaderProps {
   agent: Agent;
-  /** Whether the agent panel is open. */
   open: boolean;
-  /**
-   * Opens or closes the panel; receives the clicked button so focus can return to it,
-   * and the section to open on when the control targets one.
-   */
   onToggle: (opener: HTMLElement, section?: AgentPanelSection) => void;
-  /**
-   * Opens the agent drawer. Given only in the mobile layout, where it adds a menu button and the
-   * agent's avatar to the header; receives the clicked button so focus can return to it.
-   */
   onMenu?: (opener: HTMLElement) => void;
-  /** Whether the agent drawer is open. */
   menuOpen?: boolean;
-  /** Starts a fresh thread with the agent. Given only when the open thread has messages. */
   onNewChat?: () => void;
-  /** What the agent is doing; moves the avatar the mobile header shows. Absent: still. */
   state?: AgentMarkState;
 }
 
-/** Attributes shared by the header buttons that toggle the agent panel. */
 function triggerProps(open: boolean) {
   return {
     type: 'button' as const,
@@ -101,7 +87,6 @@ function NewChatButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-/** Mobile only: the button that opens the agent drawer, then the agent's avatar. */
 interface MenuButtonProps {
   agent: Agent;
   open: boolean;
@@ -129,17 +114,11 @@ function MenuButton({ agent, open, onMenu, state }: MenuButtonProps) {
   );
 }
 
-/** The state in words for screen readers, right after the name: 'Status: working'. Not live. */
 function StateText({ state }: { state?: AgentMarkState }) {
   const text = markStateText(state);
   return text ? <span className="visually-hidden">{'Status: ' + text}</span> : null;
 }
 
-/**
- * Polite live region, always present, with text only while the agent waits for the user or failed.
- * The one exception is a `blocked` the agent already has when the header mounts or switches to it:
- * selecting the agent clears it, so saying it would speak a stale state.
- */
 function StateLive({ handle, state }: { handle: string; state?: AgentMarkState }) {
   const [seen, setSeen] = useState({ handle, state, changed: false });
   if (seen.handle !== handle) setSeen({ handle, state, changed: false });
@@ -152,15 +131,6 @@ function StateLive({ handle, state }: { handle: string; state?: AgentMarkState }
   );
 }
 
-/**
- * The chat header: the agent name, a model badge button that opens the agent panel on its Model
- * section, and a ghost icon button on the right that toggles the panel. In the mobile layout a
- * menu button and the agent's avatar lead the header. Once the thread has messages, a New chat
- * button starts a fresh thread.
- * @param props - the selected agent, panel state, toggle callback and the optional drawer and
- * new-chat controls.
- * @returns the header.
- */
 export function AgentHeader(props: AgentHeaderProps) {
   const { agent, open, onToggle, onMenu, menuOpen = false, onNewChat, state } = props;
   return (

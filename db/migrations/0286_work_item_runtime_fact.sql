@@ -1,19 +1,3 @@
--- Owning component: agent-runtime (ADR 0003 WP6 PR5: a runtime fact on a wake that did not run).
--- A wake that is coalesced, held, denied, or skipped (no active version, recipient opted out)
--- leaves an agent.message.dropped event and a chat note, but nothing on the item itself, which is
--- what the agents read. runtime.work_item_runtime_fact writes one fact on the item, with source
--- 'runtime', from a FIXED template chosen by a claim code. No agent or user text goes in: the
--- claim is built here from the code and the item revision only, so it is no way to inject text
--- into another agent's context. The observer is the agent that was not woken;
--- the function checks it is a party to the item.
---
--- Called by the work-item wake subscriber (runtime_service) in the tenant's transaction
--- (app.user_id). The worker role has no EXECUTE. Idempotent: the same code about the same
--- recipient at the same revision is one fact (a replayed event adds nothing). It changes neither
--- the item's rev nor its updated_at nor its taint (a fact moves nothing, 0261). It never raises
--- for a missing item (purged or not the tenant's: returns false), an agent that is no party to
--- the item (false) or a full item (200 facts: false);
--- an unknown code raises 'work_item_invalid'.
 CREATE OR REPLACE FUNCTION runtime.work_item_runtime_fact(
   p_item_id public.ulid, p_agent_id public.ulid, p_claim_code text, p_rev integer)
 RETURNS boolean

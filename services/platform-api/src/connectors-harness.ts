@@ -14,13 +14,11 @@ export const USER = ulid();
 export const OTHER = ulid();
 export const URL_OK = 'https://Mcp.Example.com:8443/rpc';
 export const HASH = 'abc123';
-/** An obviously fake pasted key; no response or log line may ever contain it. */
 export const KEY = 'fake-pasted-key-0001';
 export const CONN_ID = ulid();
 export const SRV_ID = ulid();
 export const IDS = { userId: USER, connectionId: CONN_ID };
 
-/** One user_secret row of `userId`. */
 export function secret(userId: string, over: Partial<UserSecretRow>): UserSecretRow {
   const now = new Date();
   return {
@@ -40,7 +38,6 @@ export function secret(userId: string, over: Partial<UserSecretRow>): UserSecret
   };
 }
 
-/** One connection row as the registry returns it (no key, no vault ref). */
 export const conn = (over: Record<string, unknown> = {}) => ({
   ...{ id: CONN_ID, name: 'Acme', authKind: 'api_key', host: 'mcp.example.com' },
   ...{ provider: 'custom_mcp', scopes: [], status: 'active', mcpServerId: '' },
@@ -48,13 +45,11 @@ export const conn = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-/** Assert each mock was first called after the one before it. */
 export const expectInOrder = (...mocks: ReturnType<typeof vi.fn>[]) => {
   const order = mocks.map((m) => m.mock.invocationCallOrder[0] ?? 0);
   expect(order).toEqual([...order].sort((a, b) => a - b));
 };
 
-/** A pool whose clients answer the user_secret list with the rows of the user in `$1`. */
 function secretsPool(secrets: UserSecretRow[]): pg.Pool {
   return {
     connect: () => {
@@ -69,7 +64,6 @@ function secretsPool(secrets: UserSecretRow[]): pg.Pool {
   } as unknown as pg.Pool;
 }
 
-/** The mocked ToolAdmin and ConnectionCredentials methods. */
 type ConnectorMocks = Record<
   | 'previewMcpServer'
   | 'registerMcpServer'
@@ -82,7 +76,6 @@ type ConnectorMocks = Record<
   | 'deleteCredential',
   Mock
 >;
-/** The mocks plus the recorded secrets and log lines, a request helper and the key assertion. */
 type ConnectorsServer = ConnectorMocks & {
   secrets: UserSecretRow[];
   logLines: string[];
@@ -96,7 +89,6 @@ const mocks = (): ConnectorMocks => ({
   ...{ disconnectMcpServer: vi.fn(), putApiKey: vi.fn(), deleteCredential: vi.fn() },
 });
 
-/** Default answers: one previewed tool, one registered tool, the caller's bound connection. */
 function resetMocks(m: ReturnType<typeof mocks>): void {
   m.previewMcpServer.mockReset().mockResolvedValue({
     schemaHash: HASH,
@@ -123,7 +115,6 @@ function resetMocks(m: ReturnType<typeof mocks>): void {
   }
 }
 
-/** Registers the hooks that serve createRoutes with mocked registry and broker; call at top level. */
 export function useConnectorsServer(): ConnectorsServer {
   const m = mocks();
   const secrets: UserSecretRow[] = [];
@@ -134,7 +125,6 @@ export function useConnectorsServer(): ConnectorsServer {
     ...{ verifier: stubVerifier, userDirectory: stubDirectory({ a: USER, b: OTHER }, USER) },
     ...{ agents: {} as never, pool: secretsPool(secrets), logger },
     toolAdmin: tools as unknown as Client<typeof ToolAdmin>,
-    /** The oauth-broker ConnectionCredentials client; not part of RoutesDeps, so untyped here. */
     connectionCredentials: { putApiKey, deleteCredential },
     webOrigin: 'https://app.example',
   };
@@ -158,7 +148,6 @@ export function useConnectorsServer(): ConnectorsServer {
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-  /** Assert the pasted key is in neither the response text nor any log line. */
   const expectNoKey = (text: string) => {
     expect(text).not.toContain(KEY);
     expect(logLines.join('\n')).not.toContain(KEY);

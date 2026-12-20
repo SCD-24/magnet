@@ -18,7 +18,6 @@ const U = fixture('JA');
 const AGENT = fixture('JB');
 const TEXT_OVER_MAX = 4001;
 
-/** Every transition `plan_state` allows: the status before, the target, the status after. */
 const ALLOWED: [string, string, string][] = [
   ['open', 'pause', 'paused'],
   ['paused', 'resume', 'open'],
@@ -34,7 +33,6 @@ const ALLOWED: [string, string, string][] = [
   ['ready_to_ship', 'reopen', 'open'],
 ];
 
-/** Transitions `plan_state` refuses: the status before and the target. */
 const REFUSED: [string, string][] = [
   ['paused', 'pause'],
   ['needs_user', 'pause'],
@@ -53,24 +51,20 @@ interface Plan {
   id: string;
 }
 
-/** Creates a plan from a fresh task of AGENT. */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<Plan> {
   const task = await seedTask(c, U, AGENT);
   const res = await callPlan(c, U, 'create', task, createArgs(extra));
   return { task, id: res.plan.id };
 }
 
-/** Sets the status of the plan row as the table owner. */
 async function setStatus(c: pg.Client, plan: Plan, status: string): Promise<void> {
   await asOwner(c, U, 'UPDATE runtime.plan SET status = $2 WHERE id = $1', [plan.id, status]);
 }
 
-/** Moves `plan` to `to` from the runtime task `task` and returns the summary. */
 async function move(c: pg.Client, task: string, plan: Plan, args: PlanArgs): Promise<PlanSummary> {
   return (await callPlan(c, U, 'state', task, { plan: plan.id, ...args })).plan;
 }
 
-/** Expects a state change of `plan` from the runtime task `task` to be refused with `code`. */
 function refused(
   c: pg.Client,
   task: string,

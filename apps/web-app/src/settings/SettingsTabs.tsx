@@ -1,23 +1,15 @@
 import { useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 
-/** Props of SettingsTabs. */
 export interface SettingsTabsProps<Id extends string = string> {
-  /** The tabs, in display order. */
   tabs: ReadonlyArray<{ id: Id; label: string }>;
   active: Id;
   onSelect: (tab: Id) => void;
   panels: Record<Id, ReactNode>;
-  /**
-   * Axis of the tab list; decides which arrow keys move and how the list lays out.
-   * Defaults to 'horizontal', a single row at every viewport width.
-   */
   orientation?: Orientation;
 }
 
-/** Layout axis of the tab list. */
 export type Orientation = 'vertical' | 'horizontal';
 
-/** Inline row layout for a horizontal list; overrides the column base layout in settings.css. */
 const HORIZONTAL_LAYOUT: CSSProperties = {
   flexDirection: 'row',
   overflowX: 'auto',
@@ -140,11 +132,6 @@ function TabPanels<Id extends string>({
   );
 }
 
-/**
- * Accessible tablist with one always-mounted tabpanel per tab.
- * @param props - the tab list, active tab, selection handler, panel contents and optional orientation (default horizontal).
- * @returns the tablist and panels.
- */
 export function SettingsTabs<Id extends string>({
   tabs,
   active,

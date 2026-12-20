@@ -24,9 +24,7 @@ import type { Caller } from './route-auth.js';
 
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
-/** Path of an agent's computer settings (GET, PUT); capture 1 is the agent id. */
 export const COMPUTER_SETTINGS_PATH = /^\/v1\/agents\/([^/]+)\/computer\/settings$/;
-/** Path of an agent's computer restart (POST); capture 1 is the agent id. */
 export const COMPUTER_RESTART_PATH = /^\/v1\/agents\/([^/]+)\/computer\/restart$/;
 
 const HTTP_OK = 200;
@@ -40,11 +38,6 @@ const MAX_BODY_BYTES = 1024;
 const MS_PER_SEC = 1000;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/**
- * Whether a request is the computer settings route or the restart route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isComputerSettingsRoute(method: string | undefined, path: string): boolean {
   if (method === 'POST') return COMPUTER_RESTART_PATH.test(path);
   return (method === 'GET' || method === 'PUT') && COMPUTER_SETTINGS_PATH.test(path);
@@ -54,7 +47,6 @@ type Ids = { userId: string; agentId: string };
 
 type RuntimeSettings = Awaited<ReturnType<Client<typeof Computer>['getComputerSettings']>>;
 
-/** The settings as the REST contract has them (the runtime owns the store). */
 function toSettings(s: RuntimeSettings): ComputerSettings {
   return {
     isolated: s.isolated,
@@ -79,7 +71,6 @@ function toSettings(s: RuntimeSettings): ComputerSettings {
   };
 }
 
-/** The validated PUT body, or undefined after answering 400 / 413. */
 async function parsePut(
   req: IncomingMessage,
   res: ServerResponse,
@@ -95,10 +86,6 @@ async function parsePut(
 
 type Carried = Pick<ComputerSettings, 'vcpus' | 'mem_mib' | 'workspace_gib' | 'root_enabled'>;
 
-/**
- * The size and root flag to store: what the body says, `null` clearing a size. A field left out
- * keeps the stored value, because the runtime clears whatever an update does not carry.
- */
 async function carriedOf(
   computer: Client<typeof Computer>,
   ids: Ids,
@@ -122,12 +109,10 @@ async function carriedOf(
   };
 }
 
-/** The refusal code the runtime put in the message, when it is one of the known ones. */
 function refusalCode(err: ConnectError, known: readonly string[]): string | undefined {
   return known.includes(err.rawMessage) ? err.rawMessage : undefined;
 }
 
-/** Answer a refused save: the runtime's size code as 400, a stale version as 409, else rethrow. */
 async function refuseSave(
   computer: Client<typeof Computer>,
   ids: Ids,
@@ -145,7 +130,6 @@ async function refuseSave(
   sendError(res, HTTP_CONFLICT, 'version_conflict', message, { settings });
 }
 
-/** The runtime's update request: the edited placement, size and root flag to store (unset size clears). */
 function updateOf(ids: Ids, input: PutComputerSettings, size: Carried) {
   return {
     ...ids,
@@ -159,12 +143,6 @@ function updateOf(ids: Ids, input: PutComputerSettings, size: Carried) {
   };
 }
 
-/**
- * Whether a save without a fresh step-up may go on; answers 403 `step_up_required` or 409 when not.
- * Turning root on needs a step-up unless the stored settings, at the version the body expects,
- * already have it on; the runtime's compare-and-set then keeps the write to exactly that state.
- * A failed read throws, so nothing is written (fail closed).
- */
 async function mayRaiseRoot(
   computer: Client<typeof Computer>,
   ids: Ids,
@@ -183,7 +161,6 @@ async function mayRaiseRoot(
   return false;
 }
 
-/** Save through the runtime; a stale version answers 409 with the settings now stored. */
 async function save(
   computer: Client<typeof Computer>,
   ids: Ids,
@@ -220,7 +197,6 @@ async function readSettings(
   return toSettings(await computer.getComputerSettings(ids, RPC));
 }
 
-/** Answer a runtime failure: the owner was checked first, so a refusal means the agent is gone. */
 function failSettings(err: unknown, res: ServerResponse): void {
   const code = err instanceof ConnectError ? err.code : undefined;
   if (code === Code.PermissionDenied || code === Code.NotFound) {
@@ -229,11 +205,6 @@ function failSettings(err: unknown, res: ServerResponse): void {
   sendError(res, HTTP_BAD_GATEWAY, 'settings_unavailable', 'settings unavailable');
 }
 
-/**
- * Answer a refused restart: 409 with the runtime's code, 404 `vm_not_found`, else as settings.
- * @param err - what the restart RPC threw.
- * @param res - response.
- */
 export function failRestart(err: unknown, res: ServerResponse): void {
   if (!(err instanceof ConnectError)) return failSettings(err, res);
   if (err.code === Code.Aborted) {
@@ -249,12 +220,6 @@ export function failRestart(err: unknown, res: ServerResponse): void {
   failSettings(err, res);
 }
 
-/**
- * The restart body; a missing body or field means "not confirmed". Undefined after a 400 / 413.
- * @param req - request carrying the JSON body.
- * @param res - response; receives the 400 or 413.
- * @param schema - the restart body schema of the route.
- */
 export async function parseRestart<T>(
   req: IncomingMessage,
   res: ServerResponse,
@@ -268,11 +233,6 @@ export async function parseRestart<T>(
   return undefined;
 }
 
-/**
- * Answer 200 with the computer after a restart began.
- * @param res - response.
- * @param done - the runtime's restart answer.
- */
 export function sendRestarted(
   res: ServerResponse,
   done: { vmId: string; state: VmState; version: number },
@@ -285,7 +245,6 @@ export function sendRestarted(
   sendJson(res, HTTP_OK, body);
 }
 
-/** Restart the computer so a stored size applies; the runtime decides whether it may. */
 async function restart(
   computer: Client<typeof Computer>,
   ids: Ids,
@@ -310,7 +269,6 @@ async function restart(
   }
 }
 
-/** Restart on POST, save on PUT (`stepUp`: the caller holds a fresh step-up), else read. */
 async function route(
   computer: Client<typeof Computer>,
   ids: Ids,
@@ -323,26 +281,10 @@ async function route(
   sendJson(res, HTTP_OK, await readSettings(computer, ids));
 }
 
-/** Whether the caller holds a fresh step-up at the deps' clock. */
 function freshStepUp(deps: ComputerDeps, caller: Pick<Caller, 'acr' | 'authTime'>): boolean {
   return hasFreshStepUp(caller, Math.floor((deps.now ?? Date.now)() / MS_PER_SEC));
 }
 
-/**
- * Handle `GET` and `PUT /v1/agents/:id/computer/settings` and `POST /v1/agents/:id/computer/restart` by proxying to the Computer Runtime,
- * which owns the settings: whether the agent works in the user's shared VM (the default) or in an
- * isolated VM of its own, and whether an isolated VM gets the shared folder. A change applies the
- * next time the computer wakes (a size, when it restarts); a stale `expected_version` is refused
- * with 409 `version_conflict`. A restart is refused with 409 and the runtime's code. Turning root
- * on (stored off, body `root_enabled: true`) needs a step-up at most 300 s old, else 403
- * `step_up_required` and nothing reaches the runtime's update.
- * Anyone but the agent's owner gets the same 404 as for a missing agent.
- * @param deps - registry and Computer Runtime clients.
- * @param caller - authenticated caller: user id and the step-up claims `acr` and `auth_time`.
- * @param path - request path.
- * @param req - request (a PUT carries the JSON body).
- * @param res - response.
- */
 export async function handleComputerSettings(
   deps: ComputerDeps,
   { userId, ...claims }: Pick<Caller, 'userId' | 'acr' | 'authTime'>,

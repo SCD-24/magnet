@@ -31,7 +31,6 @@ interface Plan {
   task: string;
 }
 
-/** A plan of AGENT with t1 and t2 started in wave 1. */
 async function start(c: pg.Client): Promise<Plan> {
   const task = await seedTask(c, U, AGENT);
   const args = createArgs({ tasks: [taskItem('t1'), taskItem('t2')] });
@@ -57,14 +56,12 @@ async function resolveRun(c: pg.Client, p: Plan, checks: Row[]): Promise<string>
   return id;
 }
 
-/** A running verify run of wave 1 over t1 and t2. */
 async function verifyRun(c: pg.Client, p: Plan): Promise<string> {
   const id = randomUlid();
   await seedRunning(c, U, { id, agentId: AGENT, planId: p.plan }, { task_ids: ['t1', 't2'] });
   return id;
 }
 
-/** One attempt of a check that passed; `extra` overrides fields. */
 const result = (id: string, extra: Row = {}): Row => ({
   check_id: id,
   attempt: 1,
@@ -82,7 +79,6 @@ const result = (id: string, extra: Row = {}): Row => ({
   ...extra,
 });
 
-/** A result whose script could not be resolved: it never ran. */
 const notResolved = (id: string, extra: Row = {}): Row =>
   result(id, {
     ran: false,

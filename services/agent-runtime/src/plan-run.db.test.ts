@@ -10,18 +10,12 @@ import { createRunPlanRun } from './plan-run.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const REPO_PATH = '~/code/app';
 const HEAD = 'c'.repeat(40);
 const SUB_HEAD = 'b'.repeat(40);
 const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
 
-/*
- * Rows are seeded in committed transactions that take the migration lock first (seeds as the
- * store's owner, copied from packages/db/src/__fixtures__/repo-checks.ts) and deleted again in
- * afterAll. The activity runs as runtime_service while this file holds the lock on a session.
- */
 describe.skipIf(!DATABASE_URL)('runPlanRun against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -73,11 +67,9 @@ describe.skipIf(!DATABASE_URL)('runPlanRun against postgres', () => {
     check?: boolean;
     noChecks?: boolean;
     subHead?: string;
-    /** A newer sub-agent row of the last task: no head, its worktree still to be merged. */
     newerNoHead?: boolean;
   }
 
-  /** A plan of `repo` with started wave-1 tasks and a requested verify run of them. */
   const seedPlan = (s: Seed) =>
     owner(s.user, async (c) => {
       const [plan, run, requester] = [ulid(), ulid(), ulid()];
@@ -131,7 +123,6 @@ describe.skipIf(!DATABASE_URL)('runPlanRun against postgres', () => {
       return { plan, run, requester, key };
     });
 
-  /** A merged workspace sub-agent of the last task of `s`, whose head is `head`. */
   const seedSub = (
     c: pg.PoolClient,
     s: Seed,

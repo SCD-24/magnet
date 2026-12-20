@@ -13,10 +13,6 @@ import type {
 const BOTH = ['room', 'chat'] as const;
 const PERCENT = 100;
 
-/**
- * Said once a compaction was asked for. It promises no outcome: a thread with nothing new to
- * summarise is left as it is, with no divider.
- */
 export const COMPACTING_NOTICE: NoticeCard = {
   title: 'Compacting…',
   body:
@@ -32,7 +28,6 @@ function bareHandle(handle: string): string {
   return handle.replace(/^@+/, '').toLowerCase();
 }
 
-/** The room member named by a leading '@handle'; notifies when it names no member. */
 function memberNamed(ctx: RoomCommandContext, handle: string): Agent | undefined {
   const wanted = bareHandle(handle);
   const member = ctx.members.find((candidate) => bareHandle(candidate.handle) === wanted);
@@ -40,7 +35,6 @@ function memberNamed(ctx: RoomCommandContext, handle: string): Agent | undefined
   return member;
 }
 
-/** Which agent compacts: a 1:1 chat's own; in a room the named member, else the room's lead. */
 function compactTarget(ctx: CommandContext, args: CommandArgs): { agentId?: string } | undefined {
   if (ctx.surface === 'chat' || args.handle === undefined) return {};
   const member = memberNamed(ctx, args.handle);
@@ -57,11 +51,6 @@ async function compact(ctx: CommandContext, args: CommandArgs): Promise<void> {
   });
 }
 
-/**
- * The /context card: the share of the context window in use, with a gauge and the model.
- * @param usage - the thread's context use.
- * @returns the card.
- */
 export function contextNotice(usage: ThreadContextUsage): NoticeCard {
   const { inputTokens, contextWindow, model, estimated } = usage;
   if (model === null) return { title: 'Context', body: NO_MODEL_CALL_TEXT };
@@ -80,7 +69,6 @@ async function context(ctx: CommandContext): Promise<void> {
   });
 }
 
-/** The room member a side question goes to: the one named, else the only member. */
 function sideTarget(ctx: RoomCommandContext, args: CommandArgs): Agent | undefined {
   if (args.handle !== undefined) return memberNamed(ctx, args.handle);
   const [only, ...others] = ctx.members;
@@ -89,7 +77,6 @@ function sideTarget(ctx: RoomCommandContext, args: CommandArgs): Agent | undefin
   return undefined;
 }
 
-/** The question and, in a room, the member it goes to; notifies when either is missing. */
 function sideQuestion(
   ctx: CommandContext,
   args: CommandArgs,
@@ -110,14 +97,12 @@ async function btw(ctx: CommandContext, args: CommandArgs): Promise<void> {
   const target = sideQuestion(ctx, args);
   if (!target) return;
   try {
-    // As typed: in a room the '@handle' stays in the text, as in any message there.
     await ctx.sendSide(args.raw, target.targetAgentId);
   } catch (error) {
     reportFailure(ctx, "Couldn't send your side question", error);
   }
 }
 
-/** /compact, /context and /btw, in rooms and 1:1 chats. */
 export const threadInfoCommands: readonly SlashCommand[] = [
   {
     name: 'compact',

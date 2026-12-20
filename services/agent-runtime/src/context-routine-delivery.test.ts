@@ -14,7 +14,6 @@ const isThreads = (sql: string) => sql.includes('event_log.event');
 
 type Routine = { name: string; delivery: string; delivery_room_id: string | null };
 
-/** Delivery for ROUTINE given its row, the agent's membership and its latest 1:1 thread. */
 function resolve(
   routine: Routine | undefined,
   opts: { member?: boolean; thread?: string; fail?: Error } = {},

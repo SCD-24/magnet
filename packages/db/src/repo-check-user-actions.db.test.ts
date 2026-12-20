@@ -25,7 +25,6 @@ import {
 } from './__fixtures__/repo-checks.js';
 
 const MIGRATION_FILE = '0196_repo_check_user_actions.sql';
-/** Role Platform API calls the user's check actions as. */
 const API_ROLE = 'platform_api_plans';
 const U = fixture('XA');
 const OTHER_USER = fixture('XB');
@@ -59,7 +58,6 @@ interface Proposal {
   extra?: Row;
 }
 
-/** Seeds a pending proposal whose sha256 and approval hash cover its fields; its hash. */
 async function propose(c: pg.Client, p: Proposal): Promise<string> {
   const text = p.text ?? `run ${p.id}`;
   const command = p.command ?? `pnpm ${p.id}`;
@@ -80,7 +78,6 @@ async function propose(c: pg.Client, p: Proposal): Promise<string> {
   return hash;
 }
 
-/** Runs one statement as Platform API's plan role under `user` and returns its `r`. */
 async function api<T = Row>(c: pg.Client, sql: string, params: unknown[], user = U): Promise<T> {
   await asRole(c, API_ROLE, user);
   return (await c.query<{ r: T }>(sql, params)).rows[0]!.r;
@@ -89,7 +86,6 @@ async function api<T = Row>(c: pg.Client, sql: string, params: unknown[], user =
 const decide = (c: pg.Client, approve: string[], reject: string[] = []): Promise<Row> =>
   api(c, DECIDE_SQL, [REPO_KEY, approve, reject]);
 
-/** Expects a user action to refuse with exactly `code`, then restores the transaction. */
 async function refused(
   c: pg.Client,
   call: { sql: string; params: unknown[]; user?: string },

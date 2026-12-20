@@ -6,7 +6,6 @@ const THEMES = ['auto', 'light', 'dark'];
 
 let theme = 'auto';
 
-/** Forgets the saved theme preference, restoring 'auto'. */
 export function resetPreferences(): void {
   theme = 'auto';
 }
@@ -30,13 +29,6 @@ function save(res: ServerResponse, raw: string): void {
   sendJson(res, STATUS_OK, { theme });
 }
 
-/**
- * Serves GET and PUT /v1/me/preferences with the theme kept in memory.
- * @param req - the request.
- * @param res - the response.
- * @param pathname - the request path.
- * @returns true when the route was handled.
- */
 export function handlePreferences(
   req: IncomingMessage,
   res: ServerResponse,

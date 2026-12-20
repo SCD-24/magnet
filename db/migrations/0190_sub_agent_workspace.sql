@@ -1,12 +1,3 @@
--- Owning component: operational-store (a sub-agent's working folder; additive, idempotent).
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
--- 1. runtime.sub_agent gains workspace_repo (the `repo` spawn input), workspace_kind ('worktree'
---    or 'folder'), workspace_branch, workspace_base_sha (the commit the branch started at),
---    workspace_head_sha and workspace_state. Every column is nullable with no default, so the
---    ALTER rewrites nothing and rows written before it read as null. NULL workspace_state means
---    the sub-agent has no folder of its own; a non-null one needs isolation = 'workspace'.
---    runtime_service's write grant and platform_api_reader's read grant are table-level (0147).
--- 2. policy.task_sub_agent also returns isolation and workspace_path, appended after review_id.
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE runtime.sub_agent

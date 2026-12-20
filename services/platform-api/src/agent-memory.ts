@@ -14,15 +14,11 @@ import type { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody as validate } from './validation.js';
 
-/** Path of the collection endpoint (GET, POST); capture 1 is the agent id. */
 export const AGENT_MEMORIES_PATH = /^\/v1\/agents\/([^/]+)\/memories$/;
-/** Path of one memory (PATCH, DELETE); capture 1 is the agent id, capture 2 the memory id. */
 export const AGENT_MEMORY_PATH = /^\/v1\/agents\/([^/]+)\/memories\/([^/]+)$/;
 
-/** Dependencies of the agent memory endpoints. */
 export interface AgentMemoryDeps {
   agents: Client<typeof Agents>;
-  /** memory-engine client; absent when MEMORY_ENGINE_URL is unset (every memory route answers 503). */
   memoryAdmin?: Client<typeof MemoryAdmin> | undefined;
 }
 
@@ -33,25 +29,15 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const HTTP_UNAVAILABLE = 503;
-/** Room for 2000 characters of content in the worst-case JSON escaping, plus the other keys. */
 const MAX_BODY_BYTES = 16_384;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const POSITIVE_INT = /^\d+$/;
 
-/**
- * Whether a request is one of the memory routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isAgentMemoryRoute(method: string | undefined, path: string): boolean {
   if (AGENT_MEMORIES_PATH.test(path)) return method === 'GET' || method === 'POST';
   return AGENT_MEMORY_PATH.test(path) && (method === 'PATCH' || method === 'DELETE');
 }
 
-/**
- * Serialize a MemoryAdmin record to the public snake_case JSON shape.
- * @param r - record from memory-engine.
- */
 export function toMemoryJson(r: MemoryRecord): AgentMemory {
   return {
     id: r.id,
@@ -77,7 +63,6 @@ const unavailable = (res: ServerResponse): void => {
   sendError(res, HTTP_UNAVAILABLE, 'memory_unavailable', 'memory unavailable');
 };
 
-/** Answer an upstream failure: mapped codes first, anything else as 503 / 502 memory_unavailable. */
 function fail(res: ServerResponse, err: unknown): void {
   if (!(err instanceof ConnectError)) return sendUpstreamError(res, err, 'memory_unavailable');
   switch (err.code) {
@@ -94,14 +79,12 @@ function fail(res: ServerResponse, err: unknown): void {
   }
 }
 
-/** 409 version_conflict, carrying the memory as it is now when memory-engine sent it. */
 function conflict(res: ServerResponse, err: ConnectError): void {
   const [current] = err.findDetails(MemoryRecordSchema);
   const extra = current === undefined ? {} : { memory: toMemoryJson(current) };
   sendError(res, HTTP_CONFLICT, 'version_conflict', 'the memory changed; reload it', extra);
 }
 
-/** The agent is the caller's own iff the registry returns it (others' agents are NotFound). */
 async function isOwnAgent(
   agents: Client<typeof Agents>,
   userId: string,
@@ -116,7 +99,6 @@ async function isOwnAgent(
   }
 }
 
-/** Validate a body against a schema; answers 400 / 413 and returns undefined on failure. */
 async function parseJson<T>(c: Ctx, schema: z.ZodType<T>): Promise<T | undefined> {
   const raw = await readJsonOr413(c.req, c.res, MAX_BODY_BYTES);
   if (raw === null) return undefined;
@@ -179,7 +161,6 @@ async function run(c: Ctx, memoryId: string | undefined, q: URLSearchParams): Pr
   return method === 'POST' ? create(c) : list(c, q);
 }
 
-/** The ids in the path, or the message of the 400 when one is not a ULID. */
 function pathIds(path: string): { agentId: string; memoryId: string | undefined } | string {
   const [, agentId = '', memoryId] =
     AGENT_MEMORY_PATH.exec(path) ?? AGENT_MEMORIES_PATH.exec(path) ?? [];
@@ -188,21 +169,6 @@ function pathIds(path: string): { agentId: string; memoryId: string | undefined 
   return { agentId, memoryId };
 }
 
-/**
- * Handle `GET|POST /v1/agents/:id/memories` and `PATCH|DELETE /v1/agents/:id/memories/:memoryId`:
- * list, add, edit and delete the private memories of one of the caller's agents through
- * memory-engine. 400 for bad ids or bodies, 404 for an unknown agent, one owned by another user,
- * or a memory that is not this agent's, 409 `version_conflict` (carrying the current memory) for
- * a stale `expected_version` and 409 `memory_limit_reached` at the per-agent cap, and 503
- * `memory_unavailable` when memory-engine is not configured or not reachable. POST answers 201,
- * PATCH 200, DELETE 204.
- * @param deps - registry agents client and MemoryAdmin client.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param q - query string: limit, pageToken (list).
- * @param res - response.
- */
 async function handleAgentMemory(
   deps: AgentMemoryDeps,
   userId: string,
@@ -229,16 +195,6 @@ async function handleAgentMemory(
   }
 }
 
-/**
- * Route a request to the agent-memory handlers.
- * @param deps - registry agents client and MemoryAdmin client.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param q - query string.
- * @param res - response.
- * @returns the handler promise, or null when the request is not a memory route.
- */
 export function dispatchAgentMemory(
   deps: AgentMemoryDeps,
   userId: string,

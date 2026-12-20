@@ -43,7 +43,6 @@ function setup(list = rows()) {
   return { api, onChanged, onUnauthorized };
 }
 
-/** Opens the Nth "Add key" entry and returns its input. */
 async function openKey(index = 0): Promise<HTMLElement> {
   const buttons = await screen.findAllByRole('button', { name: /^Add key/ });
   fireEvent.click(buttons[index]);

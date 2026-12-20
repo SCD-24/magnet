@@ -1,7 +1,3 @@
-//! Tests of `shared_disk.rs`: its size setting, its creation on a cold boot and its survival of
-//! every later one, its check, and restores of snapshots taken with and without it. A stand-in
-//! `firecracker` and API, real `mkfs.ext4`, `e2fsck`, `resize2fs` and `debugfs`.
-
 use std::io::{Read, Seek, SeekFrom};
 use std::os::unix::fs::MetadataExt;
 
@@ -19,13 +15,9 @@ use super::*;
 use crate::driver::{ColdBootReason, Restored, VmDriver, VmSpec};
 
 const GIB: u64 = 1 << 30;
-/// Where an ext4 superblock's `s_volume_name` starts in its file.
 const LABEL_AT: u64 = 1024 + 0x78;
-/// Bytes of `s_volume_name`.
 const LABEL_LEN: usize = 16;
 
-/// A driver over stand-ins whose shared disk is `gib`, with the requests its API saw. The API
-/// socket of an earlier driver over `env` is replaced.
 async fn driver(env: &Env, gib: u32) -> (ImageDriver, Seen, tokio::task::JoinHandle<()>) {
     image(env);
     let api = env.cfg.image_dir.with_file_name("api.sock");
@@ -37,7 +29,6 @@ async fn driver(env: &Env, gib: u32) -> (ImageDriver, Seen, tokio::task::JoinHan
     (ImageDriver::open(cfg).await.unwrap(), seen, server)
 }
 
-/// The filesystem label of the ext4 image at `path`.
 fn label(path: &Path) -> String {
     let mut f = std::fs::File::open(path).unwrap();
     f.seek(SeekFrom::Start(LABEL_AT)).unwrap();
@@ -48,7 +39,6 @@ fn label(path: &Path) -> String {
         .to_string()
 }
 
-/// Runs `debugfs` with `request` on `image` (`-w` when `write`), returning its stdout.
 fn debugfs(image: &Path, request: &str, write: bool) -> String {
     let mut cmd = std::process::Command::new("debugfs");
     if write {
@@ -76,8 +66,6 @@ fn the_shared_size_defaults_to_ten_gib_and_zero_is_refused() {
     }
 }
 
-/// The first cold boot creates the labelled disk at its size; a reset, a fresh-root boot and an
-/// image change keep the same file with the same content.
 #[tokio::test]
 async fn a_cold_boot_creates_the_shared_disk_once_and_later_boots_keep_it() {
     let env = env();
@@ -118,7 +106,6 @@ async fn a_cold_boot_creates_the_shared_disk_once_and_later_boots_keep_it() {
     server.abort();
 }
 
-/// A larger setting grows the disk on the next cold boot; a smaller one never shrinks it.
 #[tokio::test]
 async fn a_larger_size_grows_the_shared_disk_and_a_smaller_one_never_shrinks_it() {
     let env = env();
@@ -143,8 +130,6 @@ async fn a_larger_size_grows_the_shared_disk_and_a_smaller_one_never_shrinks_it(
     server.abort();
 }
 
-/// A disk the check cannot repair is moved aside (over an older one) and a fresh labelled disk
-/// takes its place before the boot attaches it.
 #[tokio::test]
 async fn a_disk_that_fails_the_check_is_set_aside_and_replaced() {
     let env = env();
@@ -165,10 +150,6 @@ async fn a_disk_that_fails_the_check_is_set_aside_and_replaced() {
     server.abort();
 }
 
-/// A snapshot from before the shared disk restores with no disk and creates none; one naming the
-/// disk restores over the disk as it is; one naming the disk while the disk is missing is
-/// refused before any VMM is launched, and the restore cold-boots instead, which creates a fresh
-/// labelled disk.
 #[tokio::test]
 async fn a_snapshot_naming_a_missing_shared_disk_cold_boots_with_a_fresh_disk() {
     for (names_it, present) in [(false, false), (true, true), (true, false)] {
@@ -221,8 +202,6 @@ async fn a_snapshot_naming_a_missing_shared_disk_cold_boots_with_a_fresh_disk() 
     }
 }
 
-/// An archive without the shared disk, in an older runtime's manifest (no shared disk key),
-/// restores by a cold boot that creates a fresh labelled disk.
 #[tokio::test]
 async fn restoring_an_archive_without_the_shared_disk_boots_with_a_fresh_one() {
     let env = env();

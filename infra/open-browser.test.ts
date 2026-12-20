@@ -22,7 +22,6 @@ interface Run {
   launched: boolean;
 }
 
-/** Runs open-browser with a stand-in `chromium` that records that it was started. */
 function run(env: Record<string, string>, cgroup: string): Run {
   const dir = mkdtempSync(join(tmpdir(), 'open-browser-'));
   dirs.push(dir);

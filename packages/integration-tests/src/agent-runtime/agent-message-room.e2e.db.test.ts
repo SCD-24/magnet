@@ -1,8 +1,3 @@
-/*
- * Rooms drop send_agent_message (#397), against real Postgres (RLS included): the real send
- * activity refuses a send from a room task and writes nothing, a 1:1 send still works. Needs
- * DATABASE_URL (skipped otherwise). The Policy Guard is a stub.
- */
 import { withUserContext } from '@magnet/db';
 import type { SendAgentMessageResult } from '@magnet/runtime-contracts';
 import { ulid } from 'ulid';
@@ -52,7 +47,6 @@ describe.skipIf(!DATABASE_URL)('send_agent_message in rooms', () => {
 
   const userId = (): string => fx.u.id;
 
-  /** A room of U's with the given members. */
   async function seedRoom(members: AgentFixture[]): Promise<string> {
     const roomId = ulid();
     await withUserContext(pools.admin, userId(), async (c) => {
@@ -71,7 +65,6 @@ describe.skipIf(!DATABASE_URL)('send_agent_message in rooms', () => {
     return roomId;
   }
 
-  /** A user message in `threadId` and a running task of `agent` woken by it (hop 0). */
   async function seedTask(threadId: string, agent: AgentFixture): Promise<string> {
     const eventId = ulid();
     const taskId = ulid();

@@ -1,9 +1,6 @@
-/** Destination of the `routines` tool: the agent's own routines, served in-platform. */
 export const ROUTINES_DESTINATION = 'internal:routines';
 
-/** Longest routine name, as the platform API accepts. */
 const ROUTINE_NAME_MAX = 120;
-/** Longest routine prompt in characters, as the platform API accepts. */
 const ROUTINE_PROMPT_MAX = 16384;
 
 const NAME_PROPERTY = { type: 'string', minLength: 1, maxLength: ROUTINE_NAME_MAX };
@@ -35,7 +32,6 @@ const ROOM_ID_PROPERTY = {
 };
 const ROUTINE_ID_PROPERTY = { type: 'string', description: 'Id of one of your routines.' };
 
-/** One `routines` action: a strict object over `properties`. */
 function routinesAction(
   description: string,
   properties: Record<string, unknown> = {},
@@ -51,7 +47,6 @@ function routinesAction(
 
 const byId = { routine_id: ROUTINE_ID_PROPERTY };
 
-/** The `routines` tool schema: every action is scoped to the calling agent's own routines. */
 export const ROUTINES_SCHEMA: Record<string, unknown> = {
   allowed_domains: [ROUTINES_DESTINATION],
   actions: {
@@ -89,13 +84,11 @@ export const ROUTINES_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** Model-facing description of the `routines` tool. */
 export const ROUTINES_DESCRIPTION =
   'The platform runs your routines unattended on a cron schedule. Use this tool to set up ' +
   'recurring work; never use crontab or the computer tool for that. Ask the user for their IANA ' +
   'timezone when you do not know it.';
 
-/** Risk class per `routines` action. */
 export const ROUTINES_RISK_CLASSES: Record<string, string> = {
   list: 'read',
   create: 'write-reversible',

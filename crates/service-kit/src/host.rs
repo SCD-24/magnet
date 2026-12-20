@@ -1,6 +1,3 @@
-//! The one hostname normalization shared by the Policy Guard and the egress proxy.
-
-/// Lower-cases ASCII letters in `host` and strips one trailing dot.
 #[must_use]
 pub fn normalize_host(host: &str) -> String {
     let h = host.to_ascii_lowercase();

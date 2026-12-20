@@ -1,11 +1,7 @@
-/** Longest accepted path, in UTF-8 bytes (matches the 0026 CHECK on computer.shared_file.path). */
 export const MAX_SHARED_PATH_BYTES = 1024;
-/** Longest single path segment, in UTF-8 bytes (a common filesystem limit). */
 export const MAX_SHARED_SEGMENT_BYTES = 255;
-/** Deepest accepted nesting (segments, file name included). */
 export const MAX_SHARED_PATH_DEPTH = 32;
 
-/** Why a shared path was rejected. */
 export type SharedPathErrorCode =
   | 'empty'
   | 'absolute'
@@ -18,7 +14,6 @@ export type SharedPathErrorCode =
   | 'path_too_long'
   | 'too_deep';
 
-/** Thrown by {@link normalizeSharedPath} for a path outside the shared folder rules. */
 export class SharedPathError extends Error {
   readonly code: SharedPathErrorCode;
 
@@ -60,15 +55,6 @@ function checkWhole(path: string): void {
   }
 }
 
-/**
- * Validate and canonicalise a path inside the shared folder.
- * Rules: NFC-normalised; relative (no leading `/`); `/`-separated with no empty, `.` or `..`
- * segments; no backslashes or control characters; at most 1024 bytes, 255 bytes per segment and
- * 32 segments.
- * @param input - path as supplied by a user or agent.
- * @returns the NFC-normalised path.
- * @throws SharedPathError when a rule is broken.
- */
 export function normalizeSharedPath(input: string): string {
   const path = input.normalize('NFC');
   checkWhole(path);

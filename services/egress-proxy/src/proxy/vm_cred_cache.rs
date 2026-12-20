@@ -1,9 +1,3 @@
-//! Credential records of intercepted VM requests, reused per `(uid, handle)`
-//! for [`RECORD_TTL`]. Only `pinned_credential` reads it, after the checks
-//! that run before any Vault read; every pin is still checked on each use.
-//! Missing records and store errors are never kept. No revoke or new value
-//! reaches the proxy, so either takes hold within [`RECORD_TTL`].
-
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -13,9 +7,7 @@ use tokio::time::Instant;
 use super::{pin_mismatch, ProxyState};
 use crate::credentials::{CredError, CredentialRecord, CredentialStore};
 
-/// How long a credential record read from the store is reused.
 pub(super) const RECORD_TTL: Duration = Duration::from_secs(5);
-/// Most credential records kept in memory.
 pub(super) const RECORD_CACHE_MAX: usize = 1024;
 
 type Key = (String, String);
@@ -31,8 +23,6 @@ impl Held {
     }
 }
 
-/// Records per `(uid, handle)`; a stale one is dropped when it is next looked
-/// up or when another record is stored.
 #[derive(Default)]
 pub(super) struct CredCache {
     entries: Mutex<HashMap<Key, Held>>,
@@ -63,16 +53,11 @@ impl CredCache {
         entries.insert(key, Held { record, read_at });
     }
 
-    /// Records currently held.
     #[cfg(test)]
     pub(super) fn len(&self) -> usize {
         self.lock().len()
     }
 
-    /// `uid`'s record for `handle`, from the cache or `creds`.
-    ///
-    /// # Errors
-    /// The store's error; it is not kept.
     pub(super) async fn lookup(
         &self,
         creds: &dyn CredentialStore,
@@ -89,8 +74,6 @@ impl CredCache {
     }
 }
 
-/// The session's credential, only if pinned to exactly this host: the record
-/// must name it, and `EGRESS_CRED_HOST_PINS` is honoured as on the service path.
 pub(super) async fn pinned_credential(
     state: &ProxyState,
     cache: &CredCache,

@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { ROOT_FACTS, VM_BASE_COMMANDS, VM_FACTS, VM_NOT_INSTALLED } from './agent-environment.js';
 
 const FIXTURE = new URL('../fixtures/vm-base-commands.json', import.meta.url);
-/** Longest allowed fact, so the generated guidance stays short. */
 const MAX_FACT_LENGTH = 200;
 
 describe('agent environment facts', () => {
@@ -36,7 +35,6 @@ describe('agent environment facts', () => {
       expect(text).toContain(needle);
     }
     expect(text).not.toContain('/home ');
-    // The agent worker's WAKE_WHEN_RULE says how to wait; a VM fact would repeat it.
     expect(text).not.toContain('wake_when');
   });
 

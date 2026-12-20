@@ -2,7 +2,6 @@ use super::*;
 use crate::files::edit::{EDIT_AMBIGUOUS, EDIT_NOT_FOUND, MAX_AMBIGUOUS_LINES};
 use crate::files::parse::Edit;
 
-/// Writes `content` at `path` of the agent's folder through `files@1:write`.
 async fn written(e: &Env, path: &str, content: &str) -> Value {
     e.call("write", json!({"path": path, "content": content}))
         .await
@@ -16,7 +15,6 @@ async fn edit(e: &Env, path: &str, old: &str, new: &str) -> Value {
     .await
 }
 
-/// The stored text of `path` in the agent's folder.
 fn stored(e: &Env, path: &str) -> String {
     let full = format!("agents/{AGENT}/{path}");
     let file = e.files.files_of(USER).into_iter().find(|f| f.path == full);
@@ -230,7 +228,6 @@ async fn an_edit_never_reaches_another_agents_folder_or_uploads() {
     assert_eq!(e.objects.bytes("k").unwrap(), b"secret");
 }
 
-/// `/rooms/<ROOM>/<name>`, in a room `AGENT` of `e` is made a member of.
 fn in_room(e: &Env, name: &str) -> String {
     e.files.rooms().join(USER, AGENT, super::access::ROOM);
     format!("/rooms/{}/{name}", super::access::ROOM)
@@ -280,7 +277,6 @@ async fn a_room_edit_follows_the_shared_files_gate() {
     assert!(e.files.files_of(USER).iter().all(|f| f.version == 1));
 }
 
-/// An environment whose agent may keep `agent_quota` bytes and whose user may keep `user_quota`.
 fn env_limited(agent_quota: i64, user_quota: i64) -> Env {
     let mut e = env();
     e.svc = FileActions::new(
@@ -303,7 +299,6 @@ async fn a_room_edit_counts_against_the_user_quota() {
     let e = env_limited(5, 1000);
     e.files.insert(USER, "big.bin", "k", 980);
     let a = in_room(&e, "a.txt");
-    // Ten bytes in a room: over the agent quota, within the user quota.
     assert_eq!(written(&e, &a, "0123456789").await["version"], 1);
     let over = edit(&e, &a, "9", "9abcdefghijk").await;
     assert_eq!(over["error"], "quota_exceeded", "{over}");
@@ -323,7 +318,6 @@ async fn an_own_folder_edit_keeps_the_agent_quota() {
     assert_eq!(stored(&e, "x.txt"), "abcde");
 }
 
-/// A store whose deletes fail with a text naming the key, as a careless backend's would.
 struct FailingDelete;
 
 #[async_trait::async_trait]

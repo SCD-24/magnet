@@ -11,14 +11,6 @@ function handleOf(agentId: string, agents: Agent[]): string {
 
 const AGENT_DESTINATION_PREFIX = 'agent:';
 
-/**
- * The destination of an agent-to-agent approval as the receiving agent's @handle. Any other
- * destination, and an agent the user's list does not hold, is left as the server wrote it (React
- * escapes it), so the card never shows less than before.
- * @param destination - the action destination.
- * @param agents - the user's agents.
- * @returns the label to show, or undefined to show the destination itself.
- */
 export function destinationLabel(destination: string, agents: Agent[]): string | undefined {
   if (!destination.startsWith(AGENT_DESTINATION_PREFIX)) return undefined;
   const id = destination.slice(AGENT_DESTINATION_PREFIX.length);
@@ -26,11 +18,6 @@ export function destinationLabel(destination: string, agents: Agent[]): string |
   return agent === undefined || agent.handle === '' ? undefined : formatHandle(agent.handle);
 }
 
-/**
- * The pending approval cards of a thread: marked approvals of one run share a card.
- * @param props - the approvals controller and the agents, for handles.
- * @returns the cards as list items.
- */
 export function ApprovalCards({ approvals, agents }: { approvals?: Approvals; agents: Agent[] }) {
   if (!approvals) return null;
   return (

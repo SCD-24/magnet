@@ -1,26 +1,15 @@
-//! Value-free "shape" of a tool call: which program, which subcommand, which
-//! flag and key names. Values (URLs, tokens, paths, package names) never leave
-//! this crate.
-
 use serde::Serialize;
 
-/// Error class for a call that was blocked by policy.
 pub const BLOCKED: &str = "blocked";
 
-/// Value-free description of a call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct CallShape {
-    /// Program (basename) or tool reference.
     pub program: String,
-    /// Subcommand taken from the fixed depth table, if any.
     pub subcommand: Option<String>,
-    /// Flag names, env-var names, or argument key names. Never values.
     pub names: Vec<String>,
-    /// Number of non-empty command segments (1 for argument shapes).
     pub segments: u8,
 }
 
-/// How many tokens after the program count as the subcommand.
 fn subcommand_depth(program: &str) -> usize {
     match program {
         "git" | "cargo" | "npm" | "pnpm" | "pip" | "apt-get" | "apt" | "systemctl" => 1,
@@ -92,8 +81,6 @@ const GH_VERBS: &[&str] = &[
     "watch", "download", "login", "logout", "clone", "fork",
 ];
 
-/// Whether `second` is a known subcommand word (never a name or value) for a
-/// depth-2 program, given its first subcommand token.
 fn second_allowed(program: &str, first: &str, second: &str) -> bool {
     match program {
         "docker" => DOCKER_GROUPS.contains(&first) && DOCKER_VERBS.contains(&second),
@@ -106,12 +93,9 @@ fn second_allowed(program: &str, first: &str, second: &str) -> bool {
 #[derive(Debug)]
 struct Token {
     text: String,
-    /// First character was quoted or escaped, so the token is a plain value.
     quoted_start: bool,
 }
 
-/// Split into segments of tokens, quote-aware, on `|`, `||`, `&&`, `;`, `&`
-/// and newlines.
 fn tokenize(cmd: &str) -> Vec<Vec<Token>> {
     let mut segments: Vec<Vec<Token>> = Vec::new();
     let mut tokens: Vec<Token> = Vec::new();
@@ -202,7 +186,6 @@ fn is_env_name(s: &str) -> bool {
         && it.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
-/// `NAME=value` with a valid NAME (unquoted start): returns NAME.
 fn env_name(t: &Token) -> Option<&str> {
     if t.quoted_start {
         return None;
@@ -220,7 +203,6 @@ fn is_subcommand_word(t: &Token) -> bool {
         && !t.text.starts_with('-')
 }
 
-/// Shape of a shell command line.
 #[must_use]
 pub fn shape_of_command(cmd: &str) -> CallShape {
     let segments = tokenize(cmd);
@@ -275,7 +257,6 @@ pub fn shape_of_command(cmd: &str) -> CallShape {
     }
 }
 
-/// Shape of a structured tool call: top-level key names, sorted.
 #[must_use]
 pub fn shape_of_arguments(tool_ref: &str, args: &serde_json::Value) -> CallShape {
     let mut names: Vec<String> = args
@@ -290,14 +271,11 @@ pub fn shape_of_arguments(tool_ref: &str, args: &serde_json::Value) -> CallShape
     }
 }
 
-/// Error class for a finished process: `exit:N`, or `timed_out` when there is
-/// no exit code.
 #[must_use]
 pub fn exit_error_class(code: Option<i32>) -> String {
     code.map_or_else(|| "timed_out".to_string(), |c| format!("exit:{c}"))
 }
 
-/// Error class for an HTTP status: `http:2xx|3xx|4xx|5xx`, else `http:other`.
 #[must_use]
 pub fn http_error_class(status: u16) -> String {
     match status {
@@ -310,7 +288,6 @@ pub fn http_error_class(status: u16) -> String {
     .to_string()
 }
 
-/// Error class for a policy-blocked call.
 #[must_use]
 pub fn blocked_error_class() -> String {
     BLOCKED.to_string()

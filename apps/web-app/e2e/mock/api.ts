@@ -69,15 +69,8 @@ const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
 const AGENT_MEMORIES = /^\/v1\/agents\/([^/]+)\/memories$/;
 
 let chosenDefaultId: string | undefined;
-/** Memories a user added, per agent, newest first. */
 const memories = new Map<string, unknown[]>();
 
-/**
- * Forgets a default agent chosen through PUT /v1/me/default-agent and the theme saved through
- * PUT /v1/me/preferences, the setups saved or applied through the setups routes, and the knowledge
- * setting and pins, and the pull-request approval choice and the follow-up settings, and the added
- * agent memories (all are /v1/me or per-agent state, reset together by POST /__mock/reset).
- */
 export function resetDefaultAgent(): void {
   chosenDefaultId = undefined;
   resetPreferences();
@@ -91,7 +84,6 @@ export function resetDefaultAgent(): void {
   memories.clear();
 }
 
-/** The default agent: the one chosen by PUT while it is still listed, else the first agent. */
 function currentDefaultId(): string | undefined {
   const listed = getAgents() as { id: string }[];
   const chosen = listed.find((agent) => agent.id === chosenDefaultId);
@@ -105,7 +97,6 @@ function me(): unknown {
     username: 'e2e-user',
     defaultAgentId: currentDefaultId() ?? null,
     modelProvidersReady: true,
-    // Admin so the People page is reachable; no spec relies on a non-admin mock user.
     isAdmin: true,
     agentBootstrap,
     server: { version: E2E_APP_VERSION, builtAt: E2E_APP_BUILT_AT },
@@ -183,7 +174,6 @@ function handleDefaultAgent(req: IncomingMessage, res: ServerResponse, pathname:
   return true;
 }
 
-/** Stores a posted message; like ingestion, an archived 1:1 thread refuses it. */
 function takeMessage(res: ServerResponse, raw: string): void {
   const body = parseJson(raw);
   const threadId = (body as { threadId?: string } | undefined)?.threadId;
@@ -200,10 +190,6 @@ function handleMessages(req: IncomingMessage, res: ServerResponse, pathname: str
   return true;
 }
 
-/**
- * The routes behind the thread, effort and feedback commands, then the preference and shared file
- * routes, tried as one step.
- */
 const handleCommandsAndPrefs: Handler = (req, res, url) =>
   handleThreadRoutes(req, res, url) ||
   handleEffortAndFeedback(req, res, url) ||
@@ -225,7 +211,6 @@ function addMemory(res: ServerResponse, agentId: string, raw: string): void {
   sendJson(res, STATUS_CREATED, memory);
 }
 
-/** GET (one page) and POST of /v1/agents/:id/memories. */
 function handleMemories(req: IncomingMessage, res: ServerResponse, pathname: string): boolean {
   const match = AGENT_MEMORIES.exec(pathname);
   if (!match) return false;
@@ -264,31 +249,19 @@ function handleRead(req: IncomingMessage, res: ServerResponse, url: URL): boolea
   return true;
 }
 
-/** The rooms routes, which lead a new 2+ agent room with the current default agent. */
 const handleRoomsOfMe: Handler = (req, res, url) => handleRooms(req, res, url, currentDefaultId());
 
-/** The follow-up settings routes and the development settings and standards routes. */
 const handleDev: Handler = (req, res, url) =>
   handleDevSettings(req, res, url) ||
   handleDevelopment(req, res, url) ||
   handleDevelopmentStandards(req, res, url);
 
-/** The setups and the computer routes, which the dispatch chain tries as one step. */
 const handleSetupsAndComputer: Handler = (req, res, url) =>
   handleSetups(req, res, url) || handleComputer(req, res, url);
 
-/** The secrets and the agent memory routes, which the dispatch chain tries as one step. */
 const handleSecretsAndMemories: Handler = (req, res, url) =>
   handleSecrets(req, res, url) || handleMemories(req, res, url.pathname);
 
-/**
- * Serves the platform API fixtures; every route requires the stub bearer token. The test-only
- * POST /__mock/knowledge switch sits outside /v1/ and needs no token.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the API.
- */
 export const handleApi: Handler = (req, res, url) => {
   if (!url.pathname.startsWith('/v1/')) return handleKnowledgeControl(req, res, url);
   if (req.headers.authorization !== `Bearer ${ACCESS_TOKEN}`) {

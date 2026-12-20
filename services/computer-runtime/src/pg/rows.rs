@@ -1,6 +1,3 @@
-//! Row decoding and the state-change event shared by the `computer.vm` / `computer.desktop`
-//! statements.
-
 use serde_json::json;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
@@ -35,7 +32,6 @@ pub(super) fn desktop_of(r: &PgRow) -> Result<DesktopRow, sqlx::Error> {
     })
 }
 
-/// The size a VM row last cold-booted at; `None` until all three columns are written.
 fn booted_of(r: &PgRow) -> Result<Option<VmSize>, sqlx::Error> {
     let vcpus: Option<i32> = r.try_get("booted_vcpus")?;
     let mem_mib: Option<i32> = r.try_get("booted_mem_mib")?;
@@ -83,7 +79,6 @@ pub(super) fn row_of(r: &PgRow) -> Result<VmRow, sqlx::Error> {
     })
 }
 
-/// Appends one `computer.state_changed` event inside `tx`.
 pub(super) async fn insert_event(
     tx: &mut Tx,
     row: &VmRow,

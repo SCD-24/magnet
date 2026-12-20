@@ -6,9 +6,6 @@ import { dbUrl, inTx, reapplyMigrationSql } from './__fixtures__/db.js';
 import { planTx } from './__fixtures__/plan.js';
 import { migrationsDir } from './migrate.js';
 
-// The registry's risk lookup (services/tool-mcp-registry/src/tool-risk.ts, allowedDomains) hands the
-// Guard the seeded schema's top-level `allowed_domains`, and the Guard treats a plan call as internal
-// only when that list is exactly ['internal:plan']. These assertions read the rows the migrations seed.
 const PLAN_DOMAIN = 'internal:plan';
 const READ_ACTIONS = ['show'];
 const WRITE_ACTIONS = [
@@ -68,8 +65,6 @@ describe.skipIf(!dbUrl)('plan tool seed: allowed domain and risk classes (integr
     });
   });
 
-  // Each reseed migration rewrites the whole row, so an earlier one re-applied alone regresses it to
-  // its own schema. The row equals the seed only once the chain is replayed in order up to the last.
   it('keeps the seeded row equal to the seed when the reseed migrations are replayed and 0215 is applied twice', () =>
     planTx(async (c) => {
       const sql = (file: string): string => readFileSync(resolve(migrationsDir, file), 'utf8');

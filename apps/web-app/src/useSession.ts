@@ -15,40 +15,24 @@ import { parseLicense } from './license/licenseModel';
 import { savedOver } from './savedAgent';
 import { applyServerBuild, resetSkew } from './version/skewState';
 
-/** Lifecycle of the signed-in session. */
 export type Phase = 'loading' | 'signedOut' | 'ready' | 'error' | AccountPhase | GatePhase;
-/** The account states that stop the app at the status screen. */
 export type AccountPhase = 'pending' | 'rejected' | 'suspended';
 
-/** What the app knows about the session. */
 export interface Session {
   phase: Phase;
-  /** Active agents, the default agent first. */
   agents: Agent[];
-  /** Archived agents, listed in the rail's Archived group. */
   archivedAgents: Agent[];
-  /** Id of the user's default agent (it cannot be archived); null when unknown. */
   defaultAgentId: string | null;
   error: string | null;
-  /** False when no model provider is connected; null when unknown. */
   modelProvidersReady: boolean | null;
   username: string;
-  /** Why the user is signed out: never had a session, or it ended; null when not signed out. */
   signedOutReason: SignedOutReason | null;
-  /** Outcome of the first-agent bootstrap on the last load; null when unknown. */
   agentBootstrap: AgentBootstrapStatus | null;
-  /**
-   * Id of the Assistant that was created automatically in this session, so its empty chat can
-   * greet the user; null otherwise. Kept across background refreshes.
-   */
   firstAgentId: string | null;
-  /** True when GET /v1/me says the user is an admin. */
   isAdmin: boolean;
-  /** License status from GET /v1/me; null when the server does not report it. */
   license: License | null;
 }
 
-/** Cause of the signed-out phase. */
 export type SignedOutReason = 'noSession' | 'ended';
 
 const LOADING: Session = {
@@ -70,7 +54,6 @@ const NO_SESSION: Session = { ...LOADING, phase: 'signedOut', signedOutReason: '
 const NOT_PROVISIONED = 'Your account is not set up yet.';
 const LOAD_FAILED = 'Could not load your agents.';
 
-/** Loads every page of the user's agents, including archived ones. */
 export async function fetchAllAgents(api: Api): Promise<Agent[]> {
   const agents: Agent[] = [];
   let pageToken: string | undefined;
@@ -86,11 +69,6 @@ function isArchived(agent: Agent): boolean {
   return agent.status === 'archived';
 }
 
-/**
- * Calls getMe once, then lists all agents with the default agent first.
- * @param api - backend client.
- * @returns a ready session.
- */
 export async function loadSession(api: Api): Promise<Session> {
   const me = await api.getMe();
   applyServerBuild(me.server);
@@ -123,7 +101,6 @@ function failed(error: unknown): Session {
   return { ...LOADING, phase: 'error', error: message };
 }
 
-/** Resets the version skew and returns the signed-out session: 'noSession' first, 'ended' after. */
 function signedOut(first: boolean): Session {
   resetSkew();
   return first ? NO_SESSION : SIGNED_OUT;
@@ -139,7 +116,6 @@ function watchAuth(
   const show = (next: Session): void => {
     if (alive) setSession(next);
   };
-  /** Applies a token change; the first null is 'noSession', any later null is 'ended'. */
   const apply = (token: string | null): void => {
     const first = signed.current === null;
     if (signed.current === (token !== null)) return;
@@ -156,41 +132,22 @@ function watchAuth(
   };
 }
 
-/** The session plus a way to drop to signed-out when the backend rejects the token. */
 export interface SessionControl extends Session {
   expire: () => void;
-  /** Re-reads whether a model provider is connected, or applies a value the caller already knows. */
   refreshProviders: (knownReady?: boolean) => void;
-  /** Updates one agent's version and model pin in the ready session; unknown ids are ignored. */
   applyAgent: (id: string, pin: AgentPin) => void;
-  /** Takes a saved agent into the ready session, keeping its place (see {@link savedOver}). */
   replaceAgent: (agent: Agent) => void;
-  /**
-   * Reloads the agents in the background and swaps them in only while the session is still ready
-   * (never shows loading). A 401 signs out; other errors keep the old list. Always resolves.
-   */
   refresh: () => Promise<void>;
-  /** Adds a freshly created agent to the ready session (replacing one with the same id). */
   addAgent: (agent: Agent) => void;
-  /** Files an agent the server returned under Active or Archived by its status. */
   placeAgent: (agent: Agent) => void;
-  /** Drops a permanently deleted agent from the ready session. */
   removeAgent: (id: string) => void;
-  /** Records a new default agent in the ready session; the lists keep their order. */
   setDefaultAgentId: (id: string) => void;
-  /** Reloads after a failed load: shows loading, then ready or error. No-op outside the error phase. */
   retry: () => void;
-  /**
-   * Retries creating the first agent, then reloads the session. A 401 signs out; other failures
-   * leave the session as it was. Always resolves.
-   */
   bootstrap: () => Promise<void>;
 }
 
-/** Version and model pin of an agent. */
 export type AgentPin = Pick<Agent, 'version' | 'model_provider' | 'model_id'>;
 
-/** `next` with the first-agent greeting target of `previous` kept while that agent still exists. */
 function keepFirstAgent(previous: Session, next: Session): Session {
   const kept = next.firstAgentId ?? previous.firstAgentId;
   const exists = kept !== null && next.agents.some((a) => a.id === kept);
@@ -298,7 +255,6 @@ type AgentEdits = Pick<
   'applyAgent' | 'replaceAgent' | 'addAgent' | 'placeAgent' | 'removeAgent' | 'setDefaultAgentId'
 >;
 
-/** `session` with the agent moved to the list its status names (an archived agent last). */
 function placed(session: Session, agent: Agent): Session {
   const others = (list: Agent[]): Agent[] => list.filter((a) => a.id !== agent.id);
   if (isArchived(agent)) {
@@ -339,7 +295,6 @@ function withoutAgent(session: Session, id: string): Session {
 }
 
 function useAgentEdits(setSession: Dispatch<SetStateAction<Session>>): AgentEdits {
-  /** Updates the agent list of a ready session; other phases are left alone. */
   const editAgents = useCallback(
     (edit: (agents: Agent[]) => Agent[]) => {
       setSession((s) => (s.phase === 'ready' ? { ...s, agents: edit(s.agents) } : s));
@@ -363,12 +318,6 @@ function useAgentEdits(setSession: Dispatch<SetStateAction<Session>>): AgentEdit
   return { applyAgent, replaceAgent, addAgent, ...useAgentPlacement(setSession) };
 }
 
-/**
- * Tracks sign-in state and loads the user and agents when a token appears.
- * @param auth - auth client.
- * @param api - backend client.
- * @returns the current session and an expire callback.
- */
 export function useSession(auth: AuthClient, api: Api): SessionControl {
   const [session, setSession] = useState<Session>(LOADING);
   const signed = useRef<boolean | null>(null);

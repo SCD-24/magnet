@@ -104,7 +104,6 @@ describe('chat decision adapter', () => {
     const sleep = vi.fn(async () => void ctl.abort());
     const { adapter, gen } = setup(async () => Promise.reject(httpErr(503)), sleep);
     expect(await kindOf(adapter.decide(auth, input, ctl.signal))).toBe('timeout');
-    // Let the abandoned callProvider loop run to completion before counting attempts.
     await new Promise((resolve) => setImmediate(resolve));
     expect(gen).toHaveBeenCalledTimes(1);
   });

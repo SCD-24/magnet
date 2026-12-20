@@ -4,10 +4,8 @@ import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 
 const HANDLE_PATTERN = /^@[a-z0-9](?:[a-z0-9-]{1,37}[a-z0-9])$/;
-/** Days an old handle keeps redirecting to the renamed agent. */
 export const REDIRECT_DAYS = 30;
 
-/** A resolved handle. */
 export interface ResolvedHandleRow {
   agentId: string;
   canonicalHandle: string;
@@ -21,12 +19,6 @@ interface HandleRow {
   live: boolean;
 }
 
-/**
- * Lowercase and validate a handle.
- * @param raw - user supplied handle.
- * @returns the normalized handle.
- * @throws ConnectError InvalidArgument when the format is invalid.
- */
 export function normalizeHandle(raw: string): string {
   const handle = raw.toLowerCase();
   if (!HANDLE_PATTERN.test(handle)) {
@@ -35,17 +27,6 @@ export function normalizeHandle(raw: string): string {
   return handle;
 }
 
-/**
- * Claim a handle for an agent inside the caller's user-scoped transaction.
- * Race-safe: the unique key makes concurrent claimers resolve to one winner.
- * Own reservations and expired reservations are reusable.
- * @param client - RLS-scoped client for the owner.
- * @param handle - normalized handle.
- * @param agentId - agent that will own the handle.
- * @param ownerId - owning user.
- * @throws ConnectError AlreadyExists when the handle is taken or reserved, or is a broadcast
- *   handle (`@here`, `@everyone`, `@all`) no agent may take.
- */
 export async function claimHandle(
   client: pg.PoolClient,
   handle: string,
@@ -68,16 +49,6 @@ export async function claimHandle(
   }
 }
 
-/**
- * Move an agent to a new handle; the old handle is reserved as a redirect for 30 days.
- * @param client - RLS-scoped client for the owner.
- * @param agent - the agent being renamed.
- * @param agent.id - agent id.
- * @param agent.owner_id - owning user.
- * @param agent.handle - current handle, if any.
- * @param rawNew - requested new handle.
- * @returns the normalized new handle.
- */
 export async function renameHandle(
   client: pg.PoolClient,
   agent: { id: string; owner_id: string; handle: string | null },
@@ -97,7 +68,6 @@ export async function renameHandle(
   return next;
 }
 
-/** The agent's canonical handle, or null when the agent is archived (it no longer resolves). */
 async function canonicalOf(pool: pg.Pool, row: HandleRow, handle: string): Promise<string | null> {
   const res = await withUserContext(pool, row.owner_id, (c) =>
     c.query<{ handle: string | null; status: string | null }>(
@@ -110,14 +80,6 @@ async function canonicalOf(pool: pg.Pool, row: HandleRow, handle: string): Promi
   return row.state === 'active' ? handle : (agent?.handle ?? handle);
 }
 
-/**
- * Resolve a handle (public read) following a live redirect to the canonical handle.
- * @param pool - pg pool.
- * @param raw - handle to resolve.
- * @returns the agent it points at.
- * @throws ConnectError NotFound when unknown, the redirect has expired or the agent is archived
- *   (an archived agent keeps its handle claimed but is no longer addressable).
- */
 export async function resolveHandle(pool: pg.Pool, raw: string): Promise<ResolvedHandleRow> {
   const handle = normalizeHandle(raw);
   const res = await pool.query<HandleRow>(

@@ -1,13 +1,5 @@
 import type { BuiltinSkill } from '../skills.js';
 
-/**
- * Safe use of the desktop tools: re-read before a state-changing click, look before repeating an
- * input, plain keys when nobody is watching. The ideas come from reading the guard code of the
- * MIT-licensed project saadkamal/opensky (controls/guard.js, input-guard.js, pointing.js); no code
- * is copied. Every claim about the tools was checked against the computer tool schema, the
- * `ui_tree` renderer (services/vm-daemon/src/ui_tree.rs) and the input observation
- * (services/vm-daemon/src/desktop/capture.rs).
- */
 export const COMPUTER_USE_SAFETY: BuiltinSkill = {
   key: 'computer-use-safety',
   name: 'computer-use-safety',

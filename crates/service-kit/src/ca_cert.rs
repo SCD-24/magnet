@@ -1,9 +1,3 @@
-//! Whether a configured CA certificate is one we accept: it must be one rcgen 0.13's
-//! `CertificateParams::from_ca_cert_der` could convert. rcgen 0.14 dropped that conversion, so
-//! the refusals it made are kept here: a subject or directory name it had no type for, a
-//! `pathLenConstraint` above 255, a subject alternative name it could not represent, and a key
-//! usage, extended key usage or name-constraints extension that does not parse.
-
 use std::fmt;
 
 use x509_parser::certificate::X509Certificate;
@@ -11,16 +5,12 @@ use x509_parser::der_parser::asn1_rs::{self, Any, FromDer, Tag, TaggedExplicit};
 use x509_parser::extensions::{GeneralName, GeneralSubtree};
 use x509_parser::x509::{AttributeTypeAndValue, X509Name};
 
-/// Octets of an IPv4 and an IPv6 address in a subject alternative name.
 const IPV4_LEN: usize = 4;
 const IPV6_LEN: usize = 16;
-/// Bytes of one code unit of a `BMPString` (UTF-16BE) and a `UniversalString` (UTF-32BE).
 const BMP_UNIT: usize = 2;
 const UNIVERSAL_UNIT: usize = 4;
-/// The bytes rcgen 0.13 allowed in a `TeletexString`.
 const TELETEX: std::ops::RangeInclusive<u8> = 0x20..=0x7f;
 
-/// Why a CA certificate is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Refused(&'static str);
 
@@ -32,8 +22,6 @@ impl fmt::Display for Refused {
 
 impl std::error::Error for Refused {}
 
-/// Whether the DER certificate is a CA by its basicConstraints, or [`Refused`] when it does not
-/// parse or holds a field rcgen 0.13 could not convert.
 pub fn is_ca(der: &[u8]) -> Result<bool, Refused> {
     let (_, cert) =
         x509_parser::parse_x509_certificate(der).map_err(|_| Refused("does not parse"))?;
@@ -70,8 +58,6 @@ fn check_subject_alt_names(cert: &X509Certificate<'_>) -> Result<(), Refused> {
         .ok_or(Refused("unsupported subject alternative name"))
 }
 
-/// rcgen 0.13's `SanType`: IA5 email, DNS and URI names, IPv4/IPv6 addresses, and otherNames
-/// holding a `UTF8String`. Every other form, x509-parser's `Invalid` included, it refused.
 fn subject_alt_name_converts(name: &GeneralName<'_>) -> bool {
     match name {
         GeneralName::RFC822Name(s) | GeneralName::DNSName(s) | GeneralName::URI(s) => s.is_ascii(),
@@ -107,9 +93,6 @@ fn check_name_constraints(cert: &X509Certificate<'_>) -> Result<(), Refused> {
         .try_for_each(check_subtree)
 }
 
-/// rcgen 0.13 skipped the subtree forms it had no type for but converted directory names. An
-/// `Invalid` entry is what x509-parser 0.18 yields where 0.16 (rcgen 0.13's) failed to parse
-/// the whole extension.
 fn check_subtree(subtree: &GeneralSubtree<'_>) -> Result<(), Refused> {
     match &subtree.base {
         GeneralName::DirectoryName(name) => check_name(name),
@@ -118,7 +101,6 @@ fn check_subtree(subtree: &GeneralSubtree<'_>) -> Result<(), Refused> {
     }
 }
 
-/// rcgen 0.13's `DistinguishedName`: one attribute per RDN, each of a string type it knows.
 fn check_name(name: &X509Name<'_>) -> Result<(), Refused> {
     name.iter().try_for_each(|rdn| {
         let mut attributes = rdn.iter();
@@ -154,7 +136,6 @@ fn is_printable(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b" '()+,-./:=?".contains(&b)
 }
 
-/// UTF-16BE of Basic Multilingual Plane characters only, U+FFFF excluded as rcgen 0.13 did.
 fn bmp_converts(data: &[u8]) -> bool {
     let (units, rest) = data.as_chunks::<BMP_UNIT>();
     let units = units.iter().map(|c| u16::from_be_bytes(*c));

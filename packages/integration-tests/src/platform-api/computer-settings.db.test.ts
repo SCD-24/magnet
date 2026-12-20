@@ -1,10 +1,3 @@
-/**
- * The agent computer settings route over real Postgres, a real agent-registry and a recording
- * Computer Runtime stub that owns the settings (issue #223): statuses and bodies, the
- * compare-and-set conflict, what is (not) forwarded, and the fail-closed answers.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it.
- */
 import { Code } from '@connectrpc/connect';
 import { ComputerSettings, ComputerSettingsSaved } from '@magnet/api-contract';
 import { ulid } from 'ulid';
@@ -17,7 +10,6 @@ const HTTP_OK = 200;
 const HTTP_BAD_REQUEST = 400;
 const HTTP_FORBIDDEN = 403;
 const HTTP_NOT_FOUND = 404;
-/** Step-up ages in seconds: well inside and just past the 300 s window. */
 const FRESH = 5;
 const STALE = 301;
 const HTTP_CONFLICT = 409;
@@ -47,7 +39,6 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     h.reset();
   });
 
-  /** The settings body the server sends for a row, with the stub's caps and booted size. */
   const expected = (isolated: boolean, sharedEnabled: boolean, version: number, size = {}) => ({
     ...{ isolated, shared_enabled: sharedEnabled, root_enabled: false, version },
     ...{ vcpus: null, mem_mib: null, workspace_gib: null, ...size },
@@ -231,7 +222,6 @@ describe.skipIf(!databaseUrl)('computer settings route (requires DATABASE_URL)',
     expect(foreign[2]).toBe(HTTP_NOT_FOUND);
     expect(JSON.parse(String(foreign[1]))).toMatchObject({ code: 'not_found' });
     expect(h.calls).toEqual([]);
-    // The owner's settings were not touched by the stranger's PUT.
     const mine = await h.getSettings('u', h.agentU1);
     expect(await mine.json()).toEqual(expected(false, false, 0));
   });

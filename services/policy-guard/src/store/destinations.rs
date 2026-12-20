@@ -1,7 +1,3 @@
-//! Destination gate storage: the user's host allowlist (`policy.destination_allow`), named host
-//! bundles (`policy.destination_bundle`) and per-run grants (`policy.run_grant`). Every call runs
-//! in a transaction scoped to the user, so forced row-level security filters each statement.
-
 use service_kit::host::normalize_host;
 
 use super::{Store, Tx};
@@ -15,79 +11,55 @@ pub use settings::{
     update_bundle_in, AllowRow, BundleDetail,
 };
 
-/// Hosts the user allows for agent `$1`: entries for all of the user's agents (`agent_id IS NULL`) and
-/// entries for that one agent. Several entries may hold one host.
 const ALLOWLIST_SQL: &str = "SELECT DISTINCT host FROM policy.destination_allow \
      WHERE agent_id IS NULL OR agent_id = $1::text ORDER BY host";
 
-/// The user's bundles; row-level security limits them to the user.
 const BUNDLES_SQL: &str = "SELECT name, hosts FROM policy.destination_bundle ORDER BY name";
 
-/// Grants of one run of one agent, with whether each has expired.
 const RUN_GRANTS_SQL: &str = "SELECT host, tool_class, (expires_at <= now()) AS expired \
      FROM policy.run_grant WHERE agent_id = $1::text AND run_id = $2 \
      ORDER BY host NULLS LAST, tool_class";
 
-/// Grants a host or tool class to one run. Granting the same target again moves its expiry.
 const INSERT_RUN_GRANT_SQL: &str = "INSERT INTO policy.run_grant \
      (user_id, agent_id, run_id, host, tool_class, expires_at) \
      VALUES ($1::text, $2::text, $3, $4, $5, now() + $6::bigint * interval '1 second') \
      ON CONFLICT (user_id, agent_id, run_id, (coalesce(host, '')), (coalesce(tool_class, ''))) \
      DO UPDATE SET expires_at = EXCLUDED.expires_at";
 
-/// The one definition of an exact hostname.
 const IS_EXACT_HOST_SQL: &str = "SELECT policy.is_exact_host($1)";
 
-/// The one definition of an egress key: an exact hostname, or `host:port` for a non-web port.
 const IS_EGRESS_KEY_SQL: &str = "SELECT policy.is_egress_key($1)";
 
-/// Whether agent `$1` may reach host `$2`: an allowlist entry for all of the user's agents or for
-/// this one, or an unexpired grant to this agent whose run still has an unfinished task.
 const EGRESS_ALLOWED_SQL: &str = "SELECT EXISTS (SELECT 1 FROM policy.destination_allow \
      WHERE host = $2 AND (agent_id IS NULL OR agent_id = $1::text)) \
      OR EXISTS (SELECT 1 FROM policy.run_grant \
      WHERE agent_id = $1::text AND host = $2 AND expires_at > now() \
      AND policy.run_is_live(run_id))";
 
-/// A named list of exact hosts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BundleRow {
-    /// Bundle name, unique per user.
     pub name: String,
-    /// Exact lowercase hostnames.
     pub hosts: Vec<String>,
 }
 
-/// One grant of a run: exactly one of `host` and `tool_class` is set.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunGrantRow {
-    /// Granted exact host.
     pub host: Option<String>,
-    /// Granted tool class.
     pub tool_class: Option<String>,
-    /// True when `expires_at` has passed.
     pub expired: bool,
 }
 
-/// A run grant to store. Set exactly one of `host` and `tool_class`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewRunGrant {
-    /// Owning user.
     pub user_id: String,
-    /// Agent the run belongs to.
     pub agent_id: String,
-    /// Run the grant is limited to.
     pub run_id: String,
-    /// Exact host to allow.
     pub host: Option<String>,
-    /// Tool class to allow.
     pub tool_class: Option<String>,
-    /// Seconds from now until the grant expires.
     pub ttl_secs: i64,
 }
 
 impl Store {
-    /// The exact hosts `user_id` allows for `agent_id`, sorted.
     pub async fn destination_allowlist(
         &self,
         user_id: &str,
@@ -102,7 +74,6 @@ impl Store {
         Ok(rows.into_iter().map(|(host,)| host).collect())
     }
 
-    /// The bundles of `user_id`.
     pub async fn destination_bundles(&self, user_id: &str) -> Result<Vec<BundleRow>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
         let rows: Vec<(String, Vec<String>)> =
@@ -114,7 +85,6 @@ impl Store {
             .collect())
     }
 
-    /// The grants stored for run `run_id` of `agent_id`, expired ones included.
     pub async fn run_grants(
         &self,
         user_id: &str,
@@ -138,7 +108,6 @@ impl Store {
             .collect())
     }
 
-    /// True when `host` is exact by `policy.is_exact_host`.
     pub async fn is_exact_host(&self, host: &str) -> Result<bool, sqlx::Error> {
         let (exact,): (bool,) = sqlx::query_as(IS_EXACT_HOST_SQL)
             .bind(host)
@@ -147,7 +116,6 @@ impl Store {
         Ok(exact)
     }
 
-    /// True when `key` is an egress key by `policy.is_egress_key`.
     pub async fn is_egress_key(&self, key: &str) -> Result<bool, sqlx::Error> {
         let (valid,): (bool,) = sqlx::query_as(IS_EGRESS_KEY_SQL)
             .bind(key)
@@ -156,8 +124,6 @@ impl Store {
         Ok(valid)
     }
 
-    /// True when `user_id` allows `agent_id` to reach the egress key `host` (the normalized host,
-    /// or `host:port` for a non-web port), by an allowlist entry or a live run grant.
     pub async fn egress_allowed(
         &self,
         user_id: &str,
@@ -174,15 +140,12 @@ impl Store {
         Ok(allowed)
     }
 
-    /// Stores `grant` with its host normalized; a repeat of the same target extends its expiry.
-    /// A host that is not exact after normalizing fails the table's check constraint.
     pub async fn insert_run_grant(&self, grant: &NewRunGrant) -> Result<(), sqlx::Error> {
         let mut tx = self.begin(&grant.user_id).await?;
         Self::insert_run_grant_in(&mut tx, grant).await?;
         tx.commit().await
     }
 
-    /// [`Self::insert_run_grant`] inside `tx`, so the grant commits with the caller's other writes.
     pub async fn insert_run_grant_in(tx: &mut Tx, grant: &NewRunGrant) -> Result<(), sqlx::Error> {
         let host = grant.host.as_deref().map(normalize_host);
         sqlx::query(INSERT_RUN_GRANT_SQL)
@@ -210,7 +173,6 @@ mod tests {
     const EXPIRED_TTL_SECS: i64 = -1;
     const POOL_SIZE: u32 = 2;
 
-    /// A pool pinned to the unprivileged application role, or `None` without `DATABASE_URL`.
     async fn pool() -> Option<PgPool> {
         let url = service_kit::test_db::database_url()?;
         let role = std::env::var(ROLE_VAR).unwrap_or_else(|_| DEFAULT_ROLE.into());

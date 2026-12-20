@@ -1,15 +1,3 @@
--- Owning component: event-log (schema event_log; thread history lookup; additive, idempotent).
--- event_log.thread_event_ids (0232) gains one arm: the thread's or room's question.* events
--- (question.asked, question.answered, question.expired; payload threadId), over the
--- event_user_question_thread_idx of 0233, so a reloaded thread's history page carries its open
--- questions (#955). Nothing else changes: the function is re-created from its 0232 definition
--- with every arm kept, and it is still ids only, owned by the same NOLOGIN NOINHERIT role under
--- the same thread_lookup_read policy, with EXECUTE for platform_api_reader only. thread_open_task_ids
--- is untouched.
--- Membership: as in 0232, owning the function needs INHERIT and SET on event_log_thread_lookup,
--- so the migrator grants itself both here and revokes that grant at the end; when this migration
--- ends, the role's only membership is again the ADMIN-only grant. No lock on event_log.event
--- stronger than ACCESS SHARE is taken.
 SET LOCAL lock_timeout = '5s';
 
 GRANT event_log_thread_lookup TO CURRENT_USER WITH INHERIT TRUE, SET TRUE;

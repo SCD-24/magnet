@@ -70,7 +70,6 @@ describe('collectSubAgentResult', () => {
 describe('collectSubAgentResult of a reviewer', () => {
   const NOT_RECORDED = ' The review was not recorded.';
   const reply = { taskId: 'c1', threadId: 'th1', agentId: 'a1', text: 'looks fine' };
-  /** A pool whose plan_review_ended answers `ended`; the child replied when `payload` is set. */
   function reviewerSetup(ended: boolean, payload?: unknown) {
     const query = vi.fn<Query>((text) => {
       if (text.includes('plan_review_ended')) return Promise.resolve({ rows: [{ ended }] });
@@ -138,7 +137,6 @@ describe('collectSubAgentResult of a timed-out sub-agent: progress', () => {
   const FIXED = 'sub-agent researcher did not finish in time; it was cancelled';
   const timedOut = { ...base, outcome: 'timed_out' as const };
   type Row = Record<string, unknown>;
-  /** A pool whose tool.outcome scan answers `rows` (or throws), and every other query nothing. */
   function progressSetup(rows: Row[] | Error) {
     const query = vi.fn<Query>((text) => {
       if (!text.includes('tool.outcome')) return Promise.resolve({ rows: [] });
@@ -208,7 +206,6 @@ describe('collectSubAgentResult of a timed-out sub-agent: progress', () => {
 describe('collectSubAgentResult of a failed sub-agent: the reason', () => {
   const PLAIN = 'sub-agent researcher could not complete the task (failed)';
   const failed = { ...base, outcome: 'failed' as const };
-  /** A pool whose task.failed read answers `row`. */
   function failedSetup(row: Record<string, unknown>) {
     const query = vi.fn<Query>((text) =>
       Promise.resolve({ rows: text.includes('task.failed') ? [row] : [] }),
@@ -255,7 +252,6 @@ describe('isolated workspaces', () => {
   const READY = "workspace_state = 'ready'";
   const FINISHED = 'SET workspace_changed';
 
-  /** A pool whose workspace queries find `rows` (only when they ask for 'ready' rows). */
   function wsSetup(finish: Mock<WorkspaceClient['finish']>, rows: unknown[] = [row]) {
     const query = vi.fn<Query>((text) => {
       if (text.includes('agent.reply')) return Promise.resolve({ rows: [{ payload: reply }] });

@@ -7,7 +7,6 @@ import { handleName, overLimit, specOfTotal, unique } from './test-support.js';
 describe('approveAgentRequestTx action total', () => {
   it('refuses a proposed spec over the limit and writes nothing', async () => {
     const total = AGENT_TOOL_ACTIONS_MAX + 1;
-    // Serves only the locked pending request; any write rejects.
     const query = (sql: string): Promise<unknown> =>
       sql.includes('FOR UPDATE')
         ? Promise.resolve({ rows: [{ status: 'pending', proposed_spec: specOfTotal(total) }] })

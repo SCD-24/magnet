@@ -1,5 +1,3 @@
-//! The shared-file RPCs of the `Computer` service, called by the VM itself.
-
 use std::sync::Arc;
 
 use guard_proto::computer::v1::{
@@ -16,7 +14,6 @@ use super::ComputerService;
 use crate::shared::{Caller, SharedError, SharedFile, SharedFiles};
 
 impl ComputerService {
-    /// Authorizes a shared-file call: the peer must be the VM named in the request.
     fn shared_for<T>(
         &self,
         request: &Request<T>,

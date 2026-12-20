@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-/**
- * Fails when rendered Kubernetes manifests (helm template output) contain secret material:
- * `kind: Secret` objects with data/stringData, PEM blocks, cloud/API tokens, JWT-like strings,
- * or sensitive env vars (PASSWORD|TOKEN|SECRET|KEY) carrying a literal `value:`.
- * Usage: node scripts/check-rendered-secrets.mjs [rendered.yaml]   (stdin when no file is given)
- */
 import console from 'node:console';
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
@@ -14,7 +8,6 @@ import { parse } from 'yaml';
 const STDIN_FD = 0;
 const ARGS_OFFSET = 2;
 const VALUES_URL = new URL('../deploy/helm/magnet/values.yaml', import.meta.url);
-// Mount roots every pod has regardless of the chart's own mtls/secretFiles mounts.
 const SYSTEM_ROOTS = ['/var/run', '/run', '/etc', '/tmp'];
 
 const LINE_RULES = [
@@ -28,7 +21,6 @@ const LINE_RULES = [
 ];
 
 const SENSITIVE_NAME = /PASSWORD|TOKEN|SECRET|KEY/;
-// Names that hold locations/durations, not credentials (e.g. VAULT_SECRET_PATH).
 const LOCATION_NAME = /_(PATH|DIR|FILE|URL|TTL)$/;
 const NAME_LINE = /^\s*-\s*name:\s*["']?([A-Za-z0-9_]+)["']?\s*$/;
 const VALUE_LINE = /^\s*value:\s*(.*?)\s*$/;
@@ -36,12 +28,6 @@ const SECRET_KIND = /^kind:\s*Secret\s*$/;
 const SECRET_PAYLOAD = /^(data|stringData):/;
 const DOC_SEPARATOR = /^---\s*$/;
 
-/**
- * Pattern-based findings for one line.
- * @param {string} text - the line.
- * @param {number} line - 1-based line number.
- * @returns {{line: number, rule: string, text: string}[]} findings.
- */
 function patternFindings(text, line) {
   return LINE_RULES.filter(({ pattern }) => pattern.test(text)).map(({ rule }) => ({
     line,
@@ -50,11 +36,6 @@ function patternFindings(text, line) {
   }));
 }
 
-/**
- * Mount roots declared by the chart (mtls.mountPath and secretFiles[].mountPath) plus system roots.
- * @param {string} [valuesText] - values.yaml text; defaults to the chart's generated values.yaml.
- * @returns {string[]} absolute directory roots whose paths are not secret material.
- */
 export function mountRoots(valuesText = readFileSync(VALUES_URL, 'utf8')) {
   const services = Object.values(parse(valuesText)?.services ?? {});
   const mounts = services.flatMap((svc) => [
@@ -64,37 +45,17 @@ export function mountRoots(valuesText = readFileSync(VALUES_URL, 'utf8')) {
   return [...SYSTEM_ROOTS, ...mounts.filter(Boolean)];
 }
 
-/**
- * Whether a path equals or lies below one of the roots.
- * @param {string} value - candidate path.
- * @param {string[]} roots - directory roots.
- * @returns {boolean} true when under a root.
- */
 function isUnderRoot(value, roots) {
   return roots.some((root) => value === root || value.startsWith(`${root.replace(/\/$/, '')}/`));
 }
 
-/**
- * Whether an env entry is a sensitive name carrying a non-location literal.
- * @param {string} name - env var name.
- * @param {string} raw - raw text after `value:`.
- * @param {string[]} roots - allowed mount roots.
- * @returns {boolean} true when it should be flagged.
- */
 function isLiteralSecretEnv(name, raw, roots) {
   const value = raw.replace(/^["']|["']$/g, '');
   if (value === '' || isUnderRoot(value, roots)) return false;
   return SENSITIVE_NAME.test(name) && !LOCATION_NAME.test(name);
 }
 
-/**
- * Findings for env entries with a literal value instead of valueFrom.
- * @param {string[]} lines - rendered lines.
- * @param {string[]} roots - allowed mount roots.
- * @returns {{line: number, rule: string, text: string}[]} findings.
- */
 function envFindings(lines, roots) {
-  // 0-based index of the name line -> 1-based number of the value line below it.
   const VALUE_LINE_OFFSET = 2;
   const findings = [];
   lines.forEach((text, index) => {
@@ -107,11 +68,6 @@ function envFindings(lines, roots) {
   return findings;
 }
 
-/**
- * Split rendered output into YAML documents.
- * @param {string[]} lines - rendered lines.
- * @returns {{start: number, lines: string[]}[]} documents with their 0-based start line.
- */
 function splitDocuments(lines) {
   const docs = [{ start: 0, lines: [] }];
   lines.forEach((text, index) => {
@@ -121,11 +77,6 @@ function splitDocuments(lines) {
   return docs;
 }
 
-/**
- * Findings for `kind: Secret` documents that carry data or stringData.
- * @param {string[]} lines - rendered lines.
- * @returns {{line: number, rule: string, text: string}[]} findings.
- */
 function secretKindFindings(lines) {
   return splitDocuments(lines).flatMap((doc) => {
     const kind = doc.lines.findIndex((text) => SECRET_KIND.test(text));
@@ -135,12 +86,6 @@ function secretKindFindings(lines) {
   });
 }
 
-/**
- * Scan rendered manifests for secret material.
- * @param {string} rendered - helm template output.
- * @param {string[]} [roots] - allowed mount roots; defaults to the chart's roots.
- * @returns {{line: number, rule: string, text: string}[]} findings sorted by line.
- */
 export function scanRendered(rendered, roots = mountRoots()) {
   const lines = rendered.split('\n');
   const found = [
@@ -151,11 +96,6 @@ export function scanRendered(rendered, roots = mountRoots()) {
   return found.sort((a, b) => a.line - b.line);
 }
 
-/**
- * CLI entry: scan a file (or stdin), print offending lines, exit 1 on findings.
- * @param {string[]} args - CLI arguments after the script name.
- * @returns {number} process exit code.
- */
 export function run(args) {
   const rendered = readFileSync(args[0] ?? STDIN_FD, 'utf8');
   const findings = scanRendered(rendered);

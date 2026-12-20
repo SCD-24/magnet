@@ -13,7 +13,6 @@ import { SETUP_ONLY_TOOL_IDS, isSetupOnlyTool } from './setups.js';
 type Action = { destination: string; input_schema: Record<string, unknown> };
 const actions = PLAN_SCHEMA.actions as Record<string, Action>;
 
-/** Every object schema in a JSON Schema tree. */
 function objectSchemas(
   node: unknown,
   found: Record<string, unknown>[] = [],

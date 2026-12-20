@@ -199,7 +199,6 @@ describe('room wake rules', () => {
       { lead: 'C', members: members('A', 'C') },
     );
     expect(r.tasks).toEqual([{ agentId: 'A', correlationId: EVENT }]);
-    // 'ghost' names no agent, so it is not a mention of anyone and leaves no note.
     expect(r.roomEvents.map((e) => e.type)).toEqual(['room.mention_ignored']);
     expect(r.roomEvents[0]?.payload).toEqual({
       roomId: ROOM,
@@ -241,7 +240,6 @@ describe('room wake rules', () => {
   });
 
   it('wakes nobody for a mention of an archived agent (handle no longer resolves)', async () => {
-    // 'ghost' stands for an archived agent: the registry answers NotFound for its handle.
     const r = await route({ mentions: ['ghost'] }, { members: members('A', 'B') });
     expect(r.tasks).toEqual([]);
     expect(r.start).not.toHaveBeenCalled();
@@ -289,7 +287,6 @@ describe('room wake rules', () => {
         newId: () => TASK,
       });
       const drained = sub.drain();
-      // No timer has advanced: all three starts must already be in flight (sequential would stall at 1).
       for (let i = 0; i < 100 && start.mock.calls.length < 3; i++) {
         await vi.advanceTimersByTimeAsync(0);
       }

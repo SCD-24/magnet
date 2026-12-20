@@ -17,13 +17,9 @@ const LIMIT_TEXT = `You can keep up to ${String(MAX_CUSTOM_TEMPLATES)} of your o
 const INSTRUCTIONS_ROWS = 10;
 const SETUP_ID = 'template-setup';
 
-/** Props of TemplateEditor. */
 export interface TemplateEditorProps {
-  /** The definition to edit; undefined adds a new one. */
   template?: AgentTemplateItem;
-  /** Saves the texts and setup key; the editor closes through `onSaved` once it resolves. */
   save: (texts: AgentTemplateSave) => Promise<void>;
-  /** The setups a definition may start with; a failed list leaves only General. */
   listSetups: () => Promise<SetupItem[]>;
   onUnauthorized: () => void;
   onClose: () => void;
@@ -34,11 +30,9 @@ function failureText(error: unknown): string {
   return error instanceof ApiError && error.reason === 'template_limit' ? LIMIT_TEXT : SAVE_FAILED;
 }
 
-/** Save state of the editor and the submit handler that saves the texts once. */
 function useSave(props: TemplateEditorProps, texts: AgentTemplateSave, valid: boolean) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // Set synchronously so a second submit in the same tick never saves twice.
   const sending = useRef(false);
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
@@ -59,7 +53,6 @@ function useSave(props: TemplateEditorProps, texts: AgentTemplateSave, valid: bo
   return { busy, error, onSubmit };
 }
 
-/** The listed setups once loaded; none while loading or after a failed or throwing load. */
 function useSetups(listSetups: () => Promise<SetupItem[]>): SetupItem[] {
   const [setups, setSetups] = useState<SetupItem[]>([]);
   const load = useRef(listSetups);
@@ -76,14 +69,12 @@ function useSetups(listSetups: () => Promise<SetupItem[]>): SetupItem[] {
   return setups;
 }
 
-/** The texts being edited, starting from the definition's, with the setup key and save state. */
 function useEditor(props: TemplateEditorProps) {
   const [texts, setTexts] = useState<AgentTemplateTexts>({
     title: props.template?.title ?? '',
     description: props.template?.description ?? '',
     instructions: props.template?.instructions ?? '',
   });
-  // Untouched, the stored key is saved again even when it is not listed.
   const [setupKey, setSetupKey] = useState(props.template?.setupKey);
   const valid = texts.title.trim() !== '' && texts.instructions.trim() !== '';
   const set = (field: keyof AgentTemplateTexts) => (value: string) =>
@@ -97,14 +88,12 @@ interface FieldProps {
   label: string;
   value: string;
   max: number;
-  /** Shown before the length limit in the help text. */
   help?: string;
   multiline?: boolean;
   disabled: boolean;
   onChange: (value: string) => void;
 }
 
-/** A labelled text field whose help text states its length limit. */
 function TextField({ id, label, value, max, help, multiline, disabled, onChange }: FieldProps) {
   const helpId = `${id}-help`;
   const common = {
@@ -132,7 +121,6 @@ function TextField({ id, label, value, max, help, multiline, disabled, onChange 
 
 type Editor = ReturnType<typeof useEditor>;
 
-/** The editor's fields in order, with their limits. */
 const FIELDS: readonly (Omit<FieldProps, 'value' | 'disabled' | 'onChange'> & {
   field: keyof AgentTemplateTexts;
 })[] = [
@@ -180,7 +168,6 @@ interface SetupFieldProps {
   listSetups: () => Promise<SetupItem[]>;
 }
 
-/** The setup new agents from this definition start with; an unlisted key shows General. */
 function SetupField({ editor, listSetups }: SetupFieldProps) {
   const setups = useSetups(listSetups).filter((setup) => setup.key !== GENERAL_SETUP_KEY);
   const listed = setups.some((setup) => setup.key === editor.setupKey);
@@ -221,11 +208,6 @@ function EditorActions({ editor, onClose }: { editor: Editor; onClose: () => voi
   );
 }
 
-/**
- * Modal that edits an agent definition's title, description and instructions, or adds a new one.
- * @param props - the definition (if editing), the save call and the close/saved callbacks.
- * @returns the modal.
- */
 export function TemplateEditor(props: TemplateEditorProps) {
   const editor = useEditor(props);
   return (

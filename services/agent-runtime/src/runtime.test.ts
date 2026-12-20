@@ -164,7 +164,6 @@ describe('startRuntime ChannelLinks transport', () => {
 });
 
 describe('startRuntime Temporal payload codec (#946)', () => {
-  /** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
   const KEY = 'test:' + Buffer.alloc(32).toString('base64');
   const withKey = configSchema.parse({
     DATABASE_URL: 'postgres://db',
@@ -216,7 +215,6 @@ describe('startRuntime work-item wake switch', () => {
       ...(value === undefined ? {} : { WORK_ITEM_WAKES_ENABLED: value }),
     }) as RuntimeConfig;
 
-  /** The startup warnings about WORK_ITEM_WAKES_ENABLED (other warnings are not this switch's). */
   const wakesWarnings = () =>
     vi
       .mocked(logger.warn)

@@ -1,8 +1,3 @@
-//! In-memory `VmStore` used by unit tests and by anything that needs the lifecycle without a
-//! database. Mirrors the Postgres rules: one shared VM per user, one isolated VM per agent,
-//! optimistic versioning and one event per state change.
-
-// Test double: its mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
 
 use std::collections::{HashMap, HashSet};
@@ -33,63 +28,40 @@ struct Inner {
     events: Vec<StateChange>,
     deleted: Vec<VmDeleted>,
     desktops: Vec<DesktopRow>,
-    /// Home-disk placement by VM id ([`MemStore::set_home_disk`]); absent means the default.
     home_disks: HashMap<String, crate::home_disk::HomeDisk>,
-    /// `(user_id, agent_id)` pairs that exist; an isolated VM needs its pair here.
     agents: HashSet<(String, String)>,
-    /// `(user_id, agent_id)` pairs [`MemStore::remove_agent`] purged: the `agent.deleted` evidence
-    /// the folder reconcile requires.
     purged_agents: HashSet<(String, String)>,
     settings: HashMap<(String, String), Settings>,
     settings_events: Vec<SettingsChange>,
-    /// `(user_id, agent_id)` pairs with a `computer.control_lock` row ([`MemStore::add_control_lock`]).
     control_locks: HashSet<(String, String)>,
-    /// Injected failures of the next `claim`, `transition` and `touch` calls (see
-    /// [`MemStore::fail_writes`]).
     claim_faults: Option<(WriteFault, usize)>,
     transition_faults: Option<(WriteFault, usize)>,
     touch_faults: Option<(WriteFault, usize)>,
     taint_faults: Option<(WriteFault, usize)>,
-    /// Shared files as `(user_id, path, object_key)` ([`MemStore::add_folder_file`]).
     folder_files: Vec<(String, String, String)>,
-    /// Release rows as `(user_id, object_key)` recorded by `release_folder_batch`.
     folder_releases: std::collections::BTreeSet<(String, String)>,
-    /// One entry per non-empty folder release batch: `(user_id, agent_id, counts)`.
     folder_events: Vec<(String, String, crate::store::FolderBatch)>,
-    /// How many more folder release batches succeed before they fail (`None`: never fail).
     folder_ok_left: Option<usize>,
-    /// Users with a running erasure request ([`MemStore::set_erasure_running`]).
     erasures_running: HashSet<String>,
-    /// Whether `erasure_running` fails ([`MemStore::fail_erasure_reads`]).
     erasure_read_fails: bool,
 }
 
-/// A VM write whose failures a test injects with [`MemStore::fail_writes`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Write {
-    /// [`VmStore::claim`].
     Claim,
-    /// [`VmStore::transition`].
     Transition,
-    /// [`VmStore::touch`].
     Touch,
-    /// [`VmStore::mark_root_tainted`].
     Taint,
 }
 
-/// How an injected write failure behaves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WriteFault {
-    /// The write does not land and the call errs (the database is down).
     Lost,
-    /// The write lands but the call errs (the commit's reply was lost).
     Committed,
-    /// The write lands but the call never answers (the connection hung after the commit).
     Hung,
 }
 
 impl Inner {
-    /// The fault the next `write` must suffer, if one is injected; uses it up.
     fn take_fault(&mut self, write: Write) -> Option<WriteFault> {
         let slot = match write {
             Write::Claim => &mut self.claim_faults,
@@ -106,7 +78,6 @@ impl Inner {
         Some(fault)
     }
 
-    /// `transition` on the stored row whose version is `row`'s; `None` when there is none.
     fn transition(
         &mut self,
         row: &VmRow,
@@ -147,7 +118,6 @@ impl Inner {
         Some(updated)
     }
 
-    /// `claim` on the stored row whose version is `row`'s; `None` when there is none.
     fn claim(&mut self, row: &VmRow, pending: Option<Pending>) -> Option<VmRow> {
         let stored = self
             .rows
@@ -163,18 +133,15 @@ fn injected(write: Write) -> StoreError {
     StoreError::Backend(format!("injected {write:?} failure"))
 }
 
-/// A process-local store.
 #[derive(Default)]
 pub struct MemStore(Mutex<Inner>);
 
 impl MemStore {
-    /// An empty store.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Declares that `user_id` owns `agent_id`, so an isolated VM may be created for it.
     pub fn add_agent(&self, user_id: &str, agent_id: &str) {
         self.0
             .lock()
@@ -183,8 +150,6 @@ impl MemStore {
             .insert((user_id.to_string(), agent_id.to_string()));
     }
 
-    /// Declares whether `user_id` has a running account erasure request, which
-    /// `Lifecycle::erase_user_computers` requires.
     pub fn set_erasure_running(&self, user_id: &str, running: bool) {
         let mut g = self.0.lock().unwrap();
         if running {
@@ -194,42 +159,35 @@ impl MemStore {
         }
     }
 
-    /// Makes every `erasure_running` read fail (test hook; `false` clears it).
     pub fn fail_erasure_reads(&self, fails: bool) {
         self.0.lock().unwrap().erasure_read_fails = fails;
     }
 
-    /// Every event appended so far, in order.
     #[must_use]
     pub fn events(&self) -> Vec<StateChange> {
         self.0.lock().unwrap().events.clone()
     }
 
-    /// Every `computer.deleted` event appended so far, in order.
     #[must_use]
     pub fn deleted_events(&self) -> Vec<VmDeleted> {
         self.0.lock().unwrap().deleted.clone()
     }
 
-    /// Every `computer.settings_changed` event appended so far, in order.
     #[must_use]
     pub fn settings_events(&self) -> Vec<SettingsChange> {
         self.0.lock().unwrap().settings_events.clone()
     }
 
-    /// Every stored VM.
     #[must_use]
     pub fn rows(&self) -> Vec<VmRow> {
         self.0.lock().unwrap().rows.clone()
     }
 
-    /// Every stored desktop.
     #[must_use]
     pub fn desktops(&self) -> Vec<DesktopRow> {
         self.0.lock().unwrap().desktops.clone()
     }
 
-    /// Makes the next `times` calls of `write` fail with `fault` (test hook; `0` clears it).
     pub fn fail_writes(&self, write: Write, fault: WriteFault, times: usize) {
         let mut g = self.0.lock().unwrap();
         let slot = match write {
@@ -241,7 +199,6 @@ impl MemStore {
         *slot = (times > 0).then_some((fault, times));
     }
 
-    /// Overwrites a stored VM's `last_active_at` (test setup).
     pub fn set_last_active(&self, id: &str, at: i64) {
         for r in &mut self.0.lock().unwrap().rows {
             if r.id == id {
@@ -655,7 +612,6 @@ impl VmStore for MemStore {
                 None => r.state == VmState::Starting && r.last_active_at <= start_before,
             })
             .collect();
-        // Rows without a claim first, then by deadline, as `ORDER BY pending_until NULLS FIRST`.
         stale.sort_by_key(|r| r.pending.map(|p| p.until));
         Ok(stale
             .into_iter()

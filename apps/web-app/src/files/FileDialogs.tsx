@@ -7,18 +7,14 @@ import { MoveFileDialog } from './MoveFileDialog';
 import { NewFolderDialog } from './NewFolderDialog';
 import type { useFileActions } from './useFileActions';
 
-/** Placeholder file that keeps a new folder alive. */
 const KEEP_PATH = '/.keep';
 
-/** Props of FileDialogs. */
 export interface FileDialogsProps {
   actions: ReturnType<typeof useFileActions>;
   api: SharedFilesApi;
   files: readonly SharedFile[];
   folder: string;
-  /** Names of the rows in the current folder. */
   siblingNames: string[];
-  /** Display names of the agents and rooms, for the folder labels in the dialogs. */
   names: FolderNames;
   onUnauthorized: () => void;
   refresh: () => void;
@@ -30,13 +26,11 @@ type Common = Pick<FileDialogsProps, 'api' | 'files' | 'actions' | 'names'> & {
   onFailed: () => void;
 };
 
-/** The props every row dialog shares, read from the dialogs' own props. */
 function commonOf(props: FileDialogsProps): Common {
   const { actions, api, files, names, refresh, onUnauthorized } = props;
   return { api, files, names, actions, onUnauthorized, onClose: actions.close, onFailed: refresh };
 }
 
-/** The dialog of a row action. */
 function RowDialog({ action, ...c }: Common & { action: RowAction }) {
   const { actions, ...rest } = c;
   if (action.type === 'move-file') {
@@ -51,11 +45,6 @@ function RowDialog({ action, ...c }: Common & { action: RowAction }) {
   return <DeleteFolderDialog {...rest} entry={action.entry} onDone={onDone} />;
 }
 
-/**
- * Renders whichever file or folder dialog is open.
- * @param props - the actions state, api, file list and callbacks.
- * @returns the dialog, or nothing.
- */
 export function FileDialogs(props: FileDialogsProps) {
   const { actions, api, folder, onUnauthorized, refresh } = props;
   const { dialog } = actions;

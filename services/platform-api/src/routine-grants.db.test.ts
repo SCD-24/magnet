@@ -1,9 +1,3 @@
-/**
- * Routine grant routes end to end over real Postgres RLS (Refs #860): the server sets the times, a
- * fresh step-up is required, the spec hash must match, and another user's routine is a 404.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it.
- */
 import { createPool, migrate } from '@magnet/db';
 import { routineSpecHash } from '@magnet/runtime-contracts';
 import { AuthError, createLogger, startHttpServer } from '@magnet/service-kit';
@@ -33,7 +27,6 @@ let specA = '';
 const specOf = (prompt: string): Promise<string> =>
   routineSpecHash({ agent_id: agentA, kind: 'schedule', event_filter: null, prompt });
 
-/** `good-<name>` is a plain login; `good-<name>-stepup` carries a fresh step-up. */
 const verifier: Verifier = {
   verify(input) {
     const token = (input ?? '').replace(/^Bearer\s+/i, '');
@@ -66,7 +59,6 @@ interface GrantJson {
   created_at: number;
   expires_at: number;
 }
-/** What GET answers: the grant, where it stands, and the server clock (epoch seconds). */
 interface GrantView extends GrantJson {
   state: 'active' | 'expired' | 'spec_changed';
   now: number;

@@ -1,7 +1,3 @@
-//! VM daemon binary: health endpoint and, when mTLS material is configured, the `Desktop` and
-//! `KeyDistribution` gRPC server. Without `VM_DAEMON_TLS_*` the gRPC surface is not exposed at
-//! all (fail closed). `VM_DAEMON_TRANSPORT` picks TCP or vsock (see `vm_daemon::transport`).
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -15,24 +11,17 @@ use vm_daemon::token::Ledger;
 use vm_daemon::transparent_start;
 use vm_daemon::transport::{self, Transport};
 
-/// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "vm-daemon";
-/// Default health HTTP port.
 const DEFAULT_PORT: u16 = 4230;
-/// Default gRPC port (tcp transport; over vsock the port is fixed, see `vm_daemon::vsock`).
 const DEFAULT_GRPC_PORT: u16 = 4231;
-/// Env holding the soft size bound of one agent's safe-run scratch, in bytes.
 const SAFE_SCRATCH_MAX_BYTES_ENV: &str = "VM_DAEMON_SAFE_SCRATCH_MAX_BYTES";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // First: every TLS config below, and tonic, take the process default provider.
     service_kit::tls_provider::install_default()?;
     service_kit::init_tracing_from_env(SERVICE_NAME);
     let transport = Transport::from_env()?;
     tracing::info!(?transport, "transport selected");
-    // Before anything is served. Not fatal: exec and desktops work without it, and start_program
-    // reads the value back and refuses.
     let port_limits = vm_daemon::desktop::raise_port_floor(
         vm_daemon::desktop::PORT_FLOOR_SYSCTL,
         vm_daemon::desktop::EPHEMERAL_RANGE_SYSCTL,
@@ -53,20 +42,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     vm_daemon::trust::install(&SystemHost, Path::new("/")).await;
     vm_daemon::trust::install_extra(&SystemHost, Path::new("/")).await;
     if transport == Transport::Vsock {
-        // Fatal: a daemon without the relay port would leave it to whoever binds it first.
         transport::start_egress_relay(transport::EGRESS_PROXY_ADDR, service_kit::shutdown_signal())
             .await
             .inspect_err(|e| tracing::error!(error = %e, "egress relay not started: exiting"))?;
     }
     let switch = std::env::var(transparent_start::TRANSPARENT_ENV).ok();
     if transparent_start::wanted(switch.as_deref(), transport) {
-        // Fails open, in its own task: a failure or a hung setup command never stops the daemon.
         tokio::spawn(transparent_start::start(
             &SystemHost,
             service_kit::shutdown_signal(),
         ));
     }
-    // Before the sync and any desktop: fails closed (sync off) when the disk is not verified.
     let disk = vm_daemon::shared_disk::start(&SystemHost).await;
     if let Ok(tls) = MtlsConfig::from_env(TLS_ENV_PREFIX) {
         transport::start_sync(&tls, transport, &disk, service_kit::shutdown_signal);
@@ -80,9 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ..DesktopConfig::default()
             }),
         ));
-        // Before anything is served: no safe run of this daemon exists yet.
         manager.sweep_safe_runs().await;
-        // Before anything is served: a verify unit that still runs is of a run this daemon lost.
         manager.stop_leftover_verify_units().await;
         let keys = Arc::new(TrustedKeys::new(trusted_root()));
         let desktop = DesktopService::new(manager, keys.clone(), Arc::new(Ledger::new()));
@@ -98,7 +82,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// The key-set root key baked into the image; `None` (every agent input refused) when missing.
 fn trusted_root() -> Option<[u8; ED25519_PUBLIC_KEY_LEN]> {
     load_root(Path::new(KEY_SET_ROOT_PATH))
         .inspect_err(|e| {
@@ -107,7 +90,6 @@ fn trusted_root() -> Option<[u8; ED25519_PUBLIC_KEY_LEN]> {
         .ok()
 }
 
-/// The scratch bound in `raw`: a positive integer, else the default.
 fn safe_scratch_max_bytes(raw: Option<&str>) -> u64 {
     raw.and_then(|value| value.parse::<u64>().ok())
         .filter(|bytes| *bytes > 0)

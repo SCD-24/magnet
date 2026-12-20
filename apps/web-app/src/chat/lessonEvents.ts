@@ -6,7 +6,6 @@ import type { ChatState, LessonUse, RoutineLink, TaskExtras, TaskVerdict, Turn }
 const TYPE_LESSON_SERVED = 'brain.lesson_served';
 const TYPE_TASK_FEEDBACK = 'task.feedback';
 
-/** Re-exported for the failure turn, which carries its task's blocked calls like a reply turn. */
 export { blockedOf };
 
 type Payload = Record<string, unknown>;
@@ -28,7 +27,6 @@ function parseLesson(payload: Payload): LessonUse | undefined {
   return { lessonId, servedId, title, workedCount };
 }
 
-/** The routine of a delivered post; undefined on any other reply or a malformed routine. */
 function parseRoutine(payload: Payload): RoutineLink | undefined {
   const { routine } = payload;
   if (payload.via !== AGENT_REPLY_VIA_ROUTINE_DELIVERY) return undefined;
@@ -58,13 +56,6 @@ function nextExtras(type: string, payload: Payload, prior: TaskExtras): TaskExtr
   return { ...prior, lessons: [...lessons, lesson] };
 }
 
-/**
- * A brain.lesson_served or task.feedback event: marks the task's reply turn, now or once it
- * exists. Malformed or foreign events change nothing.
- * @param state - current state.
- * @param event - the event.
- * @param threadId - the thread shown.
- */
 function applyLessonEvent(state: ChatState, event: ApiEvent, threadId: string): ChatState {
   const taskId = str(event.payload, 'taskId');
   if (!taskId || str(event.payload, 'threadId') !== threadId) return state;
@@ -77,11 +68,6 @@ function applyLessonEvent(state: ChatState, event: ApiEvent, threadId: string): 
   return { ...state, turns, extras: { ...state.extras, [taskId]: extras } };
 }
 
-/**
- * Marks a task finished (task.completed), now on its reply turns or once they exist.
- * @param state - current state.
- * @param taskId - the completed task.
- */
 export function finish(state: ChatState, taskId: string): ChatState {
   const prior = state.extras?.[taskId] ?? {};
   if (!taskId || prior.finished) return state;
@@ -92,19 +78,12 @@ export function finish(state: ChatState, taskId: string): ChatState {
   return { ...state, turns, extras: { ...state.extras, [taskId]: extras } };
 }
 
-/** The events that mark a task's reply turn (lessons, feedback, judge blocks), by type. */
 export const LESSON_EVENTS: ReadonlyMap<string, typeof applyLessonEvent> = new Map([
   [TYPE_LESSON_SERVED, applyLessonEvent],
   [TYPE_TASK_FEEDBACK, applyLessonEvent],
   [TYPE_POLICY_DECISION, applyBlocked],
 ]);
 
-/**
- * The turn an agent.reply event adds, with the lessons, verdict and finished flag its task already
- * has, and the routine of a delivered post.
- * @param state - current state.
- * @param event - the agent.reply event.
- */
 export function replyTurn(state: ChatState, event: ApiEvent): Turn {
   const { payload } = event;
   const taskId = str(payload, 'taskId');

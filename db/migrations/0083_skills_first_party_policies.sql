@@ -1,9 +1,3 @@
--- Owning component: operational-store (schemas policy and registry; additive, idempotent).
--- Widens every policy and the purge function that list ('web_fetch', 'web_search', 'files',
--- 'computer', 'routines') to also name 'skills', the first-party tool seeded by 0082. As 0070 does
--- for routines. 'skills' is read-only, so it is not added to the always-ask conditions lists.
-
--- 1. Policies. ALTER POLICY keeps the names and RESTRICTIVE kind set by 0056 and 0064.
 ALTER POLICY registry_first_party_insert ON policy."grant"
   WITH CHECK (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills')
     OR policy.registry_tool_visible(tool_id, user_id)));
@@ -32,7 +26,6 @@ ALTER POLICY registry_default_rule_delete ON policy.policy_rule
           NOT IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills')
         AND policy.registry_tool_visible(policy.registry_rule_tool_id(conditions), user_id))));
 
--- 2. Purge. As 0070, with 'skills' in the first-party list.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER

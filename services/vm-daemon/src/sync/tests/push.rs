@@ -180,7 +180,6 @@ async fn a_newer_version_the_cursor_already_passed_is_not_overwritten() {
     let mut env = env();
     env.fake.server_write("a.txt", "old", AGENT_B);
     env.syncer.pull().await.unwrap();
-    // A newer version committed below the cursor: the list after the cursor is empty.
     env.fake.server_write("a.txt", "newer", AGENT_B);
     env.syncer.cursor = "2".into();
     env.write("a.txt", "mine");
@@ -199,7 +198,6 @@ async fn a_conflict_that_persists_after_a_full_relist_is_an_error_not_an_overwri
     let mut env = env();
     env.write("a.txt", "one");
     env.settle(written("a.txt"), Some(UID_A)).await;
-    // Gone on the server, and not listed: the relist brings nothing newer either.
     env.fake.st.lock().unwrap().files.remove("a.txt");
     env.write("a.txt", "mine");
     let r = env.syncer.upload("a.txt", Some(UID_A)).await;
@@ -219,7 +217,6 @@ async fn a_relist_leaves_pending_local_edits_of_other_files_alone() {
     env.settle(written("b.txt"), Some(UID_A)).await;
     env.write("a.txt", "one");
     env.settle(written("a.txt"), Some(UID_A)).await;
-    // a.txt is gone on the server and not listed: its next write ends in a full relist.
     env.fake.st.lock().unwrap().files.remove("a.txt");
     env.write("b.txt", "b-pending-edit");
     env.write("a.txt", "mine");
@@ -239,7 +236,7 @@ async fn renaming_onto_an_unpulled_server_file_keeps_that_version() {
     let mut env = env();
     env.write("a.txt", "A");
     env.settle(written("a.txt"), Some(UID_A)).await;
-    env.fake.server_write("b.txt", "B-unseen", AGENT_B); // not pulled yet
+    env.fake.server_write("b.txt", "B-unseen", AGENT_B);
     std::fs::rename(env.path("a.txt"), env.path("b.txt")).unwrap();
     env.settle(moved("a.txt", "b.txt"), Some(UID_A)).await;
     let copy = conflict_name("b.txt", &handle_of(AGENT_A));
@@ -263,7 +260,7 @@ async fn renaming_a_file_too_large_to_sync_onto_a_taken_name_keeps_the_old_name(
         .write(true)
         .open(env.path("b.txt"))
         .unwrap();
-    file.set_len(MAX_FILE_BYTES + 1).unwrap(); // sparse
+    file.set_len(MAX_FILE_BYTES + 1).unwrap();
     env.settle(moved("a.txt", "b.txt"), Some(UID_A)).await;
     assert_eq!(env.fake.content("a.txt").as_deref(), Some("A"));
     assert_eq!(env.fake.content("b.txt").as_deref(), Some("B"));
@@ -377,8 +374,6 @@ async fn an_event_that_used_up_its_retries_is_dropped_with_a_rescan_waiting() {
 
 #[tokio::test]
 async fn a_delete_event_for_a_path_now_holding_a_hardlinked_file_is_not_sent() {
-    // `ln -f other a.txt` unlinks the name and links it again: the watcher sees a delete and
-    // no write. The path still holds a regular file, so the server copy must stay.
     let mut env = env();
     env.write("a.txt", "v1");
     env.settle(written("a.txt"), Some(UID_A)).await;
@@ -450,7 +445,6 @@ async fn removing_the_extra_link_clears_the_record_and_uploads_the_file() {
     env.settle(written("a.txt"), Some(UID_A)).await;
     assert_eq!(env.syncer.kept_local["a.txt"], KeptLocal::MultiplyLinked);
 
-    // Only the other name's delete event arrives, not a write of `a.txt`.
     std::fs::remove_file(env.path("other.txt")).unwrap();
     env.settle(deleted("other.txt"), Some(UID_A)).await;
 

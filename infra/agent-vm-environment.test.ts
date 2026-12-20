@@ -10,7 +10,6 @@ const dockerfile = readFileSync(
   fileURLToPath(new URL('../deploy/docker/agent-vm.Dockerfile', import.meta.url)),
   'utf8',
 );
-/** Packages named by the Dockerfile's `apt-get install` (comments dropped, continuations joined). */
 const installed =
   /apt-get install ([^&\n]*)/
     .exec(
@@ -23,7 +22,6 @@ const installed =
     ?.split(/\s+/)
     .filter(Boolean) ?? [];
 
-/** Debian packages that would provide a not-installed command; the facts list commands, apt lists packages. */
 const NOT_INSTALLED_PACKAGES: Readonly<Record<string, readonly string[]>> = {
   gcc: ['gcc', 'build-essential'],
   'g++': ['g++', 'build-essential'],

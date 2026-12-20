@@ -1,21 +1,3 @@
--- Owning component: operational-store (the worker's requests for a check run; additive, idempotent).
--- The only doors from the agent worker to a check run: it asks, SQL decides, and a
--- runtime.verify_run row in state 'requested' is what agent-runtime later picks up. The worker
--- never supplies script text: the runtime resolves it in the VM.
--- 1. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 2. runtime.plan_verify_request and runtime.plan_checks_request, SECURITY DEFINER, EXECUTE only
---    for agent_worker_plan.
--- Every function is SET search_path = pg_catalog, runtime, public, pg_temp (pg_temp last) and
--- names every table, type and function of schemas runtime and public schema-qualified; built-in
--- functions and operators resolve in pg_catalog, which comes first.
--- The caller is never an argument: plan_actor (0179) derives the user from app.user_id, the agent
--- and the taint from the task. A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is
--- exactly one plan error code.
--- Lock order: the runtime.plan row FOR UPDATE (plan_load), then verify_run rows.
-
--- 1. Helpers. Whether p is a JSON string that is a repository path: `~/` then one or more
--- segments joined by single `/`, none empty, `.` or `..`, no backslash, whitespace, control
--- character, `:` or `,`, at most 1024 bytes in all (the rule of verify_run.repo_path, 0192).
 CREATE OR REPLACE FUNCTION runtime.plan_repo_path_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT coalesce(jsonb_typeof(p) = 'string'
@@ -24,8 +6,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
     AND octet_length(p #>> '{}') <= 1024, false)
 $$;
 
--- One proposed check: id, tier and command, and when given paths, affected_command (or null),
--- report_path (or null) and timeout_s, each within the limits of runtime.repo_check; no other key.
 CREATE OR REPLACE FUNCTION runtime.plan_run_check_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' AND p ?& ARRAY['id', 'tier', 'command'] THEN
@@ -50,9 +30,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime, public, pg_temp AS
   ELSE false END
 $$;
 
--- A new requested run of the plan, its id returned. First every run of the plan still requested
--- or running after 8 hours is lost; 'plan_run_active' while a live run remains. After the insert
--- only the newest 20 finished runs of the plan are kept (results and tests go with a run).
 CREATE OR REPLACE FUNCTION runtime.plan_run_new(
   p_plan runtime.plan, a runtime.plan_caller, p_kind text, p_scope text, p_wave integer,
   p_repo_path text, p_args jsonb, p_task_ids jsonb)
@@ -84,13 +61,6 @@ BEGIN
   RETURN v_id;
 END $$;
 
--- 2. plan_verify_request -> {mode: 'runtime', run_id} or {mode: 'self'}: the lead asks for the
--- verify of the started tasks of one wave or of the plan. 'plan_branch_unmerged' first when one
--- of them has a sub-agent worktree still to be merged (as plan_record_checks, 0191). Then:
--- the user set no checks for the repository -> a run with args {no_checks: true}; an approved
--- check of any tier, on or off -> a run, which needs the plan branch; a pending proposal ->
--- 'plan_checks_pending'; else the lead runs the checks itself and nothing is written. A run
--- holds the ids of the tasks in scope at request time.
 CREATE OR REPLACE FUNCTION runtime.plan_verify_request(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -140,12 +110,6 @@ BEGIN
     p_args->>'scope', v_wave, p_args->>'repo_path', v_args, to_jsonb(v_ids)));
 END $$;
 
--- plan_checks_request -> {run_id}: the lead proposes 1..16 checks for the repository of the plan
--- (distinct ids, at most one of tier setup), and a resolve run is filed for agent-runtime. Its
--- args are the checks, each with timeout_s defaulted by tier. 'plan_invalid' for a bad shape,
--- 'plan_cap' over 16 checks or over one setup check. Two checks with the same tier, command,
--- affected_command, report_path and timeout_s are 'plan_invalid': the approval hash would be
--- the same for both (0192), so only one of them could ever be stored or approved.
 CREATE OR REPLACE FUNCTION runtime.plan_checks_request(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -186,7 +150,6 @@ BEGIN
     p_args->>'repo_path', v_out, '[]'::jsonb));
 END $$;
 
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN

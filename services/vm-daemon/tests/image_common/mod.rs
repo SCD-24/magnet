@@ -1,5 +1,3 @@
-//! Environment, skipping and in-VM helpers shared by the real-container test targets.
-
 #![allow(dead_code, clippy::result_large_err)]
 
 use std::collections::BTreeSet;
@@ -15,10 +13,7 @@ use tonic::transport::Channel;
 use tonic::Status;
 
 pub const ALPHABET: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
-/// Lowest uid the daemon gives an agent.
 pub const MIN_AGENT_UID: u32 = 20_000;
-
-// --- environment and skipping ------------------------------------------------------------------
 
 #[derive(Clone, Copy)]
 pub enum Role {
@@ -48,11 +43,8 @@ impl Role {
 
 #[derive(Clone, Copy)]
 pub enum Who {
-    /// `spiffe://magnet.local/computer-runtime`, the only permitted caller.
     Runtime,
-    /// A valid certificate of another workload (`/platform-api`).
     OtherWorkload,
-    /// `/computer-runtime`, but issued by a CA the daemon does not trust.
     UntrustedCa,
 }
 
@@ -73,7 +65,6 @@ pub fn var(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.is_empty())
 }
 
-/// The VM of `role`, or `None` (with a note) when the suite is not enabled.
 pub fn vm(role: Role) -> Option<Vm> {
     if var("AGENT_VM_IMAGE").is_none() {
         assert!(
@@ -94,8 +85,6 @@ pub fn vm(role: Role) -> Option<Vm> {
     })
 }
 
-// --- running things in the VM ------------------------------------------------------------------
-
 pub struct Out {
     pub status: i32,
     pub stdout: String,
@@ -111,7 +100,6 @@ impl Out {
         format!("{}{}", self.stdout, self.stderr)
     }
 
-    /// Stdout of a command that must have succeeded.
     pub fn must(self, what: &str) -> String {
         assert!(
             self.ok(),
@@ -147,12 +135,10 @@ pub fn exec(vm: &Vm, args: &[&str]) -> Out {
     }
 }
 
-/// `sh -c script` as root in the VM's root namespaces.
 pub fn sh(vm: &Vm, script: &str) -> Out {
     exec(vm, &["sh", "-c", script])
 }
 
-/// `sh -c script` as the agent's Linux user in a fresh process (not inside its unit).
 pub fn as_agent(vm: &Vm, id: &str, script: &str) -> Out {
     exec(
         vm,
@@ -160,8 +146,6 @@ pub fn as_agent(vm: &Vm, id: &str, script: &str) -> Out {
     )
 }
 
-/// `sh -c script` as the agent with the X client environment of its desktop: `DISPLAY` and the
-/// `XAUTHORITY` cookie file `desktop-session` writes in the agent's run directory.
 pub fn as_agent_x(vm: &Vm, id: &str, display: i32, script: &str) -> Out {
     let user = user_of(id);
     as_agent(
@@ -193,9 +177,6 @@ pub fn status_field<'a>(status: &'a str, name: &str) -> &'a str {
         .trim()
 }
 
-/// Runs `script` the way the agent's desktop processes see the VM: in the mount namespace of the
-/// unit's main process, with that process's uid, gid, supplementary groups, `NoNewPrivs` and the
-/// unit's `UMask=0077`.
 pub fn in_unit(vm: &Vm, id: &str, script: &str) -> Out {
     let pid = main_pid(vm, id);
     let status = proc_status(vm, pid);
@@ -261,9 +242,6 @@ pub fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     panic!("timed out waiting for {what}");
 }
 
-// --- agents and the gRPC client ----------------------------------------------------------------
-
-/// A fresh valid ULID (first character 0-7, Crockford base32), unique within the run.
 pub fn new_agent() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let nanos = SystemTime::now()
@@ -279,11 +257,8 @@ pub fn new_agent() -> String {
     String::from_utf8(chars.to_vec()).unwrap()
 }
 
-/// Displays one test target may use. The targets run against the same VMs, so each takes its own
-/// range, starting at the `DISPLAY_BASE` its crate root sets (a multiple of this).
 pub const DISPLAYS_PER_TARGET: i32 = 100;
 
-/// The next display of this target's range.
 pub fn next_display() -> i32 {
     static NEXT: AtomicI32 = AtomicI32::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -335,7 +310,6 @@ pub async fn try_ensure(
     .map(tonic::Response::into_inner)
 }
 
-/// `EnsureDesktop` as the Computer Runtime; waits until the VNC socket exists.
 pub async fn ensure(vm: &Vm, id: &str, shared_enabled: bool) -> EnsureDesktopResponse {
     ensure_on(vm, id, shared_enabled, next_display()).await
 }

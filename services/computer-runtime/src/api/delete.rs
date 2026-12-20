@@ -1,6 +1,3 @@
-//! The own-computer RPCs of the `Computer` service: `GetStatus` with its `own_computer`, and
-//! `DeleteOwnComputer`.
-
 use guard_proto::computer::v1::{
     DeleteOwnComputerRequest, DeleteOwnComputerResponse, GetStatusRequest, GetStatusResponse,
     OwnComputer,
@@ -15,8 +12,6 @@ use crate::machine::{DeleteReason, RestorePath, VmKind};
 use crate::settings::Placement;
 use crate::store::{VmKey, VmRow};
 
-/// `GetStatus` for a placement whose VM was never started: no VM id, version or state, and the
-/// cold restore path of `RestorePath::of(None)`. A shared placement always has /shared.
 fn never_started(key: &VmKey) -> GetStatusResponse {
     GetStatusResponse {
         user_id: key.user_id.clone(),
@@ -30,10 +25,6 @@ fn never_started(key: &VmKey) -> GetStatusResponse {
 }
 
 impl ComputerService {
-    /// `GetStatus`: the VM the agent's settings place it on, its input lock and its leftover own
-    /// VM. A placement VM that was never started answers `NOT_FOUND` (`vm_not_found`), unless an
-    /// own VM is left: then OK with the never-started shape (empty `vm_id`, `VM_STATE_UNSPECIFIED`)
-    /// and `own_computer`, so the caller can still offer to delete it.
     pub(super) async fn status_of(
         &self,
         request: Request<GetStatusRequest>,
@@ -56,7 +47,6 @@ impl ComputerService {
         Ok(Response::new(st))
     }
 
-    /// `GetStatus` for `row`, without the input lock and `own_computer`.
     async fn vm_status(&self, row: VmRow, agent_id: &str) -> Result<GetStatusResponse, Status> {
         let shared_enabled = self.lifecycle.shared_access(&row, agent_id).await?;
         Ok(GetStatusResponse {
@@ -73,8 +63,6 @@ impl ComputerService {
         })
     }
 
-    /// The agent's own (isolated) VM while its settings place it on the shared VM; `None`
-    /// when it is placed on its own VM or has none.
     pub(super) async fn own_computer(
         &self,
         place: &Placement,
@@ -96,8 +84,6 @@ impl ComputerService {
         }))
     }
 
-    /// Deletes the agent's own VM for the platform API: `deleted` with the VM's id, or not
-    /// deleted when there was none.
     pub(super) async fn delete_own(
         &self,
         request: Request<DeleteOwnComputerRequest>,

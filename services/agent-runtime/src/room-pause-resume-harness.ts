@@ -12,8 +12,6 @@ import { SELECT_ACTIVE_PAUSE } from './room-pause-state.js';
 import type { RoutingDeps } from './routing.js';
 import type { SubscriberDeps } from './subscriber.js';
 
-/** A fake event log, room, task table, Guard and Temporal for the room pause resume tests. */
-
 export const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 export const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 export const REPLY = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
@@ -31,7 +29,6 @@ export const USER_RESUME = '01ARZ3NDEKTSV4RRFFQ69G5FC3';
 export const SENDER_VERSION = 7;
 const logger = createLogger('test', 'silent');
 
-/** The room.pause_resumed row platform-api records: A and B held at the hop limit, C left. */
 export const RESUME_ROW = {
   ...{ id: RESUME, user_id: USER, type: 'room.pause_resumed' },
   payload: {
@@ -40,7 +37,6 @@ export const RESUME_ROW = {
   },
 };
 
-/** The resume of the user's pause PAUSE: its correlationId is the room.paused event. */
 export const USER_RESUME_ROW = {
   ...{ id: USER_RESUME, user_id: USER, type: 'room.pause_resumed' },
   payload: {
@@ -49,16 +45,13 @@ export const USER_RESUME_ROW = {
   },
 };
 
-/** A second chain Continue of the same chain, after RESUME. */
 export const RESUME_2 = '01ARZ3NDEKTSV4RRFFQ69G5FC7';
 
-/** The source events a held wake can name, as the held-sources read returns them. */
 export const SOURCES: Record<string, object> = {
   [RESUME]: { ...RESUME_ROW, trust: 'user', source: 'platform-api' },
   [RESUME_2]: { ...RESUME_ROW, id: RESUME_2, trust: 'user', source: 'platform-api' },
 };
 
-/** A wake the user's pause PAUSE held: `sourceEventId` was to wake `agentId`. */
 export const heldBy = (sourceEventId: string, agentId: string): Hold => ({
   ...{ roomId: ROOM, pauseId: PAUSE, sourceEventId, agentId },
 });
@@ -68,7 +61,6 @@ export const decided = (approved: boolean) => ({
   payload: { approval_id: APPROVAL, approved, decided_by: USER, request_id: 'RQ' },
 });
 
-/** A fake Guard answering each proposal with the next of `results` (the last repeats). */
 export function guardOf(...results: (Outcome | Error)[]) {
   const proposals: MessageProposal[] = [];
   const guard: GuardClient = {
@@ -84,12 +76,9 @@ export function guardOf(...results: (Outcome | Error)[]) {
 }
 
 export interface FakeOpts {
-  /** Room members now (default SENDER, A and B). */
   members?: readonly string[];
   archived?: boolean;
-  /** The room reads live for the resume and archived on the task insert's own read (#1214 L1). */
   archivedAtInsert?: boolean;
-  /** The agents the chain's hop_limit drop rows name (default A and B). */
   held?: readonly string[];
   taint?: string[];
   guard?: ReturnType<typeof guardOf>;
@@ -100,7 +89,6 @@ export type Note = Record<string, unknown>;
 export type Task = { agentId: string; hop: number; correlationId: string; requestedBy: string };
 export type Hold = { roomId: string; pauseId: string; sourceEventId: string; agentId: string };
 
-/** The fake runtime.room_wake_replayed: rows persist across subscriber instances (a restart). */
 function replayedAnswer(replayed: Hold[], sql: string, params: unknown[]): { rows: unknown[] } {
   if (sql.startsWith('INSERT')) {
     const [sources, agents, rooms] = [params[2], params[3], params[4]] as string[][];
@@ -116,7 +104,6 @@ function replayedAnswer(replayed: Hold[], sql: string, params: unknown[]): { row
   return { rows: mine.map((h) => ({ source_event_id: h.sourceEventId, agent_id: h.agentId })) };
 }
 
-/** The fake's room.paused PAUSE and its room.wake_held rows (once per key, as the unique index). */
 export function fakePause() {
   const pause = { active: false, holds: [] as Hold[], replayed: [] as Hold[] };
   const answer = (sql: string, params: unknown[]): { rows: unknown[] } | undefined => {
@@ -141,7 +128,6 @@ export function fakePause() {
     const ids = [
       ...new Set(pause.holds.filter((h) => h.pauseId === params[1]).map((h) => h.sourceEventId)),
     ];
-    // The source read joins the event log: a held source that is gone is not returned.
     return { rows: ids.sort().flatMap((id) => SOURCES[id] ?? []) };
   };
   return { pause, answer };
@@ -149,7 +135,6 @@ export function fakePause() {
 
 type AgentLookup = (r: { agentId: string }) => Promise<{ id: string; definitionVersion: string }>;
 
-/** The fake's deps (the registry's getAgent a mock), what it recorded, and its pause. */
 export interface Fake {
   deps: SubscriberDeps & RoutingDeps & { agents: { getAgent: Mock<AgentLookup> } };
   tasks: Map<string, Task>;
@@ -161,7 +146,6 @@ export interface Fake {
   pause: ReturnType<typeof fakePause>['pause'];
 }
 
-/** A fake event log, room and task table; tasks insert ON CONFLICT DO NOTHING. */
 export function fakeDeps(events: Row[], opts: FakeOpts = {}): Fake {
   const tasks = new Map<string, Task>();
   const notes: Note[] = [];
@@ -235,7 +219,6 @@ export function fakeDeps(events: Row[], opts: FakeOpts = {}): Fake {
   };
   const client = { query: run, release: vi.fn() };
   const pool = { query: run, connect: () => Promise.resolve(client) } as unknown as pg.Pool;
-  // Temporal with REJECT_DUPLICATE: a second start of one workflow id is refused.
   const started = new Set<string>();
   const start = vi.fn((_name: string, o: { workflowId: string }) => {
     if (started.has(o.workflowId)) {
@@ -265,7 +248,6 @@ export function fakeDeps(events: Row[], opts: FakeOpts = {}): Fake {
   return { deps, tasks, notes, start, warn, inputs, proposals: g.proposals, pause };
 }
 
-/** Drain the subscriber `drains` times over `events`. */
 export async function route(events: Row[], opts: FakeOpts = {}, drains = 1): Promise<Fake> {
   const f = fakeDeps(events, opts);
   const sub = createHeldWakeApprovalSubscriber(f.deps);

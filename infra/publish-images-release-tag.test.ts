@@ -5,9 +5,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 
-// deploy/ci/merge-images.mjs when a release tag (vX.Y.Z) already exists in the registry: run for real with a fake
-// `docker` first on PATH. Nothing here proves what the real registry or `docker buildx imagetools` answers.
-
 const root = fileURLToPath(new URL('..', import.meta.url));
 const dirs: string[] = [];
 afterAll(() => {
@@ -24,7 +21,6 @@ const REPOS = {
   'web-app': 'ghcr.io/scd-24/magnet-web-app',
 };
 
-/** A digests directory for two images: amd64 digests are all 'a', arm64 all 'b'. */
 const files = (): string => {
   const dir = scratch();
   for (const [file, c, platform] of [
@@ -40,8 +36,6 @@ const files = (): string => {
 };
 
 describe('a release tag that already exists', () => {
-  // A fake `docker` first on PATH: `imagetools inspect --raw REPO:v1.2.3` answers from FAKE_INSPECT (a file with
-  // the index to print, or absent for "not found"); everything else is logged to FAKE_LOG and succeeds.
   const withFakeDocker = (inspect: object | null | { stderr: string }) => {
     const dir = scratch();
     const log = join(dir, 'calls.log');
@@ -123,8 +117,6 @@ describe('a release tag that already exists', () => {
     expect(fake.calls()).not.toContain('imagetools create');
   });
 
-  // The command line is part of the error message and holds the tag: a tag with 404 in it must not make every
-  // failure look like "not found".
   it.each(['v1.2.404', 'v404.0.0', 'v1.0.0-rc.404'])(
     'fails on a registry error when the tag is %s (404 in the tag is no answer)',
     (tag) => {

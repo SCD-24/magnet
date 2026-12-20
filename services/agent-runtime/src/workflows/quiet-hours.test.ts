@@ -40,9 +40,9 @@ describe('quietDelayMs', () => {
   });
 
   it('is DST-correct across the spring-forward gap', () => {
-    const now = Date.UTC(2024, 2, 10, 6, 30); // 01:30 EST
+    const now = Date.UTC(2024, 2, 10, 6, 30);
     const window = { quietStartMin: 0, quietEndMin: 179, timezone: 'America/New_York' };
-    expect(quietDelayMs(now, window)).toBe(30 * MIN); // 03:00 EDT = 07:00Z
+    expect(quietDelayMs(now, window)).toBe(30 * MIN);
   });
 
   it('resolves a quiet end inside the spring-forward gap to the gap end', () => {
@@ -52,9 +52,9 @@ describe('quietDelayMs', () => {
   });
 
   it('is DST-correct across the fall-back repeat', () => {
-    const now = Date.UTC(2024, 10, 3, 4, 30); // 00:30 EDT
+    const now = Date.UTC(2024, 10, 3, 4, 30);
     const window = { quietStartMin: 0, quietEndMin: 179, timezone: 'America/New_York' };
-    expect(quietDelayMs(now, window)).toBe(210 * MIN); // 03:00 EST = 08:00Z
+    expect(quietDelayMs(now, window)).toBe(210 * MIN);
   });
 
   it('evaluates in the route timezone', () => {

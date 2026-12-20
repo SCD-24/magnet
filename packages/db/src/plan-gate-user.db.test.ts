@@ -51,7 +51,6 @@ const refuseAck = (c: pg.Client, planId: string, commit: string, code: string, u
 const setting = (c: pg.Client, agent: string, gate: boolean | null, lease: boolean | null) =>
   callAs<Row>(c, USER_ROLE, U, SET_SQL, [agent, gate, lease]);
 
-/** A gated agent's plan whose gate waits for the acknowledgement of the check file on HEAD. */
 async function waiting(c: pg.Client): Promise<GatePlan> {
   await seedDevSetting(c, U, AGENT);
   const p = await seedGatePlan(c, U, AGENT);
@@ -61,7 +60,6 @@ async function waiting(c: pg.Client): Promise<GatePlan> {
   return p;
 }
 
-/** A new gate run of the plan at `commit`, finished with `f`. */
 async function rerun(c: pg.Client, p: GatePlan, f: Row, commit = HEAD) {
   const run = await seedGateRun(c, U, { agentId: AGENT, planId: p.planId }, { commit });
   return finishGate(c, U, run, f);

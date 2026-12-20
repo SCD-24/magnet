@@ -1,6 +1,5 @@
 import type { SearchProvider, SearchResult } from './provider.js';
 
-/** Brave Search API host. */
 export const BRAVE_HOST = 'api.search.brave.com';
 
 function str(v: unknown): string {
@@ -24,10 +23,6 @@ function parseBrave(body: string): SearchResult[] {
   return out;
 }
 
-/**
- * Create the Brave Search provider (`GET <destination>?q=&count=`; key injected by egress).
- * @returns the provider.
- */
 export function createBraveProvider(): SearchProvider {
   return {
     id: 'brave',

@@ -5,11 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 
-/**
- * #819 (infosec plan, item 9b): the Helm chart defaults to Vault's TLS listener 8210 and has no plain
- * `http://vault:8200` default left. Static checks need no helm; the render check runs when helm and the
- * built chart dependencies are present (required in CI).
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -57,7 +52,6 @@ describe('Helm Vault address defaults (#819)', () => {
     ]) {
       expect(read(rel), rel).not.toMatch(/http:\/\/vault:8200|:8200\b/);
     }
-    // deploy/services.yaml: the base (Helm) env of the three clients; Compose overrides are https too.
     expect(read('deploy/services.yaml')).not.toMatch(/http:\/\/vault:8200/);
   });
 

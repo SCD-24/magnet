@@ -31,12 +31,10 @@ const USER = ulid();
 const TEXTS = { name: 'Code review', description: 'Review a diff.', instructions: 'Review it.' };
 const OVERRIDE = { name: 'research', description: 'Look it up.', instructions: 'Cite sources.' };
 const NONE = { rows: [], rowCount: 0 };
-/** The built-in keys listed while NATIVE_DEVELOPMENT is off: no gated key. */
 const VISIBLE_KEYS = BUILTIN_SKILL_KEYS.filter(
   (key) => !(NATIVE_DEVELOPMENT_SKILL_KEYS as readonly string[]).includes(key),
 );
 
-/** A built-in as the list route returns it, before any override or default of the user. */
 const listedBuiltin = (i: number): Skill => {
   const { key, name, description, instructions } = BUILTIN_SKILLS[i] as BuiltinSkill;
   return {
@@ -59,7 +57,6 @@ interface Row {
   seq: number;
 }
 
-/** One runtime.skill_setting row as @magnet/db reads it; `agent_id` null for a user default. */
 interface Setting {
   agent_id: string | null;
   skill_key: string;
@@ -67,17 +64,14 @@ interface Setting {
   source: string;
 }
 
-/** In-memory runtime.user_skills and runtime.skill_setting of one user. */
 interface FakeDb {
   skills: Map<string, Row>;
-  /** Setting rows by `<agent id, or empty for a default>/<key>`. */
   settings: Map<string, Setting>;
 }
 
 const done = (rowCount: number) => Promise.resolve({ rows: [], rowCount });
 const rowsOf = <T>(rows: T[]) => Promise.resolve({ rows, rowCount: rows.length });
 
-/** Answers the user_skills statements of the skill routes by their distinctive clauses. */
 function skillQuery(db: FakeDb, sql: string, p: unknown[], seq: () => number) {
   const key = p[1] as string;
   const sorted = () => [...db.skills.values()].sort((a, b) => a.seq - b.seq);
@@ -103,7 +97,6 @@ function skillQuery(db: FakeDb, sql: string, p: unknown[], seq: () => number) {
 
 const settingId = (agent: string | null, key: string) => `${agent ?? ''}/${key}`;
 
-/** Answers the runtime.skill_setting statements of @magnet/db by their distinctive clauses. */
 function settingQuery(db: FakeDb, sql: string, p: unknown[]) {
   if (sql.startsWith('SELECT')) {
     const agent = p[1] as string | null;
@@ -136,7 +129,6 @@ function settingQuery(db: FakeDb, sql: string, p: unknown[]) {
   return done(0);
 }
 
-/** A pool whose clients answer the skill SQL from `db`; anything else gets no rows. */
 function fakePool(db: FakeDb): pg.Pool {
   let n = 0;
   const query = vi.fn((sql: string, p: unknown[] = []) => {
@@ -167,7 +159,6 @@ const agentList = async () =>
 const addCustom = async (texts: object = TEXTS): Promise<Skill> =>
   Skill.parse(await (await call('POST', me(), texts)).json());
 
-/** Starts the routes on a free port, with NATIVE_DEVELOPMENT on or off. */
 const start = (nativeDevelopment: boolean): Promise<HttpServer> =>
   startHttpServer({
     service: 'platform-api',

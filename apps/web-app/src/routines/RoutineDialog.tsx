@@ -19,17 +19,13 @@ const DELIVERY_OPTIONS: readonly { value: RoutineDelivery; label: string }[] = [
 ];
 const FORM_ERROR_ID = 'routine-form-error';
 
-/** Props of RoutineDialog. */
 export interface RoutineDialogProps {
   api: Pick<RoutinesApi, 'createRoutine' | 'updateRoutine' | 'listAgentRooms'>;
   agentId: string;
-  /** The routine to edit; omit to create a new one. */
   routine?: RoutineJson;
   onUnauthorized: () => void;
   onClose: () => void;
-  /** Called with the routine once it was created or saved. */
   onSaved: (routine: RoutineJson) => void;
-  /** Called when the routine was changed elsewhere, so the list can refetch. */
   onStale: () => void;
 }
 
@@ -270,12 +266,6 @@ function RoutineFormView(props: { form: RoutineForm; routine?: RoutineJson; onCl
   );
 }
 
-/**
- * Modal to create a schedule routine or edit an existing one. An event routine can only have its
- * name and prompt changed; its trigger is shown read-only.
- * @param props - the client, the agent, the routine to edit and the callbacks.
- * @returns the modal.
- */
 export function RoutineDialog(props: RoutineDialogProps) {
   const { api, agentId, routine, onUnauthorized, onClose, onSaved, onStale } = props;
   const form = useRoutineForm({ api, agentId, routine, onUnauthorized, onSaved, onStale });

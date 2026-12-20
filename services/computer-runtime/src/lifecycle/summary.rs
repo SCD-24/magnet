@@ -1,5 +1,3 @@
-//! The value-free summary of an executed action, recorded with its audit.
-
 use call_shape::{exit_error_class, shape_of_command, CallShape};
 use serde_json::Value;
 use tonic::Status;
@@ -12,21 +10,13 @@ use token_verify::input::is_home_file;
 
 use super::action::{EXEC_KIND, EXEC_ROOT_KIND};
 
-/// The tool a home input is audited as.
 const FILES_TOOL: &str = "files";
-/// The prefix of every home input kind, before its files action name.
 const HOME_KIND_PREFIX: &str = "home_";
 
-/// Whether `kind` runs a shell command (`exec` or `exec_root`).
 fn runs_command(kind: &str) -> bool {
     kind == EXEC_KIND || kind == EXEC_ROOT_KIND
 }
 
-/// Value-free summary of an executed action. An `exec` or `exec_root` is shaped from its command (flag and
-/// variable names only) and classed by the daemon's `exit_code` (absent: `timed_out`); a home
-/// input is `{tool: "files", names: [action]}` and a result carrying `{"error": code}` is classed
-/// `code`, as a files action is; any other kind is `{tool: kind, names: [kind]}`. A failed call
-/// is classed `rpc:<code>`. Infallible.
 pub(crate) fn summarize(
     req: &ActionRequest,
     input: &Input,
@@ -54,8 +44,6 @@ pub(crate) fn summarize(
     }
 }
 
-/// The shape of `input`'s call: an `exec` or `exec_root` from its command, a home input as the
-/// files tool with its action name, any other kind by its name.
 fn call_shape_of(req: &ActionRequest, input: &Input) -> CallShape {
     if runs_command(input.kind) {
         let args: Value = serde_json::from_slice(&req.arguments).unwrap_or(Value::Null);
@@ -67,15 +55,12 @@ fn call_shape_of(req: &ActionRequest, input: &Input) -> CallShape {
     }
 }
 
-/// The files action name of a home input kind (`home_read` is `read`); `None` for any other kind.
 fn home_action(kind: &str) -> Option<&str> {
     is_home_file(kind)
         .then(|| kind.strip_prefix(HOME_KIND_PREFIX))
         .flatten()
 }
 
-/// The error class of a files-style result: the code of a `{"error": code}` body (a code that is
-/// not a string is `error`), `None` for any other body.
 fn files_error_class(result: &[u8]) -> Option<String> {
     let body: Value = serde_json::from_slice(result).unwrap_or(Value::Null);
     body.get("error")

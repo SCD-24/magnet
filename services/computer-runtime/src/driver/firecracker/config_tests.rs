@@ -1,5 +1,3 @@
-//! Tests of `config.rs`: defaults, refusals and the relay targets.
-
 use std::collections::HashMap;
 
 use rcgen::{CertificateParams, CustomExtension, IsCa};
@@ -10,7 +8,6 @@ use crate::config::{Config, DriverConfig};
 use crate::driver::config::tests::pem_cert;
 use crate::driver::config::MAX_EXTRA_CA_CERTS;
 
-/// A complete, valid unjailed environment without networking.
 pub(crate) fn base_env() -> HashMap<&'static str, String> {
     HashMap::from([
         ("FIRECRACKER_BIN", "/opt/fc/bin/firecracker".into()),
@@ -174,7 +171,6 @@ fn the_issuer_ca_paths_are_read_as_given() {
     );
 }
 
-/// Compose sets the issuer CA paths whichever driver `VM_DRIVER` picks, so the fake ignores them.
 #[test]
 fn the_fake_driver_ignores_the_issuer_ca_keys() {
     for driver in [None, Some("fake")] {
@@ -213,7 +209,6 @@ fn the_object_store_target_defaults_to_the_s3_endpoint() {
         ("https://s3.example.com/", "s3.example.com:443"),
         ("https://[::1]:9443", "[::1]:9443"),
         ("http://127.0.0.1:9000", "127.0.0.1:9000"),
-        // A trailing dot (an absolute DNS name) is fine, as it is for the presigner.
         ("http://minio.:9000", "minio.:9000"),
     ] {
         let mut env = base_env();
@@ -221,8 +216,6 @@ fn the_object_store_target_defaults_to_the_s3_endpoint() {
         let cfg = parse(&env).unwrap();
         assert_eq!(cfg.relays.object_store.as_deref(), Some(want), "{endpoint}");
     }
-    // The presigner signs against `scheme://authority` only, so a path, query or fragment is
-    // refused here too rather than silently dropped.
     for bad in [
         "minio:9000",
         "ftp://minio:21",
@@ -246,8 +239,6 @@ fn the_object_store_target_defaults_to_the_s3_endpoint() {
 
 #[test]
 fn the_object_store_target_prefers_the_explicit_addr_then_the_public_endpoint() {
-    // Both endpoints set with different hosts: the guest dials the public host, so the relay
-    // must reach it, not the runtime's internal one.
     let mut env = base_env();
     env.insert("SHARED_FILES_S3_ENDPOINT", "http://minio:9000".into());
     env.insert(
@@ -260,11 +251,9 @@ fn the_object_store_target_prefers_the_explicit_addr_then_the_public_endpoint() 
         Some("files.example.com:443"),
         "public endpoint wins over the internal one"
     );
-    // The explicit address wins over both.
     env.insert("FIRECRACKER_OBJECT_STORE_ADDR", "10.0.0.7:9000".into());
     let cfg = parse(&env).unwrap();
     assert_eq!(cfg.relays.object_store.as_deref(), Some("10.0.0.7:9000"));
-    // The public endpoint alone is enough.
     let mut env = base_env();
     env.insert(
         "SHARED_FILES_S3_PUBLIC_ENDPOINT",
@@ -275,7 +264,6 @@ fn the_object_store_target_prefers_the_explicit_addr_then_the_public_endpoint() 
         cfg.relays.object_store.as_deref(),
         Some("files.example.com:9000")
     );
-    // A malformed public endpoint is named when it stands in for the address.
     env.insert(
         "SHARED_FILES_S3_PUBLIC_ENDPOINT",
         "files.example.com".into(),
@@ -352,7 +340,6 @@ fn malformed_relay_targets_are_refused() {
     }
 }
 
-/// A throwaway CA certificate and a private key, both PEM.
 fn ca_and_key() -> (String, String) {
     service_kit::test_certs::self_signed_pems()
 }
@@ -390,10 +377,8 @@ fn the_vm_ca_is_optional_and_only_a_single_pem_certificate_is_accepted() {
     assert_eq!(parse(&env).unwrap_err().0, "COMPUTER_VM_CA_CERT");
 }
 
-/// A CA whose subject alternative name is a registeredID, a form rcgen 0.13 could not convert.
 pub(crate) fn ca_with_registered_id_san() -> (String, rcgen::KeyPair) {
     const OID_SUBJECT_ALT_NAME: &[u64] = &[2, 5, 29, 17];
-    // GeneralNames { registeredID 1.2.3.4 }
     let san = vec![0x30, 0x05, 0x88, 0x03, 0x2a, 0x03, 0x04];
     let key = rcgen::KeyPair::generate().unwrap();
     let mut params = CertificateParams::new(vec![]).unwrap();

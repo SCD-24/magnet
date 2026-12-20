@@ -20,7 +20,6 @@ const decide = vi.fn(() => {
 let lastCalls: { sql: string }[] = [];
 const guard = { setPrApproval, decideApproval: decide } as never;
 
-/** Sends one decision; the approval row the pool reads is `row`. */
 async function send(row: object | undefined, body: Record<string, unknown>, flag = true) {
   const fake = fakePool({ rows: row === undefined ? [] : [row] });
   const { pool } = fake;

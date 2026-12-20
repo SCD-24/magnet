@@ -1,16 +1,3 @@
-/**
- * The plan action routes (plan-actions.ts through plans.ts) over real Postgres RLS, called as a
- * test role that inherits platform_api_plans and platform_api_reader, like the deployed service
- * role: approve, clear risk, acknowledge a finding, and another tenant's plan refused as unknown.
- *
- * Each test runs in one transaction that is always rolled back and takes the migration lock first,
- * as planTx (packages/db/src/__fixtures__/plan.ts, not exported to this service) does: other test
- * files re-apply the plan migrations, whose DDL locks the plan tables. The routes' own
- * transactions become savepoints.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import { PlanDetail } from '@magnet/api-contract/plan-view';
@@ -21,7 +8,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { dispatchPlans } from './plans.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const OWNER_ROLE = 'runtime_owner';
 const TEST_ROLE = 'platform_api_plan_actions_test';
@@ -34,28 +20,24 @@ const CREATE_ROLE_SQL = `DO $$ BEGIN
     END IF;
   END IF;
 END $$`;
-/** A plan that declares one risk flag and so waits for an approval. */
 const PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, repo_label, request, goal,
     risk, approval_required)
   VALUES ($1, $2, $3, $4, 'team/app', 'Fix the parser.', 'The parser accepts empty input.',
     '{"deletes_data": true}', true)`;
 const REVIEW_SQL = `INSERT INTO runtime.plan_review (id, plan_id, user_id, commit_sha, base_sha)
   VALUES ($1, $2, $3, repeat('a', 40), repeat('b', 40))`;
-/** A finding closed with a reason, which waits for the user's acknowledgement. */
 const FINDING_SQL = `INSERT INTO runtime.plan_finding (id, plan_id, user_id, review_id, severity,
     text, status, resolution_reason, ack_required)
   VALUES ($1, $2, $3, $4, 'blocking', 'Empty input crashes.', 'resolved', 'Not reachable.', true)`;
 const SET_ACKED_SQL = `UPDATE runtime.plan_finding SET acked_at = '2026-01-01T00:00:00Z'
   WHERE id = $1`;
 
-/** The routes' transaction statements, as savepoints of the test transaction. */
 const NESTED: Record<string, string> = {
   BEGIN: 'SAVEPOINT plan_actions',
   COMMIT: 'RELEASE SAVEPOINT plan_actions',
   ROLLBACK: 'ROLLBACK TO SAVEPOINT plan_actions',
 };
 
-/** A pool whose one client is the test transaction, switched to the test role. */
 function txPool(c: pg.Client): pg.Pool {
   const client = {
     query: (sql: string, params?: unknown[]) => c.query(NESTED[sql] ?? sql, params),
@@ -69,7 +51,6 @@ function txPool(c: pg.Client): pg.Pool {
   return { connect } as unknown as pg.Pool;
 }
 
-/** Runs `sql` as the plan store's owner under `user`. */
 async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[]): Promise<void> {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', $1, true)", [user]);
@@ -77,7 +58,6 @@ async function asOwner(c: pg.Client, user: string, sql: string, params: unknown[
   await c.query(sql, params);
 }
 
-/** Seeds one plan of `user`, with a finding that waits for an acknowledgement unless `bare`. */
 async function seedPlan(c: pg.Client, user: string, bare = false) {
   const [plan, review, finding] = [ulid(), ulid(), ulid()];
   await asOwner(c, user, PLAN_SQL, [plan, user, ulid(), `git.example.org/${ulid()}`]);
@@ -87,7 +67,6 @@ async function seedPlan(c: pg.Client, user: string, bare = false) {
   return { plan, finding };
 }
 
-/** Calls a Plan route as `user`; answers the status and the parsed body. */
 async function call(pool: pg.Pool, user: string, method: string, path: string, body?: unknown) {
   const raw = body === undefined ? [] : [Buffer.from(JSON.stringify(body))];
   const req = Object.assign(Readable.from(raw), {
@@ -102,7 +81,6 @@ async function call(pool: pg.Pool, user: string, method: string, path: string, b
   };
 }
 
-/** The plan's detail as `user` reads it. */
 async function detail(pool: pg.Pool, user: string, plan: string): Promise<PlanDetail> {
   const { status, body } = await call(pool, user, 'GET', `/v1/plans/${plan}`);
   expect(status).toBe(200);
@@ -114,7 +92,6 @@ describe.skipIf(databaseUrl === undefined)('Plan actions (requires DATABASE_URL)
   const userB = ulid();
   let admin: pg.Pool;
 
-  /** Runs `fn` in a transaction that takes the migration lock first and is always rolled back. */
   async function planTx(fn: (c: pg.Client, pool: pg.Pool) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {
@@ -133,7 +110,6 @@ describe.skipIf(databaseUrl === undefined)('Plan actions (requires DATABASE_URL)
     await admin.query(CREATE_ROLE_SQL);
   });
   afterAll(async () => {
-    // The pool is unset when beforeAll failed; teardown must not throw over that setup error.
     await (admin as pg.Pool | undefined)?.end();
   });
 
@@ -182,7 +158,6 @@ describe.skipIf(databaseUrl === undefined)('Plan actions (requires DATABASE_URL)
       const first = await call(pool, userA, 'POST', path, {});
       expect(first.status).toBe(200);
       expect(PlanDetail.parse(first.body).findings[0]?.acked_at).not.toBeNull();
-      // A stored time unlike this transaction's now(): a repeat that wrote again would differ.
       await asOwner(c, userA, SET_ACKED_SQL, [finding]);
       const again = await call(pool, userA, 'POST', path, {});
       expect(again.status).toBe(200);

@@ -39,16 +39,10 @@ const USER = ulid();
 const COMPUTER = 'computer';
 const OK_RESULT = { rows: [], rowCount: 0 };
 
-/** Switches of a {@link fakePool}: `down` makes every connect reject. */
 interface PoolState {
   down: boolean;
 }
 
-/**
- * In-memory stand-in for runtime.user_tool_defaults behind a one-connection pool: answers the SQL
- * the code runs, and rejects a connect while its connection is checked out (where a real pool at
- * its limit would wait forever), so a nested second connection fails the test.
- */
 function fakePool(store: Map<string, boolean>, state: PoolState = { down: false }): pg.Pool {
   let held = false;
   const release = () => {

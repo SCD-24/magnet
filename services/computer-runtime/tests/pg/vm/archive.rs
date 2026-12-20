@@ -1,5 +1,3 @@
-//! Archiving and retiring VMs against Postgres, under an archive claim.
-
 use async_trait::async_trait;
 use computer_runtime::clock::Clock;
 use computer_runtime::config::IdleTimers;
@@ -14,11 +12,8 @@ use crate::common::{scoped, shared};
 
 use super::set_claim;
 
-/// Most idle sweeps a test runs to reach its own VM: rows left by other runs can fill a batch
-/// (`list_idle` takes the 100 oldest per stage), and each sweep moves them on.
 const SWEEPS: usize = 50;
 
-/// Sweeps until the VM of `key` has left `from`; returns its row.
 async fn sweep_until_moved(e: &Env, key: &VmKey, from: VmState, timers: &IdleTimers) -> VmRow {
     for _ in 0..SWEEPS {
         e.lifecycle.idle_tick(timers).await;
@@ -30,7 +25,6 @@ async fn sweep_until_moved(e: &Env, key: &VmKey, from: VmState, timers: &IdleTim
     panic!("the vm was still {from} after {SWEEPS} sweeps");
 }
 
-/// The `pending_op` CHECK admits an archive claim and the store reads it back as `Archive`.
 #[tokio::test]
 async fn an_archive_claim_is_stored_and_read_back() {
     let _guard = vms_undisturbed().await;
@@ -53,7 +47,6 @@ async fn an_archive_claim_is_stored_and_read_back() {
     let p = e.lifecycle.status(&key).await.unwrap().pending.unwrap();
     assert_eq!(p.op, computer_runtime::store::VmOp::Archive);
 
-    // Released, so no live claim is left behind for later runs' sweeps.
     let mut tx = scoped(&e.admin, "computer_service", &user).await;
     sqlx::query(
         "UPDATE computer.vm SET pending_op = NULL, pending_until = NULL \
@@ -68,8 +61,6 @@ async fn an_archive_claim_is_stored_and_read_back() {
     assert_eq!(e.lifecycle.status(&key).await.unwrap().pending, None);
 }
 
-/// Records the `pending_op` stored on the VM row while each `stop` and `archive` call runs
-/// (keyed by VM id: an idle sweep also drives VMs left by other runs).
 struct ClaimProbe {
     inner: Arc<FakeDriver>,
     pool: Arc<OnceLock<PgPool>>,
@@ -128,7 +119,6 @@ impl VmDriver for ClaimProbe {
     }
 }
 
-/// An `Env` whose lifecycle drives a [`ClaimProbe`] over the fake.
 async fn probed_env() -> Option<(Env, Arc<ClaimProbe>)> {
     let pool = Arc::new(OnceLock::new());
     let mut probe = None;
@@ -219,7 +209,6 @@ async fn a_failed_vm_is_retired_from_its_failure_time() {
     e.clock.advance(timers.archive_after - 30);
     let row = sweep_until_moved(&e, &key, VmState::Failed, &timers).await;
     assert_eq!((row.state, row.pending), (VmState::Archived, None));
-    // Retiring stops the VMM, then archives, both under the one archive claim.
     let archive = Some("archive".to_string());
     assert_eq!(
         claim_seen(&probe, &vm.id),

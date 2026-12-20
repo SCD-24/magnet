@@ -14,7 +14,6 @@ let nextId: number;
 let hidden: boolean;
 let raf: jest.SpyInstance;
 
-/** Runs the queued animation frames, `ms` after the previous ones. */
 function step(ms = FRAME_MS): void {
   now += ms;
   const callbacks = [...queue.values()];

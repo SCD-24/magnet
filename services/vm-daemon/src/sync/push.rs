@@ -13,7 +13,6 @@ use super::{is_ignored, safe_fs, sha_hex, SyncError, Syncer, MAX_FILE_BYTES};
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Pushed {
     Done,
-    /// The server already holds exactly the local content.
     Unchanged,
     Skipped,
     Conflict,
@@ -43,8 +42,6 @@ pub(super) fn nfc(path: &str) -> String {
     path.nfc().collect()
 }
 
-/// A file with several links is never uploaded (another name could point outside the shared
-/// root); the path is logged, never the content or the other names.
 pub(super) fn warn_multiply_linked(rel: &str) {
     tracing::warn!(path = rel, "file has several links: not uploaded");
 }
@@ -58,9 +55,6 @@ fn join(dir: &str, name: &str) -> String {
 }
 
 impl Syncer {
-    /// The NFC form of `rel`, the form the server stores. Every component that is on disk under
-    /// another form is renamed to its NFC name first, never over an existing file; a taken NFC
-    /// name is refused (not retried). A component that is not on disk is only normalized.
     pub(super) fn normalize_on_disk(&self, rel: &str) -> Result<String, SyncError> {
         if is_nfc(rel) {
             return Ok(rel.to_string());
@@ -91,8 +85,6 @@ impl Syncer {
         }
     }
 
-    /// Lists the files under `rel` after renaming every entry that is not NFC; the list is taken
-    /// again when a rename may have moved the others.
     fn list_normalized(&self, rel: &str) -> std::io::Result<Vec<safe_fs::Entry>> {
         let entries = safe_fs::list_files(&self.cfg.root, rel)?;
         let mut renamed = false;
@@ -129,8 +121,6 @@ impl Syncer {
             }
             Err(e) => return Err(e.into()),
         };
-        // A file that failed for a reason that may pass is returned in preference to a refused
-        // one, so the retry that follows is not skipped.
         let mut first_error: Option<SyncError> = None;
         for entry in entries {
             if entry.is_file && !is_ignored(&entry.rel) {
@@ -145,8 +135,6 @@ impl Syncer {
         first_error.map_or(Ok(()), Err)
     }
 
-    /// Uploads the local file `rel` as the agent of `uid`; returns whether the server now holds
-    /// its content (`false`: no agent to attribute it to, or kept local), recording why not.
     pub(super) async fn upload_file(
         &mut self,
         rel: &str,
@@ -168,12 +156,8 @@ impl Syncer {
         saved
     }
 
-    /// Uploads the local `rel` without overwriting a server version this VM has not seen.
-    /// Returns whether the server now holds the local content (at `rel` or as a conflict copy);
-    /// `false` when it is only on this VM's disk (unreadable, too large, or the copy refused).
     async fn push_guarded(&mut self, rel: &str, agent: &str) -> Result<bool, SyncError> {
         if self.diverged.contains_key(rel) {
-            // Nothing destructive follows: unsaved content stays in the local file.
             return self.push_diverged(rel, agent).await;
         }
         let before = self.known.get(rel).map(|k| k.version);
@@ -181,14 +165,10 @@ impl Syncer {
             Pushed::Conflict => {}
             pushed => return Ok(pushed != Pushed::Skipped),
         }
-        // The server holds a newer version than the one this write was based on: pull it.
-        // The pull keeps this local version as a conflict copy and uploads that.
         self.pull().await?;
         if let Some(saved) = self.settled_by_pull(rel, agent, before).await? {
             return Ok(saved);
         }
-        // Nothing newer after the cursor, yet the server refused: the newer version may sit
-        // below the cursor. List everything again before writing.
         self.relist().await?;
         if let Some(saved) = self.settled_by_pull(rel, agent, before).await? {
             return Ok(saved);
@@ -200,8 +180,6 @@ impl Syncer {
         }
     }
 
-    /// After a pull that followed a refused write of `rel` (known at `before`): `Some(saved)`
-    /// when the pull resolved it, `None` when it brought nothing newer for `rel`.
     async fn settled_by_pull(
         &mut self,
         rel: &str,
@@ -209,14 +187,11 @@ impl Syncer {
         before: Option<i32>,
     ) -> Result<Option<bool>, SyncError> {
         if self.diverged.contains_key(rel) {
-            // The newer version could not be applied here: it must not be overwritten.
             return self.push_diverged(rel, agent).await.map(Some);
         }
-        // A newer version was applied; the local one was kept as a conflict copy.
         Ok((self.known.get(rel).map(|k| k.version) != before).then_some(true))
     }
 
-    /// Pulls from the start of the feed; a pull that fails before any page keeps the cursor.
     async fn relist(&mut self) -> Result<(), SyncError> {
         let saved = std::mem::take(&mut self.cursor);
         let pulled = self.pull().await;
@@ -226,11 +201,6 @@ impl Syncer {
         pulled.map(|_| ())
     }
 
-    /// Uploads the local `rel`, whose server version this VM never applied. That version wins:
-    /// the local content becomes a conflict copy on the server, unless the server version is
-    /// gone (then the local file is created) or the local file already matches it.
-    /// Returns whether the server now holds the local content (at `rel` or as a conflict copy);
-    /// `false` when it is only on this VM's disk (unreadable, too large, or the copy refused).
     async fn push_diverged(&mut self, rel: &str, agent: &str) -> Result<bool, SyncError> {
         let Some(bytes) = self.read_local(rel)? else {
             return Ok(false);
@@ -259,14 +229,11 @@ impl Syncer {
         Ok(true)
     }
 
-    /// The regular file `rel` as it is on disk, read without following symlinks; `None` when it
-    /// is missing, not a regular file, in an unusable path or too large to sync.
     fn read_local(&self, rel: &str) -> Result<Option<Vec<u8>>, SyncError> {
         self.abs(rel)?;
         let opened = match safe_fs::open_read(&self.cfg.root, rel) {
             Ok(Some(o)) => o,
             Ok(None) => return Ok(None),
-            // Reported here, recorded by the caller: `None` ends as `Ok(false)` in `note_upload`.
             Err(e) if safe_fs::is_multiply_linked_err(&e) => {
                 warn_multiply_linked(rel);
                 return Ok(None);
@@ -284,8 +251,6 @@ impl Syncer {
         Ok(Some(opened.read_all()?))
     }
 
-    /// Put, upload, commit of the local `rel`. `expected` is the optimistic-concurrency version
-    /// (0: the file must not exist on the server).
     async fn push(&mut self, rel: &str, agent: &str, expected: i32) -> Result<Pushed, SyncError> {
         let Some(bytes) = self.read_local(rel)? else {
             return Ok(Pushed::Skipped);
@@ -295,15 +260,11 @@ impl Syncer {
             .get(rel)
             .is_some_and(|k| k.sha256 == sha_hex(&bytes))
         {
-            // The server already holds exactly this content (a pull wrote it, or it was
-            // rewritten unchanged): nothing to upload, and no echo of pulled changes.
             return Ok(Pushed::Unchanged);
         }
         self.push_bytes(rel, agent, bytes, Some(expected)).await
     }
 
-    /// Put, upload, commit of `bytes` as the server file `rel`; never `Skipped`. Bytes above
-    /// [`MAX_FILE_BYTES`] are refused before any rpc.
     pub(super) async fn push_bytes(
         &mut self,
         rel: &str,

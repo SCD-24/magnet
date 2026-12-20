@@ -1,9 +1,3 @@
-//! #900 fail closed: when the Guard cannot answer whether the named agent is placed on the VM, the
-//! connection is refused as a Guard outage refuses (`gate_unavailable` in enforce,
-//! `dev_gate_unavailable` from the development rules in shadow too), never served as a connection
-//! that named no agent. A definite "not placed" drops the agent, and the connection is refused
-//! `no_agent_identity` in both modes.
-
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,7 +16,6 @@ use crate::vm::placement_tests::FakePlacement;
 use crate::vm::GateMode;
 
 const UP: &str = "up.test";
-/// Bound on reading a response head; a test fails rather than hangs.
 const HEAD_WAIT: Duration = Duration::from_secs(10);
 
 fn agent_head() -> String {
@@ -44,7 +37,6 @@ fn connect_req_as(agent: &str) -> String {
     )
 }
 
-/// The `i`th of a set of distinct agent ids.
 fn nth_agent(i: usize) -> String {
     format!("01ARZ3NDEKTSV4RRFFQ69G5F{i:02}")
 }
@@ -56,8 +48,6 @@ fn get_req() -> String {
     )
 }
 
-/// The response head and as much body as arrives with it, read until the head ends and then
-/// briefly for a body; an open tunnel is left open.
 async fn answer(vm: SocketAddr, request: &str) -> String {
     let mut s = TcpStream::connect(vm).await.unwrap();
     s.write_all(request.as_bytes()).await.unwrap();
@@ -88,9 +78,6 @@ fn assert_refused(text: &str, reason: &str) {
     assert!(text.contains(&body), "{reason}: {text}");
 }
 
-/// The binary's wiring in `mode`: a development gate whose Guard answers `none` for every host
-/// (so any refusal below comes from the placement answer), an enforcing gate that allows when
-/// `mode` is enforce, and `placement`.
 fn wired(mode: GateMode, placement: &Arc<FakePlacement>) -> impl FnOnce(&mut ProxyConfig) {
     let dev = FakeDev::new(Ok(DevEgressMode::None));
     let gate = placement.gate();
@@ -134,7 +121,6 @@ async fn a_guard_answering_not_placed_is_refused_no_agent_identity_in_both_modes
     }
 }
 
-/// A plain GET of `head`'s connection to the upstream.
 fn plain_get(head: &str) -> String {
     format!("{head}GET http://{UP}/ HTTP/1.1\r\nHost: {UP}\r\nConnection: close\r\n\r\n")
 }
@@ -172,8 +158,6 @@ async fn a_placed_agent_passes_both_modes_with_these_gates() {
     }
 }
 
-/// A package manager opening many sockets at once for one agent: they share one placement check,
-/// so none is refused for want of a slot of the VM's share.
 #[tokio::test]
 async fn a_burst_of_one_agents_connections_shares_one_check_and_is_served() {
     let fake = FakePlacement::new(Ok(true));
@@ -190,9 +174,6 @@ async fn a_burst_of_one_agents_connections_shares_one_check_and_is_served() {
     assert_eq!(fake.calls(), 1, "one Guard question for the burst");
 }
 
-/// #903: a guest naming more distinct agents at once than the VM's share of placement checks
-/// leaves the extra ones without an answer. They must be refused, not served without the
-/// development rules. (Connections naming the same agent share a check and take one slot.)
 #[tokio::test]
 async fn connections_past_the_vms_share_of_checks_are_refused_not_ungoverned() {
     let fake = FakePlacement::new(Ok(true));

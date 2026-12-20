@@ -1,13 +1,3 @@
-/*
- * Room delegation end to end on real Postgres (RLS included) and Temporal: the real platform-api
- * room routes and POST /v1/messages, the real agent-runtime subscriber starting the real
- * `taskWorkflow`, the real prepareDelegation / collectDelegationResult activities and the real
- * buildContext offer. Only the room's current lead may delegate, to another current member,
- * whatever its can_delegate_to; a task delegated out of a room may not delegate again. The Policy
- * Guard (ALLOW) and the model step are stubs, as in the delegation E2E; the room refusals asserted
- * here are the runtime's own checks, made before the Guard is asked.
- * Needs DATABASE_URL and TEMPORAL_TEST_SERVER (skipped otherwise).
- */
 import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import type { RunAgentStepInput } from '@magnet/runtime-contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -47,7 +37,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('room delegation E2E', () => 
   let t: E2eTemporal;
   const guard = createGuardStub();
   const agent = (name: 'a' | 'b' | 'c'): AgentFixture => e2e.fx.u.agents[name];
-  // b may delegate to c outside rooms: in a room, and once delegated out of one, it still may not.
   const coordinator = (): Coordinator => ({ agent: agent('b'), canDelegateTo: [agent('c')] });
 
   beforeAll(async () => {
@@ -60,7 +49,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('room delegation E2E', () => 
     await e2e?.close();
   }, SERVER_TIMEOUT_MS);
 
-  /** Post `text` to the room for `target`, route it and run the woken task's workflow to its end. */
   async function runTurn(
     scope: RoomScope,
     room: string,
@@ -77,14 +65,11 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('room delegation E2E', () => 
     return task;
   }
 
-  /** The runAgentStep inputs of one task, in order. */
   const stepsOf = (taskId: string): RunAgentStepInput[] =>
     t.record.steps.filter((s) => s.taskId === taskId);
 
-  /** The delegate_task results the task's model got back when resumed. */
   const resultsOf = (taskId: string) => stepsOf(taskId)[1]?.resume?.completed ?? [];
 
-  /** The tools the real buildContext offers the task's turn. */
   async function toolsOf(taskId: string, who: AgentFixture): Promise<string[]> {
     const threadId = stepsOf(taskId)[0]?.threadId ?? '';
     const turn = { userId: e2e.fx.u.id, agentId: who.id, threadId, taskId };
@@ -93,20 +78,17 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('room delegation E2E', () => 
 
   const children = (taskId: string) => childTasksOf(e2e.pools.runtime, e2e.fx.u.id, taskId);
 
-  /** Delegates to `to` in one turn, then answers MEMBER_ANSWER once resumed. */
   const delegates = (to: AgentFixture[]): StepScript =>
     delegatesThenReplies(
       to.map((x) => delegateCall(x.handle, `look into ${x.handle}`)),
       answers(e2e.pools.admin, MEMBER_ANSWER),
     );
 
-  /** Route steps by agent; every other agent answers MEMBER_ANSWER. */
   const steps = (scripts: Record<string, StepScript>): StepScript => {
     const answer = answers(e2e.pools.admin, MEMBER_ANSWER);
     return (input) => (scripts[input.agentId] ?? answer)(input);
   };
 
-  /** The one delegate_task result of a resumed task: no error, the member's answer. */
   function expectAnswered(taskId: string): void {
     const results = resultsOf(taskId);
     expect(results).toHaveLength(1);
@@ -114,7 +96,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('room delegation E2E', () => 
     expect(results[0]?.content).toContain(MEMBER_ANSWER);
   }
 
-  /** Change the room's lead through PATCH /v1/rooms/:id. */
   async function setLead(room: string, lead: AgentFixture): Promise<void> {
     const got = await e2e.api<{ version: number }>('u', 'GET', `/v1/rooms/${room}`);
     const patched = await e2e.api('u', 'PATCH', `/v1/rooms/${room}`, {
@@ -210,7 +191,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('room delegation E2E', () => 
       expect(refusal).toMatchObject({ isError: true });
       expect(refusal?.content).toContain('room_delegation_depth_exceeded');
       expect(await children(childId)).toEqual([]);
-      // The lead still gets the child's answer.
       expectAnswered(lead);
     },
     TEST_MS,
@@ -226,7 +206,6 @@ describe.skipIf(!DATABASE_URL || !temporalEnabled)('room delegation E2E', () => 
       const lead = await runTurn(scope, room, a);
       const delegated = await children(lead.id);
       expect(delegated.map((x) => x.owner_agent_id).sort()).toEqual([b.id, c.id].sort());
-      // The children are in the lead's conversation, so the per-conversation backstop counts them.
       expect(lead.correlation_id).not.toBeNull();
       expect(delegated.map((x) => x.correlation_id)).toEqual([
         lead.correlation_id,

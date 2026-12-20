@@ -111,7 +111,6 @@ describe('loadReplyText', () => {
   const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
   const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 
-  /** A pool that answers the thread-state read and the reply read from fixed rows. */
   function replyPool(archivedAt: Date | null, reply: { text?: string } | undefined) {
     const query = vi.fn((text: string) => {
       if (text.includes('runtime.thread_state')) {
@@ -174,7 +173,6 @@ describe('threadArchived', () => {
   const USER = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
   const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 
-  /** A pool whose thread-state and room reads answer from fixed rows. */
   function archivePool(thread: Date | null, room: Date | null) {
     const query = vi.fn((text: string) => {
       if (text.includes('runtime.thread_state')) {

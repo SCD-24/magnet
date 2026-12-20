@@ -1,6 +1,3 @@
-//! The sub-agent workspace RPCs over a real mTLS gRPC channel: only the Agent Runtime may call
-//! them, each validates its fields and the agent's owner, prepare and merge wake the VM and finish
-//! never does, an outdated image is refused, and a driver refusal maps to the contract's messages.
 mod common;
 
 use std::sync::Arc;
@@ -20,20 +17,15 @@ use guard_proto::computer::v1::{
 use tonic::transport::Channel;
 use tonic::{Code, Status};
 
-/// A sub-agent of `AGENT`.
 const SUB: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
-/// A target image the VM started on `IMAGE` is off.
 const TARGET: &str = "img-2";
 const RUNTIME: &str = "spiffe://magnet.local/agent-runtime";
 
-/// The fixture behind the served service, and the fake daemon the service calls.
 struct Fx {
     f: Fixture,
     desktops: Arc<FakeDesktopDriver>,
 }
 
-/// Serves the service over a lifecycle with the target image `image` and a fake daemon the test
-/// keeps; its stores are the fixture's, so `fixture.f.lifecycle` (target `IMAGE`) shares its VMs.
 async fn serve(image: &str) -> Env<Fx> {
     let f = Fixture::new();
     f.store.add_agent(OTHER_USER, OTHER_AGENT);
@@ -89,7 +81,6 @@ fn merge() -> MergeSubAgentWorkspacesRequest {
     }
 }
 
-/// The code and message of `answer`; `OK` and no message for an answer.
 fn refusal<T>(answer: Result<T, Status>) -> (Code, String) {
     answer.map_or_else(
         |s| (s.code(), s.message().to_owned()),
@@ -97,7 +88,6 @@ fn refusal<T>(answer: Result<T, Status>) -> (Code, String) {
     )
 }
 
-/// What prepare, finish and merge answer `c`, in that order.
 async fn answers(c: &mut ComputerClient<Channel>) -> [(Code, String); 3] {
     [
         refusal(c.prepare_sub_agent_workspace(prepare()).await),
@@ -106,12 +96,10 @@ async fn answers(c: &mut ComputerClient<Channel>) -> [(Code, String); 3] {
     ]
 }
 
-/// `refused` for each of the three RPCs.
 fn each(code: Code, message: &str) -> [(Code, String); 3] {
     [(); 3].map(|()| (code, message.to_owned()))
 }
 
-/// The state of `USER`'s shared VM.
 fn state(env: &Env<Fx>) -> VmState {
     env.fixture.f.store.rows()[0].state
 }
@@ -207,7 +195,6 @@ async fn a_sleeping_vm_is_woken_for_prepare_and_merge_and_never_for_finish() {
 async fn a_running_vm_off_the_target_image_is_refused_before_the_daemon() {
     let env = serve(TARGET).await;
     let f = &env.fixture.f;
-    // Started on `IMAGE` by the fixture's lifecycle; the served one targets `TARGET`.
     f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
 
     let refused = answers(&mut env.client(RUNTIME)).await;
@@ -298,7 +285,6 @@ async fn an_agent_of_another_user_is_refused_and_nothing_is_called() {
     );
 }
 
-/// Asserts `answer` is `INVALID_ARGUMENT` naming `field`.
 fn assert_names<T>(answer: Result<T, Status>, field: &str, case: &str) {
     let (code, message) = refusal(answer);
     assert_eq!(code, Code::InvalidArgument, "{case}");

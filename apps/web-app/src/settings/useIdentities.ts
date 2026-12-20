@@ -3,9 +3,7 @@ import { isUnauthorized, type Api, type ChannelIdentity } from '../api';
 
 const FAILED = 'Could not reach your linked channels. Try again.';
 
-/** What useIdentities returns. */
 export interface Identities {
-  /** Null until the first load finishes. */
   items: ChannelIdentity[] | null;
   status: string;
   reload: () => void;
@@ -35,12 +33,6 @@ function useFail(onUnauthorized: () => void, setStatus: (text: string) => void) 
   );
 }
 
-/**
- * Loads the linked channel identities and offers unlink and set-default.
- * @param api - backend client.
- * @param onUnauthorized - called when the session ended.
- * @returns identities, a status message and actions.
- */
 export function useIdentities(api: Api, onUnauthorized: () => void): Identities {
   const [items, setItems] = useState<ChannelIdentity[] | null>(null);
   const [status, setStatus] = useState('');

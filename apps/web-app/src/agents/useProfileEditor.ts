@@ -18,7 +18,6 @@ import {
   type ProfileField,
 } from './profileDraft';
 
-/** What the last save attempt left to show next to the draft. */
 export type ProfileNotice = 'conflict' | 'failed' | null;
 
 interface Entry {
@@ -28,45 +27,32 @@ interface Entry {
 }
 
 interface State {
-  /** Agent whose profile is open for editing; only the selected agent can be. */
   editingId: string | null;
-  /** Agent whose profile was just saved, for the "Profile saved" status. */
   savedId: string | null;
-  /** Drafts per agent, kept while the user looks at other agents. */
   entries: Record<string, Entry>;
-  /** Newest server copy per agent seen by a save or a conflict. */
   bases: Record<string, Agent>;
 }
 
 const INITIAL: State = { editingId: null, savedId: null, entries: {}, bases: {} };
 
-/** Inputs of useProfileEditor. */
 export interface ProfileEditorInput {
-  /** The selected agent as the session holds it. */
   agent: Agent;
   api: Pick<AgentsApi, 'updateAgentProfile'>;
-  /** Receives the agent the server returned, after a save or a 409. */
   onSaved: (agent: Agent) => void;
   onUnauthorized: () => void;
 }
 
-/** State and actions of the profile editor of the selected agent. */
 export interface ProfileEditor {
-  /** The agent with the newest saved profile and version known. */
   agent: Agent;
   editing: boolean;
   draft: ProfileDraft;
   errors: ProfileErrors;
   dirty: boolean;
-  /** Dirty, valid and not saving. */
   canSave: boolean;
   saving: boolean;
   notice: ProfileNotice;
-  /** True right after a save, until the next edit or agent switch. */
   justSaved: boolean;
-  /** An edit was left unsaved while looking at another agent. */
   hasUnsaved: boolean;
-  /** False when the backend sends no instructions: they are neither shown nor edited. */
   withInstructions: boolean;
   start: () => void;
   cancel: () => void;
@@ -96,7 +82,6 @@ function patchEntry(set: Dispatch<SetStateAction<State>>, id: string, change: Pa
   });
 }
 
-/** Leaves edit mode when the selected agent changes; drafts stay. */
 function useLeaveOnSwitch(agentId: string, set: Dispatch<SetStateAction<State>>): void {
   const previous = useRef(agentId);
   useEffect(() => {
@@ -106,7 +91,6 @@ function useLeaveOnSwitch(agentId: string, set: Dispatch<SetStateAction<State>>)
   }, [agentId, set]);
 }
 
-/** Keeps the fields the user changed and takes the rest from the agent as it is now. */
 function rebaseDraft(draft: ProfileDraft, old: Agent, current: Agent): ProfileDraft {
   const changed = changedFields(draft, old);
   const fresh = draftOf(current);
@@ -169,7 +153,6 @@ async function runSave(ctx: SaveContext): Promise<void> {
 
 type Actions = 'start' | 'cancel' | 'save' | 'setField';
 
-/** Everything the editor shows, computed from the state and the session's agent. */
 function deriveView(state: State, agent: Agent): Omit<ProfileEditor, Actions> {
   const id = agent.id;
   const base = newer(agent, state.bases[id]);
@@ -233,13 +216,6 @@ function useSave(ctx: Omit<SaveContext, 'draft'>, entry: Entry | undefined, canS
   }, [canSave, entry, id, base, set, input]);
 }
 
-/**
- * Holds the profile draft of the selected agent: dirty detection, validation, saving with the
- * agent's version, and the 409 rebase that keeps the draft. Drafts of other agents are kept in
- * memory until saved or cancelled; switching agents returns to read mode without discarding them.
- * @param input - the selected agent, the API call and the callbacks.
- * @returns the editor state and actions.
- */
 export function useProfileEditor(input: ProfileEditorInput): ProfileEditor {
   const [state, set] = useState<State>(INITIAL);
   const id = input.agent.id;

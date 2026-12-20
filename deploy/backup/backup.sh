@@ -59,23 +59,11 @@ set -euo pipefail
 umask 077
 
 VOLUMES=(postgres18-data vault-data vault-init-data spire-server-data spire-agent-data)
-# The volumes the light override removes (deploy/compose/light.yml). Required, like VOLUMES, unless --light.
 LIGHT_VOLUMES=(minio-data computer-runtime-state)
-# Deliberately NOT backed up: computer-runtime-cold-tier holds the VM archives, and an archive that came from a
-# snapshot holds the guest's memory unencrypted (browser sessions, the VM's 30-day key). A copy would outlive the
-# account erasure of that data (#11). computer-runtime-state is backed up: it holds the home disks, and any
-# local snapshots in it are in the backup too (deploy/backup/README.md, "What the backup does not hold").
 COLD_TIER_VOLUME=computer-runtime-cold-tier
-# Only the bundled TLS proxy overlay creates this one (ACME account and issued certificates). It is backed up
-# when it exists, so an install without the proxy still works; restoring it saves four new certificate
-# requests, which Let's Encrypt rate-limits (#1020).
 OPTIONAL_VOLUMES=(proxy-data)
-# Pinned by digest (the multi-arch index of alpine:3.24), so a moved tag cannot change what runs as root
-# on the volumes. Update tag and digest together in backup.sh and restore.sh.
 IMAGE=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
 
-# Layout of the archive. Raise it when the members change in a way an older restore.sh must refuse;
-# restore.sh refuses a backup whose format is higher than the one it knows.
 FORMAT=1
 
 die() { echo "backup: $*" >&2; exit 1; }
@@ -118,11 +106,8 @@ done
 if [ ${#recipients[@]} -eq 0 ] && [ ${#recipient_files[@]} -eq 0 ]; then
   die "an age public key is required (--recipient or --recipient-file); a backup is never written unencrypted"
 fi
-# Post-quantum age recipients: age1pq1... (hybrid ML-KEM-768 + X25519) and age1tagpq1... (age 1.3.0 and newer).
 PQ_RECIPIENT_RE='^(age1pq1|age1tagpq1)[a-z0-9]+$'
 legacy_hint="to accept a classical recipient anyway, pass --allow-legacy-recipient (the backup is then not protected against a future quantum computer)"
-# Reject anything that is not a public key. Most important: a private key given by mistake would
-# encrypt the backup to a key that sits on this server, and would print nothing wrong.
 for r in "${recipients[@]}"; do
   case "$r" in
     *AGE-SECRET-KEY* | *PRIVATE\ KEY*) die "recipient is a private key; give the PUBLIC key (age1pq1...)" ;;
@@ -144,7 +129,6 @@ for f in "${recipient_files[@]}"; do
     grep -qE '^(age1|ssh-ed25519 |ssh-rsa )' "$f" || die "recipient file $f holds no public key"
     continue
   fi
-  # Every line that is not blank or a comment must be post-quantum: one classical line would let that key open the backup.
   pq_lines=0
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
@@ -160,7 +144,6 @@ command -v age > /dev/null || die "age is not installed (age 1.3.0 or newer is n
 if [ "$legacy" -eq 1 ]; then
   echo "backup: WARNING: --allow-legacy-recipient: a classical recipient can be decrypted later by a quantum computer; this backup is not protected against that" >&2
 else
-  # Before anything is stopped or written. An age that cannot make post-quantum files would fail later with a less clear message.
   age_version=$(age --version 2> /dev/null | head -n 1) || age_version=
   if [[ "$age_version" =~ ([0-9]+)\.([0-9]+) ]] && { [ "${BASH_REMATCH[1]}" -gt 1 ] || { [ "${BASH_REMATCH[1]}" -eq 1 ] && [ "${BASH_REMATCH[2]}" -ge 3 ]; }; }; then :; else
     die "age ${age_version:-(version unknown)} cannot encrypt to a post-quantum key: age 1.3.0 or newer is needed. Install it from https://github.com/FiloSottile/age/releases (Debian trixie ships 1.2.1). $legacy_hint. Nothing was changed."
@@ -178,7 +161,6 @@ case "$tls_dir" in /*) ;; *) tls_dir=$root/$tls_dir ;; esac
 
 [ -f "$root/.env" ] || die "$root/.env not found"
 [ -d "$tls_dir" ] || die "TLS directory not found: $tls_dir"
-# Compose volume names are <project>_<volume>; every one must exist, or the backup would be silently partial.
 mounts=()
 for v in "${VOLUMES[@]}"; do
   name="${project}_${v}"
@@ -209,8 +191,6 @@ if [ "$skip_vm" -eq 0 ] && [ -d "$root/.agent-vm-image" ]; then
   mounts+=(-v "$root/.agent-vm-image:/backup/files/repo/.agent-vm-image:ro")
 fi
 
-# files/VERSION: what restore.sh checks the checkout against. Worked out before anything is stopped or
-# written. The newest migration is by file name, the order packages/db/src/migrate.ts applies them in.
 newest_migration=$(cd "$root/db/migrations" 2> /dev/null && LC_ALL=C ls -1 | grep -E '^[0-9]{4}_[A-Za-z0-9_.-]+\.sql$' | LC_ALL=C sort | tail -n 1) || true
 [ -n "$newest_migration" ] || die "no migration found in $root/db/migrations; this does not look like a Magnet checkout"
 commit=$(git -C "$root" rev-parse HEAD 2> /dev/null) || commit=
@@ -219,11 +199,6 @@ version_file=
 
 mkdir -p "$out"
 chmod 700 "$out"
-# One backup.sh per --out at a time (#1108 I1). Rotation deletes the .partial files of "earlier" stamps and old
-# backups, which would destroy the file another run is still writing. The lock is taken before the stack is
-# stopped and held to the end (rotation included); the kernel drops it when this process dies. The lock is on
-# the directory itself, so no file is left in --out. It is not update.sh's .update.lock: update.sh holds that one
-# while it runs this script. Without flock(1) the check is skipped.
 if command -v flock > /dev/null; then
   exec 8< "$out"
   flock -n 8 || die "another backup.sh is running in $out"
@@ -255,14 +230,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The marker is in the encrypted archive, so the sha256 of the backup covers it. It says which checkout made
-# the backup, no more: it is not a signature.
 version_file=$(mktemp "$out/.version.XXXXXX")
 printf 'magnet-backup-format=%s\ncommit=%s\nnewest-migration=%s\n' "$FORMAT" "$commit" "$newest_migration" > "$version_file"
 members+=(files/VERSION)
 mounts+=(-v "$version_file:/backup/files/VERSION:ro")
 
-# tar writes to the pipe, age encrypts it into the .partial file. pipefail fails the run if either fails.
 docker run --rm "${mounts[@]}" "$IMAGE" tar -C /backup -cf - "${members[@]}" | age "${age_args[@]}" -o "$partial"
 [ -s "$partial" ] || die "empty backup"
 mv "$partial" "$final"
@@ -281,14 +253,10 @@ echo "backup: sha256 $sum"
 echo "backup: record this sha256 somewhere that is NOT this server; restore.sh needs it (--sha256) to refuse a swapped file."
 echo "backup: copy it off this server. Restoring needs the age PRIVATE key; do not keep that key here."
 
-# Rotation (#1020, S7 items 17-20). Only here: the new backup is complete (moved from .partial, non-empty, .sha256
-# written). Any failure above exits before this point and deletes nothing.
 BACKUP_RE='^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age$'
 rotate() {
   local f name target="" rec keepers=0 failed=0 cutoff="" soon="" file_stamp too_old over_count
   local recent=0 future=0 expired=0
-  # --max-age-days: a backup whose name stamp sorts before the cutoff stamp is too old (fixed-width UTC stamps
-  # compare as text). A clock that cannot be read leaves the age unknown: rotate nothing.
   if [ -n "$max_age" ]; then
     local now
     now=$(date -u +%s) &&
@@ -299,9 +267,6 @@ rotate() {
       return 1
     fi
   fi
-  # The backup deploy/update.sh --rollback restores: the last pre-update record of OUT/update.log.
-  # A log that exists but cannot be read (mode 000, root-owned, a directory, a dangling link) leaves the target
-  # unknown: rotate nothing rather than delete the backup --rollback needs.
   if [ -e "$out/update.log" ] || [ -L "$out/update.log" ]; then
     local log
     if ! log=$(cat -- "$out/update.log" 2>/dev/null); then
@@ -325,8 +290,6 @@ rotate() {
     too_old=0
     if [ -n "$cutoff" ]; then
       if [[ "$file_stamp" > "$stamp" ]]; then
-        # Dated after this run: the clock ran fast when it was written, or it has been set back since. Its age
-        # cannot be judged, so it is never expired by --max-age-days, and it does not count towards the newest 2.
         if [[ "$file_stamp" > "$soon" ]]; then
           echo "backup: WARNING: $name is dated more than a day in the future; it is NOT expired. Check the clock, then delete it yourself if it is stale" >&2
           future=$((future + 1))
@@ -335,16 +298,13 @@ rotate() {
         fi
       else
         recent=$((recent + 1))
-        # The newest 2 backups (the new one and the one before it) are never expired by age, so a clock that runs
-        # fast cannot leave a single, possibly bad, backup. The cost: after a gap longer than D days the one older
-        # backup is deleted by the next run, not this one.
         if [ "$recent" -gt 2 ] && [[ "$file_stamp" < "$cutoff" ]]; then too_old=1; fi
       fi
     fi
     over_count=0
     if [ -n "$keep" ] && [ "$keepers" -gt "$keep" ]; then over_count=1; fi
     [ "$over_count" -eq 1 ] || [ "$too_old" -eq 1 ] || continue
-    [ "$name" != "$(basename "$final")" ] || continue # never the backup just made, even if the clock went back
+    [ "$name" != "$(basename "$final")" ] || continue
     if [ "$name" = "$target" ]; then
       if [ "$too_old" -eq 0 ]; then
         echo "backup: keeping $name: the pre-update backup of the last update (rollback target)"
@@ -360,14 +320,12 @@ rotate() {
   if [ -n "$max_age" ]; then
     echo "backup: retention $max_age days: $expired expired backup(s) deleted"
     [ "$future" -eq 0 ] || failed=1
-    # A copy with a near-miss name (a .bak, a "(1)", a rename) is not rotated: say so, never delete it.
     while IFS= read -r name; do
       [[ "$name" =~ $BACKUP_RE ]] && continue
       [[ "$name" =~ ^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age\.(sha256|partial)$ ]] && continue
       echo "backup: WARNING: $name looks like a backup but is not named like one, so it is never expired. It may hold secrets: delete it yourself if it is stale" >&2
     done < <(cd "$out" && find . -maxdepth 1 -name 'magnet-backup-*' -printf '%f\n' | sort)
   fi
-  # Leftovers of runs that died: a .partial from an earlier stamp than this run, an old restore working copy.
   while IFS= read -r name; do
     [[ "$name" =~ ^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age\.partial$ ]] || continue
     [ "${name#magnet-backup-}" \< "$stamp" ] || continue

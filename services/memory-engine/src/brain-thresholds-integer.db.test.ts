@@ -1,7 +1,3 @@
-/**
- * BrainAdmin LockThreshold value rules over real Postgres RLS (needs a migrated `DATABASE_URL`;
- * skipped without it): whole-number tunables reject a fraction, the rate accepts one.
- */
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { createPool, withUserContext } from '@magnet/db';

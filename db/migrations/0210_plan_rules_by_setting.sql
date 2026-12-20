@@ -1,41 +1,5 @@
--- Owning component: operational-store (plan rules by setting: when a plan needs approval, how many
--- failed verifies escalate and a review after every wave; additive, idempotent).
--- Every setting is read from runtime.dev_setting (0207) only through its helpers: the agent's row,
--- else the user's row, else the default; a row whose value does not fit its key reads as the
--- default, so a bad row never loosens anything. Reading the store takes no row lock.
--- A. Plan approval. runtime.plan.approval_required stays the one fact every plan function reads;
---    only how it is set changes, through two triggers, and no plan function is rewritten.
---    1. runtime.plan_approval_by_setting, BEFORE INSERT OR UPDATE OF risk, approval_required ON
---       runtime.plan: plan_approval 'always' makes the row need approval; 'never' makes it need
---       none, except an update of a plan already waiting (approval required, not approved), which
---       keeps waiting; 'risky' (the default) keeps what the plan function computed. It never
---       touches approved_at.
---    2. runtime.plan_task_approval_by_setting, AFTER INSERT ON runtime.plan_task: with
---       plan_approval_tasks n above 0 and plan_approval not 'never', a plan that now holds more
---       than n tasks needs approval. It takes the plan row from inside a task insert, which is
---       safe only because every writer of runtime.plan_task already holds that plan row (it
---       locked it, or inserted it in the same call); packages/db/src/plan-rules-by-setting.db.test.ts
---       proves it for every function that inserts a task.
---    A changed mode applies to plans created or changed afterwards. A change of plan_approval from
---    'risky' to 'never' keeps a plan that already waits for approval waiting: on an UPDATE where
---    approval_required is true and approved_at is NULL the trigger leaves approval_required alone.
---    For a risky plan under 'never', the approval clause is stored off in the gate, whatever the
---    agent's gate requirement: the gate is marked reduced and never gets automatic pull-request approval (0211).
--- B. runtime.plan_checks_apply (0181) replaced: a verify escalates at verify_attempts failed
---    attempts (1..10, default 3) instead of 3, and its result gains `attempt_limit`.
--- C. runtime.plan_task_start (0180) replaced: with review_mode 'per_wave', tasks of wave w above
---    1 start only after a recorded review with verdict pass on the commit of the newest wave check
---    of wave w-1: 'plan_wave_unreviewed'. With 'before_ship' (the default) and 'off' nothing changes.
--- Plain helpers and trigger functions are owned by runtime_owner, closed to PUBLIC and granted to
--- nobody; a trigger function runs as the writer, runtime_owner inside every plan function. Every
--- function is SET search_path = pg_catalog, runtime, public, pg_temp: pg_temp last, so no
--- temporary object a caller creates can shadow a name, and every table, type and function is named
--- schema-qualified anyway. A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly
--- one code. Previous-release pods meet the same answers under the default settings.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- A1. The approval of a plan row by plan_approval.
 CREATE OR REPLACE FUNCTION runtime.plan_approval_by_setting() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 DECLARE
@@ -51,7 +15,6 @@ BEGIN
   RETURN NEW;
 END $$;
 
--- A2. A plan with more than plan_approval_tasks tasks needs approval. The caller holds the plan row.
 CREATE OR REPLACE FUNCTION runtime.plan_task_approval_by_setting() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 DECLARE
@@ -73,9 +36,6 @@ BEGIN
   RETURN NULL;
 END $$;
 
--- B. The outcome of a verify on the started tasks p_ids: all done, or one more 'verify_failed'
--- attempt each (it holds no model text). Returns the result of plan_record_checks; escalate
--- counts only tasks left not done, so a pass never escalates on old failures.
 CREATE OR REPLACE FUNCTION runtime.plan_checks_apply(
   p_plan runtime.plan, p_ids text[], p_passed boolean)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -105,9 +65,6 @@ BEGIN
     'plan', runtime.plan_summary(p_plan.id));
 END $$;
 
--- C. plan_task_set, op start: open or blocked tasks become started. The branch is the only model
--- text a start writes, so only a start with a branch marks the task rows. Under review_mode
--- 'per_wave' a wave above 1 waits for a passed review of the lower wave's verified commit.
 CREATE OR REPLACE FUNCTION runtime.plan_task_start(
   p_plan runtime.plan, p_args jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -145,7 +102,6 @@ BEGIN
   WHERE t.plan_id = p_plan.id AND t.user_id = p_plan.user_id AND t.id = ANY (v_ids);
 END $$;
 
--- Ownership and grants: owned by runtime_owner, closed to PUBLIC, granted to nobody.
 DO $$
 DECLARE
   f text;

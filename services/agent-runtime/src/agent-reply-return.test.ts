@@ -38,7 +38,6 @@ describe('agent reply return', () => {
     expect(r.sent).toEqual([
       expect.objectContaining({ recipientAgentId: SENDER, inReplyTo: MESSAGE, hop: 2 }),
     ]);
-    // The return names the answering task's thread: the source message's thread, which woke it.
     expect(r.sent[0]).toMatchObject({ senderThreadId: SOURCE.threadId });
     expect(g.proposals).toHaveLength(1);
     expect(g.proposals[0]).toMatchObject({ destination: `agent:${SENDER}`, taint: [] });
@@ -69,7 +68,6 @@ describe('agent reply return', () => {
     const r = await run({ ...opts, guard: g.guard, archived: [SENDER_THREAD] });
     expect(r.messages).toEqual([]);
     expect(r.events).toEqual([]);
-    // Archived is checked before the Guard is asked: nothing is proposed for a write that is refused.
     expect(g.proposals).toEqual([]);
   });
 
@@ -167,7 +165,6 @@ describe('agent reply return: an approved held return', () => {
     const r = await run({ guard: g.guard, taint: ['web'] });
     expect(droppedReasons(r)).toEqual(['taint_held']);
     expect(await returnApprovedAnswer(r.deps, r.row)).toBe(true);
-    // A replayed approval finds the return already written.
     expect(await returnApprovedAnswer(r.deps, r.row)).toBe(true);
     expect(r.messages).toEqual([
       expect.objectContaining({ sender: A, recipient: SENDER, threadId: SENDER_THREAD }),

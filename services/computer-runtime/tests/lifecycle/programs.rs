@@ -1,6 +1,3 @@
-//! What keeps a VM awake for its background programs, the stops of programs the runtime starts
-//! itself, on a RUNNING VM and on a sleeping one at its next wake, and what a cold boot leaves.
-
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
@@ -19,7 +16,6 @@ use tonic::Code;
 use crate::common::actions::{env, run_tool, start_web, Env};
 use crate::common::{isolated, shared, Fixture, AGENT, USER};
 
-/// One way of making `AGENT`'s programs due to stop.
 type Stop<'a> = Pin<Box<dyn Future<Output = ()> + 'a>>;
 
 const TIMERS: IdleTimers = IdleTimers {
@@ -34,7 +30,6 @@ fn stops(e: &Env<Fixture>) -> Vec<String> {
     stops.map(|c| c.agent_id).collect()
 }
 
-/// The names of the recorded programs (`computer.vm_program`) of the first VM.
 async fn recorded(e: &Env<Fixture>) -> Vec<String> {
     let vm = e.f.store.rows().remove(0);
     let rows = e.vm_programs.list_programs(&vm).await.unwrap();
@@ -69,7 +64,6 @@ fn archive(e: &Env<Fixture>) {
     e.programs.set_should_stop(AGENT, true);
 }
 
-/// `AGENT`'s program, stopped by `reason`, on a RUNNING VM: at the next scan, and only once.
 async fn assert_stops_when_running(reason: fn(&Env<Fixture>) -> Stop<'_>) {
     let e = env();
     start_web(&e).await;
@@ -87,7 +81,6 @@ async fn assert_stops_when_running(reason: fn(&Env<Fixture>) -> Stop<'_>) {
     assert_eq!(stops(&e), [AGENT], "a confirmed stop is not repeated");
 }
 
-/// `AGENT`'s program, stopped by `reason`, on a PAUSED VM: nothing until it wakes.
 async fn assert_stops_at_next_wake(reason: fn(&Env<Fixture>) -> Stop<'_>) {
     let e = env();
     start_web(&e).await;
@@ -253,7 +246,6 @@ async fn a_start_runs_a_pending_stop_first_or_stays_free_to_retry() {
     let inputs = e.desktops.inputs().len();
     move_to_own_vm(&e).await;
     assert!(e.programs.rows()[0].stop_pending);
-    // Back on the shared VM before the scan: the old program must still go, the new one stay.
     let back = Change {
         isolated: false,
         shared_enabled: false,
@@ -310,8 +302,6 @@ async fn a_cold_boot_forgets_the_programs_and_lists_none_without_an_error() {
     let e = env();
     start_web(&e).await;
     delete_agent(&e).await;
-    // As `agent_programs_should_stop` answers for a deleted agent: its recorded program is not
-    // started again after the cold boot.
     archive(&e);
     e.programs.set_unfinished(AGENT, true);
     let vm = e.lifecycle.reset(&shared(USER)).await.unwrap();
@@ -354,7 +344,6 @@ async fn the_sweep_reaches_every_vm_past_one_page() {
     assert_eq!(stops(&e).len(), VMS);
 }
 
-/// A RUNNING shared VM on which `AGENT` started a program, with its idle timer run out.
 async fn idle_vm_with_a_program() -> Env<Fixture> {
     let e = env();
     start_web(&e).await;
@@ -425,7 +414,6 @@ async fn a_read_that_fails_neither_freezes_the_vm_nor_stops_its_programs() {
     assert_eq!(e.lifecycle.idle_tick(&TIMERS).await, 1);
 }
 
-/// Collects the lines a test subscriber writes.
 #[derive(Clone, Default)]
 pub(crate) struct LogLines(Arc<Mutex<Vec<u8>>>);
 
@@ -441,7 +429,6 @@ impl io::Write for LogLines {
 }
 
 impl LogLines {
-    /// Installs a subscriber for the current thread that ends with the returned guard.
     pub(crate) fn capture(&self) -> tracing::subscriber::DefaultGuard {
         let sub = tracing_subscriber::fmt()
             .with_writer({
@@ -454,8 +441,6 @@ impl LogLines {
         tracing::subscriber::set_default(sub)
     }
 
-    /// The captured lines, quotes dropped, that carry the program-record delete message and every
-    /// `field`.
     pub(crate) fn deletes(&self, fields: &[&str]) -> Vec<String> {
         let text = String::from_utf8(self.0.lock().unwrap().clone()).unwrap();
         let text = text.replace('"', "");

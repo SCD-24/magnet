@@ -1,5 +1,3 @@
-//! Tests of `api.rs` against a `UnixListener` standing in for Firecracker.
-
 use tokio::net::UnixListener;
 use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
@@ -7,9 +5,6 @@ use tokio::task::JoinHandle;
 use super::*;
 use crate::driver::DriverErrorKind;
 
-/// Serves one connection: captures the request (head + Content-Length body) into the
-/// receiver, answers `reply` (or nothing when `None`) and, like Firecracker, keeps the
-/// connection open until the task is aborted.
 fn serve_once(
     listener: UnixListener,
     reply: Option<String>,
@@ -128,10 +123,6 @@ async fn snapshot_load_uses_a_file_memory_backend() {
     );
 }
 
-/// The classifier alone (no socket): a 4xx is a verdict on the snapshot only for a vmstate text of
-/// Firecracker v1.17.0; a host fault with the same 400 status, an unknown text and a body without
-/// one are not. Re-check [`REJECTED_SNAPSHOT`] against the new `persist.rs` and `snapshot/mod.rs`
-/// when the pinned Firecracker version changes.
 #[test]
 fn only_a_vmstate_fault_text_is_a_verdict_on_the_snapshot() {
     let reply = |status: u16, message: &str| Response {
@@ -172,10 +163,6 @@ fn only_a_vmstate_fault_text_is_a_verdict_on_the_snapshot() {
     }
 }
 
-/// Firecracker v1.17.0 answers 400 to every failed load. Only a `fault_message` that names a
-/// damaged or incompatible vmstate file marks the snapshot unusable; a host fault, a message
-/// this build does not know, a body without one, a 5xx reply, a silent server and a missing
-/// socket say nothing about the snapshot and stay plain failures.
 #[tokio::test(start_paused = true)]
 async fn only_a_known_snapshot_fault_marks_the_snapshot_unusable() {
     let rejected = DriverErrorKind::SnapshotUnusable(ColdBootReason::SnapshotRejected);
@@ -218,7 +205,6 @@ async fn only_a_known_snapshot_fault_marks_the_snapshot_unusable() {
             fault("400 Bad Request", format!("{load}Invalid snapshot state: No memory region defined.")),
             rejected,
         ),
-        // Host faults Firecracker also answers with 400.
         (
             fault(
                 "400 Bad Request",
@@ -277,7 +263,6 @@ async fn only_a_known_snapshot_fault_marks_the_snapshot_unusable() {
     assert_eq!(err.kind(), DriverErrorKind::Failed, "{err}");
 }
 
-/// Other requests keep their error as a plain failure, whatever the status.
 #[tokio::test]
 async fn a_4xx_reply_to_any_other_request_is_a_plain_failure() {
     let (_dir, listener, client) = setup();

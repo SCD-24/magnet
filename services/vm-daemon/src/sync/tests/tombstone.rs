@@ -1,7 +1,6 @@
 use super::safety::{setgid_refused, skip, SETGID_WHY};
 use super::*;
 
-/// Syncs `rel` as `content`, then deletes it here: the delete reaches the server.
 async fn synced_then_deleted_here(env: &mut Env, rel: &str, content: &str) {
     env.write(rel, content);
     env.settle(written(rel), Some(UID_A)).await;
@@ -15,7 +14,6 @@ async fn synced_then_deleted_here(env: &mut Env, rel: &str, content: &str) {
 async fn a_file_deleted_and_recreated_here_survives_the_pull_of_its_tombstone() {
     let mut env = env();
     synced_then_deleted_here(&mut env, "out/a.json", "{}").await;
-    // The agent writes the same bytes again; a pull runs before that write is handled.
     env.write("out/a.json", "{}");
     env.event(written("out/a.json"), Some(UID_A), 1_000);
     env.syncer.pull().await.unwrap();
@@ -38,7 +36,6 @@ async fn a_relist_replaying_an_old_tombstone_leaves_a_recreated_file_alone() {
     let mut env = env();
     synced_then_deleted_here(&mut env, "a.txt", "same").await;
     env.syncer.pull().await.unwrap();
-    // Recreated with no event seen (the watcher lost it), then the whole feed is listed again.
     env.write("a.txt", "same");
     env.syncer.cursor.clear();
     env.syncer.pull().await.unwrap();
@@ -54,7 +51,6 @@ async fn a_waiting_local_write_keeps_a_synced_file_the_server_deleted() {
     env.fake.server_write("a.txt", "x", AGENT_B);
     env.syncer.pull().await.unwrap();
     env.fake.server_delete("a.txt");
-    // The agent rewrites the same bytes; the pull runs before that write is handled.
     env.write("a.txt", "x");
     env.event(written("a.txt"), Some(UID_A), 1_000);
     assert_eq!(env.syncer.pull().await.unwrap(), 0);
@@ -70,8 +66,6 @@ async fn a_file_moved_over_a_synced_name_survives_a_tombstone_pulled_while_the_m
     env.settle(written("a.txt"), Some(UID_A)).await;
     env.write("r.txt", "same");
     env.settle(written("r.txt"), Some(UID_A)).await;
-    // The user edits a.txt and deletes r.txt while the agent moves a.txt over r.txt: the move
-    // is refused as stale, and the pull it runs lists the tombstone of r.txt.
     env.fake.server_write("a.txt", "edited", AGENT_B);
     env.fake.server_delete("r.txt");
     std::fs::rename(env.path("a.txt"), env.path("r.txt")).unwrap();
@@ -113,8 +107,6 @@ async fn a_write_due_in_the_same_flush_keeps_its_file_from_a_tombstone_pulled_me
     env.settle(written("a.txt"), Some(UID_A)).await;
     env.write("b.txt", "b");
     env.settle(written("b.txt"), Some(UID_A)).await;
-    // The user deletes a.txt and edits b.txt; the agent edits b.txt and rewrites a.txt with the
-    // same bytes. Both writes fall due in one flush: b's push conflicts and pulls the tombstone.
     env.fake.server_delete("a.txt");
     env.fake.server_write("b.txt", "b theirs", AGENT_B);
     env.write("b.txt", "b mine");
@@ -136,7 +128,6 @@ async fn a_tombstone_older_than_the_synced_version_leaves_the_file_alone() {
     env.write("a.txt", "v2");
     env.settle(written("a.txt"), Some(UID_A)).await;
     assert_eq!(env.syncer.known("a.txt").map(|k| k.version), Some(2));
-    // A deletion of version 1 is listed after this VM synced version 2.
     {
         let mut st = env.fake.st.lock().unwrap();
         st.seq += 1;

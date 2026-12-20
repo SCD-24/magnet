@@ -1,5 +1,3 @@
-//! Spawns of room work: the room grant rule, and the rules that still apply in rooms.
-
 use serde_json::{json, Value};
 
 use super::*;
@@ -15,7 +13,6 @@ fn args(tools: &Value) -> Value {
     json!({"brief_sha256": "0", "isolation": null, "name_sha256": "0", "skills": [], "tools": tools})
 }
 
-/// The reason of `check_spawn` of `tools` by a parent holding every tool; `allow` for `None`.
 fn reason_of(tools: &Value, in_room: bool, depth: i32, total: i32) -> String {
     let holds = |_: &str, _: &str| true;
     let facts = SpawnFacts {
@@ -75,7 +72,6 @@ fn depth_and_total_limits_still_refuse_room_work() {
     assert_eq!(reason_of(&none, true, 0, 50), REASON_TOTAL_REACHED);
 }
 
-/// The reason of `check_spawn` of `a` by a parent holding every tool.
 fn reason_of_args(a: &Value, in_room: bool) -> String {
     let holds = |_: &str, _: &str| true;
     let facts = SpawnFacts {
@@ -101,8 +97,6 @@ fn room_work_refuses_the_rooms_delegation_or_message_tool() {
     }
 }
 
-/// #804 I2: a versioned or action-carrying tool id is no tool id; the request is malformed, in
-/// a room or out of it, and the never-grantable check never has to read it as a ref.
 #[test]
 fn a_tool_id_that_is_a_tool_ref_is_refused_as_malformed_in_and_out_of_rooms() {
     let ids = [

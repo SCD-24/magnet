@@ -256,8 +256,6 @@ fn firecracker_requires_its_vars() {
     assert!(err.0.starts_with("FIRECRACKER_"), "{}", err.0);
 }
 
-/// A grow fits the boot's lease deadline with the daemon's wait and the other steps after it, so
-/// it stops itself first, failing as a grow, before the lease would drop it.
 #[test]
 fn the_grow_budget_fits_the_configured_claim_timeout() {
     let grow_timeout = |claim: &'static str| {
@@ -425,7 +423,6 @@ fn wake_limits_follow_the_environment() {
         ..WakeLimits::default()
     };
     assert_eq!(cfg.wake, set);
-    // One variable alone leaves the others at their defaults.
     let one = parse(&[
         ("DATABASE_URL", "postgres://x"),
         ("WAKE_MAX_PENDING_PER_AGENT", "2"),
@@ -448,7 +445,6 @@ fn an_invalid_wake_limit_falls_back_to_its_default_without_failing_startup() {
             assert_eq!(cfg.wake, WakeLimits::default(), "{key}={bad:?}");
         }
     }
-    // A bad value does not spoil a good one next to it.
     let cfg = parse(&[
         ("DATABASE_URL", "postgres://x"),
         ("WAKE_MAX_PENDING_PER_USER", "0"),

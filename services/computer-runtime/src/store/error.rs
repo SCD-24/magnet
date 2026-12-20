@@ -1,15 +1,10 @@
-//! The storage failure every store reports.
-
 use std::fmt;
 
 use tonic::Status;
 
-/// A storage failure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
-    /// An isolated VM was requested for an agent the caller does not own.
     AgentNotOwned,
-    /// The database failed.
     Backend(String),
 }
 

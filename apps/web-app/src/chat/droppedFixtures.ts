@@ -1,17 +1,10 @@
 import type { ApiEvent } from '../api';
 import type { DropReason } from './chatState';
 
-/** Sender task the dropped fixtures name; create it in the thread to place their notes there. */
 export const DROPPED_SENDER_TASK = 'task-sender';
 const WAKE_LIMIT = 10;
 const HOP_LIMIT = 3;
 
-/**
- * An agent.message.dropped event as the stream delivers it, for one drop reason.
- * @param reason - why the message was refused or dropped.
- * @param id - event id; defaults to one derived from the reason.
- * @returns the event.
- */
 export function droppedEvent(reason: string, id = `dropped-${reason}`): ApiEvent {
   return {
     id,
@@ -33,7 +26,6 @@ export function droppedEvent(reason: string, id = `dropped-${reason}`): ApiEvent
   };
 }
 
-/** One dropped event per loop-guard reason, in contract order. */
 export const DROPPED_FIXTURES: Record<DropReason, ApiEvent> = {
   hop_limit: droppedEvent('hop_limit'),
   wake_limit: droppedEvent('wake_limit'),

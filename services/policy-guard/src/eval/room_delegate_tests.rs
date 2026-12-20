@@ -1,5 +1,3 @@
-//! Room delegation evaluation tests.
-
 use serde_json::{json, Value};
 
 use super::super::{AgentMode, Outcome, RiskClass};
@@ -10,7 +8,6 @@ const LEAD: &str = "LEAD";
 const MEMBER: &str = "MEMBER";
 const OUTSIDER: &str = "OUTSIDER";
 
-/// The inputs a test varies; everything else is a fixed untainted normal-mode delegation.
 struct Case {
     sender: &'static str,
     taint: Vec<String>,
@@ -23,7 +20,6 @@ struct Case {
 }
 
 impl Case {
-    /// The lead of a room `[LEAD, MEMBER]` delegating, with an empty `can_delegate_to`.
     fn room() -> Self {
         Self {
             sender: LEAD,
@@ -37,7 +33,6 @@ impl Case {
         }
     }
 
-    /// A delegation outside any room, by a task not delegated from one.
     fn one_to_one() -> Self {
         Self {
             in_room: false,
@@ -165,7 +160,6 @@ fn one_to_one_delegation_is_unchanged() {
 }
 
 impl Case {
-    /// [`may_delegate_to`] of this case's sender, targets and room facts.
     fn may(&self, target: &str) -> bool {
         let room = DelegationRoom {
             lead: self.lead,
@@ -185,7 +179,6 @@ fn may_delegate_to_follows_the_room_rule() {
     assert!(c.may(MEMBER), "lead -> member");
     assert!(!c.may(OUTSIDER), "lead -> non-member");
     assert!(!c.may(LEAD), "lead -> self");
-    // `can_delegate_to` does not widen a room.
     c.targets = vec![OUTSIDER.to_string()];
     assert!(!c.may(OUTSIDER), "room ignores can_delegate_to");
     c.sender = MEMBER;

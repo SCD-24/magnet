@@ -36,7 +36,6 @@ import type { SvidSource } from './spire-svids.js';
 
 const A = '01HZ0000000000000000000000';
 const B = '01HZ0000000000000000000001';
-/** Validity of the generated test SVIDs, in days. */
 const TEST_CERT_DAYS = '1';
 
 interface TestSvid {
@@ -53,7 +52,6 @@ const sources: SvidSource[] = [];
 let httpServer: Http2Server | undefined;
 const sessions: ServerHttp2Session[] = [];
 
-/** A real self-signed X.509 SVID for agent A (SAN spiffe://magnet.local/agent/A), as SPIRE sends it. */
 function mintSvid(name: string): TestSvid {
   const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
   const keyPem = privateKey.export({ format: 'pem', type: 'pkcs8' }).toString();
@@ -89,7 +87,6 @@ function routes(stream: Stream) {
     router.service(DelegatedIdentity, { subscribeToX509SVIDs: stream });
 }
 
-/** Resolves when the request is cancelled: the agent keeps a subscription open. */
 function untilAborted(ctx: HandlerContext): Promise<void> {
   return new Promise((resolve) => ctx.signal.addEventListener('abort', () => resolve()));
 }
@@ -130,7 +127,6 @@ afterAll(() => {
 afterEach(async () => {
   for (const s of sources.splice(0)) s.close();
   vi.useRealTimers();
-  // The client keeps its HTTP/2 session open; close() waits for open sessions.
   for (const session of sessions.splice(0)) session.destroy();
   await new Promise<void>((resolve) =>
     httpServer ? httpServer.close(() => resolve()) : resolve(),

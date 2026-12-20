@@ -6,9 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
-// Guards the GitHub Actions hardening: no persisted checkout token, no PR-controlled value pasted
-// into a shell line, pinned actions, read-only default token, and a fixed list of write scopes.
-
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
@@ -54,7 +51,6 @@ const SHA_PIN = /@[0-9a-f]{40}$/;
 const CHECKOUT = 'actions/checkout@';
 const PATHS_FILTER = 'dorny/paths-filter@';
 
-/** Every step with the file and job it sits in; composite action steps use the job "(action)". */
 const allSteps = (): { file: string; job: string; step: Step }[] => [
   ...workflows.flatMap(({ file, doc }) =>
     Object.entries(doc.jobs).flatMap(([job, j]) =>
@@ -66,10 +62,6 @@ const allSteps = (): { file: string; job: string; step: Step }[] => [
   ),
 ];
 
-// The `changes` jobs keep the persisted token: dorny/paths-filter runs `git fetch origin <before
-// sha>` on push events (src/main.ts and git.ts ensureRefAvailable at the pinned sha 0e4a8c6e) and
-// that fetch needs the credential while the repository is private. They hold only
-// contents: read and pull-requests: read and check out one file.
 const TOKEN_KEEPING_JOBS = [
   'dev-all-smoke.yml#changes',
   'full-stack-e2e.yml#changes',
@@ -78,10 +70,8 @@ const TOKEN_KEEPING_JOBS = [
 ];
 const CHANGES_PERMISSIONS = { contents: 'read', 'pull-requests': 'read' };
 
-// Expressions allowed inside a `run:` script; everything else must go through `env:`.
 const ALLOWED_RUN_EXPRESSIONS = ['${{ github.sha }}', '${{ steps.build.outputs.digest }}'];
 
-// Job-level write scopes, exactly as they are today.
 const EXPECTED_WRITE_SCOPES: Record<string, string[]> = {
   'agent-vm-image.yml#build': ['packages'],
   'deploy.yml#build-images': ['packages'],
@@ -170,13 +160,8 @@ describe('workflow hardening', () => {
   });
 });
 
-// A job that `needs: changes` and is skipped reports "skipped", which a required check counts as a
-// pass. So a scheduled or manual run must switch every gated job on whatever the ref is, or a
-// manual run on a branch passes without running anything. These tests run each workflow's
-// "Resolve outputs" script in bash, the way the runner does.
 const GATED_WORKFLOWS = ['dev-all-smoke.yml', 'full-stack-e2e.yml', 'infra.yml', 'web-e2e.yml'];
 
-/** Runs the resolve script for one event and ref; every filter output is set to `filter`. */
 const resolveOutputs = (
   file: string,
   event: string,

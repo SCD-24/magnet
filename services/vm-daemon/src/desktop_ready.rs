@@ -1,30 +1,18 @@
-//! Waits for a freshly started desktop to be usable. `systemd-run` returns once the unit is
-//! queued, before `desktop-session` has made the VNC unix socket, so a live view opened right
-//! after `EnsureDesktop` would find no listener. The wait polls a connect to the socket through
-//! a [`SocketProbe`], so tests drive it without real time.
-
 use std::time::Duration;
 
 use async_trait::async_trait;
 use tokio::net::UnixStream;
 
-/// Env var holding the cap of the wait, in whole seconds (at least 1).
 pub const READY_SECS_ENV: &str = "VM_DAEMON_DESKTOP_READY_SECS";
-/// Cap of the wait when [`READY_SECS_ENV`] is unset or invalid.
 pub const DEFAULT_READY_SECS: u64 = 20;
-/// Pause between two connects to the socket.
 pub const POLL_INTERVAL: Duration = Duration::from_millis(200);
 
-/// What the wait needs from the outside world: a connect attempt and a pause.
 #[async_trait]
 pub trait SocketProbe: Send + Sync {
-    /// Whether something accepts a connection on the unix socket at `path`.
     async fn accepts(&self, path: &str) -> bool;
-    /// Pauses for `dur` between two attempts.
     async fn pause(&self, dur: Duration);
 }
 
-/// The real probe: connects to the socket and sleeps on the tokio clock.
 #[derive(Debug, Default)]
 pub struct UnixProbe;
 
@@ -39,9 +27,6 @@ impl SocketProbe for UnixProbe {
     }
 }
 
-/// The cap from the raw value of [`READY_SECS_ENV`]. The value must be a whole number of seconds
-/// of at least 1; absent gives the default silently, anything else (`0`, negative, not a
-/// number) gives the default with a warning naming the variable and the bad value.
 #[must_use]
 pub fn ready_timeout(raw: Option<&str>) -> Duration {
     let secs = match raw.map(|v| (v, v.trim().parse::<u64>())) {
@@ -60,9 +45,6 @@ pub fn ready_timeout(raw: Option<&str>) -> Duration {
     Duration::from_secs(secs)
 }
 
-/// Polls `path` every [`POLL_INTERVAL`] until it accepts a connection, for at most `cap` of
-/// pauses. Returns the time paused when it did (zero for a socket that answers at once), `None`
-/// at the cap. The socket is always tried at least once.
 pub async fn wait_ready(probe: &dyn SocketProbe, path: &str, cap: Duration) -> Option<Duration> {
     let mut waited = Duration::ZERO;
     loop {
@@ -77,7 +59,6 @@ pub async fn wait_ready(probe: &dyn SocketProbe, path: &str, cap: Duration) -> O
     }
 }
 
-/// Test probe: answers from the `ready_after`-th connect on and never really pauses.
 #[cfg(test)]
 pub(crate) mod fake {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -92,7 +73,6 @@ pub(crate) mod fake {
     }
 
     impl FakeProbe {
-        /// Refuses the first `ready_after` connects, then accepts.
         pub(crate) fn ready_after(ready_after: usize) -> Arc<Self> {
             Arc::new(Self {
                 ready_after,
@@ -100,12 +80,10 @@ pub(crate) mod fake {
             })
         }
 
-        /// Never accepts.
         pub(crate) fn never() -> Arc<Self> {
             Self::ready_after(usize::MAX)
         }
 
-        /// Connects tried so far.
         pub(crate) fn polls(&self) -> usize {
             self.polls.load(Ordering::SeqCst)
         }
@@ -151,7 +129,6 @@ mod tests {
         assert_eq!(probe.polls() as u128, polls);
     }
 
-    /// Counts the `WARN` events emitted and keeps their rendered fields.
     #[derive(Default)]
     struct WarnLog(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
 
@@ -181,7 +158,6 @@ mod tests {
         fn exit(&self, _: &tracing::span::Id) {}
     }
 
-    /// The cap for `raw` and the fields of every warning logged while computing it.
     fn timeout_and_warnings(raw: Option<&str>) -> (Duration, Vec<String>) {
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let cap = tracing::subscriber::with_default(Capture(seen.clone()), || ready_timeout(raw));

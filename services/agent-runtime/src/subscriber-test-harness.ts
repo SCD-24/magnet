@@ -16,14 +16,12 @@ export const LATER_EVENTS = ['01ARZ3NDEKTSV4RRFFQ69G5FB0', '01ARZ3NDEKTSV4RRFFQ6
 const SAVE_CURSOR_SQL = 'INSERT INTO runtime.subscription_cursor';
 const logger = createLogger('test', 'silent');
 
-/** The room the message's thread is, read on every pass (mutable between passes). */
 export interface FakeRoom {
   lead: string | null;
   archived: boolean;
   members: string[];
 }
 
-/** Rows the room reads of loadRoom answer with; undefined for any other query. */
 function roomRows(text: string, room: FakeRoom | undefined): object[] | undefined {
   if (room === undefined) return undefined;
   if (text.includes('FROM runtime.room WHERE')) {
@@ -43,7 +41,6 @@ export function setup(
     eventIds?: string[];
     listen?: ListenClient;
     room?: FakeRoom;
-    /** The room.paused event id the pause read answers (a function may throw); unset: not paused. */
     paused?: string | (() => string | undefined);
   } = {},
 ) {
@@ -59,7 +56,6 @@ export function setup(
         return id === undefined ? [] : [{ id }];
       }
       if (text.includes('FROM event_log.event')) return rows;
-      // ON CONFLICT DO NOTHING: only the first insert of the (event, agent) task returns a row.
       if (text.startsWith('INSERT INTO runtime.task'))
         return taskInserts++ === 0 ? [{ id: TASK }] : [];
       if (text.startsWith(SAVE_CURSOR_SQL)) cursor = params[1];
@@ -71,7 +67,6 @@ export function setup(
   });
   const notFound = (): Promise<never> => Promise.reject(new ConnectError('x', Code.NotFound));
   const agents = {
-    // The registry answers NotFound for an archived agent, exactly as for an unknown one.
     getAgent: vi.fn(() =>
       archived.agentId === true
         ? notFound()
@@ -130,7 +125,6 @@ export function setup(
   };
 }
 
-/** A LISTEN connection that delivers notifications on demand. */
 export function fakeListen(): ListenClient & { notify(payload: string): void } {
   const emitter = new EventEmitter();
   return {

@@ -1,8 +1,3 @@
-/**
- * Child-process plumbing for the egress gate end-to-end test: builds the two real binaries with
- * cargo, starts them with an explicit environment, keeps their JSON log lines in memory and always
- * kills them. A missing tool or binary throws; nothing here ever skips.
- */
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createServer, connect as netConnect } from 'node:net';
@@ -20,25 +15,16 @@ const READY_MS = 30_000;
 const LOG_TAIL_LINES = 20;
 const LOOPBACK = '127.0.0.1';
 
-/** Paths of the built service binaries. */
 export interface Binaries {
   egressProxy: string;
   policyGuard: string;
 }
 
-/** One parsed tracing line: `target` plus the event's `fields`. */
 export interface LogLine {
   target?: string;
   fields?: Record<string, unknown>;
 }
 
-/**
- * Poll `check` until it returns a value other than undefined or false.
- * @param check - condition; may be async.
- * @param ms - deadline.
- * @param what - named in the timeout error.
- * @returns the condition's value.
- */
 export async function waitUntil<T>(
   check: () => T | undefined | false | Promise<T | undefined | false>,
   ms: number,
@@ -53,10 +39,6 @@ export async function waitUntil<T>(
   }
 }
 
-/**
- * An ephemeral loopback port that was free a moment ago: the binaries take numeric ports only.
- * @returns the port.
- */
 export async function freePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((done, fail) => {
@@ -84,11 +66,6 @@ function requireArtifact(found: Map<string, string>, name: string): string {
   return path;
 }
 
-/**
- * Build both binaries (a no-op when current), so a run never tests a stale one.
- * @returns where cargo put them.
- * @throws Error when cargo is missing or the build fails.
- */
 export async function buildBinaries(): Promise<Binaries> {
   const args = ['build', '--message-format=json', '-p', 'egress-proxy', '-p', 'policy-guard'];
   try {
@@ -119,18 +96,12 @@ function parseLine(line: string): LogLine | undefined {
   }
 }
 
-/** A running service binary and what it has logged so far. */
 export class ServiceProcess {
   private readonly raw: string[] = [];
   private pending = '';
   private exit: string | undefined;
   private readonly finished: Promise<void>;
 
-  /**
-   * @param name - named in errors.
-   * @param child - the spawned process.
-   * @param secrets - removed from any log text placed in an error.
-   */
   constructor(
     readonly name: string,
     private readonly child: ChildProcess,
@@ -157,37 +128,25 @@ export class ServiceProcess {
     this.raw.push(...lines);
   }
 
-  /** @returns every JSON log line so far. */
   logs(): LogLine[] {
     return this.raw.map(parseLine).filter((line) => line !== undefined);
   }
 
-  /** @returns how it exited, or undefined while it runs. */
   exited(): string | undefined {
     return this.exit;
   }
 
-  /** @returns the last log lines with known secrets removed, for an error message. */
   tail(): string {
     const text = this.raw.slice(-LOG_TAIL_LINES).join('\n');
     return this.secrets.reduce((out, secret) => out.replaceAll(secret, '***'), text);
   }
 
-  /** Kill it (idempotent) and wait for the exit. */
   async kill(): Promise<void> {
     if (this.exit === undefined) this.child.kill('SIGKILL');
     await this.finished;
   }
 }
 
-/**
- * Start a binary with exactly `env`: nothing leaks in from the test's own environment.
- * @param name - named in errors.
- * @param bin - executable path.
- * @param env - the whole environment.
- * @param secrets - removed from log text placed in errors.
- * @returns the running process.
- */
 export function startProcess(
   name: string,
   bin: string,
@@ -217,14 +176,6 @@ async function healthy(port: number): Promise<boolean> {
   }
 }
 
-/**
- * Wait for the health endpoint and a listening gRPC port; fails at once when the process dies.
- * @param proc - the process.
- * @param ports - its health and gRPC ports.
- * @param ports.health - health HTTP port.
- * @param ports.grpc - gRPC port.
- * @throws Error naming the exit and the log tail.
- */
 export async function waitReady(
   proc: ServiceProcess,
   ports: { health: number; grpc: number },

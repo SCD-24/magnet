@@ -1,5 +1,3 @@
-//! Tests of background programs: their unit, the cap, and the takeover and broken-desktop gates.
-
 use std::ops::Deref;
 use std::sync::Arc;
 
@@ -24,7 +22,6 @@ pub(super) const LIST: &str =
     "systemctl list-units --all --plain --no-legend magnet-prog-01arz3ndektsv4rrffq69g5faw-";
 pub(super) const RANDOM: &str = "0123456789abcdef";
 
-/// A manager on the vsock transport with the port floor set, and its temp files.
 pub(super) struct Vsock {
     manager: DesktopManager,
     pub(super) floor: String,
@@ -71,13 +68,11 @@ pub(super) async fn vsock_running(host: &Arc<FakeHost>) -> (Vsock, usize) {
     (m, host.lines().len())
 }
 
-/// A line of `systemctl list-units --all --plain --no-legend`, as systemd 252 prints it.
 pub(super) fn unit_line(id: &str, random: &str, name: &str, active: &str, sub: &str) -> String {
     let unit = program_unit_name(id, random, name);
     format!("{unit}.service loaded {active} {sub} program {name}\n")
 }
 
-/// `running` units named `p0`, `p1`... then `exited` units named `done0`, `done1`...
 pub(super) fn listing(running: usize, exited: usize) -> String {
     let run = (0..running).map(|i| unit_line(ID, RANDOM, &format!("p{i}"), "active", "running"));
     let done = (0..exited).map(|i| unit_line(ID, RANDOM, &format!("done{i}"), "active", "exited"));
@@ -92,7 +87,6 @@ pub(super) fn start_args() -> Vec<String> {
     strings(&["web", "python3 -m http.server 41000"])
 }
 
-/// The `systemctl stop` lines run so far.
 pub(super) fn stops(host: &FakeHost) -> Vec<String> {
     let lines = host.lines().into_iter();
     lines.filter(|l| l.starts_with("systemctl stop")).collect()

@@ -1,6 +1,3 @@
-//! Room-chain approval scopes end to end (DB-gated on `DATABASE_URL`): one consumed approval of a
-//! tainted agent message lifts the taint ASK for later messages of the same user, room and chain
-//! to room members, and nothing else.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -23,7 +20,6 @@ async fn propose(h: &Harness, seed: &Seed, req: ActionRequest) -> ActionOutcome 
     propose_action(&h.deps, &seed.agent, req).await.unwrap()
 }
 
-/// The recorded decision `(outcome, reason)` of `decision_id`.
 async fn recorded(seed: &Seed, decision_id: &str) -> (String, String) {
     let mut tx = seed.tx().await;
     let row =
@@ -36,15 +32,12 @@ async fn recorded(seed: &Seed, decision_id: &str) -> (String, String) {
     row
 }
 
-/// Asserts `out` is an ASK for taint and that the stored decision row says the same.
 async fn assert_asks(seed: &Seed, out: &ActionOutcome) {
     assert_eq!(out.outcome(), Outcome::Ask);
     assert_eq!(out.reason, REASON_TAINTED);
     assert_eq!(recorded(seed, &out.decision_id).await.0, "ask");
 }
 
-/// Room `R` (members A,B,C) with a live scope for chain `chain`: A's tainted message to B was
-/// approved and its retry consumed the approval.
 async fn live_scope(pool: &PgPool, chain: &str) -> (Room, Harness, Seed) {
     let room = Room::new(pool.clone()).await;
     let h = Harness::new(Store::from_pool(pool.clone()));
@@ -235,7 +228,6 @@ async fn deny_rule_still_blocks_with_a_live_scope() {
     room.cleanup(&a).await;
 }
 
-/// The `(convertible, not_convertible_reason)` stored on `approval_id`.
 async fn stored_convertibility(seed: &Seed, approval_id: &str) -> (Option<bool>, Option<String>) {
     let mut tx = seed.tx().await;
     let row = sqlx::query_as(

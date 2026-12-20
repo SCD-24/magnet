@@ -4,7 +4,6 @@ import type { CheckState } from './useSelection';
 const CHECK_PATH = 'M3.5 8.5l3 3l6-7';
 const DASH_PATH = 'M4 8h8';
 
-/** The tick or the dash drawn inside the box; nothing when unchecked. */
 function Mark({ state }: { state: CheckState }) {
   if (state === 'false') return null;
   return (
@@ -21,21 +20,12 @@ function Mark({ state }: { state: CheckState }) {
   );
 }
 
-/** Props of SelectBox. */
 export interface SelectBoxProps {
-  /** Accessible name, e.g. `Select report.txt`. */
   label: string;
   state: CheckState;
-  /** Called with whether Shift was held. */
   onToggle: (shift: boolean) => void;
 }
 
-/**
- * A checkbox for selecting rows: a button with role checkbox, so Space and Enter toggle it and
- * select-all can be `mixed`.
- * @param props - label, state and the toggle callback.
- * @returns the checkbox.
- */
 export function SelectBox({ label, state, onToggle }: SelectBoxProps) {
   return (
     <button

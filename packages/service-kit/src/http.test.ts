@@ -44,7 +44,6 @@ async function boot(): Promise<string> {
       try {
         sendJson(res, HTTP_OK, { echo: await readJsonBody(req, LIMIT) });
       } catch (err) {
-        // Let the shared layer map oversized bodies, so its 413 body is asserted.
         if (err instanceof BodyTooLargeError) throw err;
         sendError(res, 400, 'failed', 'request failed');
       }

@@ -1,5 +1,3 @@
-//! End-to-end mTLS tests over a real tonic server using generated certs.
-
 #![allow(clippy::result_large_err)]
 
 use std::sync::{Arc, Mutex};
@@ -332,7 +330,6 @@ async fn client_without_cert_rejected() {
         .ca_certificate(tonic::transport::Certificate::from_pem(ca.ca_pem()))
         .domain_name(TEST_DNS_NAME);
     let err = call(connect(port, tls)).await.unwrap_err();
-    // Handshake must fail at transport level, not via the handler's Unauthenticated.
     assert_ne!(err.code(), tonic::Code::Unauthenticated, "{err:?}");
     assert!(seen.lock().unwrap().is_none());
 }

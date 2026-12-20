@@ -1,23 +1,13 @@
-//! Tests of the working-folder rule: what a confined sub-agent may call, where, and what it may
-//! spawn; and the one rule of a spawn's `repo`.
-
 use serde_json::{json, Value};
 
 use super::{inside, spawn_repo_ok, workspace_check, Confined, WORKSPACE_REFS};
 use crate::eval::{Decision, STAGE_HARD};
 
-/// The working folder of the confined sub-agent.
 const F: &str = "~/.sub-agents/01HZX0000000000000000000AA";
-/// The tool ref of a spawn.
 const SPAWN: &str = "magnet.spawn_subagent";
-/// The refs whose `path` is checked.
 const PATH_REFS: [&str; 3] = ["files@1:write", "files@1:edit", "files@1:delete"];
-/// The refs whose `cwd` is checked.
 const CWD_REFS: [&str; 2] = ["computer@1:exec", "computer@1:run_job"];
 
-/// Every action of the catalogue's `files` and `computer` tools that is not in
-/// [`WORKSPACE_REFS`] (the `riskClasses` of `packages/api-contract/src/first-party-tools.ts`:
-/// `files` has no such action, `computer` has these thirteen).
 const REFUSED_COMPUTER_ACTIONS: [&str; 13] = [
     "start_program",
     "exec_root",
@@ -34,30 +24,25 @@ const REFUSED_COMPUTER_ACTIONS: [&str; 13] = [
     "cancel_wake",
 ];
 
-/// A BLOCK at stage `hard_rules` with `reason`.
 fn refused(reason: &str) -> Decision {
     Decision::block(STAGE_HARD, reason)
 }
 
-/// The verdict for a tool call of a sub-agent confined to [`F`].
 fn call(tool_ref: &str, args: &Value) -> Option<Decision> {
     let confined = Confined { folder: Some(F) };
     workspace_check(Some(confined), false, tool_ref, args)
 }
 
-/// The verdict for a tool call of a confined sub-agent whose folder is not recorded.
 fn call_without_folder(tool_ref: &str, args: &Value) -> Option<Decision> {
     let confined = Confined { folder: None };
     workspace_check(Some(confined), false, tool_ref, args)
 }
 
-/// The verdict for a spawn of a sub-agent confined to [`F`].
 fn spawn(args: &Value) -> Option<Decision> {
     let confined = Confined { folder: Some(F) };
     workspace_check(Some(confined), true, SPAWN, args)
 }
 
-/// Arguments naming `value` as both `path` and `cwd`.
 fn at(value: &str) -> Value {
     json!({"path": value, "cwd": value, "command": "ls"})
 }
@@ -99,7 +84,6 @@ fn every_other_files_or_computer_action_is_refused() {
 
 #[test]
 fn the_refused_list_and_the_allowlist_are_the_whole_catalogue() {
-    // 8 files actions and 21 computer actions (first-party-tools.ts).
     let listed = |tool: &str| {
         WORKSPACE_REFS
             .iter()
@@ -276,7 +260,6 @@ fn an_exec_needs_a_cwd_inside_the_folder() {
     assert_eq!(call("computer@1:exec", &json!({"cwd": F})), None);
 }
 
-/// The shared cases of the one repo rule: each has `repo`, `ok` and `why`.
 const SPAWN_REPO_VECTORS: &str =
     include_str!("../../../../packages/runtime-contracts/src/spawn-repo.vectors.json");
 
@@ -338,8 +321,6 @@ fn a_spawn_repo_follows_the_one_repo_rule() {
     }
 }
 
-/// #804: a confined sub-agent's call whose ref does not parse could name `files` or `computer`
-/// as far as any reader can tell, so it is refused.
 #[test]
 fn a_confined_call_with_an_unparsable_ref_is_refused() {
     for bad in [

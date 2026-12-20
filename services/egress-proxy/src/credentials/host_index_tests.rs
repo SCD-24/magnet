@@ -1,5 +1,3 @@
-//! Host index tests: the shared fixture, malformed documents, and the answer cache.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::credentials::{
@@ -10,7 +8,6 @@ use crate::vm::route_select::{eligible, select, Route};
 
 const FIXTURE: &str = include_str!("../../../../packages/api-contract/src/host-index.fixture.json");
 
-/// Host documents served for `/users/u1/hosts/<name>.rt `: `name` picks the body.
 pub(crate) fn vault_hosts_body(line: &str) -> Option<String> {
     let name = line
         .split("/users/u1/hosts/")
@@ -105,7 +102,6 @@ async fn vault_parses_both_shapes_and_fails_closed_on_malformed() {
     assert_eq!(legacy.len(), 1);
     assert!(legacy[0].agents.is_empty() && legacy[0].prefixes.is_empty());
     assert_eq!(store.host_routes("u1", "none.test").await.unwrap(), vec![]);
-    // The placeholder left when the last route was removed: no route, not an error.
     assert_eq!(store.host_routes("u1", "empty.rt").await.unwrap(), vec![]);
     let eight = store.host_routes("u1", "eight.rt").await.unwrap();
     assert_eq!(eight[0].prefixes.len(), 8);
@@ -150,7 +146,6 @@ async fn host_routes_never_sends_unsafe_segments_to_vault() {
     assert!(log.lock().unwrap().is_empty());
 }
 
-/// Index with one entry (`hit.test`) and one failing host, counting reads.
 #[derive(Default)]
 struct CountingIndex(AtomicUsize);
 
@@ -199,7 +194,6 @@ async fn index_cache_reuses_answers_for_its_ttl_and_never_errors() {
     assert_eq!(reads(), 6, "expired");
 }
 
-/// Serves a fixed route list for `routes.test`, counting reads.
 struct RouteIndex(AtomicUsize);
 
 #[tonic::async_trait]

@@ -118,7 +118,6 @@ describe('agent tools contract', () => {
   });
 
   it('leaves room in one model call for the runtime tools on top of a full agent', () => {
-    // send_agent_message, delegate_task and spawn_subagent
     const runtimeTools = 3;
     expect(AGENT_TOOL_ACTIONS_MAX + runtimeTools).toBeLessThanOrEqual(MODEL_CALL_TOOLS_MAX);
     const all = [...DEFAULT_AGENT_TOOLS, ...OPT_IN_AGENT_TOOLS];

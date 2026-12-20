@@ -230,7 +230,7 @@ describe('json-path selector', () => {
   });
 
   it('caps [*] over an array too large to spread into call arguments', () => {
-    const HUGE = 500_000; // spreading this many items into push() overflows the stack
+    const HUGE = 500_000;
     const doc = { items: new Array<number>(HUGE).fill(1) };
     const sel = selectJson(doc, parseJsonPath('items[*]'));
     expect(sel.found && (sel.value as unknown[]).length).toBe(MAX_MATCHES);

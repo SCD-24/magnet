@@ -26,7 +26,6 @@ const clickTool: AgentTool = {
 const input = { ...base, tools: [execTool, clickTool] };
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/** A model reply with one use of `name` carrying `args`. */
 const use = (name: string, args: object): GenerateResult => ({
   text: '',
   model: 'm',
@@ -143,7 +142,6 @@ describe('exec with_secret closes its secret window when the command ends', () =
       extra,
     );
     expect((await h.acts.runAgentStep(input)).kind).toBe('replied');
-    // Other warnings (the step's own) may be logged; exactly one is the failed close.
     expect(warn.mock.calls.filter((c) => c[1] === 'secret_window.close_failed')).toHaveLength(1);
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({ secret: 'gh-token', error: 'guard unreachable' }),

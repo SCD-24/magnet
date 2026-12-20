@@ -1,6 +1,3 @@
-//! Tests of the pull-request stage: the approval table, the gate rule, `stricter` and the
-//! repository key read from a call's arguments.
-
 use std::collections::HashMap;
 
 use serde_json::{json, Value};
@@ -29,7 +26,6 @@ fn needs_user() -> PrStage {
     }
 }
 
-/// Every context: the six facts as the bits of `0..64`.
 fn contexts() -> impl Iterator<Item = PrCtx> {
     (0u8..64).map(|bits| PrCtx {
         approved: bits & 1 != 0,
@@ -43,7 +39,6 @@ fn contexts() -> impl Iterator<Item = PrCtx> {
 
 const CHOICES: [Option<PrChoice>; 3] = [None, Some(PrChoice::Ask), Some(PrChoice::Auto)];
 
-/// The owner's rules, written as a list of cases in the order the decision states them.
 fn expected(role: PrRole, choice: Option<PrChoice>, c: PrCtx) -> Option<PrStage> {
     let open = role == PrRole::OpenPr;
     let unset = choice.is_none() || (!open && choice == Some(PrChoice::Auto));
@@ -309,8 +304,6 @@ fn key_of(host: &str, args: &Value) -> Option<String> {
     dev_call(&i, args).repo_key
 }
 
-/// The same keys `repoKey` in `packages/api-contract/src/plan.ts` gives the https remote of each
-/// repository (`plan.test.ts` pins the first and the port vectors).
 #[test]
 fn the_repo_key_is_the_one_repo_key_gives_the_https_remote() {
     let vectors = [

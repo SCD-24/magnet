@@ -1,9 +1,3 @@
-/*
- * Shared plumbing of the answer-return E2Es (agent-message-return.e2e.db.test.ts and
- * agent-message-return-approval.e2e.db.test.ts): the stub steps of A (asks @B) and B (answers),
- * the agent.reply events they record, and a scenario that also runs the return subscribers.
- * Never imported by production code (excluded from the build).
- */
 import { withUserContext } from '@magnet/db';
 import { Outcome } from '@magnet/guard-proto';
 import { createLogger } from '@magnet/service-kit';
@@ -40,16 +34,11 @@ import type {
   SubscriberDeps,
 } from '../../../../services/agent-runtime/src/subscriber.js';
 
-/** What A's first task is told; the asker step messages @B only for this text. */
 export const KICKOFF = 'ask B something';
-/** The text of A's follow-up reply, written when A is woken by the returned answer. */
 export const A_FOLLOW_UP = 'A has read the answer';
-/** The text of B's final answer. */
 export const B_ANSWER = 'B answers: 42';
-/** A taint label that makes B's answer a held return when the Guard ASKs about tainted turns. */
 export const TAINT_LABEL = 'web';
 
-/** Live handles of the suite, read lazily because they are created in `beforeAll`. */
 export interface ReturnEnv {
   pools(): E2ePools;
   temporal(): E2eTemporal;
@@ -57,27 +46,20 @@ export interface ReturnEnv {
   kit: ScenarioKit;
 }
 
-/** A return scenario: the base scenario plus a settle that also drains the return subscribers. */
 export interface ReturnScenario {
   s: Scenario;
   settle: () => Promise<void>;
-  /** Cursor name of the held-wake approval subscriber; undefined without `withApprovals`. */
   approvalCursor?: string;
 }
 
-/** Options of {@link ReturnKit.scenarioWithReturns}. */
 export interface ReturnScenarioOptions {
-  /** Also run the held-wake approval subscriber (it returns an answer once its hold is approved). */
   withApprovals?: boolean;
 }
 
-/** Options of {@link ReturnKit.recordingReply}. */
 export interface ReplyOptions {
-  /** Taint labels of the replying round, as the worker records them on the agent.reply event. */
   taint?: readonly string[];
 }
 
-/** Helpers bound to one suite's pools, Temporal environment, Guard stub and scenario kit. */
 export interface ReturnKit {
   writeReply(input: Parameters<StepScript>[0], text: string, opts?: ReplyOptions): Promise<string>;
   recordingReply(base: StepScript, text: string, opts?: ReplyOptions): StepScript;
@@ -96,14 +78,8 @@ export interface ReturnKit {
   ): Promise<{ a: AgentFixture; b: AgentFixture; threadId: string }>;
 }
 
-/** Number of agent.reply events once A's follow-up exists: A's ask, B's answer, A's follow-up. */
 const REPLIES_AT_FOLLOW_UP = 3;
 
-/**
- * Start Temporal with the real DB-backed sendAgentMessage activity (the return E2Es' beforeAll).
- * @param pools - the suite's pools.
- * @param guard - the Policy Guard stub the send activity asks.
- */
 export async function startReturnTemporal(pools: E2ePools, guard: GuardStub): Promise<E2eTemporal> {
   const send = createSendAgentMessage({
     pool: pools.runtime,
@@ -114,14 +90,9 @@ export async function startReturnTemporal(pools: E2ePools, guard: GuardStub): Pr
   return startE2eTemporal({ sendAgentMessage: (input) => send(input) });
 }
 
-/**
- * A Guard stub whose ASK outcomes carry a ULID approval id, as the real Guard's do (the dropped
- * payload's approvalId must be one; createGuardStub's own `approval-<requestId>` is not).
- * @param options - the stub's decision rule.
- */
 export function createUlidApprovalGuard(options: GuardStubOptions = {}): GuardStub {
   const inner = createGuardStub(options);
-  const issued = new Map<string, string>(); // stub approval id -> ULID approval id
+  const issued = new Map<string, string>();
   const stubIdOf = (approvalId: string): string | undefined =>
     [...issued].find(([, id]) => id === approvalId)?.[0];
   return {
@@ -146,13 +117,6 @@ export function createUlidApprovalGuard(options: GuardStubOptions = {}): GuardSt
   };
 }
 
-/**
- * Scope a pool for the held-wake approval subscriber to a set of tenants. Its event read is not
- * a selectEventsSql query, which scopePoolToTenants rejects, so that one read is scoped here;
- * everything else is scoped as in the other subscribers.
- * @param pool - the runtime_service pool.
- * @param userIds - the only tenants whose approvals the subscriber may read.
- */
 export function scopeApprovalPool(pool: pg.Pool, userIds: readonly string[]): pg.Pool {
   const scoped = scopePoolToTenants(pool, userIds);
   const APPROVAL_READ =
@@ -173,9 +137,7 @@ export function scopeApprovalPool(pool: pg.Pool, userIds: readonly string[]): pg
   });
 }
 
-/** Build the return-scenario helpers for one suite. */
 export function createReturnKit(env: ReturnEnv): ReturnKit {
-  /** Insert an agent.reply event as the worker's step does; returns its id. */
   async function writeReply(
     input: Parameters<StepScript>[0],
     text: string,
@@ -195,7 +157,6 @@ export function createReturnKit(env: ReturnEnv): ReturnKit {
     return id;
   }
 
-  /** A step that also records the agent.reply event of the reply it ends with. */
   const recordingReply =
     (base: StepScript, text: string, opts?: ReplyOptions): StepScript =>
     async (input) => {
@@ -204,7 +165,6 @@ export function createReturnKit(env: ReturnEnv): ReturnKit {
       return { ...result, replyEventId: await writeReply(input, text, opts) };
     };
 
-  /** A's step: asks @B once (its first task), then replies; a follow-up task just replies. */
   const askerStep = (b: AgentFixture): StepScript =>
     recordingReply(
       (input) =>
@@ -214,11 +174,9 @@ export function createReturnKit(env: ReturnEnv): ReturnKit {
       A_FOLLOW_UP,
     );
 
-  /** B answers in text only (the auto-return case); `taint` makes the answer a tainted one. */
   const answererStep = (opts?: ReplyOptions): StepScript =>
     recordingReply(repliesWith(), B_ANSWER, opts);
 
-  /** B answers explicitly with send_agent_message in_reply_to the first message, then replies. */
   const explicitStep = (a: AgentFixture): StepScript =>
     recordingReply(async (input) => {
       if (input.resume !== undefined) return repliesWith()(input);
@@ -227,7 +185,6 @@ export function createReturnKit(env: ReturnEnv): ReturnKit {
       return sendsThenReplies([call])(input);
     }, B_ANSWER);
 
-  /** The subscribers of a scenario's tenants: both return routers, and optionally approvals. */
   function returnSubscribers(
     s: Scenario,
     withApprovals: boolean,
@@ -261,12 +218,11 @@ export function createReturnKit(env: ReturnEnv): ReturnKit {
     return { subs, names };
   }
 
-  /** A scenario plus the return subscribers, their cursors primed at now. */
   async function scenarioWithReturns(opts: ReturnScenarioOptions = {}): Promise<ReturnScenario> {
     const s = await env.kit.scenario();
     const { subs, names } = returnSubscribers(s, opts.withApprovals === true);
     env.kit.cursors.push(...names);
-    await Promise.all(subs.map((r) => r.drain())); // seeds the cursors before any event
+    await Promise.all(subs.map((r) => r.drain()));
     const settle = async (): Promise<void> => {
       await s.settle();
       await Promise.all(subs.map((r) => r.drain()));
@@ -275,7 +231,6 @@ export function createReturnKit(env: ReturnEnv): ReturnKit {
     return { s, settle, ...(opts.withApprovals ? { approvalCursor: names[2] } : {}) };
   }
 
-  /** Run until `count` agent.reply events exist, then settle so a wrongly written return shows. */
   async function runToReplies(
     r: ReturnScenario,
     step: StepScript,
@@ -295,7 +250,6 @@ export function createReturnKit(env: ReturnEnv): ReturnKit {
     return { a, b, threadId };
   }
 
-  /** Run until A's follow-up reply exists, then settle. */
   const runToFollowUp = (r: ReturnScenario, step: StepScript) =>
     runToReplies(r, step, REPLIES_AT_FOLLOW_UP);
 

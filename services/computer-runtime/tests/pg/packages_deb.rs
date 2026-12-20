@@ -1,7 +1,3 @@
-//! Local-deb approvals against Postgres (migration 0135): a deb row replaces any row of the same
-//! name, an apt approval never downgrades it, the CHECKs refuse malformed deb columns, rows stay
-//! per user, and the migration applies twice.
-
 use computer_runtime::packages::{DebEntry, LocalDeb, PackageSource, PackageStore};
 
 use crate::common::pg::{env, seed, ulid};

@@ -2,7 +2,6 @@ import { expect, test, type Page } from '@playwright/test';
 import { collectPageErrors, signIn } from './support/a11y';
 import { MENU_TRIGGER, MOCK_URL } from './support/visual';
 
-/** The second agent: not the first shown one (@triage-bot), so the default would not match it. */
 const SECOND_ROW = '@second-bot';
 const SECOND_NAME = 'second-bot';
 const ROOM_TITLE = 'Launch plan';

@@ -1,5 +1,3 @@
-//! Unit tests for the wake shapes: `wake_when`, `list_wakes` and `cancel_wake`.
-
 use serde_json::{json, Value};
 
 use crate::input::{input_of, is_control_free, Input, PROGRAM_NAME_MAX_CHARS};
@@ -8,13 +6,11 @@ use crate::input_wake::{
     WAKE_TIMEOUT_MINUTES_MIN,
 };
 
-// Takes the arguments by value so each case reads as one literal.
 #[allow(clippy::needless_pass_by_value)]
 fn wake_input(action: &str, args: Value) -> Option<Input> {
     input_of(&format!("computer@1:{action}"), &args)
 }
 
-/// The `wake_when` input of `note`, `timeout` and `program`, absent ones as empty strings.
 fn wake_when(note: &str, timeout: &str, program: &str) -> Input {
     Input {
         kind: "wake_when",
@@ -110,9 +106,7 @@ fn list_wakes_takes_no_arguments_or_an_agent_id() {
     assert_eq!(wake_input("list_wakes", extra), None);
 }
 
-/// A canonical agent ULID.
 const AGENT: &str = "01JC00000000000000000000AA";
-/// Values that are not one.
 const BAD_AGENT_IDS: [&str; 6] = [
     "",
     "01jc00000000000000000000aa",

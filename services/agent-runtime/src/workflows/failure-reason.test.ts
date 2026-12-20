@@ -24,7 +24,6 @@ function activityFailure(cause: Error): ActivityFailure {
   );
 }
 
-/** A model gateway failure as agent-worker throws it, after Temporal wraps it. */
 function gatewayFailure(code: string, type: string = WORKER_FAILURE_TYPES.modelGateway) {
   return activityFailure(
     ApplicationFailure.create({
@@ -125,7 +124,6 @@ describe('failureReason', () => {
     });
   });
 
-  /** A gateway refusal as agent-worker throws it: the message carries Connect's code prefix. */
   function refusal(text: string, code: Code = Code.InvalidArgument) {
     const { message } = new ConnectError(text, code);
     return activityFailure(
@@ -154,7 +152,6 @@ describe('failureReason', () => {
   });
 
   it('maps an agent budget stop to budget and names the period and limit', () => {
-    // The details shape agent-worker throws: period, limit and spent in micro-dollars.
     const exceeded = ApplicationFailure.nonRetryable(
       'agent budget exceeded',
       WORKER_FAILURE_TYPES.agentBudgetExceeded,
@@ -216,7 +213,6 @@ describe('failureReason', () => {
   });
 
   describe('upstreamStatus', () => {
-    /** A gateway failure whose details carry `extra` next to the gateway code. */
     function withDetails(extra: Record<string, unknown>, type: string = 'ModelGatewayError') {
       return activityFailure(
         ApplicationFailure.create({

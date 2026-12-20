@@ -10,15 +10,9 @@ const state = {
   messages: [{ role: 'user', blocks: [{ type: 'text', text: 'ask' }] }],
   pending: [],
 };
-/**
- * A deadline `ms` from now on the test server's clock, which the workflow reads as Date.now(). Each
- * earlier test that waited on a result skipped that clock years past the host's, so the host clock
- * would give a deadline that has long passed.
- */
 const fromNow = async (h: Harness, ms: number): Promise<string> =>
   new Date((await h.serverNow()) + ms).toISOString();
 
-/** A step that asks once (question QUESTION, call TU) and replies once it resumes. */
 function asksOnce(h: Harness, expiresAt: string): void {
   h.step.impl = (i: { resume?: unknown }) =>
     Promise.resolve(
@@ -100,7 +94,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
       const waiting = h.statusSeen('awaiting_approval');
       const handle = await h.start();
       await waiting;
-      // Sent together: the test server's clock only skips once the client waits on the result.
       await Promise.all([
         handle.signal('questionAnswered', { questionId: OTHER, optionIds: ['x'] }),
         handle.signal('questionAnswered', { questionId: QUESTION, optionIds: [] }),
@@ -173,7 +166,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
     'uses the answer whose signal lands after the deadline when expireQuestion finds it recorded',
     async () => {
       h.expiry.outcome = 'answered';
-      // Already past: nothing waits on the result yet, so the test server's clock would not move.
       asksOnce(h, await fromNow(h, -60_000));
       const handle = await h.start();
       await vi.waitFor(() => expect(h.expiry.inputs).toHaveLength(1));
@@ -198,7 +190,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow awaiting_question', () => {
   it(
     'counts the question wait toward the wait limit',
     async () => {
-      // Every resume asks again: the workflow must stop at the limit instead of looping.
       const expiresAt = await fromNow(h, -HOUR_MS);
       h.step.impl = () =>
         Promise.resolve({

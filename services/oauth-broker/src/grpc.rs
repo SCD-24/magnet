@@ -1,6 +1,3 @@
-//! The `ConnectionCredentials` gRPC service: caller check, input validation, Vault writes.
-
-// `tonic::Status` is the error type fixed by the generated service trait.
 #![allow(clippy::result_large_err)]
 
 use std::fmt;
@@ -18,14 +15,10 @@ use tonic::{Request, Response, Status};
 
 use crate::vault::{safe_id, ApiKeyRecord, CredentialVault, VaultError};
 
-/// The only workload allowed to call this service.
 pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
-/// Longest accepted host, header name or scheme.
 const MAX_FIELD_LEN: usize = 255;
-/// Longest accepted API key.
 const MAX_VALUE_LEN: usize = 8192;
 
-/// Refuses every workload except the Platform API.
 pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
     if peer.workload() == PLATFORM_API_WORKLOAD {
         Ok(())
@@ -48,7 +41,6 @@ pub(crate) fn ids(user_id: &str, connection_id: &str) -> Result<(), Status> {
     Ok(())
 }
 
-/// True for HTTP token characters (RFC 9110), bounded length, non-empty.
 fn is_token(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MAX_FIELD_LEN
@@ -56,7 +48,6 @@ fn is_token(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b))
 }
 
-/// True for a bare `host` or `host:port`: no scheme, path, userinfo or whitespace.
 fn is_host(s: &str) -> bool {
     !s.is_empty()
         && s.len() <= MAX_FIELD_LEN
@@ -64,7 +55,6 @@ fn is_host(s: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b':'))
 }
 
-/// Header names a connection may never set: hop-by-hop, routing and internal headers.
 const BLOCKED_HEADERS: &[&str] = &[
     "host",
     "content-length",
@@ -79,18 +69,15 @@ const BLOCKED_HEADERS: &[&str] = &[
     "x-execution-token",
 ];
 
-/// True for a blocked header name, case-insensitively, including any `proxy-*` name.
 fn is_blocked_header(s: &str) -> bool {
     let lower = s.to_ascii_lowercase();
     lower.starts_with("proxy-") || BLOCKED_HEADERS.contains(&lower.as_str())
 }
 
-/// True for a non-empty key that is a valid header value without control characters.
 pub(crate) fn is_key(s: &str) -> bool {
     !s.is_empty() && s.len() <= MAX_VALUE_LEN && !s.chars().any(char::is_control)
 }
 
-/// Validates a put request. Errors never echo the key.
 fn validate_put(req: &ConnectionPutApiKeyRequest) -> Result<(), Status> {
     ids(&req.user_id, &req.connection_id)?;
     if !is_host(&req.host) {
@@ -111,7 +98,6 @@ fn validate_put(req: &ConnectionPutApiKeyRequest) -> Result<(), Status> {
     Ok(())
 }
 
-/// Validates a put request into the record stored in Vault: `value` gets the scheme prefix.
 fn api_key_record(req: ConnectionPutApiKeyRequest) -> Result<ApiKeyRecord, Status> {
     validate_put(&req)?;
     let value = if req.scheme.is_empty() {
@@ -133,7 +119,6 @@ pub(crate) fn vault_status(e: VaultError) -> Status {
     }
 }
 
-/// The service implementation over a [`CredentialVault`].
 pub struct Broker {
     vault: Arc<dyn CredentialVault>,
 }
@@ -145,13 +130,11 @@ impl fmt::Debug for Broker {
 }
 
 impl Broker {
-    /// Creates the service writing to `vault`.
     #[must_use]
     pub fn new(vault: Arc<dyn CredentialVault>) -> Self {
         Self { vault }
     }
 
-    /// Wraps the service for a tonic server.
     #[must_use]
     pub fn into_server(self) -> ConnectionCredentialsServer<Self> {
         ConnectionCredentialsServer::new(self)
@@ -283,7 +266,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Installs one global subscriber writing to a per-thread buffer.
     pub(crate) fn capture_logs() {
         static INIT: Once = Once::new();
         INIT.call_once(|| {

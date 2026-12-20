@@ -49,7 +49,6 @@ describe('leaseEndpointOf', () => {
   });
 });
 
-/** requestLease against a canned reply. */
 function ask(reply: Awaited<ReturnType<PostForBody>> | Error, instanceId = INSTANCE_ID) {
   const post = vi.fn<PostForBody>(() =>
     reply instanceof Error ? Promise.reject(reply) : Promise.resolve(reply),
@@ -112,14 +111,12 @@ describe('requestLease', () => {
   });
 });
 
-/** A fake transport: records the call; the test drives the response or the error. */
 function fakeTransport() {
   const req = Object.assign(new EventEmitter(), { end: vi.fn(), destroy: vi.fn() });
   const transport = vi.fn(() => req) as unknown as typeof http.request;
   return { req, transport };
 }
 
-/** A response that emits `chunks` then ends. */
 function respond(req: EventEmitter, status: number, chunks: string[]): void {
   const res = new EventEmitter() as EventEmitter & { statusCode: number };
   res.statusCode = status;

@@ -1,11 +1,3 @@
-/**
- * GET /v1/agents/{id}/usage over real Postgres RLS: exact totals per model, cost_complete cases,
- * isolation across agents and users, the time window, and an EXPLAIN on 100k events showing the
- * event_agent_type_time_idx index is used.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. event_log.event is
- * append-only, so the fixtures (unique ids per run) are never cleaned up.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { AgentUsage } from '@magnet/api-contract';
@@ -24,11 +16,9 @@ const databaseUrl = process.env.DATABASE_URL;
 const HTTP_OK = 200;
 const HTTP_NOT_FOUND = 404;
 const BULK_EVENTS = 100_000;
-/** Seeding 100k rows plus ANALYZE takes ~5 s under a full suite, past Vitest's default. */
 const BULK_TEST_TIMEOUT_MS = 60_000;
 const NOISE_AGENTS = 50;
 const TEST_ROLE = 'platform_api_usage_test';
-/** Role for the API pool: inherits platform_api_reader, as the deployed service role does. */
 const CREATE_ROLE_SQL = `DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '${TEST_ROLE}') THEN
     CREATE ROLE ${TEST_ROLE} NOLOGIN IN ROLE platform_api_reader;
@@ -37,7 +27,6 @@ END $$`;
 const INSERT_EVENT = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
   VALUES ($1, $2, NULL, 'step.model_call', $3, $4, $5, 'agent-worker', 'untrusted')`;
-/** $1 user, $2 agent ids, $3 agent count, $4 row count; a quarter of the rows are not model calls. */
 const INSERT_BULK = `INSERT INTO event_log.event
   (id, agent_id, type, payload, occurred_at, user_id, source, trust)
   SELECT '01' || upper(substr(md5(random()::text || g::text), 1, 24)),
@@ -62,7 +51,6 @@ const figures = (tokens: [number, number, number, number], cost: number) => ({
   ...{ cacheReadTokens: tokens[2], cacheWriteTokens: tokens[3] },
   ...{ costUsdMicros: cost, pricingKnown: true },
 });
-/** A one-call step.model_call as the worker writes it now: top-level totals plus byModel. */
 const priced = (
   model: string,
   at: string,
@@ -76,7 +64,6 @@ const priced = (
     byModel: [{ provider, model, calls: 1, ...figures(tokens, cost) }],
   },
 });
-/** A priced call recorded before byModel existed: top-level fields only (counts as 1 call). */
 const legacyPriced = (
   model: string,
   at: string,
@@ -87,7 +74,6 @@ const legacyPriced = (
   at,
   payload: { model, ...(provider === undefined ? {} : { provider }), ...figures(tokens, cost) },
 });
-/** A step with several provider calls served by two providers (a failover), in one event. */
 const failover = (at: string): Call => ({
   at,
   payload: {
@@ -98,7 +84,6 @@ const failover = (at: string): Call => ({
     ],
   },
 });
-/** A call recorded before cost reporting existed: no cost fields at all. */
 const legacy = (model: string, at: string, input: number, output: number): Call => ({
   at,
   payload: { model, inputTokens: input, outputTokens: output },
@@ -171,7 +156,6 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
       priced('m-alpha', '2025-03-05T10:00:00Z', [100, 10, 5, 1], 1500),
       priced('m-alpha', '2025-03-06T10:00:00Z', [200, 20, 0, 0], 2500),
       priced('m-beta', '2025-03-07T10:00:00Z', [50, 5, 0, 0], 700),
-      // Outside the window: before from, and at the exclusive to.
       priced('m-alpha', '2025-02-28T23:59:59Z', [9999, 9999, 0, 0], 9999),
       priced('m-alpha', '2025-03-31T00:00:00Z', [9999, 9999, 0, 0], 9999),
     ]);
@@ -186,7 +170,6 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
       legacyPriced('m-old', '2025-03-08T10:00:00Z', [3, 1, 0, 0], 30),
       legacy('m-old', '2025-03-09T10:00:00Z', 2, 1),
     ]);
-    // Another tenant's events may carry agent X's id: they must never count for user A.
     await seed(userB, agentX, [
       priced('m-alpha', '2025-03-05T10:00:00Z', [7777, 7777, 0, 0], 7777),
     ]);
@@ -240,9 +223,7 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
       ...[m.provider, m.model, m.calls, m.input_tokens, m.cost_usd_micros, m.cost_complete],
     ]);
     expect(rows).toEqual([
-      // Legacy rows without a provider group under the empty provider; one has no cost.
       ['', 'm-old', 2, 5, 30, false],
-      // 2 failover calls + 1 byModel call + 1 legacy call with a provider.
       ['p-one', 'm-shared', 4, 32, 320, true],
       ['p-two', 'm-shared', 1, 10, 100, true],
     ]);
@@ -274,7 +255,6 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
     expect(asB.totals).toMatchObject({ calls: 1, input_tokens: 7777 });
     const asA = await queryAgentUsage(api, userA, agentX, range);
     expect(asA.totals).toMatchObject({ calls: 3, input_tokens: 350 });
-    // RLS alone hides the other tenant's agent, whatever the query filters on.
     const raw = await withUserContext(api, userA, (c) =>
       c.query('SELECT count(*)::int AS n FROM event_log.event WHERE agent_id = $1', [agentB]),
     );
@@ -293,8 +273,6 @@ describe.skipIf(databaseUrl === undefined)('agent usage API (requires DATABASE_U
       const target = noise[0] ?? '';
       const sql = `EXPLAIN (FORMAT JSON) ${USAGE_SQL}`;
       const plan = await withUserContext(api, bulkUser, async (c) => {
-        // The test asserts the index is usable for this query shape; other files' concurrent
-        // inserts make the planner's cost estimates race, so forbid the sequential scan.
         await c.query('SET LOCAL enable_seqscan = off');
         return c.query<{ 'QUERY PLAN': unknown }>(sql, [
           bulkUser,

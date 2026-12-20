@@ -25,7 +25,6 @@ import type { Call, ToolContext, ToolResultBlock } from './tools.js';
 
 const ULID_A = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const ULID_B = '01BX5ZZKBKACTAV9WEVGEMMVRZ';
-/** The Guard request id passed in; ctx.newRequestId returns ULID_A, so a match proves it was used. */
 const GUARD_REQUEST_ID = '01HZ3NDEKTSV4RRFFQ69G5FAZ0';
 const SECRET_INPUT = { path: '/home/secret-value', token: 'hunter2' };
 const tool = { toolRef: 'files@1', action: 'read' };
@@ -37,7 +36,6 @@ const settled: ToolResultBlock = {
   isError: true,
 };
 
-/** A cancel source the test trips by hand. */
 function cancelSwitch() {
   const abort = new AbortController();
   return {
@@ -104,7 +102,6 @@ describe('recordToolOutcome', () => {
   });
 });
 
-/** Payloads of the event_log rows inserted so far, in insert order, with their type. */
 function insertedEvents(): { type: unknown; payload: Record<string, unknown> }[] {
   return mocks.query.mock.calls
     .filter(([sql]) => typeof sql === 'string' && sql.includes('event_log.event'))
@@ -114,7 +111,6 @@ function insertedEvents(): { type: unknown; payload: Record<string, unknown> }[]
     });
 }
 
-/** The serialized and parsed tool.started payload a call of `toolRef` inserts as it starts. */
 async function startedRow(toolRef: string, input: unknown) {
   mocks.query.mockResolvedValue({ rows: [] });
   const [, action = ''] = toolRef.split(':');
@@ -279,7 +275,6 @@ describe('runToolUses tool.started', () => {
   });
   it('cancelled while resuming an approval: approvals left are cancelled, a parked call gets no row', async () => {
     mocks.query.mockResolvedValue({ rows: [] });
-    // The cancel lands after the first safe point, while A is being proposed.
     let checks = 0;
     const cancel = { signal: new AbortController().signal, requested: () => checks++ > 0 };
     const proposeAction = vi.fn();

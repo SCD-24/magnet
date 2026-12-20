@@ -1,10 +1,3 @@
-/**
- * The offline brain job (brain spec sections 5-7, 11-12). Per enabled user, in one transaction
- * under that user's row-level security: read tool.outcome and signal events as memory_engine_reader,
- * then as brain_writer rebuild base rates, merge lessons, demote by correctness signals, and log
- * what shadow mode would have served.
- * Plain arithmetic, safe to re-run: a run over unchanged events changes nothing.
- */
 import { lookbackFloor, withSystemContext, withUserContext } from '@magnet/db';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -27,52 +20,37 @@ import { BASE_RATE_WINDOW_DAYS, MS_PER_DAY } from './thresholds.js';
 import { loadThresholds } from './thresholds-load.js';
 import { tuneUser } from './tuner-run.js';
 
-/** Most users one run enumerates (brain.list_enabled_users takes a limit and no cursor). */
 export const MAX_USERS_PER_RUN = 10_000;
-/** Most tool.outcome events read per user per run, newest first. */
 export const MAX_OUTCOMES_PER_USER = 50_000;
 
-/** Role that writes the brain tables; it cannot read event_log. */
 const WRITER = 'brain_writer';
-/** Role that reads event_log, narrowed to the six learned types by brain_reader_event_types. */
 const READER = 'memory_engine_reader';
 
 type Mode = 'off' | 'shadow' | 'on';
 type ModeOf = (agentId: string) => Mode;
 
-/** Options for runBrainJob. */
 export interface BrainJobOptions {
   readonly logger: Logger;
-  /** Reference time of the run (default: the wall clock). */
   readonly now?: () => Date;
-  /** Mints row ids (default: ulid). */
   readonly nextId?: () => string;
 }
 
-/** Result of one job run over all enabled users. */
 export interface BrainJobResult {
   readonly users: number;
   readonly failed: number;
 }
 
-/** What one user's run wrote, for the log line. */
 interface UserSummary {
   outcomes: number;
-  /** True when MAX_OUTCOMES_PER_USER cut the read short (the oldest events were left out). */
   capped: boolean;
   baseRates: number;
   lessons: number;
   served: number;
 }
 
-/**
- * Integer check that, like zod 3's .int(), accepts integers above Number.MAX_SAFE_INTEGER
- * (zod 4's .int() rejects them).
- */
 const anyInteger = (n: number): boolean => Number.isInteger(n);
 const INTEGER_MESSAGE = 'Expected integer, received float';
 
-/** Schema of a persisted tool.outcome payload; a row that fails it is skipped by toOutcome. */
 export const payloadSchema = z.object({
   taskId: z.string().min(1),
   agentId: z.string().min(1),
@@ -95,7 +73,6 @@ interface EventRow {
   payload: unknown;
 }
 
-/** A brain.lesson row as LESSONS_SQL aliases it: Lesson fields, with NULL for absent ones. */
 type Absent = 'program' | 'subcommand' | 'deletedAt' | 'lastUsed';
 type LessonRow = Omit<Lesson, Absent | 'evidence'> & {
   [K in Absent]: NonNullable<Lesson[K]> | null;
@@ -115,7 +92,6 @@ const LESSONS_SQL = `SELECT id, tool, program, subcommand, shape_key AS "shapeKe
 const PAUSED_SQL = 'SELECT kind, name, paused, learn_from AS "learnFrom" FROM brain.paused_group';
 const EVIDENCE_SQL = `SELECT lesson_id AS "lessonId", task_id AS "taskId", event_id AS "eventId",
   outcome, occurred_at AS "occurredAt" FROM brain.lesson_evidence ORDER BY occurred_at, event_id`;
-// Base rates are derived data: each run replaces the user's set (same events, same rows).
 const DELETE_RATES_SQL = 'DELETE FROM brain.base_rate';
 const INSERT_RATES_SQL = `INSERT INTO brain.base_rate (user_id, key_level, key, window_start,
     observations, successes, duration_ms_p50, result_bytes_p50)
@@ -134,12 +110,10 @@ const SAVE_CURSOR_SQL = `INSERT INTO brain.job_state (user_id, last_event_id) VA
   WHERE job_state.last_event_id IS DISTINCT FROM
     GREATEST(job_state.last_event_id, EXCLUDED.last_event_id)`;
 
-/** SET LOCAL ROLE to one of the two fixed job roles; never interpolates outside input. */
 async function asRole(c: pg.PoolClient, role: typeof WRITER | typeof READER): Promise<void> {
   await c.query(`SET LOCAL ROLE ${role}`);
 }
 
-/** Users with any mode but off, across tenants (SECURITY DEFINER; app.user_id plays no part). */
 async function listEnabledUsers(pool: pg.Pool): Promise<string[]> {
   return withSystemContext(pool, async (c) => {
     await asRole(c, WRITER);
@@ -151,7 +125,6 @@ async function listEnabledUsers(pool: pg.Pool): Promise<string[]> {
   });
 }
 
-/** Effective mode of an agent: its own setting, else the user default, else off. */
 async function loadModes(c: pg.PoolClient): Promise<ModeOf> {
   const res = await c.query<{ agent_id: string | null; mode: Mode }>(
     'SELECT agent_id, mode FROM brain.setting',
@@ -233,13 +206,11 @@ async function writeServes(c: pg.PoolClient, run: UserRun, serves: readonly Shad
   ]);
 }
 
-/** Earlier rows of these tasks, so the per-task and per-block limits hold across runs. */
 async function loadServed(c: pg.PoolClient, taskIds: readonly string[]): Promise<PriorServe[]> {
   const res = await c.query<PriorServe>(SERVED_SQL, [[...new Set(taskIds)]]);
   return res.rows;
 }
 
-/** Shadow-mode outcomes new since the cursor (with the ULID commit-order lookback). */
 function replaySet(outcomes: readonly ShadowOutcome[], modeOf: ModeOf, cursor: string | null) {
   const floor = lookbackFloor(cursor);
   return outcomes.filter(
@@ -263,7 +234,6 @@ async function learn(c: pg.PoolClient, run: UserRun, sources: Sources) {
   return { lessons, rates: rates.size, written, paused: stored.paused };
 }
 
-/** Takes the per-user job lock (so replicas never interleave); loads modes, thresholds, cursor. */
 async function begin(c: pg.PoolClient, run: UserRun) {
   await asRole(c, WRITER);
   const lockKey = `brain.job:${run.userId}`;
@@ -295,10 +265,8 @@ async function runUser(c: pg.PoolClient, base: UserRun, logger: Logger): Promise
   const read = await readOutcomes(c, run, learnFrom);
   const rows = await readSignalRows(c, run, learnFrom);
   await asRole(c, WRITER);
-  // While an agent is off nothing is learned from it (spec section 11).
   const learned = read.outcomes.filter((o) => modeOf(o.agentId) !== 'off');
   const { rates, written, ...after } = await learn(c, run, { rows, actions: learned, cursor });
-  // Roll-ups after the lessons are written; replay then sees the parents and their marks.
   const marked = await rollUp(c, run, after, learned);
   await connect(c, run, { ...after, lessons: marked }, learned);
   const replay = replaySet(learned, modeOf, cursor);
@@ -309,7 +277,6 @@ async function runUser(c: pg.PoolClient, base: UserRun, logger: Logger): Promise
   return { outcomes: read.rows, capped, baseRates: rates, lessons: written, served };
 }
 
-/** One user's run in its own transaction; a failure is logged and rolled back, never thrown. */
 async function runOne(pool: pg.Pool, run: UserRun, logger: Logger): Promise<boolean> {
   const { userId } = run;
   try {
@@ -323,14 +290,6 @@ async function runOne(pool: pg.Pool, run: UserRun, logger: Logger): Promise<bool
   }
 }
 
-/**
- * Run the brain job once over every user with a mode other than off. Each user runs in its own
- * transaction under that user's RLS context; a user that fails is logged and rolled back, and the
- * others still run.
- * @param pool - pool whose login can SET ROLE to brain_writer and memory_engine_reader.
- * @param options - logger, clock and id source.
- * @returns how many users ran and how many failed.
- */
 export async function runBrainJob(
   pool: pg.Pool,
   options: BrainJobOptions,

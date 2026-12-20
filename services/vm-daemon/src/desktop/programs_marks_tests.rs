@@ -1,6 +1,3 @@
-//! `program_log_marks`: file metadata of program logs, read as the agent, never following a
-//! symlink, and never the content.
-
 use super::programs_marks::{ProgramLogMark, LOG_MARKS_MAX_NAMES, MARKS_READER};
 use super::programs_tests::{vsock, ID};
 use super::session_tests::{healthy_host, strings, AGENT};
@@ -149,7 +146,6 @@ async fn bad_agents_and_names_are_refused_before_any_command() {
     assert_eq!(ID, ID.to_ascii_lowercase());
 }
 
-/// Runs the real reader script with `/bin/sh` over `paths`.
 fn run_reader(paths: &[&std::path::Path]) -> Vec<String> {
     let out = std::process::Command::new("/bin/sh")
         .args(["-c", MARKS_READER, "program"])

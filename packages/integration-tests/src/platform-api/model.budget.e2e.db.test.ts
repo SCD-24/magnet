@@ -1,12 +1,3 @@
-/**
- * Spend budget enforcement end to end on real Postgres (#260): the real model gateway with a stub
- * priced provider, the worker's real `runAgentStep`, and the real `GET/PUT /v1/agents/{id}/budget`
- * and `GET /v1/agents/{id}/usage` routes.
- *
- * A step is suspended after a priced call and resumed; the limit crossed by that call stops the
- * next gateway call (per-call enforcement), the calls made before the stop are still recorded, and
- * the usage and budget endpoints report the same spend. Needs a migrated DATABASE_URL.
- */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ulid } from 'ulid';
 import {
@@ -20,7 +11,6 @@ import type { E2E, E2EUser, StepRun } from './model-e2e-harness.js';
 
 const HTTP_OK = 200;
 const SONNET = 'anthropic/claude-sonnet-4.5';
-/** $3 / $15 per million tokens = 3 / 15 micro-dollars per token. */
 const INPUT_MICROS_PER_TOKEN = 3;
 const OUTPUT_MICROS_PER_TOKEN = 15;
 const FIRST_CALL = { inputTokens: 1000, outputTokens: 500 };
@@ -65,7 +55,6 @@ describe.skipIf(!process.env.DATABASE_URL)('agent spend budget enforcement', () 
     e2e.reset();
   });
 
-  /** A user whose agent is pinned to the priced OpenRouter model and has the given daily limit. */
   const userWithLimit = async (dailyLimit: number): Promise<E2EUser> => {
     const user = await e2e.signIn();
     expect((await e2e.connectKey(user, 'openrouter', `sk-openrouter-${ulid()}`)).status).toBe(
@@ -91,7 +80,6 @@ describe.skipIf(!process.env.DATABASE_URL)('agent spend budget enforcement', () 
     return user;
   };
 
-  /** Run the first call of a step; it suspends on an agent message after one priced gateway call. */
   const firstRound = async (user: E2EUser): Promise<StepRun> => {
     e2e.provider.script('openrouter', { ...FIRST_CALL, toolCall }, { ...SECOND_CALL });
     const first = await e2e.runStep(user, { tools: [messageTool] });
@@ -115,7 +103,6 @@ describe.skipIf(!process.env.DATABASE_URL)('agent spend budget enforcement', () 
     const second = await resume(user, first);
 
     expect(second.error).toMatchObject({ type: BUDGET_EXCEEDED });
-    // Only the first call reached the provider; the second was stopped before the gateway.
     expect(e2e.provider.calls('openrouter', 'generate')).toHaveLength(1);
 
     const usage = await e2e.usage(user);
@@ -156,7 +143,6 @@ describe.skipIf(!process.env.DATABASE_URL)('agent spend budget enforcement', () 
 
     const total = FIRST_COST + SECOND_COST;
     const usage = await e2e.usage(user);
-    // One step, two provider calls (one before the suspension, one after the resume).
     expect(usage.totals).toMatchObject({ calls: 2, cost_usd_micros: total, cost_complete: true });
     expect(usage.by_model).toHaveLength(1);
     expect(usage.by_model[0]).toMatchObject({ provider: 'openrouter', calls: 2 });

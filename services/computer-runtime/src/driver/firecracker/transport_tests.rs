@@ -1,8 +1,3 @@
-//! The transport contract ([`crate::driver::transport::contract`]) run against
-//! [`FirecrackerTransport`], through the trait seam only: the rig below is the Firecracker side
-//! of the cases, a stand-in vsock muxer per VM (as `vsock_tests.rs` has) and a jailed config
-//! whose "jailer" is the test's own uid, so the restriction can be checked for real.
-
 use std::collections::HashMap;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::sync::{Arc, Mutex};
@@ -17,10 +12,8 @@ use super::super::layout::VmLayout;
 use super::*;
 use crate::driver::transport::contract::{contract_tests, read_line, Rig, Service, Task};
 
-/// The services of one VM's guest, by guest port.
 type Services = Arc<Mutex<HashMap<u32, Service>>>;
 
-/// A jailed Firecracker host under a temporary directory, with a stand-in muxer per booted VM.
 struct FirecrackerRig {
     cfg: FirecrackerConfig,
     transport: FirecrackerTransport,
@@ -35,9 +28,6 @@ impl FirecrackerRig {
     }
 }
 
-/// One muxer connection: reads `CONNECT <port>\n`; a port with no service is closed unanswered
-/// (what Firecracker does when the guest does not listen), a [`Service::Silent`] one is held
-/// open without a reply, an [`Service::Echo`] one gets `OK 1\n`, its greeting and an echo.
 async fn answer(mut stream: UnixStream, services: Services) {
     let line = read_line(&mut stream).await;
     let text = String::from_utf8_lossy(&line);
@@ -130,7 +120,6 @@ impl Rig for FirecrackerRig {
 
 contract_tests!(FirecrackerRig);
 
-/// The dial refuses a symlink at the vsock socket, and does not follow it.
 #[tokio::test]
 async fn preflight_refuses_what_is_not_a_socket() {
     let rig = FirecrackerRig::start();

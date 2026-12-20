@@ -15,7 +15,6 @@ import { migrate, migrationsDir } from './migrate.js';
 
 const RLS_VIOLATION = '42501';
 const MIGRATION_FILE = '0064_tool_grants.sql';
-/** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const GRANT_SQL = `INSERT INTO policy."grant" (agent_id, tool_id, mode, user_id)
   VALUES ($1, $2, 'allow', $3)`;
@@ -24,7 +23,6 @@ const RULE_SQL = `INSERT INTO policy.policy_rule
   VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)`;
 const MAILER_RISK = { read: 'read', send: 'write-reversible' };
 
-/** Conditions of a per-action rule, as the registry writes them. */
 const toolRef = (toolId: string, action: string): string =>
   JSON.stringify({ tool_ref: `${toolId}@*:${action}` });
 
@@ -57,7 +55,6 @@ describe.skipIf(!dbUrl)('tool grants migration 0064 (integration)', () => {
     }
   }
 
-  /** Registers a tool owned by `owner` (as tool-mcp-registry does); returns its ULID id. */
   async function registerTool(owner: string, risk: object = MAILER_RISK): Promise<string> {
     const id = randomUlid();
     await asRole('tool_registry_service', owner);
@@ -75,7 +72,6 @@ describe.skipIf(!dbUrl)('tool grants migration 0064 (integration)', () => {
     return id;
   }
 
-  /** Inserts a rule as the current role. */
   function rule(args: {
     user?: string;
     scope?: string;
@@ -217,7 +213,6 @@ describe.skipIf(!dbUrl)('tool grants migration 0064 (integration)', () => {
     });
   });
 
-  /** Creates the owner user row and an agent whose active definition (2) allows `tools`. */
   async function createAgent(status: string, tools: object[]): Promise<string> {
     const agent = randomUlid();
     await c.query('RESET ROLE');

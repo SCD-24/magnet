@@ -1,10 +1,3 @@
-/**
- * First-agent bootstrap against real Postgres RLS and the real agent-registry handlers.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. Covers the concurrent
- * first-load race, no re-create after every agent is gone, cross-user isolation and the retry
- * route.
- */
 import { createClient } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
@@ -137,8 +130,6 @@ describe.skipIf(!hasDb)('first-agent bootstrap against Postgres (requires DATABA
     await Promise.all([registryPool?.end(), apiPool?.end()]);
   });
 
-  // No cleanup: agent_definition rows are undeletable (0011); handles are unique per run.
-
   it('parallel first loads create exactly one Assistant, set as the default', async () => {
     const results = await Promise.all(Array.from({ length: RACERS }, () => me('a')));
     const created = results.filter((r) => r.agentBootstrap === 'created');
@@ -208,7 +199,6 @@ describe.skipIf(!hasDb)('first-agent bootstrap against Postgres (requires DATABA
     const idsB = await agentIds('b');
     expect(idsB).toHaveLength(1);
     expect(idsB).not.toContain((await agentIds('a'))[0]);
-    // User A cannot read B's marker through RLS.
     const seen = await withUserContext(apiPool, users.a.id, (c) =>
       c.query('SELECT 1 FROM runtime.agent_bootstrap WHERE user_id = $1', [users.b.id]),
     );

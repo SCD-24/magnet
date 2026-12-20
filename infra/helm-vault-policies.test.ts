@@ -6,11 +6,6 @@ import Ajv from 'ajv';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #819 (ADR 0002), Helm slice: per-service Vault policies ship with the chart and an opt-in render check
- * refuses one VAULT_TOKEN shared by two services. The static part needs no helm; the render part runs
- * when helm and the built chart dependencies are present (required in CI). Nothing here talks to a Vault.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -66,7 +61,6 @@ describe('static wiring (no helm needed)', () => {
     expect(read('docs/release-notes.md')).toContain(
       '## Helm: retiring a shared Vault token (#819)',
     );
-    // No template or hook may carry a Vault admin credential or call the Vault API: the chart stays token-free.
     const templates = join(chart, 'templates');
     const files = [templates, join(templates, 'hooks')].flatMap((dir) =>
       readdirSync(dir)

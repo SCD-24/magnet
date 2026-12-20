@@ -15,10 +15,8 @@ const APPROVE_URL = `/v1/plans/${PLAN}/approve`;
 const CLEAR_URL = `/v1/plans/${PLAN}/risk/clear`;
 const ACK_URL = `/v1/plans/${PLAN}/findings/${FINDING}/acknowledge`;
 
-/** A refusal as the pg driver raises it for RAISE EXCEPTION. */
 const refusal = (message: string) => Object.assign(new Error(message), { code: 'P0001' });
 
-/** A pool whose plan function call answers `fn` (an Error rejects). */
 function pool(fn: () => unknown = () => [{}]) {
   return fakePool({ handler: (sql) => (sql.includes('SELECT runtime.plan_') ? fn() : undefined) });
 }
@@ -48,7 +46,6 @@ async function call(p: ReturnType<typeof fakePool>, url: string, body: unknown) 
   };
 }
 
-/** The plan function calls, with the statements around them. */
 const fnCalls = (p: ReturnType<typeof fakePool>) =>
   p.calls.filter((c) => c.sql.startsWith('SELECT runtime.plan_'));
 

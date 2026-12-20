@@ -1,7 +1,3 @@
-//! `run_job` on the action path: it is tracked like a start (owner row, keep-awake time past its
-//! minutes) but never recorded for a replay nor counted as a restart; minutes above the
-//! deployment's maximum and a VM off the target image refuse it before the claim.
-
 use super::*;
 use common::actions::{run_tool, run_tool_decided, signed_request, Call, Env, TASK};
 use computer_runtime::config::KeepAwakeLimits;
@@ -15,18 +11,14 @@ use tonic::Status;
 const RUN_JOB: &str = "computer@1:run_job";
 const EXEC: &str = "computer@1:exec";
 const START: &str = "computer@1:start_program";
-/// The image version a deploy moved the target to, after the VM booted from `common::IMAGE`.
 const TARGET: &str = "img-2";
-/// What the fake daemon answers to a `run_job` (`FAKE_JOB_RESULT`).
 const JOB_RESULT: &[u8] = br#"{"name":"web","running":true,"job":true,"minutes":30}"#;
-/// Seconds a job's keep-awake row holds past its minutes.
 const HOLD_MARGIN_S: i64 = 120;
 
 fn job_args(minutes: i64) -> Value {
     json!({ "name": "web", "command": "make build", "minutes": minutes })
 }
 
-/// An action `Env` with `limits`, and the store of its keep-awake rows.
 fn job_env(limits: KeepAwakeLimits) -> (Env<Fixture>, Arc<MemKeepAwake>) {
     let mut e = env();
     let store = e.f.store.clone();
@@ -54,7 +46,6 @@ fn default_env() -> (Env<Fixture>, Arc<MemKeepAwake>) {
     job_env(KeepAwakeLimits::default())
 }
 
-/// Runs `tool` with `args` under a decision of its own; the error and that decision's id.
 async fn refused(e: &Env<Fixture>, tool: &str, args: Value) -> (Status, String) {
     let decision_id = ulid::Ulid::generate().to_string();
     e.actions.add_decision(USER, &decision_id, decision());
@@ -116,8 +107,6 @@ async fn a_run_job_is_never_recorded_for_replay_nor_counted_as_a_restart() {
     let vm = e.f.store.rows().remove(0);
     assert_eq!(e.vm_programs.list_programs(&vm).await.unwrap(), []);
 
-    // With a recorded program of the same name, a job decided as a continuation restart would
-    // bump that program's restart count if it were counted.
     let start = json!({ "name": "web", "command": "python3 -m http.server" });
     run_tool(&e, START, start).await.unwrap();
     let restart = Decision {
@@ -178,7 +167,6 @@ async fn during_a_user_hold_a_run_job_is_refused_like_a_start_program() {
 async fn off_the_target_image_a_run_job_and_an_exec_with_options_are_refused_before_the_claim() {
     let (mut e, _) = default_env();
     run(&e, &request()).await.unwrap();
-    // The same stores and VM, now behind a lifecycle whose target image moved on.
     e.lifecycle = Arc::new(
         Lifecycle::new(
             e.f.store.clone(),

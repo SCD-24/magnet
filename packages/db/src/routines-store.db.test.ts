@@ -29,7 +29,6 @@ const agentAuthor = `agent:${a1}` as const;
 
 const asStore = (c: pg.Client): pg.PoolClient => c as unknown as pg.PoolClient;
 
-/** Seed user A with agents a1 and a2, user B with agent b1, and enter A's context. */
 async function seed(c: pg.Client): Promise<pg.PoolClient> {
   await asTenant(c, A);
   await c.query(USER_SQL, [A, `rs-${A}`]);
@@ -61,10 +60,6 @@ const roomEmpty = fixture('RE');
 const roomB = fixture('RB');
 const roomArchived = fixture('RR');
 
-/**
- * Seed as {@link seed}, plus A's room with a1 in it, A's room without a1 and B's room with b1, then
- * act as platform_api_routines (the role platform-api writes routines with) in A's context.
- */
 async function seedRooms(c: pg.Client): Promise<pg.PoolClient> {
   await seed(c);
   await c.query(ROOM_SQL, [roomA, A]);
@@ -229,14 +224,12 @@ describe.skipIf(!dbUrl)('routines store (integration)', () => {
         expect(await pausedBy(c, made.id)).toBeNull();
         await updateRoutine(s, { ...base, patch: { enabled: false }, promptAuthor: 'user' });
         expect(await pausedBy(c, made.id)).toBe('user');
-        // a later edit by an agent does not take over the pause
         await updateRoutine(s, { ...base, patch: { name: 'x' }, promptAuthor: agentAuthor });
         expect(await pausedBy(c, made.id)).toBe('user');
         await updateRoutine(s, { ...base, patch: { enabled: true }, promptAuthor: 'user' });
         expect(await pausedBy(c, made.id)).toBeNull();
         await updateRoutine(s, { ...base, patch: { enabled: false }, promptAuthor: agentAuthor });
         expect(await pausedBy(c, made.id)).toBe(agentAuthor);
-        // the user pausing it again takes over an agent's pause; an agent never takes over the user's
         const off = { ...base, patch: { enabled: false } };
         await updateRoutine(s, { ...off, promptAuthor: 'user' });
         expect(await pausedBy(c, made.id)).toBe('user');
@@ -273,10 +266,8 @@ describe.skipIf(!dbUrl)('routines store (integration)', () => {
           (await c.query('SELECT enabled FROM scheduling.routine WHERE id = $1', [made.id])).rows[0]
             .enabled,
         ).toBe(false);
-        // paused before the column existed: the pauser is unknown, so it counts as the user's
         await c.query('UPDATE scheduling.routine SET paused_by = NULL WHERE id = $1', [made.id]);
         expect(await codeOf(updateRoutine(s, resume))).toBe('paused_by_user');
-        // the user can resume it, and an attended agent run too
         const back = await updateRoutine(s, { ...base, promptAuthor: 'user' });
         expect(back.enabled).toBe(true);
       });

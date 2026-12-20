@@ -5,17 +5,9 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
-// Guards the contribution policy: the agreement text changes only on purpose, the sentence a
-// contributor posts is the same in every document, links resolve, and no workflow reacts to
-// comments (agreements are checked by hand, see docs/conventions/outside-contributions.md).
-
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (rel: string): string => readFileSync(join(ROOT, rel), 'utf8');
 
-/**
- * sha256 of CLA.md. Change it only together with the `Agreement version` line, and only after the
- * new text has been legally reviewed.
- */
 const CLA_SHA256 = '1feeffc4f826822949a6c6f976f0969f41779a9c9450b13b6dd71b5797b9786d';
 
 const SENTENCE_DOCS = ['CLA.md', 'CONTRIBUTING.md', 'docs/conventions/outside-contributions.md'];
@@ -30,7 +22,6 @@ const LINK_DOCS = [
   '.github/pull_request_template.md',
 ];
 
-/** The anchor GitHub gives a heading: lower case, punctuation dropped, spaces to hyphens. */
 const slug = (heading: string): string =>
   heading
     .trim()
@@ -41,7 +32,6 @@ const slug = (heading: string): string =>
 const anchors = (markdown: string): Set<string> =>
   new Set([...markdown.matchAll(/^#{1,6}\s+(.+?)\s*$/gm)].map((m) => slug(m[1] ?? '')));
 
-/** Relative link targets of a document that do not resolve to a file, or to a heading in it. */
 function brokenLinks(doc: string): string[] {
   const broken: string[] = [];
   for (const [, target = ''] of read(doc).matchAll(/\]\(([^)\s]+)\)/g)) {

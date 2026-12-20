@@ -104,7 +104,6 @@ describe.skipIf(!DATABASE_URL)('goal author of a routine task (postgres, #897)',
       const userId = newUser();
       await insertRoutine(seed, { userId, agentId: ulid(), cron: '0 * * * *' });
       await sync();
-      // As the trigger of a routine synced before 0226: the author column is NULL.
       await execAs(
         pool,
         userId,
@@ -113,7 +112,6 @@ describe.skipIf(!DATABASE_URL)('goal author of a routine task (postgres, #897)',
       );
       await fire(FIRE_AT);
       expect(await taskAuthors(userId)).toEqual([{ goal: 'run the routine', goal_author: null }]);
-      // The next sync fills it, so the following run is stamped.
       await setTaskStatus(seed, userId, 'done');
       await sync();
       await execAs(

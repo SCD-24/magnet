@@ -1,9 +1,3 @@
-/**
- * Shared-files API end to end over real Postgres RLS (in-memory object store).
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. It runs in the DB CI
- * job (issue #126).
- */
 import { withUserContext } from '@magnet/db';
 import { WebSocket } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,7 +11,6 @@ const FILE_BYTES = 600;
 const SETUP_DEADLINE_MS = 30_000;
 const LISTEN_POLL_MS = 50;
 const STREAM_TEST_TIMEOUT_MS = SETUP_DEADLINE_MS * 2;
-/** This harness's hub only: other files' hubs run the same LISTEN, so match by application_name. */
 const LISTEN_ACTIVE_SQL = `SELECT 1 FROM pg_stat_activity
   WHERE query = 'LISTEN event_log' AND state = 'idle' AND application_name = $1`;
 
@@ -54,7 +47,6 @@ describe.skipIf(databaseUrl === undefined)('shared files API (requires DATABASE_
     fetch(`${h.base}${path}`, {
       method,
       headers: { authorization: 'Bearer good-a', ...init.headers },
-      // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); the body type of Node fetch RequestInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and that BufferSource align.
       ...(init.body === undefined ? {} : { body: init.body as RequestInit['body'] }),
     });
 
@@ -177,7 +169,6 @@ describe.skipIf(databaseUrl === undefined)('shared files API (requires DATABASE_
     for (const name of ['p/1', 'p/2', 'p/3']) await call('DELETE', `/v1/shared-files/${name}`);
   });
 
-  /** The hub runs LISTEN asynchronously; a NOTIFY sent before it is active would be lost. */
   const listenActive = async (): Promise<boolean> =>
     (await h.admin.query(LISTEN_ACTIVE_SQL, [`shared-files-stream-${h.userA}`])).rowCount !== 0;
 
@@ -208,7 +199,6 @@ describe.skipIf(databaseUrl === undefined)('shared files API (requires DATABASE_
   );
 });
 
-/** Poll until `predicate` holds, failing after `deadlineMs` (default: the 2 s stream deadline). */
 async function waitFor(
   predicate: () => boolean,
   deadlineMs: number = STREAM_DEADLINE_MS,

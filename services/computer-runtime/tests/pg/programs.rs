@@ -1,5 +1,3 @@
-//! Program owners against Postgres: 0102's grants, 0102/0269's owner facts and the idle loop.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::config::IdleTimers;
 use computer_runtime::machine::{DeleteReason, VmState};
@@ -31,7 +29,6 @@ const TIMERS: IdleTimers = IdleTimers {
     archive_after: 2_592_000,
 };
 
-/// Whether `role` may read `column` of `table`.
 async fn column_grant(pool: &PgPool, role: &str, table: &str, column: &str) -> bool {
     sqlx::query_scalar("SELECT has_column_privilege($1, $2, $3, 'SELECT')")
         .bind(role)
@@ -42,7 +39,6 @@ async fn column_grant(pool: &PgPool, role: &str, table: &str, column: &str) -> b
         .unwrap()
 }
 
-/// Whether `role` may execute `function`.
 async fn may_execute(pool: &PgPool, role: &str, function: &str) -> bool {
     sqlx::query_scalar("SELECT has_function_privilege($1, $2, 'EXECUTE')")
         .bind(role)
@@ -52,7 +48,6 @@ async fn may_execute(pool: &PgPool, role: &str, function: &str) -> bool {
         .unwrap()
 }
 
-/// The boolean `sql` answers for `agent` as `computer_service` under `user`.
 async fn ask(pool: &PgPool, sql: &'static str, user: &str, agent: &str) -> bool {
     let mut tx = scoped(pool, SERVICE, user).await;
     sqlx::query_scalar(sql)
@@ -62,7 +57,6 @@ async fn ask(pool: &PgPool, sql: &'static str, user: &str, agent: &str) -> bool 
         .unwrap()
 }
 
-/// The id and status of the task holding `agent`'s due wakes for `user`.
 async fn holding(store: &PgStore, user: &str, agent: &str) -> Option<(String, String)> {
     let held = store.wake_holding_task(user, agent).await.unwrap();
     held.map(|t| (t.task_id, t.status))
@@ -79,7 +73,6 @@ async fn set_agent_status(pool: &PgPool, user: &str, agent: &str, status: &str) 
     tx.commit().await.unwrap();
 }
 
-/// A task of `agent` in `status`; returns its id.
 pub(crate) async fn add_task(pool: &PgPool, user: &str, agent: &str, status: &str) -> String {
     let id = ulid();
     let mut tx = scoped(pool, "runtime_service", user).await;
@@ -189,8 +182,6 @@ async fn should_stop_answers_only_a_boolean_and_only_for_the_callers_own_active_
         "missing counts as stop"
     );
 
-    // Another tenant's active agent answers exactly as an id that never existed, so a caller
-    // cannot tell them apart and the function cannot list agents.
     let foreign = ask(&e.admin, SHOULD_STOP, &user, &other_agent).await;
     let missing = ask(&e.admin, SHOULD_STOP, &user, &ulid()).await;
     assert_eq!(foreign, missing);
@@ -239,7 +230,7 @@ async fn unfinished_counts_five_statuses_and_only_queued_or_running_hold_wakes()
         assert_eq!(holding(&e.store, &user, &agent).await, expected);
         assert_eq!(holding(&e.store, &other_user, &agent).await, None);
     }
-    set_task_status(&e.admin, &user, &task, "queued").await; // older, yet running comes first
+    set_task_status(&e.admin, &user, &task, "queued").await;
     let first = add_task(&e.admin, &user, &agent, "running").await;
     let second = add_task(&e.admin, &user, &agent, "running").await;
     let expected = Some((first.min(second), "running".to_string()));
@@ -384,7 +375,6 @@ async fn the_idle_loop_keeps_a_vm_awake_only_while_the_owners_task_is_unfinished
     let Some(e) = env().await else { return };
     let (user, agent) = seed(&e.admin).await;
     let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
-    // A start still in flight: the fake daemon runs no program, and this needs no answer from it.
     let until = e.clock.now_secs() + 2 * TIMERS.pause_after;
     e.store.record_owner(&vm, &agent, 0, until).await.unwrap();
     let task = add_task(&e.admin, &user, &agent, "running").await;

@@ -1,32 +1,20 @@
-/** Test support of the files source: an in-memory object store that records every call. */
 import { Readable } from 'node:stream';
 import { ObjectStoreError } from '@magnet/db';
 import type { SharedFilesStore } from '@magnet/db';
 
 const HTTP_NOT_FOUND = 404;
 
-/** One call the store received. */
 export type StoreCall =
   | { op: 'get'; key: string }
   | { op: 'put'; key: string; contentType: string }
   | { op: 'delete'; key: string };
 
-/** An in-memory SharedFilesStore with its call log and a switch that makes `get` fail. */
 export interface RecordingStore extends SharedFilesStore {
-  /** Every call in the order received. */
   readonly calls: StoreCall[];
-  /** The objects by key. */
   readonly objects: Map<string, Uint8Array>;
-  /** When true, `get` rejects with an ObjectStoreError that has no status (store unreachable). */
   failGet: boolean;
 }
 
-/**
- * An in-memory store holding `objects`. `get` of a missing key rejects with ObjectStoreError
- * status 404, as the S3 store does.
- * @param objects - the initial objects by key; strings are stored as UTF-8.
- * @returns the store.
- */
 export function recordingStore(objects: Record<string, Uint8Array | string> = {}): RecordingStore {
   const held = new Map<string, Uint8Array>();
   for (const [key, body] of Object.entries(objects)) {

@@ -9,7 +9,6 @@ import {
   WRAP_UP_INSTRUCTION,
 } from './step-wrapup.js';
 
-/** The cap these tests set; steps have none unless AGENT_MAX_TOOL_ROUNDS sets one. */
 const MAX_TOOL_ROUNDS = 40;
 
 const capped = (wrapUp: Response) =>

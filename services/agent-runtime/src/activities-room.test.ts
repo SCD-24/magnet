@@ -46,7 +46,6 @@ describe('buildContext room members and authors', () => {
     const everyone = [...ids.map(named), named('ID-z')];
     const a = {
       getAgent: vi.fn((r: { agentId: string }) => Promise.resolve(named(r.agentId))),
-      // The wider team has 4 agents; only 3 are in the room.
       listAgents: vi.fn().mockResolvedValue({ agents: everyone }),
     };
     const acts = createRuntimeActivities({

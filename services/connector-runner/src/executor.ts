@@ -9,16 +9,12 @@ import { z } from 'zod';
 import { egressFetch } from './egress-client.js';
 import type { EgressInit, EgressResponse } from './egress-client.js';
 
-/** Input handed to a connector. */
 export interface ConnectorInput {
   toolRef: string;
   action: string;
   arguments: unknown;
-  /** Raw argument bytes exactly as received (the bytes the Guard hashed). */
   rawArguments: Uint8Array;
-  /** JSON-RPC body bytes exactly as the Guard built and signed them; empty when not sent. */
   requestBody: Uint8Array;
-  /** HTTP method the execution token was signed for. */
   method: 'GET' | 'POST';
   destination: string;
   credentialHandle: string;
@@ -26,15 +22,12 @@ export interface ConnectorInput {
   egressFetch: (url: string, init?: EgressInit) => Promise<EgressResponse>;
 }
 
-/** A connector executes one tool's actions; returns result bytes or JSON-serialisable data. */
 export interface Connector {
   execute(input: ConnectorInput): Promise<Uint8Array | unknown>;
 }
 
-/** Registry of connectors keyed by tool_id. */
 export type ConnectorRegistry = ReadonlyMap<string, Connector>;
 
-/** Options for {@link createExecuteHandler}. */
 export interface ExecutorOptions {
   connectors?: ConnectorRegistry;
   logger: Logger;
@@ -53,7 +46,6 @@ const requestSchema = z.object({
 });
 const TOOL_REF = /^(?<toolId>[^@:]+)@(?<version>[^:]+):(?<action>.+)$/;
 const STATUS_OK = 'ok';
-/** Registry id of the MCP connector, which serves every `mcp_`-prefixed tool id. */
 export const MCP_CONNECTOR_ID = 'mcp';
 const MCP_TOOL_PREFIX = 'mcp_';
 
@@ -118,11 +110,6 @@ function buildInput(
   };
 }
 
-/**
- * Build the Executor.Execute handler. Never logs the execution token or arguments.
- * @param options - connector registry (empty by default), logger and egress proxy URL.
- * @returns an async unary handler.
- */
 export function createExecuteHandler(
   options: ExecutorOptions,
 ): (req: ExecuteRequest) => Promise<ExecuteResponse> {

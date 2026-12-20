@@ -36,14 +36,6 @@ const isType =
   (frame: StreamFrame): boolean =>
     frame.event?.type === type && payloadOf(frame)['threadId'] === threadId;
 
-/*
- * Two agents in one room hand a conversation back and forth on the real stack (#325): the room
- * reply router wakes the mentioned member (hop + 1, same correlation) until the hop limit, then
- * records one `agent.message.dropped` (hop_limit) event in the room's thread, which the stream
- * delivers to the web-app (its reducer shows "Agents paused after 3 handoffs. Reply to continue.").
- * Run with the manifest-derived env (agent messaging off) and with a Policy Guard stand-in, both
- * with the hop limit pinned to HOP_LIMIT in place of the manifest's AGENT_MESSAGE_MAX_HOPS.
- */
 const HANDOFF_TIMEOUT_MS = 30_000;
 const HOP_LIMIT = 3;
 
@@ -65,7 +57,6 @@ const VARIANTS = [
     }, SERVER_TIMEOUT_MS);
 
     afterAll(async () => {
-      // beforeAll can fail (e.g. waiting for the stack lock) and leave nothing to close.
       await (flow as CoreFlow | undefined)?.close();
     }, SERVER_TIMEOUT_MS);
 
@@ -181,7 +172,6 @@ const VARIANTS = [
         expect(replies.map((f) => f.event?.['agent_id'])).toEqual([a.id, b.id, a.id, b.id]);
         expect(flow.e2e.provider.calls('openrouter', 'generate')).toHaveLength(HOP_LIMIT + 1);
 
-        // The pause: exactly one hop_limit drop, in the room's thread, with what the web-app shows.
         const dropped = await flow.droppedOf(user, roomId);
         expect(dropped.map((d) => [d.reason, d.hop, d.limit, d.threadId])).toEqual([
           ['hop_limit', HOP_LIMIT + 1, HOP_LIMIT, roomId],
@@ -192,7 +182,6 @@ const VARIANTS = [
           threadId: roomId,
         });
 
-        // The next user message starts a fresh conversation at hop 0.
         flow.e2e.provider.script('openrouter', { text: 'fresh start' });
         await say(user, roomId, `${a.handle} again`);
         const again = await stream.waitForFrame(replyFrom(roomId, 'fresh start'), FRAME_TIMEOUT_MS);
@@ -246,10 +235,6 @@ const VARIANTS = [
       it(
         'a three-agent chain proposes each hop from a task of one chain whose task.created names the room',
         async () => {
-          // The Guard stand-in cannot run the room-chain approval logic (that is the Rust Guard's:
-          // services/policy-guard/src/store/room_chain.rs), so this proves what the Guard derives
-          // the chain and room from: every hop's proposing task shares one correlation id, every
-          // task's task.created event names the room, and a new user message starts a new chain.
           const { user, a, b, c, roomId, stream } = await setup(1);
           flow.e2e.provider.script(
             'openrouter',
@@ -277,7 +262,6 @@ const VARIANTS = [
           );
           expect(threads).toEqual([roomId, roomId, roomId]);
 
-          // Exactly one proposal per wake hop, from the previous hop's task, to the woken member.
           const proposed = flow.guard?.calls ?? [];
           expect(proposed.map((p) => [p.taskId, p.destination])).toEqual([
             [tasks[0]?.id, `agent:${b.id}`],
@@ -285,7 +269,6 @@ const VARIANTS = [
           ]);
           expect(flow.guard?.asked).toEqual([]);
 
-          // A new user message is a new chain: its own correlation and its own single proposal.
           await say(user, roomId, `${a.handle} again`);
           const next = await waitFor(
             async () => {

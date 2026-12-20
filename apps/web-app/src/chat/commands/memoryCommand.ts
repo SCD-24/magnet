@@ -17,10 +17,6 @@ const SUBCOMMAND = /^(?<verb>\S*)\s*(?<rest>[\s\S]*)$/;
 const NUMBER = /^[1-9]\d*$/;
 const ADD = /^add(?:\s|$)/i;
 
-/**
- * The memories shown to the user, per client and agent. A memory's number is its position here and
- * is never given to another one, so a number on any card still means the memory it was shown with.
- */
 const shownByClient = new WeakMap<Api, Map<string, AgentMemory[]>>();
 
 function shownOf(api: Api, agentId: string): AgentMemory[] {
@@ -31,7 +27,6 @@ function shownOf(api: Api, agentId: string): AgentMemory[] {
   return shown;
 }
 
-/** The memory's number, assigning the next one when it was not shown before. */
 function numberOf(shown: AgentMemory[], memory: AgentMemory): number {
   const index = shown.findIndex((known) => known.id === memory.id);
   if (index < 0) return shown.push(memory);
@@ -73,7 +68,6 @@ async function add({ ctx, memories, agent }: Job, content: string): Promise<void
   ctx.notify({ title: `Memory added to ${formatHandle(agent.handle)}`, body: content });
 }
 
-/** Deletes exactly the memory the card was shown with, whatever the number means by now. */
 async function remove({ ctx, memories, agent }: Job, typed: string, memory: AgentMemory) {
   try {
     await memories.remove(agent.id, memory.id);
@@ -84,7 +78,6 @@ async function remove({ ctx, memories, agent }: Job, typed: string, memory: Agen
   ctx.notify({ title: `Forgot memory ${typed}`, body: memory.content });
 }
 
-/** Asks first: the card shows the memory, and only its button deletes it (once). */
 async function forget(job: Job, typed: string): Promise<void> {
   const { ctx, agent } = job;
   if (!NUMBER.test(typed)) return fail(ctx, 'Nothing forgotten', USAGE);
@@ -121,7 +114,6 @@ function runMemory(ctx: CommandContext, { agent, text }: AgentTarget): void | Pr
   return attempt(ctx, failure, () => action({ ctx, memories, agent }, rest));
 }
 
-/** `/memory [list|add <text>|forget <n>]`: the agent's private memories. */
 export const memoryCommand = agentCommand(
   {
     name: 'memory',

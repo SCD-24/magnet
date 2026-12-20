@@ -1,5 +1,3 @@
-//! In-memory handshakes (no socket) showing which key exchange group each provider negotiates.
-
 use std::sync::Arc;
 
 use rustls::crypto::aws_lc_rs::kx_group;
@@ -16,7 +14,6 @@ fn group_names(provider: &CryptoProvider) -> Vec<NamedGroup> {
     provider.kx_groups.iter().map(|g| g.name()).collect()
 }
 
-/// A server config and the CA that issued its certificate, built on `provider`.
 fn server_on(provider: CryptoProvider, ca: &TestCa) -> Arc<ServerConfig> {
     let svid = ca.issue("spiffe://magnet.local/vault");
     let chain: Vec<_> = CertificateDer::pem_slice_iter(svid.cert_pem.as_bytes())
@@ -45,7 +42,6 @@ fn client_on(provider: CryptoProvider, ca: &TestCa) -> Arc<ClientConfig> {
     Arc::new(config)
 }
 
-/// Handshakes over `tokio::io::duplex`; the group each side reports, `(client, server)`.
 async fn negotiate(
     client: Arc<ClientConfig>,
     server: Arc<ServerConfig>,
@@ -54,8 +50,6 @@ async fn negotiate(
     (client_group, server_group)
 }
 
-/// Like [`negotiate`], also returning the client's view of the handshake kind (full, or full with
-/// a `HelloRetryRequest`, which means the client's first key share was not accepted).
 async fn negotiate_with_kind(
     client: Arc<ClientConfig>,
     server: Arc<ServerConfig>,
@@ -112,7 +106,6 @@ fn classical_lists_no_hybrid_group() {
 
 #[test]
 fn the_process_provider_matches_the_environment() {
-    // Reads the process environment once. Fails only if a developer exported MAGNET_TLS_KX.
     let mode = parse_mode(std::env::var(KX_ENV).ok().as_deref()).unwrap();
     assert_eq!(group_names(&provider()), group_names(&provider_for(mode)));
 }
@@ -178,22 +171,15 @@ fn the_variable_is_parsed_as_a_pure_function() {
     let message = err.to_string();
     assert!(message.contains(KX_ENV), "{message}");
     assert!(message.contains("hybrid"), "{message}");
-    // Case matters: a near miss is an error, not a silent default.
     assert!(parse_mode(Some("Classical")).is_err());
 }
 
-// sqlx 0.9 (feature `tls-rustls-aws-lc-rs`) ignores the process default provider and builds its
-// client config from `rustls::crypto::aws_lc_rs::default_provider()`. The first group of that
-// provider is therefore the first group the Postgres connections offer. It is the hybrid group
-// only because the workspace enables rustls's `prefer-post-quantum` feature: these tests fail if
-// that feature is dropped.
 #[test]
 fn the_aws_lc_rs_default_provider_lists_the_hybrid_group_first() {
     let provider = rustls::crypto::aws_lc_rs::default_provider();
     assert_eq!(provider.kx_groups[0].name(), NamedGroup::X25519MLKEM768);
 }
 
-/// A client config built exactly as sqlx builds its own, trusting `ca`.
 fn sqlx_style_client(ca: &TestCa) -> Arc<ClientConfig> {
     client_on(rustls::crypto::aws_lc_rs::default_provider(), ca)
 }
@@ -208,9 +194,6 @@ async fn an_sqlx_style_client_negotiates_the_hybrid_group_with_a_hybrid_only_ser
         negotiate_with_kind(sqlx_style_client(&ca), server_on(hybrid_only, &ca)).await;
     assert_eq!(client, NamedGroup::X25519MLKEM768);
     assert_eq!(server, NamedGroup::X25519MLKEM768);
-    // Without `prefer-post-quantum` the hybrid group is still offered, but last, so the client
-    // sends an X25519 key share first and the hybrid-only server answers with a HelloRetryRequest.
-    // The group then still comes out hybrid; only a Full handshake proves it was the first offer.
     assert_eq!(kind, Some(HandshakeKind::Full));
 }
 

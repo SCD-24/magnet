@@ -1,19 +1,12 @@
-//! Rule condition matching: `tool_ref` glob, destination host, argument path equals/in.
-
 use serde_json::Value;
 
-/// What a rule's conditions are matched against.
 #[derive(Debug, Clone, Copy)]
 pub struct Target<'a> {
-    /// Tool reference.
     pub tool_ref: &'a str,
-    /// Destination host (lowercase), if parseable.
     pub host: Option<&'a str>,
-    /// Parsed arguments.
     pub arguments: &'a Value,
 }
 
-/// Glob match where `*` matches any run of characters.
 #[must_use]
 pub fn glob_match(pattern: &str, text: &str) -> bool {
     let (p, t): (Vec<char>, Vec<char>) = (pattern.chars().collect(), text.chars().collect());
@@ -37,9 +30,6 @@ pub fn glob_match(pattern: &str, text: &str) -> bool {
     p[pi..].iter().all(|c| *c == '*')
 }
 
-/// A stored host pattern or domain without its one trailing (root) dot, to compare with a host
-/// from `parse_destination`, which never has one. Case is left as stored, and a dot right after
-/// `*` stays, so `*.` never turns into the any-host wildcard.
 #[must_use]
 pub fn strip_root_dot(pattern: &str) -> &str {
     match pattern.strip_suffix('.') {
@@ -57,7 +47,6 @@ fn arg_matches(cond: &Value, args: &Value) -> Option<bool> {
     Some(actual.is_some_and(|a| options.contains(a)))
 }
 
-/// Evaluates `conditions` (all present keys must hold). `None` means malformed.
 #[must_use]
 pub fn conditions_match(conditions: &Value, target: &Target<'_>) -> Option<bool> {
     let map = conditions.as_object()?;

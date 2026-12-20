@@ -1,5 +1,3 @@
-//! `VmStore` over `computer.vm` and `computer.desktop`.
-
 use crate::machine::{DeleteReason, VmState};
 use crate::settings::SettingsStore;
 use crate::size::VmSize;
@@ -12,7 +10,6 @@ use async_trait::async_trait;
 use super::rows::{desktop_of, idle_vms, insert_event, row_of, COLUMNS, DESKTOP_COLUMNS};
 use super::{backend, code_of, PgStore, INSUFFICIENT_PRIVILEGE, UNIQUE_VIOLATION};
 
-/// How often a display allocation is retried after losing a race for the same number.
 const DISPLAY_ATTEMPTS: usize = 5;
 
 #[async_trait]
@@ -72,7 +69,6 @@ impl VmStore for PgStore {
             .fetch_optional(&mut *tx)
             .await
             .map_err(|e| {
-                // The tenant policy only admits isolated VMs for agents the user owns.
                 if code_of(&e).as_deref() == Some(INSUFFICIENT_PRIVILEGE) {
                     StoreError::AgentNotOwned
                 } else {
@@ -203,7 +199,6 @@ impl VmStore for PgStore {
     }
 
     async fn shared_setting(&self, user_id: &str, agent_id: &str) -> Result<bool, StoreError> {
-        // The one settings reader (RLS-scoped); a missing row is the default, i.e. off.
         Ok(SettingsStore::get(self, user_id, agent_id)
             .await?
             .shared_enabled)
@@ -216,7 +211,6 @@ impl VmStore for PgStore {
         now: i64,
     ) -> Result<Option<VmRow>, StoreError> {
         let mut tx = self.begin(&row.user_id).await.map_err(|e| backend(&e))?;
-        // A live claim means a driver call is in flight; its final write must not lose to this.
         let sql = format!(
             "UPDATE computer.vm SET shared_enabled = $3, version = version + 1 \
              WHERE id = $1::text AND user_id = $2::text AND version = $4 \
@@ -340,8 +334,6 @@ impl VmStore for PgStore {
     }
 
     async fn open_desktop(&self, vm: &VmRow, agent_id: &str) -> Result<DesktopRow, StoreError> {
-        // The lowest free display is chosen inside the statement; two callers racing for the
-        // same number hit UNIQUE (vm_id, display) and the loser simply retries.
         let sql = format!(
             "INSERT INTO computer.desktop (vm_id, agent_id, user_id, display, state) \
              SELECT $1::text, $2::text, $3::text, \
@@ -421,8 +413,6 @@ impl VmStore for PgStore {
         before: i64,
         limit: i64,
     ) -> Result<Vec<IdleVm>, StoreError> {
-        // Cross-tenant by design: the SECURITY DEFINER function is the only way to see rows
-        // before any `app.user_id` is known.
         let rows = sqlx::query(
             "SELECT id::text AS id, user_id::text AS user_id \
              FROM computer.list_idle_vms($1, to_timestamp($2::bigint), $3::bigint::int)",
@@ -442,7 +432,6 @@ impl VmStore for PgStore {
         start_before: i64,
         limit: i64,
     ) -> Result<Vec<IdleVm>, StoreError> {
-        // Cross-tenant like `list_idle`: only the SECURITY DEFINER function sees every tenant.
         let rows = sqlx::query(
             "SELECT id::text AS id, user_id::text AS user_id \
              FROM computer.list_stale_vms(to_timestamp($1::bigint), to_timestamp($2::bigint), \
@@ -458,7 +447,6 @@ impl VmStore for PgStore {
     }
 
     async fn image_version_counts(&self) -> Result<Vec<ImageVersionCount>, StoreError> {
-        // Cross-tenant like `list_idle`: only the SECURITY DEFINER function sees every tenant.
         let rows: Vec<(String, i64)> = sqlx::query_as(
             "SELECT image_version, count FROM computer.image_version_counts() \
              ORDER BY image_version",

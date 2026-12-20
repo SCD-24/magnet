@@ -16,17 +16,13 @@ import type { Outcome } from './rooms-http.js';
 import { fillLead, promoteLead, recordLeadChanges } from './room-lead.js';
 import type { RoomCaller } from './room-lead.js';
 
-/** Path of one room membership; capture 1 is the room id, capture 2 the agent id. */
 export const ROOM_MEMBER_PATH = /^\/v1\/rooms\/([^/]+)\/members\/([^/]+)$/;
-/** Agent members per room at most (mirrors the runtime.room_member limit trigger). */
 export const MAX_ROOM_MEMBERS = 8;
 
-/** Dependencies of the member endpoints. */
 export interface RoomMembersDeps {
   pool: pg.Pool;
 }
 
-/** One membership row as stored. */
 export interface MemberRow {
   room_id: string;
   agent_id: string;
@@ -34,10 +30,6 @@ export interface MemberRow {
   joined_at: Date;
 }
 
-/**
- * The public JSON shape of a membership.
- * @param row - stored membership.
- */
 export const memberJson = (row: MemberRow) => ({
   room_id: row.room_id,
   agent_id: row.agent_id,
@@ -112,16 +104,6 @@ async function deleteMember(deps: RoomMembersDeps, t: Target): Promise<Outcome> 
   return withUserContext(deps.pool, t.userId, (c) => dropMember(c, t));
 }
 
-/**
- * Handle PUT (add or change wake mode) and DELETE (remove) of /v1/rooms/:id/members/:agentId.
- * Runs under the caller's tenant context: another user's room or agent is a 404. An add that
- * makes a leadless room reach 2 agents also gives it a lead; removing the lead passes the lead to
- * the earliest-joined remaining member and records `room.lead_changed`.
- * @param deps - database pool.
- * @param caller - authenticated caller and its default agent.
- * @param req - request.
- * @param path - request path.
- */
 export function handleRoomMember(
   deps: RoomMembersDeps,
   caller: RoomCaller,

@@ -32,25 +32,16 @@ const FAN_ONDIR: u64 = 0x4000_0000;
 const FAN_EVENT_INFO_TYPE_DFID_NAME: u8 = 2;
 const FAN_META_LEN: usize = 24;
 
-/// How long an unpaired "from" waits for its "to" in a later read before it counts as a delete.
 const PAIR_WAIT: Duration = Duration::from_millis(200);
 
-/// One fanotify event with its directory handle and entry name decoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawFanEvent {
-    /// `FAN_*` event mask.
     pub mask: u64,
-    /// Process that caused the event.
     pub pid: i32,
-    /// The directory's `struct file_handle` (`handle_bytes`, `handle_type`, opaque bytes).
     pub handle: Vec<u8>,
-    /// Entry name inside that directory.
     pub name: String,
 }
 
-/// Decodes the events in one `read(2)` of a fanotify descriptor. A queue overflow comes out as
-/// an event with `FAN_Q_OVERFLOW` in its mask and no handle or name; other records without a
-/// directory handle and name are dropped.
 #[must_use]
 pub fn parse_fanotify(buf: &[u8]) -> Vec<RawFanEvent> {
     let mut out = Vec::new();
@@ -81,7 +72,6 @@ pub fn parse_fanotify(buf: &[u8]) -> Vec<RawFanEvent> {
                 break;
             }
             if buf[info] == FAN_EVENT_INFO_TYPE_DFID_NAME {
-                // header (4) + fsid (8) + file_handle { u32 bytes, i32 type, bytes } + name\0
                 let h = info + 12;
                 if h + 8 <= info + len {
                     let hend = h + 8 + rd_usize(buf, h);
@@ -104,8 +94,6 @@ pub fn parse_fanotify(buf: &[u8]) -> Vec<RawFanEvent> {
     out
 }
 
-/// Resolves a directory `struct file_handle` to its current path; `None` when it cannot be
-/// opened or has been removed.
 fn resolve_dir(mount_fd: RawFd, handle: &[u8]) -> Option<PathBuf> {
     if handle.len() < 8 {
         return None;
@@ -132,20 +120,16 @@ fn resolve_dir(mount_fd: RawFd, handle: &[u8]) -> Option<PathBuf> {
     std::fs::read_link(format!("/proc/self/fd/{}", fd.as_raw_fd())).ok()
 }
 
-/// Maps a directory handle to the directory's current path.
 type Resolve = Box<dyn Fn(&[u8]) -> Option<PathBuf> + Send>;
 
-/// fanotify-based [`EventSource`].
 pub struct FanotifySource {
     fd: AsyncFd<OwnedFd>,
     resolve: Resolve,
     decoder: Decoder,
-    /// When a pending "from" stops waiting for its "to".
     pair_deadline: Option<Instant>,
 }
 
 impl FanotifySource {
-    /// Starts watching the filesystem that holds `root`.
     pub fn new(root: &Path) -> io::Result<Self> {
         let flags = FAN_CLOEXEC | FAN_NONBLOCK | FAN_REPORT_FID | FAN_REPORT_DFID_NAME;
         let open_flags = u32::try_from(libc::O_RDONLY | libc::O_LARGEFILE).unwrap_or(0);
@@ -174,7 +158,6 @@ impl FanotifySource {
         Self::from_parts(fd, root, resolve)
     }
 
-    /// A source reading fanotify records from `fd`.
     fn from_parts(fd: OwnedFd, root: &Path, resolve: Resolve) -> io::Result<Self> {
         let own_pid = i32::try_from(std::process::id()).unwrap_or(-1);
         Ok(Self {
@@ -251,10 +234,9 @@ mod tests {
     use super::*;
     use crate::sync::FsChange;
 
-    /// Builds one fanotify record with a `DFID_NAME` info record.
     fn record(mask: u64, pid: i32, handle_data: &[u8], name: &str) -> Vec<u8> {
         let mut info = vec![FAN_EVENT_INFO_TYPE_DFID_NAME, 0, 0, 0];
-        info.extend_from_slice(&[0u8; 8]); // fsid
+        info.extend_from_slice(&[0u8; 8]);
         info.extend_from_slice(&u32::try_from(handle_data.len()).unwrap().to_ne_bytes());
         info.extend_from_slice(&1i32.to_ne_bytes());
         info.extend_from_slice(handle_data);
@@ -268,11 +250,11 @@ mod tests {
         let event_len = u32::try_from(FAN_META_LEN + info.len()).unwrap();
         let mut ev = Vec::new();
         ev.extend_from_slice(&event_len.to_ne_bytes());
-        ev.push(3); // vers
+        ev.push(3);
         ev.push(0);
         ev.extend_from_slice(&u16::try_from(FAN_META_LEN).unwrap().to_ne_bytes());
         ev.extend_from_slice(&mask.to_ne_bytes());
-        ev.extend_from_slice(&(-1i32).to_ne_bytes()); // FAN_NOFD
+        ev.extend_from_slice(&(-1i32).to_ne_bytes());
         ev.extend_from_slice(&pid.to_ne_bytes());
         ev.extend_from_slice(&info);
         ev
@@ -333,7 +315,6 @@ mod tests {
         assert_eq!(usize::try_from(n).unwrap(), bytes.len());
     }
 
-    /// A source on a pipe whose every directory handle resolves to `/shared/docs`.
     fn piped() -> (FanotifySource, OwnedFd) {
         let (rx, tx) = pipe();
         let resolve: Resolve = Box::new(|_| Some(PathBuf::from("/shared/docs")));

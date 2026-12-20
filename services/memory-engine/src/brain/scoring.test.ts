@@ -130,7 +130,6 @@ describe('isFollowed', () => {
 });
 
 describe('analogyExclusions', () => {
-  // The member lesson is git's; the analogy was served after hg failed with the same error class.
   const HG: CallShape = { ...FAIL, program: 'hg' };
   const hgFailure = call(20, HG, 'error', 0);
   const exclude = (next: TaskOutcome, row = served()) =>

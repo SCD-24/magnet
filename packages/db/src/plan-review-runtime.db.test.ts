@@ -38,7 +38,6 @@ const REFUSED_SQL = 'SELECT runtime.plan_review_refused($1, $2) AS changed';
 const ENDED_SQL = 'SELECT runtime.plan_review_ended($1) AS changed';
 const RECORD = { verdict: 'pass', summary: 'Looks right.', findings: [] };
 
-/** Expects plan_review_started for `childTaskId` under `user` to refuse with `code`. */
 async function expectStartRefused(c: pg.Client, user: string, childTaskId: string): Promise<void> {
   await c.query('SAVEPOINT started_refused');
   await expect(asRuntime(c, user, STARTED_SQL, [childTaskId])).rejects.toMatchObject({
@@ -48,7 +47,6 @@ async function expectStartRefused(c: pg.Client, user: string, childTaskId: strin
   await c.query('ROLLBACK TO started_refused');
 }
 
-/** plan_review_refused as runtime_service under `user`. */
 async function refused(
   c: pg.Client,
   user: string,
@@ -59,7 +57,6 @@ async function refused(
   return rows[0]!.changed;
 }
 
-/** plan_review_ended as runtime_service under `user`. */
 async function ended(c: pg.Client, user: string, childTaskId: string): Promise<boolean> {
   const rows = await asRuntime<{ changed: boolean }>(c, user, ENDED_SQL, [childTaskId]);
   return rows[0]!.changed;

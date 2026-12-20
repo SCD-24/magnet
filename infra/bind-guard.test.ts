@@ -5,7 +5,6 @@ import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../scripts/dev-all-env.mjs';
 
-// #819: refuse a non-loopback MAGNET_BIND_ADDR at startup in Compose production mode.
 const path = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url));
 const read = (rel: string): string => readFileSync(path(rel), 'utf8');
 const CHECK = path('./bind-guard/check.sh');
@@ -116,7 +115,6 @@ describe('bind-guard Compose wiring (#819)', () => {
     expect(guard?.volumes).toEqual(['./infra/bind-guard/check.sh:/bind-guard/check.sh:ro']);
     expect(guard?.restart).toBe('no');
     expect(guard?.ports).toBeUndefined();
-    // Same image as the other alpine one-shot, so no extra pull.
     expect(guard?.image).toBe(services['spire-socket-init']?.image);
   });
 
@@ -139,7 +137,6 @@ describe('bind-guard Compose wiring (#819)', () => {
         ).toEqual({ condition: 'service_completed_successfully' });
       }
     }
-    // postgres, temporal, temporal-ui, keycloak, vault, minio and the generated app services.
     expect(count).toBeGreaterThan(10);
   });
 

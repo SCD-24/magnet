@@ -36,7 +36,6 @@ async function mock(request: APIRequestContext): Promise<Posts> {
   return (await (await request.get(`${MOCK_URL}/__mock/computer`)).json()) as Posts;
 }
 
-/** Opens the Computer tab and, when asked, starts watching so the live view is up. */
 async function openComputer(
   page: Page,
   watch = true,
@@ -56,7 +55,6 @@ async function openComputer(
   return { push, computer };
 }
 
-/** Runs axe once the banner's entrance has finished, so colors are not sampled mid-fade. */
 async function expectAccessible(page: Page, selector: string): Promise<void> {
   await page.evaluate(() =>
     Promise.all(
@@ -69,7 +67,6 @@ async function expectAccessible(page: Page, selector: string): Promise<void> {
   await expectNoSeriousViolations(page, selector);
 }
 
-/** Pushes a computer.control_changed event for the fixture agent. */
 function control(push: PushEvent, payload: Record<string, unknown>, occurredAt?: string): void {
   push({
     id: `evt-${String(Math.random())}`,
@@ -79,7 +76,6 @@ function control(push: PushEvent, payload: Record<string, unknown>, occurredAt?:
   });
 }
 
-/** A desktop tool call of the paused task, refused because the user holds control. */
 function heldCall(): TaskStreamEvent[] {
   return toolCallEvents(PAUSE_TASK, 1, 'blocked', 'not_run:control_held').map((event) => ({
     ...event,
@@ -226,7 +222,6 @@ test('pauses the running desktop tool while the user holds control', async ({ pa
   expect(errors).toEqual([]);
 });
 
-/** Expects the viewer to cover the window, with the live frame below the head and banner. */
 async function expectFullWindow(page: Page, dialog: Locator): Promise<void> {
   await expect(dialog).toBeVisible();
   const viewport = page.viewportSize() as { width: number; height: number };
@@ -288,7 +283,6 @@ test('shows the banner without motion under reduced motion', async ({ page }) =>
     const { animationName, transform } = getComputedStyle(node);
     return { animationName, transform };
   });
-  // No slide: either no animation at all, or only the opacity fade.
   expect(['none', 'control-banner-fade']).toContain(style.animationName);
   expect(style.transform).toBe('none');
 });

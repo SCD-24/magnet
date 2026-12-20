@@ -1,5 +1,3 @@
-//! The desktop stream relay of `OpenStream`.
-
 use std::sync::Arc;
 
 use guard_proto::computer::v1::{OpenStreamRequest, OpenStreamResponse};
@@ -12,7 +10,6 @@ use crate::control::{Control, ViewerGuard};
 use crate::desktop::{DesktopStream, ToDesktop, STREAM_BUFFER};
 
 impl ComputerService {
-    /// Handles `OpenStream`.
     pub(super) async fn open_stream_of(
         &self,
         request: Request<Streaming<OpenStreamRequest>>,
@@ -35,8 +32,6 @@ impl ComputerService {
     }
 }
 
-/// Pumps bytes between the gRPC streams and the desktop until either side ends. A message's
-/// control token goes to the desktop before its bytes; only the bytes count as activity.
 pub(super) fn relay(
     stream: DesktopStream,
     mut inbound: Streaming<OpenStreamRequest>,
@@ -64,7 +59,6 @@ pub(super) fn relay(
             if m.data.is_empty() {
                 continue;
             }
-            // Bytes from the viewer count as the user being active on a user-held desktop.
             c.activity(&u, &a).await;
             if to_desktop.send(ToDesktop::Data(m.data)).await.is_err() {
                 break;

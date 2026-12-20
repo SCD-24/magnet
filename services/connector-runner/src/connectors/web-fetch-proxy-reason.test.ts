@@ -73,7 +73,6 @@ describe('web_fetch reports the proxy budget expiry, not the client abort', () =
 
   it('control: a proxy that never answers ends with the caller timeout', async () => {
     const proxy = await stubProxy(() => undefined);
-    // The floor is proxy + 2 s, so this really waits ~2.05 s.
     const out = await createWebFetchConnector({
       proxyTimeoutMs: 50,
       totalTimeoutMs: 2100,

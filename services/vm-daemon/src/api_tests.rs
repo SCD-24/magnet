@@ -130,7 +130,6 @@ mod agent_input {
             .unwrap()
             .add_service(service.into_server())
             .serve_with_incoming(TcpListenerStream::new(listener));
-        // The temp home goes with the server task when the test's runtime shuts down.
         tokio::spawn(async move {
             let _home = home;
             server.await
@@ -148,7 +147,6 @@ mod agent_input {
         DesktopClient::new(channel)
     }
 
-    /// Starts `AGENT`'s desktop on display 3; returns the number of host lines so far.
     async fn ensure(c: &mut DesktopClient<Channel>, host: &FakeHost) -> usize {
         host.reply("id -u", 0, "20001\n");
         host.reply("systemctl is-active", 3, "");
@@ -272,9 +270,6 @@ mod restore_wiring {
     use crate::transport::serve_egress;
     use crate::vsock::TcpDial;
 
-    /// The production egress relay (`serve_egress`, what `start_egress_relay` runs) and a
-    /// `DesktopService::new` hold the same process-wide handle: what the relay carries is what
-    /// the service's `PostRestore` resets.
     #[tokio::test]
     async fn the_egress_relay_and_a_new_service_share_one_reset_handle() {
         let echo = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -314,7 +309,6 @@ mod restore_wiring {
             .await
             .expect("no echo")
             .unwrap();
-        // The echo came back, so the relay is carrying the connection: the service sees it.
         assert!(service.restore.0.live() >= 1);
         assert!(service.restore.0.reset() >= 1);
         let read = tokio::time::timeout(Duration::from_secs(10), sock.read(&mut back)).await;
@@ -333,7 +327,6 @@ mod sync_filesystems {
     use crate::host::FakeHost;
     use crate::keys_tests::cfg;
 
-    /// Serves a `Desktop` service running its commands on `host`; returns a client of `uri`.
     async fn client(host: &Arc<FakeHost>, uri: &str) -> DesktopClient<Channel> {
         let ca = TestCa::new();
         let manager = Arc::new(DesktopManager::new(host.clone(), DesktopConfig::default()));

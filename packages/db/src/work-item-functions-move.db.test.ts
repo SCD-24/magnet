@@ -212,7 +212,6 @@ describe.skipIf(!dbUrl)('work-item functions: update (0262, integration)', () =>
       const { id, task } = await createItem(c);
       await callWork(c, 'update', task, { item: id, ref: REF_A });
       const [event] = await adminRows(c, EVENTS);
-      // The owner is the caller, so no recipient when nobody waits.
       expect(event?.['payload']).toMatchObject({ recipientAgentIds: [], refChanged: true });
     });
   });

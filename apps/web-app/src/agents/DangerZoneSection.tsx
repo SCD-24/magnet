@@ -3,19 +3,14 @@ import type { Agent } from '../api';
 import { DEFAULT_AGENT_REASON } from '../chat/defaultAgentReason';
 import { formatHandle } from '../chat/handle';
 
-/** Why Delete is off while the agent is active. */
 export const ARCHIVE_FIRST = 'Archive this agent first; only archived agents can be deleted.';
 
-/** Props of DangerZoneSection. */
 export interface DangerZoneSectionProps {
   agent: Agent;
-  /** Whether this is the user's first agent. */
   isDefault: boolean;
-  /** Why the last archive or unarchive failed; empty when it did not. */
   error: string;
   onArchive: () => void;
   onUnarchive: () => void;
-  /** Opens the permanent-delete confirmation. */
   onDelete: () => void;
 }
 
@@ -27,7 +22,6 @@ interface ActionProps {
   onClick: () => void;
 }
 
-/** A button that stays focusable while off, so its reason can be read. */
 function Action({ label, disabled, describedBy, danger = false, onClick }: ActionProps) {
   return (
     <button
@@ -87,24 +81,15 @@ function Intro({ agent }: { agent: Agent }) {
   );
 }
 
-/** Help under the Make default agent button. */
 export const DEFAULT_AGENT_HELP =
   "Messages from Slack, Teams, SMS or email that don't @mention an agent go to your default agent.";
 
-/** Props of DefaultAgentSection. */
 export interface DefaultAgentSectionProps {
   agent: Agent;
-  /** Whether this is the user's default agent. */
   isDefault: boolean;
   onMakeDefault: () => void;
 }
 
-/**
- * Focuses the default note once this agent turns default, so the change is announced. A note
- * that is already default on first render does not take focus.
- * @param isDefault - whether this agent is the default now.
- * @returns the ref for the note element.
- */
 function useFocusNoteWhenMadeDefault(isDefault: boolean) {
   const noteRef = useRef<HTMLParagraphElement>(null);
   const wasDefault = useRef(isDefault);
@@ -136,13 +121,6 @@ function DefaultControl(props: { isDefault: boolean; helpId: string; onMakeDefau
   );
 }
 
-/**
- * Overview section outside the Danger zone: a Make default agent button for an active agent, or
- * a note that it already is the default. Archived agents get neither.
- * A failed make-default is reported by the Danger zone, which shows the lifecycle's last failure.
- * @param props - the agent, its default flag and the callback.
- * @returns the section, or nothing for an archived agent.
- */
 export function DefaultAgentSection(props: DefaultAgentSectionProps) {
   const helpId = useId();
   if (props.agent.status === 'archived') return null;
@@ -164,12 +142,6 @@ export function DefaultAgentSection(props: DefaultAgentSectionProps) {
   );
 }
 
-/**
- * Overview section with the agent's lifecycle actions: Archive or Unarchive and a permanent
- * Delete that works only on an archived agent. Off actions say why.
- * @param props - the agent, its default flag, the last failure and the callbacks.
- * @returns the section.
- */
 export function DangerZoneSection(props: DangerZoneSectionProps) {
   const reasonId = useId();
   const reason = reasonOf(props.agent.status === 'archived', props.isDefault);

@@ -1,20 +1,3 @@
--- Owning component: policy-engine (destination gate storage; additive, idempotent).
--- Storage for the egress destination gate. This migration changes no behaviour: nothing reads
--- these tables until the gate is switched on.
--- 1. policy.is_exact_host / policy.all_exact_hosts: the one definition of an exact hostname.
---    Lowercase letters, digits, hyphens and dots, no trailing dot, no `*`. A domain wildcard such
---    as `*.amazonaws.com` cannot be expressed, because anyone can own a bucket under it.
--- 2. policy.destination_allow: hosts a user allows, for one agent or (agent_id NULL) all of them.
--- 3. policy.destination_bundle: named lists of exact hosts, owned by one user. No bundle is
---    shipped by default.
--- 4. policy.run_grant: a host or tool class allowed for one run until expires_at. run_id is plain
---    text with no foreign key: runtime.task.run_id is added by a later migration.
--- All three are owned by policy_owner (the Policy Guard connects as a member of it) with FORCED
--- row-level security keyed on app.user_id. registry.purge_agent also deletes an agent's
--- allowlist entries and run grants. No foreign key points at registry."user": like every other
--- policy table, rows are removed by explicit deletes.
-
--- 1. Hostname definition.
 CREATE OR REPLACE FUNCTION policy.is_exact_host(p_host text)
 RETURNS boolean
 LANGUAGE sql IMMUTABLE
@@ -35,7 +18,6 @@ AS $$
 $$;
 ALTER FUNCTION policy.all_exact_hosts(text[]) OWNER TO policy_owner;
 
--- 2. Allowlist.
 CREATE TABLE IF NOT EXISTS policy.destination_allow (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id public.ulid NOT NULL,
@@ -47,7 +29,6 @@ CREATE TABLE IF NOT EXISTS policy.destination_allow (
 CREATE UNIQUE INDEX IF NOT EXISTS destination_allow_scope_host_idx
   ON policy.destination_allow (user_id, (coalesce(agent_id::text, '')), host);
 
--- 3. Bundles.
 CREATE TABLE IF NOT EXISTS policy.destination_bundle (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id public.ulid NOT NULL,
@@ -58,7 +39,6 @@ CREATE TABLE IF NOT EXISTS policy.destination_bundle (
 CREATE UNIQUE INDEX IF NOT EXISTS destination_bundle_owner_name_idx
   ON policy.destination_bundle (user_id, name);
 
--- 4. Run grants.
 CREATE TABLE IF NOT EXISTS policy.run_grant (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id public.ulid NOT NULL,
@@ -73,7 +53,6 @@ CREATE TABLE IF NOT EXISTS policy.run_grant (
 CREATE UNIQUE INDEX IF NOT EXISTS run_grant_target_idx
   ON policy.run_grant (user_id, agent_id, run_id, (coalesce(host, '')), (coalesce(tool_class, '')));
 
--- Ownership and row-level security.
 ALTER TABLE policy.destination_allow OWNER TO policy_owner;
 ALTER TABLE policy.destination_bundle OWNER TO policy_owner;
 ALTER TABLE policy.run_grant OWNER TO policy_owner;
@@ -94,11 +73,8 @@ DROP POLICY IF EXISTS tenant_isolation ON policy.destination_bundle;
 CREATE POLICY tenant_isolation ON policy.destination_bundle
   USING (user_id = current_setting('app.user_id', true));
 
--- 5. Purge. registry_owner (owner of registry.purge_agent) may delete an agent's rows in the
---    agent-scoped tables, as it may from policy."grant" (0056). SELECT is for the WHERE clause.
 GRANT SELECT, DELETE ON policy.destination_allow, policy.run_grant TO registry_owner;
 
--- registry.purge_agent as 0088, plus the two deletes below.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER

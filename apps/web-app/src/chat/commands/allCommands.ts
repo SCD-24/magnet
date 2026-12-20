@@ -8,11 +8,6 @@ import { roomCommands } from './roomCommands';
 import { settingsCommands } from './settingsCommands';
 import { threadCommands } from './threadCommands';
 
-/**
- * Builds the app's registry: the one place handler modules are registered, in /help order.
- * @param theme - the app's theme state, read when /theme runs.
- * @returns the registry of every command.
- */
 export function createAppRegistry(
   theme: Parameters<typeof createThemeCommand>[0],
 ): CommandRegistry {
@@ -30,10 +25,6 @@ export function createAppRegistry(
   return registry;
 }
 
-/**
- * The app's command registry, read by both composers (1:1 chat and room).
- * @returns the registry of every registered command.
- */
 export function useCommandRegistry(): CommandRegistry {
   const theme = useTheme();
   const latest = useRef(theme);

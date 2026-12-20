@@ -1,6 +1,3 @@
-//! Real-container tests of desktop restart and request validation on the agent VM image (#191).
-//! VM roles and skipping are documented in `image.rs`.
-
 #![allow(clippy::too_many_lines, clippy::result_large_err)]
 
 mod image_common;
@@ -11,10 +8,8 @@ use image_common::*;
 use tokio::sync::Mutex;
 use tonic::Code;
 
-/// First display of this target's range (see [`image_common::next_display`]).
 const DISPLAY_BASE: i32 = 400;
 
-/// The tests on the FLIP VM take turns: one deletes users and restarts the daemon.
 static FLIP_VM: Mutex<()> = Mutex::const_new(());
 
 #[tokio::test]
@@ -28,8 +23,6 @@ async fn stop_and_restart_keep_the_user_home_and_chromium_profile() {
     let uid = exec(&vm, &["id", "-u", &user]).must("id -u");
     let first_invocation = invocation(&vm, &id);
 
-    // The desktop starts no browser, so the profile has no Chromium files yet: write the
-    // `Local State` Chromium would, plus our own markers.
     let local_state = format!("{profile}/Local State");
     in_unit(
         &vm,
@@ -39,7 +32,7 @@ async fn stop_and_restart_keep_the_user_home_and_chromium_profile() {
     .must("write marker files");
 
     stop(&vm, &id).await;
-    stop(&vm, &id).await; // stopping a stopped desktop is fine
+    stop(&vm, &id).await;
     assert!(
         !is_active(&vm, &id),
         "the unit is still active after StopDesktop"
@@ -83,7 +76,6 @@ async fn stop_and_restart_keep_the_user_home_and_chromium_profile() {
         exec(&vm, &["stat", "-c", "%a %U", &home]).must("stat home"),
         format!("700 {user}")
     );
-    // The profile written before the stop is the one a browser reopens.
     assert!(
         exec(&vm, &["test", "-s", &local_state]).ok(),
         "Chromium's Local State vanished"
@@ -95,7 +87,6 @@ async fn invalid_ids_displays_kinds_and_callers_are_refused_and_create_no_user()
     let Some(vm) = vm(Role::Isolated) else { return };
     let users_before = agent_users(&vm);
 
-    // Non-ULID agent ids and out-of-range displays are InvalidArgument.
     let ok_id = new_agent();
     for bad in [
         "",
@@ -146,8 +137,6 @@ async fn invalid_ids_displays_kinds_and_callers_are_refused_and_create_no_user()
         assert_eq!(err.code(), Code::InvalidArgument, "kind {kind}: {err}");
     }
 
-    // A valid request from another workload, or with a certificate from an untrusted CA, is
-    // refused before anything is provisioned.
     let other = new_agent();
     let err = try_ensure(
         &vm,
@@ -186,7 +175,6 @@ async fn invalid_ids_displays_kinds_and_callers_are_refused_and_create_no_user()
         .ok());
         assert!(!is_active(&vm, id));
     }
-    // No malformed user appeared, whatever the other tests are creating concurrently.
     let valid_user = |u: &str| {
         u.strip_prefix("agent-").is_some_and(|rest| {
             rest.len() == 26
@@ -202,7 +190,6 @@ async fn invalid_ids_displays_kinds_and_callers_are_refused_and_create_no_user()
     );
 }
 
-/// A uid that has no passwd entry; it is inside the agent range, but nothing relies on that.
 const OLD_UID: u32 = 31_337;
 
 #[tokio::test]
@@ -219,8 +206,6 @@ async fn a_home_with_old_owners_is_repaired_without_touching_symlink_targets() {
     )
     .must("plant the targets");
 
-    // A home as an earlier uid left it: owned by OLD_UID, with a nested 0600 file and symlinks
-    // to files of another agent and of /etc.
     sh(
         &vm,
         &format!(
@@ -258,14 +243,11 @@ async fn a_home_with_old_owners_is_repaired_without_touching_symlink_targets() {
     let after = owners(&[&targets[0], &targets[1]]);
     assert_eq!(after, before, "a symlink target changed owner");
 
-    // The repair opened nothing to the other agent: its unit still cannot read this home.
     let read = in_unit(&vm, &b, &format!("cat '{old_owner_file}'"));
     assert!(!read.ok(), "another agent read the home: {}", read.text());
     sh(&vm, &format!("rm -f '{etc_target}'")).must("remove the /etc target");
 }
 
-/// Prints the two lowest agent-range uids that are in neither `passwd`, the uid map nor owning
-/// (as user or group) anything under `/home`: what the daemon would hand out next.
 const NEXT_FREE_UIDS: &str = "{ getent passwd | cut -d: -f3; cut -d' ' -f2 /home/.magnet-agent-uids; \
      find /home -xdev -printf '%U\\n%G\\n'; } | \
      awk -v min=20000 '{ used[$1] = 1 } END { for (i = min; n < 2; i++) if (!used[i]) { print i; n++ } }'";
@@ -285,8 +267,6 @@ async fn a_new_agent_skips_uids_that_own_files_under_home_but_not_symlink_target
     let ids: Vec<u32> = free.lines().map(|l| l.parse().unwrap()).collect();
     let (owned, linked) = (ids[0], ids[1]);
 
-    // `owned` is the uid the next agent would get, and now owns a file deep in another home;
-    // `linked` owns only the target of a symlink in that home.
     sh(
         &vm,
         &format!(
@@ -316,7 +296,6 @@ async fn a_new_agent_skips_uids_that_own_files_under_home_but_not_symlink_target
     );
 }
 
-/// Removes the agent's user and group from `passwd` and `group` and keeps its home.
 fn delete_account_keep_home(vm: &Vm, user: &str) {
     sh(
         vm,
@@ -328,11 +307,6 @@ fn delete_account_keep_home(vm: &Vm, user: &str) {
     assert!(!exec(vm, &["id", "-u", user]).ok(), "{user} still exists");
 }
 
-/// Simulates a VM reset; it is NOT a VM reset (no Firecracker, no fresh rootfs). A reset gives the
-/// VM a new rootfs, so `passwd` and `group` lose the agents, while `/home` and the uid map in it
-/// stay on the workspace disk. Here the real `userdel` removes the accounts without their homes
-/// and the real daemon restarts. The agents start in the other order; each must get its old uid
-/// from the map, because first-come allocation would swap them and leave homes with a stranger.
 #[tokio::test]
 async fn agents_keep_their_uids_when_accounts_vanish_and_start_in_another_order() {
     let Some(vm) = vm(Role::Flip) else { return };

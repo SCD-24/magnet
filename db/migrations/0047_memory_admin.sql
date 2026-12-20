@@ -1,8 +1,3 @@
--- Owning component: memory-store (schema memory; additive, idempotent). Issue #262.
--- Memory Engine becomes the writer of memory items so users can list, add, edit and delete what
--- an agent remembers (MemoryAdmin RPCs). The table gains a creation time and an optimistic
--- version, a recency index for the per-agent listing, a least-privilege writer role, and an
--- explicit WITH CHECK so a write can never carry another tenant's user_id.
 ALTER TABLE memory.memory_item
   ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
 ALTER TABLE memory.memory_item
@@ -27,7 +22,6 @@ $$;
 GRANT USAGE ON SCHEMA memory TO memory_engine_writer;
 GRANT SELECT, INSERT, UPDATE, DELETE ON memory.memory_item TO memory_engine_writer;
 
--- The dev service role inherits the writer role, only where it exists (as in 0012).
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_memory_engine') THEN
@@ -36,8 +30,6 @@ BEGIN
 END
 $$;
 
--- An omitted WITH CHECK reuses USING; make it explicit so inserts and updates cannot write
--- another tenant's user_id.
 DROP POLICY IF EXISTS tenant_isolation ON memory.memory_item;
 CREATE POLICY tenant_isolation ON memory.memory_item
   USING (user_id = current_setting('app.user_id', true))

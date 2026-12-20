@@ -8,24 +8,15 @@ import { ENGINEERING_BUILTIN_SKILLS } from './builtin-skills/engineering/index.j
 
 export { ENGINEERING_SKILL_KEYS };
 
-/** Shortest skill name. */
 export const SKILL_NAME_MIN = 1;
-/** Longest skill name; also the longest skill key. */
 export const SKILL_NAME_MAX = 64;
-/** Shortest skill description. */
 export const SKILL_DESCRIPTION_MIN = 1;
-/** Longest skill description. */
 export const SKILL_DESCRIPTION_MAX = 500;
-/** Shortest skill instructions. */
 export const SKILL_INSTRUCTIONS_MIN = 1;
-/** Longest skill instructions. */
 export const SKILL_INSTRUCTIONS_MAX = 16000;
-/** Most custom skills one user may keep. */
 export const MAX_CUSTOM_SKILLS = 100;
-/** Shape of a skill key (the `key` CHECK of migration 0081). */
 export const SKILL_KEY_PATTERN = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
-/** Keys of the built-in skills that are not development-workflow skills, in list order. */
 const GENERAL_SKILL_KEYS = [
   'install-non-debian-app',
   'share-screenshot-or-file',
@@ -36,7 +27,6 @@ const GENERAL_SKILL_KEYS = [
   'computer-use-safety',
 ] as const;
 
-/** Keys of the built-in skills, in list order. */
 export const BUILTIN_SKILL_KEYS = [
   ...GENERAL_SKILL_KEYS,
   ...DEV_TEXT_KEYS,
@@ -44,9 +34,6 @@ export const BUILTIN_SKILL_KEYS = [
 ] as const;
 export type BuiltinSkillKey = (typeof BUILTIN_SKILL_KEYS)[number];
 
-/**
- * Every development-workflow key. Each has a text and is a built-in skill.
- */
 export const DEV_SKILL_KEYS = [
   'dev-workflow',
   'dev-after-pr',
@@ -62,10 +49,6 @@ export const DEV_SKILL_KEYS = [
   'dev-frontend-design',
 ] as const;
 
-/**
- * Every key reserved for a built-in skill: the keys of the `user_skills_builtin_keys` CHECK, last
- * replaced by migration 0338. A custom skill can never take one of them.
- */
 export const RESERVED_SKILL_KEYS = [
   ...GENERAL_SKILL_KEYS,
   ...DEV_SKILL_KEYS,
@@ -73,55 +56,28 @@ export const RESERVED_SKILL_KEYS = [
 ] as const;
 export type ReservedSkillKey = (typeof RESERVED_SKILL_KEYS)[number];
 
-/**
- * Every built-in skill key that is hidden while NATIVE_DEVELOPMENT is off: the development-workflow
- * keys and the engineering pattern keys.
- */
 export const NATIVE_DEVELOPMENT_SKILL_KEYS = [
   ...DEV_SKILL_KEYS,
   ...ENGINEERING_SKILL_KEYS,
 ] as const;
 
-/**
- * Whether a key is reserved for a built-in skill.
- * @param key - any skill key.
- * @returns true for one of {@link RESERVED_SKILL_KEYS}.
- */
 export function isReservedSkillKey(key: string): key is ReservedSkillKey {
   return (RESERVED_SKILL_KEYS as readonly string[]).includes(key);
 }
 
-/**
- * The requirement key of one tool action, as a built-in skill's `requires` lists it.
- * @param toolId - the tool's id.
- * @param action - the action of that tool.
- * @returns `<toolId>:<action>`.
- */
 export function skillRequirementKey(toolId: string, action: string): string {
   return `${toolId}:${action}`;
 }
 
-/**
- * One built-in skill: an instruction pack for every agent of the user. It is on unless switched
- * off; an opt-in skill is off until switched on.
- */
 export interface BuiltinSkill {
   readonly key: ReservedSkillKey;
   readonly name: string;
-  /** One line telling the agent when the skill applies. */
   readonly description: string;
-  /** The full instructions the agent loads when it uses the skill. */
   readonly instructions: string;
-  /** True when the skill is off until the user switches it on. */
   readonly optIn: boolean;
-  /**
-   * Every tool action the instructions tell the agent to use, each written
-   * `<tool_id>:<action>` (see {@link skillRequirementKey}).
-   */
   readonly requires: readonly string[];
 }
 
-/** The built-in skills, in list order; the single source of their texts. */
 export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
   {
     key: 'install-non-debian-app',
@@ -277,21 +233,10 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
   ...ENGINEERING_BUILTIN_SKILLS,
 ];
 
-/**
- * The built-in skill with a key.
- * @param key - a built-in key.
- * @returns its definition, or undefined for any other string.
- */
 export function builtinSkill(key: string): BuiltinSkill | undefined {
   return BUILTIN_SKILLS.find((s) => s.key === key);
 }
 
-/**
- * The key of a custom skill named `name`: lowercased, every run of other characters turned into
- * one `-`, edge hyphens trimmed, cut to SKILL_NAME_MAX characters.
- * @param name - the skill name.
- * @returns the key, or undefined when the name has no letter or digit.
- */
 export function skillKeyFromName(name: string): string | undefined {
   const key = name
     .toLowerCase()
@@ -302,10 +247,6 @@ export function skillKeyFromName(name: string): string | undefined {
   return SKILL_KEY_PATTERN.test(key) ? key : undefined;
 }
 
-/**
- * Body of `POST /v1/me/skills` and `PUT /v1/me/skills/:key`: the texts of a custom skill, or of
- * the user's override of a built-in one.
- */
 export const SkillBody = z
   .object({
     name: z.string().min(SKILL_NAME_MIN).max(SKILL_NAME_MAX),
@@ -315,12 +256,6 @@ export const SkillBody = z
   .strict();
 export type SkillBody = z.infer<typeof SkillBody>;
 
-/**
- * One skill as the API returns it, with its effective texts. `builtin` marks a built-in key;
- * `customized` is true when the user overrides that built-in (always false for custom ones).
- * The scope fields are optional: a missing `scope_agent_id` means the skill is unscoped (reads as
- * null), and built-ins never carry them.
- */
 export const Skill = z.object({
   key: z.string(),
   builtin: z.boolean(),
@@ -328,53 +263,32 @@ export const Skill = z.object({
   name: z.string(),
   description: z.string(),
   instructions: z.string(),
-  /** The user's default for every agent (an agent's own setting wins over it). */
   defaultEnabled: z.boolean().optional(),
-  /** The agent the skill is scoped to; missing (reads as null) when it reaches every agent. */
   scope_agent_id: z.string().nullable().optional(),
-  /** Name of the scoped agent; null when that agent no longer exists. Missing when unscoped. */
   scope_agent_name: z.string().nullable().optional(),
 });
 export type Skill = z.infer<typeof Skill>;
 
-/** Response of `GET /v1/me/skills`: built-ins in list order, then custom skills by age. */
 export const SkillList = z.object({ skills: z.array(Skill) });
 export type SkillList = z.infer<typeof SkillList>;
 
-/**
- * One skill of an agent: `enabled` says whether the skill is on for that agent. The scope fields
- * follow {@link Skill}: a missing `scope_agent_id` means unscoped (reads as null).
- */
 export const AgentSkill = z.object({
   key: z.string(),
   name: z.string(),
   description: z.string(),
   enabled: z.boolean(),
-  /**
-   * Who decided `enabled` for this agent: the user, an agent setup, or nobody ('default': the
-   * agent has no row of its own and follows the user's default).
-   */
   source: z.enum(['default', 'user', 'setup']).optional(),
-  /**
-   * Requirements of the skill missing from the agent's grants (its spec grants); runtime
-   * availability gates such as the computer being off are not reflected. Missing when none are.
-   */
   missing: z.array(z.string()).optional(),
-  /** The agent the skill is scoped to; missing (reads as null) when it reaches every agent. */
   scope_agent_id: z.string().nullable().optional(),
-  /** Name of the scoped agent; null when that agent no longer exists. Missing when unscoped. */
   scope_agent_name: z.string().nullable().optional(),
 });
 export type AgentSkill = z.infer<typeof AgentSkill>;
 
-/** Response of `GET /v1/agents/:id/skills`. */
 export const AgentSkillList = z.object({ skills: z.array(AgentSkill) });
 export type AgentSkillList = z.infer<typeof AgentSkillList>;
 
-/** Body of `PUT /v1/agents/:id/skills/:key`. */
 export const PutAgentSkill = z.object({ enabled: z.boolean() }).strict();
 export type PutAgentSkill = z.infer<typeof PutAgentSkill>;
 
-/** Body of `PUT /v1/me/skills/:key/default`. */
 export const PutSkillDefault = z.object({ enabled: z.boolean() }).strict();
 export type PutSkillDefault = z.infer<typeof PutSkillDefault>;

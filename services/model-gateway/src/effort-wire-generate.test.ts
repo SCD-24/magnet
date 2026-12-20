@@ -19,17 +19,9 @@ import { createProviderCatalog } from './provider-catalog.js';
 import { EFFORTS } from './providers/types.js';
 import type { CredentialStore } from './vault.js';
 
-/**
- * Effort through the whole Generate path (#1217): the real catalogue gate, the real adapters and
- * SDK clients, and a loopback fake provider. The assertions are on the body that reached the
- * socket. The fake never validates a request, so this pins what we send, not what a live
- * provider accepts.
- */
-
 const wire = useFakeProvider();
 const sent = wire.sent;
 
-// [model, how it takes effort]: the capability map decides, the wire shows the result.
 const ANTHROPIC_MODELS: [string, 'effort' | 'budget' | 'none'][] = [
   ['claude-opus-4-5-20251101', 'effort'],
   ['claude-opus-4-6', 'effort'],
@@ -57,7 +49,6 @@ const ALLOWLIST = [
   ...OPENAI_MODELS.map(([m]) => `openai:${m}`),
 ];
 
-/** A Generate handler on the real adapters and catalogue, every provider URL on the fake. */
 function generateAgainstFake(
   creds: Record<string, Stored>,
   opts: { openaiBaseUrl?: string; subscriptions?: Provider[] } = {},
@@ -67,7 +58,6 @@ function generateAgainstFake(
     now: () => NOW,
     openrouterBaseUrl: wire.url(),
     anthropicBaseUrl: wire.url(),
-    // The adapters talk to the fake; the gate sees the host the deployment names.
     openaiBaseUrl: opts.openaiBaseUrl ?? 'https://api.openai.com',
     logger: { warn: vi.fn() },
   });
@@ -207,7 +197,6 @@ describe('effort through generate(): OpenAI-compatible base URL (vLLM and the li
   const keys = { [`${ID}/openai`]: apiKey('sk-oai') };
 
   it.each(EFFORTS)('drops effort %s before the adapter: no reasoning field at all', async (e) => {
-    // The deployment names a non-OpenAI host, so the gate is false for every model.
     const generate = generateAgainstFake(keys, { openaiBaseUrl: 'http://vllm.internal:8000' });
     for (const [model] of OPENAI_MODELS) await generate('openai', model, e);
     expect(wire.requests()).toHaveLength(OPENAI_MODELS.length);

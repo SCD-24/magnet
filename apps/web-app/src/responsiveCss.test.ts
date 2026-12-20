@@ -27,7 +27,6 @@ describe('responsive layout CSS', () => {
 
   it('hides the first-room hint on the tablet icon rail, whatever the import order', () => {
     const sheet = read('iconRail.css').split(TABLET)[1];
-    // rooms.css (imported after iconRail.css) sets display: flex on .rail-rooms-hint at 0,1,0.
     expect(sheet).toMatch(/\.rail \.rail-rooms-hint \{\s*display: none;/);
   });
 
@@ -60,11 +59,9 @@ describe('responsive layout CSS', () => {
   it('drops the ring on script-focused settings headings but keeps it on controls', () => {
     const settings = read('settingsPage.css');
     const global = read('app.css');
-    // Programmatic focus on the page heading (tabIndex -1) must not draw the global :focus-visible ring.
     expect(settings).toMatch(
       /\.settings-view :is\(h1, h2, h3\)\[tabindex='-1'\]:focus \{\s*outline: none;/,
     );
-    // Interactive controls keep their ring: the global rule still draws it, and no settings focus-visible rule removes it.
     expect(global).toMatch(
       /:focus-visible \{\s*outline: var\(--focus-width\) solid var\(--color-accent\);/,
     );
@@ -80,7 +77,6 @@ describe('responsive layout CSS', () => {
     const phone = css.slice(css.indexOf('@media (max-width: 639px)'));
     expect(phone).toMatch(/\.room-header \{\s*gap: var\(--space-2\);/);
     expect(phone).toMatch(/\.room-header-lead \{\s*gap: var\(--space-1\);/);
-    // Equal specificity: the override only wins while it follows the base rules.
     expect(css.split('@media (max-width: 639px)')[0]).toMatch(/\.room-header-lead \{/);
   });
 

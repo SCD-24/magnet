@@ -23,7 +23,6 @@ const AGENT = fixture('RC');
 const REPO = 'git.example.org/team/app';
 const SHA256 = 'a'.repeat(64);
 const COMMIT = 'b'.repeat(40);
-/** 0192 also made runtime.repo_setting; 0218 dropped it (its values live in runtime.dev_setting). */
 const TABLES = ['repo_check', 'repo_check_proposal', 'verify_run'].concat([
   'verify_result',
   'verify_test',
@@ -31,7 +30,6 @@ const TABLES = ['repo_check', 'repo_check_proposal', 'verify_run'].concat([
 
 type Row = Record<string, unknown>;
 
-/** Runs one statement as the owner of the store under `user`. */
 async function own(
   c: pg.Client,
   user: string,
@@ -44,7 +42,6 @@ async function own(
   return (await c.query(sql, params)).rows;
 }
 
-/** Inserts `row` into runtime.`table` as the owner and returns the inserted row. */
 function insert(c: pg.Client, user: string, table: string, row: Row): Promise<Row[]> {
   const cols = Object.keys(row);
   const marks = cols.map((_, i) => `$${i + 1}`).join(', ');
@@ -110,7 +107,6 @@ const testRow = (runId: string, extra: Row = {}): Row => ({
   ...extra,
 });
 
-/** Seeds a plan of `user` and returns its id. */
 async function seedPlan(c: pg.Client, user = U): Promise<string> {
   const id = randomUlid();
   await insert(c, user, 'plan', {
@@ -125,7 +121,6 @@ async function seedPlan(c: pg.Client, user = U): Promise<string> {
   return id;
 }
 
-/** Seeds a plan, a finished run, one result and one test row. */
 async function seedRun(c: pg.Client): Promise<{ plan: string; run: string }> {
   const plan = await seedPlan(c);
   const runId = randomUlid();

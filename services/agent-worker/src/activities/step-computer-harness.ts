@@ -3,7 +3,6 @@ import type { AgentTool } from '@magnet/runtime-contracts';
 import type { ComputerClient, ExecuteInput } from '../computer/client.js';
 import type { harness } from './step-harness.js';
 
-/** Computer tool fixtures shared by the step-computer suites. */
 export const computerTool: AgentTool = {
   modelName: 'computer_click',
   toolRef: 'computer@1:click',
@@ -16,7 +15,6 @@ export const computerTool: AgentTool = {
   credentialHandle: 'cred',
 };
 
-/** A computer runtime that records its calls and returns `result` (or rejects with it). */
 export function fake(result: string | ConnectError, contentType = '') {
   const calls: ExecuteInput[] = [];
   const client: ComputerClient = {
@@ -35,7 +33,6 @@ export function fake(result: string | ConnectError, contentType = '') {
   return { client, calls };
 }
 
-/** The tool_result block the step sent to the model in its second request. */
 export function toolResult(h: ReturnType<typeof harness>) {
   return h.requests[1]?.messages.at(-1)?.blocks?.[0]?.block.value as {
     content: string;

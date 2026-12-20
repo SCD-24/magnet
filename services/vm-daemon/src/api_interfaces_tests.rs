@@ -1,6 +1,3 @@
-//! `ListInterfaces`: the listing of a directory, and the call over mTLS (only the Computer
-//! Runtime gets an answer; the answer has names and nothing else).
-
 use std::sync::Arc;
 
 use guard_proto::vmdaemon::v1::desktop_client::DesktopClient;
@@ -62,7 +59,6 @@ fn a_missing_directory_is_an_error() {
     assert!(names_in(&dir.path().join("nope")).is_err());
 }
 
-/// Serves a `Desktop` service; returns a client that dials as `uri`.
 async fn client(uri: &str) -> DesktopClient<Channel> {
     let ca = TestCa::new();
     let manager = Arc::new(DesktopManager::new(
@@ -111,7 +107,6 @@ async fn the_runtime_gets_the_hosts_interface_names_and_nothing_else() {
         .await
         .unwrap()
         .into_inner();
-    // Every machine this test runs on has a loopback interface.
     assert!(answer.names.iter().any(|n| n == "lo"), "{:?}", answer.names);
     assert!(answer.names.windows(2).all(|w| w[0] <= w[1]), "sorted");
 }

@@ -21,7 +21,6 @@ const stored = (extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 
-/** Runs loadPlanPr over a pool that answers `rows` to the pull-request query. */
 async function load(pr_url: string | null, rows: unknown[]) {
   const p = fakePool({ handler: () => rows });
   const client = await p.pool.connect();

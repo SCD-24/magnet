@@ -11,13 +11,8 @@ import type { AgentUsageDeps } from './agent-usage.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
-/** Path of the per-agent budget endpoint (GET, PUT, DELETE); capture 1 is the agent id. */
 export const AGENT_BUDGET_PATH = /^\/v1\/agents\/([^/]+)\/budget$/;
 
-/**
- * Dependencies of the agent budget endpoint: the same pool, registry client and clock as usage,
- * plus the deployment default limits.
- */
 export type AgentBudgetDeps = AgentUsageDeps & Pick<AgentBudgetDefaultDeps, 'deploymentBudget'>;
 
 const HTTP_OK = 200;
@@ -26,15 +21,9 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_CONFLICT = 409;
 const MAX_BODY_BYTES = 1024;
-/** Postgres insufficient_privilege, which a failed RLS WITH CHECK raises. */
 const PG_INSUFFICIENT_PRIVILEGE = '42501';
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/**
- * Whether a request is the budget route.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isAgentBudgetRoute(method: string | undefined, path: string): boolean {
   return (
     (method === 'GET' || method === 'PUT' || method === 'DELETE') && AGENT_BUDGET_PATH.test(path)
@@ -57,11 +46,6 @@ interface SpendRow {
 const BUDGET_SQL = `SELECT daily_usd_micros::text, monthly_usd_micros::text, timezone, version
   FROM runtime.agent_budget WHERE user_id = $1 AND agent_id = $2`;
 
-/**
- * Spend of an agent's step.model_call events in the period ($2: 'day' | 'month') containing $4 in
- * zone $3, from the function the Agent Worker enforces budgets with, so both always agree. It
- * filters by the `app.user_id` of the surrounding user context.
- */
 const SPEND_SQL = `SELECT spent::text, estimated::text, complete
   FROM usage.agent_period_spend($1, $2, $3, $4)`;
 
@@ -80,7 +64,6 @@ const DELETE_SQL = 'DELETE FROM runtime.agent_budget WHERE user_id = $1 AND agen
 
 const toNumber = (v: string | null): number | null => (v === null ? null : Number(v));
 
-/** Where a read budget's limits come from: the clock and the deployment default. */
 interface ReadContext {
   nowMs: number;
   deployment: BudgetLimits;
@@ -96,7 +79,6 @@ type Spend = Omit<
   'daily_usd_micros' | 'monthly_usd_micros' | 'source' | 'effective' | 'timezone' | 'version'
 >;
 
-/** The agent's spend today and this month in `timezone`. */
 async function readSpend(
   c: pg.PoolClient,
   agentId: string,
@@ -117,11 +99,6 @@ async function readSpend(
   };
 }
 
-/**
- * Read the budget row (null limits, `UTC`, version 0 when never saved), the limits in force
- * (the row's, else the caller's saved default, else the deployment default) and the spend in
- * its timezone.
- */
 async function readBudget(
   c: pg.PoolClient,
   userId: string,
@@ -142,7 +119,6 @@ async function readBudget(
   return { ...own, ...limits, timezone, version: saved?.version ?? 0, ...spend };
 }
 
-/** The validated PUT body, or undefined after answering 400 / 413. */
 async function parsePut(
   req: IncomingMessage,
   res: ServerResponse,
@@ -154,7 +130,6 @@ async function parsePut(
 
 type SaveOutcome = 'saved' | 'stale' | 'bad_zone' | 'not_found';
 
-/** Insert (version 0) or update (matching version) the row; RLS scopes it to the caller. */
 async function save(
   c: pg.PoolClient,
   userId: string,
@@ -170,7 +145,6 @@ async function save(
   return (res.rowCount ?? 0) > 0 ? 'saved' : 'stale';
 }
 
-/** Answer a PUT from how the save went; `budget` is the stored budget after it. */
 function replyToPut(res: ServerResponse, outcome: SaveOutcome, budget: AgentBudget): void {
   if (outcome === 'saved') return sendJson(res, HTTP_OK, budget);
   if (outcome === 'bad_zone') {
@@ -197,7 +171,6 @@ async function put(
     });
     replyToPut(res, out.outcome, out.budget);
   } catch (err) {
-    // The row-level WITH CHECK refuses a budget for an agent the caller does not own.
     if (err instanceof Error && (err as { code?: string }).code === PG_INSUFFICIENT_PRIVILEGE) {
       return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
     }
@@ -218,7 +191,6 @@ async function get(
   sendJson(res, HTTP_OK, budget);
 }
 
-/** Remove the agent's own budget row so its default applies again (204, also when none). */
 async function remove(
   deps: AgentBudgetDeps,
   userId: string,
@@ -229,22 +201,6 @@ async function remove(
   res.writeHead(HTTP_NO_CONTENT).end();
 }
 
-/**
- * Handle `GET`, `PUT` and `DELETE /v1/agents/:id/budget`: the agent's daily and monthly spend
- * limits with what it has spent today and this month (summed from its step.model_call events in
- * the budget's timezone). A never-saved budget reads as null limits, `UTC`, version 0; `source`
- * and `effective` report the limits in force: the agent's own row, else the caller's saved default
- * budget, else the deployment default (`none` when that has no limit). PUT replaces both limits
- * and the timezone under optimistic versioning: 200 with the saved budget, 400 for bad values or
- * an unknown zone, 409 `version_conflict` (carrying the current budget) for a stale
- * `expected_version`. DELETE removes the agent's own budget so its default applies (204). All
- * answer 404 for an unknown agent or one owned by another user.
- * @param deps - pool, registry client and clock.
- * @param userId - authenticated caller.
- * @param path - request path.
- * @param req - request (a PUT carries the JSON body).
- * @param res - response.
- */
 export async function handleAgentBudget(
   deps: AgentBudgetDeps,
   userId: string,
@@ -268,17 +224,6 @@ export async function handleAgentBudget(
   return get(deps, userId, agentId, res);
 }
 
-/**
- * Route an agent's spend endpoints: `GET /v1/agents/:id/usage` and
- * `GET|PUT|DELETE /v1/agents/:id/budget`.
- * @param deps - pool, registry client and clock.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param q - query string.
- * @param res - response.
- * @returns the handler's promise, or null when the path is neither endpoint.
- */
 export function dispatchAgentSpend(
   deps: AgentBudgetDeps,
   userId: string,

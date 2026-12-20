@@ -1,6 +1,3 @@
--- Owning component: operational-store (registry lifecycle; additive).
--- Policy/grant tables are guard-owned and intentionally absent here.
-
 CREATE TABLE IF NOT EXISTS registry.handle (
   handle text PRIMARY KEY,
   agent_id public.ulid NOT NULL REFERENCES registry.agent (id),
@@ -14,11 +11,9 @@ ALTER TABLE registry.handle FORCE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS tenant_isolation ON registry.handle;
 CREATE POLICY tenant_isolation ON registry.handle
   USING (owner_id = current_setting('app.user_id', true));
--- Handles must resolve across tenants (uniqueness checks, addressing).
 DROP POLICY IF EXISTS handle_public_read ON registry.handle;
 CREATE POLICY handle_public_read ON registry.handle
   FOR SELECT USING (true);
--- An expired reservation frees the name for anyone, so any tenant may delete it.
 DROP POLICY IF EXISTS handle_expired_delete ON registry.handle;
 CREATE POLICY handle_expired_delete ON registry.handle
   FOR DELETE USING (state = 'reserved' AND expires_at <= now());
@@ -84,7 +79,6 @@ CREATE TRIGGER agent_definition_immutable
   BEFORE UPDATE OR DELETE ON registry.agent_definition
   FOR EACH ROW EXECUTE FUNCTION registry.agent_definition_immutable();
 
--- Tools schema.
 ALTER TABLE tools.tool_version ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'approved'
   CHECK (status IN ('approved', 'pending_approval', 'revoked'));
 ALTER TABLE tools.tool_version ADD COLUMN IF NOT EXISTS description text;

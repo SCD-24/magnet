@@ -7,7 +7,6 @@ import {
 } from '../__fixtures__/temporal.js';
 import { quietDelayMs } from './quiet-hours.js';
 
-/* Needs the Temporal test server; runs only when TEMPORAL_TEST_SERVER is set (CI sets it). */
 const MS_PER_MIN = 60_000;
 const MIN_PER_DAY = 1440;
 const QUIET_LEAD_MIN = 5;
@@ -84,7 +83,7 @@ async function startHarness() {
   const workerActs = {
     runAgentStep: () => {
       s.steps += 1;
-      if (s.failTask) return Promise.resolve({ kind: 'bogus' }); // the workflow fails the task
+      if (s.failTask) return Promise.resolve({ kind: 'bogus' });
       return s.awaitFirst && s.steps === 1
         ? Promise.resolve({
             kind: 'awaiting_approval',

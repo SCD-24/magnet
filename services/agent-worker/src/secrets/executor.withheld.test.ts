@@ -1,8 +1,6 @@
 import type pg from 'pg';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// #24 and #45: `secrets list` must not call a ticked secret usable when the egress proxy will not
-// attach it, which is what it did on a shared computer with root. Fakes only: no database, no value.
 const mocks = vi.hoisted(() => ({ list: vi.fn(), attachable: vi.fn(), query: vi.fn() }));
 vi.mock('@magnet/db', () => ({
   insertSecretRequest: vi.fn(),

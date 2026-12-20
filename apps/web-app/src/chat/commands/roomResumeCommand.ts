@@ -8,7 +8,6 @@ import type { RoomCommandContext } from './types';
 const TYPE_DROPPED = 'agent.message.dropped';
 const TYPE_RESUMED = 'room.pause_resumed';
 
-/** The correlation id an event of this thread carries, when it has the wanted type. */
 function pauseId(item: ThreadItem, type: string, threadId: string): string | undefined {
   if (!('payload' in item) || item.type !== type) return undefined;
   const { threadId: own, correlationId } = item.payload;
@@ -16,7 +15,6 @@ function pauseId(item: ThreadItem, type: string, threadId: string): string | und
   return correlationId || undefined;
 }
 
-/** The newest hop_limit pause (the only resumable loop-guard kind) with no resume after it. */
 function openPause(items: readonly ThreadItem[], threadId: string): string | undefined {
   const resumed = new Set(items.map((item) => pauseId(item, TYPE_RESUMED, threadId)));
   const paused = items
@@ -25,7 +23,6 @@ function openPause(items: readonly ThreadItem[], threadId: string): string | und
   return paused.reverse().find((id) => id !== undefined && !resumed.has(id));
 }
 
-/** The pause to resume: the user pause in force (room detail), else the newest open hop_limit one. */
 async function pauseToResume(ctx: RoomCommandContext): Promise<string | undefined> {
   const { api, threadId } = ctx;
   const detail = await api.getRoom(ctx.room.id);
@@ -56,7 +53,6 @@ async function resume(ctx: RoomCommandContext): Promise<void> {
   });
 }
 
-/** /resume: continues a room the user paused, else one the agent-to-agent reply limit paused. */
 export const roomResumeCommand = roomCommand(
   { name: 'resume', description: 'Continue a paused room' },
   resume,

@@ -179,13 +179,13 @@ describe('TEMPORAL_PAYLOAD_KEY config (#906)', () => {
   it('refuses a malformed key in every environment, without echoing the value', () => {
     const b64 = (n: number): string => randomBytes(n).toString('base64');
     const bad = [
-      `k1:${b64(16)}`, // wrong length
+      `k1:${b64(16)}`,
       `k1:${b64(33)}`,
-      b64(32), // no key id
-      `:${b64(32)}`, // empty key id
-      `k 1:${b64(32)}`, // bad key id characters
-      'k1:not base64!!', // bad base64
-      `k1:${b64(32)}`.replace(/.$/, ''), // truncated base64
+      b64(32),
+      `:${b64(32)}`,
+      `k 1:${b64(32)}`,
+      'k1:not base64!!',
+      `k1:${b64(32)}`.replace(/.$/, ''),
     ];
     for (const value of bad) {
       const res = schema.safeParse({ TEMPORAL_PAYLOAD_KEY: value });
@@ -196,7 +196,6 @@ describe('TEMPORAL_PAYLOAD_KEY config (#906)', () => {
   });
 
   it('refuses base64 with non-canonical padding bits', () => {
-    // 32 bytes end in "=": the last character carries 2 spare bits that must be zero.
     const canonical = Buffer.alloc(32, 1).toString('base64');
     const last = canonical.charAt(canonical.length - 2);
     const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -271,7 +270,6 @@ describe('TEMPORAL_PAYLOAD_STRICT: refuse plaintext on decode (#946)', () => {
         { metadata: { encoding: Buffer.from('binary/plain') }, data: Buffer.from('x') },
       ]),
     ).rejects.toThrow(/not encrypted/);
-    // One plaintext payload in a batch fails the whole batch, never a partial pass.
     await expect(strict.decode([enc ?? {}, jsonPayload('x')])).rejects.toThrow(/not encrypted/);
   });
 

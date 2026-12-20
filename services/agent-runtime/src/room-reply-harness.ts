@@ -27,11 +27,9 @@ export const B = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 export const APPROVAL = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
 export const NEXT_REPLY = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
 export const C = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
-/** The recipient's active definition version; each woken task is pinned to it (#350). */
 export const RECIPIENT_VERSION = 4;
 const logger = createLogger('test', 'silent');
 
-/** A pinned reference as the room's source message carries it (passes attachmentRefSchema). */
 export const SOURCE_ATTACHMENT: AttachmentRef = attachmentRefSchema.parse({
   path: 'uploads/brief.pdf',
   version: 3,
@@ -53,56 +51,35 @@ interface Seen {
   }[];
   events: { type: string; payload: Record<string, unknown> }[];
   seeded: number;
-  /** Event ids the cursor was saved at. */
   cursor: string[];
 }
 
 export interface RouteOpts {
   parentHop?: number;
   room?: boolean;
-  /** Agents in the room (default 4: the sender, A, B and C). */
   members?: number;
   taint?: string[];
-  /** The payload's origin field; any shape, as the worker is not trusted. */
   origin?: unknown;
-  /** The event is a room post, or a routine run's delivered result. */
   via?: typeof AGENT_REPLY_VIA_ROOM_POST | typeof AGENT_REPLY_VIA_ROUTINE_DELIVERY;
   guard?: GuardClient;
-  /** The reply answers a side question. */
   side?: boolean;
-  /**
-   * The mentioned member's task for this reply already exists (a lookback replay): true for every
-   * member, or the ids of the members it exists for.
-   */
   woken?: boolean | string[];
-  /** The room lookup fails with a plain error (a database fault, not a Guard failure). */
   roomFails?: boolean;
-  /** The handle lookup fails with a plain error (a registry fault other than NotFound). */
   resolveFails?: boolean;
-  /** Drain passes to run (a failed pass leaves the reply to the next). */
   drains?: number;
-  /** A further reply after the first, in the same batch. */
   next?: string;
-  /** The further reply comes from this task and agent, whose own parent task has this hop. */
   nextFrom?: { taskId: string; agentId: string; parentHop: number; correlationId?: string };
-  /** Tasks the conversation already has (the wake cap counts them). */
   corrTasks?: number;
-  /** Per-event retry cap, the clock it reads, and failing inserts of dropped notes. */
   wakeRetry?: { maxAttempts: number; maxAgeMs: number };
   now?: () => number;
   recordFails?: boolean;
-  /** The conversation's source message.received (trust 'user', id CORR) carries these. */
   sourceAttachments?: AttachmentRef[];
-  /** The user paused the room (an open room.paused PAUSE_ID). */
   paused?: boolean;
-  /** The room reads live for the routing and archived on the task insert's own read (#1214 L1). */
   archivedAtInsert?: boolean;
 }
 
-/** The open user pause of the room when RouteOpts.paused is set. */
 export const PAUSE_ID = '01ARZ3NDEKTSV4RRFFQ69G5FB7';
 
-/** A routed reply's record: what it wrote, the workflow-start and handle mocks, inputs and alerts. */
 type Routed = Seen & {
   start: Mock;
   resolveHandle: Mock<(r: { handle: string }) => Promise<{ id: string }>>;
@@ -182,7 +159,6 @@ export async function route(text: string, opts: RouteOpts = {}): Promise<Routed>
       if (yes) return Promise.resolve({ rows: [{}] });
     }
     if (sql.startsWith('SELECT 1 FROM event_log.event')) {
-      // recordDropped's once-per-message (per recipient, when it names one) check.
       const dup = seen.events.some(
         (e) =>
           e.type === 'agent.message.dropped' &&
@@ -201,7 +177,6 @@ export async function route(text: string, opts: RouteOpts = {}): Promise<Routed>
       if (opts.recordFails === true) return Promise.reject(new Error('db down'));
       const body = JSON.parse(params[4] as string) as Record<string, unknown>;
       if (sql.includes('ON CONFLICT')) {
-        // The pause unique index: one row per (threadId, correlationId, reason, messageId, recipient).
         const key = (p: Record<string, unknown>) =>
           [
             ...[p['threadId'] ?? '', p['correlationId'], p['reason']],
@@ -261,10 +236,6 @@ export async function route(text: string, opts: RouteOpts = {}): Promise<Routed>
   return { ...seen, start, resolveHandle, inputs, alerts };
 }
 
-/**
- * A fake Guard that answers each proposal with the next of `results` (the last one repeats; an
- * Error is thrown) and records them.
- */
 export function guardOf(...results: (Outcome | Error)[]) {
   const proposals: MessageProposal[] = [];
   const guard: GuardClient = {
@@ -279,10 +250,6 @@ export function guardOf(...results: (Outcome | Error)[]) {
   return { guard, proposals };
 }
 
-/**
- * A fake Guard whose answers are per destination (`agent:<id>`): each destination walks its own
- * list of results (the last repeats), whatever order the concurrent proposals arrive in.
- */
 export function guardByDestination(plan: Record<string, (Outcome | Error)[]>) {
   const proposals: MessageProposal[] = [];
   const calls = new Map<string, number>();
@@ -301,7 +268,6 @@ export function guardByDestination(plan: Record<string, (Outcome | Error)[]>) {
   return { guard, proposals };
 }
 
-/** Route with fake timers, so the backoff retry a failed drain pass schedules never fires. */
 export async function routeWithRetryHeld(text: string, opts: RouteOpts): Promise<Routed> {
   vi.useFakeTimers();
   try {

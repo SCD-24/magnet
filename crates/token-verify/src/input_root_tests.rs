@@ -1,5 +1,3 @@
-//! Unit tests for the `exec_root` tool mapping and its separation from `exec`.
-
 use serde_json::{json, Value};
 
 use crate::input::{input_of, Input, EXEC_TIMEOUT_MAX_S, EXEC_TIMEOUT_MIN_S};

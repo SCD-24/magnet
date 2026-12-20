@@ -3,43 +3,30 @@ import type { Agent } from '../api';
 import { secretAgentName } from '../chat/secretRequests';
 import type { SecretWhere, WhereComputer } from '../secretWhere';
 
-/** The longest a command's access to a secret lasts (owner question Q5): one constant for all copy. */
 export const WINDOW_MINUTES = 10;
 
-/** Shape of a chip's icon; the words carry the meaning, the shape only helps. */
 export type ChipIcon = 'shield' | 'check' | 'warning' | 'clock' | 'dash' | 'slash' | 'question';
-/** Colour family of a chip's border and icon; the chip text is always the normal text colour. */
 export type ChipTone = 'positive' | 'warning' | 'accent' | 'muted';
 
-/** What one state looks like and says. */
 export interface StateView {
   chip: string;
   icon: ChipIcon;
   tone: ChipTone;
   short: string;
-  /** True when the short sentence is itself a warning: it gets a warning icon and a hidden prefix. */
   shortWarns?: boolean;
-  /** A second, always visible warning line. */
   warning?: string;
-  /** Always visible text after the short sentence: who is affected and why. */
   body?: string;
-  /** The last always visible line, after the fixes: what turning root off does. */
   last?: string;
   details?: string;
 }
 
-/** Everything the cell needs to draw one computer line. */
 export interface LineView extends StateView {
   title: string;
-  /** Ticked agents on the line, for the "Agents:" text and the give-a-computer button. */
   agentIds: string[];
-  /** Whether "Give this agent its own computer" belongs on the line. */
   canGiveOwn: boolean;
-  /** Whether "Check all agents" belongs on the line: the shared computer withholds the secret. */
   canCheckAll: boolean;
 }
 
-/** "Can't tell": any state this client does not know, and any state it could not read. */
 export const CANT_TELL: StateView = {
   chip: "Can't tell",
   icon: 'question',
@@ -49,7 +36,6 @@ export const CANT_TELL: StateView = {
 
 const NOT_USED: StateView = { ...CANT_TELL, chip: 'Not in use', icon: 'dash' };
 
-/** State F: a set secret with no agents checked; no agent can use it (#45 W8). */
 export const NO_AGENTS_VIEW: StateView = {
   chip: 'No agents',
   icon: 'slash',
@@ -58,24 +44,12 @@ export const NO_AGENTS_VIEW: StateView = {
   details: 'No agent can use this secret until you check agents. Check them in "Edit routing".',
 };
 
-/**
- * The plain sentence for a secret with no value or a revoked one (state H); these have no
- * computer lines.
- * @param row - the secret.
- * @returns the sentence, or null for a set secret.
- */
 export function statusText(row: SecretSummary): string | null {
   if (row.status === 'pending') return 'Nothing to attach until you set a value.';
   if (row.status === 'revoked') return 'Revoked. No agent can use it.';
   return null;
 }
 
-/**
- * "@a", "@a and @b", "@a, @b and @c".
- * @param agents - the agents this client knows.
- * @param ids - agent ids.
- * @returns the names joined for a sentence.
- */
 export function namesOf(agents: Agent[], ids: string[]): string {
   const names = ids.map((id) => secretAgentName(agents, id));
   const last = names.pop();
@@ -99,26 +73,18 @@ function ownView(row: SecretSummary, line: WhereComputer, agents: Agent[]): Stat
   };
 }
 
-/** True when the server left out a root fact and the other one does not already show root. */
 function rootUnknown(line: WhereComputer): boolean {
   return line.rootNow === 'unknown' || line.rootBefore === 'unknown';
 }
 
-/** Agents named in the always-visible sentence before "and n more". */
 const MAX_NAMED_IN_BODY = 3;
 
-/** "@a, @b, @c and 2 more": the names, capped, for a sentence. */
 function cappedNames(agents: Agent[], ids: string[]): string {
   if (ids.length <= MAX_NAMED_IN_BODY) return namesOf(agents, ids);
   const shown = ids.slice(0, MAX_NAMED_IN_BODY).map((id) => secretAgentName(agents, id));
   return `${shown.join(', ')} and ${String(ids.length - shown.length)} more`;
 }
 
-/** The sentence about turning root off, per cause; none when neither root flag says anything. */
-/**
- * An attached shared line. No all-agents secret is left (#45 W8): the server sends needs_window for
- * a checked secret there, so "attached" with nothing checked is a state this client cannot explain.
- */
 function sharedAttached(row: SecretSummary): StateView {
   if (row.agentIds.length === 0) return CANT_TELL;
   return {
@@ -132,7 +98,6 @@ function sharedAttached(row: SecretSummary): StateView {
 }
 
 function withheldLast(line: WhereComputer): string | undefined {
-  // Root used before wins: turning root off then does not bring the secret back.
   if (line.rootBefore === true) return 'Turning root off does not bring it back.';
   if (line.rootNow === true && line.rootBefore === false) {
     return 'If you turn root off for every agent here, it comes back.';
@@ -146,7 +111,6 @@ function withheldShort(line: WhereComputer): string {
   if (line.rootNow === true && line.rootBefore === false) {
     return 'An agent on this computer has root turned on.';
   }
-  // The server did not say whether root is or was used: do not claim there is none.
   if (rootUnknown(line)) return 'Root may be on or may have been used on this computer.';
   return 'Not sent from this computer.';
 }
@@ -163,7 +127,6 @@ function withheldView(row: SecretSummary, line: WhereComputer, agents: Agent[]):
   };
 }
 
-/** The warning under "Only during a command": another agent with root can use the secret while a command runs. */
 const ROOT_CAN_USE =
   'Another agent with root on this computer can also use it while the command runs.';
 
@@ -182,7 +145,6 @@ function windowView(line: WhereComputer, agents: Agent[]): StateView {
   return {
     ...{ chip: 'Only during a command', icon: 'clock', tone: 'accent' },
     short: 'Only during a command that asks for it.',
-    // Root on the shared computer does not touch an agent's own computer.
     warning: line.kind === 'own' ? undefined : rootWarning(line),
     details: `${list} get it only for a command they run with this secret, or for a request they send through Magnet. Any other request from this computer goes out without it. A command's access ends when the command ends, or after ${minutes} minutes at most.`,
   };
@@ -210,8 +172,6 @@ function sharedView(row: SecretSummary, line: WhereComputer, agents: Agent[]): S
 
 function viewOf(row: SecretSummary, line: WhereComputer, agents: Agent[]): StateView {
   if (line.kind === 'shared') return sharedView(row, line, agents);
-  // An own computer is "attached", or "needs_window" for an ask-each-time secret; any other state
-  // there (withheld on the shared computer's root rule) is not understood.
   if (line.kind === 'own' && line.state === 'attached') return ownView(row, line, agents);
   if (line.kind === 'own' && line.state === 'needs_window') return windowView(line, agents);
   return CANT_TELL;
@@ -231,14 +191,6 @@ const GIVE_STATES: ReadonlyArray<WhereComputer['state']> = [
   'needs_window',
 ];
 
-/**
- * What one computer line shows. A state the server did not send, or one that makes no sense for
- * that kind of computer, shows "Can't tell"; it is never read as attached.
- * @param row - the secret.
- * @param line - the computer, as the server reported it.
- * @param agents - the agents this client knows.
- * @returns the view of the line.
- */
 export function lineView(row: SecretSummary, line: WhereComputer, agents: Agent[]): LineView {
   const view = viewOf(row, line, agents);
   const offered = line.kind === 'shared' && GIVE_STATES.includes(line.state);
@@ -251,12 +203,6 @@ export function lineView(row: SecretSummary, line: WhereComputer, agents: Agent[
   };
 }
 
-/**
- * The view of a secret when the server sent no computer lines for it.
- * @param row - the secret.
- * @param agents - the agents this client knows, archived ones included.
- * @returns state J when every checked agent is archived, else state I.
- */
 export function noComputersView(row: SecretSummary, agents: Agent[]): StateView {
   const archived = (id: string): boolean => agents.find((a) => a.id === id)?.status === 'archived';
   const allArchived = row.agentIds.length > 0 && row.agentIds.every(archived);
@@ -268,25 +214,12 @@ export function noComputersView(row: SecretSummary, agents: Agent[]): StateView 
   };
 }
 
-/**
- * The computer lines in display order: the shared computer first, then own computers by agent name.
- * @param where - the server's answer for one secret.
- * @param agents - the agents this client knows.
- * @returns a sorted copy.
- */
 export function orderedLines(where: SecretWhere, agents: Agent[]): WhereComputer[] {
   const rank = (line: WhereComputer): number => (line.kind === 'shared' ? 0 : 1);
   const name = (line: WhereComputer): string => secretAgentName(agents, line.agentIds[0] ?? null);
   return [...where.computers].sort((a, b) => rank(a) - rank(b) || name(a).localeCompare(name(b)));
 }
 
-/**
- * The sentence added to "Routing saved." when the saved routing leaves the secret off, or only
- * available during a command, on the shared computer; empty when nothing needs saying.
- * @param where - the state read after the save.
- * @param agents - the agents this client knows.
- * @returns the sentence, or an empty string.
- */
 export function savedNote(where: SecretWhere | undefined, agents: Agent[]): string {
   const shared = where?.computers.find((line) => line.kind === 'shared');
   if (!shared || shared.agentIds.length === 0) return '';
@@ -300,13 +233,6 @@ export function savedNote(where: SecretWhere | undefined, agents: Agent[]): stri
   return '';
 }
 
-/**
- * Whether a set secret is off on the shared computer: some shared line is withheld. Pending and
- * revoked secrets are never reported, and a failed or missing answer is not a warning either.
- * @param row - the secret.
- * @param where - the state the server reported for it, if any.
- * @returns true when the Status cell and the banner should say so.
- */
 export function offOnShared(row: SecretSummary, where: SecretWhere | undefined): boolean {
   if (row.status !== 'set' || where?.secretState !== 'ok') return false;
   return where.computers.some(
@@ -314,14 +240,8 @@ export function offOnShared(row: SecretSummary, where: SecretWhere | undefined):
   );
 }
 
-/** Secrets named in the banner before "and n more". */
 const BANNER_NAMES = 2;
 
-/**
- * The section banner: which secrets are off on the shared computer.
- * @param names - names of the affected secrets.
- * @returns the sentence, or an empty string when there are none.
- */
 export function offBannerText(names: string[]): string {
   const [first, second] = names;
   if (first === undefined) return '';
@@ -333,6 +253,5 @@ export function offBannerText(names: string[]): string {
   return `${String(names.length)} secrets are off on your shared computer: ${list}. Their checked agents can't use them there. Each is marked below with ways to fix it.`;
 }
 
-/** Said under the table when the server does not report where secrets work. */
 export const ROUTE_ABSENT_TEXT =
   "This server can't tell whether your secrets are sent from the shared computer. A secret limited to certain agents may not be sent from it, or only during a command that asks for it.";

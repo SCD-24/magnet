@@ -8,10 +8,8 @@ function setVisibility(next: DocumentVisibilityState): void {
   document.dispatchEvent(new Event('visibilitychange'));
 }
 
-/** Renders the hook with one client object, as the app passes a stable one. */
 const renderHookWith = (api: { summary: jest.Mock }) => renderHook(() => useReviewCount(api));
 
-/** Lets the resolved summary promises settle under fake timers. */
 const flush = () => act(async () => undefined);
 
 beforeAll(() => {

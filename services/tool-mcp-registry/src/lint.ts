@@ -1,14 +1,11 @@
-/** Finding categories produced by the description linter. */
 export type LintFindingType =
   'prompt_injection' | 'hidden_characters' | 'markup' | 'role_impersonation' | 'too_long';
 
-/** One lint finding. */
 export interface LintFinding {
   type: LintFindingType;
   message: string;
 }
 
-/** Maximum accepted description length in characters. */
 export const MAX_DESCRIPTION_LENGTH = 2000;
 
 const RULES: readonly { type: LintFindingType; re: RegExp; message: string }[] = [
@@ -39,11 +36,6 @@ const RULES: readonly { type: LintFindingType; re: RegExp; message: string }[] =
   },
 ];
 
-/**
- * Lint a tool or MCP-tool description for prompt-injection patterns.
- * @param text - description text.
- * @returns findings; empty when clean.
- */
 export function lintDescription(text: string): LintFinding[] {
   const findings = RULES.filter((r) => r.re.test(text)).map(({ type, message }) => ({
     type,
@@ -55,10 +47,6 @@ export function lintDescription(text: string): LintFinding[] {
   return findings;
 }
 
-/**
- * Render findings as the strings stored/returned in ToolVersion.lint_findings.
- * @param findings - lint findings.
- */
 export function formatFindings(findings: readonly LintFinding[]): string[] {
   return findings.map((f) => `${f.type}: ${f.message}`);
 }

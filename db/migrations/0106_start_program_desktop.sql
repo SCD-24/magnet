@@ -1,9 +1,3 @@
--- Owning component: operational-store (in-place update of one seeded row, idempotent).
--- start_program gains the optional boolean `desktop` property (run on the real desktop, user-approved). As 0104: the `computer` row
--- then equals the `computer` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. FORCE is lifted for the update, with the system
--- user id set, and the immutability trigger only for the update; both are restored below (one
--- transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

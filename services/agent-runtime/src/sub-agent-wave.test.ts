@@ -36,7 +36,6 @@ type Settings = Awaited<
   ReturnType<NonNullable<WaveWidthDeps['computerRuntime']>['getComputerSettings']>
 >;
 
-/** What the user's wave_width reads as: a number, null for unset, or an Error for a failed read. */
 function setting(waveWidthSet: number | Error | null): void {
   vi.mocked(loadDevSettings).mockImplementation(() =>
     waveWidthSet instanceof Error

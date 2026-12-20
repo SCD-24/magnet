@@ -11,7 +11,6 @@ describe('0055_agent_message_pause_unique (static)', () => {
   it('creates the partial unique index and restores the trigger and FORCE RLS', () => {
     expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS agent_message_pause_uq');
     expect(sql).toContain("payload->>'reason' IN ('hop_limit', 'wake_limit')");
-    // The key is the same five parts, in order, in the duplicate cleanup and in the index.
     const parts = [
       "coalesce(payload->>'threadId', '')",
       "payload->>'correlationId'",

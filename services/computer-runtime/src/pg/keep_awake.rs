@@ -1,6 +1,3 @@
-//! `KeepAwakeStore` over `computer.program_keep_awake` (migration 0137). Every statement runs under
-//! the row's user's `app.user_id`.
-
 use async_trait::async_trait;
 use serde_json::json;
 use sqlx::Row;
@@ -15,7 +12,6 @@ const ROW_COLUMNS: &str = "vm_id::text AS vm_id, agent_id::text AS agent_id, \
      user_id::text AS user_id, name, task_id::text AS task_id, check_at, notified_at, \
      minutes, log_size, log_mtime_ns, auto_renewals";
 
-/// Both halves of a log mark, or none: a row with only one of them has no baseline.
 fn log_mark_of(size: Option<i64>, mtime_ns: Option<i64>) -> Option<ProgramLogMark> {
     Some(ProgramLogMark {
         size: size?,
@@ -39,7 +35,6 @@ fn row_of(row: &sqlx::postgres::PgRow) -> Result<KeepAwakeRow, sqlx::Error> {
 }
 
 impl PgStore {
-    /// Runs `sql` under `user_id`, binding `binds` as text; the rows it touched.
     async fn keep_awake_write(
         &self,
         user_id: &str,
@@ -56,9 +51,6 @@ impl PgStore {
         Ok(done.rows_affected())
     }
 
-    /// Sets `notified_at = now` on `row` inside `tx` while it is unasked and still due at
-    /// `row.check_at`; the stored task when it was. The guarded update decides, so two scans
-    /// racing on one check append one event.
     async fn claim_check(
         tx: &mut super::Tx,
         row: &KeepAwakeRow,
@@ -78,7 +70,6 @@ impl PgStore {
             .await
     }
 
-    /// Appends the check-due event of `row` inside `tx`.
     async fn append_check_due(tx: &mut super::Tx, row: &KeepAwakeRow) -> Result<(), sqlx::Error> {
         let payload = json!({
             "vm_id": row.vm_id,
@@ -102,9 +93,6 @@ impl PgStore {
         .map(|_| ())
     }
 
-    /// Appends the auto-renewed event of `row`, renewed to `check_at`, inside `tx`: the row's
-    /// own ids and name, the check time it had and has now, and the renewals made including this
-    /// one. Only metadata; never the log's content.
     async fn append_auto_renewed(
         tx: &mut super::Tx,
         row: &KeepAwakeRow,
@@ -202,8 +190,6 @@ impl KeepAwakeStore for PgStore {
     }
 
     async fn clear_vm_keep_awake(&self, vm: &VmRow) -> Result<(), StoreError> {
-        // In one statement, as `clear_vm`: a read of the version first could pass just before a
-        // takeover.
         let sql = "DELETE FROM computer.program_keep_awake WHERE vm_id = $1::text \
                    AND EXISTS (SELECT 1 FROM computer.vm \
                                WHERE id = $1::text AND version = $2::text::int)";

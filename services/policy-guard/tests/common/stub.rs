@@ -1,4 +1,3 @@
-//! A minimal in-process unary gRPC stub server (the generated bindings are client-only).
 #![allow(dead_code)]
 
 use std::convert::Infallible;
@@ -14,35 +13,28 @@ use tonic::transport::{Server, ServerTlsConfig};
 use tonic::Status;
 use tonic_prost::ProstCodec;
 
-/// Answers one request message.
 pub type Handler<Req, Resp> = Arc<dyn Fn(Req) -> Result<Resp, Status> + Send + Sync>;
 
-/// Service answering every method with `handler`.
 pub struct Stub<N, Req, Resp> {
     handler: Handler<Req, Resp>,
     delay: Duration,
     name: PhantomData<fn() -> N>,
 }
 
-/// Gives the stub its gRPC service name (the request path prefix).
 pub trait Name: 'static {
-    /// Fully qualified service name.
     const NAME: &'static str;
 }
 
-/// `temporal.api.workflowservice.v1.WorkflowService`.
 pub struct Temporal;
 impl Name for Temporal {
     const NAME: &'static str = "temporal.api.workflowservice.v1.WorkflowService";
 }
 
-/// `guard.v1.IntentJudge`.
 pub struct Judge;
 impl Name for Judge {
     const NAME: &'static str = "guard.v1.IntentJudge";
 }
 
-/// `platform.v1.UserDirectory`.
 pub struct Directory;
 impl Name for Directory {
     const NAME: &'static str = "platform.v1.UserDirectory";
@@ -103,7 +95,6 @@ where
     }
 }
 
-/// Serves `handler` on a free local port; returns the port.
 pub async fn serve<N: Name, Req, Resp>(
     handler: impl Fn(Req) -> Result<Resp, Status> + Send + Sync + 'static,
     tls: Option<ServerTlsConfig>,
@@ -115,7 +106,6 @@ where
     serve_delayed::<N, Req, Resp>(handler, tls, Duration::ZERO).await
 }
 
-/// Like [`serve`], but waits `delay` before answering every request.
 pub async fn serve_delayed<N: Name, Req, Resp>(
     handler: impl Fn(Req) -> Result<Resp, Status> + Send + Sync + 'static,
     tls: Option<ServerTlsConfig>,

@@ -1,6 +1,3 @@
-//! Tests of the workspace idempotency: the marker, the repair of a lost marker, and the lock
-//! that serialises the calls for one workspace.
-
 use std::sync::{Arc, Mutex};
 
 use serde_json::json;
@@ -10,8 +7,6 @@ use super::tests::{git, made, marker_json, Fixture, BRANCH, BRANCH_REF, ID, OTHE
 use super::{locked, WorkspaceError, LOCKS};
 use crate::host::LimitedReply;
 
-/// Scripts units 2 to 4 of a prepare that finds the folder: the base, then its HEAD and the
-/// full ref of its branch.
 fn found(f: &Fixture, head: &str, branch: &str) {
     f.reply(2, 0, &format!("{SHA}\n"));
     f.reply(3, 0, &format!("{head}\n"));
@@ -89,14 +84,12 @@ async fn a_folder_that_is_not_the_worktree_at_the_base_is_not_taken_for_it() {
         let f = Fixture::with_workspace();
         found(&f, head, branch);
         if head != SHA {
-            // The branch is not asked for then: unit 4 is the probe before the add.
             f.reply(4, 0, "");
         }
         assert!(f.prepare("~/repo", "main").await.is_ok());
         let adds = f.ran().iter().filter(|line| line.contains(&add)).count();
         assert_eq!(adds, 1, "the add decides: {head} {branch:?}");
     }
-    // A git that fails in the folder says the same; the add then decides.
     for status in [1, 2] {
         let f = Fixture::with_workspace();
         f.reply(2, 0, &format!("{SHA}\n"));

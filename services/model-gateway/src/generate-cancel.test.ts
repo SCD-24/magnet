@@ -3,11 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProviderRequest } from './providers/types.js';
 import { codeOf, httpErr, lastRequest, okReply, req, setup } from './generate.test.helpers.js';
 
-/** What an SDK throws when its stream is aborted: no HTTP status. */
 const userAbort = (): Error =>
   Object.assign(new Error('Request was aborted.'), { name: 'APIUserAbortError' });
 
-/** A caller cancel (#880, follow-up of #847): the RPC's signal reaches the provider call. */
 describe('Generate cancel (ctx.signal)', () => {
   it('hands the RPC signal to the provider request', async () => {
     const generate = vi.fn().mockResolvedValue(okReply);
@@ -20,7 +18,6 @@ describe('Generate cancel (ctx.signal)', () => {
   it('ends a call aborted mid-stream as Canceled: no retry, no failover, no failure log', async () => {
     const ctl = new AbortController();
     const generate = vi.fn(async (_auth: unknown, r: ProviderRequest) => {
-      // The adapter aborts its upstream stream on the signal; the SDK then rejects without a status.
       ctl.abort();
       expect(r.signal?.aborted).toBe(true);
       throw userAbort();

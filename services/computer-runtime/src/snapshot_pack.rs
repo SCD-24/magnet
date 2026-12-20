@@ -1,59 +1,3 @@
-//! MPK2: the zero-page-stripped snapshot pack (SCD-24/magnet#2).
-//!
-//! A Firecracker full snapshot writes every byte of guest RAM, even when most of it is zero.
-//! A pack keeps only the non-zero 4 KiB pages, compressed in independent zstd frames, together
-//! with the VMM state blobs, as **one object** in streaming order:
-//!
-//! ```text
-//! header (60 bytes + header_len padding) | manifest | state blobs | memory frames
-//! ```
-//!
-//! # Header (little-endian)
-//!
-//! | field             | type     | notes                                                       |
-//! |-------------------|----------|-------------------------------------------------------------|
-//! | magic             | `[u8;4]` | `MPK2`; the spike's `MPK1` is rejected as `BadMagic`        |
-//! | `format_major`    | `u16`    | `2`; any other major is `UnsupportedMajor`                  |
-//! | `format_minor`    | `u16`    | a minor bump only appends manifest fields; any is accepted  |
-//! | `header_len`      | `u32`    | at least 60, at most 4096; bytes after the 60 are skipped   |
-//! | `page_size`       | `u32`    | 4096 (2 MiB is reserved for hugepages), repeated in manifest|
-//! | `mem_size`        | `u64`    | memory file size, repeated in manifest                      |
-//! | `manifest_len`    | `u32`    | at most 16 MiB                                              |
-//! | `manifest_sha256` | `[u8;32]`| SHA-256 of the manifest bytes                               |
-//!
-//! # Manifest: fixed binary, little-endian
-//!
-//! The header fields that are not covered by `manifest_sha256` (`page_size`, `mem_size`) are
-//! repeated inside the manifest and must agree, so the digest the caller took from Postgres
-//! covers everything the reader acts on. Strings are a `u16` length plus UTF-8 bytes.
-//!
-//! ```text
-//! page_size u32 | mem_size u64
-//! user_id str | vm_id str | snapshot_id str | backend str | compat str | created_at i64
-//! extent_count u32, then per extent:  start_page u64 | page_count u64
-//! frame_count  u32, then per frame:   uncompressed_len u32 | compressed_len u32 | sha256 [u8;32]
-//! blob_count   u32, then per blob:    name str | len u64 | sha256 [u8;32]
-//! (trailing bytes: fields added by a later minor version; ignored)
-//! ```
-//!
-//! Extents are sorted, non-empty, non-overlapping and inside `mem_size`. A frame holds at most
-//! 4 MiB of non-zero page bytes in extent order, cut on page boundaries, and may span extents.
-//! The `sha256` of a frame covers its compressed bytes, so the reader verifies a frame before
-//! decompressing it, and no unverified byte is ever yielded.
-//!
-//! # Integrity and limits
-//!
-//! The caller passes the expected manifest digest (kept in the `computer.vm` row, the root of
-//! trust) and the expected owner. Every bound is checked before anything is allocated from it.
-//! Encryption is not part of the pack: it happens at the bucket. Snapshots are a cache, so a
-//! major bump is never migrated; stored packs of the old major cost one cold boot each.
-//!
-//! # Writing
-//!
-//! The frame hashes must precede the data, so [`write_pack`] works in two passes: it scans the
-//! memory file once, compressing frames into a spool file (mode 0600, removed before the call
-//! returns), then streams header, manifest, blobs and the spooled frames to the writer.
-
 use std::collections::VecDeque;
 use std::fmt;
 use std::io::{Read, Write};
@@ -64,13 +8,9 @@ use bytes::Bytes;
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-/// Bytes per memory page.
 pub const PAGE_SIZE: u32 = 4096;
-/// Most uncompressed bytes in one frame.
 pub const FRAME_MAX: u32 = 4 << 20;
-/// Most bytes of manifest a reader accepts.
 pub const MANIFEST_MAX: u32 = 16 << 20;
-/// Most bytes of one state blob.
 pub const BLOB_MAX: u64 = 64 << 20;
 
 const MAGIC: [u8; 4] = *b"MPK2";
@@ -78,51 +18,26 @@ const FORMAT_MAJOR: u16 = 2;
 const FORMAT_MINOR: u16 = 0;
 const HEADER_FIXED: usize = 60;
 const HEADER_MAX: u32 = 4096;
-/// Compressed frames never need more than the bound zstd documents for 4 MiB of input.
 const COMPRESSED_MAX: u32 = FRAME_MAX + (FRAME_MAX >> 8) + 1024;
 const SCAN_BUF: usize = 1 << 20;
 const ZSTD_LEVEL: i32 = 1;
 
 type Digest32 = [u8; 32];
 
-/// Why a pack could not be written or read. Every variant except `Io` and `Poisoned` means the
-/// pack cannot be used; the driver maps them all to an unusable snapshot.
 #[derive(Debug)]
 pub enum PackError {
-    /// The stream does not start with `MPK2`.
     BadMagic,
-    /// The format major is not 2.
     UnsupportedMajor(u16),
-    /// The manifest does not hash to the expected digest.
     ManifestDigest,
-    /// The manifest names a different owner than the caller expected.
     OwnerMismatch,
-    /// Frame `index` does not hash to the manifest's digest.
-    FrameDigest {
-        /// Position of the frame.
-        index: usize,
-    },
-    /// State blob `name` does not hash to the manifest's digest.
-    BlobDigest {
-        /// Name of the blob.
-        name: String,
-    },
-    /// The stream ended early.
+    FrameDigest { index: usize },
+    BlobDigest { name: String },
     Truncated,
-    /// A length, offset or table is outside its limit or inconsistent.
     Bounds(&'static str),
-    /// The manifest bytes do not parse.
     Malformed(&'static str),
-    /// Frame `index` passed its digest but does not decompress to its declared size.
-    Decompress {
-        /// Position of the frame.
-        index: usize,
-    },
-    /// The requested state blob is not in the pack, or was already passed.
+    Decompress { index: usize },
     MissingBlob(String),
-    /// An earlier call failed, so the stream position is unknown.
     Poisoned,
-    /// Reading or writing a file or stream failed.
     Io(std::io::Error),
 }
 
@@ -165,103 +80,65 @@ impl From<std::io::Error> for PackError {
     }
 }
 
-/// Who a snapshot belongs to. A reader refuses a pack whose owner differs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SnapshotOwner {
-    /// Owning user.
     pub user_id: String,
-    /// The VM the snapshot was taken from.
     pub vm_id: String,
-    /// This snapshot.
     pub snapshot_id: String,
 }
 
-/// What the caller says about a pack it writes.
 #[derive(Debug, Clone)]
 pub struct PackMeta {
-    /// Owner of the snapshot.
     pub owner: SnapshotOwner,
-    /// Backend tag, such as `firecracker`.
     pub backend: &'static str,
-    /// The backend's opaque compatibility string.
     pub compat: String,
-    /// Creation time, seconds since the Unix epoch.
     pub created_at: i64,
 }
 
-/// What [`write_pack`] produced.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackSummary {
-    /// Bytes written to the output.
     pub bytes: u64,
-    /// Digest the caller stores and later passes to [`PackReader::open`].
     pub manifest_sha256: Digest32,
-    /// Non-zero pages kept.
     pub nonzero_pages: u64,
-    /// Number of extents.
     pub extents: u32,
 }
 
-/// A run of non-zero pages.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Extent {
-    /// First page of the run.
     pub start_page: u64,
-    /// Pages in the run.
     pub page_count: u64,
 }
 
-/// One zstd frame in the data section.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FrameEntry {
-    /// Bytes after decompression.
     pub uncompressed_len: u32,
-    /// Bytes in the pack.
     pub compressed_len: u32,
-    /// SHA-256 of the compressed bytes.
     pub sha256: Digest32,
 }
 
-/// One state blob, such as Firecracker's vmstate.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BlobEntry {
-    /// Name the caller looks it up by.
     pub name: String,
-    /// Length in bytes.
     pub len: u64,
-    /// SHA-256 of the bytes.
     pub sha256: Digest32,
 }
 
-/// The decoded, validated manifest.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
-    /// Page size in bytes.
     pub page_size: u32,
-    /// Size of the memory file in bytes.
     pub mem_size: u64,
-    /// Owner of the snapshot.
     pub owner: SnapshotOwner,
-    /// Backend tag.
     pub backend: String,
-    /// The backend's opaque compatibility string.
     pub compat: String,
-    /// Creation time, seconds since the Unix epoch.
     pub created_at: i64,
-    /// Non-zero page runs, sorted.
     pub extents: Vec<Extent>,
-    /// Data frames, in order.
     pub frames: Vec<FrameEntry>,
-    /// State blobs, in stream order.
     pub blobs: Vec<BlobEntry>,
 }
 
-/// A verified piece of the memory file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Chunk {
-    /// Offset in the memory file of `data[0]`.
     pub file_offset: u64,
-    /// Whole pages, inside one extent.
     pub data: Bytes,
 }
 
@@ -272,8 +149,6 @@ fn sha256(data: &[u8]) -> Digest32 {
 fn to_usize(v: u64) -> Result<usize, PackError> {
     usize::try_from(v).map_err(|_| PackError::Bounds("length exceeds address space"))
 }
-
-// ---------------------------------------------------------------- manifest codec
 
 struct Put(Vec<u8>);
 
@@ -360,7 +235,6 @@ impl<'a> Cur<'a> {
         String::from_utf8(self.take(len)?.to_vec())
             .map_err(|_| PackError::Malformed("string is not UTF-8"))
     }
-    /// A table length, refused when the rest of the manifest cannot hold that many entries.
     fn count(&mut self, min_entry: usize) -> Result<usize, PackError> {
         let n = to_usize(u64::from(self.u32()?))?;
         if n.checked_mul(min_entry).is_none_or(|b| b > self.buf.len()) {
@@ -421,7 +295,6 @@ fn parse_manifest(buf: &[u8]) -> Result<Manifest, PackError> {
     })
 }
 
-/// Checks every table against the limits, before the reader allocates from any of them.
 fn validate(m: &Manifest) -> Result<(), PackError> {
     if m.page_size != PAGE_SIZE {
         return Err(PackError::Bounds("unsupported page size"));
@@ -467,9 +340,6 @@ fn validate(m: &Manifest) -> Result<(), PackError> {
     Ok(())
 }
 
-// ---------------------------------------------------------------- writer
-
-/// Output of the first pass: everything the manifest needs, with the frames in the spool file.
 struct Spooled {
     mem_size: u64,
     extents: Vec<Extent>,
@@ -515,12 +385,8 @@ impl Spooler {
     }
 }
 
-/// First pass: zero-scan `mem` and compress its non-zero pages into frames in `spool`.
-/// The spool is removed again if the pass fails.
 fn spool_frames(mem: &Path, spool: &Path, frame_max: usize) -> Result<Spooled, PackError> {
     let file = std::fs::File::open(mem)?;
-    // `create_new` refuses an existing path, a symlink included; the mode keeps guest RAM
-    // contents private to the runtime user.
     let out = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -586,7 +452,6 @@ fn scan(
     })
 }
 
-/// Removes the spool file when the write ends, however it ends.
 struct SpoolGuard(PathBuf);
 
 impl Drop for SpoolGuard {
@@ -620,13 +485,6 @@ async fn read_blobs(state: &[(&str, &Path)]) -> Result<(Vec<BlobEntry>, Vec<Vec<
     Ok((entries, data))
 }
 
-/// Writes the pack of the memory file `mem` and the state files `state` to `out`.
-///
-/// `spool` must not exist; it is created with mode 0600 and removed before this returns.
-///
-/// # Errors
-/// [`PackError::Io`] when a file or `out` fails, [`PackError::Bounds`] when an input is not
-/// representable (memory file not a whole number of pages, state blob over [`BLOB_MAX`]).
 pub async fn write_pack(
     mem: &Path,
     state: &[(&str, &Path)],
@@ -698,9 +556,6 @@ async fn write_pack_with(
     })
 }
 
-// ---------------------------------------------------------------- reader
-
-/// Streams a pack, yielding only verified bytes: state blobs first, then memory chunks.
 #[derive(Debug)]
 pub struct PackReader<R> {
     r: R,
@@ -718,8 +573,6 @@ async fn read_exact<R: AsyncRead + Unpin>(r: &mut R, buf: &mut [u8]) -> Result<(
 }
 
 async fn read_vec<R: AsyncRead + Unpin>(r: &mut R, len: u64) -> Result<Vec<u8>, PackError> {
-    // `take` + `read_to_end` grows with what actually arrives, so a lying length cannot make
-    // a short stream allocate the full size.
     let mut v = Vec::new();
     r.take(len).read_to_end(&mut v).await?;
     if v.len() as u64 != len {
@@ -729,21 +582,12 @@ async fn read_vec<R: AsyncRead + Unpin>(r: &mut R, len: u64) -> Result<Vec<u8>, 
 }
 
 impl<R: AsyncRead + Unpin> PackReader<R> {
-    /// Reads and verifies the header and manifest.
-    ///
-    /// `expected_sha256` is the manifest digest the writer returned and the caller stored;
-    /// `owner` is who the caller expects the snapshot to belong to.
-    ///
-    /// # Errors
-    /// `BadMagic`, `UnsupportedMajor`, `ManifestDigest`, `OwnerMismatch`, `Truncated`,
-    /// `Bounds` or `Malformed`, before any byte of memory is yielded.
     pub async fn open(
         mut r: R,
         expected_sha256: Digest32,
         owner: &SnapshotOwner,
     ) -> Result<Self, PackError> {
         let mut head = [0u8; HEADER_FIXED];
-        // The magic is checked first so a short foreign file is `BadMagic`, not `Truncated`.
         read_exact(&mut r, &mut head[..MAGIC.len()]).await?;
         if head[..MAGIC.len()] != MAGIC {
             return Err(PackError::BadMagic);
@@ -796,17 +640,11 @@ impl<R: AsyncRead + Unpin> PackReader<R> {
         })
     }
 
-    /// The verified manifest.
     #[must_use]
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
     }
 
-    /// Returns the state blob `name`, verified. Blobs arrive in manifest order: those before
-    /// `name` are read, verified and dropped, and a blob cannot be asked for twice.
-    ///
-    /// # Errors
-    /// `MissingBlob` when `name` is absent or already passed, `BlobDigest`, `Truncated`.
     pub async fn state_blob(&mut self, name: &str) -> Result<Bytes, PackError> {
         self.guard()?;
         if self.next_frame > 0 || !self.queue.is_empty() {
@@ -828,12 +666,6 @@ impl<R: AsyncRead + Unpin> PackReader<R> {
         }
     }
 
-    /// The next verified piece of the memory file, or `None` after the last. Pieces come in
-    /// ascending file order and never overlap. Blobs not asked for are read and checked first.
-    ///
-    /// # Errors
-    /// `FrameDigest`, `BlobDigest`, `Truncated`, `Decompress`; no chunk of a failing frame is
-    /// yielded.
     pub async fn next_chunk(&mut self) -> Result<Option<Chunk>, PackError> {
         self.guard()?;
         let result = self.advance().await;
@@ -893,7 +725,6 @@ impl<R: AsyncRead + Unpin> PackReader<R> {
         Ok(())
     }
 
-    /// Cuts one frame at extent boundaries so every chunk is contiguous in the memory file.
     fn split_into_chunks(&mut self, data: &Bytes) -> Result<(), PackError> {
         let page = to_usize(u64::from(self.manifest.page_size))?;
         let mut pos = 0usize;

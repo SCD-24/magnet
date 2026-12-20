@@ -19,7 +19,6 @@ type ToolInit = MessageInitShape<typeof McpServerToolSchema>;
 
 const CALL_ACTION = 'call';
 
-/** Class of the 'call' action, else of the first action; '' when there is none. */
 function riskClassOf(raw: unknown): string {
   const classes = z.record(z.string(), z.string()).safeParse(raw);
   if (!classes.success) return '';
@@ -36,7 +35,6 @@ function toolOf(row: ToolVersionRow): ToolInit {
   };
 }
 
-/** List the caller-named user's own MCP servers (not revoked) with their latest tool versions. */
 export function createListMcpServers(pool: pg.Pool) {
   return async (req: Req<ListMcpServersRequest>, ctx: HandlerContext): Promise<ListInit> => {
     requireCaller(ctx, CALLERS);

@@ -1,5 +1,3 @@
-//! Deleting an agent's own (isolated) VM: refusals, idempotency, the cold tier and races.
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,7 +13,6 @@ use tonic::Code;
 use crate::wake_sleep::recording_forgets;
 use crate::{assert_busy, row_of, LEASE};
 
-/// The agent's first settings, with `isolated`.
 fn first(isolated: bool) -> Change {
     Change {
         isolated,
@@ -25,7 +22,6 @@ fn first(isolated: bool) -> Change {
     }
 }
 
-/// Saves `isolated` as the agent's first settings.
 async fn save_isolated(f: &Fixture, isolated: bool) {
     f.lifecycle
         .update_settings(USER, AGENT, &first(isolated))
@@ -33,8 +29,6 @@ async fn save_isolated(f: &Fixture, isolated: bool) {
         .unwrap();
 }
 
-/// Settings over `MemStore` that switch the agent to its own computer right after the first
-/// read answers: the user flips it back between a delete's check and its destroy.
 struct FlipAfterFirstRead {
     store: Arc<dyn SettingsStore>,
     flipped: AtomicBool,
@@ -76,7 +70,6 @@ impl SettingsStore for FlipAfterFirstRead {
     }
 }
 
-/// Starts the agent's own VM; returns its id.
 async fn own_vm(f: &Fixture) -> String {
     f.lifecycle
         .ensure_running(&isolated(USER, AGENT))
@@ -142,7 +135,6 @@ async fn unused_destroys_the_vm_deletes_the_row_and_records_one_event() {
         f.store.deleted_events(),
         vec![deleted(&vm_id, DeleteReason::Unused)]
     );
-    // A second delete finds nothing.
     assert_eq!(delete(&f, DeleteReason::Unused).await.unwrap(), None);
     assert_eq!(f.driver.count("destroy"), 1);
 }
@@ -179,8 +171,6 @@ async fn agent_deleted_without_a_vm_still_removes_the_settings() {
     assert_eq!(f.store.deleted_events(), vec![]);
 }
 
-/// The row delete, the settings delete and the event are one write: a stale version changes
-/// none of them.
 #[tokio::test]
 async fn a_stale_row_delete_keeps_the_row_the_settings_and_records_nothing() {
     let f = Fixture::new();
@@ -271,8 +261,6 @@ async fn a_delete_during_an_inflight_ensure_running_is_busy() {
     assert_eq!(f.store.deleted_events(), vec![]);
 }
 
-/// The agent is switched back to its own computer after an `Unused` delete checked the
-/// settings: the delete re-reads them under its claim, releases the claim and destroys nothing.
 #[tokio::test]
 async fn unused_rechecks_the_settings_under_its_claim_and_keeps_a_vm_now_in_use() {
     let f = Fixture::new();
@@ -303,8 +291,6 @@ async fn unused_rechecks_the_settings_under_its_claim_and_keeps_a_vm_now_in_use(
     assert_eq!(f.store.deleted_events(), vec![]);
 }
 
-/// A destroy that hangs past its deadline is abandoned as every driver call is: the VM is
-/// failed with its claim released, no deletion is recorded, and a retried delete succeeds.
 #[tokio::test(start_paused = true)]
 async fn a_destroy_past_its_deadline_fails_the_vm_and_a_retry_deletes_it() {
     let f = TimedFixture::new();
@@ -328,8 +314,6 @@ async fn a_destroy_past_its_deadline_fails_the_vm_and_a_retry_deletes_it() {
     assert_failed_then_retry_deletes(&f, &vm_id).await;
 }
 
-/// A destroy whose holder stops renewing loses its lease: the VM is failed with its claim
-/// released, no deletion is recorded, and a retried delete succeeds.
 #[tokio::test(start_paused = true)]
 async fn a_destroy_that_loses_its_lease_fails_the_vm_and_a_retry_deletes_it() {
     let f = TimedFixture::new();
@@ -346,7 +330,6 @@ async fn a_destroy_that_loses_its_lease_fails_the_vm_and_a_retry_deletes_it() {
             .await
     });
     tokio::time::sleep(Duration::from_secs(1)).await;
-    // The holder's renewals stop (the clock jumps past its lease before its first renewal).
     f.clock.advance(LEASE.try_into().unwrap());
 
     let err = delete.await.unwrap().unwrap_err();
@@ -354,7 +337,6 @@ async fn a_destroy_that_loses_its_lease_fails_the_vm_and_a_retry_deletes_it() {
     assert_failed_then_retry_deletes(&f, &vm_id).await;
 }
 
-/// The VM is FAILED and unclaimed with no deletion recorded; a retried delete removes it.
 async fn assert_failed_then_retry_deletes(f: &TimedFixture, vm_id: &str) {
     let row = row_of(&f.store);
     assert_eq!((row.state, row.pending), (VmState::Failed, None));
@@ -371,7 +353,6 @@ async fn assert_failed_then_retry_deletes(f: &TimedFixture, vm_id: &str) {
     assert_eq!(f.store.deleted_events().len(), 1);
 }
 
-/// Both delete reasons drop the VM's cached daemon channel and digest once it is claimed.
 #[tokio::test]
 async fn a_delete_forgets_the_deleted_vms_guest() {
     for reason in [DeleteReason::Unused, DeleteReason::AgentDeleted] {

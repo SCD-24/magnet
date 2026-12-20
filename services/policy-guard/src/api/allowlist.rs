@@ -1,7 +1,3 @@
-//! The allowlist RPCs, in the shape of `set_switches.rs`: Platform API only, the user from the OIDC
-//! token the guard validates itself, the agent's ownership checked, exact hosts through the shared
-//! normalizer, and one audit event per change. No proposal, worker or imported config reaches them.
-
 use guard_proto::guard::v1::{
     AddDestinationAllowRequest, DestinationAllow, GetAgentPrincipalRequest,
     ListDestinationAllowRequest, ListDestinationAllowResponse, RemoveDestinationAllowRequest,
@@ -16,15 +12,11 @@ use super::convert::{is_ulid, new_ulid, store_err};
 use super::Deps;
 use crate::store::{self, AllowRow, Tx};
 
-/// Event noting that a user allowed a host.
 pub(super) const EVENT_ALLOW_ADDED: &str = "policy.destination_allow_added";
-/// Event noting that a user took a host back.
 pub(super) const EVENT_ALLOW_REMOVED: &str = "policy.destination_allow_removed";
-/// Source of an entry the user added by hand.
 const SOURCE_USER: &str = "user";
 const UUID_LEN: usize = 36;
 
-/// Refuses anything but a lowercase or uppercase UUID, before it reaches a query.
 pub(super) fn check_uuid(id: &str) -> Result<(), Status> {
     let dash = |i: usize| matches!(i, 8 | 13 | 18 | 23);
     let fits = |(i, c): (usize, char)| {
@@ -41,7 +33,6 @@ pub(super) fn check_uuid(id: &str) -> Result<(), Status> {
     }
 }
 
-/// Serializes one user's destination changes, so a bundle and its rows are seen together.
 pub(super) async fn begin_change(d: &Deps, user_id: &str) -> Result<Tx, sqlx::Error> {
     let mut tx = d.store.begin(user_id).await?;
     store::lock_request(&mut tx, &format!("destinations:{user_id}")).await?;
@@ -57,7 +48,6 @@ pub(super) fn to_pb(row: AllowRow) -> DestinationAllow {
     }
 }
 
-/// The scope of a new entry: `None` for all agents, else an agent the user owns.
 async fn checked_scope<'a>(
     d: &Deps,
     user_id: &str,
@@ -97,16 +87,12 @@ async fn store_entry(
     Ok(row)
 }
 
-/// Allows one exact host. A repeat answers the existing entry and writes nothing. An entry for
-/// all agents (empty `agent_id`) needs a step-up.
 pub async fn add_destination_allow(
     d: &Deps,
     req: AddDestinationAllowRequest,
 ) -> Result<DestinationAllow, Status> {
     let actor = authenticate(d, &req.user_oidc_token).await?;
     let agent_id = checked_scope(d, &actor.user_id, &req.agent_id).await?;
-    // An entry for all agents lifts the gate for every agent, so it needs the step-up skip-all
-    // needs; an entry for one of the user's agents stays free.
     if agent_id.is_none() && !actor.step_up {
         return Err(Status::failed_precondition("step_up_required"));
     }
@@ -134,7 +120,6 @@ async fn delete_entry(d: &Deps, user_id: &str, id: &str) -> Result<bool, sqlx::E
     Ok(true)
 }
 
-/// Revokes one of the user's entries: its host in its scope, from every source that holds it.
 pub async fn remove_destination_allow(
     d: &Deps,
     req: RemoveDestinationAllowRequest,
@@ -149,7 +134,6 @@ pub async fn remove_destination_allow(
     }
 }
 
-/// Reads the user's allowlist, in any gate mode: shadow lets a person prepare before flipping.
 pub async fn list_destination_allow(
     d: &Deps,
     req: ListDestinationAllowRequest,

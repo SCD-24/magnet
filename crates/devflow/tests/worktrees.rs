@@ -1,5 +1,3 @@
-//! `devflow worktrees` listing and `--prune`.
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -37,12 +35,10 @@ fn commit(dir: &Path, message: &str) {
 struct Fixture {
     repo: PathBuf,
     home: TempDir,
-    // Keeps the temp folders alive; the main repo lives in `root`.
     _root: TempDir,
     other: TempDir,
 }
 
-/// A repo with one commit, an empty HOME and a folder for linked worktrees.
 fn fixture() -> Fixture {
     let root = TempDir::new().expect("root");
     let repo = root.path().join("main");
@@ -60,7 +56,6 @@ fn fixture() -> Fixture {
 }
 
 impl Fixture {
-    /// Adds a linked worktree on a new branch; returns its path.
     fn add(&self, name: &str) -> PathBuf {
         let path = self.other.path().join(name);
         let path_text = path.display().to_string();

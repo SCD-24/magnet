@@ -18,13 +18,8 @@ const GUARD_ROLE = 'magnet_policy_guard';
 const INSERT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust, payload)
   VALUES ($1, $2, $3, now(), $4, $5, $6)`;
 
-/** Writer of each new type, with the source and trust its policy admits. */
 const FEEDBACK_WRITER = { role: 'platform_api_room_events', source: 'platform-api', trust: 'user' };
 const LESSON_WRITER = { role: 'brain_writer', source: 'memory-engine', trust: 'system' };
-/**
- * Roles whose RESTRICTIVE insert policy lists neither type; owners that append any type are left
- * out. runtime_owner (0262) is in: its policy pins work_item.transitioned and room.deleted.
- */
 const OTHER_ROLES = [
   { role: 'runtime_service', source: 'agent-runtime', trust: 'system' },
   { role: 'scheduler_service', source: 'task-scheduler', trust: 'system' },
@@ -37,21 +32,14 @@ const OTHER_ROLES = [
   { role: 'runtime_owner', source: 'agent-runtime', trust: 'system' },
 ] as const;
 
-/**
- * registry_owner (0262) has a RESTRICTIVE policy that only refuses work_item.transitioned; its
- * other types are bounded by the registry's definer functions, as before, so it is not in
- * OTHER_ROLES.
- */
 const DENYLIST_ROLES = ['registry_owner'];
 
-/** Roles holding INSERT on event_log.event that a RESTRICTIVE insert policy narrows. */
 const NARROWED_WRITERS_SQL = `SELECT DISTINCT a.grantee::regrole::text AS role
   FROM pg_class c, aclexplode(c.relacl) a, pg_policies p
   WHERE c.oid = 'event_log.event'::regclass AND a.privilege_type = 'INSERT'
     AND p.schemaname = 'event_log' AND p.tablename = 'event' AND p.cmd = 'INSERT'
     AND p.permissive = 'RESTRICTIVE' AND a.grantee::regrole::text = ANY (p.roles)
   ORDER BY 1`;
-/** Every non-superuser role that inherits brain_writer, with the event INSERT grants it inherits. */
 const BRAIN_WRITER_HEIRS_SQL = `WITH ins AS (
     SELECT a.grantee::regrole::text AS role FROM pg_class c, aclexplode(c.relacl) a
     WHERE c.oid = 'event_log.event'::regclass AND a.privilege_type = 'INSERT'

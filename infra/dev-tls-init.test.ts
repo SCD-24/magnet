@@ -88,7 +88,6 @@ describe('tls-init (scripts/dev-tls-init.mjs)', () => {
     expect(modeOf(join(proxy, 'ca.key'))).toBe(MODE_PRIVATE);
     expect(modeOf(join(proxy, 'ca.crt'))).toBe(MODE_PUBLIC);
     expect(modeOf(join(runtime, 'ca.crt'))).toBe(MODE_PUBLIC);
-    // applyServiceOwnership chowns a service dir (vm-ca included) when it holds tls.key.
     for (const svc of ['egress-proxy', 'computer-runtime']) {
       expect(existsSync(join(dir, svc, 'tls.key')), svc).toBe(true);
     }
@@ -135,7 +134,6 @@ describe('tls-init (scripts/dev-tls-init.mjs)', () => {
     const before = readFileSync(key, 'utf8');
     run(manifestPath, dir);
     expect(readFileSync(key, 'utf8')).toBe(before);
-    // A new CA in the same dir: the old Vault cert no longer verifies, so it is replaced.
     const other = tempDir();
     run(manifestPath, other);
     for (const f of ['ca.crt', 'ca.key']) {

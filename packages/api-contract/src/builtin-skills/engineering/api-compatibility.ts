@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The api compatibility engineering skill. */
 export const API_COMPATIBILITY: EngineeringSkill = {
   key: 'api-compatibility',
   name: 'api-compatibility',

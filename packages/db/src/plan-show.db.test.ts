@@ -43,19 +43,16 @@ interface Plan {
   id: string;
 }
 
-/** Creates a plan (t1 in wave 1, t2 in wave 2) from a fresh task of AGENT. */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<Plan> {
   const task = await seedTask(c, U, AGENT);
   const res = await callPlan(c, U, 'create', task, createArgs(extra));
   return { task, id: res.plan.id };
 }
 
-/** Shows `plan` to the runtime task `task`. */
 function show(c: pg.Client, task: string, plan: Plan, args: PlanArgs = {}): Promise<Shown> {
   return showPlan<Shown>(c, U, task, { plan: plan.id, ...args });
 }
 
-/** Expects a show of `plan` to the runtime task `task` to be refused with `code`. */
 function refused(
   c: pg.Client,
   task: string,
@@ -66,13 +63,11 @@ function refused(
   return expectShowRefused(c, U, { taskId: task, args: { plan: plan.id, ...args } }, code);
 }
 
-/** Records one passing check for the whole plan from the runtime task `task`. */
 async function check(c: pg.Client, task: string, plan: Plan): Promise<void> {
   const args = { plan: plan.id, scope: 'plan', commit: SHA, checks: [CHECK] };
   await callPlan(c, U, 'record_checks', task, args);
 }
 
-/** `view -> tainted` for every view of `plan`, and for the list of the agent. */
 async function taints(c: pg.Client, plan: Plan): Promise<Record<string, boolean>> {
   const out: Record<string, boolean> = {};
   for (const view of PLAN_VIEWS) out[view] = (await show(c, plan.task, plan, { view })).tainted;
@@ -80,7 +75,6 @@ async function taints(c: pg.Client, plan: Plan): Promise<Record<string, boolean>
   return out;
 }
 
-/** `view -> value` for every view and the list. */
 function all(value: boolean): Record<string, boolean> {
   return Object.fromEntries([...PLAN_VIEWS, 'list'].map((view) => [view, value]));
 }

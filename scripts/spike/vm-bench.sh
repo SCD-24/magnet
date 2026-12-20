@@ -1,22 +1,4 @@
 #!/usr/bin/env bash
-# VM driver spike (#182): measure boot, pause/resume and snapshot/restore for QEMU/KVM,
-# Firecracker and Cloud Hypervisor on one KVM host, one 1 GiB guest at a time.
-# Prerequisite: scripts/spike/setup.sh (same $MAGNET_VM_DIR). Rootless; writes only under it.
-# Env: ITER (pause/resume rounds, default 5), SNAP_ITER (snapshot/restore rounds, default 3),
-#      BOOT_ITER (cold boots incl. resets, default 3), VMMS (default "qemu firecracker cloud-hypervisor"),
-#      GUEST_MIB (guest RAM, default 1024), DESKTOPS (agent desktops in the guest, default 1; >1 needs
-#      the rootfs from vm-bench-multi.sh), ROOTFS_BASE (default img/rootfs.base.ext4).
-#      COLD=1 adds a cold (compressed, page-cache-evicted) wake. COLD_VARIANTS (Firecracker, #184a)
-#      picks the cold-wake paths to compare, each COLD_ITER (default 1) times, interleaved:
-#        zstd       whole snapshot dir zstd -1, decompress, File backend (the #348 path, the default)
-#        pack       zero pages stripped (fc_mempack.py), rebuilt as a sparse mem file, File backend
-#        pack-shm   as pack, but the mem file is rebuilt on tmpfs (COLD_SHM_DIR, default /dev/shm). The tmpfs
-#                   must hold the whole guest RAM: the next snapshot touches every page, and tmpfs
-#                   allocates the holes, so a smaller tmpfs makes it fail with EFAULT (seen on grok-sandbox)
-#        uffd       no mem file: fc_uffd_handler.py streams the pack into guest memory (Uffd backend),
-#                   restore starts at once and the handler pre-populates while the guest runs
-#        uffd-lazy  as uffd, but pages are only copied when the guest faults on them
-#      The uffd variants need read/write on /dev/userfaultfd; without it they are recorded as skipped.
 set -euo pipefail
 D=${MAGNET_VM_DIR:-$HOME/magnet-vm}
 export SPIKE_DIR=${SPIKE_DIR:-$(cd "$(dirname "$0")" && pwd)}

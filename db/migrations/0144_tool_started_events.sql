@@ -1,11 +1,3 @@
--- Owning component: operational-store (adds the tool.started event type to two event_log.event
--- policies; additive, idempotent). Each policy is re-created from its newest definition with every
--- predicate kept and only the new type added.
--- 1. agent_worker_insert_types (0113): Agent Worker appends tool.started (untrusted) just before
---    each tool call it proposes, carrying the request id its tool.outcome will carry.
--- 2. scheduler_subscriber_read (0141): tool.started is platform-internal, so it joins the NOT IN
---    list (keep it in step with EVENT_TYPES in packages/runtime-contracts/src/index.ts).
-
 DROP POLICY IF EXISTS agent_worker_insert_types ON event_log.event;
 CREATE POLICY agent_worker_insert_types ON event_log.event
   AS RESTRICTIVE FOR INSERT TO agent_worker_writer

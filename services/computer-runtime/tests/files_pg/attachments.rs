@@ -1,5 +1,3 @@
-//! `view` against a real database: the chain lookup, row-level security and the tenant boundary.
-
 use computer_runtime::files::ATTACHMENT_REFUSED;
 use sha2::{Digest, Sha256};
 
@@ -20,7 +18,6 @@ fn refused() -> Value {
     json!({ "error": ATTACHMENT_REFUSED })
 }
 
-/// Stores the upload for `user` as the platform API does, its bytes at `key`.
 async fn upload(e: &Env, user: &str, key: &str) {
     e.objects.insert(key, BODY, "text/plain");
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
@@ -41,7 +38,6 @@ async fn upload(e: &Env, user: &str, key: &str) {
     tx.commit().await.unwrap();
 }
 
-/// Appends an event as `role`, the way that role's service does; returns its id.
 async fn event(
     e: &Env,
     user: &str,
@@ -68,12 +64,10 @@ async fn event(
     id
 }
 
-/// A human message that carries the attachment, in a thread of its own.
 async fn human_message(e: &Env, user: &str) -> String {
     human_message_in(e, user, &ulid()).await
 }
 
-/// A human message that carries the attachment, in `thread`.
 async fn human_message_in(e: &Env, user: &str, thread: &str) -> String {
     let payload = json!({
         "threadId": thread, "text": "look", "mentions": [],
@@ -91,7 +85,6 @@ async fn human_message_in(e: &Env, user: &str, thread: &str) -> String {
     event(e, user, how, &payload).await
 }
 
-/// A human message without a file, in `thread`.
 async fn bare_message_in(e: &Env, user: &str, thread: &str) -> String {
     let payload = json!({ "threadId": thread, "text": "and now?", "mentions": [] });
     let how = (
@@ -103,7 +96,6 @@ async fn bare_message_in(e: &Env, user: &str, thread: &str) -> String {
     event(e, user, how, &payload).await
 }
 
-/// An agent's room reply, the source event of the task its @mention wakes.
 async fn agent_reply(e: &Env, user: &str) -> String {
     let how = (
         "agent_worker_writer",
@@ -114,7 +106,6 @@ async fn agent_reply(e: &Env, user: &str) -> String {
     event(e, user, how, &json!({ "text": "@other look" })).await
 }
 
-/// Creates a task as agent-runtime does; returns its id.
 async fn task(e: &Env, user: &str, agent: &str, source: &str, correlation: Option<&str>) -> String {
     let id = ulid();
     let mut tx = scoped(&e.admin, "runtime_service", user).await;
@@ -135,7 +126,6 @@ async fn task(e: &Env, user: &str, agent: &str, source: &str, correlation: Optio
     id
 }
 
-/// Runs `files@1:view` for `agent` of `user` on `task`.
 async fn view(e: &Env, user: &str, agent: &str, task: &str) -> Value {
     let svc = e.actions(1_000_000, 1_000_000);
     let args = view_args();
@@ -164,7 +154,6 @@ async fn a_task_woken_by_a_room_mention_reads_through_the_chain_to_the_human_mes
     let (user, agents) = seed(&e.admin, 2).await;
     upload(&e, &user, "room").await;
     let message = human_message(&e, &user).await;
-    // The room task: its correlation id is the message event's own id (subscriber.ts).
     let first = task(&e, &user, &agents[0], &message, Some(&message)).await;
     assert_eq!(
         view(&e, &user, &agents[0], &first).await["text"]
@@ -173,8 +162,6 @@ async fn a_task_woken_by_a_room_mention_reads_through_the_chain_to_the_human_mes
             .as_bytes(),
         BODY
     );
-    // Its reply @mentions the second member: the woken task's source event is the reply, and the
-    // correlation id carries through (room-reply-subscriber.ts).
     let reply = agent_reply(&e, &user).await;
     let woken = task(&e, &user, &agents[1], &reply, Some(&message)).await;
     let got = view(&e, &user, &agents[1], &woken).await;
@@ -186,7 +173,6 @@ async fn a_chain_no_human_message_started_is_refused() {
     let Some(e) = env().await else { return };
     let (user, agents) = seed(&e.admin, 1).await;
     upload(&e, &user, "agentic").await;
-    // A reply with no room conversation: agent-runtime falls back to the reply's own id.
     let reply = agent_reply(&e, &user).await;
     let t = task(&e, &user, &agents[0], &reply, Some(&reply)).await;
     assert_eq!(view(&e, &user, &agents[0], &t).await, refused());
@@ -342,11 +328,8 @@ async fn another_tenant_gets_the_same_refusal_as_a_file_that_does_not_exist() {
         BODY
     );
 
-    // The victim's task id under the attacker's user: row-level security hides it.
     let across = view(&e, &attacker, &attacker_agents[0], &victims_task).await;
     assert_eq!(across, refused());
-    // The attacker's own message naming the victim's path, version and hash: the attacker's user
-    // holds no such row. The same refusal as for a path nobody holds.
     let own_message = human_message(&e, &attacker).await;
     let own_task = task(&e, &attacker, &attacker_agents[0], &own_message, None).await;
     assert_eq!(

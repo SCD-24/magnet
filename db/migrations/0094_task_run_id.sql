@@ -1,12 +1,3 @@
--- Owning component: operational-store (runtime.task run id; additive, idempotent).
--- A run is everything that follows one user message or one routine firing. runtime.task.run_id
--- names it: the agent-runtime and the task scheduler set it on every new task (a fresh id at the
--- root, the parent's value on a wake, delegation or resume). Tasks created before this column
--- stay NULL, and readers treat NULL as no run. It is not correlation_id, which drives the hop
--- budget, the wake cap and the dropped-message grouping.
--- policy.task_principal also returns run_id. The return type changes, so the function is dropped
--- and recreated as in 0071 (same signature, SECURITY DEFINER owned by runtime_owner, EXECUTE only
--- for policy_owner). The Guard selects its columns by name, so its query keeps working.
 ALTER TABLE runtime.task ADD COLUMN IF NOT EXISTS run_id public.ulid;
 
 DROP FUNCTION IF EXISTS policy.task_principal(public.ulid);
@@ -41,7 +32,6 @@ REVOKE CREATE ON SCHEMA policy FROM runtime_owner;
 REVOKE EXECUTE ON FUNCTION policy.task_principal(public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION policy.task_principal(public.ulid) TO policy_owner;
 
--- policy.run_is_live (0095) filters on run_id; tasks without a run are never looked up.
 CREATE INDEX IF NOT EXISTS task_run_id_idx
   ON runtime.task (run_id)
   WHERE run_id IS NOT NULL;

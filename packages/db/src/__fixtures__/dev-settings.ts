@@ -1,21 +1,8 @@
 import type pg from 'pg';
 import { asOwner } from './plan.js';
 
-/** Shared helpers of the DB-gated tests: rows of the dev setting store runtime.dev_setting. */
-
 type Row = Record<string, unknown>;
 
-/**
- * Upserts one row of runtime.dev_setting as the owner under `user`, inside the caller's
- * transaction. The value is sent as JSON.
- * @param c the client holding the transaction
- * @param user the tenant
- * @param scope 'user', 'agent' or 'repo'
- * @param scopeId the agent id or repository key; '' for scope 'user'
- * @param key the setting key
- * @param value the value, stored as jsonb
- * @returns the written row
- */
 export async function putDevSetting(
   c: pg.Client,
   user: string,
@@ -31,14 +18,6 @@ export async function putDevSetting(
   return (await asOwner(c, user, sql, [user, scope, scopeId, key, JSON.stringify(value)]))[0]!;
 }
 
-/**
- * Deletes one row of runtime.dev_setting as the owner under `user`; none is not an error.
- * @param c the client holding the transaction
- * @param user the tenant
- * @param scope 'user', 'agent' or 'repo'
- * @param scopeId the agent id or repository key; '' for scope 'user'
- * @param key the setting key
- */
 export async function clearDevSetting(
   c: pg.Client,
   user: string,
@@ -51,15 +30,6 @@ export async function clearDevSetting(
   await asOwner(c, user, sql, [user, scope, scopeId, key]);
 }
 
-/**
- * Reads the value of one row of runtime.dev_setting as the owner under `user`.
- * @param c the client holding the transaction
- * @param user the tenant
- * @param scope 'user', 'agent' or 'repo'
- * @param scopeId the agent id or repository key; '' for scope 'user'
- * @param key the setting key
- * @returns the stored JSON value; undefined when there is no row
- */
 export async function readDevSetting(
   c: pg.Client,
   user: string,

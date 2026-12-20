@@ -11,11 +11,8 @@ const TABS: ReadonlyArray<{ id: AgentsTab; label: string }> = [
   { id: 'templates', label: 'Templates' },
 ];
 
-/** Props of AgentsPage. */
 export interface AgentsPageProps extends YourAgentsSectionProps {
-  /** The agent definitions client. */
   templates: AgentTemplatesApi;
-  /** Opens the New agent modal with a definition picked. */
   onCreateFrom: (key: string) => void;
 }
 
@@ -32,11 +29,6 @@ function TemplatesPanel({ templates, onCreateFrom, onUnauthorized, api }: PanelP
   );
 }
 
-/**
- * Full-page Agents view: the user's agents (open, remove, new) and their templates.
- * @param props - the clients, the agents, the session callbacks and the back handler.
- * @returns the page.
- */
 export function AgentsPage({ templates, onCreateFrom, ...agents }: AgentsPageProps) {
   const [tab, setTab] = useState<AgentsTab>('agents');
   return (

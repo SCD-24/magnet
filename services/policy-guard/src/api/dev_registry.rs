@@ -1,10 +1,3 @@
-//! `CheckRegistryHost`: whether an agent's install traffic may reach a registry host that is not on
-//! the deployment's fixed list. For the egress proxy's workload only.
-//!
-//! Only a host the user added (setting `registry_hosts`) is ever allowed, and only while the agent
-//! runs attended. Both facts are read on every call; a failed read of either answers `UNAVAILABLE`,
-//! never allowed. No decision is recorded, and the host list is never logged.
-
 use guard_proto::guard::v1::{
     CheckRegistryHostRequest, CheckRegistryHostResponse, GetAgentPrincipalRequest,
 };
@@ -14,8 +7,6 @@ use super::check_egress::{exact_host, principal_status};
 use super::convert::{is_ulid, is_user_id, store_err};
 use super::Deps;
 
-/// The normalized exact host, after the ids and the agent's ownership are checked. The principal's
-/// error is applied first, so it wins over `host_not_exact`.
 async fn checked_host(d: &Deps, req: &CheckRegistryHostRequest) -> Result<String, Status> {
     if !is_user_id(&req.user_id) {
         return Err(Status::invalid_argument("user_id_must_be_ulid"));
@@ -35,8 +26,6 @@ async fn checked_host(d: &Deps, req: &CheckRegistryHostRequest) -> Result<String
     host
 }
 
-/// Allowed only when the host is one the user added and the agent runs attended. Both reads are
-/// made on every call; an error of either is `UNAVAILABLE`.
 pub async fn handle(
     d: &Deps,
     req: CheckRegistryHostRequest,

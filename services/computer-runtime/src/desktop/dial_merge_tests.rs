@@ -1,6 +1,3 @@
-//! Tests of the merge call of `GrpcDesktopDriver` against the stub daemon of `dial_tests.rs`,
-//! reached over the in-memory pipe of `dial_workspace_tests.rs` so tokio time can be paused.
-
 use guard_proto::vmdaemon::v1::{MergeOutcome as WireOutcome, MergeTarget as WireTarget};
 
 use super::workspace::piped;
@@ -10,11 +7,8 @@ use crate::desktop::{
     WorkspaceDriver, MERGE_WORKSPACES_DEADLINE_S,
 };
 
-/// The agent the merges are for.
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
-/// The first sub-agent merged.
 const FIRST: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
-/// The second sub-agent merged.
 const SECOND: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAZ";
 
 fn merge_request() -> MergeRequest {
@@ -36,7 +30,6 @@ fn merge_request() -> MergeRequest {
     }
 }
 
-/// One wire result for `sub_agent_id` with `outcome`.
 fn wire_result(sub_agent_id: &str, outcome: i32) -> pb::MergeResult {
     pb::MergeResult {
         sub_agent_id: sub_agent_id.into(),
@@ -46,7 +39,6 @@ fn wire_result(sub_agent_id: &str, outcome: i32) -> pb::MergeResult {
     }
 }
 
-/// A wire answer with `target` and `results`.
 fn wire_merged(target: i32, results: Vec<pb::MergeResult>) -> pb::MergeWorkspacesResponse {
     pb::MergeWorkspacesResponse {
         target,

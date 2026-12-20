@@ -1,6 +1,3 @@
-//! The `computer.vm` columns about how the VM cold-boots: the size it last booted at and whether
-//! its next boot must use a fresh system disk. Written under the caller's own claim, with no event.
-
 use crate::size::VmSize;
 use crate::store::{StoreError, VmRow};
 
@@ -8,7 +5,6 @@ use super::rows::{row_of, COLUMNS};
 use super::{backend, PgStore};
 
 impl PgStore {
-    /// `VmStore::set_booted_size`.
     pub(super) async fn write_booted_size(
         &self,
         row: &VmRow,
@@ -39,7 +35,6 @@ impl PgStore {
             .map_err(|e| backend(&e))
     }
 
-    /// `VmStore::set_fresh_root_next`.
     pub(super) async fn write_fresh_root_next(
         &self,
         row: &VmRow,
@@ -66,8 +61,6 @@ impl PgStore {
             .map_err(|e| backend(&e))
     }
 
-    /// `VmStore::mark_root_tainted`: no version check and no version bump (see the trait).
-    /// Fails when the VM row is not there, so a taint that did not land is never reported.
     pub(super) async fn write_root_tainted(&self, vm: &VmRow) -> Result<(), StoreError> {
         let mut tx = self.begin(&vm.user_id).await.map_err(|e| backend(&e))?;
         let done = sqlx::query(

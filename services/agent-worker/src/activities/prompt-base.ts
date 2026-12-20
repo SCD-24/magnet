@@ -1,11 +1,3 @@
-/**
- * The shared base of the model prompt (`system`): the platform text that depends on the offered
- * tools alone. Agents on one provider and model with the same tools send the same bytes here, so
- * a provider can serve it from cache for the second agent. The agent's own text (identity,
- * instructions, folders, skills, guidance, pinned documents) is never in it: it goes in `context`
- * (environment-block.ts, prompt-context.ts). Pure, and it takes the tools only, so no agent, user
- * or tenant value can reach it.
- */
 import { ROOT_FACTS, VM_BASE_COMMANDS, VM_FACTS, VM_NOT_INSTALLED } from '@magnet/api-contract';
 import {
   AGENT_MESSAGE_TOOL_REF,
@@ -40,27 +32,18 @@ const PROPOSE_ACTION = 'propose';
 const WAKE_ACTION = 'wake_when';
 const ROOT_ACTION = 'exec_root';
 
-/** Choosing clause for spawn_subagent; said only in the choosing line. */
 export const CHOICE_SUBAGENT = 'spawn_subagent for a part of this task, done with your own tools';
-/** Choosing clause for delegate_task; said only in the choosing line. */
 export const CHOICE_DELEGATE =
   'delegate_task to hand a task to another agent that is better suited, and wait for its answer';
-/** Choosing clause for send_agent_message; said only in the choosing line. */
 export const CHOICE_MESSAGE =
   'send_agent_message to tell or ask a teammate something without waiting';
-/** Fewest offered agent tools (sub-agent, delegate, message) before the choosing line is said. */
 export const MIN_TOOLS_TO_CHOOSE = 2;
-/** Each agent tool's ref with its choosing clause, in the order the clauses are said. */
 const CHOICES: readonly (readonly [string, string])[] = [
   [SPAWN_SUBAGENT_TOOL_REF, CHOICE_SUBAGENT],
   [DELEGATE_TOOL_REF, CHOICE_DELEGATE],
   [AGENT_MESSAGE_TOOL_REF, CHOICE_MESSAGE],
 ];
 
-/**
- * The VM facts that apply to the offered actions: install lines need their action.
- * With exec_root, ROOT_FACTS take the no-root fact's place and the install-only fact is dropped.
- */
 function vmFacts(tools: readonly AgentTool[]): readonly string[] {
   const root = offers(tools, COMPUTER_TOOL, ROOT_ACTION);
   return VM_FACTS.filter(
@@ -70,10 +53,6 @@ function vmFacts(tools: readonly AgentTool[]): readonly string[] {
   ).flatMap((f) => (root && f.startsWith(NO_ROOT_FACT_START) ? ROOT_FACTS : [f]));
 }
 
-/**
- * VM facts, command lists, then exec, waiting, browser, program and approval rules; only when a
- * computer tool is granted. Where the computer runs is per agent and is not here.
- */
 function computerToolLines(tools: readonly AgentTool[]): string[] {
   if (!granted(tools, COMPUTER_TOOL)) return [];
   const commands = VM_BASE_COMMANDS.map((c) => c.command);
@@ -88,24 +67,14 @@ function computerToolLines(tools: readonly AgentTool[]): string[] {
   ];
 }
 
-/** The secrets rules; only when the secrets tool is granted. */
 function secretLines(tools: readonly AgentTool[]): string[] {
   return granted(tools, SECRETS_TOOL) ? [SECRET_RULES] : [];
 }
 
-/**
- * When to propose a skill; only with skills propose granted. Sub-agents never hold it, and the
- * Guard refuses proposals outside tasks the user typed; the guidance itself says so (the
- * unattended block covers only unattended runs), so no per-task fact is read here.
- */
 function proposeLines(tools: readonly AgentTool[]): string[] {
   return offers(tools, SKILLS_TOOL, PROPOSE_ACTION) ? [SKILL_PROPOSE_GUIDANCE] : [];
 }
 
-/**
- * How to choose between the offered agent tools; said whenever spawn_subagent is offered, otherwise
- * only when at least two of them are offered.
- */
 function choosingLines(tools: readonly AgentTool[]): string[] {
   const clauses = CHOICES.filter(([ref]) => tools.some((t) => t.toolRef === ref)).map(([, c]) => c);
   const spawn = tools.some((t) => t.toolRef === SPAWN_SUBAGENT_TOOL_REF);
@@ -113,13 +82,6 @@ function choosingLines(tools: readonly AgentTool[]): string[] {
   return [`To choose: use ${clauses.join('; ')}.`];
 }
 
-/**
- * Build the shared base: the first `<your_environment>` block, which says what the offered tools
- * are and how to use them. The agent's own `<your_environment>` block follows in `context`.
- * @param tools - the tools offered this turn; the only input, so the text is the same for every
- *   agent with these tools.
- * @returns the block; never empty (with no tools it says so).
- */
 export function sharedBaseBlock(tools: readonly AgentTool[]): string {
   return [
     '<your_environment>',

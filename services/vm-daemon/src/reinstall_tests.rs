@@ -1,5 +1,3 @@
-//! Unit tests of `CheckPackages` and `ReinstallPackages`.
-
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -22,20 +20,13 @@ use crate::keys_tests::cfg;
 use crate::reinstall::{check, reinstall, PACKAGES_MAX};
 use crate::token::Ledger;
 
-/// What dpkg lists on every test host before apt runs: `status\tname\tprovides` lines. `oldpkg`
-/// was removed but not purged, and is the only package providing `virt`.
 const LISTING: &str = "installed\tbash\t\ninstalled\tjq\t\n\
     installed\tnodejs\tnodejs-dev, npm (= 10.9.2), nodejs-legacy:any\n\
     config-files\toldpkg\tvirt\n";
-/// The listing of every package's status, name and what it provides.
 const DPKG_NAMES: &str =
     "dpkg-query -W --showformat=${db:Status-Status}\\t${Package}\\t${Provides}\\n";
-/// apt's exit status for a package it cannot install.
 const APT_FAILED: i32 = 100;
 
-/// A [`FakeHost`] listing [`LISTING`] whose apt unit exits [`APT_FAILED`] when it names a
-/// package in `failing`, and runs into its timeout when it names one in `hanging`. A package a
-/// successful apt unit names is listed from then on, providing what `provides` says.
 #[derive(Default)]
 struct PkgHost {
     inner: FakeHost,
@@ -50,7 +41,6 @@ impl PkgHost {
         Self::providing(failing, hanging, &[])
     }
 
-    /// A host whose apt installs each `(package, provides)` of `provides` with that field.
     fn providing(
         failing: &[&'static str],
         hanging: &[&'static str],
@@ -65,7 +55,6 @@ impl PkgHost {
         })
     }
 
-    /// The package lists of the apt units run so far, in order.
     fn apt_runs(&self) -> Vec<Vec<String>> {
         let units = self.inner.calls().into_iter();
         units
@@ -74,7 +63,6 @@ impl PkgHost {
             .collect()
     }
 
-    /// Lists `packages` as installed, with what they provide.
     fn install(&self, packages: &[String]) {
         let mut listed = self.listed.lock().unwrap();
         for name in packages {
@@ -85,7 +73,6 @@ impl PkgHost {
     }
 }
 
-/// The package names an apt unit installs: its arguments after `sh`.
 fn packages_of(cmd: &Cmd) -> Vec<String> {
     let at = cmd.args.iter().position(|a| a == "sh").unwrap();
     cmd.args[at + 1..].to_vec()
@@ -137,7 +124,6 @@ fn failure(package: &str, reason: &str) -> PackageFailure {
     }
 }
 
-/// `n` distinct valid package names that dpkg does not list.
 fn missing(n: usize) -> Vec<String> {
     (0..n).map(|i| format!("pkg{i}")).collect()
 }

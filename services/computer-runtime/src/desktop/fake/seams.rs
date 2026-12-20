@@ -1,5 +1,3 @@
-//! The fake daemon's package and program seams.
-
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -17,7 +15,6 @@ pub(super) mod debs;
 
 #[async_trait]
 impl ProgramDriver for FakeDesktopDriver {
-    /// Fails while `fail_on("stop_programs")` holds.
     async fn stop_programs(&self, vm: &VmSpec, agent_id: &str) -> Result<(), DriverError> {
         let delay = *self.stop_programs_delay.lock().unwrap();
         tokio::time::sleep(delay).await;
@@ -34,7 +31,6 @@ impl ProgramDriver for FakeDesktopDriver {
         Ok(())
     }
 
-    /// Fails while `fail_on("has_running_programs")` holds.
     async fn has_running_programs(&self, vm: &VmSpec, agent_id: &str) -> Result<bool, DriverError> {
         self.record(DesktopCall {
             op: "has_running_programs",
@@ -47,7 +43,6 @@ impl ProgramDriver for FakeDesktopDriver {
         Ok(self.programs.lock().unwrap().any(&vm.id, agent_id))
     }
 
-    /// Fails while `fail_on("running_program_names")` holds; names in order.
     async fn running_program_names(
         &self,
         vm: &VmSpec,
@@ -64,8 +59,6 @@ impl ProgramDriver for FakeDesktopDriver {
         Ok(self.programs.lock().unwrap().names_on(&vm.id, agent_id))
     }
 
-    /// Fails while `fail_on("program_log_marks")` holds; the marks [`FakeDesktopDriver::set_log_mark`]
-    /// set, for the names asked.
     async fn program_log_marks(
         &self,
         vm: &VmSpec,
@@ -83,8 +76,6 @@ impl ProgramDriver for FakeDesktopDriver {
         Ok(self.log_marks.lock().unwrap().of(&vm.id, agent_id, names))
     }
 
-    /// Not recorded in [`FakeDesktopDriver::calls`]; fails while `fail_on("exited_programs")`
-    /// holds. Answers the exits [`FakeDesktopDriver::end_program`] made.
     async fn exited_programs(
         &self,
         vm: &VmSpec,
@@ -96,8 +87,6 @@ impl ProgramDriver for FakeDesktopDriver {
         Ok(self.replayed.lock().unwrap().exits(&vm.id, agent_id))
     }
 
-    /// Fails while `fail_on("start_programs")` holds; starts every program not made to fail
-    /// ([`FakeDesktopDriver::fail_program_start`]).
     async fn start_programs(
         &self,
         vm: &VmSpec,
@@ -124,8 +113,6 @@ impl ProgramDriver for FakeDesktopDriver {
         Ok(answers.collect())
     }
 
-    /// Fails while `fail_on("clear_task_scratch")` holds; answers [`ScratchAnswer::Refused`] while
-    /// `fail_on("scratch_refused")` holds. The task id is not recorded.
     async fn clear_task_scratch(
         &self,
         vm: &VmSpec,
@@ -148,8 +135,6 @@ impl ProgramDriver for FakeDesktopDriver {
 }
 
 impl FakeDesktopDriver {
-    /// Makes the log of program `name` of `agent_id` on `vm_id` read as `mark`; `None` for a log
-    /// that is missing, a symlink or unreadable, which the daemon leaves out of its answer.
     pub fn set_log_mark(
         &self,
         vm_id: &str,
@@ -161,8 +146,6 @@ impl FakeDesktopDriver {
         self.log_marks.lock().unwrap().set(key, mark);
     }
 
-    /// Ends program `name` of `agent_id` on `vm_id` with `exit_status` and systemd's `result`, as
-    /// its own exit, a failure or a kill would.
     pub fn end_program(
         &self,
         vm_id: &str,
@@ -180,13 +163,11 @@ impl FakeDesktopDriver {
         self.replayed.lock().unwrap().end(vm_id, agent_id, exit);
     }
 
-    /// Makes every later start of a recorded program `name` fail with `reason`.
     pub fn fail_program_start(&self, name: &str, reason: &str) {
         let mut replayed = self.replayed.lock().unwrap();
         replayed.failing.insert(name.to_owned(), reason.to_owned());
     }
 
-    /// The arguments of every recorded program asked to start so far, in order.
     #[must_use]
     pub fn replayed_programs(&self) -> Vec<Vec<String>> {
         self.replayed.lock().unwrap().started.clone()
@@ -195,7 +176,6 @@ impl FakeDesktopDriver {
 
 #[async_trait]
 impl PackageDriver for FakeDesktopDriver {
-    /// Fails while `fail_on("check_packages")` holds.
     async fn check_packages(
         &self,
         _vm: &VmSpec,
@@ -219,7 +199,6 @@ impl PackageDriver for FakeDesktopDriver {
         })
     }
 
-    /// Fails while `fail_on("reinstall_packages")` holds; installs every name not made to fail.
     async fn reinstall_packages(
         &self,
         _vm: &VmSpec,
@@ -243,8 +222,6 @@ impl PackageDriver for FakeDesktopDriver {
         Ok(p.reinstall(packages))
     }
 
-    /// Fails while `fail_on("reinstall_local_debs")` holds; shares the apt reinstalls' busy
-    /// count, and answers each deb by its scripted outcome (installed by default).
     async fn reinstall_local_debs(
         &self,
         _vm: &VmSpec,
@@ -269,40 +246,33 @@ impl PackageDriver for FakeDesktopDriver {
 }
 
 impl FakeDesktopDriver {
-    /// Makes dpkg list `packages`, as if they were installed.
     pub fn set_installed(&self, packages: &[&str]) {
         let mut p = self.packages.lock().unwrap();
         p.installed.extend(packages.iter().map(|&n| n.to_owned()));
     }
 
-    /// Makes every later reinstall fail to install `package`, reporting `reason`.
     pub fn fail_reinstall(&self, package: &str, reason: &str) {
         let mut p = self.packages.lock().unwrap();
         p.failing.insert(package.to_owned(), reason.to_owned());
     }
 
-    /// Makes the next `times` reinstalls answer [`ReinstallError::Busy`] without running.
     pub fn busy_reinstalls(&self, times: usize) {
         self.packages.lock().unwrap().busy = times;
     }
 
-    /// Makes every later package check take `delay` before it answers.
     pub fn set_check_delay(&self, delay: Duration) {
         self.packages.lock().unwrap().check_delay = delay;
     }
 
-    /// Makes every later apt reinstall take `delay` before it acts.
     pub fn set_reinstall_delay(&self, delay: Duration) {
         self.packages.lock().unwrap().reinstall_delay = delay;
     }
 
-    /// The names of every package check so far, in order.
     #[must_use]
     pub fn package_checks(&self) -> Vec<Vec<String>> {
         self.packages.lock().unwrap().checks.clone()
     }
 
-    /// The names of every reinstall that ran so far, in order.
     #[must_use]
     pub fn reinstalls(&self) -> Vec<Vec<String>> {
         self.packages.lock().unwrap().reinstalls.clone()

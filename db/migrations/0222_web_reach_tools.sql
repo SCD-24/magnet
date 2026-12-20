@@ -1,31 +1,5 @@
--- Owning component: operational-store (schemas tools, runtime, policy, registry; additive, idempotent).
--- The web-reach bundle: two new first-party tools, one new `computer` action and one new built-in
--- skill key.
--- 1. Seeds `resolve_link` and `linkedin_jobs` as global catalogue rows with an approved version 1,
---    as 0188 does for `memory`, and updates the `computer` version 1 row for its new action
---    `read_page` (risk class read), as 0153 and 0174 do. Each row must equal its entry of
---    FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts.
--- 2. Widens the user_tool_defaults tool_id CHECK, the first-party grant and default-rule policies
---    and registry.purge_agent to name the two new tools. Each is copied from its latest definition
---    (0188) with only the tool list changed.
--- 3. Replaces runtime.user_skills_builtin_keys (0221) with its keys plus 'web-reach'. BUILTIN_SKILL_KEYS
---    in packages/api-contract/src/skills.ts must match it. A custom skill that already holds the key
---    is renamed first, by the rules of 0221.
--- 4. Backfill, as 0219 and 0153, because DEFAULT_AGENT_TOOLS now lists the two tools and `read_page`:
---    every agent, archived ones included, whose active definition lacks `resolve_link` or
---    `linkedin_jobs`, or lists `computer` version 1 with `exec` but not `read_page`, gets a new
---    definition version at max(version) + 1: the active spec with the missing tool entries appended
---    and `read_page` appended to that computer entry, every other key kept. An agent whose computer
---    entry has no `exec` keeps it as it is. risky is true; a registry.deployment row records it and
---    active_definition_version moves to it. Then every agent whose active definition lists
---    `resolve_link` or `linkedin_jobs` gets the allow grant syncFirstPartyGrants adds, kept as is
---    when a grant of any mode exists. Old definition versions are never touched. Tasks pin their own
---    definition version, so a running task keeps the version it started on.
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 
--- 1. Seed. As 0188: the system user id is set and FORCE is lifted for the seed, then restored in
---    this same transaction.
 ALTER TABLE tools.tool NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
@@ -118,13 +92,10 @@ ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
 
--- 2. user_tool_defaults CHECK, as 0188 section 2.
 ALTER TABLE runtime.user_tool_defaults DROP CONSTRAINT IF EXISTS user_tool_defaults_tool_id_check;
 ALTER TABLE runtime.user_tool_defaults ADD CONSTRAINT user_tool_defaults_tool_id_check
   CHECK (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan', 'memory', 'resolve_link', 'linkedin_jobs'));
 
--- Grant policies, as 0188 with 'resolve_link' and 'linkedin_jobs' in the first-party list. ALTER POLICY keeps the names and
--- RESTRICTIVE kind.
 ALTER POLICY registry_first_party_insert ON policy."grant"
   WITH CHECK (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan', 'memory', 'resolve_link', 'linkedin_jobs')
     OR policy.registry_tool_visible(tool_id, user_id))
@@ -134,7 +105,6 @@ ALTER POLICY registry_first_party_delete ON policy."grant"
   USING (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms', 'plan', 'memory', 'resolve_link', 'linkedin_jobs')
     OR policy.registry_tool_visible(tool_id, user_id)));
 
--- Default-rule policies and purge, as 0178 with 'resolve_link' and 'linkedin_jobs' in the first-party list.
 ALTER POLICY registry_default_rule_insert ON policy.policy_rule
   WITH CHECK (scope = 'agent' AND scope_ref IS NOT NULL
     AND created_from_approval_id IS NULL AND expires_at IS NULL
@@ -205,7 +175,6 @@ ALTER FUNCTION registry.purge_agent(public.ulid, public.ulid) OWNER TO registry_
 REVOKE ALL ON FUNCTION registry.purge_agent(public.ulid, public.ulid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION registry.purge_agent(public.ulid, public.ulid) TO registry_service;
 
--- 3. Built-in skill key: user_skills_builtin_keys, as 0221 with 'web-reach' as the eighteenth key.
 DROP TABLE IF EXISTS pg_temp.skill_key_rename;
 CREATE TEMP TABLE skill_key_rename (
   user_id public.ulid NOT NULL,
@@ -308,9 +277,6 @@ ALTER TABLE runtime.user_skills ADD CONSTRAINT user_skills_builtin_keys CHECK (
   ))
 );
 
--- 4. Backfill of spec.tools and grants. As 0219: FORCE RLS is lifted only for the backfill (the
---    migrator has no app.user_id) on the four tables written or read here, and restored in this
---    same transaction.
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text
 LANGUAGE plpgsql VOLATILE
 AS $$
@@ -330,7 +296,6 @@ BEGIN
 END
 $$;
 
--- True for the computer entry that gets `read_page`.
 CREATE OR REPLACE FUNCTION pg_temp.lacks_read_page(entry jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$
@@ -340,7 +305,6 @@ AS $$
     AND NOT (entry -> 'actions') ? 'read_page'
 $$;
 
--- True when `tools` (a jsonb array) has no entry for `p_tool`.
 CREATE OR REPLACE FUNCTION pg_temp.lacks_tool(tools jsonb, p_tool text) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$

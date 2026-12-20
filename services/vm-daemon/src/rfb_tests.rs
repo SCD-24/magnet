@@ -1,5 +1,3 @@
-//! Unit tests of the RFB client stream input filter.
-
 use std::cell::Cell;
 
 use crate::rfb::{RfbInputFilter, RfbProtocolError};
@@ -25,7 +23,6 @@ fn filter_after_handshake() -> RfbInputFilter {
     f
 }
 
-/// Feeds `data` one byte per `push`, so every message is split across reads.
 fn bytewise(f: &mut RfbInputFilter, data: &[u8], allow: &dyn Fn() -> bool) -> Vec<u8> {
     data.iter()
         .flat_map(|b| f.push(std::slice::from_ref(b), allow).unwrap())
@@ -109,7 +106,6 @@ fn the_lock_is_read_per_message_so_a_toggle_takes_effect_on_the_next_one() {
         b""
     );
     held.set(true);
-    // The clipboard message was judged when its head was complete: its tail stays dropped.
     assert_eq!(f.push(&CUT_TEXT[9..], &allow).unwrap(), b"");
     assert_eq!(
         f.push(&[KEY, &CUT_TEXT[..9]].concat(), &allow).unwrap(),

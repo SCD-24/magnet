@@ -25,57 +25,32 @@ import {
 
 export { CONTROL_ERRORS, MESSAGE_MS, type ControlNotice, type Lock };
 
-/** Options of {@link useControl}. */
 export interface ControlOptions {
   api: ComputerApi;
   agentId: string;
-  /** Last status read; its lock fields feed the merge. */
   status: ComputerStatus | null;
-  /** Live stream for `computer.control_changed`; without it only reads and responses update. */
   stream?: StreamFactory | undefined;
-  /** Follow the stream only while true: the Computer tab is open. */
   enabled: boolean;
-  /**
-   * The viewer (tab) whose stream is open, from its ticket: Take over names it so that only this
-   * tab's stream forwards input. Undefined while no stream is open.
-   */
   viewerId?: (() => string | undefined) | undefined;
-  /** Re-reads the status (after a reconnect or a conflict nobody explained). */
   refresh: () => void;
   onUnauthorized?: (() => void) | undefined;
 }
 
-/** Result of {@link useControl}. */
 export interface ControlState {
-  /** The polled status with its state and lock fields overridden by newer control knowledge. */
   status: ComputerStatus | null;
-  /** True while this window drives the computer. */
   driving: boolean;
-  /** True while the user holds the lock but this window does not drive. */
   heldElsewhere: boolean;
-  /** True while the agent has asked for control. */
   requested: boolean;
-  /** Epoch ms at which control returns to the agent after the idle warning; 0 for none. */
   warningUntil: number;
-  /** A request is in flight. */
   pending: boolean;
-  /** Why the last request failed; null when it did not. */
   error: string | null;
-  /** The request a retry repeats; null when the error (or no error) has no retry. */
   failed: ComputerControlAction | null;
-  /** What to announce about the lock returning; clears itself after a few seconds. */
   notice: ControlNotice | null;
-  /** Takes the lock from the agent. Resolves true when the user now holds it. */
   takeOver: () => Promise<boolean>;
-  /** Gives the lock back to the agent. Input stops at once. Resolves true when the agent holds it. */
   handBack: () => Promise<boolean>;
-  /** Moves control from another tab to this one: hand back, then take over with the new version. */
   controlHere: () => Promise<boolean>;
-  /** Hands back on the way out (tab left, panel closed): no state to wait for. */
   release: () => void;
-  /** Stops driving locally without telling the server (the live view ended by itself). */
   stopDriving: () => void;
-  /** Hides the idle warning after the user acted. */
   dismissWarning: () => void;
   clearError: () => void;
 }
@@ -91,7 +66,6 @@ function mergeStatus(status: ComputerStatus | null, lock: Lock | null): Computer
   };
 }
 
-/** Feeds status reads and stream events into the reducer. */
 function useFeeds(options: ControlOptions, dispatch: Dispatch): void {
   const { agentId, status, stream, enabled, refresh, onUnauthorized } = options;
   const latest = useRef({ refresh, onUnauthorized });
@@ -115,7 +89,6 @@ function useFeeds(options: ControlOptions, dispatch: Dispatch): void {
 
 type Dispatch = (action: Action) => void;
 
-/** What a request reads at call time: the reducer state and the latest options. */
 interface Latest {
   state: State;
   options: ControlOptions;
@@ -138,7 +111,6 @@ function failControl(
   });
 }
 
-/** Posts one control action; null when it failed (the failure is already reported). */
 async function post(
   { options }: Latest,
   dispatch: Dispatch,
@@ -176,7 +148,6 @@ async function takeOver(latest: Latest, dispatch: Dispatch, version?: number): P
 }
 
 async function handBack(latest: Latest, dispatch: Dispatch): Promise<boolean> {
-  // Input stops before the server answers.
   dispatch({ type: 'drive', on: false });
   const response = await post(latest, dispatch, 'hand_back', versionOf(latest));
   if (response?.lock === 'agent')
@@ -197,14 +168,11 @@ async function releaseControl({ state, options }: Latest, dispatch: Dispatch): P
   try {
     const body = { action: 'hand_back' as const, lock_version: state.lock.version };
     dispatch(lockOfResponse(await options.api.setControl(options.agentId, body)));
-  } catch {
-    // Best effort: the server returns the lock itself once the viewer is gone.
-  }
+  } catch {}
 }
 
 type Runner = (latest: Latest, dispatch: Dispatch) => Promise<boolean>;
 
-/** The request actions, reading the latest state and options when called. */
 function useRequests(options: ControlOptions, state: State, dispatch: Dispatch) {
   const latest = useRef<Latest>({ state, options });
   latest.current = { state, options };
@@ -221,7 +189,6 @@ function useRequests(options: ControlOptions, state: State, dispatch: Dispatch) 
   };
 }
 
-/** Clears the notice and a conflict message after {@link MESSAGE_MS}. */
 function useAutoClear({ notice, error }: State, dispatch: Dispatch): void {
   useEffect(() => {
     if (!notice) return undefined;
@@ -235,14 +202,6 @@ function useAutoClear({ notice, error }: State, dispatch: Dispatch): void {
   }, [error, dispatch]);
 }
 
-/**
- * Who holds the computer's input lock and how the user changes it. It merges three sources by
- * lock version (status reads, control responses and `computer.control_changed` stream events of
- * this agent), ignoring anything older than what it knows; the idle warning keeps its hold's
- * version and only sets the countdown. A stream reconnect or resync re-reads the status.
- * @param options - api, agent, status, stream and callbacks.
- * @returns the merged status, the driving flags and the take over / hand back actions.
- */
 export function useControl(options: ControlOptions): ControlState {
   const [state, dispatch] = useReducer(reduce, INITIAL);
   useFeeds(options, dispatch);

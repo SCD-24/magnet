@@ -2,7 +2,6 @@ import type { AccountDecision, AdminApi } from './adminApi';
 import type { ActivityState } from './activityState';
 import { useActivity } from './useActivity';
 
-/** Props of ActivityLog. */
 export interface ActivityLogProps {
   api: AdminApi;
   onUnauthorized: () => void;
@@ -77,12 +76,6 @@ function ActivityStatus({ s }: { s: ActivityState }) {
   );
 }
 
-/**
- * Read-only Activity section: who approved or rejected sign-ups, newest first, with Show older.
- * Its failures stay inside this section so People is never hidden.
- * @param props - the admin client and the sign-out handler.
- * @returns the section.
- */
 export function ActivityLog({ api, onUnauthorized }: ActivityLogProps) {
   const s = useActivity(api, onUnauthorized);
   return (

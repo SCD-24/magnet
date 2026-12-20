@@ -1,14 +1,9 @@
-/** Destination of the `rooms` tool: the agent's own rooms, served in-platform. */
 export const ROOMS_DESTINATION = 'internal:rooms';
 
-/** Messages `rooms.read` returns when the caller gives no limit. */
 export const ROOMS_READ_DEFAULT_LIMIT = 20;
-/** Most messages `rooms.read` returns in one call. */
 export const ROOMS_READ_MAX_LIMIT = 50;
-/** Longest text `rooms.post` accepts, in characters. */
 export const ROOMS_POST_MAX_CHARS = 4000;
 
-/** One `rooms` action: a strict object over `properties`. */
 function roomsAction(
   description: string,
   properties: Record<string, unknown> = {},
@@ -21,10 +16,6 @@ function roomsAction(
   };
 }
 
-/**
- * The `rooms` tool schema: list and read only read, and post writes. All three are limited to
- * rooms the calling agent is a member of.
- */
 export const ROOMS_SCHEMA: Record<string, unknown> = {
   allowed_domains: [ROOMS_DESTINATION],
   actions: {
@@ -65,13 +56,11 @@ export const ROOMS_SCHEMA: Record<string, unknown> = {
   },
 };
 
-/** Model-facing description of the `rooms` tool. */
 export const ROOMS_DESCRIPTION =
   'List the rooms you belong to, read their recent messages and post to them on demand. ' +
   'Limited to rooms you are a member of. Nothing is loaded automatically. ' +
   'Offered on one-to-one chat turns only: a turn in a room does not have this tool.';
 
-/** Risk class per `rooms` action. */
 export const ROOMS_RISK_CLASSES: Record<string, string> = {
   list: 'read',
   read: 'read',

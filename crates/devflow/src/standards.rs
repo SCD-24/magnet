@@ -1,8 +1,3 @@
-//! `devflow standards check <file>... --rules <json>`: file, function and nesting limits.
-//!
-//! Functions come from `outline` (ctags, else its text fallback). Their extent and
-//! nesting are measured here: by brace depth, or by indent for `:`-headed bodies.
-
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -13,13 +8,10 @@ use crate::outline;
 const USAGE: &str = "usage: devflow standards check <file>... --rules <json>";
 const RULES_FLAG: &str = "--rules";
 
-/// Declaration kinds (ctags long names and the fallback keywords) that are functions.
 const FUNCTION_KINDS: &[&str] = &["function", "method", "fn", "def", "func"];
 
-/// Strings and char literals, blanked before braces are counted.
 const LITERAL: &str = r#""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])'"#;
 
-/// The limits given; a `None` limit is not checked.
 #[derive(Debug, Default)]
 struct Rules {
     file_lines: Option<usize>,
@@ -27,7 +19,6 @@ struct Rules {
     nesting: Option<usize>,
 }
 
-/// One exceeded limit.
 struct Finding {
     path: String,
     line: usize,
@@ -37,13 +28,11 @@ struct Finding {
     max: usize,
 }
 
-/// A function found in a file: name and 1-based declaring line.
 struct Func {
     name: String,
     line: usize,
 }
 
-/// `devflow standards`.
 pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let (files, rules) = parse_args(args)?;
     let mut findings = Vec::new();
@@ -98,7 +87,6 @@ fn parse_args(args: &[String]) -> Result<(Vec<String>, Rules), Fail> {
     }
 }
 
-/// `{maxFileLines?, maxFunctionLines?, maxNesting?}`; anything else is exit 2.
 fn parse_rules(text: &str) -> Result<Rules, Fail> {
     let bad = |why: String| Fail::usage(format!("invalid {RULES_FLAG} JSON: {why}"));
     let value: Value = serde_json::from_str(text).map_err(|err| bad(err.to_string()))?;
@@ -161,7 +149,6 @@ fn finding(
     }
 }
 
-/// The function declarations among `outline`'s declarations.
 fn functions(decls: &Value, lines: &[&str]) -> Vec<Func> {
     let empty = Vec::new();
     decls
@@ -211,7 +198,6 @@ fn function_findings(path: &str, lines: &[&str], funcs: &[Func], rules: &Rules) 
     found
 }
 
-/// Last line index and deepest nesting of the function declared at line index `start`.
 fn measure(lines: &[&str], start: usize) -> (usize, usize) {
     if header_style_is_indent(lines, start) {
         indent_extent(lines, start)
@@ -220,7 +206,6 @@ fn measure(lines: &[&str], start: usize) -> (usize, usize) {
     }
 }
 
-/// True when the declaration's header ends in `:` before any `{` or `;`.
 fn header_style_is_indent(lines: &[&str], start: usize) -> bool {
     for line in &lines[start..] {
         let trimmed = line.trim_end();
@@ -234,7 +219,6 @@ fn header_style_is_indent(lines: &[&str], start: usize) -> bool {
     false
 }
 
-/// Runs of `{`..`}` from the declaration; nesting is the depth inside the body.
 fn brace_extent(lines: &[&str], start: usize) -> (usize, usize) {
     let literal = Regex::new(LITERAL).expect("literal pattern is valid");
     let (mut depth, mut deepest, mut started) = (0usize, 0usize, false);
@@ -256,7 +240,6 @@ fn brace_extent(lines: &[&str], start: usize) -> (usize, usize) {
     (lines.len().saturating_sub(1), deepest.saturating_sub(1))
 }
 
-/// Body lines are those after the `:` header that are indented deeper than the declaration.
 fn indent_extent(lines: &[&str], start: usize) -> (usize, usize) {
     let base = indent_of(lines[start]);
     let header = (start..lines.len())
@@ -278,7 +261,6 @@ fn indent_extent(lines: &[&str], start: usize) -> (usize, usize) {
     (end, deepest)
 }
 
-/// Updates the indent stack for a line; returns the nesting level of that line.
 fn push_level(stack: &mut Vec<usize>, indent: usize) -> usize {
     while stack.last().is_some_and(|&top| top > indent) {
         stack.pop();

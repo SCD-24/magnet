@@ -47,7 +47,6 @@ const API_ROLE = 'platform_api_plans';
 
 type Row = Record<string, unknown>;
 
-/** A plan of AGENT with t1 and t2 started in wave 1; its id. */
 async function start(c: pg.Client): Promise<string> {
   const task = await seedTask(c, U, AGENT);
   const args = createArgs({ tasks: [taskItem('t1'), taskItem('t2')] });
@@ -56,7 +55,6 @@ async function start(c: pg.Client): Promise<string> {
   return res.plan.id;
 }
 
-/** Seeds a run of the plan in `state` and returns its id. */
 async function run(c: pg.Client, planId: string, extra: Row = {}): Promise<string> {
   const id = randomUlid();
   await seedRun(c, U, { id, agentId: AGENT, planId }, { state: 'requested', ...extra });
@@ -77,7 +75,6 @@ const resolved = (id: string, text = `run ${id}`): Row => ({
   script_sha256: sha256(text),
 });
 
-/** Seeds a running resolve run of `checks` and returns its id. */
 async function resolveRun(c: pg.Client, planId: string, checks: Row[]): Promise<string> {
   const id = randomUlid();
   await seedRunning(c, U, { id, agentId: AGENT, planId }, { kind: 'resolve', args: checks });

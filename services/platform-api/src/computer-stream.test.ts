@@ -137,7 +137,6 @@ afterEach(async () => {
     if (v.ws.readyState !== WebSocket.CLOSED) v.ws.terminate();
     await v.closed;
   }
-  // The client sees the close before the hub has dropped the viewer row.
   await until(() => expect(store.sessions.size).toBe(0));
 });
 
@@ -187,10 +186,8 @@ function refusedStatus(v: Viewer): Promise<number> {
   });
 }
 
-/** Retry an assertion until it holds: the hub reaches the asserted state asynchronously. */
 const until = (check: () => void): Promise<void> => vi.waitFor(check, UNTIL);
 
-/** Resolves once the next desktop re-check has read the runtime (and so applied what it read). */
 async function nextPoll(): Promise<void> {
   const seen = st.statusReqs.length;
   await until(() => expect(st.statusReqs.length).toBeGreaterThan(seen));
@@ -372,7 +369,6 @@ describe('computer stream relay', () => {
     st.agentGate = new Promise((r) => (release = r));
     st.agentExists = false;
     st.statusError = new ConnectError('down', Code.NotFound);
-    // The status read happens while the ownership read is held open; a serial poll never reaches it.
     await nextPoll();
     release();
     expect(await v.closed).toBe(ComputerStreamClose.agentGone);

@@ -80,7 +80,6 @@ fn scope_accepts_ordinary_relative_paths_and_nothing_else() {
 
 #[test]
 fn scope_write_keeps_the_shared_root_away_from_uploads_and_escapes() {
-    // Other folders parse; the write scope refuses them (see `access`).
     for bad in ["/uploads/a/b.png", "/uploads", "/agents/%2e%2e/other/x"] {
         assert_eq!(scope_write(AGENT, bad), Err(PATH_OUTSIDE), "{bad}");
     }
@@ -90,7 +89,6 @@ fn scope_write_keeps_the_shared_root_away_from_uploads_and_escapes() {
         (format!("agents/{AGENT}/notes.md"), false),
         "B9: the own folder through the shared root is the relative path"
     );
-    // B10: no climbing out of the own folder into another agent's.
     for bad in [
         format!("/agents/{AGENT}/../other/x"),
         format!("/agents/{AGENT}/%2e%2e/other/x"),
@@ -108,7 +106,6 @@ fn a_home_path_never_becomes_a_stored_path() {
         assert_eq!(scope_prefix(AGENT, home), Err(HOME_CALL_INVALID), "{home}");
         assert_eq!(scope_list(AGENT, home), Err(HOME_CALL_INVALID), "{home}");
     }
-    // Only `~` itself or a `~/` start names the home folder.
     assert_eq!(
         scope(AGENT, "~notes.md").unwrap(),
         format!("agents/{AGENT}/~notes.md")

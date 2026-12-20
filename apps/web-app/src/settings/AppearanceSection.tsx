@@ -28,10 +28,6 @@ function ThemeOptions(props: { theme: Theme; onPick: (theme: Theme) => void }) {
   );
 }
 
-/**
- * Appearance settings: a Light, Dark or Auto theme choice read from the theme context.
- * @returns the theme section.
- */
 export function AppearanceSection() {
   const { theme, setTheme, saving, error } = useTheme();
   return (

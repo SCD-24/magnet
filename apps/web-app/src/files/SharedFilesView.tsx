@@ -26,24 +26,18 @@ import { useSharedFileRoute } from './useSharedRoute';
 import { useUploads } from './useUploads';
 
 const EMPTY_TEXT = 'Files your agents share show up here';
-/** Under the root's empty text: what an upload is for and the other ways in. */
 const EMPTY_HINT = 'Agents can read what you upload. Drop files here, or attach them in a chat.';
-/** Under the title once there are files: who can read them and the drop path. */
 const LIST_HINT = 'Agents can read these files. Drop files anywhere here to upload.';
 
-/** Props of SharedFilesView. */
 export interface SharedFilesViewProps {
   api: SharedFilesApi;
   agents: readonly Agent[];
-  /** Lists the rooms: a room folder shows its title. Unknown rooms show their ids. */
   roomsApi?: RoomLister;
   stream: StreamFactory;
   onUnauthorized: () => void;
-  /** Leaves the view; shown as a back button when given. */
   onBack?: () => void;
 }
 
-/** The button that opens the New folder dialog. */
 function NewFolderButton({ onClick }: { onClick: () => void }) {
   return (
     <button type="button" className="button" onClick={onClick}>
@@ -54,10 +48,8 @@ function NewFolderButton({ onClick }: { onClick: () => void }) {
 
 interface EmptyProps {
   text: string;
-  /** A second, quieter line; the root has one. */
   hint?: string;
   onFiles: (files: File[]) => void;
-  /** Opens New folder; omitted where folders cannot be created. */
   onNewFolder?: () => void;
 }
 
@@ -79,7 +71,6 @@ interface HeaderProps {
   children: ReactNode;
 }
 
-/** Title row; the title takes focus when the view opens. */
 function Header({ onBack, children }: HeaderProps) {
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
@@ -109,7 +100,6 @@ function LoadError({ message, onRetry }: { message?: string; onRetry: () => void
   );
 }
 
-/** Row and folder actions plus the table ref they return focus to. */
 function useViewActions(
   state: SharedFilesState,
   folder: string,
@@ -122,13 +112,6 @@ function useViewActions(
   return { actions, tableRef };
 }
 
-/**
- * The folder's rows, and the names of the agents and rooms that its folder labels show.
- * @param files - every file of the shared folder.
- * @param folder - the folder shown; '' is the root.
- * @param props - the agents, the rooms client and the unauthorized handler.
- * @returns the names and the rows.
- */
 function useRows(files: readonly SharedFile[], folder: string, props: SharedFilesViewProps) {
   const { agents, roomsApi: api, onUnauthorized } = props;
   const rooms = useRoomTitles({ api, files, onUnauthorized });
@@ -137,7 +120,6 @@ function useRows(files: readonly SharedFile[], folder: string, props: SharedFile
   return { names, entries };
 }
 
-/** Everything the view shows: the list, uploads, the folder and downloads. */
 function useFilesModel(props: SharedFilesViewProps) {
   const { api, stream, onUnauthorized } = props;
   const state = useSharedFiles({ api, stream, onUnauthorized });
@@ -163,10 +145,6 @@ function useFilesModel(props: SharedFilesViewProps) {
   };
 }
 
-/**
- * The open file; the list behind it shows the file's folder, so Back lands there. Set again when
- * the list loads, since an unknown folder falls back to the root.
- */
 function useFileFolder(files: readonly SharedFile[], setFolder: (folder: string) => void) {
   const route = useSharedFileRoute();
   const { file } = route;
@@ -178,12 +156,10 @@ function useFileFolder(files: readonly SharedFile[], setFolder: (folder: string)
 
 type FilesModel = ReturnType<typeof useFilesModel>;
 
-/** Whether the list shows (so the header carries the upload button and the hint). */
 function hasList(model: ReturnType<typeof useFilesModel>): boolean {
   return model.state.phase === 'ready' && model.entries.length > 0;
 }
 
-/** The upload and New folder buttons beside the title; the empty state has its own. */
 function HeaderUpload({ model }: { model: ReturnType<typeof useFilesModel> }) {
   if (!hasList(model)) return null;
   return (
@@ -194,7 +170,6 @@ function HeaderUpload({ model }: { model: ReturnType<typeof useFilesModel> }) {
   );
 }
 
-/** The empty state: the root's own text, or the empty-folder line inside a folder. */
 function EmptyView({ model }: { model: ReturnType<typeof useFilesModel> }) {
   const canCreate = canCreateFolderIn(model.folder);
   return (
@@ -213,7 +188,6 @@ interface ContentProps {
   folderName: string;
 }
 
-/** Loading, load error and download error lines. */
 function Notices({ model }: { model: ReturnType<typeof useFilesModel> }) {
   const { state, download } = model;
   return (
@@ -225,7 +199,6 @@ function Notices({ model }: { model: ReturnType<typeof useFilesModel> }) {
   );
 }
 
-/** The bulk bar and the table of the folder's rows. */
 function Table({ model, agents, folderName }: ContentProps) {
   const { selection, actions } = model;
   return (
@@ -250,7 +223,6 @@ function Table({ model, agents, folderName }: ContentProps) {
   );
 }
 
-/** What sits under the title: loading, error, empty state or the table, then the uploads. */
 function Content({ model, agents, folderName }: ContentProps) {
   const { uploads, versions, entries } = model;
   const ready = model.state.phase === 'ready';
@@ -275,7 +247,6 @@ interface DialogProps {
   onUnauthorized: () => void;
 }
 
-/** The bulk delete dialog of the selected rows, while open. */
 function BulkDialog({ model, api, onUnauthorized }: DialogProps) {
   const { actions } = model;
   if (actions.bulk === null) return null;
@@ -293,7 +264,6 @@ function BulkDialog({ model, api, onUnauthorized }: DialogProps) {
   );
 }
 
-/** The open file, folder or bulk dialog, wired to the view's model. */
 function ViewDialogs(p: DialogProps) {
   const { model, api, onUnauthorized } = p;
   return (
@@ -313,7 +283,6 @@ function ViewDialogs(p: DialogProps) {
   );
 }
 
-/** The title row with its buttons, and the hint under it once there are files. */
 function ListHeader({ model, onBack }: { model: FilesModel; onBack?: () => void }) {
   return (
     <>
@@ -325,14 +294,12 @@ function ListHeader({ model, onBack }: { model: FilesModel; onBack?: () => void 
   );
 }
 
-/** The list's root element; it takes the selection shortcuts while the list shows. */
 function useListRoot(model: FilesModel) {
   const root = useRef<HTMLElement>(null);
   useSelectionKeys(root, model.selection, model.route.file === undefined);
   return root;
 }
 
-/** The open file's page, in place of the list. */
 function OpenFile(p: {
   file: string;
   view: SharedFilesViewProps;
@@ -351,12 +318,6 @@ function OpenFile(p: {
   );
 }
 
-/**
- * The Shared files view: every file the user and their agents share, browsed folder by folder.
- * Reloads when a `shared_file.*` event arrives; files are uploaded by button or drag and drop.
- * @param props - client, agents for the "changed by" column, stream and callbacks.
- * @returns the view.
- */
 export function SharedFilesView(props: SharedFilesViewProps) {
   const model = useFilesModel(props);
   const crumbs = useMemo(() => breadcrumbs(model.folder, model.names), [model.folder, model.names]);

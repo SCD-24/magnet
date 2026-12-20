@@ -12,7 +12,6 @@ const dockerfile = readFileSync(
   'utf8',
 );
 
-/** Body of the `COPY <<'marker' target` heredoc in the Dockerfile. */
 const heredoc = (target: string, marker: string): string => {
   const start = dockerfile.indexOf("<<'" + marker + "' " + target + '\n');
   if (start < 0) throw new Error('no heredoc for ' + target);
@@ -21,7 +20,6 @@ const heredoc = (target: string, marker: string): string => {
   return dockerfile.slice(bodyStart, end);
 };
 
-/** What the start-up script wrote, or why it refused to start. */
 interface Started {
   status: number | null;
   stderr: string;
@@ -30,7 +28,6 @@ interface Started {
   dir: string;
 }
 
-/** Runs the Dockerfile's start-up script (under /bin/sh, as in the image) with the given environment. */
 const start = (env: Record<string, string>): Started => {
   const dir = mkdtempSync(join(tmpdir(), 'magnet-config-'));
   const file = join(dir, 'start.sh');
@@ -51,7 +48,6 @@ const start = (env: Record<string, string>): Started => {
   };
 };
 
-/** The object `window.__MAGNET_CONFIG__` is assigned in a config.js, evaluated as a browser would. */
 const configOf = (config: string): Record<string, unknown> => {
   const sandbox: { window: { __MAGNET_CONFIG__?: Record<string, unknown> } } = { window: {} };
   runInNewContext(config, sandbox);
@@ -143,8 +139,6 @@ describe('web-app start-up configuration', () => {
     expect(r.csp).toContain("connect-src 'self' http://[::1]:4000;");
   });
 
-  // A value must never leave the JSON string of config.js or the CSP header: each of these must stop the start,
-  // write nothing, and name the variable but not print the value.
   it.each([
     ['a double quote', 'VITE_PLATFORM_API_URL', 'https://a.example.com/";alert(1)//'],
     ['a backslash', 'VITE_PLATFORM_API_URL', 'https://a.example.com/\\x'],
@@ -193,21 +187,17 @@ describe('web-app index.html', () => {
       document: { documentElement: { dataset: {} } },
     };
     sandbox.globalThis = sandbox;
-    // A config another script already put there is kept, not replaced.
     sandbox.__zod_globalConfig = { error: 'kept' };
     runInNewContext(script, sandbox);
     expect(sandbox.__zod_globalConfig).toEqual({ error: 'kept', jitless: true });
   });
 
-  // Guards the #796 residual risk: theme-init.js sets a global that zod reads by name. If a zod
-  // upgrade renames it, the preset silently does nothing and the CSP eval violation returns.
   describe('against the installed zod', () => {
     const themeInit = new URL('../apps/web-app/public/theme-init.js', import.meta.url);
     const zodEntry = createRequire(
       new URL('../packages/api-contract/package.json', import.meta.url),
     ).resolve('zod');
 
-    /** Loads zod in a fresh node process, optionally after theme-init.js; counts `new Function('')` probes. */
     const probes = (withThemeInit: boolean): number => {
       const code = `
         const { readFileSync } = require('node:fs');

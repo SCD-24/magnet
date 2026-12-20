@@ -1,5 +1,3 @@
-//! Tests of the safe-run scratch: its folders, made as the agent, and its size bound.
-
 use std::fs;
 use std::time::{Duration, SystemTime};
 
@@ -19,8 +17,6 @@ const ID: &str = "01arz3ndektsv4rrffq69g5faw";
 const OLD_KEY: &str = "bbbbbbbbbbbbbbbb";
 const NEW_KEY: &str = "aaaaaaaaaaaaaaaa";
 
-/// A manager whose home root is a temp dir, with the leaf of `proj` and the folders `subs`
-/// in it: the fake host makes nothing.
 fn fixture(max: u64, subs: &[&str]) -> (Arc<FakeHost>, DesktopManager, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();
     let cfg = DesktopConfig {
@@ -106,7 +102,6 @@ async fn a_symlink_planted_in_the_leaf_is_never_followed_by_root() {
     let expected = "safe run scratch folder home is not the agent's directory";
     assert_eq!(err, DesktopError::Policy(expected.into()));
     let lines = host.lines();
-    // The entry itself is removed and made once more, as the agent.
     let home = format!("{leaf}/home");
     assert_eq!(lines[lines.len() - 2..], [remove(&home), mkdir(&home)]);
     let inside = format!("{leaf}/");
@@ -142,7 +137,6 @@ async fn a_scratch_over_its_bound_loses_the_oldest_other_key_first_then_its_own_
     let agent_dir = m.scratch_agent_dir(ID);
     let leaf = m.scratch_leaf(ID, "proj");
     let now = SystemTime::now();
-    // A running overlay's layer and a stray name are no keys, however old.
     let others = [
         (NEW_KEY, 10),
         (OLD_KEY, 500),
@@ -162,7 +156,6 @@ async fn a_scratch_over_its_bound_loses_the_oldest_other_key_first_then_its_own_
     m.prepare(ID, "proj").await.unwrap();
     let lines = host.lines();
     let changes: Vec<&String> = lines.iter().filter(|l| !l.starts_with("du ")).collect();
-    // `tmp` goes as one entry, never by a path below it, and the agent makes it again.
     let expected = [
         remove(&format!("{agent_dir}/{OLD_KEY}")),
         remove(&format!("{agent_dir}/{NEW_KEY}")),

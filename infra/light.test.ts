@@ -3,14 +3,10 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
-// #1017 Part C: the opt-in light override (deploy/compose/light.yml). Static checks only: nothing
-// here starts a container or runs `docker compose`, so it proves the override matches the base
-// files, not that the light stack boots.
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
 const RESET = '__reset__';
-// Compose's `!reset` tag; the yaml package would otherwise warn about an unknown tag.
 const customTags = [{ tag: '!reset', resolve: (): string => RESET }];
 
 interface Service {
@@ -33,12 +29,10 @@ const baseVolumes = { ...generated.volumes, ...base.volumes };
 const REMOVED = ['minio', 'minio-init', 'computer-runtime', 'computer-cold-tier-init'];
 const REMOVED_VOLUMES = ['minio-data', 'computer-runtime-cold-tier', 'computer-runtime-state'];
 const REMOVED_KEY = /^(SHARED_FILES_S3_|COMPUTER_)/;
-// The database password of the computer-runtime role stays: postgres' init still creates it.
 const KEPT_KEY = new Set(['COMPUTER_RUNTIME_DB_PASSWORD']);
 
 type Field = 'depends_on' | 'environment';
 
-/** Applies one service's `!reset` keys to a copy of its base service; refuses anything else. */
 const resetKeys = (name: string, svc: Service, patch: Service): void => {
   for (const field of ['depends_on', 'environment'] as Field[]) {
     for (const [key, value] of Object.entries(patch[field] ?? {})) {
@@ -51,7 +45,6 @@ const resetKeys = (name: string, svc: Service, patch: Service): void => {
   }
 };
 
-/** The base services after the override: what `docker compose -f base -f light` would merge. */
 const merged = (): Record<string, Service> => {
   const out: Record<string, Service> = structuredClone(baseServices);
   for (const [name, patch] of Object.entries(override.services)) {
@@ -73,7 +66,6 @@ describe('deploy/compose/light.yml (single-team override, #1017)', () => {
   });
 
   it('keeps SPIRE: no spire service is removed or has its wiring reset', () => {
-    // The parsed override, not the file: its header comment explains why SPIRE stays.
     expect(JSON.stringify(override)).not.toMatch(/spire/i);
     const out = merged();
     for (const name of ['spire-server', 'spire-agent', 'spire-bootstrap']) {

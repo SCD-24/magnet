@@ -7,16 +7,6 @@ import {
 import { describe, expect, it } from 'vitest';
 import { FIRST_PARTY_TOOL_SEEDS } from './index.js';
 
-/**
- * The per-routine grant (#860 F3) must name every computer action that runs a command, or list it
- * as never grantable. This keeps the grant in step with the tool seed: a new shell-running action
- * fails here until someone decides which it is.
- */
-
-/**
- * Every computer action that runs no command, listed by name. A new action is not on this list,
- * so it fails the test until it is added here (it runs no command) or to the grant or never list.
- */
 const NON_COMMAND_ACTIONS = [
   'move',
   'click',
@@ -38,7 +28,6 @@ const NON_COMMAND_ACTIONS = [
   'read_page',
 ] as const;
 
-/** Property names that suggest an action runs text as a program, whatever the action is called. */
 const COMMAND_LIKE = /^(command|cmd|script|argv|args|shell|code|run|entrypoint)$/i;
 
 type Action = { input_schema: { properties: Record<string, unknown> } };
@@ -100,14 +89,8 @@ describe('computer actions against the routine grant (#860 F3)', () => {
   });
 
   it('pins the argument names of the three grantable actions', () => {
-    // A new input on one of these actions could change what a command may do (where, with what
-    // network, for how long). The grant checks only the inputs it knows, so adding one must fail
-    // here until the grant contract has decided how to cover it, then the list is updated.
     const argNames = (name: string) =>
       Object.keys(actions[name]?.input_schema.properties ?? {}).sort();
-    // `with_secret` (#45) is deliberately outside the grant: `known_keys` in policy-guard
-    // `eval/routine_grant.rs` refuses an exec that names an argument it does not list, so a routine
-    // run can never use a grant to attach a secret to a command.
     expect(argNames('exec')).toEqual(['command', 'cwd', 'net', 'safe', 'timeout_s', 'with_secret']);
     expect(argNames('run_job')).toEqual(['command', 'cwd', 'minutes', 'name', 'net']);
     expect(argNames('start_program')).toEqual([

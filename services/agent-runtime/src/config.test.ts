@@ -15,7 +15,6 @@ import {
 } from './config.js';
 import { workItemPurgeSettings, workItemPurgeWarning } from './work-item-purge-config.js';
 
-/** A valid TEMPORAL_PAYLOAD_KEY: 32 zero bytes, a test key only. */
 const PAYLOAD_KEY = 'k1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=';
 
 const TLS = {
@@ -59,7 +58,6 @@ describe('configSchema', () => {
   it('rejects TOOL_REGISTRY_URL without the TLS trio, and a half-set TLS trio', () => {
     expect(configSchema.safeParse({ RUNTIME_TLS_CERT: 'c' }).success).toBe(false);
     expect(configSchema.safeParse({ TOOL_REGISTRY_URL: 'https://t' }).success).toBe(false);
-    // Full TLS trio without TOOL_REGISTRY_URL is valid (messaging / delivery only).
     expect(
       configSchema.safeParse({
         RUNTIME_TLS_CERT: 'c',

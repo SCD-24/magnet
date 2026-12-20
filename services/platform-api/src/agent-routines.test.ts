@@ -1,9 +1,4 @@
 /* eslint-disable max-lines -- the handler's unit tests share one fake pool and one mTLS server */
-/**
- * Unit tests of the internal routine-actions handler over real mTLS with a fake pool: the strict
- * SPIFFE gate, body validation, every decision re-check, replay and the store mapping. The SQL
- * itself runs against real Postgres in agent-routines.db.test.ts.
- */
 import { readFileSync } from 'node:fs';
 import { request } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -36,17 +31,13 @@ const HTTP = { ok: 200, badRequest: 400, forbidden: 403, notFound: 404, method: 
 const HTTP_TOO_LARGE = 413;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_INTERNAL = 500;
-/** One byte over the handler's 80 000-byte body cap. */
 const OVERSIZE_BYTES = 80_001;
 const CALLER_REFUSED = { ok: false, text: 'caller_not_allowed: caller not allowed' };
 
-/** What the fake database answers; reset before each test. */
 interface FakeDb {
   decision?: Record<string, unknown>;
   claim?: unknown;
-  /** `routine_id` of the task row; undefined means no task row. */
   task?: string | null;
-  /** The task row's own `unattended` flag. */
   taskUnattended?: boolean;
   failOn?: string;
 }
@@ -91,7 +82,6 @@ interface Reply {
   body: unknown;
 }
 
-/** POST `body` over mTLS as the fixture workload `who`. */
 function post(body: unknown, opts: { who?: string; path?: string; method?: string } = {}) {
   return new Promise<Reply>((resolve, reject) => {
     const req = request(
@@ -112,7 +102,6 @@ function post(body: unknown, opts: { who?: string; path?: string; method?: strin
   });
 }
 
-/** A request and the stored ALLOW decision the Guard would have written for it. */
 async function allowed(action: RoutineMutationAction, args: Record<string, unknown>) {
   const request: RoutineActionRequest = {
     ...{ decisionId: ulid(), requestId: ulid(), taskId: ulid(), userId: ulid(), agentId: ulid() },
@@ -135,7 +124,6 @@ async function allowed(action: RoutineMutationAction, args: Record<string, unkno
 
 const NEW_ROUTINE = { name: 'Digest', cron: '0 9 * * *', timezone: 'UTC', prompt: 'summarise' };
 
-/** A routine as the store returns it. */
 function storedRoutine(r: RoutineActionRequest, over: Partial<RoutineJson> = {}): RoutineJson {
   return {
     ...{ id: ulid(), agent_id: r.agentId, kind: 'schedule', event_filter: null, enabled: true },
@@ -146,7 +134,6 @@ function storedRoutine(r: RoutineActionRequest, over: Partial<RoutineJson> = {})
   };
 }
 
-/** The model-facing view the handler answers with: the room id only for room delivery. */
 const view = (r: RoutineJson) => {
   const { id, name, cron, timezone, enabled, next_fire_at, prompt, delivery } = r;
   const room = delivery === 'room' ? { room_id: r.delivery_room_id } : {};
@@ -154,7 +141,6 @@ const view = (r: RoutineJson) => {
   return { routine };
 };
 
-/** Assert the request was refused before anything was executed or claimed. */
 function expectNothingRan(): void {
   expect(ran(CLAIM_INSERT)).toBe(false);
   expect(createRoutine).not.toHaveBeenCalled();
@@ -162,7 +148,6 @@ function expectNothingRan(): void {
   expect(deleteRoutine).not.toHaveBeenCalled();
 }
 
-/** Call the handler directly with a socket that presents `san` (or no certificate). */
 async function direct(handler: ReturnType<typeof createAgentRoutinesHandler>, san?: string) {
   const socket = san === undefined ? {} : { getPeerCertificate: () => ({ subjectaltname: san }) };
   const req = { url: ROUTINE_ACTIONS_PATH, method: 'POST', socket } as unknown as IncomingMessage;
@@ -190,7 +175,6 @@ describe('caller gate', () => {
       status: HTTP.forbidden,
       body: CALLER_REFUSED,
     });
-    // Admitted: the gate passes and the (unreadable) body is then refused as malformed.
     expect((await direct(handler, worker)).status).toBe(HTTP.badRequest);
   });
 

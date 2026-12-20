@@ -1,8 +1,4 @@
 #!/bin/bash
-# Idempotent database/role bootstrap. Runs both as the Compose postgres initdb
-# script (docker-entrypoint, unix socket) and as the k8s db-bootstrap Job, where
-# PGHOST/PGPORT/PGPASSWORD (libpq env) select the target server. Safe to re-run:
-# roles/databases are created only if missing, passwords are always re-applied.
 set -euo pipefail
 
 : "${POSTGRES_USER:?POSTGRES_USER is required}"

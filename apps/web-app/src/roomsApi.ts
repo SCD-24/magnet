@@ -11,23 +11,16 @@ import {
 import { z } from 'zod';
 import { ApiError, send, type ApiConfig } from './api';
 
-/**
- * A room with its agent members, as GET /v1/rooms/:id and POST /v1/rooms return it; GET also
- * carries `active_pause`, the user pause in force (null or absent when none).
- */
 export { RoomDetail };
 
 export const RoomsPage = z.object({ rooms: z.array(Room), nextPageToken: z.string() });
 
-/** Page of rooms; `nextPageToken` is empty on the last page. */
 export interface RoomsPageResult {
   rooms: Room[];
   nextPageToken: string;
 }
 
-/** Options of GET /v1/rooms. */
 export interface ListRoomsQuery {
-  /** Only the rooms this agent is a member of. */
   agentId?: string;
   includeArchived?: boolean;
   pageToken?: string;
@@ -36,7 +29,6 @@ export interface ListRoomsQuery {
 
 const HTTP_CONFLICT = 409;
 
-/** The fresh room a 409 `version_conflict` carries in its body, or undefined for any other failure. */
 export function conflictRoom(error: unknown): Room | undefined {
   if (!(error instanceof ApiError) || error.status !== HTTP_CONFLICT) return undefined;
   if (error.reason !== 'version_conflict') return undefined;
@@ -45,7 +37,6 @@ export function conflictRoom(error: unknown): Room | undefined {
   return parsed.success ? parsed.data : undefined;
 }
 
-/** Room calls. Failures reject with an ApiError (409 `version_conflict` carries the fresh room). */
 export interface RoomsApi {
   listRooms(query?: ListRoomsQuery): Promise<RoomsPageResult>;
   getRoom(roomId: string): Promise<RoomDetail>;
@@ -53,11 +44,8 @@ export interface RoomsApi {
   updateRoom(roomId: string, expectedVersion: number, patch: UpdateRoom): Promise<Room>;
   putRoomMember(roomId: string, agentId: string, wake: RoomWake): Promise<RoomMember>;
   removeRoomMember(roomId: string, agentId: string): Promise<void>;
-  /** Permanently deletes an archived room with its messages; 409 `not_archived` otherwise. */
   deleteRoom(roomId: string): Promise<void>;
-  /** Pauses the room for the user (once: a paused room answers `alreadyPaused`); 409 `room_archived`. */
   pauseRoom(roomId: string): Promise<CreateRoomPauseResult>;
-  /** Ends a user or hop_limit pause, waking the agents it held; 404 for an unknown room or pause. */
   resumeRoomPause(roomId: string, correlationId: string): Promise<ResumeRoomPauseResult>;
 }
 
@@ -97,11 +85,6 @@ async function resume(config: ApiConfig, roomId: string, correlationId: string) 
   return ResumeRoomPauseResult.parse(await send<unknown>(config, url, undefined, 'POST'));
 }
 
-/**
- * Creates the room calls.
- * @param config - base URLs and token getter.
- * @returns the rooms API.
- */
 export function roomsApi(config: ApiConfig): RoomsApi {
   return {
     listRooms: async (query = {}) => {

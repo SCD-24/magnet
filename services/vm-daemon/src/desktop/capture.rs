@@ -1,6 +1,3 @@
-//! `ui_tree` and `screenshot` inputs, the helper runner every helper mode shares, and the
-//! observation an input action returns.
-
 use std::time::Duration;
 
 use serde_json::{json, Map, Value};
@@ -11,56 +8,28 @@ use crate::error::DesktopError;
 use crate::host::{Cmd, HostError, Limits};
 use crate::ui_redact::redact_capped;
 
-/// Wall-clock limit of one `ui_tree`.
 pub const UI_TREE_TIMEOUT: Duration = Duration::from_secs(20);
-/// Most accessibility nodes one `ui_tree` returns.
 pub const UI_TREE_MAX_NODES: usize = 1_000;
-/// Largest `ui_tree` helper JSON, in bytes; the script shrinks its node budget to fit.
 pub const UI_TREE_MAX_BYTES: usize = 256 * 1024;
-/// Wall-clock limit of one `screenshot`.
 pub const SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(10);
-/// Screenshots are scaled down (never up) to fit this width; it is the Xvfb screen width, so
-/// pixel coordinates match `move` coordinates.
 pub const SCREENSHOT_MAX_WIDTH: u32 = 1_280;
-/// Screenshots are scaled down (never up) to fit this height (the Xvfb screen height).
 pub const SCREENSHOT_MAX_HEIGHT: u32 = 800;
-/// Largest result any input returns, in bytes. It stays well below the computer-runtime's
-/// `MAX_RESULT_BYTES` (4 MiB) so a result plus its protobuf framing always decodes there, and
-/// below the worker and gateway image cap (5 MiB of base64, about 3.75 MiB raw).
 pub const RESULT_MAX_BYTES: usize = 3 * 1024 * 1024;
-/// Largest screenshot PNG, in bytes.
 pub const SCREENSHOT_MAX_BYTES: usize = RESULT_MAX_BYTES;
 const _: () =
     assert!(UI_TREE_MAX_BYTES <= RESULT_MAX_BYTES && SCREENSHOT_MAX_BYTES <= RESULT_MAX_BYTES);
-/// Bytes of a `ui_tree` or `screenshot` helper's stderr kept for the log.
 const TOOL_STDERR_MAX_BYTES: usize = 4_096;
-/// `PATH` of the helpers run as an agent user (their environment is cleared).
 const AGENT_PATH: &str = "/usr/local/bin:/usr/bin:/bin";
-/// Signature every PNG starts with.
 pub(super) const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
-/// Media type of `screenshot` results.
 pub const CONTENT_TYPE_PNG: &str = "image/png";
-/// How long an input action is left to settle before its observation.
 pub(super) const SETTLE: Duration = Duration::from_millis(300);
-/// Wall-clock limit of one `hash` or `observe` helper run.
 pub(super) const OBSERVE_TIMEOUT: Duration = Duration::from_secs(5);
-/// Largest `hash`, `observe`, `find` or `set_value` helper JSON, in bytes.
 pub(super) const MODE_MAX_BYTES: usize = 16 * 1024;
-/// Longest role, name, title or value an observation or match keeps, in characters.
 pub(super) const FIELD_MAX_CHARS: usize = 200;
 
-/// The `ui_tree` helper, run as the agent user with `python3 -I -c <script> <max-nodes>
-/// <max-bytes>`: the visible top-level X windows of `$DISPLAY`, the focused X window, and flat
-/// records of the visible, on-screen AT-SPI nodes of the active frame (else the first one),
-/// document subtree first, shrunk to fit the byte budget. Prints one JSON object that
-/// [`crate::ui_tree::render`] turns into the text result.
-/// Run with a mode first (`find`, `hash`, `observe`, `set_value` or `guarded_click`), it prints that mode's JSON.
 pub(super) const UI_TREE_SCRIPT: &str = include_str!("helper.py");
 
 impl DesktopManager {
-    /// `runuser` of a daemon-chosen helper as the agent, with a cleared environment holding only
-    /// the agent's home, its display with its own X cookie, and its session bus (in its run
-    /// directory).
     fn as_agent<'a>(
         &self,
         id: &str,
@@ -87,8 +56,6 @@ impl DesktopManager {
         Cmd::new("runuser", args)
     }
 
-    /// Runs a helper and returns its stdout; a timeout, a failure or output over `max` is an
-    /// error. `label` names the helper in errors and logs.
     async fn run_tool(
         &self,
         label: &str,
@@ -121,7 +88,6 @@ impl DesktopManager {
         Ok(out.stdout)
     }
 
-    /// Runs the helper in `mode` with `args` as the agent and parses the JSON it prints.
     pub(super) async fn helper_json(
         &self,
         target: (&str, i32),
@@ -140,7 +106,6 @@ impl DesktopManager {
             .map_err(|_| DesktopError::Host(HostError(format!("{mode} printed no JSON"))))
     }
 
-    /// The hash of the agent's screen; `None` (logged) when it cannot be read.
     pub(super) async fn screen_hash(&self, target: (&str, i32)) -> Option<String> {
         match self.helper_json(target, "hash", &[], OBSERVE_TIMEOUT).await {
             Ok(v) => v["hash"].as_str().map(String::from),
@@ -151,8 +116,6 @@ impl DesktopManager {
         }
     }
 
-    /// Lets the input settle, then adds to `fields` whether the screen changed since `before`
-    /// and what has focus. Never fails: an observation that cannot be made says so instead.
     pub(super) async fn observed(
         &self,
         target: (&str, i32),
@@ -225,9 +188,6 @@ impl DesktopManager {
     }
 }
 
-/// The string `v` with token-like strings redacted, then cut to [`FIELD_MAX_CHARS`] characters
-/// (redacted first, so a cut cannot leave half a token); empty unless `v` is a string. A string
-/// far longer than the cap is cut before redaction, which bounds the time it takes.
 pub(super) fn capped(v: &Value) -> String {
     redact_capped(v.as_str().unwrap_or_default(), FIELD_MAX_CHARS)
         .0
@@ -236,8 +196,6 @@ pub(super) fn capped(v: &Value) -> String {
         .collect()
 }
 
-/// The observation from the `observe` helper's JSON: `changed` is null unless both hashes are
-/// known, and `focused` keeps only its known fields, capped.
 fn observation_of(before: Option<&str>, v: &Value) -> Value {
     let changed = match (before, v["hash"].as_str()) {
         (Some(b), Some(a)) => Value::Bool(a != b),

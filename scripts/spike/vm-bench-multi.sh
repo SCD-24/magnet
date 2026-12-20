@@ -1,10 +1,4 @@
 #!/usr/bin/env bash
-# VM driver spike (#182) follow-up: one larger guest running several agent desktops at once
-# (an Xvfb display, Chromium and profile per agent), plus resume-to-first-drawn-frame per desktop.
-# Rootless, writes only under $MAGNET_VM_DIR (default ~/magnet-vm). Needs setup.sh first.
-# Env: GUEST_MIB (default 4096), COUNTS (desktop counts, default "1 2 3 4"), MIN_HOST_TOTAL_MIB (default 7500).
-# Each count: boot, pause/resume with first-frame timing, a warm local restore and a cold
-# (compressed, page-cache-evicted) restore.
 set -euo pipefail
 D=${MAGNET_VM_DIR:-$HOME/magnet-vm}
 ls -l /dev/kvm; [ -r /dev/kvm ] && [ -w /dev/kvm ] || { echo "KVM_NOT_ACCESSIBLE"; exit 4; }
@@ -24,8 +18,6 @@ if [ -s "$BASE2" ] && grep -q BUILD2_OK logs/build2.log 2>/dev/null; then
 else
   echo "== building multi-desktop rootfs (adds xwd and /sbin/magnet-init2)"
   cp --sparse=always img/rootfs.base.ext4 "$BASE2"
-  # The builder VM ended with reboot -f, so the journal may need replaying; debugfs on an
-  # unreplayed ext4 corrupts it (seen: "deleted inode referenced"). e2fsck -fy replays it rootless.
   E2FSCK=$(command -v e2fsck || echo /usr/sbin/e2fsck)
   "$E2FSCK" -fy "$BASE2" >/dev/null 2>&1 || [ $? -le 1 ] || { echo "e2fsck failed on $BASE2"; exit 1; }
   mkdir -p dl/multi

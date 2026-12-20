@@ -1,29 +1,20 @@
 import { nextFireAt } from '@magnet/runtime-contracts/schedule';
 
-/** Maximum routines one user may own, across all their agents. */
 export const MAX_ROUTINES_PER_USER = 20;
-/** Maximum routine name length in characters (mirrors scheduling.routine CHECK). */
 export const MAX_ROUTINE_NAME_LENGTH = 120;
-/** Maximum prompt size in characters. */
 export const MAX_ROUTINE_PROMPT_CHARS = 16_384;
-/** The table caps a prompt at 16 KiB of UTF-8 (characters alone under-count). */
 export const MAX_ROUTINE_PROMPT_BYTES = 16_384;
 const MAX_CRON_LENGTH = 256;
 const MAX_TIMEZONE_LENGTH = 64;
 
-/** Who wrote a routine's prompt: the user, or `agent:<ulid>`. */
 export type PromptAuthor = 'user' | `agent:${string}`;
-/** How a routine starts. */
 export type RoutineKind = 'schedule' | 'event';
-/** Where a routine's result is posted: the user's chat, a room, or run history only. */
 export type RoutineDelivery = 'chat' | 'room' | 'runs';
 const DELIVERIES: readonly string[] = ['chat', 'room', 'runs'] satisfies RoutineDelivery[];
 
-/** Why a store call failed; callers map it to an HTTP status or a tool error. */
 export type RoutineStoreErrorCode =
   'invalid' | 'not_found' | 'limit' | 'conflict' | 'paused_by_user';
 
-/** A routine as the store returns it (public snake_case shape plus version and next fire). */
 export interface RoutineJson {
   id: string;
   agent_id: string;
@@ -35,17 +26,13 @@ export interface RoutineJson {
   prompt: string;
   enabled: boolean;
   delivery: RoutineDelivery;
-  /** The room results are posted in; set only when `delivery` is `room`. */
   delivery_room_id: string | null;
   created_at: string;
   updated_at: string;
-  /** Opaque optimistic-concurrency token; changes on every update. */
   version: number;
-  /** Next scheduled fire (ISO-8601 UTC); null for event and disabled routines. */
   next_fire_at: string | null;
 }
 
-/** A stored routine row. */
 export interface RoutineRow {
   id: string;
   agent_id: string;
@@ -58,14 +45,12 @@ export interface RoutineRow {
   enabled: boolean;
   delivery: RoutineDelivery;
   delivery_room_id: string | null;
-  /** Who switched the routine off: `user` or `agent:<ulid>`; null when enabled or not known. */
   paused_by: PromptAuthor | null;
   created_at: Date;
   updated_at: Date;
   version: string;
 }
 
-/** The editable fields of a routine. */
 export interface RoutineFields {
   name: string;
   kind: RoutineKind;
@@ -74,23 +59,16 @@ export interface RoutineFields {
   eventFilter: Record<string, unknown> | null;
   prompt: string;
   enabled: boolean;
-  /** Default `chat`. */
   delivery?: RoutineDelivery;
-  /** Required for `room` delivery; stored only then (any other delivery stores null). */
   deliveryRoomId?: string | null;
 }
 
-/** Extra detail a store error can carry. */
 export interface RoutineStoreErrorDetail {
-  /** Offending input field for `invalid`. */
   field?: string;
-  /** Current routine for a version `conflict`. */
   routine?: RoutineJson;
 }
 
-/** Typed failure of a routines-store call. */
 export class RoutineStoreError extends Error {
-  /** @param code - failure class. @param message - human text. @param detail - extra context. */
   constructor(
     readonly code: RoutineStoreErrorCode,
     message: string,
@@ -123,22 +101,12 @@ function canFire(cron: string, tz: string): boolean {
   }
 }
 
-/**
- * Validate a routine name.
- * @param name - candidate name.
- * @throws RoutineStoreError `invalid` when empty or over the limit.
- */
 export function validateName(name: string): void {
   if (name.length < 1 || name.length > MAX_ROUTINE_NAME_LENGTH) {
     throw invalid('name', `name must be 1-${String(MAX_ROUTINE_NAME_LENGTH)} characters`);
   }
 }
 
-/**
- * Validate a routine prompt (characters and UTF-8 bytes).
- * @param prompt - candidate prompt.
- * @throws RoutineStoreError `invalid` when empty or over a limit.
- */
 export function validatePrompt(prompt: string): void {
   if (prompt.length < 1 || prompt.length > MAX_ROUTINE_PROMPT_CHARS) {
     throw invalid('prompt', `prompt must be 1-${String(MAX_ROUTINE_PROMPT_CHARS)} characters`);
@@ -148,12 +116,6 @@ export function validatePrompt(prompt: string): void {
   }
 }
 
-/**
- * Validate a timezone and cron pair with the scheduler's own parser.
- * @param cron - cron expression, or null (event routine).
- * @param timezone - IANA timezone name.
- * @throws RoutineStoreError `invalid` when either is unusable.
- */
 export function validateSchedule(cron: string | null, timezone: string): void {
   if (timezone.length < 1 || timezone.length > MAX_TIMEZONE_LENGTH || !isValidTimezone(timezone)) {
     throw invalid('timezone', 'invalid timezone');
@@ -164,11 +126,6 @@ export function validateSchedule(cron: string | null, timezone: string): void {
   }
 }
 
-/**
- * Validate that a routine carries what its kind needs.
- * @param f - kind, cron and event filter.
- * @throws RoutineStoreError `invalid` when the kind's trigger is missing.
- */
 export function validateShape(f: Pick<RoutineFields, 'kind' | 'cron' | 'eventFilter'>): void {
   if (f.kind === 'schedule' && f.cron === null) {
     throw invalid('cron', 'cron is required for a schedule routine');
@@ -178,12 +135,6 @@ export function validateShape(f: Pick<RoutineFields, 'kind' | 'cron' | 'eventFil
   }
 }
 
-/**
- * Validate a delivery and the room id it carries (room membership is checked by the store).
- * @param delivery - candidate delivery.
- * @param roomId - room id, or null.
- * @throws RoutineStoreError `invalid` on an unknown delivery or a room delivery without a room.
- */
 export function validateDelivery(delivery: string, roomId: string | null): void {
   if (!DELIVERIES.includes(delivery)) throw invalid('delivery', 'invalid delivery');
   if (delivery === 'room' && roomId === null) {
@@ -191,11 +142,6 @@ export function validateDelivery(delivery: string, roomId: string | null): void 
   }
 }
 
-/**
- * Validate every field of a new routine.
- * @param f - candidate fields.
- * @throws RoutineStoreError `invalid` on the first failing field.
- */
 export function validateFields(f: RoutineFields): void {
   validateName(f.name);
   validatePrompt(f.prompt);
@@ -213,11 +159,6 @@ function fireTime(row: RoutineRow, now: Date): string | null {
   }
 }
 
-/**
- * Serialize a stored routine to the public snake_case JSON shape.
- * @param row - routine row.
- * @param now - instant the next fire time is computed after.
- */
 export function toJson(row: RoutineRow, now: Date): RoutineJson {
   return {
     id: row.id,

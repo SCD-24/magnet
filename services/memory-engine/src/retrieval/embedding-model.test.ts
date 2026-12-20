@@ -9,7 +9,6 @@ const deployment = retrievalSettings(
 );
 const noDeployment = retrievalSettings(configSchema.parse({}));
 
-/** A client whose setting query returns `rows`. */
 function clientWith(rows: object[]) {
   const query = vi.fn().mockResolvedValue({ rows });
   return { c: { query } as unknown as pg.ClientBase, query };

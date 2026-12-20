@@ -14,19 +14,13 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// deploy/status.sh (#1020): one command that says whether the Compose stack is healthy. Docker is replaced by a
-// small double that answers `compose config --services` and `compose ps -a --format ...` from two files, so these
-// tests check the verdict logic, the exit codes and the output, not the real Docker CLI or its output format.
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 const SCRIPT = readFileSync(join(repoRoot, 'deploy/status.sh'), 'utf8');
 
-/** Services of the double: a few long-running ones and a few one-shots, as Compose names them. */
 const LONG = ['postgres', 'vault', 'keycloak', 'platform-api', 'proxy'];
 const ONESHOT = ['migrate', 'vault-init', 'signup-guard'];
 
-// The double. FAKE_SERVICES_FILE: one service per line. FAKE_PS_FILE: "service|state|health|exitcode" lines.
-// FAKE_CONFIG_RC / FAKE_PS_RC make that call fail; a failing `config` prints a secret on stderr.
 const FAKE_DOCKER = `#!/bin/sh
 echo "$*" >> "$FAKE_CALLS"
 [ "$1" = compose ] || exit 2
@@ -55,7 +49,6 @@ describe('deploy/status.sh', () => {
   });
   after(() => rmSync(base, { recursive: true, force: true }));
 
-  /** A checkout with the script, a .env and the double. ps: rows of the double; services: its service list. */
   function makeInstall({ ps, services = [...LONG, ...ONESHOT], env = true } = {}) {
     const dir = join(base, `i${n++}`);
     const repo = join(dir, 'p');
@@ -168,7 +161,6 @@ describe('deploy/status.sh', () => {
       assert.match(r.stdout, expected);
       assert.match(r.stderr, /NOT healthy: 1 of 8 services failed/);
       assert.doesNotMatch(r.stdout, /status: healthy/);
-      // The failure ends with the command that reads the log of the failed service (#1020, wording finding 10).
       assert.match(
         r.stderr,
         new RegExp(
@@ -201,7 +193,6 @@ describe('deploy/status.sh', () => {
     const ok = run(makeInstall({ services }));
     assert.equal(ok.status, 0, ok.stdout + ok.stderr);
     assert.match(ok.stdout, /OK\s+seed-agent\s+no container \(started on demand/);
-    // No container means the last --rm run was not checked: the summary must not count it as exit code 0.
     assert.match(
       ok.stdout,
       /status: healthy: 8 of 9 services .*; 1 on-demand service\(s\) have no container, so their last run was not checked/,
@@ -268,7 +259,6 @@ describe('deploy/status.sh', () => {
   test('--wait returns 0 as soon as the stack turns healthy', () => {
     const rows = withRow(healthyRows(), 'vault', 'vault|running|starting|0');
     const inst = makeInstall({ ps: rows });
-    // The double reads its ps file on every call: turn vault healthy after the first round.
     const psFile = inst.env.FAKE_PS_FILE;
     const flip = join(inst.repo, '..', 'bin', 'docker');
     writeFileSync(
@@ -292,7 +282,6 @@ describe('deploy/status.sh', () => {
 
     const inst = makeInstall();
     const noDocker = run(inst, [], { PATH: '/nonexistent-dir:/usr/bin:/bin' });
-    // /usr/bin may hold a real docker on the test host: only assert when there is none.
     if (spawnSync('sh', ['-c', 'PATH=/usr/bin:/bin command -v docker']).status !== 0) {
       assert.equal(noDocker.status, 2);
       assert.match(noDocker.stderr, /docker is not installed/);

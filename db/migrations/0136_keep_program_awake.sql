@@ -1,19 +1,3 @@
--- Owning component: operational-store (schemas tools, registry; in-place update of one seeded row
--- and one backfill, all idempotent).
--- `computer` gains `keep_program_awake` (write-reversible) and start_program gains the optional
--- integer `keep_awake_minutes`. It is reversible on purpose: the check-in task that asks for it
--- runs unattended, and the Guard blocks write-irreversible actions there.
--- 1. As 0132: the `computer` row then equals the `computer` entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts. FORCE is lifted for the update, with the
---    system user id set, and the immutability trigger only for the update; both are restored
---    below (one transaction per migration file).
--- 2. As 0132: every agent, archived ones included, whose active definition lists `computer`
---    version 1 with `start_program` but without `keep_program_awake` gets a new definition
---    version at max(version) + 1: the active spec with `keep_program_awake` appended to that
---    entry and every other key kept. An agent whose computer entry has no `start_program` stays
---    as it is. risky is true; a registry.deployment row records it and
---    active_definition_version moves to it. Tasks pin their own definition version, so a
---    running task keeps the version it started on.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 
@@ -45,7 +29,6 @@ $$;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 2. Backfill of spec.tools.
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text
 LANGUAGE plpgsql VOLATILE
 AS $$
@@ -65,7 +48,6 @@ BEGIN
 END
 $$;
 
--- True for the spec.tools entry this migration extends.
 CREATE OR REPLACE FUNCTION pg_temp.lacks_keep_program_awake(entry jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE
 AS $$

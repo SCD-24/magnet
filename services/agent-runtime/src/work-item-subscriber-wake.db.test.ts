@@ -23,7 +23,6 @@ const ONE_PER_RECIPIENT = { maxWakesPerItem: 12, maxWakesPerRecipient: 1, wakeWi
 const outcome = (o: Outcome): ActionOutcome =>
   ({ outcome: o, approvalId: '', reason: '', result: new Uint8Array() }) as ActionOutcome;
 
-/** The real counting budget (work-item-budget.ts) as the subscriber's budget; no notice here. */
 const countingBudget: WorkItemWakeBudget = async (c, request) =>
   (await checkWorkItemWakeBudget(c, request, ONE_PER_RECIPIENT)).allowed ? 'allowed' : 'dropped';
 
@@ -36,7 +35,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
   let itemId = '';
   const cursors: string[] = [];
 
-  /** A work item owned by alice with bob as assigner (so bob is woken for it). */
   const insertItem = (id: string, originThread?: string) =>
     withUserContext(admin, userId, (c) =>
       c.query(
@@ -115,7 +113,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
       return r.rows.map((row) => row.payload);
     });
 
-  /** The runtime-sourced facts on the item: the claim and the agent that was not woken. */
   const factsOf = (): Promise<{ claim: string; agent: string }[]> =>
     withUserContext(admin, userId, async (c) => {
       const r = await c.query(
@@ -245,8 +242,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
       await insertItem(second);
       const a = await appendTransition();
       const b = await appendTransition({ itemId: second });
-      // Both events pass the early check and wait at the Guard before either inserts a task: only
-      // the check on the insert's own transaction can then keep the cap at one.
       let arrived = 0;
       let release: () => void = () => {};
       const barrier = new Promise<void>((resolve) => (release = resolve));
@@ -291,7 +286,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
       const bad = await appendTransition();
       const good = await appendTransition({ rev: 3, recipientAgentIds: [bob] });
       let calls = 0;
-      // The first event's Guard call always fails; the second event's succeeds.
       const guard: GuardClient = {
         proposeAction: () => {
           calls += 1;
@@ -378,7 +372,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber: threads, budget lock,
           seen.push({ requestId: p.requestId, args: Buffer.from(p.arguments).toString() });
           if (!first) return outcome(Outcome.ALLOW);
           first = false;
-          // The item moves on after the first attempt read it: the snapshot revision changes.
           await admin.query('UPDATE runtime.work_item SET rev = rev + 5 WHERE id = $1', [itemId]);
           throw unavailableError();
         },

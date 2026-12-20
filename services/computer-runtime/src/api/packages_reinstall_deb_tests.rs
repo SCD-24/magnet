@@ -1,7 +1,3 @@
-//! Reinstalls of approved local debs: apt names first, then the debs from their recorded file,
-//! never a deb through apt; a name that is not a deb row (forgotten, or the store unreadable)
-//! goes to apt as before.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,7 +19,6 @@ use super::{Reinstaller, REASON_DEB_NEEDS_ANSWER, REASON_TAINT};
 const APT: &str = "reinstall_packages";
 const DEBS: &str = "reinstall_local_debs";
 
-/// The approval of a local `.deb` of `name` in the agent's home.
 fn deb(name: &str) -> DebEntry {
     DebEntry {
         package: name.to_owned(),
@@ -40,14 +35,12 @@ fn failure(package: &str, reason: &str) -> FailedPackage {
     }
 }
 
-/// Approves a local deb of each name of `list`.
 async fn approve_debs(store: &Arc<dyn PackageStore>, list: &[&str]) {
     for &name in list {
         store.approve_deb(USER, AGENT, &deb(name)).await.unwrap();
     }
 }
 
-/// `inner` whose `approved` cannot be read.
 struct Unreadable(Arc<dyn PackageStore>);
 
 #[async_trait]
@@ -113,12 +106,10 @@ impl PackageStore for Unreadable {
     }
 }
 
-/// Runs the reinstall of `list` on a fresh installing offer, answered (`wake`) or automatic.
 async fn reinstall(lc: &Arc<Lifecycle>, list: &[&str], wake: bool) -> OfferResult {
     reinstall_on(lc, lc.packages.clone().unwrap(), list, wake).await
 }
 
-/// [`reinstall`] reading approvals from `store`.
 async fn reinstall_on(
     lc: &Arc<Lifecycle>,
     store: Arc<dyn PackageStore>,
@@ -150,7 +141,6 @@ async fn reinstall_on(
     done.result.unwrap()
 }
 
-/// What [`bring_up_and_answer`] leaves: the fake daemon, the stores and the VM's row.
 struct Answered {
     desktops: Arc<crate::desktop::FakeDesktopDriver>,
     mem: Arc<crate::memory::MemStore>,
@@ -160,7 +150,6 @@ struct Answered {
 }
 
 impl Answered {
-    /// The payloads of every event of `event_type`.
     fn payloads(&self, event_type: &str) -> Vec<Value> {
         let events = (self.events)().into_iter();
         events
@@ -169,16 +158,12 @@ impl Answered {
             .collect()
     }
 
-    /// The VM's latest offer.
     async fn offer(&self) -> Offer {
         let latest = self.packages.offer_for_vm(USER, &self.row.id).await;
         latest.unwrap().unwrap()
     }
 }
 
-/// Approves `debs` and `htop`, brings the VM up, and answers the offer the check opened: a deb
-/// is never reinstalled without an answer (#925), so the answered reinstall (the VM is woken
-/// first) of every missing name is what runs.
 async fn bring_up_and_answer(f: Fx, debs: &[&str]) -> Answered {
     approve_debs(&f.packages, debs).await;
     let row = f.bring_up(&["htop"]).await;
@@ -275,8 +260,6 @@ async fn an_unreadable_store_sends_every_name_to_apt_and_fails_none_for_it() {
     assert_eq!(result.failed, Vec::<FailedPackage>::new());
 }
 
-/// Apt names and present debs reinstall the same either way; the one difference is the deb,
-/// which an answered reinstall installs and an automatic one refuses (#925, was: they agreed).
 #[tokio::test(start_paused = true)]
 async fn an_automatic_reinstall_installs_the_apt_names_and_refuses_the_debs() {
     let f = fixture();
@@ -309,7 +292,6 @@ fn tainted(mem: &crate::memory::MemStore) -> bool {
     mem.rows().iter().any(|r| r.root_tainted)
 }
 
-/// #925: an answered deb reinstall is a root action: the VM is tainted once the debs are sent.
 #[tokio::test(start_paused = true)]
 async fn an_answered_deb_reinstall_leaves_the_vm_root_tainted() {
     let f = fixture();
@@ -321,10 +303,6 @@ async fn an_answered_deb_reinstall_leaves_the_vm_root_tainted() {
     );
 }
 
-/// #925: a Reset that cold-boots on a fresh disk while a busy deb call waits for its retry clears
-/// the taint; the retry must write it again BEFORE the debs are sent (a write only after the send
-/// would let the retried debs run untainted). Shown twice: the write before the retry is made,
-/// and when it fails the retry sends nothing.
 #[tokio::test(start_paused = true)]
 async fn a_reset_during_a_busy_wait_makes_the_retry_write_the_taint_before_it_sends() {
     for write_fails in [false, true] {
@@ -360,7 +338,6 @@ async fn a_reset_during_a_busy_wait_makes_the_retry_write_the_taint_before_it_se
         tokio::time::sleep(SETTLED).await;
         assert!(!tainted(&f.mem), "the fresh boot cleared the taint");
         if write_fails {
-            // The write before the retry is lost, and so is the one after the (skipped) send.
             f.mem.fail_writes(Write::Taint, WriteFault::Lost, 1);
         }
         job.await.unwrap();
@@ -386,7 +363,6 @@ async fn a_reset_during_a_busy_wait_makes_the_retry_write_the_taint_before_it_se
     }
 }
 
-/// #925: an apt-only reinstall (automatic, as before) taints nothing.
 #[tokio::test(start_paused = true)]
 async fn an_apt_only_reinstall_does_not_taint_the_vm() {
     let f = fixture();
@@ -396,7 +372,6 @@ async fn an_apt_only_reinstall_does_not_taint_the_vm() {
     assert!(!f.mem.rows().is_empty() && !tainted(&f.mem));
 }
 
-/// #925: when the taint cannot be written no deb is sent, as for `exec_root`; apt still ran.
 #[tokio::test(start_paused = true)]
 async fn a_taint_that_cannot_be_written_skips_the_debs_and_fails_them_with_its_reason() {
     let f = fixture();

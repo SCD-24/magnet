@@ -13,13 +13,10 @@ const HTTP_METHOD_NOT_ALLOWED = 405;
 const HTTP_SERVICE_UNAVAILABLE = 503;
 const ROUTE = '/v1/channel-messages';
 
-/** Dependencies of the channel-messages handler. */
 export interface ChannelMessagesDeps {
   pool: pg.Pool;
   logger: Logger;
-  /** Registry account-status lookup; any status other than exactly `approved` is refused. */
   users: { getAccountStatus(req: { userId: string }): Promise<{ status: string }> };
-  /** Permitted caller SPIFFE IDs; defaults to the channel-gateway. */
   allowedCallers?: string[];
 }
 
@@ -41,7 +38,6 @@ function admit(req: IncomingMessage, res: ServerResponse, allowed: readonly stri
   return true;
 }
 
-/** Look up the account status; sends 503 and returns undefined when the lookup fails. */
 async function lookupStatus(
   deps: ChannelMessagesDeps,
   res: ServerResponse,
@@ -59,7 +55,6 @@ async function lookupStatus(
   }
 }
 
-/** Insert the message event, log it and respond 202. */
 async function accept(
   deps: ChannelMessagesDeps,
   res: ServerResponse,
@@ -75,11 +70,6 @@ async function accept(
   sendJson(res, HTTP_ACCEPTED, { eventId });
 }
 
-/**
- * Create the request listener serving POST /v1/channel-messages (mTLS callers only).
- * @param deps - pool, logger and optional allowed caller SPIFFE IDs.
- * @returns a RequestListener.
- */
 export function createChannelMessagesHandler(deps: ChannelMessagesDeps): RequestListener {
   const allowed = deps.allowedCallers ?? [spiffeId('channel-gateway')];
   return async (req, res) => {

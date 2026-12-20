@@ -7,7 +7,6 @@ import type { GateAnswer, GateClause, GateFinish } from './plan-run-store.js';
 const SHORT_COMMIT = 12;
 const ACK_PATHS = 10;
 
-/** The text of a gate run whose plan was no longer open. */
 export const GATE_NOT_OPEN_TEXT = 'the plan is no longer open; nothing was computed';
 
 const STATES: ReadonlyMap<string, string> = new Map([
@@ -28,13 +27,6 @@ const MODES: ReadonlyMap<string, string> = new Map([
 const NOT_REQUIRED = 'the gate is not required for this agent; the plan is ready to ship';
 const ACK_TAIL = 'The user must acknowledge this on the Plans tab; tell them and wait';
 
-/**
- * What the lead does with a plan made ready to ship: the sentence of its ship mode, then whether
- * it may force-push.
- * @param mode - the ship mode the store chose.
- * @param forceWithLease - whether the user allowed --force-with-lease for this agent.
- * @returns the lines, joined.
- */
 export function readyText(mode: string | null, forceWithLease: boolean): string {
   const how = mode === null ? undefined : MODES.get(mode);
   const push = forceWithLease
@@ -64,14 +56,6 @@ function nextLines(a: GateAnswer): string[] {
   return a.gate.state === 'needs_ack' ? [ackText(a.gate.check_files)] : [];
 }
 
-/**
- * The result of a gate run, built only from the store's answer: the gate's state on its commit,
- * one line per clause and what the lead does next, framed as untrusted (file paths are repository
- * data). A refusal of a plan no longer open is a plain failure.
- * @param agentId - the agent the run belongs to.
- * @param answer - the answer of runtime.plan_gate_finish, or the stored gate.
- * @returns the tool result.
- */
 export function gateText(agentId: string, answer: GateFinish): RunPlanRunResult {
   if ('refused' in answer) return { content: GATE_NOT_OPEN_TEXT, taint: [], isError: true };
   const { gate } = answer;

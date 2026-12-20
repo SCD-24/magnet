@@ -1,4 +1,3 @@
-/** Room endpoints: authentication and request validation (no database needed). */
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -27,7 +26,6 @@ describe('room endpoints (validation)', () => {
         verifier: stubVerifier,
         userDirectory: stubDirectory({ a: USER }, USER),
         agents: stubAgents(() => ({})),
-        // Validation failures answer before the pool is touched.
         pool: {} as pg.Pool,
         webOrigin: 'https://app.example',
       }),

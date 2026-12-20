@@ -3,7 +3,6 @@ export interface ShardRun {
   env: Record<string, string>;
   args: string[];
   listArgs: string[];
-  /** Shards only: the same selection without `--shard`. */
   fullListArgs?: string[];
 }
 

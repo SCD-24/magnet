@@ -18,24 +18,17 @@ const RISK_LINE = 'Sends data outside Magnet.';
 const MIXED_TITLE = 'Decided';
 const MIXED_APPROVE = 'Approve (tools once, sites for this run)';
 
-/** One request on a destination-gate card. */
 export interface DestinationRow {
   approval: Approval;
   ui: CardUi;
-  /** Agent handle including the leading @. */
   handle: string;
-  /** What to show for the destination instead of `action.destination`, e.g. `@bob` for `agent:<id>`. */
   destination?: string;
 }
 
-/** Props of DestinationCard. */
 export interface DestinationCardProps {
-  /** Requests of one run, shown together; never empty. */
   rows: DestinationRow[];
-  /** Decides the given approvals, each with its own action hash. */
   onDecide: (approvals: Approval[], approve: boolean, scope: DecisionScope) => void;
   onVerify: (approval: Approval) => void;
-  /** Current time in ms; injectable for tests. */
   now?: number;
 }
 
@@ -49,7 +42,6 @@ function cardTitle(rows: DestinationRow[]): string {
   return titles.size === 1 ? [...titles][0] : MIXED_TITLE;
 }
 
-/** The one-line summary: an egress card with a port names the host and port; others name the tool. */
 function RowSummary({
   approval,
   handle,
@@ -144,7 +136,6 @@ interface ApproveProps {
   onDecide: DecisionsProps['onDecide'];
 }
 
-/** The approve that is not a plain run grant: once for tools, and for a mixed card tools-once. */
 function OnceChoice({ split, onDecide }: ApproveProps) {
   const { decidable, proxy, tools } = split;
   if (proxy.length === 0) {
@@ -196,7 +187,6 @@ function Decisions({ rows, titleId, onDecide }: DecisionsProps) {
         <p className="approval-row approval-risk">{LIFT_DISCLOSURE}</p>
       )}
       <div className="approval-actions" role="group" aria-labelledby={titleId}>
-        {/* A proxy request has no action to bind "once" to, so its approve is always a run grant. */}
         <ApproveButtons split={split} onDecide={onDecide} />
         <Choice
           split={split}
@@ -255,12 +245,6 @@ function CardBody({ rows, titleId, onDecide, onVerify, now }: DecisionsProps & C
   );
 }
 
-/**
- * One or more pending requests of a run that the destination gate raised, with the controls to
- * decide them together. Origin and arguments are shown as plain text.
- * @param props - rows, decision callbacks and an optional clock.
- * @returns the card as a list item.
- */
 export function DestinationCard({
   rows,
   onDecide,

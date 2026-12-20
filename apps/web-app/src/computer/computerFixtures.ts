@@ -1,11 +1,5 @@
 import type { ComputerSettings, ComputerSettingsSaved } from '@magnet/api-contract';
 
-/**
- * Computer settings as the server sends them for an agent that was never saved and has no VM yet:
- * deployment defaults and caps, no stored or booted size, no failure, nothing running.
- * @param over - fields to change.
- * @returns a complete settings body.
- */
 export function settingsFixture(over: Partial<ComputerSettings> = {}): ComputerSettings {
   return {
     isolated: false,
@@ -31,11 +25,6 @@ export function settingsFixture(over: Partial<ComputerSettings> = {}): ComputerS
   };
 }
 
-/**
- * The body of a successful save.
- * @param over - fields to change.
- * @returns a complete saved-settings body.
- */
 export function savedFixture(over: Partial<ComputerSettings> = {}): ComputerSettingsSaved {
   return { ...settingsFixture(over), applies_on_next_wake: true };
 }

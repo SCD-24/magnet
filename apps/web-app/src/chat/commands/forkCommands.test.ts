@@ -185,7 +185,6 @@ describe('/rewind', () => {
   });
 });
 
-/** The user switched to another chat while the command ran. */
 function away(ctx: { isOpen: jest.Mock }): void {
   ctx.isOpen.mockReturnValue(false);
 }

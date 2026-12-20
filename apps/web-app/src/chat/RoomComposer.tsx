@@ -8,13 +8,11 @@ import { providerLockProps } from './composerLock';
 import { useProviderGate } from '../onboarding/providerGate';
 import type { useChat } from './useChat';
 
-/** Hint shown while a draft would wake nobody. */
 export const NO_WAKE_HINT = 'No one will be woken. Name an agent by handle or set a lead';
 const EVERYONE_HANDLE = 'everyone';
 const MIN_FOR_EVERYONE = 2;
 const ARCHIVED_REASON = 'This room is archived and read-only';
 
-/** Props of RoomComposer. */
 export interface RoomComposerProps {
   room: Room;
   agents: Agent[];
@@ -27,13 +25,11 @@ export interface RoomComposerProps {
   draft?: ComposerDraft;
 }
 
-/** The handles the composer offers: every member, plus @everyone once two or more can be woken. */
 export function mentionHandles(members: Agent[]): string[] {
   const handles = members.map((member) => member.handle.replace(/^@/, ''));
   return handles.length >= MIN_FOR_EVERYONE ? [...handles, EVERYONE_HANDLE] : handles;
 }
 
-/** The room's composer, with its slash command extras. */
 export function RoomComposer(props: RoomComposerProps) {
   const { room, members, chat, focusComposer, commands, draft } = props;
   const gated = useProviderGate() !== null;

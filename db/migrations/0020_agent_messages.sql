@@ -1,5 +1,3 @@
--- Owning component: operational-store (agent messaging; additive, idempotent).
--- text is stored here only, never in the event payload, so event_log notify never carries content.
 CREATE TABLE IF NOT EXISTS runtime.agent_message (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,
@@ -37,8 +35,6 @@ CREATE POLICY tenant_isolation ON runtime.agent_message
     AND sender_agent_id <> recipient_agent_id
   );
 
--- The WITH CHECK above reads registry.agent as the invoking role. Messages are immutable:
--- no UPDATE/DELETE grants. Readers never get the text column.
 GRANT USAGE ON SCHEMA registry TO runtime_service;
 GRANT SELECT (id, owner_id) ON registry.agent TO runtime_service;
 GRANT SELECT, INSERT ON runtime.agent_message TO runtime_service;
@@ -46,7 +42,6 @@ GRANT SELECT (id, user_id, sender_agent_id, recipient_agent_id, thread_id, corre
               in_reply_to, idempotency_key, hop, sender_task_id, priority, event_id, created_at)
   ON runtime.agent_message TO platform_api_reader;
 
--- Runtime may emit task lifecycle events and untrusted agent.message events.
 DROP POLICY IF EXISTS runtime_insert_types ON event_log.event;
 CREATE POLICY runtime_insert_types ON event_log.event
   AS RESTRICTIVE FOR INSERT TO runtime_service
@@ -55,6 +50,5 @@ CREATE POLICY runtime_insert_types ON event_log.event
     OR (type = 'agent.message' AND trust = 'untrusted' AND source LIKE 'agent:%')
   );
 
--- Hop count and conversation root of a task started by an agent message.
 ALTER TABLE runtime.task ADD COLUMN IF NOT EXISTS hop int NOT NULL DEFAULT 0 CHECK (hop >= 0);
 ALTER TABLE runtime.task ADD COLUMN IF NOT EXISTS correlation_id public.ulid;

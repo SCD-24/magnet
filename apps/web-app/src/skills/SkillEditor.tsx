@@ -15,18 +15,14 @@ const SAVE_FAILED = 'Could not save the skill. Try again.';
 const LIMIT_TEXT = `You can keep up to ${String(MAX_CUSTOM_SKILLS)} of your own skills. Delete one to add another.`;
 const INSTRUCTIONS_ROWS = 10;
 
-/** Props of SkillEditor. */
 export interface SkillEditorProps {
-  /** The skill to edit; undefined adds a new one. */
   skill?: SkillItem;
-  /** Saves the texts; the editor closes through `onSaved` once it resolves. */
   save: (texts: SkillTexts) => Promise<void>;
   onUnauthorized: () => void;
   onClose: () => void;
   onSaved: (texts: SkillTexts) => void;
 }
 
-/** The message for a refused save: a taken name, the limit, or a generic failure. */
 function failureText(error: unknown, name: string): string {
   const reason = error instanceof ApiError ? error.reason : '';
   if (reason === 'skill_name_taken')
@@ -34,11 +30,9 @@ function failureText(error: unknown, name: string): string {
   return reason === 'skill_limit' ? LIMIT_TEXT : SAVE_FAILED;
 }
 
-/** Save state of the editor and the submit handler that saves the texts once. */
 function useSave(props: SkillEditorProps, texts: SkillTexts, valid: boolean) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // Set synchronously so a second submit in the same tick never saves twice.
   const sending = useRef(false);
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
@@ -59,13 +53,11 @@ function useSave(props: SkillEditorProps, texts: SkillTexts, valid: boolean) {
   return { busy, error, onSubmit };
 }
 
-/** Whether every field is filled and the name has a letter or digit to make its key from. */
 function isValid(texts: SkillTexts): boolean {
   const filled = [texts.name, texts.description, texts.instructions].every((v) => v.trim() !== '');
   return filled && skillKeyFromName(texts.name) !== undefined;
 }
 
-/** The texts being edited, starting from the skill's, with the save state. */
 function useEditor(props: SkillEditorProps) {
   const [texts, setTexts] = useState<SkillTexts>({
     name: props.skill?.name ?? '',
@@ -83,14 +75,12 @@ interface FieldProps {
   label: string;
   value: string;
   max: number;
-  /** Shown before the length limit in the help text. */
   help: string;
   multiline?: boolean;
   disabled: boolean;
   onChange: (value: string) => void;
 }
 
-/** A labelled, required text field whose help text states its length limit. */
 function TextField({ id, label, value, max, help, multiline, disabled, onChange }: FieldProps) {
   const helpId = `${id}-help`;
   const common = {
@@ -119,7 +109,6 @@ function TextField({ id, label, value, max, help, multiline, disabled, onChange 
 
 type Editor = ReturnType<typeof useEditor>;
 
-/** The editor's fields in order, with their limits. */
 const FIELDS: readonly (Omit<FieldProps, 'value' | 'disabled' | 'onChange'> & {
   field: keyof SkillTexts;
 })[] = [
@@ -180,11 +169,6 @@ function EditorActions({ editor, onClose }: { editor: Editor; onClose: () => voi
   );
 }
 
-/**
- * Modal that edits a skill's name, description and instructions, or adds a new skill.
- * @param props - the skill (if editing), the save call and the close/saved callbacks.
- * @returns the modal.
- */
 export function SkillEditor(props: SkillEditorProps) {
   const editor = useEditor(props);
   return (

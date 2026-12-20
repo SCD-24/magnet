@@ -1,5 +1,3 @@
-//! VM lifecycle against Postgres: creation, tenancy, idle steps and claims.
-
 mod archive;
 mod claims;
 mod delete;
@@ -25,8 +23,6 @@ use crate::common::pg::{
 };
 use crate::common::{isolated, scoped, shared};
 
-/// `(from, to, reason)` of every `computer.state_changed` event of `vm_id`, sorted (event ids
-/// are not ordered within one millisecond).
 async fn events(pool: &PgPool, user: &str, vm_id: &str) -> Vec<(Option<String>, String, String)> {
     let rows: Vec<(serde_json::Value,)> = read_events(
         pool,
@@ -71,8 +67,6 @@ async fn concurrent_ensure_running_starts_one_vm() {
         let key = shared(&user);
         calls.spawn(async move { lc.ensure_running(&key).await });
     }
-    // One caller creates the VM and is held in the driver; the other seven all see its live
-    // start claim and return the STARTING row without driving anything.
     entered(&start_gate).await;
     let mut ids = std::collections::HashSet::new();
     for _ in 0..7 {
@@ -220,7 +214,6 @@ async fn computer_service_counts_vms_per_image_version_across_users() {
     assert_eq!(ours[0].count, 2);
 }
 
-/// Sets a VM's state and claim directly, as another runtime instance mid-call would have.
 async fn set_claim(pool: &PgPool, user: &str, id: &str, state: &str, claim: (&str, i64)) {
     let mut tx = scoped(pool, "computer_service", user).await;
     sqlx::query(
@@ -238,8 +231,6 @@ async fn set_claim(pool: &PgPool, user: &str, id: &str, state: &str, claim: (&st
     tx.commit().await.unwrap();
 }
 
-/// One driver operation's gate: `entered` is signalled when the call arrives, and the call then
-/// waits for a `release` permit.
 struct Gate {
     entered: Semaphore,
     release: Semaphore,
@@ -254,7 +245,6 @@ impl Gate {
     }
 }
 
-/// Delegates to the fake driver, holding `start` and `reset` calls at their gates.
 struct GatedDriver {
     inner: Arc<FakeDriver>,
     start: Arc<Gate>,
@@ -304,7 +294,6 @@ impl VmDriver for GatedDriver {
     }
 }
 
-/// Awaits `fut` for at most 10 real seconds, so a regression fails instead of hanging.
 async fn within<T>(fut: impl std::future::Future<Output = T>) -> T {
     tokio::time::timeout(Duration::from_secs(10), fut)
         .await

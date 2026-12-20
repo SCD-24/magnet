@@ -1,5 +1,3 @@
-//! Unit tests for the mapping of `computer@1` tools to desktop inputs.
-
 use serde_json::{json, Value};
 
 use crate::input::{
@@ -261,13 +259,11 @@ fn invalid_install_packages_map_to_nothing() {
     }
 }
 
-// Takes the arguments by value so each case reads as one literal.
 #[allow(clippy::needless_pass_by_value)]
 fn program_input(action: &str, args: Value) -> Option<Input> {
     input_of(&format!("computer@1:{action}"), &args)
 }
 
-// Returns an `Option` so it compares directly with `input_of`.
 #[allow(clippy::unnecessary_wraps)]
 fn input(kind: &'static str, args: &[&str]) -> Option<Input> {
     Some(Input {

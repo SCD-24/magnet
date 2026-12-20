@@ -9,7 +9,6 @@ const check = (id: string, tier: 'setup' | 'fast' | 'slow', timeoutS = 600): App
 });
 const RUN = { plan: { repoKey: 'git.example.org/team/app' } } as Pick<PlanRunRow, 'plan'>;
 
-/** A client whose one query answers the given durations (seconds) per check id. */
 function client(history: Record<string, number[]>) {
   const rows = Object.entries(history).flatMap(([check_id, list]) =>
     list.map((s) => ({ check_id, duration_ms: s * 1000 })),
@@ -24,7 +23,6 @@ describe('budgetTimeoutS', () => {
   });
 
   it('keeps the approved timeout when the budget is above it', () => {
-    // median 500 s at 50 % is 750 s, above the approved 600 s
     expect(budgetTimeoutS(600, 750_000)).toBe(600);
   });
 

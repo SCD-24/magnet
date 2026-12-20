@@ -23,7 +23,6 @@ interface Seed {
   agentOwned: boolean;
   room: boolean;
   member: boolean;
-  /** rowCount of the answer insert (0: a racing answer won). */
   inserted: number;
 }
 
@@ -59,7 +58,6 @@ function fakePool(): pg.Pool {
   return { connect: () => Promise.resolve({ query, release: vi.fn() }) } as unknown as pg.Pool;
 }
 
-/** Run the handler with a JSON body; resolves the status and parsed body. */
 async function answer(
   body: unknown,
   path = `/v1/questions/${QUESTION}/answer`,
@@ -192,7 +190,6 @@ describe('POST /v1/questions/:id/answer', () => {
 
   it('resolves a lost race against the stored answer', async () => {
     seed.inserted = 0;
-    // The insert finds the racing answer; the re-read then sees it.
     const reads = [
       [asked()],
       [asked(), { type: 'question.answered', payload: { optionIds: ['b'] } }],

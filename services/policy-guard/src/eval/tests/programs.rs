@@ -2,7 +2,6 @@ use super::*;
 
 const START_PROGRAM: &str = "computer@1:start_program";
 
-/// The default agent-scope always-ask rule for `start_program`, exactly as the registry seeds it.
 fn start_program_rule() -> Rule {
     Rule {
         scope: Scope::Agent,
@@ -14,9 +13,6 @@ fn start_program_rule() -> Rule {
     }
 }
 
-/// A computer action on `internal:computer` with an allow grant, the way the catalogue risk-classes
-/// the program actions: `start_program` is irreversible, which is what keeps it out of the
-/// reversible-write taint exemption.
 fn program_eval(tool_ref: &str, risk: RiskClass, rules: &[Rule], taint: &[String]) -> Decision {
     let args = json!({"name": "web", "command": "python3 -m http.server"});
     let domains = vec![INTERNAL_COMPUTER_DESTINATION.to_string()];
@@ -58,7 +54,6 @@ fn start_program_asks_by_default_through_the_default_rule() {
     assert_eq!(stage_of(&d), (Outcome::Ask, "always_ask"));
     assert_eq!(d.reason, "always_ask_rule");
 
-    // Another agent's rule does not apply to this agent.
     let mut other = start_program_rule();
     other.scope_ref = Some("OTHER".to_string());
     assert_eq!(start(&[other], &[]).outcome, Outcome::Allow);
@@ -90,14 +85,12 @@ fn the_start_rule_leaves_stop_list_and_logs_alone() {
         if risk == RiskClass::Read {
             assert_eq!(d.outcome, Outcome::Allow, "{tool}");
         } else {
-            // The start rule does not apply. Taint asks while the VM gate is off.
             assert_eq!(stage_of(&d), (Outcome::Ask, "taint"), "{tool}");
             assert_eq!(d.reason, "tainted_input", "{tool}");
         }
     }
 }
 
-/// `tool_ref` during a hold, on `destination`, under grant `g`.
 fn held_eval(
     tool_ref: &str,
     g: Option<&Grant>,
@@ -133,9 +126,7 @@ fn held_eval(
     evaluate(&ctx, JudgeResult::Allow)
 }
 
-/// `tool_ref` during a hold under an allow grant, as an approved call when `approved`.
 fn held_allowed(tool_ref: &str, approved: bool) -> Decision {
-    // The grant lists the proposed action: a grant without a list covers none (#830).
     let action = super::super::parse_tool_ref(tool_ref).map_or("", |(_, _, action)| action);
     let g = Grant {
         actions: Some(vec![action.to_string()]),
@@ -195,7 +186,6 @@ fn everything_else_on_the_computer_tool_stays_blocked_during_a_hold() {
     ] {
         let d = held_allowed(tool, false);
         assert_eq!(stage_of(&d), (Outcome::Block, "hard_rules"), "{tool}");
-        // A tool ref that does not parse has no action, which no grant covers: the grant gate answers first.
         let want = if super::super::parse_tool_ref(tool).is_none() {
             "action_not_granted"
         } else {
@@ -205,8 +195,6 @@ fn everything_else_on_the_computer_tool_stays_blocked_during_a_hold() {
     }
 }
 
-/// The built-in always-ask rule answers `install_packages` before the hard rules, as it did before
-/// the carve-out: it never allows, and the approved retry is what meets the hold.
 #[test]
 fn install_packages_asks_first_and_its_approved_retry_is_blocked_during_a_hold() {
     const INSTALL: &str = "computer@1:install_packages";
@@ -218,8 +206,6 @@ fn install_packages_asks_first_and_its_approved_retry_is_blocked_during_a_hold()
 
 #[test]
 fn the_same_action_name_on_another_tool_is_not_carved_out() {
-    // A hold has never applied to other tools, so these answer as they do with no hold; what
-    // matters is that the carve-out names only the computer tool.
     for tool in [
         "files@1:stop_program",
         "computerx@1:stop_program",

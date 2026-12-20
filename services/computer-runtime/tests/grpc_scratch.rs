@@ -1,6 +1,3 @@
-//! `ClearTaskScratch` over a real mTLS gRPC channel: only the Agent Runtime may call it, its ids
-//! are checked, a RUNNING VM's daemon clears at once, and a sleeping VM is never woken for it: the
-//! clear is queued and delivered once the VM is RUNNING again, kept while the daemon fails.
 mod common;
 
 use std::sync::Arc;
@@ -19,7 +16,6 @@ use tonic::{Code, Status};
 const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
 const RUNTIME: &str = "spiffe://magnet.local/agent-runtime";
 
-/// The fixture behind the served service: its lifecycle, fake daemon and queued clears.
 struct Fx {
     f: Fixture,
     lifecycle: Arc<Lifecycle>,
@@ -60,7 +56,6 @@ fn request(user_id: &str, agent_id: &str, task_id: &str) -> ClearTaskScratchRequ
     }
 }
 
-/// What `ClearTaskScratch` of `AGENT`'s `TASK` answers the caller `uri`.
 async fn clear(env: &Env<Fx>, uri: &str) -> Result<ScratchClearOutcome, Status> {
     let answer = env
         .client(uri)
@@ -69,13 +64,11 @@ async fn clear(env: &Env<Fx>, uri: &str) -> Result<ScratchClearOutcome, Status> 
     Ok(answer.into_inner().outcome())
 }
 
-/// How many clears the fake daemon was asked for.
 fn daemon_clears(fx: &Fx) -> usize {
     let calls = fx.desktops.calls().into_iter();
     calls.filter(|c| c.op == "clear_task_scratch").count()
 }
 
-/// The clear of `AGENT`'s `TASK` queued for `vm_id`.
 fn queued(vm_id: &str) -> ScratchClear {
     ScratchClear {
         user_id: USER.into(),
@@ -85,7 +78,6 @@ fn queued(vm_id: &str) -> ScratchClear {
     }
 }
 
-/// `USER`'s shared VM, PAUSED.
 async fn sleeping(fx: &Fx) -> String {
     fx.lifecycle.ensure_running(&shared(USER)).await.unwrap();
     let vm = fx.lifecycle.sleep(&shared(USER)).await.unwrap();
@@ -190,7 +182,6 @@ async fn a_daemon_that_fails_never_holds_up_the_wake_and_the_clear_is_kept() {
     let fx = &env.fixture;
     let vm_id = sleeping(fx).await;
     clear(&env, RUNTIME).await.unwrap();
-    // As a daemon image without the RPC answers: an error.
     fx.desktops.fail_on("clear_task_scratch");
 
     let woke = fx.lifecycle.ensure_running(&shared(USER)).await.unwrap();

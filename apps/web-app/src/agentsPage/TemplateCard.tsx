@@ -1,10 +1,8 @@
 import type { AgentTemplateItem } from './agentTemplatesApi';
 
-/** Props of TemplateCard. */
 export interface TemplateCardProps {
   template: AgentTemplateItem;
   onEdit: () => void;
-  /** Resets a built-in definition, or deletes one of the user's own (after confirmation). */
   onRemove: () => void;
   onCreateFrom: () => void;
 }
@@ -19,7 +17,6 @@ function Badges({ template }: { template: AgentTemplateItem }) {
   );
 }
 
-/** Reset to default for a customized built-in, Delete for one of the user's own, else nothing. */
 function RemoveButton({ template, onRemove }: Pick<TemplateCardProps, 'template' | 'onRemove'>) {
   if (template.builtin && !template.customized) return null;
   return (
@@ -29,11 +26,6 @@ function RemoveButton({ template, onRemove }: Pick<TemplateCardProps, 'template'
   );
 }
 
-/**
- * Card of one agent definition: title, badges, description and its actions.
- * @param props - the definition and the edit, remove and create-from actions.
- * @returns the card.
- */
 export function TemplateCard({ template, onEdit, onRemove, onCreateFrom }: TemplateCardProps) {
   const headingId = `template-${template.key}`;
   const description = template.cardDescription || template.description;

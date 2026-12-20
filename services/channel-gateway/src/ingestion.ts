@@ -7,17 +7,10 @@ const HTTP_SUCCESS_MIN = 200;
 const HTTP_SUCCESS_MAX = 299;
 const INGEST_PATH = '/v1/channel-messages';
 
-/** Client for event-ingestion's channel message endpoint. */
 export interface IngestionClient {
-  /** POST a channel message; rejects on a non-2xx answer. */
   postChannelMessage(message: ChannelMessageRequest): Promise<void>;
 }
 
-/**
- * Create an ingestion client; uses the client certificate for https URLs.
- * @param baseUrl - INGESTION_URL.
- * @param tls - gateway mTLS material.
- */
 export function createIngestionClient(baseUrl: string, tls?: GrpcTlsOptions): IngestionClient {
   const url = new URL(INGEST_PATH, baseUrl);
   const send = url.protocol === 'https:' ? httpsRequest : httpRequest;

@@ -57,10 +57,8 @@ type ChangesInit = MessageInitShape<typeof GetMcpServerChangesResponseSchema>;
 type ChangeInit = MessageInitShape<typeof McpToolChangeSchema>;
 type Classes = Readonly<Record<string, string>>;
 
-/** How one tool of a pending change differs from the approved pin. */
 export type ChangeKind = 'schema_changed' | 'description_changed' | 'new' | 'removed';
 
-/** One tool of a pending change: the approved tool (`old`) and the server's current one (`fresh`). */
 export interface ToolChange {
   name: string;
   kind: ChangeKind;
@@ -82,10 +80,6 @@ function kindOf(
   return old.description === fresh.description ? undefined : 'description_changed';
 }
 
-/**
- * Compare the server's current tools with the approved pin. A tool whose versions are all revoked
- * (`isGone`) counts as new; an approved tool the server no longer lists is removed.
- */
 export function diffTools(
   approved: readonly McpToolInfo[],
   fresh: readonly McpToolInfo[],
@@ -110,12 +104,6 @@ function pinnedInputSchema(schema: unknown): unknown {
   return parsed.success ? parsed.data.input_schema : undefined;
 }
 
-/**
- * A version runs only while its pinned input schema is the server's current one: other approved
- * versions of a tool the server still lists are paused; paused ones whose schema is current again resume.
- * Rows are matched to the server's tools by the raw name they were pinned for, not by id: a refresh
- * can change a tool's id (see toolSlugs), and the old id's row must still follow the schema.
- */
 async function reconcilePauses(
   c: pg.PoolClient,
   rows: readonly LiveVersionRow[],
@@ -141,18 +129,12 @@ async function requireServer(
   return row;
 }
 
-/** Listed servers are re-pinned from the catalogue data, never reviewed against the live server. */
 function assertCustom(row: ServerRow): void {
   if (row.listed_id !== null) {
     throw new ConnectError('listed_server_not_reviewable', Code.FailedPrecondition);
   }
 }
 
-/**
- * Apply a refresh: tools removed from the server are revoked, versions whose schema is no longer
- * the server's are paused (others stay live), and any difference from the approved pin (new tools,
- * changed descriptions or schemas, removals) is saved as the pending change; none clears it.
- */
 async function applyRefresh(
   c: pg.PoolClient,
   userId: string,
@@ -175,7 +157,6 @@ async function applyRefresh(
   return serverView(c, await requireServer(c, userId, id, false));
 }
 
-/** Descriptions cut as a register cuts them; annotations dropped. */
 function asPinned(tools: readonly McpToolInfo[]): McpToolInfo[] {
   return review(tools).reviewed.map(({ tool: { name, description, inputSchema } }) => ({
     name,
@@ -184,12 +165,6 @@ function asPinned(tools: readonly McpToolInfo[]): McpToolInfo[] {
   }));
 }
 
-/**
- * Re-introspect one of the user's custom servers and apply the result (see applyRefresh).
- * @throws ConnectError NotFound for a server the user does not own; FailedPrecondition
- * 'listed_server_not_reviewable' for a listed one; InvalidArgument when a description fails lint
- * (nothing is written).
- */
 export async function refreshServer(
   pool: pg.Pool,
   introspect: McpIntrospector,
@@ -209,7 +184,6 @@ export async function refreshServer(
   return withUserContext(pool, userId, (c) => applyRefresh(c, userId, server.id, fresh));
 }
 
-/** RefreshMcpServer handler. */
 export function createRefresh(pool: pg.Pool, introspect: McpIntrospector, logger: ToolRiskLogger) {
   return async (req: Req<RefreshMcpServerRequest>, ctx: HandlerContext): Promise<ServerInit> => {
     requireCaller(ctx, CALLERS);
@@ -234,10 +208,6 @@ function isUnchanged(prev: ToolVersionRow | undefined, tool: McpToolInfo): prev 
   );
 }
 
-/**
- * Unchanged tools with unchanged classes keep their version; anything else gets version+1 with the
- * given classes, else the unchanged tool's classes, else the strictest class.
- */
 export async function applyTool(
   c: pg.PoolClient,
   server: PinTarget,
@@ -245,7 +215,6 @@ export async function applyTool(
   found: ToolVersionRow | undefined,
   given: Classes | undefined,
 ): Promise<void> {
-  // an id is only ever reused for the raw name it was minted for: grants and policies key on it
   const prev = found !== undefined && mcpToolOf(found.schema) === tool.name ? found : undefined;
   const unchanged = isUnchanged(prev, tool);
   const prevClasses = unchanged ? stringRecord(prev.risk_classes) : undefined;
@@ -255,7 +224,6 @@ export async function applyTool(
   await insertMcpVersion(c, versionInput(server, tool, (prev?.version ?? 0) + 1, classes));
 }
 
-/** Lock the server row and return its pending change, or FailedPrecondition 'no_pending_change'. */
 export async function lockPending(c: pg.PoolClient, userId: string, serverId: string) {
   const row = await requireServer(c, userId, serverId, true);
   assertCustom(row);
@@ -266,7 +234,6 @@ export async function lockPending(c: pg.PoolClient, userId: string, serverId: st
   return { row, pinned, pending: pinned.pending };
 }
 
-/** Version every pending tool (see applyTool) and revoke the server's tools it no longer lists. */
 export async function applyTools(
   c: pg.PoolClient,
   target: PinTarget,
@@ -310,7 +277,6 @@ async function applyApproval(
   return serverView(c, await requireServer(c, req.userId, row.id, false));
 }
 
-/** ApproveMcpServerChange handler. */
 export function createApprove(pool: pg.Pool, logger: ToolRiskLogger) {
   return async (
     req: Req<ApproveMcpServerChangeRequest>,
@@ -369,7 +335,6 @@ async function pendingChanges(
   const status = new Map(rows.map((r) => [r.tool_id, r.status]));
   const pendingIdOf = toolIdsOf(row.id, pending.tools, ownersOf(rows));
   const isGone = (name: string) => status.get(pendingIdOf(name)) === REVOKED;
-  // paused is read by raw name: the paused row can carry the id from before a refresh changed it
   const paused = rows.filter((r) => r.status === PAUSED).map((r) => mcpToolOf(r.schema));
   const pausedNames = new Set(paused);
   const changes = diffTools(tools, pending.tools, isGone);
@@ -380,11 +345,6 @@ async function pendingChanges(
   };
 }
 
-/**
- * GetMcpServerChanges handler: the pending change of one of the caller's own servers (by
- * server_id, else by connection_id), tool by tool against the approved pin.
- * @param pool - pg pool; queries run under RLS with owner scoping in the SQL.
- */
 export function createGetMcpServerChanges(pool: pg.Pool) {
   return async (
     req: Req<GetMcpServerChangesRequest>,

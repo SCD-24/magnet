@@ -32,8 +32,6 @@ describe('parseToolRef (no DB)', () => {
     expect(parseToolRef('x@2147483647:read').version).toBe('2147483647');
   });
 
-  // The cases policy-guard's `parse_tool_ref` reads too (#804): `registry` is what this parser must
-  // return, or null when it must refuse the ref.
   const vectors = JSON.parse(
     readFileSync(
       new URL('../../../packages/api-contract/src/tool-ref.vectors.json', import.meta.url),

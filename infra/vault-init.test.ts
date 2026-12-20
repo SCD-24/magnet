@@ -26,7 +26,6 @@ const VOLUME_INIT = path('./vault/volume-init.sh');
 const ROOT = 'hvs.fake-root';
 const KEY = 'fake-unseal-key';
 const DEV_TOKEN = 'dev-root-token';
-// Per-service tokens (#819, ADR 0002): env var, token id, policy name, policy file.
 const SERVICE_TOKENS = [
   ['VAULT_MODEL_GATEWAY_TOKEN', 'mg-token', 'magnet-model-gateway', 'model-gateway'],
   ['VAULT_OAUTH_BROKER_TOKEN', 'ob-token', 'magnet-oauth-broker', 'oauth-broker'],
@@ -34,8 +33,6 @@ const SERVICE_TOKENS = [
 ] as const;
 const ALL_TOKENS = [DEV_TOKEN, ...SERVICE_TOKENS.map(([, id]) => id)];
 
-// A stand-in `vault` CLI that keeps its state in $FAKE_VAULT_DIR, so the real scripts run
-// end to end without a Vault server (or Docker).
 const FAKE_VAULT = `#!/bin/sh
 d="$FAKE_VAULT_DIR"
 echo "$*" >> "$d/calls.log"
@@ -191,7 +188,6 @@ const rawCalls = (): string[] => {
   const file = join(state, 'calls.log');
   return existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
 };
-// Every run ends by revoking its own root token (#1020); the tests about service tokens ignore that call.
 const SELF_REVOKE = 'token revoke -self';
 const calls = (): string[] => rawCalls().filter((c) => c !== SELF_REVOKE);
 
@@ -203,7 +199,6 @@ beforeEach(() => {
   mkdirSync(join(work, 'bin'));
   writeFileSync(join(work, 'bin', 'vault'), FAKE_VAULT);
   chmodSync(join(work, 'bin', 'vault'), 0o755);
-  // chown needs root for another owner: record the call instead (the scripts are what is under test).
   writeFileSync(
     join(work, 'bin', 'chown'),
     '#!/bin/sh\necho "chown $*" >> "$FAKE_VAULT_DIR/calls.log"\n',
@@ -271,7 +266,7 @@ describe('infra/vault/init.sh', () => {
 
   it('is idempotent: a re-run on an initialised, sealed Vault unseals it without re-initialising', () => {
     expect(run(INIT).status).toBe(0);
-    rmSync(join(state, 'unsealed')); // container restart: sealed again
+    rmSync(join(state, 'unsealed'));
     const before = calls().length;
     const res = run(INIT);
     expect(res.status, res.stderr).toBe(0);
@@ -380,7 +375,6 @@ describe('infra/vault/init.sh', () => {
 
   it('upgrade: revokes an existing root-policy token with the configured id and recreates it scoped', () => {
     expect(run(INIT).status).toBe(0);
-    // An install from before #819: same id, root policy.
     writeFileSync(join(state, `pol.${DEV_TOKEN}`), '"root"\n');
     const before = calls().length;
     const res = run(INIT);
@@ -395,7 +389,6 @@ describe('infra/vault/init.sh', () => {
     expect(readFileSync(join(state, `pol.${DEV_TOKEN}`), 'utf8').trim()).toBe(
       '"default","magnet-services"',
     );
-    // Recreated, so it is now last; every token still exists once.
     expect(readFileSync(join(state, 'tokens'), 'utf8').trim().split('\n').sort()).toEqual(
       [...ALL_TOKENS].sort(),
     );
@@ -476,8 +469,6 @@ describe('infra/vault/init.sh', () => {
     writeFileSync(join(state, 'initialized'), '');
     const res = run(INIT);
     expect(res.status).toBe(1);
-    // `down -v` deletes every volume, Postgres included: the message must warn against it before it
-    // mentions it, and name the restore route (#1020, wording finding 4).
     expect(res.stderr).toContain("do NOT run 'docker compose down -v'");
     expect(res.stderr).toContain('restore the vault-init-data volume from a backup');
     expect(res.stderr).toContain('throw-away development stack only');
@@ -515,7 +506,7 @@ describe('infra/vault/init.sh', () => {
 
     it('later runs: make a root token from the unseal key, use it, and revoke it again', () => {
       expect(run(INIT).status).toBe(0);
-      rmSync(join(state, 'unsealed')); // restart
+      rmSync(join(state, 'unsealed'));
       const before = rawCalls().length;
       const res = run(INIT);
       expect(res.status, res.stderr).toBe(0);
@@ -525,18 +516,16 @@ describe('infra/vault/init.sh', () => {
       expect(after.indexOf(SELF_REVOKE)).toBe(after.length - 1);
       expect(roots()).toEqual([]);
       expect(existsSync(join(initDir, 'root-token'))).toBe(false);
-      // the generated token did the work: the policy write needed it
       expect(after.some((c) => c.startsWith('policy write magnet-services '))).toBe(true);
     });
 
     it('the unseal key is read from the key file by `vault write sys/unseal`, never passed as an argument', () => {
       expect(run(INIT).status).toBe(0);
-      rmSync(join(state, 'unsealed')); // restart: sealed again, so the second run reaches the unseal call
+      rmSync(join(state, 'unsealed'));
       const before = rawCalls().length;
       const res = run(INIT);
       expect(res.status, res.stderr).toBe(0);
       const after = rawCalls().slice(before);
-      // `vault operator unseal` cannot read a piped key (see the next test), so init.sh must not use it
       expect(after.filter((c) => c.startsWith('operator unseal'))).toEqual([]);
       expect(after.filter((c) => c.startsWith('write sys/unseal'))).toEqual([
         `write sys/unseal key=@${join(initDir, 'unseal-key')}`,
@@ -546,8 +535,6 @@ describe('infra/vault/init.sh', () => {
     });
 
     it('the stand-in refuses a key on non-terminal stdin for `operator unseal`, like Vault 2.2.2', () => {
-      // Guards the fixture: the real CLI exits 1 with "file descriptor 0 is not a terminal" here, and a
-      // stand-in that accepted it let init.sh ship a line that fails on every fresh install.
       const vault = join(work, 'bin', 'vault');
       const piped = spawnSync(vault, ['operator', 'unseal'], {
         env,
@@ -557,7 +544,6 @@ describe('infra/vault/init.sh', () => {
       expect(piped.status).toBe(1);
       expect(piped.stderr).toContain('not a terminal');
       expect(existsSync(join(state, 'unsealed'))).toBe(false);
-      // the argument form and `write sys/unseal key=-` on stdin still work
       expect(
         spawnSync(vault, ['write', 'sys/unseal', 'key=-'], { env, input: `${KEY}\n` }).status,
       ).toBe(0);
@@ -566,7 +552,6 @@ describe('infra/vault/init.sh', () => {
 
     it('upgrade: uses a stored root-token file once, then revokes it and deletes the file', () => {
       expect(run(INIT).status).toBe(0);
-      // an install from before #1020: the initial root token is valid and stored
       mkdirSync(initDir, { recursive: true });
       writeFileSync(join(state, 'roots'), `${ROOT}\n`);
       writeFileSync(join(initDir, 'root-token'), `${ROOT}\n`);
@@ -693,7 +678,6 @@ describe('infra/vault/init.sh', () => {
     it.each(SERVICE_TOKENS.map(([name]) => [name]))(
       'refuses %s equal to the Vault initial root token, changing no token',
       (name) => {
-        // Fresh Vault: the initial root token is ROOT; the run must refuse before changing any token.
         const before = calls().length;
         const res = run(INIT, { [name]: ROOT });
         expect(res.status).toBe(1);
@@ -783,7 +767,6 @@ describe('infra/vault/init.sh', () => {
 
     it('does not revoke the shared token when a per-service token cannot be made', () => {
       expect(run(INIT).status).toBe(0);
-      // mg-token has extra policies and its revoke fails: vault-init stops before the shared token.
       writeFileSync(join(state, 'pol.mg-token'), '"default","admin"\n');
       writeFileSync(join(state, 'revoke-fails'), '');
       const res = run(INIT, { VAULT_REVOKE_SHARED_TOKEN: '1' });
@@ -804,8 +787,6 @@ describe('infra/vault/init.sh', () => {
     );
   });
 
-  // Compose accessor ledger (#819, security review comment 7223970459, item 3): a token replaced in .env is revoked
-  // by the accessor that an earlier run recorded, after the same safety checks as helm-issue-tokens.sh.
   describe('revoking a replaced per-service token by accessor (#819)', () => {
     const ledger = (svc: string): string[] =>
       existsSync(join(initDir, 'token-accessors', svc))
@@ -914,7 +895,6 @@ describe('infra/vault/init.sh', () => {
 
     it('treats an accessor that Vault calls invalid as gone, and drops it', () => {
       expect(run(INIT).status).toBe(0);
-      // The old token was revoked by hand in the meantime.
       writeFileSync(join(state, 'tokens'), ['ob-token', 'ep-token', DEV_TOKEN].join('\n') + '\n');
       const res = run(INIT, ROTATED);
       expect(res.status, res.stderr).toBe(0);
@@ -932,7 +912,6 @@ describe('infra/vault/init.sh', () => {
         expect(ledger('model-gateway')).toEqual(['acc-mg-token-2', 'acc-mg-token']);
         expect(revokedAccessors()).toEqual([]);
       }
-      // Once Vault answers again, the next run revokes it.
       const res = run(INIT, ROTATED);
       expect(res.status, res.stderr).toBe(0);
       expect(revokedAccessors()).toEqual(['revoke-accessor acc-mg-token']);
@@ -961,7 +940,6 @@ describe('infra/vault/init.sh', () => {
 
     it('never revokes the current token of another service named in a ledger', () => {
       expect(run(INIT).status).toBe(0);
-      // A forged or stale ledger line that names the oauth-broker token in the model-gateway ledger.
       writeFileSync(
         join(initDir, 'token-accessors', 'model-gateway'),
         'acc-mg-token\nacc-ob-token\n',
@@ -1014,7 +992,6 @@ describe('infra/vault/init.sh', () => {
       expect(revokedAccessors()).toEqual([`revoke-accessor acc-${DEV_TOKEN}`]);
       expect(tokens()).not.toContain(DEV_TOKEN);
       expect(ledger('services')).toEqual([]);
-      // the per-service tokens are untouched
       expect(ledger('model-gateway')).toEqual(['acc-mg-token']);
       expect(tokens()).toEqual(expect.arrayContaining(['mg-token', 'ob-token', 'ep-token']));
     });
@@ -1063,7 +1040,6 @@ describe('infra/vault/entrypoint.sh', () => {
     const log = join(work, 'env.log');
     const res = entry({ FAKE_VAULT_ENV_LOG: log, VAULT_ADDR: '', VAULT_CACERT: '' });
     expect(res.status, res.stderr).toBe(0);
-    // An empty value falls back to the default, like an unset one.
     const lines = readFileSync(log, 'utf8').trim().split('\n');
     expect(lines.some((l) => l.startsWith('write '))).toBe(true);
     for (const l of lines) {
@@ -1164,7 +1140,6 @@ describe('infra/vault/volume-init.sh and the non-root Vault (#819)', () => {
     expect(statSync(keyFile).mode & 0o777).toBe(0o400);
     expect(statSync(initDir).mode & 0o777).toBe(0o711);
     expect(existsSync(join(initDir, 'root-token'))).toBe(false);
-    // An existing install (key file written by an older root-only run) is fixed on the next up.
     chmodSync(keyFile, 0o600);
     expect(run(INIT, owner).status).toBe(0);
     expect(statSync(keyFile).mode & 0o777).toBe(0o400);
@@ -1205,7 +1180,6 @@ describe('vault scripts and config', () => {
     }
   });
 
-  // Path -> capabilities of a policy file, comments dropped.
   const grants = (rel: string): Record<string, string[]> => {
     const code = read(rel)
       .split('\n')
@@ -1270,7 +1244,6 @@ describe('vault scripts and config', () => {
     expect(Object.keys(g).some((p) => p.includes('/oauth/'))).toBe(false);
   });
 
-  // #819 F1: conn.* belongs to oauth-broker; model-gateway must not read, overwrite or delete it.
   it('model-gateway policy grants creds/ only for user.* and web-search, never conn.*', () => {
     const g = grants('./vault/policies/model-gateway.hcl');
     expect(
@@ -1283,7 +1256,6 @@ describe('vault scripts and config', () => {
       'secret/metadata/users/+/creds/user.*',
       'secret/metadata/users/+/creds/web-search',
     ]);
-    // Vault policy globs: + is one segment; a trailing * is a prefix match.
     const matches = (pattern: string, path: string): boolean => {
       const glob = pattern.endsWith('*');
       const pat = (glob ? pattern.slice(0, -1) : pattern).split('/');
@@ -1326,16 +1298,12 @@ describe('vault scripts and config', () => {
     expect(conf).not.toMatch(/^[^#\n]*8200/m);
   });
 
-  // Vault 2.x answers 403 on sys/generate-root without a token unless the config allows it (checked on
-  // Vault 2.2.2: without the line, init.sh fails on a restart at `operator generate-root`; a listener-level
-  // copy is ignored with "unknown or unsupported field"). Only generate-root: rekey must keep needing a token.
   it('config.hcl lets generate-root, and only generate-root, run without a token (#1038)', () => {
     const conf = read('./vault/config.hcl');
     const lines = conf.split('\n').filter((l) => !l.trim().startsWith('#'));
     const line = lines.findIndex((l) => /^enable_unauthenticated_access\s*=/.test(l));
     expect(line, 'top-level enable_unauthenticated_access').toBeGreaterThanOrEqual(0);
     expect(lines[line]).toMatch(/^enable_unauthenticated_access\s*=\s*\["generate-root"\]\s*$/);
-    // Top level: before the first block, and not repeated inside a listener.
     const firstBlock = lines.findIndex((l) => /^\w+\s+"?\w*"?\s*\{/.test(l));
     expect(line).toBeLessThan(firstBlock);
     expect(lines.filter((l) => l.includes('enable_unauthenticated_access'))).toHaveLength(1);

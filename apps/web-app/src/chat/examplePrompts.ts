@@ -29,7 +29,6 @@ const BY_ROLE: Record<AgentRole, string[]> = {
   ],
 };
 
-/** Starter prompts of the Assistant created for a new user. */
 export const FIRST_AGENT_PROMPTS: readonly string[] = [
   'What can you help me with?',
   'Help me plan my day.',
@@ -42,11 +41,6 @@ const FALLBACK: string[] = [
   'Suggest a good first task for you.',
 ];
 
-/**
- * Example prompts for an empty chat, chosen from the agent's role.
- * @param agent - id and handle, used to infer the role.
- * @returns 2-3 prompts; a generic list when the role is unknown.
- */
 export function examplePrompts(agent: Pick<Agent, 'id' | 'handle'>): string[] {
   const { variant, matched } = agentLogo(agent);
   return matched ? [...BY_ROLE[variant as AgentRole]] : [...FALLBACK];

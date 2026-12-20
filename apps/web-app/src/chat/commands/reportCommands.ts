@@ -75,7 +75,6 @@ function approvalItem(ctx: CommandContext, approval: Approval) {
   };
 }
 
-/** Lists the thread's pending approvals, of one agent when `agentId` is given. */
 async function showApprovals(ctx: CommandContext, agentId?: string): Promise<void> {
   const all = ctx.threadId ? await pendingApprovals(ctx.api, ctx.threadId) : [];
   const wanted = all.filter((a) => agentId === undefined || a.agentId === agentId);
@@ -87,7 +86,6 @@ async function showApprovals(ctx: CommandContext, agentId?: string): Promise<voi
   notifyPaged(ctx, head, items);
 }
 
-/** In a room without a handle every member's approvals of the thread are listed. */
 function runApprovals(ctx: CommandContext, args: CommandArgs): void | Promise<void> {
   const everyone = ctx.surface === 'room' && args.handle === undefined;
   const target = everyone ? undefined : resolveAgent(ctx, args);
@@ -126,7 +124,6 @@ const brainCommand = agentCommand(
   runBrain,
 );
 
-/** `/usage`, `/approvals` and `/brain`. */
 export const reportCommands: readonly SlashCommand[] = [
   usageCommand,
   approvalsCommand,

@@ -3,23 +3,13 @@ import type { SharedComputerStatus } from '@magnet/api-contract';
 import { isUnauthorized } from '../api';
 import type { SharedComputerApi } from '../computerApi';
 
-/** The shared computer as last read and where loading stands. */
 export interface SharedComputerState {
   phase: 'loading' | 'ready' | 'error';
-  /** The last status read; null until the first read succeeds. */
   status: SharedComputerStatus | null;
-  /** Reloads from scratch, e.g. after an error. */
   retry: () => void;
-  /** Reads again while showing the last status, e.g. after a restart attempt. */
   refresh: () => void;
 }
 
-/**
- * Reads the user's shared computer (never wakes it) and keeps the last answer.
- * @param api - the user-level computer client.
- * @param onUnauthorized - called when the session has expired.
- * @returns the state and its reload actions.
- */
 export function useSharedComputer(
   api: SharedComputerApi,
   onUnauthorized: () => void,

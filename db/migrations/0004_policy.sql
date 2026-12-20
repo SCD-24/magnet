@@ -1,4 +1,3 @@
--- Owning component: operational-store (schema policy).
 CREATE TABLE IF NOT EXISTS policy."grant" (
   agent_id public.ulid NOT NULL,
   tool_id text,

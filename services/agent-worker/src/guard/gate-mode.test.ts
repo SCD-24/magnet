@@ -129,7 +129,6 @@ describe('createGateModeCache', () => {
   });
 
   describe('one agent failing', () => {
-    /** A read that stays open until the test settles it. */
     const held = () => {
       const settled = {} as { answer: (mode: string) => void; fail: (err: Error) => void };
       const open = new Promise<string>((answer, fail) => Object.assign(settled, { answer, fail }));

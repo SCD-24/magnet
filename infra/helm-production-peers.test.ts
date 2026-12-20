@@ -8,13 +8,11 @@ const chart = fileURLToPath(new URL('../deploy/helm/magnet', import.meta.url));
 
 type HelmValues = { services?: Record<string, { env?: Record<string, string> }> };
 
-/** policy-guard's env block in one values file. */
 function guardEnv(rel: string): Record<string, string> {
   const values = parse(readFileSync(join(chart, rel), 'utf8')) as HelmValues;
   return values.services?.['policy-guard']?.env ?? {};
 }
 
-/** The gRPC peer settings policy-guard checks at startup (services/policy-guard/src/main.rs). */
 const GRPC_PEERS = [
   'PRINCIPALS_URL',
   'TOOL_RISK_URL',

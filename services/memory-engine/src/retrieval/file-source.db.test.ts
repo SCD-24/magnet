@@ -1,10 +1,3 @@
-/**
- * The files source over real Postgres, through runIndexer with a recording object store. The
- * runs commit through a pool, so every test holds the migration lock on a guard connection
- * (withGuard), uses fresh user ids and deletes its committed file rows in a finally block; the
- * guard's cleanup deletes the index rows. Waiting is done on pg_locks, never on time.
- * Skipped without DATABASE_URL.
- */
 import { createHash } from 'node:crypto';
 import { FILE_INDEX_MAX_BYTES } from '@magnet/api-contract/retrieval';
 import { withUserContext } from '@magnet/db';
@@ -68,7 +61,6 @@ describe.skipIf(!hasDb)('files source (requires DATABASE_URL)', () => {
 
   const commit = <T>(user: string, fn: (c: Db) => Promise<T>): Promise<T> =>
     withUserContext(pool, user, fn);
-  /** Runs `fn` as the file writer of the platform, in a committed transaction of `user`. */
   const asWriter = <T>(user: string, fn: (c: Db) => Promise<T>): Promise<T> =>
     commit(user, async (c) => {
       await c.query(`SET LOCAL ROLE ${WRITER}`);
@@ -80,7 +72,6 @@ describe.skipIf(!hasDb)('files source (requires DATABASE_URL)', () => {
   const run = (user: string, deps: Partial<IndexRunDeps> = {}): Promise<IndexRunResult> =>
     runIndexer(recordingPool(pool, { users: [user] }).pool, { logger, ...deps });
 
-  /** Stores the object and commits the file row; the key is the user's own unless given. */
   async function addFile(
     store: RecordingStore,
     user: string,
@@ -95,17 +86,12 @@ describe.skipIf(!hasDb)('files source (requires DATABASE_URL)', () => {
     return { id, key, sha: sha(bytes) };
   }
 
-  /** New bytes under a new key for the file `id`. */
   async function rewrite(store: RecordingStore, user: string, id: string, body: string) {
     const key = `shared/${user}/${unique()}`;
     store.objects.set(key, enc(body));
     await asWriter(user, (c) => c.query(REWRITE_SQL, [id, sha(enc(body)), key]));
   }
 
-  /**
-   * An indexed user whose backfill and sweep are done (with the store unless `stored` is false);
-   * the test then deletes its file rows.
-   */
   async function withFiles(
     fn: (user: string, store: RecordingStore, guard: Db) => Promise<void>,
     stored = true,
@@ -375,7 +361,6 @@ describe.skipIf(!hasDb)('files source (requires DATABASE_URL)', () => {
       await c.query(INSERT_SQL, [id, user, 'docs/a.txt', key, 6, 'text/plain', sha(enc('engine'))]);
       await c.query('RESET ROLE');
       await c.query(`SET LOCAL ROLE ${ENGINE_ROLE}`);
-      // The caller's transaction stands in for the pool: its BEGIN and COMMIT are not sent.
       const inner = {
         connect: async () => ({
           query: (text: string, values?: unknown[]) =>

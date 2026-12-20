@@ -47,11 +47,6 @@ interface Row {
   seq: number;
 }
 
-/**
- * In-memory stand-in for runtime.user_agent_templates (one user): answers the SQL the template
- * store runs by its distinctive clauses; every other statement (transaction control, tool
- * defaults) gets no rows.
- */
 function fakePool(store: Map<string, Row>): pg.Pool {
   let seq = 0;
   const texts = (p: unknown[]) => ({

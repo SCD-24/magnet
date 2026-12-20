@@ -1,24 +1,3 @@
--- Owning component: operational-store (schemas tools, runtime, policy and registry; additive, idempotent).
--- Adds `rooms` as the eighth first-party tool (list the rooms the agent belongs to, read a room's
--- recent messages, and post a message to one):
--- 1. Role agent_worker_rooms, as 0086 does for secrets: SELECT on runtime.room, runtime.room_member
---    and history.interaction_turn. The tenant_isolation policies of 0030 and 0008 key on
---    app.user_id and have no TO clause, so they already bind this role; no policy is added. The
---    executor limits a read to rooms where the agent has a room_member row. The role gets no
---    access to registry.handle (its handle_public_read policy lets any tenant read every handle);
---    it resolves author handles only through registry.room_author_handles, a definer function
---    that returns the current user's active handles for the agent ids it is given. A post's
---    inserts use agent_worker_writer; the only thing this role may ask of the event log is the
---    count event_log.room_post_count returns.
--- 2. Seeds `rooms` as a global catalogue row and approved version 1, as 0082 and 0086 do. The row
---    must equal the `rooms` entry of FIRST_PARTY_TOOL_SEEDS in
---    packages/api-contract/src/first-party-tools.ts. Existing agents are backfilled by 0089: their
---    definitions are immutable, so a tool reaches an agent when a new definition version lists it
---    (registry syncFirstPartyGrants).
--- 3. Widens the user_tool_defaults tool_id CHECK, the first-party grant and default-rule policies
---    and registry.purge_agent to name 'rooms' (as 0086).
-
--- 1. Role and grants.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_worker_rooms') THEN
@@ -36,10 +15,6 @@ GRANT USAGE ON SCHEMA runtime, history TO agent_worker_rooms;
 GRANT SELECT ON runtime.room, runtime.room_member TO agent_worker_rooms;
 GRANT SELECT ON history.interaction_turn TO agent_worker_rooms;
 
--- Author handles of a room page. SECURITY DEFINER as registry_owner (owner of registry.handle, as
--- registry.purge_agent): the handle table's public-read policy would show every tenant's handles,
--- so the function itself filters on the caller's app.user_id and returns nothing when it is unset.
--- USAGE on schema registry is needed only to resolve the function name; it exposes no table.
 CREATE OR REPLACE FUNCTION registry.room_author_handles(p_agent_ids text[])
 RETURNS TABLE (agent_id text, handle text)
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -58,10 +33,6 @@ REVOKE ALL ON FUNCTION registry.room_author_handles(text[]) FROM PUBLIC;
 GRANT USAGE ON SCHEMA registry TO agent_worker_rooms;
 GRANT EXECUTE ON FUNCTION registry.room_author_handles(text[]) TO agent_worker_rooms;
 
--- Room posts of a task in the current tenant, for the per-task cap of the post action. SECURITY
--- DEFINER as event_log_owner: agent_worker_writer may read only model-call summaries (0045), and
--- this returns a count, no rows. FORCE ROW LEVEL SECURITY keeps tenant_isolation on the owner, and
--- USAGE on schema event_log is needed only to resolve the function name; it exposes no table.
 CREATE OR REPLACE FUNCTION event_log.room_post_count(p_task_id text)
 RETURNS integer
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -79,7 +50,6 @@ REVOKE ALL ON FUNCTION event_log.room_post_count(text) FROM PUBLIC;
 GRANT USAGE ON SCHEMA event_log TO agent_worker_rooms;
 GRANT EXECUTE ON FUNCTION event_log.room_post_count(text) TO agent_worker_rooms;
 
--- The dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_agent_worker') THEN
@@ -88,8 +58,6 @@ BEGIN
 END
 $$;
 
--- 2. Seed. As 0082: the system user id is set and FORCE is lifted for the seed, then restored in
---    this same transaction.
 ALTER TABLE tools.tool NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
@@ -167,12 +135,10 @@ ALTER TABLE tools.tool FORCE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool_version FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '', true);
 
--- 3. user_tool_defaults CHECK, as 0082 section 2.
 ALTER TABLE runtime.user_tool_defaults DROP CONSTRAINT IF EXISTS user_tool_defaults_tool_id_check;
 ALTER TABLE runtime.user_tool_defaults ADD CONSTRAINT user_tool_defaults_tool_id_check
   CHECK (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms'));
 
--- Policies and purge, as 0083 with 'rooms' in the first-party list. ALTER POLICY keeps the names and RESTRICTIVE kind set by 0056 and 0064.
 ALTER POLICY registry_first_party_insert ON policy."grant"
   WITH CHECK (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms')
     OR policy.registry_tool_visible(tool_id, user_id)));
@@ -201,7 +167,6 @@ ALTER POLICY registry_default_rule_delete ON policy.policy_rule
           NOT IN ('web_fetch', 'web_search', 'files', 'computer', 'routines', 'skills', 'secrets', 'rooms')
         AND policy.registry_tool_visible(policy.registry_rule_tool_id(conditions), user_id))));
 
--- Purge. As 0083, with 'rooms' in the first-party list.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER

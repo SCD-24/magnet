@@ -1,6 +1,3 @@
-//! The mode report against a fake Guard: when it is sent, what it says, and that
-//! a failure is retried at the next tick without stopping the loop.
-
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,7 +9,6 @@ use super::report::{reports_mode, run, GateReporter, REPORT_EVERY};
 use super::shadow::CHECK_TIMEOUT;
 use super::GateMode;
 
-/// Records each reported mode and fails while `failing` is set.
 #[derive(Default)]
 struct FakeReporter {
     seen: Mutex<Vec<String>>,

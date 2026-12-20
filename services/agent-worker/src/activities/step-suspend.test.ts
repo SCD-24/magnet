@@ -4,13 +4,11 @@ import { describe, expect, it } from 'vitest';
 import { allow, base, harness, textRes, useRes } from './step-harness.js';
 import { STEP_TIME_MARGIN_MS } from './step-suspend.js';
 
-/** The step attempt's time limit in these tests: the margin is reached 1 s into the step. */
 const LIMIT_MS = STEP_TIME_MARGIN_MS + 1000;
 
 describe('runAgentStep near its time limit', () => {
   it('ends with continue after the tool round past the margin; a fresh step sees its results', async () => {
     let t = 0;
-    // The tool round runs long: the clock passes the margin while the Guard allows the call.
     const guardClientFor = () => ({
       proposeAction: () => {
         t = 1000;

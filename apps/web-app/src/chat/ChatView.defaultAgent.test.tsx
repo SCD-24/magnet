@@ -33,10 +33,8 @@ function fakeApi(): Api {
   } as unknown as Api;
 }
 
-/** Keeps the default agent like the session does, so the panel follows a change. */
 function Harness({ api }: { api: Api }) {
   const [defaultId, setDefaultId] = useState('A1');
-  // Passed as a spread: ChatViewProps gains this callback in a later change.
   const sessionDefault = { onDefaultChanged: setDefaultId };
   return (
     <ChatView

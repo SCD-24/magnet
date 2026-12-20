@@ -10,7 +10,6 @@ import { assertInsecureDevAuthAllowed, insecureDevAuthEnabled } from './insecure
 
 const HTTP_OK = 200;
 const HTTP_NO_CONTENT = 204;
-/** HTTP status for a request body over the size limit. */
 export const HTTP_PAYLOAD_TOO_LARGE = 413;
 const HTTP_FORBIDDEN = 403;
 const HTTP_INTERNAL_ERROR = 500;
@@ -18,14 +17,12 @@ const HEALTH_PATH = '/healthz';
 const DEFAULT_HOST = '0.0.0.0';
 const JSON_TYPE = { 'content-type': 'application/json' };
 
-/** mTLS material for the HTTP server. */
 export interface HttpTlsOptions {
   cert: string | Buffer;
   key: string | Buffer;
   ca: string | Buffer;
 }
 
-/** Options for {@link startHttpServer}. */
 export interface HttpServerOptions {
   service: string;
   port: number;
@@ -33,17 +30,14 @@ export interface HttpServerOptions {
   logger: Logger;
   handler: RequestListener;
   onUpgrade?: (req: IncomingMessage, socket: Duplex, head: Buffer) => void;
-  /** When set, serve HTTPS and require a client certificate signed by `ca`. */
   tls?: HttpTlsOptions;
 }
 
-/** Handle to a running HTTP server. */
 export interface HttpServer {
   port: number;
   close(): Promise<void>;
 }
 
-/** Error thrown by {@link readJsonBody} when the body exceeds the limit. */
 export class BodyTooLargeError extends Error {
   readonly status = HTTP_PAYLOAD_TOO_LARGE;
   constructor() {
@@ -51,21 +45,11 @@ export class BodyTooLargeError extends Error {
   }
 }
 
-/** Send a JSON response. */
 export function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, JSON_TYPE);
   res.end(JSON.stringify(body));
 }
 
-/**
- * Send a contract error body `{ ...extra, code, message }`; `code` and
- * `message` always win over same-named keys in `extra`.
- * @param res - the response.
- * @param status - HTTP status.
- * @param code - machine-readable snake_case code.
- * @param message - human-readable message.
- * @param extra - optional detail fields.
- */
 export function sendError(
   res: ServerResponse,
   status: number,
@@ -76,11 +60,6 @@ export function sendError(
   sendJson(res, status, { ...extra, code, message } satisfies ApiErrorBody);
 }
 
-/**
- * Read and parse a JSON request body.
- * @param req - the request.
- * @param maxBytes - size limit; exceeding it rejects with {@link BodyTooLargeError}.
- */
 export async function readJsonBody(req: IncomingMessage, maxBytes: number): Promise<unknown> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -93,16 +72,6 @@ export async function readJsonBody(req: IncomingMessage, maxBytes: number): Prom
   return JSON.parse(Buffer.concat(chunks).toString('utf8'));
 }
 
-/**
- * Read a JSON request body, answering 413 itself when it is too large.
- * Resolves to the parsed value; `undefined` when the body is not valid JSON
- * (including empty, and a literal JSON `null`); `null` when the body exceeded
- * `maxBytes` and a 413 `payload_too_large` response has already been sent.
- * Any other error (e.g. a stream error) is rethrown.
- * @param req - the request.
- * @param res - the response; receives the 413 when the body is too large.
- * @param maxBytes - size limit.
- */
 export async function readJsonOr413(
   req: IncomingMessage,
   res: ServerResponse,
@@ -118,11 +87,6 @@ export async function readJsonOr413(
   }
 }
 
-/**
- * Apply CORS headers for a single allowed origin.
- * @param methods - methods advertised on preflight; defaults to GET,POST,OPTIONS.
- * @returns true when the request was a preflight and has been answered.
- */
 export function applyCors(
   req: IncomingMessage,
   res: ServerResponse,
@@ -173,25 +137,10 @@ function wrap(service: string, logger: Logger, inner: RequestListener): RequestL
   };
 }
 
-/**
- * SPIFFE ID from the URI SAN of the request's verified client certificate.
- * @param req - the request.
- * @returns the SPIFFE URI, or undefined without a client certificate.
- */
 export function httpPeerSpiffeId(req: IncomingMessage): string | undefined {
   return socketSpiffeId(req.socket);
 }
 
-/**
- * Require the calling peer's SPIFFE ID to be in `allowed` (full SPIFFE IDs, as for gRPC).
- * Without a peer identity this is denied unless MAGNET_INSECURE_DEV_AUTH=1 is set.
- * Note: assertInsecureDevAuthAllowed (refusal when NODE_ENV=production) runs only in startHttpServer,
- * so other entry points get this fail-closed caller check but not the production refusal.
- * @param req - the request.
- * @param res - the response; a 403 JSON body is written when denied.
- * @param allowed - permitted SPIFFE IDs.
- * @returns true when the caller is allowed.
- */
 export function requireHttpCaller(
   req: IncomingMessage,
   res: ServerResponse,
@@ -215,11 +164,6 @@ function createHttpServer(options: HttpServerOptions): ReturnType<typeof createS
   );
 }
 
-/**
- * Start an HTTP server answering GET /healthz and delegating everything else to `handler`.
- * @param options - service, port (0 for ephemeral), host, logger, handler, optional upgrade hook.
- * @returns the bound port and a close function.
- */
 export function startHttpServer(options: HttpServerOptions): Promise<HttpServer> {
   const { service, port, host = DEFAULT_HOST, logger, onUpgrade } = options;
   assertInsecureDevAuthAllowed(logger);

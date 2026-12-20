@@ -8,19 +8,12 @@ import { createRunPlanRun } from './plan-run.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const HEAD = 'c'.repeat(40);
 const BASE = 'a'.repeat(40);
 const TEMPLATE = 'pnpm test --since {base}';
 const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
 
-/*
- * A wave verify of a plan with a check that has an affected command, run through the activity and
- * the store's functions as the system writes them: the stored rows keep the approved text, with
- * `{base}` as written. Rows are seeded in committed transactions that take the migration lock
- * first, as plan-run.db.test.ts does, and deleted again in afterAll.
- */
 describe.skipIf(!DATABASE_URL)('an affected wave verify against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });

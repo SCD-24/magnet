@@ -23,7 +23,6 @@ function budget(extra: Partial<AgentBudget> = {}): AgentBudget {
   };
 }
 
-/** A budget whose limits come from a default: the agent has none of its own. */
 function inherited(source: AgentBudget['source'], daily: number | null): AgentBudget {
   const effective = { daily_usd_micros: daily, monthly_usd_micros: null };
   const own = { daily_usd_micros: null, monthly_usd_micros: null };

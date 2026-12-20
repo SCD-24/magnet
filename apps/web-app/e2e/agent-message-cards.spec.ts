@@ -97,7 +97,6 @@ function linkTest(): void {
   }) => {
     const errors = collectPageErrors(page);
     const app = await openAgentMessageApp(page, request);
-    // The open agent is the recipient; the sender's task ran in its own, different thread.
     const delegation = {
       ...item(app.threadId, {
         id: 'msg-01',

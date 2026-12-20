@@ -17,7 +17,6 @@ const AGENT = ulid();
 const [SKILL, OLD_SKILL, USER_SKILL] = BUILTIN_SKILL_KEYS as unknown as [string, string, string];
 const START_VERSION = 3;
 
-/** Adds no tools and switches on SKILL. */
 const DEV: BuiltinSetup = {
   key: 'dev',
   title: 'Development',
@@ -50,7 +49,6 @@ const row = (key: string, source: SkillRow['source'], agentId: string | null = A
   return { agent_id: agentId, skill_key: key, enabled: true, source };
 };
 
-/** In-memory runtime.skill_setting of one user; other statements get no rows. */
 const query = vi.fn((sql: string, p: unknown[] = []) => {
   if (sql.startsWith('SELECT agent_id, skill_key')) {
     return Promise.resolve({ rows: skillRows, rowCount: skillRows.length });
@@ -71,7 +69,6 @@ const getDefinition = vi.fn(() =>
     specJson: new TextEncoder().encode(JSON.stringify(active.spec)),
   }),
 );
-/** The registry's SetAgentSetup: spec.tools and spec.setup replaced. */
 const setAgentSetup = vi.fn((r: SetupReq) => {
   const tools = r.tools.map((t) => ({ tool_id: t.toolId, version: t.version, actions: t.actions }));
   const added = r.setup?.added.map((a) => ({ tool_id: a.toolId, actions: a.actions })) ?? [];

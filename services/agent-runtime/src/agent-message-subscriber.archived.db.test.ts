@@ -9,10 +9,6 @@ import { activeAgent, scopeAgentsToTenant, scopePoolToTenant } from './tenant-ag
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * #1214: direct agent messages into an archived 1:1 thread start no task. The archive is read as
- * runtime_service under row-level security, as in production (the unit tests use a fake pool).
- */
 describe.skipIf(!DATABASE_URL)('agent-message delivery and an archived thread (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -62,7 +58,6 @@ describe.skipIf(!DATABASE_URL)('agent-message delivery and an archived thread (p
       ),
     );
 
-  /** One direct message into `thread`, written as runtime_service; returns its event id. */
   const seedMessage = (thread: string): Promise<string> => {
     const messageId = ulid();
     const eventId = ulid();
@@ -89,7 +84,6 @@ describe.skipIf(!DATABASE_URL)('agent-message delivery and an archived thread (p
     });
   };
 
-  /** Drain a fresh subscriber scoped to this tenant; returns how many tasks it started. */
   const drain = async (name: string): Promise<number> => {
     const cursorName = `${name}-${suffix}`;
     cursors.push(cursorName);

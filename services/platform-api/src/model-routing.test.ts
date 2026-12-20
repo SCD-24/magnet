@@ -26,7 +26,6 @@ interface Row {
   version: number;
 }
 
-/** In-memory stand-in for runtime.user_model_routing, answering the statements the store runs. */
 const rows = new Map<string, Row>();
 let userId = '';
 const fakeClient = {

@@ -15,7 +15,6 @@ vi.mock('@magnet/db', async (original) => ({
   ...(await original<object>()),
   skillsForAgent: mocks.skills,
 }));
-/** A stand-in for a built-in that needs a tool action, so the test does not depend on the shipped ones. */
 vi.mock('@magnet/api-contract/skills', async (original) => {
   const real = await original<typeof import('@magnet/api-contract/skills')>();
   const standIn = (s: (typeof real.BUILTIN_SKILLS)[number]) =>
@@ -43,7 +42,6 @@ const REQUEST = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
 const CHILD = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
 const SUB_AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FB6';
 
-/** The first-party skills tool as an agent holds it, and its read as a ceiling stores it. */
 const SKILLS_REF: ToolRef = { toolId: 'skills', version: 1, actions: ['read'] };
 const SKILLS_READ = { tool_id: 'skills', actions: ['read'] };
 const SEARCH_REF: ToolRef = { toolId: 'web_search', version: 1, actions: ['search'] };
@@ -68,7 +66,6 @@ const request = (input: unknown): PrepareSubAgentInput => ({
   ...{ requestId: REQUEST, input, threadId: THREAD },
 });
 
-/** The rows of one query: the parent task, then the sub-agent row exactly as the insert wrote it. */
 function rowsFor(inserts: unknown[][], sql: string, params: unknown[]): unknown[] {
   const row = inserts[0];
   if (sql.includes('t.delegation_depth')) {
@@ -90,7 +87,6 @@ function rowsFor(inserts: unknown[][], sql: string, params: unknown[]): unknown[
   return [];
 }
 
-/** A parent agent holding `tools`, with the pool, Guard and catalog its spawn and its child read. */
 function world(tools: ToolRef[] = [SEARCH_REF, SKILLS_REF]) {
   const inserts: unknown[][] = [];
   const proposals: MessageProposal[] = [];
@@ -111,9 +107,7 @@ function world(tools: ToolRef[] = [SEARCH_REF, SKILLS_REF]) {
   });
   const guard = { proposeAction };
   const prepare = prepareSubAgent({ pool, agents, guard, newId: () => SUB_AGENT });
-  /** The Guard arguments of proposal `n`, as the text the Guard reads. */
   const asked = (n = 0): string => new TextDecoder().decode(proposals[n]?.arguments);
-  /** The ceiling and skills columns of the inserted row, as the text the insert wrote. */
   const stored = () => ({ ceiling: String(inserts[0]?.[10]), skills: String(inserts[0]?.[11]) });
   return { pool, agents, prepare, proposals, inserts, asked, stored };
 }

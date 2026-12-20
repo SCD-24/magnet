@@ -10,7 +10,6 @@ const NO_ROOT_TEXT = 'No agent has root on this computer.';
 const ROOT_HELP =
   "Root is turned on or off per agent, with Allow root on the agent's Computer tab.";
 
-/** The VM states in the words the agent's Computer tab uses, with the tone of its status dot. */
 const STATES: Record<string, { tone: string; text: string }> = {
   RUNNING: { tone: 'agent', text: 'Running' },
   STARTING: { tone: 'waking', text: 'Waking up' },
@@ -19,11 +18,6 @@ const STATES: Record<string, { tone: string; text: string }> = {
 };
 const OFFLINE = { tone: 'offline', text: 'Offline' };
 
-/**
- * A titled section of the Computer page; its h2 names the region.
- * @param props - the title and the content.
- * @returns the section.
- */
 export function Card({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
   return (
@@ -43,11 +37,6 @@ function StateLine({ state }: { state: string }) {
   );
 }
 
-/**
- * The shared computer's state, or that it does not exist yet. Reading it never wakes the computer.
- * @param props - the status as last read and the actions to group under the state.
- * @returns the Status card.
- */
 export function StatusCard({
   status,
   children,
@@ -79,11 +68,6 @@ function RootLine({ rootAgents }: { rootAgents: SharedComputerAgent[] }) {
   return <p className="system-text">{text}</p>;
 }
 
-/**
- * The agents using the shared computer (the caller omits it when there are none), and read-only which of them have root (changed per agent).
- * @param props - the status as last read.
- * @returns the agents card.
- */
 export function AgentsCard({ status }: { status: SharedComputerStatus }) {
   return (
     <Card title="Agents using this computer">
@@ -98,11 +82,6 @@ export function AgentsCard({ status }: { status: SharedComputerStatus }) {
   );
 }
 
-/**
- * The link to the Shared files page, which opens in place of this one.
- * @param props - opens the Shared files page.
- * @returns the Shared files link row.
- */
 export function SharedFilesCard({ onOpen }: { onOpen: () => void }) {
   const open = (event: MouseEvent<HTMLAnchorElement>): void => {
     event.preventDefault();

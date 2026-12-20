@@ -6,10 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 
-/**
- * #1025 (follow-up of #946): a pre-install/pre-upgrade Job checks that each Temporal client certificate carries
- * exactly one URI SAN spiffe://<trust domain>/<service> before the enforce-mode authorizer denies it silently.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const script = join(chart, 'files/temporal/check-client-sans.mjs');
@@ -25,7 +21,6 @@ afterAll(() => {
 });
 
 describe.skipIf(!hasOpenssl)('check-client-sans.mjs (real openssl certificates)', () => {
-  /** Self-signed leaf with the given subjectAltName extension text ('' = no SAN extension). */
   function cert(dir: string, service: string, san: string): void {
     const args = ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1'];
     args.push('-nodes', '-days', '2', '-subj', `/CN=${service}`);
@@ -171,7 +166,6 @@ describe.skipIf(!helmAvailable)(
         const job = docs.find((d) => d.kind === 'Job')!;
         const ann = job.metadata?.annotations ?? {};
         expect(ann['helm.sh/hook']).toBe('pre-install,pre-upgrade');
-        // after the hook ExternalSecret/ConfigMap (-20), before db-bootstrap (-10) and migrate (0)
         expect(ann['helm.sh/hook-weight']).toBe('-15');
         expect(ann['helm.sh/hook-delete-policy']).toBe('before-hook-creation,hook-succeeded');
         for (const d of docs.filter((x) => x.kind !== 'Job')) {
@@ -184,7 +178,6 @@ describe.skipIf(!helmAvailable)(
           'magnet.local',
           ...CLIENTS,
         ]);
-        // The certificates come straight from Vault, one tls.crt per client, not from the live Secrets.
         const es = docs.find((d) => d.kind === 'ExternalSecret')!;
         expect(es.spec?.data?.map((e) => e.remoteRef)).toEqual(
           CLIENTS.map((c) => ({ key: `magnet/${c}/tls`, property: 'tls.crt' })),

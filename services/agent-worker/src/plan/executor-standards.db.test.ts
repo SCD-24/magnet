@@ -10,7 +10,6 @@ const USER_SQL = 'INSERT INTO registry."user" (id, username) VALUES ($1, $2)';
 const AGENT_SQL = `INSERT INTO registry.agent (id, owner_id, status) VALUES ($1, $2, 'active')`;
 const TASK_SQL = `INSERT INTO runtime.task (id, owner_agent_id, user_id, mode, delegation_depth)
   VALUES ($1, $2, $3, 'normal', 0)`;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const CREATE = {
   repo: '~/proj/app',
@@ -29,14 +28,12 @@ type Json = Record<string, unknown>;
 
 describe.skipIf(!process.env['DATABASE_URL'])('plan standards (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
-  // The worker's own role cannot run the plan functions; the executor switches role itself.
   const worker = new pg.Pool({ connectionString: dbUrl });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   afterAll(async () => {
     await Promise.all([worker.end(), admin.end()]);
   });
 
-  /** Run one plan use under the migration lock, taken first; return its unwrapped result. */
   async function run(step: PlanStep, action: string, input: Json): Promise<Json> {
     const lock = await admin.connect();
     await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
@@ -53,7 +50,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('plan standards (integration)', ()
     }
   }
 
-  /** A fresh tenant with one agent and one runtime task. */
   async function seed(): Promise<PlanStep> {
     const [userId, agentId, taskId] = [ulid(), ulid(), ulid()] as const;
     await withUserContext(admin, userId, async (c) => {

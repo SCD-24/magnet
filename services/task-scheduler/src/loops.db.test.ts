@@ -52,7 +52,6 @@ describe.skipIf(!DATABASE_URL)('loops against postgres', () => {
     });
 
   const insertEvent = (userId: string, type: string, source: string, trust: string) =>
-    // The scheduler may only insert system/task-scheduler events, so seed external ones as owner.
     withUserContext(pool, userId, async (c) => {
       const id = ulid();
       await c.query('RESET ROLE');

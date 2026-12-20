@@ -12,7 +12,6 @@ const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FB4';
 const REFUSAL =
   'send_agent_message is not available in rooms; hand off by @mentioning a room member in your reply';
 
-/** A pool where the sender task's thread is a room (inRoom) or a plain 1:1 thread. */
 function fakePool(inRoom: boolean) {
   const writes: string[] = [];
   const query = vi.fn((sql: string) => {

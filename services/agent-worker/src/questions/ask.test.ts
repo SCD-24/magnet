@@ -18,7 +18,6 @@ const OPTIONS = [
 ];
 const NOW = Date.UTC(2026, 0, 1);
 
-/** A pool that fails the test when a refused ask reaches the database. */
 const pool = {
   connect: () => Promise.reject(new Error('database must not be reached')),
 } as unknown as pg.Pool;
@@ -89,7 +88,6 @@ describe('askQuestion validation (before any insert)', () => {
       ...{ question: 'Q?', options: OPTIONS },
       ...{ id: 'x', threadId: 'x', agentId: 'x', taskId: 'x', userId: 'x', user_id: 'x' },
     });
-    // Valid input reaches the database (the stub pool refuses): the ids it carried did not matter.
     expect(out).toMatchObject({ ok: false, text: expect.stringContaining('question_failed') });
   });
 

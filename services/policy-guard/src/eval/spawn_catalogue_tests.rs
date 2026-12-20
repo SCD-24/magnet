@@ -1,9 +1,5 @@
-//! Spawn catalogue classification tests.
-
 use super::*;
 
-/// Every first-party action and whether a sub-agent may be granted it. A new catalogue action
-/// fails `the_catalogue_is_fully_classified` until it is listed here.
 const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("web_fetch", "fetch", true),
     ("web_search", "search", true),
@@ -64,13 +60,14 @@ const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("work_item", "update", false),
 ];
 
-/// `(tool, action)` pairs of `OPT_IN_AGENT_TOOLS` and `DEFAULT_AGENT_TOOLS` in the TypeScript
-/// catalogue.
 fn catalogue() -> Vec<(String, String)> {
     let src = include_str!("../../../../packages/api-contract/src/first-party-tools.ts");
-    // The opt-in list is declared first, so the block up to the seeded rows holds both lists.
     let start = src.find("export const OPT_IN_AGENT_TOOLS").unwrap();
-    let block = &src[start..start + src[start..].find("/** One seeded").unwrap()];
+    let block = &src[start
+        ..start
+            + src[start..]
+                .find("export interface FirstPartyToolSeed")
+                .unwrap()];
     let mut out = Vec::new();
     for seg in block.split("tool_id: '").skip(1) {
         let tool = seg.split('\'').next().unwrap();
@@ -99,7 +96,6 @@ fn the_catalogue_is_fully_classified() {
         );
     }
     for (tool, action, grantable) in CLASSIFIED {
-        // Every classified action, `skills:propose` included, is in the default or opt-in list.
         assert!(
             cat.iter().any(|(t, a)| t == tool && a == action),
             "{tool}:{action} is not in the catalogue"

@@ -1,11 +1,3 @@
-/**
- * Task cancel over real Postgres RLS and the real event-insert role: one task.cancel_requested
- * row per accepted request with the deduplicated ids, user trust and the caller's id; unknown and
- * other users' tasks are refused with nothing written.
- *
- * Needs a Postgres (`DATABASE_URL`, migrated on start); skipped cleanly without it. It runs in
- * the DB CI job.
- */
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -26,7 +18,6 @@ describe.skipIf(databaseUrl === undefined)('task cancel (requires DATABASE_URL)'
     await h.close();
   });
 
-  /** A task.created of user A's agent, the way agent-runtime writes it. */
   const task = async (): Promise<string> => {
     const taskId = ulid();
     const payload = { taskId, ownerAgentId: h.agentA, threadId: ulid() };
@@ -41,7 +32,6 @@ describe.skipIf(databaseUrl === undefined)('task cancel (requires DATABASE_URL)'
   };
   const cancel = (taskIds: string[], user: 'a' | 'b' = 'a'): Promise<Response> =>
     h.call('POST', '/v1/tasks:cancel', user, { task_ids: taskIds });
-  /** Every task.cancel_requested naming `taskId` that `userId` can read. */
   const stored = async (taskId: string, userId = h.userA): Promise<unknown[]> => {
     const r = await withUserContext(h.admin, userId, (c) =>
       c.query(

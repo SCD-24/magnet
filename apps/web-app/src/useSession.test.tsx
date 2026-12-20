@@ -52,7 +52,6 @@ describe('useSession.refreshProviders', () => {
   });
 });
 
-/** Renders the hook with a controllable auth token and a ready-able api. */
 function setupAuth(
   token: string | null,
   getMe = jest.fn().mockResolvedValue({ defaultAgentId: null }),

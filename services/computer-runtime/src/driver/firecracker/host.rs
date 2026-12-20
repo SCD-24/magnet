@@ -1,5 +1,3 @@
-//! Host checks run before the Firecracker driver accepts work.
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -10,12 +8,8 @@ use super::files;
 use super::layout;
 use crate::driver::DriverError;
 
-/// The KVM device Firecracker opens.
 pub const KVM: &str = "/dev/kvm";
 
-/// Checks that the binaries are executable files, `kvm` opens read-write, the image and
-/// archive directories exist and the archive directory holds the cold-tier marker
-/// ([`archive::COLD_TIER_MARKER`]), then creates the state directory.
 pub fn check(cfg: &FirecrackerConfig, kvm: &Path) -> Result<(), DriverError> {
     executable(&cfg.firecracker_bin)?;
     if let Some(jailer) = &cfg.jailer {
@@ -40,9 +34,6 @@ pub fn check(cfg: &FirecrackerConfig, kvm: &Path) -> Result<(), DriverError> {
     files::mkdir(&cfg.state_dir)
 }
 
-/// The digest of the target image `version` (`VM_IMAGE_VERSION`), which every cold boot uses:
-/// an error unless `<image_dir>/<version>/manifest.json` exists, parses, and records a digest,
-/// so the runtime refuses to start without it.
 pub fn target_image(cfg: &FirecrackerConfig, version: &str) -> Result<String, DriverError> {
     let manifest = layout::image_manifest(cfg, version)?;
     bringup::image_digest(cfg, version)?.ok_or_else(|| {
@@ -53,8 +44,6 @@ pub fn target_image(cfg: &FirecrackerConfig, version: &str) -> Result<String, Dr
     })
 }
 
-/// Whether image `version` is installed: `<image_dir>/<version>/manifest.json` is a file. A
-/// version that is not a valid directory name is not installed.
 #[must_use]
 pub fn image_installed(cfg: &FirecrackerConfig, version: &str) -> bool {
     layout::image_manifest(cfg, version).is_ok_and(|m| m.is_file())
@@ -85,8 +74,6 @@ mod tests {
         kvm: PathBuf,
     }
 
-    /// Executable binaries, a writable stand-in KVM device, an image dir and an archive dir
-    /// holding the cold-tier marker.
     fn host() -> Host {
         let dir = tempfile::tempdir().unwrap();
         let p = |n: &str| dir.path().join(n);

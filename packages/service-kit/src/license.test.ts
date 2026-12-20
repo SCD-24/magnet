@@ -16,7 +16,6 @@ import type { LeaseClaims, LicenseStatusInput, NormalizedLicenseKey } from './li
 
 const NOW = 1_800_000_000;
 const WEEK = 604_800;
-// Fixed vector: key_id of this key, computed independently with `openssl dgst -sha256`.
 const KEY = `mlk_${'A'.repeat(43)}`;
 const KEY_ID = 'oIXogMQoQHUqn_sh';
 const INSTANCE = '7d0c1f7e-3c2a-4b8e-9f41-2a5d6c7b8e90';
@@ -57,7 +56,6 @@ let kid: string;
 let keys: ReadonlyMap<string, JWK>;
 
 beforeAll(async () => {
-  // Throw-away keypairs made per run: no signing key is stored in the repo.
   const pair = await generateKeyPair('EdDSA', { extractable: true });
   otherPrivateKey = (await generateKeyPair('EdDSA', { extractable: true })).privateKey;
   privateKey = pair.privateKey;
@@ -170,7 +168,6 @@ describe('verifyLeaseToken: refused', () => {
     ]) {
       expect(await verify(await sign(active, extra))).toEqual({ ok: false, reason: 'header' });
     }
-    // Hand-built: the signing library refuses these. The header check must stop them first.
     const payload = b64url(active);
     for (const extra of [
       { crit: ['exp'], exp: 1 },
@@ -371,7 +368,6 @@ describe('verifyStoredLease', () => {
 });
 
 describe('embedded defaults', () => {
-  // The deployed license server's public key. An empty map must fail this test.
   const EMBEDDED_KID = '2bz_mhuQTYGxQbgIrvAsBCc7pAFbm5wP-yvGdgZNlVg';
 
   it('holds exactly the license server key: a public Ed25519 JWK keyed by its RFC 7638 thumbprint', async () => {

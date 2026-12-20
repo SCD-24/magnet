@@ -1,5 +1,3 @@
-//! Unit tests of the fake DNS name map, and the query helpers the wire and server tests share.
-
 use std::net::Ipv4Addr;
 use std::time::Duration;
 
@@ -10,7 +8,6 @@ pub(crate) const AAAA: u16 = 28;
 pub(crate) const MX: u16 = 15;
 pub(crate) const TXT: u16 = 16;
 
-/// A query as a stub resolver sends it: one question, RD set, no compression.
 pub(crate) fn query(id: u16, name: &str, qtype: u16) -> Vec<u8> {
     let mut p = Vec::new();
     for field in [id, 0x0100, 1, 0, 0, 0] {
@@ -26,7 +23,6 @@ pub(crate) fn query(id: u16, name: &str, qtype: u16) -> Vec<u8> {
     p
 }
 
-/// The fields of a reply a test checks.
 #[derive(Debug)]
 pub(crate) struct Reply {
     pub(crate) id: u16,
@@ -34,7 +30,6 @@ pub(crate) struct Reply {
     pub(crate) rcode: u16,
     pub(crate) qdcount: u16,
     pub(crate) ancount: u16,
-    /// TTL and address of the first answer, when there is one.
     pub(crate) a: Option<(u32, Ipv4Addr)>,
 }
 
@@ -42,7 +37,6 @@ pub(crate) fn be16(p: &[u8], at: usize) -> u16 {
     u16::from_be_bytes([p[at], p[at + 1]])
 }
 
-/// Decodes a reply whose question (if any) is the one `q` asked.
 pub(crate) fn decode(reply: &[u8], q: &[u8]) -> Reply {
     let (qdcount, ancount) = (be16(reply, 4), be16(reply, 6));
     let mut a = None;
@@ -65,7 +59,6 @@ pub(crate) fn decode(reply: &[u8], q: &[u8]) -> Reply {
     }
 }
 
-/// The reply of `map` to a fresh query for `name`.
 pub(crate) fn ask(map: &FakeDns, name: &str, qtype: u16) -> Reply {
     let q = query(7, name, qtype);
     decode(&crate::fakedns::answer(map, &q).expect("no reply"), &q)
@@ -131,7 +124,6 @@ async fn the_default_map_holds_sixty_thousand_names() {
 
 #[tokio::test(start_paused = true)]
 async fn an_evicted_address_is_not_reused_within_its_ttl() {
-    // Pool of 4: offsets 1 and 2 are the only ones handed out.
     let map = small(1, 4);
     let a = map.lookup_or_alloc("a.example").unwrap();
     let b = map.lookup_or_alloc("b.example").unwrap();

@@ -1,26 +1,3 @@
-//! Background programs: an agent's long-running commands (servers, daemons), each in a transient
-//! unit that outlives the call that started it.
-//!
-//! A program has less than an `exec` unit, because it keeps running while the user holds control
-//! and the control lock only gates *starting* an action. It must not be able to send input then
-//! (requirement 9 of docs/architecture/agent-computer.md), so it gets no desktop display (only, if
-//! asked, its own: `DISPLAY_WRAPPER`), no run directory and no `AF_UNIX` sockets, which shuts out
-//! the abstract X socket with a cookie copied by `exec`. Desktop mode (user-approved) gives it the
-//! desktop as `exec` has it, and the lock does not stop it once running. Its own PID namespace stops
-//! it signalling the desktop's processes or writing their `/proc/<pid>/mem`. Known leftovers: all
-//! of the home is read-write, Chromium profile included; an X fd passed from a live `exec` survives.
-//!
-//! Ports: loopback is not per-uid, so agents on a shared VM can reach each other's programs. The
-//! image's systemd lacks `BPF_FRAMEWORK`, so `SocketBindAllow` is not enforced. Binds are limited by
-//! the `ip_unprivileged_port_start` sysctl instead, which keeps every agent below
-//! [`PROGRAM_PORT_MIN`], and so off the egress relay and the daemon's ports, even while the daemon
-//! restarts. The kernel refuses a floor above the bottom of `ip_local_port_range`, so the
-//! ephemeral range moves above the program range first. [`PROGRAM_PORT_MAX`] is what agents are
-//! told, not a limit anything enforces.
-//!
-//! The unit's name carries the program's name, so the mapping survives a daemon restart. Units are
-//! never collected or restarted, and a cold boot simply leaves none; the logs live in the home.
-
 use std::io::Read;
 
 use serde_json::{json, Value};
@@ -37,37 +14,22 @@ use crate::host::{Cmd, HostError};
 use crate::shared;
 use crate::transport::{Transport, EGRESS_PROXY_PORT};
 
-/// Lowest port a program may bind, and the value the daemon writes to [`PORT_FLOOR_SYSCTL`].
 pub const PROGRAM_PORT_MIN: u16 = 41_000;
-/// Top of the range agents are told to use. Not enforced: the sysctl sets a floor only.
 pub const PROGRAM_PORT_MAX: u16 = 48_999;
-/// Most programs an agent has loaded, finished ones included. A start evicts finished ones to
-/// make room, so they cannot fill the cap.
 pub const MAX_PROGRAMS_PER_AGENT: usize = 5;
-/// The sysctl behind the port floor. It covers IPv4 and IPv6 despite its name.
 pub const PORT_FLOOR_SYSCTL: &str = "/proc/sys/net/ipv4/ip_unprivileged_port_start";
-/// The sysctl behind [`EPHEMERAL_PORT_RANGE`].
 pub const EPHEMERAL_RANGE_SYSCTL: &str = "/proc/sys/net/ipv4/ip_local_port_range";
-/// Ports the kernel picks for outgoing connections: above the programs' range, and never below the
-/// floor, which the kernel would refuse.
 const EPHEMERAL_PORT_RANGE: &str = "49000 60999";
 const EPHEMERAL_PORT_MIN: u16 = 49_000;
-/// Default `MemoryMax` of an agent's programs together. The per-unit default of 2G equals the
-/// whole guest, so one program could OOM it. This is the value on a guest of 2 GiB or less;
-/// `limits::scale_to_guest` raises it on a bigger guest. Like every limit it is a ceiling, not
-/// a reservation.
 pub(super) const DEFAULT_PROGRAM_MEMORY_MAX: &str = "768M";
 
-/// The daemon's default health port (`DEFAULT_PORT` in main.rs).
 const DAEMON_HEALTH_PORT: u16 = 4230;
 const _: () =
     assert!(EGRESS_PROXY_PORT < PROGRAM_PORT_MIN && DAEMON_HEALTH_PORT < PROGRAM_PORT_MIN);
 const _: () = assert!(PROGRAM_PORT_MAX < EPHEMERAL_PORT_MIN);
 
-/// Bytes of the random part of a unit name.
 const UNIT_RANDOM_BYTES: usize = 8;
 
-/// A validated `start_program`; `mode` says which display it gets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct StartProgram {
     name: String,
@@ -75,14 +37,10 @@ pub(super) struct StartProgram {
     mode: Mode,
 }
 
-/// What systemd says about a loaded program unit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum State {
-    /// Still has processes (or is starting or stopping).
     Running,
-    /// Ended with status 0.
     Exited,
-    /// Ended otherwise.
     Failed,
 }
 
@@ -96,7 +54,6 @@ impl State {
     }
 }
 
-/// One of an agent's loaded program units.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Program {
     pub(super) unit: String,
@@ -104,7 +61,6 @@ pub(super) struct Program {
     pub(super) state: State,
 }
 
-/// Validates `start_program`'s `[name, command]`, with `"true"` (own display) or `"desktop"`.
 pub(super) fn parse_start(args: &[String]) -> Result<StartProgram, DesktopError> {
     let (name, command, mode) = match args {
         [name, command] => (name, command, Mode::Plain),
@@ -137,12 +93,6 @@ fn parse_tail_lines(lines: &str) -> Result<i64, DesktopError> {
         .ok_or_else(|| bad_input("malformed input arguments"))
 }
 
-/// Moves the ephemeral range, writes the port floor, and reads both back, in that order because
-/// the kernel refuses a floor above the range. Called once at daemon startup, as root. An error
-/// means agents may bind low ports: the caller logs it, and `start_program` stays refused.
-///
-/// # Errors
-/// When a file cannot be written or read, or does not hold its value afterwards.
 pub fn raise_port_floor(floor_path: &str, range_path: &str) -> Result<(), DesktopError> {
     let failed =
         |path: &str, what: String| DesktopError::Policy(format!("port floor {path}: {what}"));
@@ -157,8 +107,6 @@ pub fn raise_port_floor(floor_path: &str, range_path: &str) -> Result<(), Deskto
     }
 }
 
-/// Whether both sysctls read back as [`raise_port_floor`] set them; the kernel separates the
-/// range's two values with a tab.
 fn ports_are_limited(floor_path: &str, range_path: &str) -> bool {
     let words = |path: &str| {
         std::fs::read_to_string(path)
@@ -177,9 +125,6 @@ pub(super) fn random_hex() -> Result<String, DesktopError> {
     Ok(hex::encode(bytes))
 }
 
-/// One line of `systemctl list-units --plain --no-legend`, `UNIT LOAD ACTIVE SUB DESCRIPTION...`,
-/// if it is a program unit under `prefix`. Anything else is ignored, so no other unit can be
-/// listed or stopped.
 fn parse_unit_line(prefix: &str, line: &str) -> Option<Program> {
     let mut words = line.split_whitespace();
     let unit = words.next()?;
@@ -201,7 +146,6 @@ fn parse_unit_line(prefix: &str, line: &str) -> Option<Program> {
     })
 }
 
-/// The finished units to clear before `name` can start: its own, then any others the cap needs.
 pub(super) fn units_to_clear(loaded: &[Program], name: &str) -> Result<Vec<String>, DesktopError> {
     if loaded
         .iter()
@@ -235,8 +179,6 @@ pub(super) fn json_output(value: &Value) -> InputOutput {
 }
 
 impl DesktopManager {
-    /// Runs one of the exact [`token_verify::input::CONTROL_FREE_KINDS`], with no look at the
-    /// display or the control lock.
     pub(super) async fn control_free_program_input(
         &self,
         id: &str,
@@ -255,9 +197,6 @@ impl DesktopManager {
         }
     }
 
-    /// Starts a program, unless its name is running or the agent is at the cap. Refused on the tcp
-    /// transport, where units stay `AF_UNIX`-only with no relay, and unless the port limits read
-    /// back, since a program could otherwise bind the relay's port.
     pub(super) async fn start_program(
         &self,
         id: &str,
@@ -291,7 +230,6 @@ impl DesktopManager {
         Ok(())
     }
 
-    /// Caps the slice and starts the program's unit.
     async fn launch_unit(&self, id: &str, program: &StartProgram) -> Result<(), DesktopError> {
         let (name, command) = (&program.name, &program.command);
         let shared = self.shared_agents.lock().unwrap().contains(id);
@@ -303,14 +241,12 @@ impl DesktopManager {
         if out.ok() {
             return Ok(());
         }
-        // The line holds the agent's command, and errors are logged.
         Err(DesktopError::CommandFailed {
             cmd: format!("systemd-run --unit={unit}"),
             status: out.status,
         })
     }
 
-    /// The agent's loaded program units; none after a cold boot, which is a normal answer.
     pub(super) async fn loaded_programs(&self, id: &str) -> Result<Vec<Program>, DesktopError> {
         let prefix = unit_prefix(id);
         let pattern = format!("{prefix}*.service");
@@ -327,7 +263,6 @@ impl DesktopManager {
         Ok(lines.filter_map(|l| parse_unit_line(&prefix, l)).collect())
     }
 
-    /// Stops a unit and unloads it: a stop can leave it failed, which would keep it listed.
     pub(super) async fn stop_unit(&self, unit: &str) -> Result<(), DesktopError> {
         let stop = Cmd::new("systemctl", ["stop", unit]);
         let out = self.host.run(&stop).await?;
@@ -337,7 +272,6 @@ impl DesktopManager {
                 status: out.status,
             });
         }
-        // Exits non-zero when the stop already unloaded it, which is the goal.
         self.host
             .run(&Cmd::new("systemctl", ["reset-failed", unit]))
             .await?;
@@ -353,8 +287,6 @@ impl DesktopManager {
         Ok(json_output(&json!({ "programs": programs })))
     }
 
-    /// Stops the agent's own program called `name`. Reaches only units named as its programs, so
-    /// never a desktop, an `exec` or another agent's program; an unknown name is refused.
     async fn stop_program(&self, id: &str, name: &str) -> Result<InputOutput, DesktopError> {
         let loaded = self.loaded_programs(id).await?;
         let named: Vec<&Program> = loaded.iter().filter(|p| p.name == name).collect();
@@ -367,23 +299,12 @@ impl DesktopManager {
         Ok(json_output(&json!({"name": name, "running": false})))
     }
 
-    /// Whether the agent has a running program unit. Read-only, for the runtime's
-    /// `ListAgentPrograms`; it needs no desktop, since a program outlives one.
-    ///
-    /// # Errors
-    /// On an invalid agent, or when the units cannot be listed.
     pub async fn agent_has_running_programs(&self, agent_id: &str) -> Result<bool, DesktopError> {
         let id = validate_agent(agent_id)?;
         let loaded = self.loaded_programs(&id).await?;
         Ok(loaded.iter().any(|p| p.state == State::Running))
     }
 
-    /// Stops all of an agent's programs; for runtime-initiated stops (idle, delete). An agent with
-    /// none is already done. Waits for a start in progress: run between its checks and its
-    /// `systemd-run`, this would miss the unit, and the program would outlive the stop.
-    ///
-    /// # Errors
-    /// On an invalid agent, or when a unit cannot be listed or stopped.
     pub async fn stop_all_programs(&self, agent_id: &str) -> Result<(), DesktopError> {
         let id = validate_agent(agent_id)?;
         let _guard = self.program_starts.lock().await;

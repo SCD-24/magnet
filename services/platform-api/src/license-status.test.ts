@@ -25,7 +25,6 @@ import type { FakeLicenseState } from './lease-harness.js';
 const URL_OK = 'https://license.example.test';
 const held = signToken(activePayload({ max_accounts: 3 }));
 
-/** readLicense over a fake pool. */
 function read(init: Partial<FakeLicenseState>, isAdmin: boolean, over: Partial<LicenseDeps> = {}) {
   const { pool, state } = fakeLicensePool(init);
   const deps: LicenseDeps = {
@@ -118,7 +117,6 @@ describe('readLicense: administrator', () => {
       ...{ state: 'active', reason: 'bound_elsewhere', maxAccounts: 3, lastRenewalOk: false },
       ...{ keyId: OTHER_KEY_ID, leaseKeyId: KEY_ID },
     });
-    // A rejection recorded for another key is not this key's.
     const network = activeRow(held, { last_error: 'unknown_key', last_error_key_id: KEY_ID });
     const value = await read({ lease: network }, true, { licenseKey: OTHER_KEY }).license;
     expect(value).toMatchObject({ state: 'active', keyId: OTHER_KEY_ID });
@@ -129,7 +127,6 @@ describe('readLicense: administrator', () => {
     const value = await read({ lease: activeRow(held) }, true, { licenseKey: 'mlx_typo' }).license;
     expect(value).toMatchObject({
       ...{ state: 'active', reason: 'malformed_key', maxAccounts: 3, leaseKeyId: KEY_ID },
-      // No request can be made with it, so the last success is not reported as a renewal.
       lastRenewalOk: null,
     });
     expect(value).not.toHaveProperty('keyId');
@@ -219,7 +216,6 @@ describe('readLicense: failures', () => {
   });
 });
 
-/** GET /v1/me body for a caller. */
 async function meBody(pool: pg.Pool, isAdmin: boolean): Promise<Record<string, unknown>> {
   const end = vi.fn();
   const res = { writeHead: vi.fn(), end } as unknown as ServerResponse;

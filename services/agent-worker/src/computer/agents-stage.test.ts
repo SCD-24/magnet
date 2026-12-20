@@ -37,7 +37,6 @@ describe('agents stage call site', () => {
       const computers: ComputerEraser = {
         eraseUserComputers: (user) => {
           calls.push(user);
-          // One call that leaves a VM, then no progress: the run stops.
           return answer instanceof Error
             ? Promise.reject(answer)
             : Promise.resolve(calls.length === 1 ? answer : { destroyed: 0, remaining: 1 });

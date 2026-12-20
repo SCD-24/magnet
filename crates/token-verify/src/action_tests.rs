@@ -1,5 +1,3 @@
-//! Unit tests for action-token verification.
-
 use action_hash::{action_hash_value, HashInput, KIND_TOOL_CALL};
 use exec_token::{
     body_hash, mint, mint_action, ActionClaims, Claims, Destination, KeySet, SigningKey,

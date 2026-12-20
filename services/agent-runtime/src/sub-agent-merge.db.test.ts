@@ -8,17 +8,11 @@ import type { WorkspaceClient, WorkspaceMergeAnswer } from './sub-agent-workspac
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const REPO = '~/code/app';
 const HEAD = 'c'.repeat(40);
 const TARGET = 'd'.repeat(40);
 
-/*
- * Every row is seeded under fresh ids and left in the `_test` database; nothing is deleted, as in
- * sub-agent-workspace-prepare.db.test.ts. Seeds take the migration lock in their own transaction,
- * and the activity runs while this file holds it on a session of its own.
- */
 describe.skipIf(!DATABASE_URL)('mergeSubAgentWorkspaces against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -38,14 +32,12 @@ describe.skipIf(!DATABASE_URL)('mergeSubAgentWorkspaces against postgres', () =>
     tenantB: ulid(),
   };
 
-  /** Run `fn` as `user` in a committed transaction that takes the migration lock first. */
   const tx = <T>(pool: pg.Pool, user: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     withUserContext(pool, user, async (c) => {
       await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
       return fn(c);
     });
 
-  /** Run the activity while this file holds the migration lock on its own admin session. */
   const locked = async <T>(fn: () => Promise<T>): Promise<T> => {
     const lock = await admin.connect();
     await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
@@ -83,7 +75,6 @@ describe.skipIf(!DATABASE_URL)('mergeSubAgentWorkspaces against postgres', () =>
       [p, task, user, ...at],
     );
 
-  /** A kept worktree sub-agent row; `ago` seconds old. */
   const addSub = (
     c: pg.PoolClient,
     s: { id: string; user: string; agent: string; plan: string; task: string | null },

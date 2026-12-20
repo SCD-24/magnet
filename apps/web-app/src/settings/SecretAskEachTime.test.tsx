@@ -112,7 +112,6 @@ describe('SecretAskEachTime', () => {
     const { reload } = setup(ON);
     await toggle();
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
-    // The list is read again and the secret is still on (the write was undone elsewhere).
     reload({ ...ON });
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
   });

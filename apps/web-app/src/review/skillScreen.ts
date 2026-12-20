@@ -1,20 +1,7 @@
-/**
- * A small fixed screen over skill text, in the spirit of the brain's screen
- * (services/memory-engine/src/brain/screen.ts). It lists a few well-known unsafe
- * habits so a reviewer notices them. It is NOT a security boundary: it only reads
- * text, it can be dodged by rewording, and a clean result does not mean safe.
- * Pure.
- */
-
-/** One unsafe habit found in the text. */
 export interface SkillWarning {
-  /** Stable id of the pattern that matched. */
   readonly id: string;
-  /** Plain-words label for the reviewer. */
   readonly label: string;
-  /** The line that matched, trimmed. */
   readonly line: string;
-  /** 1-based line number. */
   readonly lineNumber: number;
 }
 
@@ -24,7 +11,6 @@ interface ScreenPattern {
   readonly test: RegExp;
 }
 
-/** The fixed list. Each regex is run against one line at a time. */
 const PATTERNS: readonly ScreenPattern[] = [
   {
     id: 'tls-off',
@@ -58,11 +44,6 @@ const PATTERNS: readonly ScreenPattern[] = [
   },
 ];
 
-/**
- * Screen skill text against the fixed list of unsafe patterns.
- * @param text - the skill text to read.
- * @returns one warning per line per matching pattern, in text order.
- */
 export function screenSkillText(text: string): SkillWarning[] {
   const warnings: SkillWarning[] = [];
   text.split('\n').forEach((raw, index) => {

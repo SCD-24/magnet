@@ -38,7 +38,6 @@ type Result = {
   deployment?: { evalStatus?: string };
 };
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('setAgentToolsTx (requires DATABASE_URL)', () => {
   const user = unique();
   const other = unique();
@@ -139,7 +138,6 @@ describe.skipIf(!hasDb)('setAgentToolsTx (requires DATABASE_URL)', () => {
     expect(await codeOf(setTools(id, [grant('t1', actions)], { acknowledge: true }))).toBe(
       Code.InvalidArgument,
     );
-    // 20 grants holding exactly the agent's budget: 3 at 32 actions, 7 at 2 and 10 at 1.
     const sizes = [...Array(3).fill(MAX_ACTIONS), ...Array(7).fill(2), ...Array(10).fill(1)];
     const atLimit = sizes.map((n: number, i) => grant(`x${i}`, actions.slice(0, n)));
     expect(atLimit).toHaveLength(MAX_TOOLS);

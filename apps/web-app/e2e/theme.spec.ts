@@ -46,7 +46,6 @@ test('choosing Dark sets data-theme on <html> and survives a reload', async ({ p
     .toBe('dark');
 
   await page.reload();
-  // The reload keeps the settings page open; the chat header is behind it.
   await expect(page).toHaveURL(/\/settings\/appearance$/);
   await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
   await expect(html(page)).toHaveAttribute('data-theme', 'dark');

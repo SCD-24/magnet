@@ -1,6 +1,3 @@
-//! The retention sweep of released objects against a real database: `delete_after` from the
-//! database clock, `computer.users_with_due_releases`, and `discard_release` under `lock_user`.
-//! The object store is a map, so the tests can see what was deleted and when.
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,14 +14,12 @@ use tokio::sync::Notify;
 use super::writes::released;
 use super::*;
 
-/// Objects by key, each of `size` bytes. A delete can fail, hang, count itself, or stop at a gate.
 pub(super) struct Bucket {
     size: i64,
     pub(super) keys: Mutex<HashSet<String>>,
     pub(super) deletes: AtomicUsize,
     fail: Mutex<bool>,
     hang: Mutex<bool>,
-    /// Every delete is refused for good (a 403): the store did nothing and has nothing in flight.
     refuse: Mutex<bool>,
     gate: Option<(Arc<Notify>, Arc<Notify>)>,
 }
@@ -79,7 +74,7 @@ impl ObjectStore for Bucket {
         }
         let hang = *self.hang.lock().unwrap();
         if hang {
-            std::future::pending::<()>().await; // an object store that never answers
+            std::future::pending::<()>().await;
         }
         if *self.fail.lock().unwrap() {
             return Err("object store answered 500".into());
@@ -99,12 +94,10 @@ fn files(e: &Env, bucket: &Arc<Bucket>) -> SharedFiles {
     )
 }
 
-/// The VM's upload of content `n`: the object is in the bucket.
 fn write_object(bucket: &Bucket, c: &Caller, n: u8) {
     bucket.keys.lock().unwrap().insert(key_of(c, n));
 }
 
-/// Whether the release row of `key` is marked `delete_attempted_at` (an unclear delete).
 async fn attempted(e: &Env, user: &str, key: &str) -> bool {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     let marked = sqlx::query_scalar(
@@ -120,7 +113,6 @@ async fn attempted(e: &Env, user: &str, key: &str) -> bool {
     marked
 }
 
-/// Moves the `delete_attempted_at` mark of `user`'s rows `secs` into the past.
 async fn age_mark(e: &Env, user: &str, secs: i64) {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     sqlx::query(
@@ -136,7 +128,6 @@ async fn age_mark(e: &Env, user: &str, secs: i64) {
     tx.commit().await.unwrap();
 }
 
-/// Writes `a.txt` with content `n`, as the VM would: the object is uploaded, then committed.
 async fn write(svc: &SharedFiles, bucket: &Bucket, c: &Caller, n: u8, version: Option<i32>) {
     bucket
         .keys
@@ -152,7 +143,6 @@ fn key_of(c: &Caller, n: u8) -> String {
     format!("shared/{}/{}/{}", c.user_id, c.agent_id, sha(n))
 }
 
-/// Moves every release row of `user` `secs` into the past, as if that much time had gone by.
 pub(super) async fn age(e: &Env, user: &str, secs: i64) {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     sqlx::query(
@@ -168,8 +158,6 @@ pub(super) async fn age(e: &Env, user: &str, secs: i64) {
     tx.commit().await.unwrap();
 }
 
-/// The real store, but listing only one user: the tests share a database and run in parallel, so
-/// a sweep must not pick up another test's aged rows.
 struct OnlyUser<'a>(&'a PgStore, &'a str);
 
 #[async_trait]
@@ -209,9 +197,6 @@ pub(super) async fn sweep(
     )
     .await
     .unwrap();
-    // Each test has its own user, so nobody else holds this user's lock: a `busy` here is a lock
-    // that an earlier discard of this test did not release, and it would show up as a missing
-    // `deleted` somewhere else (#1455 flake). Fail at the cause.
     assert_eq!(report.busy, 0, "the user's lock was still held: {report:?}");
     report
 }
@@ -243,10 +228,8 @@ async fn delete_after_is_the_database_clock_plus_seven_days_and_a_second_release
     };
     let secs = window(c.user_id.clone()).await;
     assert_eq!(RELEASE_WINDOW_SECS, 604_800);
-    // The window in the migration and the constant in the code are the same number.
     assert_eq!(secs, RELEASE_WINDOW_SECS);
 
-    // Releasing key 1 again (write it back, then replace it) moves both times forward.
     age(&e, &c.user_id, 3_600).await;
     write(&svc, &bucket, &c, 1, Some(2)).await;
     write(&svc, &bucket, &c, 3, Some(3)).await;
@@ -273,7 +256,6 @@ async fn an_object_is_there_at_the_window_minus_a_minute_and_gone_at_the_window_
     let c = caller(&e).await;
     let bucket = Arc::new(Bucket::new(10));
     let svc = files(&e, &bucket);
-    // The paths of one writer, VM sync: an overwrite and a delete.
     write(&svc, &bucket, &c, 1, Some(0)).await;
     write(&svc, &bucket, &c, 2, Some(1)).await;
     svc.delete(&c, "a.txt", Some(2)).await.unwrap();
@@ -301,7 +283,6 @@ async fn a_key_referenced_again_keeps_its_object_and_loses_its_release_row() {
     let svc = files(&e, &bucket);
     write(&svc, &bucket, &c, 1, Some(0)).await;
     svc.delete(&c, "a.txt", Some(1)).await.unwrap();
-    // The same bytes come back at another path before the sweep.
     svc.commit(&c, "b.txt", &sha(1), 10, "", Some(0))
         .await
         .unwrap();
@@ -355,8 +336,6 @@ async fn a_delete_that_never_answers_is_given_up_before_the_lock_can_expire_and_
         .discard_release(&c.user_id, &key, bucket.as_ref(), 0)
         .await
         .unwrap_err();
-    // Real time: the sweep's own limit (10 s) ends it, well before the server's 20 s idle cap
-    // could free the lock under a delete that is still running.
     assert!(
         matches!(err, SharedError::Backend(_)),
         "a timed-out delete is a failure: {err:?}"
@@ -370,7 +349,6 @@ async fn a_delete_that_never_answers_is_given_up_before_the_lock_can_expire_and_
     assert!(bucket.has(&key), "the object was not deleted");
     assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
 
-    // The lock went with the rolled-back transaction: once the mark has settled, the next run deletes and removes the row.
     *bucket.hang.lock().unwrap() = false;
     age_mark(&e, &c.user_id, DELETE_SETTLE_SECS + 1).await;
     assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
@@ -378,8 +356,6 @@ async fn a_delete_that_never_answers_is_given_up_before_the_lock_can_expire_and_
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
 }
 
-/// #1450: a delete with no clear result may still be carried out by the store afterwards, with no
-/// lock held. Until a later run gets a clear result for the key, a commit must not point a row at it.
 async fn commit_is_refused_after_an_unclear_delete(unclear: impl Fn(&Bucket, bool)) {
     let Some(e) = env().await else { return };
     let c = caller(&e).await;
@@ -398,11 +374,9 @@ async fn commit_is_refused_after_an_unclear_delete(unclear: impl Fn(&Bucket, boo
         .unwrap_err();
     assert!(matches!(err, SharedError::Backend(_)), "{err:?}");
     assert!(bucket.has(&key), "the HEAD would still find the object");
-    // The mark was committed, not rolled back with the failed call, and the row stays.
     assert!(attempted(&e, &c.user_id, &key).await);
     assert_eq!(released(&e, &c.user_id).await, vec![key.clone()]);
 
-    // A commit of the same bytes must not be accepted on that HEAD: it is told to upload again.
     let refused = svc
         .commit(&c, "b.txt", &sha(1), bucket.size, "", Some(0))
         .await
@@ -414,7 +388,6 @@ async fn commit_is_refused_after_an_unclear_delete(unclear: impl Fn(&Bucket, boo
         "no live row points at an object a late DELETE may remove"
     );
 
-    // A later run gets a clear result: row and mark go, and a commit after a fresh upload works.
     unclear(&bucket, false);
     age_mark(&e, &c.user_id, DELETE_SETTLE_SECS + 1).await;
     assert_eq!(sweep(&e, &bucket, &c.user_id).await.deleted, 1);
@@ -435,8 +408,6 @@ async fn a_commit_is_refused_while_a_failed_delete_is_unconfirmed() {
     commit_is_refused_after_an_unclear_delete(|b, on| *b.fail.lock().unwrap() = on).await;
 }
 
-/// A clear refusal (a 4xx) means nothing was deleted and nothing is in flight: no mark, and the
-/// commit still works.
 #[tokio::test]
 async fn a_clear_refusal_leaves_no_mark_and_commits_still_work() {
     let Some(e) = env().await else { return };
@@ -457,8 +428,6 @@ async fn a_clear_refusal_leaves_no_mark_and_commits_still_work() {
         .unwrap();
 }
 
-/// F1 of the #1451 review: the mark is committed before the request leaves, so a sweep that dies
-/// during the delete (its transaction dropped, nothing committed) still leaves the key refused.
 #[tokio::test]
 async fn a_sweep_that_dies_during_the_delete_still_leaves_the_mark() {
     let Some(e) = env().await else { return };
@@ -478,8 +447,8 @@ async fn a_sweep_that_dies_during_the_delete_still_leaves_the_mark() {
         let (user, key) = (c.user_id.clone(), key.clone());
         async move { store.discard_release(&user, &key, bucket.as_ref(), 0).await }
     });
-    entered.notified().await; // inside the delete, holding lock_user
-    discard.abort(); // the process dies: the transaction is dropped and rolled back
+    entered.notified().await;
+    discard.abort();
     let _ = discard.await;
 
     assert!(
@@ -495,8 +464,6 @@ async fn a_sweep_that_dies_during_the_delete_still_leaves_the_mark() {
     assert_eq!(refused, SharedError::ObjectMissing);
 }
 
-/// F2 of the #1451 review: a clear result right after an unclear one must not drop the mark while
-/// the first DELETE (signed for 300 s) may still arrive.
 #[tokio::test]
 async fn a_young_mark_survives_a_clear_result_and_a_settled_one_does_not() {
     let Some(e) = env().await else { return };
@@ -535,8 +502,6 @@ async fn a_young_mark_survives_a_clear_result_and_a_settled_one_does_not() {
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
 }
 
-/// An early return of `discard_release` frees the user's lock before it returns: the next key of
-/// the same user, in the same run, is not found `Busy` by its own predecessor (#1455).
 #[tokio::test]
 async fn an_unsettled_key_does_not_hold_the_users_lock_against_the_next_key() {
     let Some(e) = env().await else { return };
@@ -551,8 +516,6 @@ async fn an_unsettled_key_does_not_hold_the_users_lock_against_the_next_key() {
         svc.delete(&c, path, Some(1)).await.unwrap();
     }
     age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
-    // The first key to be tried carries a fresh mark (an earlier unclear attempt), so it is
-    // `Unsettled` and returns early; the second is clean and due.
     let (first, second) = (key_of(&c, 1), key_of(&c, 2));
     let mut tx = scoped(&e.admin, "platform_api_files", &c.user_id).await;
     sqlx::query(
@@ -583,7 +546,6 @@ async fn a_user_with_a_busy_lock_is_skipped_and_the_sweep_does_not_wait() {
     svc.delete(&c, "a.txt", Some(1)).await.unwrap();
     age(&e, &c.user_id, RELEASE_WINDOW_SECS + 60).await;
 
-    // Another writer of this user holds the lock.
     let mut writer = scoped(&e.admin, "platform_api_files", &c.user_id).await;
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('shared_file_quota:' || $1::text, 0))",
@@ -675,7 +637,7 @@ async fn a_commit_that_waits_on_the_sweep_finds_the_object_gone_and_writes_no_ro
         let (user, key) = (c.user_id.clone(), key.clone());
         async move { store.discard_release(&user, &key, bucket.as_ref(), 0).await }
     });
-    entered.notified().await; // inside delete_object, holding lock_user
+    entered.notified().await;
     let commit = tokio::spawn({
         let (svc, c) = (svc.clone(), c.clone());
         async move { svc.commit(&c, "b.txt", &sha(1), 10, "", Some(0)).await }
@@ -697,11 +659,6 @@ async fn a_commit_that_waits_on_the_sweep_finds_the_object_gone_and_writes_no_ro
     );
 }
 
-// ---- R10 of #1430: one test per writer path, each at the window minus and plus a minute. ----
-
-/// The files tool's write: a new object under `shared/<user>/<ulid>` replaces the stored file at
-/// `a.txt` (`FileStore::write`, the call `files@1:write` makes). Returns what the tool would
-/// discard inline.
 async fn tool_overwrite(e: &Env, bucket: &Bucket, c: &Caller) -> Option<String> {
     let key = format!("shared/{}/{}", c.user_id, ulid());
     bucket.keys.lock().unwrap().insert(key.clone());
@@ -719,9 +676,6 @@ async fn tool_overwrite(e: &Env, bucket: &Bucket, c: &Caller) -> Option<String> 
     e.store.write(c, &write).await.unwrap().discard
 }
 
-/// A content-addressed file made by VM sync, then dropped by the files tool (overwritten, or
-/// removed with `remove`). The inline discard skips such a key, so only the window protects it:
-/// still there at the window minus a minute, gone at the window plus a minute.
 async fn content_addressed_file_dropped_by_the_files_tool(remove: bool) {
     let Some(e) = env().await else { return };
     let c = caller(&e).await;
@@ -750,7 +704,6 @@ async fn content_addressed_file_dropped_by_the_files_tool(remove: bool) {
     assert_eq!((early.users, early.deleted, early.kept), (0, 0, 0));
     assert!(bucket.has(&ca));
     assert!(released(&e, &c.user_id).await.contains(&ca));
-    // The window is checked again per key, not only when the users are listed.
     assert_eq!(
         e.store.due_releases(&c.user_id, 50).await.unwrap(),
         Vec::<String>::new()
@@ -783,8 +736,6 @@ async fn t2_a_files_tool_delete_of_a_vm_synced_file_keeps_the_object_for_the_win
     content_addressed_file_dropped_by_the_files_tool(true).await;
 }
 
-/// The sweep, listing only `user`, with `extra` added to the keys it finds due: a row the
-/// database would refuse to hold, as a bug elsewhere might leave one.
 struct WithExtraKey<'a>(OnlyUser<'a>, String);
 
 #[async_trait]
@@ -808,15 +759,12 @@ impl ReleaseStore for WithExtraKey<'_> {
     }
 }
 
-/// The platform API's release statement (`RELEASE_SQL`, `packages/db/src/shared-files-core.ts`,
-/// `recordRelease`), copied verbatim: nothing in Rust writes `<user>/<ulid>` keys.
 const WEB_RELEASE_SQL: &str =
     "INSERT INTO computer.shared_object_release (user_id, object_key, released_at)
   VALUES ($1, $2, clock_timestamp())
   ON CONFLICT (user_id, object_key) DO UPDATE
     SET released_at = EXCLUDED.released_at, delete_after = EXCLUDED.delete_after";
 
-/// Releases `key` as the web writer does, in a transaction as `platform_api_files`.
 async fn web_release(e: &Env, user: &str, key: &str) {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     sqlx::query(WEB_RELEASE_SQL)
@@ -859,7 +807,6 @@ async fn t5_another_users_web_key_is_refused_and_never_reaches_the_store() {
     let other_key = format!("{}/{}", ulid(), ulid());
     bucket.keys.lock().unwrap().insert(other_key.clone());
 
-    // The table refuses such a row to begin with (migration 0305's CHECK) ...
     let mut tx = scoped(&e.admin, "platform_api_files", &c.user_id).await;
     let insert = sqlx::query(WEB_RELEASE_SQL)
         .bind(&c.user_id)
@@ -869,7 +816,6 @@ async fn t5_another_users_web_key_is_refused_and_never_reaches_the_store() {
     assert!(insert.is_err(), "the key of another user is not accepted");
     tx.rollback().await.unwrap();
 
-    // ... and the sweep refuses it too if one ever came back from the store.
     let own = format!("{}/{}", c.user_id, ulid());
     bucket.keys.lock().unwrap().insert(own.clone());
     web_release(&e, &c.user_id, &own).await;
@@ -901,11 +847,10 @@ async fn t9_an_overwrite_releases_a_key_another_path_still_uses_and_the_sweep_ke
     let bucket = Arc::new(Bucket::new(10));
     let svc = files(&e, &bucket);
     write(&svc, &bucket, &c, 1, Some(0)).await;
-    // The same bytes at a second path: both rows hold the one object.
     svc.commit(&c, "b.txt", &sha(1), 10, "", Some(0))
         .await
         .unwrap();
-    write(&svc, &bucket, &c, 2, Some(1)).await; // a.txt moves on to other bytes
+    write(&svc, &bucket, &c, 2, Some(1)).await;
     let shared = key_of(&c, 1);
     assert_eq!(released(&e, &c.user_id).await, vec![shared.clone()]);
 
@@ -921,9 +866,6 @@ async fn t9_an_overwrite_releases_a_key_another_path_still_uses_and_the_sweep_ke
     assert_eq!(released(&e, &c.user_id).await, Vec::<String>::new());
 }
 
-/// Whether nobody holds the user's quota lock: tried from another connection, so a transaction
-/// that returned early and was only dropped (a pooled sqlx transaction rolls back later) shows
-/// up as `false`.
 async fn lock_is_free(e: &Env, user: &str) -> bool {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     let free: bool = sqlx::query_scalar(
@@ -937,15 +879,13 @@ async fn lock_is_free(e: &Env, user: &str) -> bool {
     free
 }
 
-/// #1461 follow-up: every writer that returns early with the user's lock taken (a stale version,
-/// a missing file) must end its transaction, so the user's next lock taker is not told `Busy`.
 #[tokio::test]
 async fn a_refused_write_of_any_writer_leaves_the_users_lock_free() {
     let Some(e) = env().await else { return };
     let c = caller(&e).await;
     let bucket = Arc::new(Bucket::new(10));
     let svc = files(&e, &bucket);
-    write(&svc, &bucket, &c, 1, Some(0)).await; // a.txt at version 1
+    write(&svc, &bucket, &c, 1, Some(0)).await;
     write_object(&bucket, &c, 2);
     let user = c.user_id.as_str();
 

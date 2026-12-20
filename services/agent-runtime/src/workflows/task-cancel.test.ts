@@ -1,10 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-/*
- * cancelEnd without a Temporal server (#1476): the SDK's `patched`, `isCancellation`,
- * `workflowInfo` and the activity proxy are stubbed, so what is checked is which cancellations
- * record the task as cancelled, and with what reason.
- */
 const sdk = vi.hoisted(() => ({
   patches: new Set<string>(),
   parent: undefined as { workflowId: string } | undefined,

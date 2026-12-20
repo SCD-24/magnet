@@ -1,10 +1,8 @@
 import { MenuItem, MenuShell, type MenuCloseReason } from './AgentContextMenu';
 import { leadMenuLabel, type MemberView } from './roomMembersModel';
 
-/** Props of RoomMemberMenu. */
 export interface RoomMemberMenuProps {
   view: MemberView;
-  /** Members in the room; the lead of a 2+ member room cannot be cleared. */
   memberCount: number;
   x: number;
   y: number;
@@ -28,11 +26,6 @@ function LeadItem({
   return <MenuItem label={label} onChoose={choose(() => onSetLead(next))} />;
 }
 
-/**
- * The row menu of a member: lead, wake mode and removal. Removing the lead promotes another member.
- * @param props - the member, the menu position and the actions.
- * @returns the menu popover.
- */
 export function RoomMemberMenu(props: RoomMemberMenuProps) {
   const { view, memberCount, x, y, onSetLead, onToggleWake, onRemove, onClose } = props;
   const choose: Choose = (action) => () => {

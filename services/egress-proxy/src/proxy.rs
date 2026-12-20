@@ -1,14 +1,3 @@
-//! Absolute-form HTTP forward proxy enforcing execution tokens.
-//!
-//! Failure statuses: policy refusals are 403 `{"reason": ...}` (including
-//! `destination_private` and `credential_host_mismatch`); a credential store
-//! failure is 502 `credential_unavailable` (fail closed); an upstream timeout
-//! is 504 `upstream_timeout`; an oversized upstream response is 502
-//! `response_too_large`; `CONNECT` is 405; relative request targets are 400.
-//! The guest-VM listener (CONNECT tunnels, no credentials) lives in `vm_serve`;
-//! `vm_intercept` terminates TLS for VM users' hosts that have a secret;
-//! `vm_tls` lets only computer-runtime onto that listener, over mTLS.
-
 use std::collections::{HashMap, HashSet};
 #[cfg(test)]
 use std::net::SocketAddr;
@@ -82,83 +71,40 @@ pub use caller::Caller;
 pub(crate) use vm_serve::serve_vm;
 pub use vm_tls::{serve_vm_mtls, vm_tls_acceptor};
 
-/// Default proxy listen port (`PORT_PROXY`).
 pub const DEFAULT_PROXY_PORT: u16 = 4212;
-/// Env var with the comma-separated read-only host allowlist.
 pub const ALLOWLIST_ENV: &str = "EGRESS_READONLY_ALLOWLIST";
-/// Env var with the comma-separated `host:port` private destination allowlist.
 pub const PRIVATE_ALLOWLIST_ENV: &str = "EGRESS_PRIVATE_HOST_ALLOWLIST";
-/// Env var with the comma-separated `host:port` private allowlist of the VM path.
 pub const VM_PRIVATE_ALLOWLIST_ENV: &str = "EGRESS_VM_PRIVATE_HOST_ALLOWLIST";
-/// Env var with the absolute path of a PEM file of extra upstream root CAs.
 pub const EXTRA_CA_ENV: &str = "EGRESS_EXTRA_CA_CERTS";
-/// Env var with the connect timeout in milliseconds.
 pub const CONNECT_TIMEOUT_ENV: &str = "EGRESS_CONNECT_TIMEOUT_MS";
-/// Env var with the total upstream budget in milliseconds (all redirect hops
-/// and the relayed body together, not per hop). Callers must keep their own
-/// deadline strictly above this (connector-runner reads the same env name and
-/// uses it + 2 s) so the proxy answers first with its own reason.
 pub const UPSTREAM_TIMEOUT_ENV: &str = "EGRESS_UPSTREAM_TIMEOUT_MS";
-/// Env var with the maximum relayed response size in bytes.
 pub const MAX_RESPONSE_ENV: &str = "EGRESS_MAX_RESPONSE_BYTES";
-/// Env var with `handle=host` credential host pins.
 pub const CRED_PINS_ENV: &str = "EGRESS_CRED_HOST_PINS";
-/// Env var with the keep-alive idle / header read timeout in milliseconds.
 pub const IDLE_TIMEOUT_ENV: &str = "EGRESS_IDLE_TIMEOUT_MS";
-/// Default idle / header read timeout.
 const DEFAULT_IDLE_TIMEOUT_MS: u64 = 60_000;
-/// Default connect timeout.
 const DEFAULT_CONNECT_TIMEOUT_MS: u64 = 5_000;
-/// Default total upstream budget. Callers' deadlines must stay strictly above
-/// it (connector-runner's `web_fetch` uses it + 2 s).
 const DEFAULT_UPSTREAM_TIMEOUT_MS: u64 = 20_000;
-/// Default response size cap (5 MiB).
 const DEFAULT_MAX_RESPONSE_BYTES: u64 = 5 * 1024 * 1024;
-/// Largest request body accepted (it is buffered to check `bh`).
 const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
-/// Pause after an `accept` error.
 const ACCEPT_BACKOFF: Duration = Duration::from_millis(100);
 
-/// Start of any PEM block.
 const PEM_BEGIN: &str = "-----BEGIN ";
-/// Label of the only PEM block `EGRESS_EXTRA_CA_CERTS` may hold.
 const CERT_LABEL: &str = "CERTIFICATE-----";
 
-/// Egress hardening settings.
 #[derive(Clone)]
 pub struct ProxyConfig {
-    /// Connect timeout.
     pub connect_timeout: Duration,
-    /// Total budget for one proxied request: all followed redirect hops and
-    /// relaying the body share this single deadline. Callers must keep their
-    /// own deadline strictly above it (connector-runner uses it + 2 s margin).
     pub upstream_timeout: Duration,
-    /// Largest response body relayed.
     pub max_response_bytes: u64,
-    /// Exact `host:port` entries allowed to be private.
     pub private_allowlist: HashSet<String>,
-    /// Credential handle → the only host it may be sent to (lower-case).
     pub cred_pins: HashMap<String, String>,
-    /// Name lookup (injectable; tests never use real DNS).
     pub lookup: Arc<dyn HostLookup>,
-    /// Time a connection may sit without delivering a complete request head
-    /// (also closes idle keep-alive connections).
     pub idle_timeout: Duration,
-    /// Guest-VM listener settings.
     pub vm: VmConfig,
-    /// Exact `host:port` entries the VM path may reach privately, read from
-    /// `EGRESS_VM_PRIVATE_HOST_ALLOWLIST` (`EGRESS_PRIVATE_HOST_ALLOWLIST` does
-    /// not apply); empty unless set.
     pub vm_private_allowlist: HashSet<String>,
-    /// Roots trusted by every upstream client in addition to the built-in web
-    /// roots, read from `EGRESS_EXTRA_CA_CERTS`; empty unless set.
     pub extra_ca_roots: Vec<CertificateDer<'static>>,
-    /// Test only: VM traffic to this name is dialed at this address once
-    /// every policy check passed (loopback test upstreams sit on random ports).
     #[cfg(test)]
     pub vm_test_route: Option<(String, SocketAddr)>,
-    /// Test only: extra root (PEM) the VM egress clients trust, for the local
-    /// TLS upstream.
     #[cfg(test)]
     pub vm_test_upstream_root: Option<Vec<u8>>,
 }
@@ -194,12 +140,6 @@ fn positive(get: &dyn Fn(&str) -> Option<String>, key: &str, default: u64) -> Re
     }
 }
 
-/// Loads the certificates of the PEM file at `path`.
-///
-/// # Errors
-/// Fails if the file cannot be read, holds a PEM block that is not a
-/// certificate (a private key above all), or holds no certificate. Messages
-/// never include file contents.
 fn load_extra_roots(path: &str) -> Result<Vec<CertificateDer<'static>>, String> {
     let pem = std::fs::read_to_string(path).map_err(|e| format!("cannot read {path}: {e}"))?;
     let foreign = pem
@@ -222,18 +162,10 @@ fn load_extra_roots(path: &str) -> Result<Vec<CertificateDer<'static>>, String> 
 }
 
 impl ProxyConfig {
-    /// Reads the configuration from the process environment.
-    ///
-    /// # Errors
-    /// Fails on a malformed value (the service must not start).
     pub fn from_env() -> Result<Self, String> {
         Self::from_vars(&|k| std::env::var(k).ok())
     }
 
-    /// Reads the configuration through `get`.
-    ///
-    /// # Errors
-    /// Fails on a malformed value.
     pub fn from_vars(get: &dyn Fn(&str) -> Option<String>) -> Result<Self, String> {
         let connect = positive(get, CONNECT_TIMEOUT_ENV, DEFAULT_CONNECT_TIMEOUT_MS)?;
         let upstream = positive(get, UPSTREAM_TIMEOUT_ENV, DEFAULT_UPSTREAM_TIMEOUT_MS)?;
@@ -264,11 +196,6 @@ impl ProxyConfig {
         })
     }
 
-    /// Roots an upstream client trusts: the bundled web roots, `extra_ca_roots`
-    /// and, on the VM path in tests, the local upstream's root.
-    ///
-    /// # Errors
-    /// Fails if rustls refuses one of the added roots.
     pub(crate) fn upstream_roots(&self, vm: bool) -> Result<RootCertStore, rustls::Error> {
         let mut roots = http_client::web_roots();
         let test_root = if vm { vm_serve::test_root(self) } else { None };
@@ -299,8 +226,6 @@ impl ProxyConfig {
 }
 
 impl ProxyConfig {
-    /// Turns TLS interception off, for a proxy with no Vault store: it has no
-    /// secrets to inject. Returns true if a CA was configured and is dropped.
     pub fn disable_interception(&mut self) -> bool {
         self.vm.ca.take().is_some()
     }
@@ -321,7 +246,6 @@ impl ProxyConfig {
     }
 }
 
-/// Shared proxy state.
 pub struct ProxyState {
     keys: Arc<KeyState>,
     replay: ReplayCache,
@@ -334,11 +258,6 @@ pub struct ProxyState {
 }
 
 impl ProxyState {
-    /// Creates state sharing `keys` with the gRPC publisher, with default
-    /// limits and no private destinations.
-    ///
-    /// # Panics
-    /// Panics if the HTTP client cannot be built.
     #[must_use]
     pub fn new(
         keys: Arc<KeyState>,
@@ -348,10 +267,6 @@ impl ProxyState {
         Self::with_config(keys, creds, allowlist, ProxyConfig::default())
     }
 
-    /// Creates state with explicit hardening settings.
-    ///
-    /// # Panics
-    /// Panics if the HTTP client cannot be built.
     #[must_use]
     pub fn with_config(
         keys: Arc<KeyState>,
@@ -374,8 +289,6 @@ impl ProxyState {
         }
     }
 
-    /// Parses a comma-separated host list (exact match ignoring case and one
-    /// trailing dot).
     #[must_use]
     pub fn parse_allowlist(raw: &str) -> HashSet<String> {
         raw.split(',')
@@ -402,8 +315,6 @@ async fn tokenless(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pr
     }
 }
 
-/// True if the credential handle is pinned to a different host than the
-/// token's destination (checked before any credential store access).
 fn pin_mismatch(state: &ProxyState, handle: &str, host: &str) -> bool {
     state
         .cred_pins
@@ -411,26 +322,8 @@ fn pin_mismatch(state: &ProxyState, handle: &str, host: &str) -> bool {
         .is_some_and(|pin| normalize_host(pin) != normalize_host(host))
 }
 
-/// The `sub` of a token the Guard signs for itself (MCP introspection): no agent behind it.
 const SYSTEM_SUBJECT: &str = "00000000000000000000000000";
 
-/// Whether the agent the token was signed for may use the user secret `claims.cred` names: the
-/// host's route for that handle must be for all agents or list `claims.sub` (the gate of
-/// [`crate::vm::route_select::eligible`]), and the token's path must lie under one of the route's
-/// path prefixes ([`path_within_prefixes`], the VM path's matcher): the Guard checks both before it
-/// signs, and this is the second check. Only a `user.` handle is checked; `conn.` handles and the
-/// Guard's own tokens are not. A user handle with no route on the host fails closed, and so does an
-/// index that cannot be read.
-///
-/// # Errors
-/// `NotAttached` when the route does not list the agent, `PrefixMismatch` when the path is outside
-/// the route's prefixes, `NotOwned` when the host has no such
-/// route; the store's error otherwise.
-///
-/// Windows are deliberately not checked here (README, Secret windows). This check uses plain
-/// `eligible`, so it ignores `ask_each_time`: the token path relies on the Guard's `window_gate`
-/// (per task, on any VM) before it signs the token. The Guard is the only token minter; do not
-/// mint tokens elsewhere without the same window check.
 async fn check_attached(state: &ProxyState, claims: &Claims) -> Result<(), CredError> {
     if !claims.cred.starts_with(USER_HANDLE_PREFIX) || claims.sub == SYSTEM_SUBJECT {
         return Ok(());
@@ -509,7 +402,6 @@ async fn dispatch(state: &ProxyState, parts: Parts, body: Bytes) -> Response<Pro
     }
 }
 
-/// Handles one proxied request.
 pub async fn handle(state: Arc<ProxyState>, req: Request<Incoming>) -> Response<ProxyBody> {
     if req.method() == Method::CONNECT {
         return json_reason(StatusCode::METHOD_NOT_ALLOWED, "connect_not_supported");
@@ -524,7 +416,6 @@ pub async fn handle(state: Arc<ProxyState>, req: Request<Incoming>) -> Response<
     }
 }
 
-/// Accepts connections on the service listener forever.
 pub async fn serve(listener: TcpListener, state: Arc<ProxyState>) {
     vm_serve::serve_service(listener, state).await;
 }

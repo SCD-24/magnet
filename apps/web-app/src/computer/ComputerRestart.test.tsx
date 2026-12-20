@@ -218,7 +218,6 @@ describe('ComputerRestart', () => {
   });
 });
 
-/** Declaration body of the computer.css rule whose selector is exactly `selector`. */
 function cssRule(selector: string): string {
   const css = readFileSync(join(__dirname, '..', 'computer.css'), 'utf8').replace(
     /\/\*[\s\S]*?\*\//g,

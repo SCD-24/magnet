@@ -1,7 +1,6 @@
 // Magnet Temporal server: the start-up of go.temporal.io/server v1.32.3 cmd/server/main.go (MIT, Copyright (c)
 // 2025 Temporal Technologies Inc.) with one change: the frontend authorizer and claim mapper are Magnet's
 // (package authz, #946) instead of the ones chosen by the `global.authorization` config block.
-// Keep in step with the pinned go.temporal.io/server version on every upgrade.
 package main
 
 import (
@@ -11,7 +10,7 @@ import (
 	"path"
 	"strings"
 	"text/template"
-	_ "time/tzdata" // embed tzdata as a fallback
+	_ "time/tzdata"
 
 	"github.com/urfave/cli/v2"
 	"go.temporal.io/server/common/authorization"
@@ -22,21 +21,19 @@ import (
 	"go.temporal.io/server/common/headers"
 	"go.temporal.io/server/common/log"
 	"go.temporal.io/server/common/log/tag"
-	_ "go.temporal.io/server/common/persistence/sql/sqlplugin/mysql"      // needed to load mysql plugin
-	_ "go.temporal.io/server/common/persistence/sql/sqlplugin/postgresql" // needed to load postgresql plugin
-	_ "go.temporal.io/server/common/persistence/sql/sqlplugin/sqlite"     // needed to load sqlite plugin
+	_ "go.temporal.io/server/common/persistence/sql/sqlplugin/mysql"
+	_ "go.temporal.io/server/common/persistence/sql/sqlplugin/postgresql"
+	_ "go.temporal.io/server/common/persistence/sql/sqlplugin/sqlite"
 	"go.temporal.io/server/temporal"
 
 	"github.com/SCD-24/magnet/infra/temporal-server/authz"
 )
 
-// main entry point for the temporal server
 func main() {
 	app := buildCLI()
 	_ = app.Run(os.Args)
 }
 
-// buildCLI is the main entry point for the temporal server
 func buildCLI() *cli.App {
 	app := cli.NewApp()
 	app.Name = "temporal"
@@ -160,7 +157,6 @@ func buildCLI() *cli.App {
 			Action: func(c *cli.Context) error {
 				services := c.StringSlice("service")
 
-				// For backward compatibility to support old flag format (i.e. `--services=frontend,history,matching`).
 				if c.IsSet("services") {
 					stdlog.Println("WARNING: --services flag is deprecated. Specify multiply --service flags instead.")
 					services = strings.Split(c.String("services"), ",")
@@ -199,8 +195,6 @@ func buildCLI() *cli.App {
 					tag.Bool("debug-mode", debug.Enabled),
 				)
 
-				// Magnet (#946): the authorizer and the claim mapper come from the authz package, not from the
-				// `global.authorization` config block.
 				authzCfg, err := authz.ConfigFromEnv(os.Getenv)
 				if err != nil {
 					return cli.Exit(fmt.Sprintf("Unable to read the authorizer settings: %v.", err), 1)

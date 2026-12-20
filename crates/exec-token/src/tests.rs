@@ -1,5 +1,3 @@
-//! Unit tests for mint/verify.
-
 use crate::*;
 
 const NOW: u64 = 1_000_000;
@@ -37,7 +35,6 @@ fn setup() -> (SigningKey, KeySet) {
     (sk, ks)
 }
 
-/// Body hashes are compared across services (and the TypeScript side): lowercase hex SHA-256.
 #[test]
 fn body_hash_is_lowercase_hex_sha256() {
     assert_eq!(

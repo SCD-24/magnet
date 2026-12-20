@@ -1,7 +1,3 @@
-//! Erasing a user's computers against Postgres: every VM row of the user, shared and isolated,
-//! in every state, is destroyed and deleted with one `computer.deleted` event each; another user's
-//! rows, desktops and events stay; the cold tier down changes nothing.
-
 use computer_runtime::machine::{DeleteReason, Transition, VmState};
 use computer_runtime::settings::Change;
 use computer_runtime::store::{VmKey, VmRow, VmStore};
@@ -11,7 +7,6 @@ use tonic::Code;
 use crate::common::pg::{env, read_events, seed, ulid, vms_undisturbed, Env};
 use crate::common::{isolated, shared};
 
-/// Payloads of the `computer.deleted` events of `vm_id`.
 async fn deleted_events(pool: &PgPool, user: &str, vm_id: &str) -> Vec<serde_json::Value> {
     let rows: Vec<(serde_json::Value,)> = read_events(
         pool,
@@ -24,10 +19,6 @@ async fn deleted_events(pool: &PgPool, user: &str, vm_id: &str) -> Vec<serde_jso
     rows.into_iter().map(|(p,)| p).collect()
 }
 
-/// Files an erasure request of `user` in `state`, as the erasure worker would have left it:
-/// `grace_over` puts the grace period in the past (the CHECK keeps it at least 14 days after
-/// `requested_at`, so `requested_at` moves back too). Seeded as the owner, as the migration tests
-/// do: no role this crate runs as may write `state`.
 async fn request_erasure(e: &Env, user: &str, state: &str, grace_over: bool) {
     let (requested, grace) = if grace_over {
         ("now() - interval '20 days'", "now() - interval '5 days'")
@@ -56,12 +47,10 @@ async fn request_erasure(e: &Env, user: &str, state: &str, grace_over: bool) {
     tx.commit().await.unwrap();
 }
 
-/// A running erasure request whose grace period is over: the state the worker erases in.
 async fn running_erasure(e: &Env, user: &str) {
     request_erasure(e, user, "running", true).await;
 }
 
-/// Saves isolated settings for `agent`.
 async fn save_isolated(e: &Env, user: &str, agent: &str) {
     let change = Change {
         isolated: true,
@@ -75,7 +64,6 @@ async fn save_isolated(e: &Env, user: &str, agent: &str) {
         .unwrap();
 }
 
-/// Drives the VM of `key` (started) to `state`.
 async fn drive_to(e: &Env, key: &VmKey, state: VmState) -> VmRow {
     let lc = &e.lifecycle;
     let mut row = lc.ensure_running(key).await.unwrap();
@@ -122,7 +110,6 @@ async fn erases_the_shared_and_the_isolated_vm_in_every_state() {
         save_isolated(&e, &user, &agent).await;
         let shared_vm = drive_to(&e, &shared(&user), state).await;
         let own_vm = drive_to(&e, &isolated(&user, &agent), state).await;
-        // After the VMs exist: a running erasure refuses creating one.
         running_erasure(&e, &user).await;
         e.lifecycle
             .ensure_desktop(&isolated(&user, &agent), &agent)
@@ -171,8 +158,6 @@ async fn running_it_twice_finds_nothing_the_second_time() {
     assert_eq!(deleted_events(&e.admin, &user, &vm.id).await.len(), 1);
 }
 
-/// Cross-tenant negative test: erasing user A deletes none of user B's rows or events, asks the
-/// driver for none of B's VMs, and leaves B's desktop; A's own session cannot see B's rows.
 #[tokio::test]
 async fn erasing_one_user_leaves_the_other_users_vms_rows_and_events() {
     let _guard = vms_undisturbed().await;
@@ -196,8 +181,6 @@ async fn erasing_one_user_leaves_the_other_users_vms_rows_and_events() {
         .ensure_desktop(&isolated(&b, &b_agent), &b_agent)
         .await
         .unwrap();
-    // Both users have a running erasure request, so the user id is the only selector, not that
-    // the other user was refused. Filed after the VMs exist: a running erasure refuses creating one.
     running_erasure(&e, &a).await;
     running_erasure(&e, &b).await;
     let b_before = e.store.list_user_vms(&b).await.unwrap();
@@ -226,7 +209,6 @@ async fn erasing_one_user_leaves_the_other_users_vms_rows_and_events() {
             "the driver was asked to destroy user B's vm"
         );
     }
-    // The second user's erase takes exactly B's two.
     let erased = e.lifecycle.erase_user_computers(&b).await.unwrap();
     assert_eq!((erased.destroyed, erased.remaining), (2, 0));
 }
@@ -243,7 +225,6 @@ async fn an_unavailable_cold_tier_deletes_nothing_and_a_retry_finishes() {
         .await
         .unwrap();
     running_erasure(&e, &user).await;
-    // This test's own fake driver (`env` makes one per test).
     e.driver.fail_cold_tier_on("destroy");
 
     let err = e.lifecycle.erase_user_computers(&user).await.unwrap_err();
@@ -265,7 +246,6 @@ async fn an_unavailable_cold_tier_deletes_nothing_and_a_retry_finishes() {
     assert_eq!((erased.destroyed, erased.remaining), (2, 0));
 }
 
-/// The user's computers as `(rows left, destroy calls)` after `erase_user_computers` was refused.
 async fn refused_and_untouched(e: &Env, user: &str, expected_rows: usize) {
     let before = e.driver.count("destroy");
     let err = e.lifecycle.erase_user_computers(user).await.unwrap_err();
@@ -289,12 +269,10 @@ async fn only_a_running_erasure_request_past_its_grace_period_lets_the_vms_go() 
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
 
-    // None at all.
     let (none, _) = seed(&e.admin).await;
     e.lifecycle.ensure_running(&shared(&none)).await.unwrap();
     refused_and_untouched(&e, &none, 1).await;
 
-    // Pending (inside its grace period: the user can still cancel), cancelled, or done.
     for (state, grace_over) in [
         ("pending", false),
         ("pending", true),
@@ -307,13 +285,11 @@ async fn only_a_running_erasure_request_past_its_grace_period_lets_the_vms_go() 
         refused_and_untouched(&e, &user, 1).await;
     }
 
-    // Running, but the grace period is not over.
     let (early, _) = seed(&e.admin).await;
     request_erasure(&e, &early, "running", false).await;
     e.lifecycle.ensure_running(&shared(&early)).await.unwrap();
     refused_and_untouched(&e, &early, 1).await;
 
-    // Running and past its grace period: it goes.
     let (user, _) = seed(&e.admin).await;
     e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
     running_erasure(&e, &user).await;
@@ -333,18 +309,11 @@ async fn another_users_running_request_is_no_proof_for_this_user() {
     refused_and_untouched(&e, &a, 1).await;
 }
 
-/// M1 of the WP-4b review: `computer.vm`'s WITH CHECK reads `registry.agent`, so claiming an
-/// isolated VM after its agent row is purged fails. Stage 3 therefore calls `EraseUserComputers`
-/// BEFORE `registry.purge_agent` (docs/architecture/account-erasure-worker.md). This pins both
-/// halves: the shared VM does not need the agent row, and an isolated VM whose agent row is gone
-/// cannot be erased, stays counted in `remaining` or fails the call, and is erased once the
-/// order is right (agent row first still present).
 #[tokio::test]
 async fn an_isolated_vm_cannot_be_erased_once_its_agent_row_is_gone() {
     let _guard = vms_undisturbed().await;
     let Some(e) = env().await else { return };
 
-    // The right order: VMs first, then the agent.
     let (user, agent) = seed(&e.admin).await;
     save_isolated(&e, &user, &agent).await;
     e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
@@ -356,7 +325,6 @@ async fn an_isolated_vm_cannot_be_erased_once_its_agent_row_is_gone() {
     let erased = e.lifecycle.erase_user_computers(&user).await.unwrap();
     assert_eq!((erased.destroyed, erased.remaining), (2, 0));
 
-    // The wrong order: the agent row is deleted first (what registry.purge_agent does).
     let (user, agent) = seed(&e.admin).await;
     save_isolated(&e, &user, &agent).await;
     let shared_vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
@@ -371,8 +339,6 @@ async fn an_isolated_vm_cannot_be_erased_once_its_agent_row_is_gone() {
 
     let outcome = e.lifecycle.erase_user_computers(&user).await;
 
-    // The isolated VM's claim is refused by row-level security (not `vm_busy`), so the call
-    // fails and the stage can never reach `remaining = 0`: the VM row, and its files, stay.
     let err = outcome.expect_err("an isolated VM of a purged agent must not be erasable");
     assert_eq!(err.code(), Code::Internal, "{err:?}");
     let left = e.store.list_user_vms(&user).await.unwrap();
@@ -391,14 +357,11 @@ async fn an_isolated_vm_cannot_be_erased_once_its_agent_row_is_gone() {
             .any(|c| c.op == "destroy" && c.vm_id == own_vm.id),
         "no host file of the isolated VM was removed"
     );
-    // The shared VM does not depend on the agent row: when it is reached it goes.
     let shared_left = left.iter().any(|r| r.id == shared_vm.id);
     let shared_gone = deleted_events(&e.admin, &user, &shared_vm.id).await.len() == 1;
     assert_ne!(shared_left, shared_gone);
 }
 
-/// Deletes the agent's `registry.agent` row as the table's definer functions do, so the VM row
-/// stays but its WITH CHECK no longer finds the agent.
 async fn delete_agent_row(e: &Env, user: &str, agent: &str) {
     let mut tx = e.admin.begin().await.unwrap();
     sqlx::query("SELECT set_config('app.user_id', $1, true)")
@@ -406,7 +369,6 @@ async fn delete_agent_row(e: &Env, user: &str, agent: &str) {
         .execute(&mut *tx)
         .await
         .unwrap();
-    // FK-free: the VM row names the agent by value only (computer.vm has no REFERENCES to it).
     sqlx::query("DELETE FROM registry.agent WHERE id = $1::text AND owner_id = $2::text")
         .bind(agent)
         .bind(user)
@@ -416,8 +378,6 @@ async fn delete_agent_row(e: &Env, user: &str, agent: &str) {
     tx.commit().await.unwrap();
 }
 
-/// `computer.erasure_count(user)` as its only caller, `computer_owner` (the verify definer of
-/// stage 10 will run as that role); `computer_service` is checked to be refused separately.
 async fn erasure_count(e: &Env, user: &str) -> i32 {
     let mut tx = e.admin.begin().await.unwrap();
     sqlx::query("SET LOCAL ROLE computer_owner")
@@ -433,8 +393,6 @@ async fn erasure_count(e: &Env, user: &str) -> i32 {
     n
 }
 
-/// Stage 10 counts `computer.vm` rows per user: both kinds count, another user's rows do not, and
-/// the count is 0 after `EraseUserComputers` (the rows are the record that the files exist).
 #[tokio::test]
 async fn erasure_count_is_the_users_vm_rows_and_zero_after_the_erase() {
     let _guard = vms_undisturbed().await;
@@ -464,7 +422,6 @@ async fn erasure_count_is_the_users_vm_rows_and_zero_after_the_erase() {
     );
 }
 
-/// The count crosses tenants by id, so the runtime's own role must not be able to call it.
 #[tokio::test]
 async fn erasure_count_is_refused_to_computer_service() {
     let Some(e) = env().await else { return };

@@ -1,13 +1,3 @@
-//! `CheckPackages` and `ReinstallPackages`: the packages on the user's approved list, checked
-//! against dpkg and installed again when missing (for example on a VM rebuilt from the image).
-//!
-//! A check only lists packages: it never runs apt and never waits for an install. A reinstall
-//! holds the single-install guard of the [`Installer`] for the whole call and runs apt through
-//! the same root unit as the `install` input, in batches of at most [`INSTALL_MAX_PACKAGES`]; a
-//! failed batch is retried one package at a time. The setuid strip and apt list cleanup run after
-//! apt, also when it fails. Like an install, a reinstall runs in a task of its own, so a client
-//! reset never skips the strip.
-
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -21,29 +11,20 @@ use crate::install::{
     is_package_name, task_failed, Installer, Run, DENIED_PACKAGES, INSTALL_MAX_PACKAGES,
 };
 
-/// Most package names one check or reinstall names.
 pub const PACKAGES_MAX: usize = 200;
-/// Reason of a name that does not match `^[a-z0-9][a-z0-9+.-]{1,62}$`.
 const REASON_INVALID: &str = "invalid_name";
-/// Reason of a name on [`DENIED_PACKAGES`].
 const REASON_DENIED: &str = "denied";
-/// Reason of a package whose apt unit ran into its timeout.
 const REASON_TIMEOUT: &str = "timeout";
-/// Reason of a package whose apt unit was killed by a signal.
 const REASON_KILLED: &str = "killed";
 
-/// The names of one request: the valid ones (unique, in request order) and the refused ones.
 struct Named {
     valid: Vec<String>,
     invalid: Vec<PackageFailure>,
 }
 
-/// A reinstall, owned by the task that runs it.
 struct Job {
     host: Arc<dyn Host>,
-    /// The installer's run number of this reinstall; each apt unit adds its own count.
     base: u64,
-    /// apt units started so far.
     runs: u64,
 }
 
@@ -54,7 +35,6 @@ fn failure(package: &str, reason: impl Into<String>) -> PackageFailure {
     }
 }
 
-/// Why `name` is never checked or installed, if it is not.
 fn refusal(name: &str) -> Option<&'static str> {
     if !is_package_name(name) {
         Some(REASON_INVALID)
@@ -65,10 +45,6 @@ fn refusal(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Sorts `packages` into valid and refused names; repeated names count once.
-///
-/// # Errors
-/// [`DesktopError::InvalidArgument`] for more than [`PACKAGES_MAX`] names.
 fn sort_names(packages: &[String]) -> Result<Named, DesktopError> {
     if packages.len() > PACKAGES_MAX {
         let m = format!("at most {PACKAGES_MAX} packages");
@@ -85,12 +61,10 @@ fn sort_names(packages: &[String]) -> Result<Named, DesktopError> {
     Ok(Named { valid, invalid })
 }
 
-/// Splits `valid` into the names `installed` (installed and provided names) holds and the others.
 fn split(valid: Vec<String>, installed: &HashSet<String>) -> (Vec<String>, Vec<String>) {
     valid.into_iter().partition(|name| installed.contains(name))
 }
 
-/// A run that only lists packages or hardens; it starts no unit, so it has no unit name.
 fn lister(host: &Arc<dyn Host>) -> Run {
     Run {
         host: Arc::clone(host),
@@ -98,7 +72,6 @@ fn lister(host: &Arc<dyn Host>) -> Run {
     }
 }
 
-/// Why an apt unit failed, or `None` when it exited 0.
 fn failure_reason(out: &Limited) -> Option<String> {
     if out.timed_out {
         return Some(REASON_TIMEOUT.into());
@@ -110,11 +83,6 @@ fn failure_reason(out: &Limited) -> Option<String> {
     }
 }
 
-/// Which of `packages` dpkg lists as installed or provided by an installed package. Never runs
-/// apt and takes no install guard.
-///
-/// # Errors
-/// [`DesktopError::InvalidArgument`] for more than [`PACKAGES_MAX`] names; a failed listing.
 pub async fn check(
     installer: &Installer,
     packages: &[String],
@@ -129,13 +97,6 @@ pub async fn check(
     })
 }
 
-/// Installs those of `packages` that dpkg does not list, holding the installer's guard until
-/// the strip is done; apt runs not at all when nothing is missing.
-///
-/// # Errors
-/// [`DesktopError::InvalidArgument`] for more than [`PACKAGES_MAX`] names;
-/// [`DesktopError::InstallRunning`] while an install runs; a host error, or a failed listing,
-/// setuid strip or cleanup; [`DesktopError::Host`] if the task panicked.
 pub async fn reinstall(
     installer: &Installer,
     packages: &[String],
@@ -155,7 +116,6 @@ pub async fn reinstall(
 }
 
 impl Job {
-    /// [`Self::reinstall`], holding `running` until it is done.
     async fn guarded(
         mut self,
         named: Named,
@@ -166,7 +126,6 @@ impl Job {
         out
     }
 
-    /// Lists the packages, installs the missing ones and hardens when apt ran.
     async fn reinstall(&mut self, named: Named) -> Result<ReinstallPackagesResponse, DesktopError> {
         let listing = lister(&self.host).installed_names().await?;
         let (present, missing) = split(named.valid, &listing);
@@ -185,8 +144,6 @@ impl Job {
         Ok(out)
     }
 
-    /// Installs `missing` in batches; a failed batch is retried one package at a time, skipping
-    /// a name that an installed package provides by then.
     async fn install_all(
         &mut self,
         missing: &[String],
@@ -208,8 +165,6 @@ impl Job {
         Ok(())
     }
 
-    /// Installs `package` alone and records how that went. A `package` that dpkg lists by now,
-    /// for example provided by a package of an earlier retry, counts as installed without apt.
     async fn install_one(
         &mut self,
         package: &String,
@@ -230,7 +185,6 @@ impl Job {
         Ok(())
     }
 
-    /// Runs one apt unit for `packages`; returns why it failed, if it did.
     async fn apt(&mut self, packages: &[String]) -> Result<Option<String>, DesktopError> {
         self.runs += 1;
         let run = Run {

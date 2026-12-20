@@ -1,12 +1,3 @@
-//! What holds a due wake back, for the user's own list of pending wakes.
-//!
-//! The wake sweep (`wake_sweep`) defers a due wake while its agent has a queued or running task and
-//! only logs it. The listing asks the same question ([`ProgramStore::wake_holding_task`], the same
-//! tenant-scoped answer) so the user sees why a wake that is past its deadline has not fired,
-//! instead of a wake that merely looks late, and flags a hold that lasted the maximum hold age
-//! ([`WakeLimits::max_hold_secs`]) as stale. Read only: nothing is fired, dropped or changed, and
-//! a holding task that cannot be read leaves the wake without a hold (it reads as plainly due).
-
 use std::collections::BTreeMap;
 
 use tonic::Status;
@@ -17,7 +8,6 @@ use crate::wake::{HeldWake, WakeHold, WakeRow};
 
 use super::Lifecycle;
 
-/// The hold `task` puts on the due `wake` at `now`; stale once it lasted `limits.max_hold_secs`.
 fn hold_of(wake: &WakeRow, task: &HoldingTask, now: i64, limits: &WakeLimits) -> WakeHold {
     let held_secs = now.saturating_sub(wake.due_since()).max(0);
     WakeHold {
@@ -30,8 +20,6 @@ fn hold_of(wake: &WakeRow, task: &HoldingTask, now: i64, limits: &WakeLimits) ->
 }
 
 impl Lifecycle {
-    /// `ListWakes`: [`Self::list_wakes`], each due wake with the task that holds it, if one does.
-    /// The holding task is asked once per agent that has a due wake, under `user_id` only.
     pub async fn list_wakes_held(
         &self,
         user_id: &str,

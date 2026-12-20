@@ -1,35 +1,3 @@
--- Owning component: operational-store (schema registry; account cap from the signed lease).
--- The account cap comes ONLY from the verified signed lease. The database cannot verify a
--- signature, so the cap is a parameter (p_cap) that Platform API passes on every call after it
--- has verified the stored lease token. No function here reads a cap from a table, a setting, an
--- environment variable or runtime.instance.first_started_at, and no function reads
--- runtime.instance_lease (its decoded columns are a display cache only, 0249). There is no
--- registry.effective_account_cap(). The cap rule is the same in all three functions: p_cap NULL
--- or below 1 counts as 1, so a caller that sends no cap never gets an unlimited path.
--- 1. registry.account_status.status also allows 'suspended': an approved account beyond the cap.
---    Suspended does not count as approved (count_accounts counts 'approved' only).
--- 2. registry.ensure_user gains p_cap (last argument, DEFAULT NULL). The 8-argument signature is
---    dropped, so no cap-less overload remains; the body is the 0247 body, and the admin
---    auto-approve (new user or pending existing user) becomes pending when the approved count is
---    at the cap. Owner, SECURITY DEFINER, search_path and EXECUTE grants are re-issued as 0136.
--- 3. registry.decide_account gains p_cap the same way. Approving at the cap raises SQLSTATE
---    MA001 with message 'account_cap_reached' and changes nothing. Suspended has no manual
---    transition (only apply_account_cap restores it). Rejecting is not limited by the cap.
--- 4. registry.apply_account_cap(p_cap, p_admin_emails): p_admin_emails is the current verified
---    MAGNET_ADMIN_EMAILS list, passed in on every call (no admin flag is stored). It keeps up to
---    the cap of the approved and suspended accounts active: first those whose verified email is
---    in the list, then the rest, each oldest first by coalesce(decided_at, signed_up_at), then
---    user_id. Every approved account beyond the cap becomes suspended and every suspended one
---    within it becomes approved; decided_by / decided_at stay, so the order is stable. It deletes
---    nothing and never touches pending or rejected. EXECUTE for platform_api_license, the role
---    Platform API holds while it reads and verifies the stored lease (0246, 0249); that role gets
---    USAGE on schema registry and no table privilege in it.
--- 5. The approve paths (ensure_user admin auto-approve, decide_account approve) and
---    apply_account_cap take one transaction advisory lock on a fixed key, so two concurrent
---    approvals at cap - 1 let exactly one through. ensure_user takes it only when it may approve.
--- Locks: the CHECK swap takes ACCESS EXCLUSIVE on registry.account_status (one row per user) for
--- the validation scan.
-
 ALTER TABLE registry.account_status DROP CONSTRAINT IF EXISTS account_status_status_check;
 ALTER TABLE registry.account_status ADD CONSTRAINT account_status_status_check
   CHECK (status IN ('pending', 'approved', 'rejected', 'suspended'));
@@ -224,7 +192,6 @@ BEGIN
 END
 $$;
 
--- Platform API calls apply_account_cap as platform_api_license (no table privilege in registry).
 GRANT USAGE ON SCHEMA registry TO platform_api_license;
 
 ALTER FUNCTION

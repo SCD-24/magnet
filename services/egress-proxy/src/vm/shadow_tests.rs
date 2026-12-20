@@ -1,5 +1,3 @@
-//! Shadow gate: what the checker asks the Guard, what it logs, and that it never waits.
-
 use std::sync::Arc;
 use std::time::Duration;
 

@@ -4,10 +4,6 @@ import { ActionOutcomeSchema, Outcome } from '@magnet/guard-proto';
 import { describe, expect, it } from 'vitest';
 import { settle } from './worker-outcome.js';
 
-/**
- * Every refusal reason of the Guard's routine-grant stage, read from its source so a reason added
- * there without a hint here fails this test.
- */
 const GRANT_REASONS = [
   ...readFileSync(
     new URL('../../../policy-guard/src/eval/routine_grant.rs', import.meta.url),
@@ -17,7 +13,6 @@ const GRANT_REASONS = [
 
 const CALL = { toolUseId: 'tu_1', modelName: 'computer__exec', input: {} };
 
-/** The tool result text `settle` gives the model for an outcome. */
 function settled(outcome: Outcome, reason: string, resumed = false): string | undefined {
   const s = settle(CALL, 'req', create(ActionOutcomeSchema, { outcome, reason }), resumed);
   if (!('result' in s)) throw new Error('expected a result');

@@ -17,19 +17,16 @@ import {
 const U = fixture('RA');
 const AGENT = fixture('RB');
 const PG_CHECK_VIOLATION = '23514';
-/** URLs that carry a user or a password before the host, and other schemes. */
 const REFUSED_URLS = [
   'https://user:token@host/x',
   'https://host@evil/x',
   'http://example.org/pr/1',
   'javascript:alert(1)',
 ];
-/** URLs without credentials: with a path, and a bare host. */
 const ACCEPTED_URLS = ['https://git.example.org/o/r/pull/1', 'https://host'];
 const INSERT_PLAN_SQL = `INSERT INTO runtime.plan (id, user_id, agent_id, repo_key, repo_label,
     request, goal, pr_url) VALUES ($1, $2, $3, $4, 'r', 'Fix the parser.', 'It works.', $5)`;
 
-/** A plan of a fresh task under `repoKey` that is ready to ship as a pull request. */
 async function readyPlan(c: pg.Client, repoKey: string): Promise<{ id: string; task: string }> {
   const task = await seedTask(c, U, AGENT);
   const args = createArgs({ repo_key: repoKey, tasks: [taskItem('t1')] });

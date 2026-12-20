@@ -12,7 +12,6 @@ import type { ComputerEraser, EraseComputersAnswer } from './erase-user-computer
 
 const USER = '01HZ0000000000000000000001';
 
-/** A runtime that answers each call from the script (an answer or an error), recording the users. */
 function scripted(script: (EraseComputersAnswer | Error)[]) {
   const users: string[] = [];
   const eraser: ComputerEraser = {
@@ -137,7 +136,6 @@ describe('EraseUserComputers stage', () => {
 });
 
 describe('agents stage order: VMs before registry.purge_agent', () => {
-  /** Records the order of calls across the runtime and the purge. */
   function ordered(script: (EraseComputersAnswer | Error)[], purgeFails = false) {
     const events: string[] = [];
     const inner = scripted(script);
@@ -246,9 +244,6 @@ describe('EraseUserComputersResponse generated types (infosec F3)', () => {
     const scalars = Object.fromEntries(
       fields.map((f) => [f.name, f.fieldKind === 'scalar' ? f.scalar : undefined]),
     );
-    // A move to int64/uint64 would give bigint: Number.isInteger(bigint) is false, every answer
-    // would read as malformed and the stage would never finish. This fails first; convert with
-    // Number() after a bounds check if it ever does.
     expect(scalars).toEqual({ destroyed: ScalarType.INT32, remaining: ScalarType.INT32 });
   });
 

@@ -41,14 +41,12 @@ interface Plan {
   id: string;
 }
 
-/** Creates a plan of AGENT from a fresh lead task. */
 async function start(c: pg.Client, extra: PlanArgs = {}): Promise<Plan> {
   const lead = await seedTask(c, U, AGENT);
   const { plan } = await callPlan(c, U, 'create', lead, createArgs(extra));
   return { lead, id: plan.id };
 }
 
-/** Seeds one review of `plan` holding a finding of each severity, as the table owner. */
 async function seedFindings(
   c: pg.Client,
   plan: Plan,
@@ -62,18 +60,15 @@ async function seedFindings(
   return ids;
 }
 
-/** Reads findings by id as the table owner. */
 function readRows(c: pg.Client, ids: string[]): Promise<Row[]> {
   const sql = 'SELECT * FROM runtime.plan_finding WHERE id = ANY ($1) ORDER BY id';
   return asOwner(c, U, sql, [ids]);
 }
 
-/** Calls plan_finding_set on `plan` from `task`. */
 function setFindings(c: pg.Client, task: string, plan: Plan, args: PlanArgs): Promise<SetResult> {
   return callPlan<SetResult>(c, U, 'finding_set', task, { plan: plan.id, ...args });
 }
 
-/** Expects plan_finding_set on `plan` from `task` to refuse with `code`. */
 function refused(
   c: pg.Client,
   task: string,

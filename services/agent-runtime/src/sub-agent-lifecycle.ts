@@ -21,14 +21,11 @@ import {
 } from './wrap-up-flag.js';
 import type { WorkspaceClient } from './sub-agent-workspace.js';
 
-/** Dependencies of the sub-agent lifecycle activities. */
 export interface SubAgentLifecycleDeps {
   pool: pg.Pool;
-  /** The VM's workspace operations; without them an isolated sub-agent's folder is left alone. */
   workspaces?: WorkspaceClient;
 }
 
-// The child's last reply is its final answer; a room post has the same type but a `via`.
 const SELECT_REPLY = `SELECT payload FROM event_log.event
   WHERE task_id = $1 AND type = '${EVENT_TYPES.agentReply}' AND trust = 'untrusted'
     AND payload->>'via' IS NULL
@@ -37,9 +34,6 @@ const SELECT_REPLY = `SELECT payload FROM event_log.event
 const END_ONE = `UPDATE runtime.sub_agent SET status = $2, ended_at = now()
   WHERE id = $1 AND status = 'running'`;
 
-// A sub-agent that did not complete has no workflow left to finish its child task: its own
-// failure record cannot run once it is cancelled, and a child that never started has none. The
-// task is closed here, or its agent would count as busy forever. A finished child keeps its status.
 const END_CHILD_TASK = `UPDATE runtime.task t SET status = $2
   FROM runtime.sub_agent s
   WHERE s.id = $1 AND t.id = s.child_task_id AND t.status IN (${UNFINISHED_LIST})`;
@@ -63,22 +57,15 @@ const SET_WORKSPACE_FINISHED = `UPDATE runtime.sub_agent
   SET workspace_changed = $2, workspace_state = $3, workspace_head_sha = $4
   WHERE id = $1 AND workspace_state = 'ready'`;
 
-// A folder still 'pending' when its sub-agent ends was never recorded; if the VM made it, it is an
-// unchanged worktree the agent can remove with `devflow worktrees --prune`.
 const FAIL_PENDING_WORKSPACE = `UPDATE runtime.sub_agent SET workspace_state = 'failed'
   WHERE id = $1 AND workspace_state = 'pending'`;
 
-// True when the ended child was a reviewer whose review was still running (never recorded).
 const REVIEW_ENDED = 'SELECT runtime.plan_review_ended($1) AS ended';
 
-/** Told to the lead when a reviewer completed without recording its review. */
 const NOT_RECORDED_TEXT = ' The review was not recorded.';
 
 const RELEASE_HOLD = 'DELETE FROM runtime.sub_agent_desktop_hold WHERE sub_agent_id = $1';
 
-// The task's sub-agents and, recursively, theirs (a sub-agent's own child task spawns more). Every
-// child task of the tree that is still unfinished is closed with them (see END_CHILD_TASK), as
-// 'cancelled' like the tasks of a deleted agent; no event is written, as there.
 const END_TREE = `WITH RECURSIVE tree AS (
     SELECT id, child_task_id FROM runtime.sub_agent WHERE parent_task_id = $1
     UNION
@@ -107,22 +94,11 @@ const FAILED_TEXT = (name: string, detail: string): string =>
 const TIMED_OUT_TEXT = (name: string, asked: boolean): string =>
   `sub-agent ${name} did not finish in time; ${asked ? 'it was asked to wrap up first, then cancelled' : 'it was cancelled'}`;
 
-/**
- * The status that closes the child task of a sub-agent ended with this outcome: a child cancelled
- * at the wait limit is 'cancelled', one that failed (or never started) is 'failed'. Undefined for
- * a completed child, which recorded its own end.
- */
 function childTaskStatus(outcome: CollectSubAgentResultInput['outcome']): string | undefined {
   if (outcome === 'timed_out') return 'cancelled';
   return outcome === 'failed' ? 'failed' : undefined;
 }
 
-/**
- * Mark one sub-agent ended with its outcome, fail its folder if still pending, close its child
- * task when it did not complete, fail a reviewer's review that is still running and release its
- * desktop hold, in one transaction. Returns true when a review was failed here: its reviewer never
- * recorded it.
- */
 async function endOne(
   deps: SubAgentLifecycleDeps,
   input: CollectSubAgentResultInput,
@@ -153,7 +129,6 @@ interface FinishedWorkspace {
   kept: boolean;
 }
 
-/** The VM's finish request for one row: a folder has no repository and an empty base commit. */
 function finishRequest(userId: string, r: WorkspaceRow): Parameters<WorkspaceClient['finish']>[0] {
   return {
     ...{ userId, agentId: r.agent_id, subAgentId: r.id, baseSha: r.workspace_base_sha ?? '' },
@@ -161,7 +136,6 @@ function finishRequest(userId: string, r: WorkspaceRow): Parameters<WorkspaceCli
   };
 }
 
-/** Ask the VM to end each folder (it removes an unchanged one) and store the answer. */
 async function finishWorkspaces(
   deps: SubAgentLifecycleDeps,
   userId: string,
@@ -180,9 +154,7 @@ async function finishWorkspaces(
       );
       const branch = r.workspace_branch === null ? {} : { branch: r.workspace_branch };
       done.set(r.id, { path: r.workspace_path, ...branch, kept });
-    } catch {
-      // The folder stays; the next end of the task asks again.
-    }
+    } catch {}
   }
   return done;
 }
@@ -210,7 +182,6 @@ async function loadReply(
   return parsed.data;
 }
 
-/** What the lead reads of a completed sub-agent: its framed answer, the runtime's own lines around it. */
 async function completedText(
   deps: SubAgentLifecycleDeps,
   input: CollectSubAgentResultInput,
@@ -223,19 +194,11 @@ async function completedText(
     ...{ senderAgentId: input.parentAgentId, senderHandle: input.name, hop: 0 },
     ...{ text, kind: 'delegation_result' },
   });
-  // Written by the runtime, so the review note follows the framed answer, outside its untrusted
-  // envelope; the wrap-up line goes before it, also outside.
   const body = unrecorded ? `${framed}${NOT_RECORDED_TEXT}` : framed;
   const asked = await wasAskedToWrapUp(deps.pool, input.userId, input.childTaskId);
   return asked ? `${wrappedUpLine(input.name, 'sub-agent')}\n${body}` : body;
 }
 
-/**
- * The reply of a sub-agent that was asked to wrap up and was cancelled anyway, framed like a
- * completed one under a fixed platform line; still an error, so the lead never counts it as a
- * finished task. Reads only. Undefined, so the fixed timeout text stands, when it was not asked,
- * wrote no reply after the request, or any read fails (#884).
- */
 async function handoverText(
   deps: SubAgentLifecycleDeps,
   input: CollectSubAgentResultInput,
@@ -258,7 +221,6 @@ async function handoverText(
   }
 }
 
-/** The timed-out result: the sub-agent's reply after the wrap-up request when it wrote one, else the fixed text. */
 async function timedOutResult(
   deps: SubAgentLifecycleDeps,
   input: CollectSubAgentResultInput,
@@ -274,13 +236,6 @@ async function timedOutResult(
   return { content: `${TIMED_OUT_TEXT(input.name, asked)}${progress}${note}`, isError: true };
 }
 
-/**
- * Build the collectSubAgentResult activity: record the child's outcome on its sub_agent row
- * (releasing any desktop hold), and return its final answer framed as untrusted data carrying
- * the reply's taint. A child that did not complete returns a fixed error text (a failed one may add
- * a fixed phrase for its failure code). A reviewer that completed without recording its review has
- * that said after its answer.
- */
 export function collectSubAgentResult(
   deps: SubAgentLifecycleDeps,
 ): (input: CollectSubAgentResultInput) => Promise<CollectSubAgentResultResult> {
@@ -292,7 +247,6 @@ export function collectSubAgentResult(
     const note = ws === undefined ? '' : ` ${workspaceNote(ws)}`;
     if (outcome === 'timed_out') return timedOutResult(deps, input, note);
     if (reply === undefined) {
-      // A child that completed without a reply has no task.failed to read.
       const detail =
         input.outcome === 'failed'
           ? await failureDetail(deps.pool, input.userId, input.childTaskId)
@@ -304,11 +258,6 @@ export function collectSubAgentResult(
   };
 }
 
-/**
- * Build the endSubAgents activity: mark every still-running sub-agent of the task and its
- * descendants cancelled, close their unfinished child tasks and drop their desktop holds.
- * Idempotent; child workflows are cancelled by their parent-close policy.
- */
 export function endSubAgents(
   deps: SubAgentLifecycleDeps,
 ): (input: EndSubAgentsInput) => Promise<void> {

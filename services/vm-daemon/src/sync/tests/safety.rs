@@ -4,24 +4,19 @@ use std::os::unix::fs::PermissionsExt;
 
 use super::*;
 
-/// Mode of a synced directory: the setgid bit is what the VM's `RestrictSUIDSGID` refuses.
 const SETGID_MODE: u32 = 0o2770;
-/// Why the setgid tests skip in the VM.
 pub(super) const SETGID_WHY: &str = "setgid chmod refused (RestrictSUIDSGID sandbox)";
 
-/// True when a setgid chmod in a temp dir is refused with EPERM, as under `RestrictSUIDSGID`.
 pub(super) fn setgid_refused() -> bool {
     let dir = tempfile::tempdir().expect("temp dir");
     let chmod = std::fs::set_permissions(dir.path(), Permissions::from_mode(SETGID_MODE));
     setgid_refusal(chmod)
 }
 
-/// Reports a test skipped in this environment; the caller returns right after.
 pub(super) fn skip(test: &str, why: &str) {
     eprintln!("skipped: {test}: {why}; runs on CI");
 }
 
-/// Reads a setgid chmod result: EPERM is the sandbox, success is not, anything else panics.
 fn setgid_refusal(chmod: io::Result<()>) -> bool {
     match chmod {
         Ok(()) => false,
@@ -140,7 +135,6 @@ async fn a_symlinked_directory_is_never_listed_or_uploaded_through() {
         std::fs::write(outside.join("sub").join(format!("f{i}")), "secret").unwrap();
     }
     std::fs::write(outside.join("x"), "secret").unwrap();
-    // Not readable: any listing through the link fails (the old read_dir followed it).
     std::fs::set_permissions(outside.join("sub"), std::fs::Permissions::from_mode(0o000)).unwrap();
     std::fs::remove_dir_all(env.path("d")).unwrap();
     std::os::unix::fs::symlink(&outside, env.path("d")).unwrap();

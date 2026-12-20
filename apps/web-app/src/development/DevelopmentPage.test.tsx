@@ -11,7 +11,6 @@ import type { DevelopmentApi } from './developmentApi';
 
 const EMPTY: DevSettingsView = { values: {} };
 const STEP_UP = new ApiError(403, 'step_up_required');
-/** Every key on, as a deployment that ships all of them. */
 const ALL_ON: Record<string, DevSettingSpec> = Object.fromEntries(
   Object.entries(DEV_SETTINGS).map(([key, spec]) => [key, { ...spec, on: true }]),
 );
@@ -73,7 +72,6 @@ describe('DevelopmentPage content', () => {
     expect(
       screen.getByRole('checkbox', { name: DEV_SETTINGS.force_with_lease.label }),
     ).toBeVisible();
-    // Repo-scoped: absent even though it is on.
     expect(screen.queryByText(DEV_SETTINGS.no_checks.label)).not.toBeInTheDocument();
   });
 
@@ -230,7 +228,6 @@ describe('writing', () => {
   });
 });
 
-/** One action per loosening key that makes the write the catalogue calls loosening. */
 const LOOSENING_ACTIONS: Array<[string, string, () => void]> = [
   [
     'require_gate',

@@ -1,4 +1,3 @@
-//! Which SVID may call what.
 use super::*;
 
 fn check(uri: &str) -> Result<(), Status> {

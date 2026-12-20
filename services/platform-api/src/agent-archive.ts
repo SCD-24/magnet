@@ -11,13 +11,10 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_CONFLICT = 409;
 const HTTP_UNAVAILABLE = 503;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-/** Registry FailedPrecondition message when the agent is the user's default agent. */
 const DEFAULT_AGENT = 'default_agent';
 
-/** Path of the archive endpoint (DELETE); capture 1 is the agent id. */
 export const AGENT_ARCHIVE_PATH = /^\/v1\/agents\/([^/]+)$/;
 
-/** The validated `expected_version` query, or undefined after answering 400. */
 export function parseQuery(q: URLSearchParams, res: ServerResponse): number | undefined {
   const raw = q.get('expected_version');
   const parsed = ArchiveAgentQuery.safeParse(raw === null ? {} : { expected_version: raw });
@@ -26,7 +23,6 @@ export function parseQuery(q: URLSearchParams, res: ServerResponse): number | un
   return undefined;
 }
 
-/** Answer a stale `expected_version` with 409 carrying the current agent. */
 export async function conflict(
   deps: AgentModelDeps,
   ids: { userId: string; agentId: string },
@@ -43,7 +39,6 @@ export async function conflict(
   }
 }
 
-/** Map a registry archive failure to its HTTP answer. */
 function failArchive(
   deps: AgentModelDeps,
   ids: { userId: string; agentId: string },
@@ -64,20 +59,6 @@ function failArchive(
   return failRegistry({ deps, ...ids, res }, err);
 }
 
-/**
- * Handle `DELETE /v1/agents/:id?expected_version=N`: archive (soft-delete) the caller's agent so it
- * stops receiving messages, routines and mentions. Its definitions, history and handle claim are
- * kept; the agent stays readable with `status: "archived"`. Answers 204 (also for an agent that is
- * already archived, so a retry is safe), 400 `invalid_id`/`invalid_query`, 404 `not_found` for an
- * unknown agent or one owned by another user, 409 `version_conflict` (carrying the current agent)
- * for a stale `expected_version`, 409 `default_agent` for the user's default agent, and 503
- * `agent_admin_unavailable`/`registry_unavailable`.
- * @param deps - registry clients.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param q - query parameters (`expected_version`).
- * @param res - response.
- */
 export async function archiveAgent(
   deps: AgentModelDeps,
   userId: string,

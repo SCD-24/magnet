@@ -3,7 +3,6 @@ import { useSettingsOpener } from '../settingsOpener';
 import type { Skew } from './skew';
 import { getSkew, subscribeSkew } from './skewState';
 
-/** sessionStorage key that hides the banner for the rest of the browser session. */
 export const VERSION_BANNER_DISMISSED_KEY = 'magnet.versionBanner.dismissed';
 const DISMISSED = '1';
 const TEXT = "Magnet's server is out of date, so some features may not work.";
@@ -20,9 +19,7 @@ function readDismissed(): boolean {
 function writeDismissed(): void {
   try {
     window.sessionStorage.setItem(VERSION_BANNER_DISMISSED_KEY, DISMISSED);
-  } catch {
-    // Storage is unavailable: the dismissal lasts for this mount only.
-  }
+  } catch {}
 }
 
 function reloadPage(): void {
@@ -49,12 +46,6 @@ function UpdateAction({ skew, reload }: { skew: Skew; reload: () => void }) {
   );
 }
 
-/**
- * Non-blocking notice shown while the web build and the server build differ. Dismissal lasts for
- * the browser session.
- * @param props - reload: reloads the page (injected in tests).
- * @returns the banner, or nothing when the builds match or it was dismissed.
- */
 export function VersionBanner({ reload = reloadPage }: { reload?: () => void }) {
   const skew = useSyncExternalStore(subscribeSkew, getSkew);
   const [dismissed, setDismissed] = useState(readDismissed);

@@ -1,6 +1,5 @@
 import type { AllowEntry, Bundle, GateApi, OutboundTool } from '../gateApi';
 
-/** What a pre-flight card shows for one agent in one run. */
 export interface PreflightEntry {
   taskId: string;
   agentId: string;
@@ -10,21 +9,13 @@ export interface PreflightEntry {
   bundles: Bundle[];
 }
 
-/** One thing the user can pre-approve; each host becomes one run grant. */
 export interface PreflightOption {
   key: string;
   label: string;
-  /** Where it reaches, by bundle name where one names it. */
   detail: string;
   hosts: string[];
 }
 
-/**
- * Hosts as the user named them: a bundle's name where one holds the host, else the host.
- * @param hosts - exact hosts.
- * @param bundles - the user's bundles.
- * @returns the distinct names.
- */
 export function siteNames(hosts: string[], bundles: Bundle[]): string[] {
   const named = hosts.map((host) => bundles.find((b) => b.hosts.includes(host))?.name ?? host);
   return [...new Set(named)];
@@ -33,22 +24,11 @@ export function siteNames(hosts: string[], bundles: Bundle[]): string[] {
 const coversAgent = (entry: AllowEntry, agentId: string): boolean =>
   entry.agentId === null || entry.agentId === agentId;
 
-/**
- * What the entry's allowlist already covers: no grant is needed for these.
- * @param entry - the card's data.
- * @returns the names.
- */
 export function alreadyAllowed({ entries, bundles, agentId }: PreflightEntry): string[] {
   const hosts = entries.filter((e) => coversAgent(e, agentId)).map((e) => e.host);
   return siteNames(hosts, bundles);
 }
 
-/**
- * The tools, bundles and allowlist entries that a run grant would add something to. A tool with no
- * named site has nothing to grant: each new site asks. Nothing here predicts a host.
- * @param entry - the card's data.
- * @returns the options.
- */
 export function preflightOptions(entry: PreflightEntry): PreflightOption[] {
   const { tools, entries, bundles, agentId } = entry;
   const fromTools = tools
@@ -68,7 +48,6 @@ export function preflightOptions(entry: PreflightEntry): PreflightOption[] {
   return [...fromTools, ...fromBundles, ...fromEntries];
 }
 
-/** Everything a card needs, or null for a task that shows none. Each run and agent shows once. */
 export async function loadPreflight(
   gate: GateApi,
   taskId: string,

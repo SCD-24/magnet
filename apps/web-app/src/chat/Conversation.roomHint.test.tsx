@@ -32,7 +32,6 @@ const replied = [
   { id: 'H3', type: 'task.completed', task_id: 'T1', payload: { taskId: 'T1', threadId: THREAD } },
 ];
 
-/** Makes `(max-width: 1023px)` match or not, as a viewport of that width would. */
 function viewport(narrow: boolean): void {
   window.matchMedia = jest.fn().mockImplementation((query: string) => ({
     matches: narrow && query.includes('1023px'),

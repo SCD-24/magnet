@@ -1,10 +1,3 @@
-/*
- * #946 step 6 without a Temporal server: a real SDK `Client` signal (a fake gRPC service captures the
- * request) feeds the payloads into the worker's own `WorkflowCodecRunner`, the object that decodes a
- * workflow activation. So the SDK 1.25.0 (pinned, context API @experimental) is asked, on the two paths
- * Magnet uses, whether it hands the workflow id to the codec. A bump that stops doing it fails here.
- * Not covered here: a live server and the Core (Rust) handling of replayed history.
- */
 import { randomBytes } from 'node:crypto';
 import { Client } from '@temporalio/client';
 import { WorkflowCodecRunner } from '@temporalio/worker/internal';
@@ -16,18 +9,15 @@ const SECRET = 'approve the wire transfer';
 const key = `k1:${randomBytes(32).toString('base64')}`;
 const codec = new AesGcmPayloadCodec(key);
 
-/** The metadata and data of a payload, as the SDK puts it on the wire. */
 interface WirePayload {
   metadata?: Record<string, Uint8Array> | null;
   data?: Uint8Array | null;
 }
-/** The part of a request that carries the encoded arguments. */
 interface WireRequest {
   input?: { payloads?: WirePayload[] | null } | null;
 }
 type SignalRequest = WireRequest;
 
-/** A client whose gRPC service records the signal request instead of sending it. */
 function recordingClient(): { client: Client; sent: SignalRequest[] } {
   const sent: SignalRequest[] = [];
   const workflowService = {
@@ -36,7 +26,6 @@ function recordingClient(): { client: Client; sent: SignalRequest[] } {
       return Promise.resolve({});
     },
   };
-  /* The SDK only needs a ConnectionLike; the fake implements the one call this test makes. */
   const connection = {
     workflowService,
     callContextStorage: { run: (_ctx: unknown, fn: () => unknown) => fn() },
@@ -53,7 +42,6 @@ function recordingClient(): { client: Client; sent: SignalRequest[] } {
   return { client, sent };
 }
 
-/** A workflow activation that delivers one signal carrying `input`, as Core hands it to the worker. */
 function signalActivation(input: WirePayload[]) {
   return {
     runId: 'run',
@@ -61,7 +49,6 @@ function signalActivation(input: WirePayload[]) {
   };
 }
 
-/** What the worker's codec runner decodes for a workflow with this id. */
 async function decodeAsWorkflow(workflowId: string, input: WirePayload[]) {
   const runner = new WorkflowCodecRunner([codec], {
     type: 'workflow',
@@ -83,7 +70,6 @@ describe('workflow-bound payloads through the SDK (#946 step 6)', () => {
     expect(input).toHaveLength(1);
     const meta = input[0]?.metadata ?? {};
     expect(Buffer.from(meta['encoding'] ?? []).toString()).toBe('binary/encrypted');
-    // The SDK passed the workflow id to the codec on encode: the payload carries the marker.
     expect(Buffer.from(meta[AAD_METADATA] ?? []).toString()).toBe(AAD_WORKFLOW_V1);
     expect(JSON.stringify(input)).not.toContain(SECRET);
     const [json] = await decodeAsWorkflow('task-T1', input);

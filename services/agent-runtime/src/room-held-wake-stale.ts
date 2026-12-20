@@ -2,15 +2,8 @@ import { loadRoom } from './room-routing.js';
 import { orSkip } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 
-/** Why an approved held wake no longer applies; undefined while it still does. */
 export type StaleCheck = 'room_gone' | 'room_archived' | 'not_member' | 'agent_gone';
 
-/**
- * Whether the room and the recipient a held wake was for still stand: approvals can wait a day,
- * and the room may since have been deleted or archived, or the member removed or deleted. The
- * checks match a live reply's routing (loadRoom, then membership as resolveReplyTargets reads it)
- * and an agent message's delivery (the registry's getAgent, NotFound meaning gone).
- */
 export async function staleCheckOf(
   deps: RoutingDeps,
   row: EventRow,
@@ -26,7 +19,6 @@ export async function staleCheckOf(
   return undefined;
 }
 
-/** Whether a held wake is stale (logged): then nobody is woken and the Guard is not asked. */
 export async function heldWakeStale(
   deps: RoutingDeps,
   row: EventRow,

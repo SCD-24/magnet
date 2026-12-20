@@ -5,7 +5,6 @@ import { UPSTREAM_STATUS_HEADER } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import { gatewayFailure } from './gateway-failure.js';
 
-/** The status header must survive the client/server hop the gateway error really takes. */
 describe('gatewayFailure over a Connect transport', () => {
   it('keeps the status the gateway set in its error metadata', async () => {
     const transport = createRouterTransport(({ service }) => {

@@ -1,5 +1,3 @@
-//! Unit tests for root-signed key sets.
-
 use pasetors::version4::PublicToken;
 
 use crate::*;

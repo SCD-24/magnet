@@ -1,5 +1,3 @@
-//! Test helpers: a tiny scripted HTTP server and a raw request client.
-
 use std::collections::HashMap;
 use std::io;
 use std::net::{IpAddr, SocketAddr};
@@ -17,11 +15,9 @@ use crate::credentials::{CredError, Credential, CredentialStore};
 use crate::proxy::{serve, serve_vm, ProxyConfig, ProxyState};
 use crate::vm::route_select::Route;
 
-/// Fake DNS: fixed answers, never touches the network.
 pub struct MapLookup(pub HashMap<String, Vec<IpAddr>>);
 
 impl MapLookup {
-    /// Builds a lookup from `(name, ip)` pairs.
     pub fn of(entries: &[(&str, &str)]) -> Arc<Self> {
         let mut map: HashMap<String, Vec<IpAddr>> = HashMap::new();
         for (name, ip) in entries {
@@ -43,7 +39,6 @@ impl HostLookup for MapLookup {
     }
 }
 
-/// Starts a server that accepts connections and never answers.
 pub async fn silent_server() -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
@@ -57,7 +52,6 @@ pub async fn silent_server() -> SocketAddr {
     addr
 }
 
-/// Requests received by a fake server (raw text).
 pub type Log = Arc<Mutex<Vec<String>>>;
 
 fn header_end(buf: &[u8]) -> Option<usize> {
@@ -89,7 +83,6 @@ async fn read_request(stream: &mut TcpStream) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
-/// Builds a raw HTTP/1.1 response.
 pub fn http_response(status: &str, headers: &str, body: &str) -> String {
     let len = body.len();
     format!(
@@ -97,7 +90,6 @@ pub fn http_response(status: &str, headers: &str, body: &str) -> String {
     )
 }
 
-/// Starts a server answering every request with `respond(request_text)`.
 pub async fn fake_server<F>(respond: F) -> (SocketAddr, Log)
 where
     F: Fn(&str) -> String + Send + Sync + 'static,
@@ -119,7 +111,6 @@ where
     (addr, log)
 }
 
-/// Sends raw text and returns (status code, full response text).
 pub async fn raw(addr: SocketAddr, request: &str) -> (u16, String) {
     let mut s = TcpStream::connect(addr).await.unwrap();
     s.write_all(request.as_bytes()).await.unwrap();
@@ -132,10 +123,8 @@ pub async fn raw(addr: SocketAddr, request: &str) -> (u16, String) {
 
 pub const SECRET: &str = "Bearer sekret";
 
-/// Credential lookups seen by the store: `(uid, handle)`.
 pub type Calls = Arc<Mutex<Vec<(String, String)>>>;
 
-/// Host routes served by [`MemStore`], keyed by `(uid, host)`.
 pub type HostRoutes = HashMap<(String, String), Vec<Route>>;
 
 pub struct MemStore(HashMap<(String, String), String>, Calls, HostRoutes);
@@ -160,7 +149,6 @@ impl CredentialStore for MemStore {
 
 pub struct Harness {
     pub proxy: SocketAddr,
-    /// Guest-VM listener sharing the same state.
     pub vm: SocketAddr,
     pub upstream: SocketAddr,
     pub log: Log,
@@ -175,9 +163,6 @@ pub fn now() -> u64 {
         .as_secs()
 }
 
-/// Config for tests: the local upstream is explicitly allowlisted as private
-/// (as `EGRESS_PRIVATE_HOST_ALLOWLIST=127.0.0.1:<port>` would be), and DNS
-/// is a fake that knows no names.
 pub fn test_config(upstream: SocketAddr) -> ProxyConfig {
     ProxyConfig {
         private_allowlist: [
@@ -292,7 +277,6 @@ impl Harness {
         mint(&self.sk, &claims).unwrap()
     }
 
-    /// Token-bearing GET of `path` on `host` (the Host/URL authority is `host:port`).
     pub fn get_at(&self, host: &str, path: &str, token: &str) -> String {
         let port = self.upstream.port();
         format!(

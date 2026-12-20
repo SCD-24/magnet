@@ -1,6 +1,3 @@
-//! Decoding of stored records: the single `{header, value}` shape and the
-//! multi-header `injections` shape.
-
 use std::ops::RangeInclusive;
 
 use http::{HeaderName, HeaderValue};
@@ -8,21 +5,15 @@ use serde::Deserialize;
 
 use super::{is_blocked_header, CredError, Credential, CredentialRecord};
 
-/// How many headers an `injections` record may carry.
 const INJECTION_COUNT: RangeInclusive<usize> = 2..=4;
-/// The only supported `in` of an injection.
 const IN_HEADER: &str = "header";
 
-/// A further header of a multi-header record.
 #[derive(Debug)]
 pub struct Injection {
-    /// The header to inject.
     pub cred: Credential,
-    /// False for non-secret parts (app ids, emails).
     pub secret: bool,
 }
 
-/// A stored record in either shape.
 #[derive(Deserialize)]
 pub(super) struct Secret {
     header: Option<String>,
@@ -31,7 +22,6 @@ pub(super) struct Secret {
     host: Option<String>,
 }
 
-/// One element of a record's `injections`.
 #[derive(Deserialize)]
 struct Entry {
     #[serde(rename = "in")]
@@ -42,11 +32,6 @@ struct Entry {
 }
 
 impl Secret {
-    /// The record to inject.
-    ///
-    /// # Errors
-    /// [`CredError::Unavailable`] unless exactly one shape is present and valid,
-    /// and the host, if named, is not empty.
     pub(super) fn into_record(self) -> Result<CredentialRecord, CredError> {
         if self.host.as_deref() == Some("") {
             return Err(CredError::Unavailable);
@@ -68,8 +53,6 @@ fn single(header: String, value: String, host: Option<String>) -> Option<Credent
     Some(CredentialRecord::single(Credential { header, value }, host))
 }
 
-/// The record of a valid `injections` list; its first secret entry becomes
-/// [`CredentialRecord::cred`].
 fn multi(entries: Vec<Entry>, host: Option<String>) -> Option<CredentialRecord> {
     if !INJECTION_COUNT.contains(&entries.len()) || !all_valid(&entries) {
         return None;
@@ -80,7 +63,6 @@ fn multi(entries: Vec<Entry>, host: Option<String>) -> Option<CredentialRecord> 
     Some(CredentialRecord { cred, host, extra })
 }
 
-/// True if every entry may be injected and no two share a header name (any case).
 fn all_valid(entries: &[Entry]) -> bool {
     let mut seen = Vec::with_capacity(entries.len());
     entries.iter().all(|entry| {
@@ -92,7 +74,6 @@ fn all_valid(entries: &[Entry]) -> bool {
 }
 
 impl Entry {
-    /// The parsed header name, if this entry may be injected.
     fn header_name(&self) -> Option<HeaderName> {
         let value_ok = !self.value.is_empty() && HeaderValue::from_str(&self.value).is_ok();
         if self.location != IN_HEADER || !value_ok || is_blocked_header(&self.name) {

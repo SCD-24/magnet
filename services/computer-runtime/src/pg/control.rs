@@ -1,5 +1,3 @@
-//! `LockStore` over `computer.control_lock`.
-
 use async_trait::async_trait;
 use serde_json::json;
 use sqlx::postgres::PgRow;
@@ -27,7 +25,6 @@ fn lock_of(r: &PgRow) -> Result<LockRow, sqlx::Error> {
     })
 }
 
-/// Appends one `computer.control_changed` event inside `tx`.
 async fn insert_control_event(
     tx: &mut Tx,
     row: &LockRow,
@@ -62,8 +59,6 @@ async fn insert_control_event(
 }
 
 impl PgStore {
-    /// Deletes the control lock row of `agent_id`, without an event: the agent is gone.
-    /// `false` when there was none.
     pub(super) async fn delete_lock_row(
         &self,
         user_id: &str,
@@ -117,8 +112,6 @@ impl LockStore for PgStore {
         } else {
             &row.agent_id
         };
-        // Version 0 means no row yet: insert (a concurrent first writer wins the conflict);
-        // otherwise compare-and-set on the version.
         let sql = if row.version == 0 {
             format!(
                 "INSERT INTO computer.control_lock (user_id, agent_id, state, holder, version, \
@@ -146,7 +139,6 @@ impl LockStore for PgStore {
             .fetch_optional(&mut *tx)
             .await
             .map_err(|e| {
-                // The tenant policy only admits locks of agents the user owns.
                 if code_of(&e).as_deref() == Some(INSUFFICIENT_PRIVILEGE) {
                     StoreError::AgentNotOwned
                 } else {
@@ -214,8 +206,6 @@ impl LockStore for PgStore {
         warn_ahead: i64,
         limit: i64,
     ) -> Result<Vec<(String, String)>, StoreError> {
-        // Cross-tenant by design: the SECURITY DEFINER function is the only way to see rows
-        // before any `app.user_id` is known.
         let rows = sqlx::query(
             "SELECT user_id::text AS user_id, agent_id::text AS agent_id \
              FROM computer.list_due_locks(to_timestamp($1::bigint), $2::bigint::int, \

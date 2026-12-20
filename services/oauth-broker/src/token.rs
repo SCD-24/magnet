@@ -1,6 +1,3 @@
-//! Token endpoint client: the authorization code exchange and the refresh grant.
-//! Answers are read for tokens only; no body ever reaches a log or an error.
-
 use std::collections::HashMap;
 use std::fmt;
 use std::time::Duration;
@@ -14,23 +11,17 @@ use crate::grpc::is_key;
 use crate::provider::Provider;
 use crate::refresh::{RefreshError, Refreshed, TokenRefresher};
 
-/// Timeout for token endpoint requests.
 const TOKEN_TIMEOUT: Duration = Duration::from_secs(10);
-/// Media type asked of the token endpoint; GitHub answers form-encoded otherwise.
 pub const JSON_MEDIA_TYPE: &str = "application/json";
 const TOKEN_REFUSED: &str = "token_exchange_refused";
-/// OAuth error (RFC 6749 5.2) of a refresh token the provider no longer accepts.
 const INVALID_GRANT: &str = "invalid_grant";
-/// Error GitHub answers, with HTTP 200, for a refresh token it no longer accepts.
 const BAD_REFRESH_TOKEN: &str = "bad_refresh_token";
 
-/// A secret string: a token, code, verifier or client secret. `Debug` never prints it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Secret(pub String);
 
 impl Secret {
-    /// The secret itself; only for sending it where it belongs.
     #[must_use]
     pub fn expose(&self) -> &str {
         &self.0
@@ -43,10 +34,8 @@ impl fmt::Debug for Secret {
     }
 }
 
-/// Exchanges an authorization code for tokens.
 #[tonic::async_trait]
 pub trait TokenExchange: Send + Sync {
-    /// Redeems `code` with its PKCE `verifier` at the token endpoint of `p`.
     async fn exchange(
         &self,
         p: &Provider,
@@ -56,7 +45,6 @@ pub trait TokenExchange: Send + Sync {
     ) -> Result<Refreshed, Status>;
 }
 
-/// Token endpoint answer; only the tokens, their lifetime and the error code are read.
 #[derive(Deserialize)]
 struct TokenResponse {
     access_token: Option<String>,
@@ -66,7 +54,6 @@ struct TokenResponse {
 }
 
 impl TokenResponse {
-    /// The tokens; `None` without a valid access token. An invalid refresh token is dropped.
     fn into_tokens(self) -> Option<Refreshed> {
         let access_token = Secret(self.access_token.filter(|t| is_key(t))?);
         Some(Refreshed {
@@ -77,14 +64,12 @@ impl TokenResponse {
     }
 }
 
-/// [`TokenExchange`] over HTTP, without following redirects.
 #[derive(Debug)]
 pub struct HttpTokenExchange {
     client: reqwest::Client,
 }
 
 impl HttpTokenExchange {
-    /// Builds the HTTP client.
     pub fn new() -> Result<Self, reqwest::Error> {
         let client = service_kit::http_client::builder()
             .timeout(TOKEN_TIMEOUT)
@@ -93,7 +78,6 @@ impl HttpTokenExchange {
         Ok(Self { client })
     }
 
-    /// POSTs `form` to the token endpoint of `p`, asking for JSON.
     async fn post(
         &self,
         p: &Provider,
@@ -108,7 +92,6 @@ fn refused() -> Status {
     Status::failed_precondition(TOKEN_REFUSED)
 }
 
-/// The tokens of a code exchange answer. Errors never carry the body.
 async fn exchanged(resp: reqwest::Response) -> Result<Refreshed, Status> {
     if !resp.status().is_success() {
         let status = resp.status().as_u16();
@@ -145,8 +128,6 @@ impl TokenExchange for HttpTokenExchange {
     }
 }
 
-/// True when the answer says the refresh token is dead: HTTP 400 `invalid_grant`, or HTTP 200
-/// with error `invalid_grant` or `bad_refresh_token`.
 fn is_refusal(status: StatusCode, error: Option<&str>) -> bool {
     match status {
         StatusCode::BAD_REQUEST => error == Some(INVALID_GRANT),
@@ -155,8 +136,6 @@ fn is_refusal(status: StatusCode, error: Option<&str>) -> bool {
     }
 }
 
-/// The tokens of a refresh answer. Only an [`is_refusal`] answer is [`RefreshError::Refused`];
-/// every other failure is [`RefreshError::Unavailable`] and retried.
 async fn refreshed(resp: reqwest::Response) -> Result<Refreshed, RefreshError> {
     let status = resp.status();
     let body: Option<TokenResponse> = resp.json().await.ok();
@@ -173,7 +152,6 @@ async fn refreshed(resp: reqwest::Response) -> Result<Refreshed, RefreshError> {
     })
 }
 
-/// [`TokenRefresher`] over HTTP for the configured providers.
 #[derive(Debug)]
 pub struct HttpTokenRefresher {
     http: HttpTokenExchange,
@@ -181,7 +159,6 @@ pub struct HttpTokenRefresher {
 }
 
 impl HttpTokenRefresher {
-    /// Builds the HTTP client; refreshes go to the token endpoints of `providers`.
     pub fn new(providers: HashMap<String, Provider>) -> Result<Self, reqwest::Error> {
         let http = HttpTokenExchange::new()?;
         Ok(Self { http, providers })
@@ -190,7 +167,6 @@ impl HttpTokenRefresher {
 
 #[tonic::async_trait]
 impl TokenRefresher for HttpTokenRefresher {
-    /// An unconfigured listed connector is `Unavailable`: retried once it is configured.
     async fn refresh(&self, listed_id: &str, token: &Secret) -> Result<Refreshed, RefreshError> {
         let Some(p) = self.providers.get(listed_id) else {
             tracing::warn!(%listed_id, "listed connector not configured; refresh deferred");
@@ -223,7 +199,6 @@ mod tests {
     use crate::provider::tests::registry_env;
     use crate::provider::FlowConfig;
 
-    /// One token request seen by the fake endpoint: `Accept` header and form body.
     type Seen = Arc<Mutex<Vec<(String, String)>>>;
 
     async fn fake_token_endpoint(status: StatusCode, body: &'static str) -> (Provider, Seen) {

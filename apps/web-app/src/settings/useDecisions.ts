@@ -17,7 +17,6 @@ const NOT_OFFERED = 'A chosen model is no longer available. Choose another and s
 const KEY_REJECTED = 'TypeSafe rejected that key. Check it and try again.';
 const KEY_FAILED = 'Could not update the TypeSafe key. Try again.';
 
-/** What the section loads: the routing, the decision providers and the decision models. */
 export interface DecisionsData {
   routing: ModelRouting;
   providers: DecisionProvider[];
@@ -50,7 +49,6 @@ interface Deps {
   patch: Patch;
   state: { current: State };
   unauthorized: { current: () => void };
-  /** Reloads everything; `reseed` replaces the draft even when it has unsaved edits. */
   reload: (reseed: boolean) => Promise<boolean>;
 }
 
@@ -63,7 +61,6 @@ async function fetchAll(api: Api): Promise<DecisionsData> {
   return { routing, providers: providers.providers, deciders: deciders.models };
 }
 
-/** The new state after a load; a draft with unsaved edits survives unless `reseed`. */
 function loaded(current: State, data: DecisionsData, reseed: boolean): Partial<State> {
   const old = current.data;
   const clean = old === null || sameDraft(current.draft, draftOf(old.routing));
@@ -133,7 +130,6 @@ function failKey(deps: Deps, error: unknown): false {
   return false;
 }
 
-/** Runs a TypeSafe key change, then reloads so statuses and lists follow it. */
 async function changeKey(deps: Deps, run: () => Promise<unknown>, done: string): Promise<boolean> {
   const { patch } = deps;
   if (deps.state.current.keyBusy) return false;
@@ -150,7 +146,6 @@ async function changeKey(deps: Deps, run: () => Promise<unknown>, done: string):
   }
 }
 
-/** What useDecisions returns. */
 export interface Decisions extends State {
   setTier: (tier: ModelTier, value: string) => void;
   setDecider: (value: string) => void;
@@ -176,12 +171,6 @@ function actions(deps: Deps): Omit<Decisions, keyof State> {
   };
 }
 
-/**
- * Loads the model routing, decision providers and decision models, and edits and saves them.
- * @param api - backend client.
- * @param onUnauthorized - called when the session ended.
- * @returns the state and its actions.
- */
 export function useDecisions(api: Api, onUnauthorized: () => void): Decisions {
   const [state, patch] = usePatchState<State>(INITIAL);
   const current = useRef(state);

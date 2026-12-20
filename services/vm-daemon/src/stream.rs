@@ -1,6 +1,3 @@
-//! Relays bytes between a desktop's VNC unix socket and a gRPC stream.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 use guard_proto::vmdaemon::v1::{StreamDesktopRequest, StreamDesktopResponse};
@@ -13,15 +10,11 @@ use tonic::Status;
 
 use crate::rfb::RfbInputFilter;
 
-/// Chunks buffered towards the caller.
 const BUFFER: usize = 32;
-/// Size of one read from the VNC socket.
 const READ_CHUNK: usize = 16 * 1024;
 
-/// What the caller receives.
 pub type Outbound = ReceiverStream<Result<StreamDesktopResponse, Status>>;
 
-/// Connects to the VNC socket at `path`. `NOT_FOUND` when no desktop listens there.
 pub async fn connect(path: &str) -> Result<UnixStream, Status> {
     UnixStream::connect(path).await.map_err(|e| {
         use std::io::ErrorKind::{ConnectionRefused, NotFound};
@@ -34,7 +27,6 @@ pub async fn connect(path: &str) -> Result<UnixStream, Status> {
     })
 }
 
-/// Like [`relay`], but the first message (which named the agent) is pumped too: its data is not dropped.
 pub fn relay_from<S, I, A>(
     io: S,
     first: StreamDesktopRequest,
@@ -53,13 +45,6 @@ where
     )
 }
 
-/// Pumps `inbound` data chunks into `io` and everything `io` yields into the returned stream,
-/// until either side ends. Closing `io` ends the returned stream; the caller going away closes `io`.
-/// An inbound error or a socket read/write error is logged and delivered as the last `Err` item.
-///
-/// The inbound bytes are an RFB client stream and pass through [`RfbInputFilter`]: input messages
-/// reach `io` only while `allow_input()` (asked per message) is true. A stream the filter cannot
-/// parse ends with `INVALID_ARGUMENT` (`desktop_stream_protocol`).
 pub fn relay<S, I, A>(io: S, mut inbound: I, allow_input: A) -> Outbound
 where
     S: AsyncRead + AsyncWrite + Send + 'static,

@@ -1,19 +1,3 @@
--- Owning component: operational-store (per-user skill proposals; additive, idempotent).
--- An agent drafts a new skill, or a change to one of the user's skills, as a pending proposal the
--- user accepts or rejects. Nothing in runtime.user_skills changes until the user accepts.
--- 1. runtime.skill_proposal with RLS, as 0081. Platform API (platform_api_skills) reads the rows
---    and sets status and decided_at; the agent worker (agent_worker_skills) reads them and files new
---    ones only through runtime.file_skill_proposal, never by INSERT.
--- 2. runtime.user_skills.scope_agent_id: NULL means all of the user's agents, set means only that
---    agent.
--- 3. runtime.file_skill_proposal (SECURITY DEFINER, as brain.list_enabled_users in 0115): at most 3
---    pending proposals per agent and at most 16000 instruction characters.
--- 4. The skills@1 seed gains the write-reversible action propose, in place as 0106. The row must
---    equal the `skills` entry of FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts.
---    'skills' is already in every first-party list since 0083. propose stays out of the always-ask
---    default rules: a proposal changes nothing until the user accepts it.
-
--- 1. Table.
 CREATE TABLE IF NOT EXISTS runtime.skill_proposal (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,
@@ -24,7 +8,6 @@ CREATE TABLE IF NOT EXISTS runtime.skill_proposal (
   name text NOT NULL CHECK (char_length(name) BETWEEN 1 AND 64),
   description text NOT NULL CHECK (char_length(description) BETWEEN 1 AND 300),
   instructions text NOT NULL CHECK (char_length(instructions) BETWEEN 1 AND 16000),
-  -- sha256 hex of the approved instructions the draft was based on, for kind 'update'.
   base_hash text CHECK (base_hash ~ '^[0-9a-f]{64}$'),
   from_outside_content boolean NOT NULL,
   status text NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'accepted', 'rejected')),
@@ -32,7 +15,6 @@ CREATE TABLE IF NOT EXISTS runtime.skill_proposal (
   decided_at timestamptz
 );
 
--- The per-agent cap counts pending rows.
 CREATE INDEX IF NOT EXISTS skill_proposal_pending_idx
   ON runtime.skill_proposal (user_id, agent_id) WHERE status = 'pending';
 
@@ -47,11 +29,8 @@ CREATE POLICY tenant_isolation ON runtime.skill_proposal
 GRANT SELECT ON runtime.skill_proposal TO platform_api_skills, agent_worker_skills;
 GRANT UPDATE (status, decided_at) ON runtime.skill_proposal TO platform_api_skills;
 
--- 2. Per-agent scope of a user skill; agent ids are public.ulid as in agent_skill_optouts (0081).
 ALTER TABLE runtime.user_skills ADD COLUMN IF NOT EXISTS scope_agent_id public.ulid;
 
--- 3. Filing function. Runs as runtime_owner; tenant_isolation still binds the row to app.user_id.
---    The advisory lock serialises filings per (user, agent) so the pending count cannot race.
 CREATE OR REPLACE FUNCTION runtime.file_skill_proposal(
   p_agent_id public.ulid,
   p_task_id public.ulid,
@@ -116,8 +95,6 @@ REVOKE ALL ON FUNCTION runtime.file_skill_proposal(public.ulid, public.ulid, tex
 GRANT EXECUTE ON FUNCTION runtime.file_skill_proposal(public.ulid, public.ulid, text, text, text, text, text, text, boolean)
   TO agent_worker_skills;
 
--- 4. Seed update, as 0106: FORCE is lifted with the system user id set, and the immutability
---    trigger only for the update; both are restored below (one transaction per migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

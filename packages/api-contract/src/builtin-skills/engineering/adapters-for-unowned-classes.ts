@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The adapters for unowned classes engineering skill. */
 export const ADAPTERS_FOR_UNOWNED_CLASSES: EngineeringSkill = {
   key: 'adapters-for-unowned-classes',
   name: 'adapters-for-unowned-classes',

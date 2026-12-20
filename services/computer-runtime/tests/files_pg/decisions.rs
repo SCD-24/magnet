@@ -9,7 +9,6 @@ async fn another_users_decision_is_not_found() {
     let args = json!({ "path": "notes.md", "content": "secret" });
     let tool = "files@1:write";
 
-    // B's decision, presented as A's: row-level security hides it from A's claim.
     let theirs = e.decision(&user_b, &agents_b[0], tool, &args).await;
     let forged = ActionRequest {
         user_id: user_a.clone(),

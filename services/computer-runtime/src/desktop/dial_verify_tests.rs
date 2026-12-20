@@ -1,6 +1,3 @@
-//! Tests of the checked verify start and the repo-facts call of `GrpcDesktopDriver` against the
-//! stub daemon of `dial_tests.rs`, reached over the in-memory pipe of `dial_workspace_tests.rs`.
-
 use super::workspace::piped;
 use super::*;
 use crate::desktop::{
@@ -8,13 +5,10 @@ use crate::desktop::{
     VerifySpec, VerifyState, REPO_FACTS_DEADLINE_S,
 };
 
-/// The agent the calls are for.
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
-/// The run started.
 const RUN: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
 
 impl StubDesktop {
-    /// Records the checked start, then answers like any workspace or verify call.
     pub(super) async fn checked_start(
         &self,
         request: Request<pb::StartVerifyRequest>,
@@ -23,7 +17,6 @@ impl StubDesktop {
         self.work(request, |w| w.started).await
     }
 
-    /// Records the repo-facts request, then answers like any workspace or verify call.
     pub(super) async fn facts_of(
         &self,
         request: Request<pb::RepoFactsRequest>,

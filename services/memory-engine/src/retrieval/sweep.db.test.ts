@@ -1,7 +1,3 @@
-/**
- * sweep over real Postgres. Every test runs in one transaction that takes the migration lock
- * first and is rolled back (inTx of retrieval-harness.ts). Skipped without DATABASE_URL.
- */
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ensureUser } from './index-run.js';
@@ -39,7 +35,6 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
 
   it('queues a source that has no chunk and no queue row, with ON CONFLICT DO NOTHING', async () => {
     await tx(async (c, user) => {
-      // Written before the state row existed: the triggers queued none of them.
       const item = await seedMemory(c, user);
       const turn = await seedTurn(c, user);
       await seedSkill(c, user, 'my-skill');
@@ -61,7 +56,6 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
         [item, turn, 'my-skill'].sort(),
       );
       const inserts = seen.filter((text) => text.includes('INSERT INTO memory.index_queue'));
-      // Three source anti-joins and the turn relabel step.
       expect(inserts).toHaveLength(4);
       for (const text of inserts) {
         expect(text).toContain('ON CONFLICT (user_id, source, source_id) DO NOTHING');
@@ -74,14 +68,12 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
       await ensureUser(c, user);
       const [kept, lost] = [await seedMemory(c, user), await seedMemory(c, user)];
       for (const id of [kept, lost]) await indexOne(c, user, { source: 'memory', sourceId: id });
-      // A chunk whose source row is gone without the delete trigger having seen it.
       const ghost = unique();
       await c.query('UPDATE memory.index_chunk SET source_id = $1 WHERE source_id = $2', [
         ghost,
         lost,
       ]);
 
-      // `lost` itself now has neither a chunk nor a queue row, so it is queued again.
       expect(await sweep(c, user)).toEqual({
         ran: true,
         queued: 1,
@@ -153,8 +145,6 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
       for (const id of [complete, legacy, partial, already]) {
         await indexOne(c, user, { source: 'turn', sourceId: id });
       }
-      // The two turns were indexed as complete, which is what an indexer from before #169 did
-      // for a NULL or false flag; the column is changed without a trigger (a turn is never updated).
       await c.query(`UPDATE history.interaction_turn SET taint_complete = NULL WHERE id = $1`, [
         legacy,
       ]);
@@ -183,7 +173,6 @@ describe.skipIf(!hasDb)('sweep (requires DATABASE_URL)', () => {
         { trust: 'untrusted', taint: ['web'] },
       ]);
 
-      // Nothing is left to relabel: the next sweep queues nothing.
       await c.query(
         `UPDATE memory.index_state SET swept_at = now() - interval '61 minutes' WHERE user_id = $1`,
         [user],

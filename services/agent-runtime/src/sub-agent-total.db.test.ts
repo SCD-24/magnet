@@ -10,11 +10,7 @@ import { prepareSubAgent } from './sub-agent.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-// rowsOf() reads sub-agents in id order. A plain ulid() is random inside one millisecond, so two
-// sub-agents spawned in the same ms can sort the wrong way round. One monotonic factory keeps the
-// ids in the order the sub-agents were created (newId below uses it too).
 const ulid = monotonicFactory();
-/** The total the tests run under (SUB_AGENT_MAX_TOTAL). */
 const TOTAL = 3;
 const TOTAL_REACHED =
   'this task has reached its total number of sub-agents and cannot spawn more; do not retry, finish the remaining work yourself';
@@ -63,7 +59,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent total per root task against postgres',
     await admin.end();
   });
 
-  /** A user's running task of the agent, as the runtime writes one. */
   const rootTask = async (): Promise<string> => {
     const id = ulid();
     await withUserContext(runtime, userId, (c) =>
@@ -78,7 +73,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent total per root task against postgres',
     return id;
   };
 
-  /** The spawn_subagent call of `taskId` under request `requestId`. */
   const request = (taskId: string, requestId: string): PrepareSubAgentInput => ({
     ...{ userId, taskId, parentAgentId: agentId, definitionVersion: '1', requestId },
     input: {
@@ -96,7 +90,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent total per root task against postgres',
   const end = (subAgentId: string, status: string) =>
     withUserContext(runtime, userId, (c) => c.query(END_ONE, [subAgentId, status]));
 
-  /** The sub-agent rows under `root`: their statuses, depths and root, oldest first. */
   const rowsOf = (root: string) =>
     withUserContext(runtime, userId, async (c) => {
       const r = await c.query<{ status: string; depth: number }>(
@@ -125,9 +118,7 @@ describe.skipIf(!DATABASE_URL)('sub-agent total per root task against postgres',
 
       const refused = { status: 'rejected', error: TOTAL_REACHED };
       expect(await prepare(request(root, ulid()))).toEqual(refused);
-      // The nested spawner's own task has one sub-agent; the total is its root's.
       expect(await prepare(request(first.childTaskId, ulid()))).toEqual(refused);
-      // The request that created the last sub-agent, retried: the same sub-agent, not a refusal.
       expect(await prepare(request(root, lastRequest))).toMatchObject({
         status: 'started',
         subAgentId: last.subAgentId,

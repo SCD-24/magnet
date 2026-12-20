@@ -1,7 +1,3 @@
-//! `SetAgentOverride`, `SetSkipAll`, `SetAgentSkipAll` and `GetGateSwitches`. The acting user comes
-//! only from the OIDC token the guard validates itself; the gRPC caller (the Platform API) is merely
-//! allowed to relay it. No proposal, worker, definition, skill or imported config reaches these.
-
 use guard_proto::guard::v1::{
     GetAgentPrincipalRequest, GetGateSwitchesRequest, GetGateSwitchesResponse,
     SetAgentOverrideRequest, SetAgentOverrideResponse, SetAgentSkipAllRequest,
@@ -16,22 +12,16 @@ use super::convert::{is_ulid, new_ulid, store_err};
 use super::Deps;
 use crate::store::{self, Tx};
 
-/// Event noting a change of the user's skip-all.
 const EVENT_SKIP_ALL: &str = "policy.skip_all_changed";
-/// Event noting a change of one agent's override.
 const EVENT_AGENT_OVERRIDE: &str = "policy.agent_override_changed";
-/// Event noting a change of one agent's skip-all.
 const EVENT_AGENT_SKIP_ALL: &str = "policy.agent_skip_all_changed";
 
-/// Serializes one user's switch changes, so a change and its grant clearing are seen once.
 async fn begin_change(d: &Deps, user_id: &str) -> Result<Tx, sqlx::Error> {
     let mut tx = d.store.begin(user_id).await?;
     store::lock_request(&mut tx, &format!("gate_switch:{user_id}")).await?;
     Ok(tx)
 }
 
-/// Stores skip-all, clears the user's run grants when it goes off, and appends the event, all or
-/// nothing. A repeat of the stored value changes nothing and writes nothing.
 async fn change_skip_all(d: &Deps, user_id: &str, enabled: bool) -> Result<(), sqlx::Error> {
     let mut tx = begin_change(d, user_id).await?;
     if store::skip_all_in(&mut tx, user_id).await? == enabled {
@@ -49,7 +39,6 @@ async fn change_skip_all(d: &Deps, user_id: &str, enabled: bool) -> Result<(), s
     tx.commit().await
 }
 
-/// [`change_skip_all`] for one agent's override and that agent's run grants.
 async fn change_override(
     d: &Deps,
     user_id: &str,
@@ -74,7 +63,6 @@ async fn change_override(
     tx.commit().await
 }
 
-/// [`change_override`] for one agent's skip-all, which leaves the agent's override as it is.
 async fn change_agent_skip_all(
     d: &Deps,
     user_id: &str,
@@ -99,8 +87,6 @@ async fn change_agent_skip_all(
     tx.commit().await
 }
 
-/// Turns the user's skip-all on or off. Turning it on lifts more than any one approval, so it needs
-/// the step-up a high-risk approval needs; turning it off only reduces access and needs none.
 pub async fn set_skip_all(d: &Deps, req: SetSkipAllRequest) -> Result<SetSkipAllResponse, Status> {
     let actor = authenticate(d, &req.user_oidc_token).await?;
     if req.enabled && !actor.step_up {
@@ -113,8 +99,6 @@ pub async fn set_skip_all(d: &Deps, req: SetSkipAllRequest) -> Result<SetSkipAll
     })
 }
 
-/// Turns one agent's override on or off; the agent must be the user's. Turning it on lifts the
-/// destination gate for that agent, so it needs the step-up skip-all needs; turning it off none.
 pub async fn set_agent_override(
     d: &Deps,
     req: SetAgentOverrideRequest,
@@ -139,8 +123,6 @@ pub async fn set_agent_override(
     })
 }
 
-/// Turns one agent's skip-all on or off; the agent must be the user's. Turning it on needs the
-/// step-up the user's skip-all needs, since it lifts that and the taint ask; turning it off none.
 pub async fn set_agent_skip_all(
     d: &Deps,
     req: SetAgentSkipAllRequest,
@@ -165,7 +147,6 @@ pub async fn set_agent_skip_all(
     })
 }
 
-/// Reads the user's switches, in any gate mode: this is what the settings page shows.
 pub async fn get_gate_switches(
     d: &Deps,
     req: GetGateSwitchesRequest,

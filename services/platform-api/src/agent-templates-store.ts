@@ -15,21 +15,17 @@ import { withUserContext } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 
-/** One stored row of runtime.user_agent_templates (the caller's, under RLS). */
 interface TemplateRow {
   key: string;
   builtin: boolean;
   title: string;
   description: string;
   instructions: string;
-  /** NULL: a built-in override uses the built-in's setup; a custom template uses General. */
   setup_key: string | null;
 }
 
-/** Shortest and longest handle the create API accepts. */
 const HANDLE_MIN = 3;
 const HANDLE_MAX = 32;
-/** Handle hinted for a custom template whose title yields no usable handle. */
 const FALLBACK_HANDLE_HINT = 'my-agent';
 
 const COLUMNS = 'key, builtin, title, description, instructions, setup_key';
@@ -55,12 +51,6 @@ const DELETE_SQL = `DELETE FROM runtime.user_agent_templates WHERE ${OWN} AND ke
 const RESET_SQL = `DELETE FROM runtime.user_agent_templates WHERE ${OWN} AND builtin`;
 const LOCK_SQL = 'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))';
 
-/**
- * The handle hinted for a custom template: its title lowercased, every run of other characters
- * turned into one `-`, cut to the 32-character handle limit, edge hyphens trimmed; `my-agent`
- * when that leaves fewer than 3 characters or a reserved handle.
- * @param title - the template title.
- */
 export function customHandleHint(title: string): string {
   const slug = title
     .toLowerCase()
@@ -71,7 +61,6 @@ export function customHandleHint(title: string): string {
   return usable ? slug : FALLBACK_HANDLE_HINT;
 }
 
-/** The stored columns of a body, in SQL parameter order after the key; no setupKey is NULL. */
 const bodyParams = (body: AgentTemplateBody): (string | null)[] => [
   body.title,
   body.description,
@@ -79,13 +68,11 @@ const bodyParams = (body: AgentTemplateBody): (string | null)[] => [
   body.setupKey ?? null,
 ];
 
-/** The row a saved body becomes. */
 function toRow(key: string, builtin: boolean, body: AgentTemplateBody): TemplateRow {
   const { title, description, instructions } = body;
   return { key, builtin, title, description, instructions, setup_key: body.setupKey ?? null };
 }
 
-/** A built-in template with the user's override texts applied (when there is one). */
 function builtinItem(def: BuiltinAgentTemplate, row: TemplateRow | undefined): AgentTemplate {
   return {
     key: def.key,
@@ -100,7 +87,6 @@ function builtinItem(def: BuiltinAgentTemplate, row: TemplateRow | undefined): A
   };
 }
 
-/** A custom template; its card shows the description, its hint derives from the title. */
 function customItem(row: TemplateRow): AgentTemplate {
   return {
     key: row.key,
@@ -115,31 +101,16 @@ function customItem(row: TemplateRow): AgentTemplate {
   };
 }
 
-/**
- * The effective template list: built-ins in card order (override texts where the user has one),
- * then the custom templates in the order of `rows` (oldest update first).
- * @param rows - the user's stored rows.
- */
 export function effectiveTemplates(rows: readonly TemplateRow[]): AgentTemplate[] {
   const overrides = new Map(rows.filter((r) => r.builtin).map((r) => [r.key, r]));
   const builtins = BUILTIN_AGENT_TEMPLATES.map((d) => builtinItem(d, overrides.get(d.key)));
   return [...builtins, ...rows.filter((r) => !r.builtin).map(customItem)];
 }
 
-/**
- * Every template of the user, effective values.
- * @param client - a client running under the user's RLS context.
- */
 export async function readTemplates(client: pg.PoolClient): Promise<AgentTemplate[]> {
   return effectiveTemplates((await client.query<TemplateRow>(ROWS_SQL)).rows);
 }
 
-/**
- * One template of the user with its effective values.
- * @param client - a client running under the user's RLS context.
- * @param key - built-in or custom key.
- * @returns the template, or undefined for an unknown key.
- */
 export async function readTemplate(
   client: pg.PoolClient,
   key: string,
@@ -152,13 +123,6 @@ export async function readTemplate(
   return row === undefined || row.builtin ? undefined : customItem(row);
 }
 
-/**
- * One template of `userId` with its effective values, on its own pool connection.
- * @param pool - connection pool.
- * @param userId - tenant ULID.
- * @param key - built-in or custom key.
- * @throws when the templates cannot be read.
- */
 export function userTemplate(
   pool: pg.Pool,
   userId: string,
@@ -167,12 +131,6 @@ export function userTemplate(
   return withUserContext(pool, userId, (c) => readTemplate(c, key));
 }
 
-/**
- * Store the user's override of a built-in template.
- * @param client - a client running under the user's RLS context.
- * @param def - the built-in template.
- * @param body - the override texts.
- */
 export async function saveOverride(
   client: pg.PoolClient,
   def: BuiltinAgentTemplate,
@@ -182,14 +140,6 @@ export async function saveOverride(
   return builtinItem(def, toRow(def.key, true, body));
 }
 
-/**
- * Add a custom template under a per-user transaction lock, so concurrent adds cannot pass the
- * limit together.
- * @param client - a client running under the user's RLS context, inside its transaction.
- * @param userId - tenant ULID (names the lock).
- * @param body - the template texts.
- * @returns the new template, or null when the user already has MAX_CUSTOM_TEMPLATES.
- */
 export async function createCustom(
   client: pg.PoolClient,
   userId: string,
@@ -203,13 +153,6 @@ export async function createCustom(
   return customItem(toRow(key, false, body));
 }
 
-/**
- * Replace a custom template's texts.
- * @param client - a client running under the user's RLS context.
- * @param key - custom key.
- * @param body - the new texts.
- * @returns the template, or undefined when the user has no custom template with that key.
- */
 export async function updateCustom(
   client: pg.PoolClient,
   key: string,
@@ -219,20 +162,10 @@ export async function updateCustom(
   return (res.rowCount ?? 0) > 0 ? customItem(toRow(key, false, body)) : undefined;
 }
 
-/**
- * Delete one row: a built-in key's override (reset to default) or a custom template.
- * @param client - a client running under the user's RLS context.
- * @param key - the template key.
- * @returns whether a row was deleted.
- */
 export async function deleteRow(client: pg.PoolClient, key: string): Promise<boolean> {
   return ((await client.query(DELETE_SQL, [key])).rowCount ?? 0) > 0;
 }
 
-/**
- * Delete every override of a built-in template; custom templates stay.
- * @param client - a client running under the user's RLS context.
- */
 export async function resetBuiltins(client: pg.PoolClient): Promise<void> {
   await client.query(RESET_SQL);
 }

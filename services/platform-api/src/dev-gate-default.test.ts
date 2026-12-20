@@ -8,7 +8,6 @@ import type { DevGateDefaultDeps } from './dev-gate-default.js';
 const USER = ulid();
 const AGENT = ulid();
 
-/** A pool whose switch call fails when `failing`. */
 function pool(failing = false) {
   return fakePool({
     handler: (sql) =>
@@ -16,10 +15,6 @@ function pool(failing = false) {
   });
 }
 
-/**
- * A pool that runs the one-statement default like the store would: the switch is written only
- * while the agent's own require_gate is absent; `own` is that value, if any.
- */
 function storePool(own?: boolean) {
   let value = own;
   const p = fakePool({

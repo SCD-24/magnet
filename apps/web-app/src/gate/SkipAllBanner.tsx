@@ -5,7 +5,6 @@ import { ACCOUNT_DISMISSAL_KEY, agentDismissalKey, useBannerDismissal } from './
 
 const LABEL = 'Skip all approvals is on';
 const AGENT_LABEL = 'This agent skips approvals';
-/** `/settings#skip-all` opens the Account tab, where the section lives while the gate enforces. */
 const SETTING_HREF = '/settings#skip-all';
 const DISMISS_LABEL = 'Dismiss';
 
@@ -22,12 +21,6 @@ function DismissButton({ onClick }: { onClick: () => void }) {
   );
 }
 
-/**
- * Shown in every chat while skip-all is on, above the scrolling list so it stays in view. In the
- * chat of an agent whose own skip-all is on, a second banner says so.
- * @param props - the agent the chat is with; none in a room.
- * @returns the banners, or nothing.
- */
 export function SkipAllBanner({ agentId }: { agentId?: string }) {
   return (
     <>
@@ -60,7 +53,6 @@ function UserSkipAllBanner() {
   );
 }
 
-/** The switch lives in the agent panel, which the thread cannot open, so there is no link. */
 function AgentSkipAllBanner({ agentId }: { agentId?: string }) {
   const { status, loaded } = useGate();
   const agentOn = !!agentId && status.skipAllAgentIds.includes(agentId);

@@ -7,40 +7,22 @@ import { formatHandle } from './handle';
 import { MAX_ROOM_MEMBERS } from './roomMembersModel';
 import type { RoomPreset } from './roomPreset';
 
-/** Longest room title the Platform accepts. */
 const TITLE_MAX = 80;
-/** A room with at least this many agents must have a lead (the Platform enforces it too). */
 const LEAD_MIN_MEMBERS = 2;
 const ERROR_ID = 'create-room-error';
 const MEMBERS_HINT_ID = 'create-room-members-hint';
 
-/** Props of CreateRoomDialog. */
 export interface CreateRoomDialogProps {
   api: Api;
   agents: Agent[];
-  /** The user's default agent: the preselected lead when it is a member. */
   defaultAgentId?: string;
-  /** Title and members the form starts with; nothing is created until Create room. */
   preset?: RoomPreset;
-  /**
-   * Opens the new-agent dialog; the one-agent hint offers it only when this is given. It gets the
-   * form as the user left it, so the caller can reopen the dialog with the new agent added.
-   */
   onNewAgent?: (draft: RoomPreset) => void;
   onUnauthorized: () => void;
   onClose: () => void;
-  /** Called with the new room once the Platform has created it. */
   onCreated: (room: Room) => void;
 }
 
-/**
- * The lead the dialog shows: with 2+ agents a member is required, so a chosen lead that is not
- * selected falls back to the default agent when selected, else the first agent added.
- * @param selected - the selected agent ids, in the order they were added.
- * @param chosen - the lead the user picked, '' when none.
- * @param defaultAgentId - the user's default agent, if any.
- * @returns the lead id, '' for none (only with fewer than 2 agents).
- */
 function effectiveLead(selected: string[], chosen: string, defaultAgentId?: string): string {
   if (selected.length < LEAD_MIN_MEMBERS || selected.includes(chosen)) return chosen;
   if (defaultAgentId && selected.includes(defaultAgentId)) return defaultAgentId;
@@ -117,7 +99,6 @@ function MemberOption({ agent, form }: { agent: Agent; form: Form }) {
 
 function TitleField({ form, preset }: { form: Form; preset: boolean }) {
   const selected = useRef(false);
-  // A prefilled title is selected on the first focus only, so typing replaces it; coming back later keeps the user's text.
   const selectOnce = (event: FocusEvent<HTMLInputElement>): void => {
     if (selected.current) return;
     selected.current = true;
@@ -140,7 +121,6 @@ function TitleField({ form, preset }: { form: Form; preset: boolean }) {
   );
 }
 
-/** Said once when exactly one agent can join: a room needs two to be more than a chat. */
 function OneAgentHint(props: {
   form: Form;
   onNewAgent?: (draft: RoomPreset) => void;
@@ -166,7 +146,6 @@ function OneAgentHint(props: {
   );
 }
 
-/** The line under Members: the range, the count, and why no more can be ticked at the limit. */
 function membersHelp(selected: number): string {
   const head = 'Choose 1 to ' + MAX_ROOM_MEMBERS + ' agents. ' + selected + ' selected';
   return selected >= MAX_ROOM_MEMBERS ? head + ', the most a room holds.' : head + '.';
@@ -195,7 +174,6 @@ function MembersField(props: {
   );
 }
 
-/** The lead picker: required with 2+ agents (no 'No lead' then), optional with fewer. */
 function LeadField({ form }: { form: Form }) {
   const required = form.members.length >= LEAD_MIN_MEMBERS;
   return (
@@ -236,13 +214,6 @@ function Actions({ form, onClose }: { form: Form; onClose: () => void }) {
   );
 }
 
-/**
- * Modal that creates a room from a title, 1 to 8 member agents and a lead (one of the members),
- * optional for 1 agent and required for 2+, where it starts on the default agent when selected,
- * else the first agent added. The lead picker offers only the chosen members.
- * @param props - backend client, the agents to choose from and the close/created callbacks.
- * @returns the modal.
- */
 export function CreateRoomDialog(props: CreateRoomDialogProps) {
   const form = useCreateRoom(props);
   return (

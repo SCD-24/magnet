@@ -23,21 +23,12 @@ import { flaggedToolsAllowed } from './flagged-tools.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
-/** Path of the agent tools endpoint (GET, PUT); capture 1 is the agent id. */
 export const AGENT_TOOLS_PATH = /^\/v1\/agents\/([^/]+)\/tools$/;
 
-/** Dependencies of the agent tools endpoints. */
 export interface AgentToolsDeps {
-  /** Registry Agents client, used to confirm the caller owns the agent. */
   agents: Client<typeof Agents>;
-  /** Registry AgentAdmin client; absent without REGISTRY_MTLS_URL (routes answer 503). */
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
-  /** Tool registry client; absent when TOOL_REGISTRY_URL is unset (routes answer 503). */
   toolAdmin?: Client<typeof ToolAdmin> | undefined;
-  /**
-   * NATIVE_DEVELOPMENT: the native development features - the Developer and QA setups, the dev
-   * skills, and new grants of the plan tool; off by default.
-   */
   nativeDevelopment?: boolean | undefined;
 }
 
@@ -46,23 +37,16 @@ const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 const HTTP_UNPROCESSABLE = 422;
 const HTTP_UNAVAILABLE = 503;
-/** Room for 20 grants of 20 long action names, plus the other keys. */
 const MAX_BODY_BYTES = 65_536;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const TOOL_APPROVED = 'approved';
 const LINT_PASSED = 'passed';
 const TOOL_REVOKED = 'revoked';
-/** Tool kinds that cannot be granted to an agent yet. */
 const UNSUPPORTED_KINDS: ReadonlySet<string> = new Set(['code']);
 
-/**
- * Integer check that, like zod 3's .int(), accepts integers above Number.MAX_SAFE_INTEGER
- * (zod 4's .int() rejects them); stored specs may hold such versions.
- */
 const anyInteger = (n: number): boolean => Number.isInteger(n);
 const INTEGER_MESSAGE = 'Expected integer, received float';
 
-/** The `tools` of a stored definition spec; entries that do not parse are dropped. */
 export const specTools = z.object({
   tools: z
     .array(
@@ -75,11 +59,6 @@ export const specTools = z.object({
     .default([]),
 });
 
-/**
- * Whether a request is one of the agent tools routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isAgentToolsRoute(method: string | undefined, path: string): boolean {
   return AGENT_TOOLS_PATH.test(path) && (method === 'GET' || method === 'PUT');
 }
@@ -107,7 +86,6 @@ async function ownAgent(
   }
 }
 
-/** Why a grant cannot be saved: the 422 code and message. */
 export interface GrantProblem {
   code:
     | 'unknown_tool'
@@ -139,7 +117,6 @@ async function checkGrant(
   return writes ? checkWriteEnabled(tools, userId, toolId) : undefined;
 }
 
-/** Refuse a write grant on a listed connection until the user enables write; custom servers pass. */
 async function checkWriteEnabled(
   tools: Client<typeof ToolAdmin>,
   userId: string,
@@ -176,15 +153,6 @@ function checkUsable(
   return { code: 'unknown_action', message: `tool ${toolId} has no action ${missing}` };
 }
 
-/**
- * Validate every grant against the tool registry; answers the first problem (in order) as 422
- * with its {@link GrantProblem} code, and a failed registry call as `tool_registry_unavailable`.
- * @param tools - tool registry client.
- * @param userId - authenticated caller.
- * @param grants - the grants to validate.
- * @param res - response; receives the answer when a grant is not valid.
- * @returns true when every grant is valid; false after answering.
- */
 export async function grantsValid(
   tools: Client<typeof ToolAdmin>,
   userId: string,
@@ -204,14 +172,12 @@ export async function grantsValid(
 
 type Grants = AgentToolGrant[];
 
-/** `next`'s action total when it is over {@link AGENT_TOOL_ACTIONS_MAX} and above `current`'s. */
 export function totalPastLimit(next: Grants, current: Grants): number | undefined {
   const total = countAgentToolActions(next);
   const floor = Math.max(AGENT_TOOL_ACTIONS_MAX, countAgentToolActions(current));
   return total > floor ? total : undefined;
 }
 
-/** Whether `next` may replace `current` ({@link totalPastLimit}); else answers 400 `too_many_actions`. */
 export function actionsWithinLimit(next: Grants, current: Grants, res: ServerResponse): boolean {
   const total = totalPastLimit(next, current);
   if (total === undefined) return true;
@@ -262,7 +228,6 @@ async function getTools(
   }
 }
 
-/** Answer a failed definition read: 404 for an unknown agent, else the upstream failure. */
 function failDefinitionRead(res: ServerResponse, err: unknown): void {
   if (err instanceof ConnectError && err.code === Code.NotFound) {
     return sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
@@ -270,7 +235,6 @@ function failDefinitionRead(res: ServerResponse, err: unknown): void {
   sendUpstreamError(res, err, 'registry_unavailable');
 }
 
-/** Whether the PUT may save `next` (limit, then flag); reads the definition only when needed. */
 async function putAllowed(
   deps: AgentToolsDeps & { agentAdmin: Client<typeof AgentAdmin> },
   c: { userId: string; agentId: string; res: ServerResponse },
@@ -321,7 +285,6 @@ const toGrantInit = (t: AgentToolGrant) => ({
   actions: t.actions,
 });
 
-/** The PUT response from the registry's SetAgentTools reply. */
 function toPutResponse(
   agentId: string,
   r: {
@@ -343,22 +306,6 @@ function toPutResponse(
   };
 }
 
-/**
- * Handle `GET|PUT /v1/agents/:id/tools`: read and replace the per-agent tool allowlist. GET lists
- * the active definition's grants with each tool's name and description (a missing or revoked
- * tool is listed with `available: false`). PUT validates every grant against the tool registry
- * (422 `unknown_tool`, `tool_not_approved`, `tool_kind_unsupported` for a `code` tool,
- * `unknown_action`, `connection_write_not_enabled` for a write action on a listed connection
- * whose write is off; nothing is written), refuses a setup-only tool the agent does not hold while
- * NATIVE_DEVELOPMENT is off (422 `tool_not_available`), and then saves
- * a new definition version through the registry (409 `version_conflict` with the agent, 404 for an unknown or another user's agent). 400 for a bad id
- * or body, or (`too_many_actions`) a list over the agent's action limit and larger than the active one, 503 when the tool registry or registry admin is not configured.
- * @param deps - registry and tool registry clients.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- */
 async function handleAgentTools(
   deps: AgentToolsDeps,
   userId: string,
@@ -378,15 +325,6 @@ async function handleAgentTools(
   return getTools(full, toolAdmin, { userId, agentId, res });
 }
 
-/**
- * Route a request to the agent tools handlers.
- * @param deps - registry and tool registry clients.
- * @param userId - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param res - response.
- * @returns the handler promise, or null when the request is not a tools route.
- */
 export function dispatchAgentTools(
   deps: AgentToolsDeps,
   userId: string,

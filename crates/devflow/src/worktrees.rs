@@ -1,5 +1,3 @@
-//! `devflow worktrees` and `--prune`: worktree listing and safe removal.
-
 use std::path::{Path, PathBuf};
 
 use serde_json::json;
@@ -11,7 +9,6 @@ use crate::out::{Fail, Report};
 const PRUNE_FLAG: &str = "--prune";
 const BRANCH_PREFIX: &str = "refs/heads/";
 
-/// Which worktree of the repo this is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
     Main,
@@ -19,10 +16,8 @@ enum Role {
     Linked,
 }
 
-/// One entry of `git worktree list --porcelain`, with its state.
 struct Worktree {
     path: PathBuf,
-    /// Short branch name; `None` when detached or bare.
     branch: Option<String>,
     role: Role,
     clean: bool,
@@ -48,7 +43,6 @@ impl Worktree {
         )
     }
 
-    /// Why this worktree must stay, or `None` when prune may remove it.
     fn keep_reason(&self) -> Option<&'static str> {
         if self.role == Role::Main {
             Some("main worktree")
@@ -66,7 +60,6 @@ impl Worktree {
     }
 }
 
-/// `devflow worktrees [--prune]`.
 pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     let prune = match args {
         [] => false,
@@ -114,7 +107,6 @@ fn prune_all(ctx: &Ctx, trees: &[Worktree]) -> Result<Vec<String>, Fail> {
     Ok(lines)
 }
 
-/// Plain `git worktree remove` (no --force): git itself refuses a dirty or locked tree.
 fn remove(ctx: &Ctx, tree: &Worktree) -> Result<String, Fail> {
     let shown = tree.path.display();
     let out = git::run(
@@ -189,14 +181,11 @@ fn same_dir(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Clean means `git status --porcelain` prints nothing (untracked files count).
-/// A folder git cannot read counts as dirty.
 fn is_clean(path: &Path) -> Result<bool, Fail> {
     let out = git::run(path, &["status", "--porcelain"])?;
     Ok(out.success() && out.stdout.trim().is_empty())
 }
 
-/// True when `branch` is an ancestor of the current branch's HEAD.
 fn is_merged(repo: &Path, branch: &str) -> Result<bool, Fail> {
     let refname = format!("{BRANCH_PREFIX}{branch}");
     let out = git::run(repo, &["merge-base", "--is-ancestor", &refname, "HEAD"])?;

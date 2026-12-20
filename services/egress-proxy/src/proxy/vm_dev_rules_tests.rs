@@ -1,7 +1,3 @@
-//! Development rules through the VM listener against a fake development gate:
-//! which connections are ruled, tunnelled or refused, and the API host's reads.
-//! Git-host requests are in `vm_dev_rules_push_tests`.
-
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -24,31 +20,21 @@ use crate::vm::gate_tests::{FakeGuard, Reply, ALLOW, USER_CONTROL};
 use crate::vm::ports::PortPolicy;
 use crate::vm::GateMode;
 
-/// A gated agent of user `u1`.
 pub(super) const GATED: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
-/// Root system traffic of a VM whose owner has secrets.
 const OWNER_SYSTEM: &str = "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT system\r\n";
-/// Root system traffic of a VM of a user, named by a ULID as the host relay names it.
 pub(super) const SYSTEM: &str =
     "MAGNET-VM 2 VM01 01ARZ3NDEKTSV4RRFFQ69G5FAV\r\nMAGNET-AGENT system\r\n";
-/// The owner [`SYSTEM`] names.
 const SYSTEM_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
-/// Root system traffic of a version 1 VM: it names no owner.
 pub(super) const V1_SYSTEM: &str = "MAGNET-VM 1 VM01\r\nMAGNET-AGENT system\r\n";
-/// A connection of a VM whose owner has secrets, with no agent line.
 const NO_AGENT: &str = "MAGNET-VM 2 VM01 u1\r\n";
-/// A version 1 connection: it names no owner, so its agent claim is not kept.
 const V1_AGENT: &str = "MAGNET-VM 1 VM01\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
-/// A public IP literal; nothing here ever dials it.
 const LITERAL: &str = "93.184.216.34";
 
-/// Answers as scripted and records what it is asked.
 #[derive(Debug)]
 pub(super) struct FakeDevGate {
     mode: Mutex<Result<DevMode, ReasonCode>>,
     push: Mutex<Result<(), ReasonCode>>,
     modes: AtomicUsize,
-    /// Path and updates of each push the gate was asked about.
     pub(super) pushes: Mutex<Vec<(String, Vec<RefUpdate>)>>,
 }
 
@@ -103,9 +89,6 @@ impl DevGate for FakeDevGate {
     }
 }
 
-/// The interception rig with the fake gate attached as the binary attaches its
-/// Guard client: with `guard` the mode is `shadow` (no shadow checker, so the
-/// request path is as in `off`), without it the mode is `off` and the gate is dropped.
 pub(super) async fn dev_rig_with(
     guard: bool,
     mode: Result<DevMode, ReasonCode>,
@@ -124,13 +107,10 @@ pub(super) async fn dev_rig_with(
     (r, gate)
 }
 
-/// The rig with a Guard client and every connection given `mode`.
 pub(super) async fn dev_rig(mode: DevMode) -> (Rig, Arc<FakeDevGate>) {
     dev_rig_with(true, Ok(mode), |_| {}).await
 }
 
-/// The rig with a Guard client whose development gate is the real one over
-/// [`FakeDev`], every mode question answered `mode`.
 pub(super) async fn guard_rig(
     mode: Result<DevEgressMode, Code>,
     tweak: impl FnOnce(&mut ProxyConfig),
@@ -146,12 +126,10 @@ pub(super) async fn guard_rig(
     (r, fake)
 }
 
-/// One request over an intercepted connection of root system traffic.
 pub(super) async fn system(r: &Rig, request: &str) -> String {
     through(r.vm, SYSTEM, &r.proxy_root, request).await
 }
 
-/// One request over an intercepted connection of the gated agent.
 pub(super) async fn gated(r: &Rig, request: &str) -> String {
     through(r.vm, GATED, &r.proxy_root, request).await
 }
@@ -172,7 +150,6 @@ pub(super) fn request(method: &str, path: &str, headers: &str, body: &str) -> St
     )
 }
 
-/// The whole refusal answering `CONNECT target` from `preamble`.
 async fn refused_connect(r: &Rig, preamble: &str, target: &str) -> String {
     let req = format!(
         "{preamble}CONNECT {target} HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n\r\n"
@@ -180,7 +157,6 @@ async fn refused_connect(r: &Rig, preamble: &str, target: &str) -> String {
     raw(r.vm, &req).await.1
 }
 
-/// The head answering `CONNECT target` from `preamble`.
 async fn connect_head(r: &Rig, preamble: &str, target: &str) -> String {
     let mut s = TcpStream::connect(r.vm).await.unwrap();
     let req = format!("{preamble}CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n\r\n");
@@ -195,7 +171,6 @@ async fn connect_head(r: &Rig, preamble: &str, target: &str) -> String {
     String::from_utf8_lossy(&head).to_string()
 }
 
-/// An enforcing destination gate answering `answer`, with other ports open.
 fn enforcing(answer: Reply<crate::vm::gate::GuardAnswer>) -> impl FnOnce(&mut ProxyConfig) {
     let gate: Arc<EnforceGate> = FakeGuard::new(answer).gate();
     move |c| {
@@ -216,8 +191,6 @@ fn assert_injected(r: &Rig) {
     );
 }
 
-/// Today's behaviour: a host with a secret is intercepted with it, a host
-/// without one is an opaque tunnel. Returns how often the gate was asked.
 async fn assert_as_before(guard: bool, mode: DevMode) -> usize {
     let (r, gate) = dev_rig_with(guard, Ok(mode), |_| {}).await;
     assert_status(&gated(&r, SPOOFY_GET).await, 200);
@@ -339,7 +312,6 @@ async fn system_caller_gets_no_credential_with_or_without_a_guard_client() {
     let (r, _) = dev_rig(DevMode::None).await;
     assert_opaque(&r, OWNER_SYSTEM).await;
     assert_eq!(r.store.index_reads.load(Ordering::SeqCst), 0);
-    // No route lists `system` (#45 W8), so without a Guard client it is tunnelled as well.
     let (r, _) = dev_rig_with(false, Ok(DevMode::None), |_| {}).await;
     assert_opaque(&r, OWNER_SYSTEM).await;
 }
@@ -424,12 +396,10 @@ async fn with_a_guard_client_a_connection_without_an_agent_is_refused_and_gets_n
 #[tokio::test]
 async fn without_a_guard_client_a_connection_without_an_agent_is_served_without_a_secret() {
     let (r, gate) = dev_rig_with(false, Ok(DevMode::None), |_| {}).await;
-    // Served (tunnelled, not refused), but no route lists no agent (#45 W8): no secret.
     assert_opaque(&r, NO_AGENT).await;
     assert_eq!(gate.modes(), 0);
 }
 
-/// Reads carrying a method-override header, in a spelling each.
 const OVERRIDDEN: [(&str, &str); 5] = [
     ("GET", "X-HTTP-Method-Override: POST\r\n"),
     ("GET", "x-http-method: DELETE\r\n"),

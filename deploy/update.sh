@@ -66,11 +66,8 @@ umask 077
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WAIT_S="${MAGNET_UPDATE_WAIT_S:-300}"
 POLL_S="${MAGNET_UPDATE_POLL_S:-3}"
-# The installer's flags. Without production.env and proxy.yml the guards are dropped.
 COMPOSE=(docker compose --env-file .env --env-file deploy/compose/production.env
   -f docker-compose.yml -f deploy/compose/proxy.yml)
-# backup.sh and restore.sh run their own `docker compose ps|stop|start`; these make them see the proxy overlay
-# and production.env too, so the proxy containers are stopped for a consistent copy.
 export COMPOSE_FILE="$ROOT/docker-compose.yml:$ROOT/deploy/compose/proxy.yml"
 export COMPOSE_ENV_FILES="$ROOT/.env,$ROOT/deploy/compose/production.env"
 LIGHT=0
@@ -79,15 +76,12 @@ BACKUP_RE='^magnet-backup-[0-9]{8}T[0-9]{6}Z\.tar\.age$'
 die() { echo "update: $*" >&2; exit 1; }
 say() { echo "update: $*"; }
 compose() { (cd "$ROOT" && "${COMPOSE[@]}" "$@"); }
-# --light (set in main before anything runs): the override goes into our own Compose calls and into the ones that
-# backup.sh and restore.sh make through COMPOSE_FILE.
 use_light() {
   COMPOSE+=(-f deploy/compose/light.yml)
   export COMPOSE_FILE="$COMPOSE_FILE:$ROOT/deploy/compose/light.yml"
 }
 
 LOG=
-# One line per step: names, exit codes, commits, the backup file name and its sha256. Never a secret.
 log_rec() { [ -z "$LOG" ] || printf '%s %s\n' "$(date -u +%Y%m%dT%H%M%SZ)" "$*" >>"$LOG"; }
 
 sha_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
@@ -96,17 +90,10 @@ env_value() { grep -E "^$1=" "$ROOT/.env" | tail -n 1 | cut -d= -f2- || true; }
 
 dirty() { [ -n "$(git -C "$ROOT" status --porcelain)" ]; }
 
-# Start of the `up` phase (UTC, to the second). Set by do_update after the backup, which stops and starts the
-# stack itself.
 RUN_START=
 
 now_utc() { date -u +%Y-%m-%dT%H:%M:%S; }
 
-# "exited <code>" of a one-shot, waiting for it to finish. $2 is the exit code of `up`. Prints: a number, missing
-# (no container), stale or timeout. When `up` failed, a container last started before RUN_START is left over from
-# an earlier run (for example the build failed and `up` started nothing): its exit code says nothing about this
-# run, so it counts as stale and is not waited for. When `up` succeeded the one-shot was part of it and its exit
-# code is read whichever container it is.
 oneshot_exit() {
   local svc="$1" up_rc="${2:-0}" id st state code started waited=0 seen fresh
   while :; do

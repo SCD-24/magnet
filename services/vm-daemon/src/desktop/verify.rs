@@ -1,8 +1,3 @@
-//! Verify runs: a clean tree of one commit of an agent's repository, and approved check commands
-//! run on it as a system user that is not the agent, so the agent cannot change what is checked.
-//! One run at a time per VM, on a background task; the others wait in order. A run's status is
-//! kept in memory until it is final and written to its status folder at every change.
-
 pub(super) mod caches;
 mod report;
 pub(super) mod sandbox;
@@ -42,22 +37,15 @@ use crate::sync::safe_fs;
 use crate::transport::Transport;
 use crate::trust;
 
-/// Where the status folders of the runs live: root's, `0700`.
 const STATUS_ROOT: &str = "/var/lib/magnet/verify";
-/// Most runs that wait for the running one.
 const MAX_WAITING: usize = 8;
 
-/// The status of a run, in the form `GetVerify` answers.
 type Status = GetVerifyResponse;
 
-/// State of the verify runs.
 #[derive(Debug, Default)]
 pub(super) struct VerifyRuns {
-    /// Where the status folders live; `None` is [`STATUS_ROOT`].
     status_root: Option<PathBuf>,
-    /// The runs and their queue, shared with the worker task.
     shared: Arc<Shared>,
-    /// The uid that owns the daemon's own folders: root's, 0.
     owner: u32,
 }
 
@@ -68,32 +56,25 @@ impl VerifyRuns {
     }
 }
 
-/// The runs and their queue.
 #[derive(Debug, Default)]
 struct Shared {
     state: Mutex<State>,
-    /// Wakes the worker when a run was stopped.
     stop: Notify,
 }
 
 #[derive(Debug, Default)]
 struct State {
-    /// Status of every run that is not final yet, or whose final status could not be written.
     runs: HashMap<String, Status>,
-    /// The runs that wait, in order.
     queue: VecDeque<Job>,
-    /// The run the worker holds; `None` when no worker runs.
     active: Option<String>,
 }
 
 impl State {
-    /// The status of a run the daemon knows: from memory, else from its status file.
     fn known(&self, root: &Path, run: &str) -> Option<Status> {
         let on_disk = || status_of(&fs::read_to_string(status_path(root, run)).ok()?);
         self.runs.get(run).cloned().or_else(on_disk)
     }
 
-    /// Records a run that was just accepted in `begin`: nothing of it ran yet.
     fn record(&mut self, root: &Path, spec: &VerifySpec, begin: VerifyState) {
         let not_run = |id: &str| VerifyCheckResult {
             id: id.to_string(),
@@ -117,13 +98,11 @@ impl Shared {
         self.state.lock().unwrap()
     }
 
-    /// Whether the run is neither stopped nor finished.
     fn live(&self, run: &str) -> bool {
         let state = self.lock();
         state.runs.get(run).is_some_and(|s| !is_done(s))
     }
 
-    /// Returns once the run is stopped or finished.
     async fn stopped(&self, run: &str) {
         loop {
             let woken = self.stop.notified();
@@ -136,9 +115,6 @@ impl Shared {
         }
     }
 
-    /// Applies `change` to the status of a run that is not final and writes it under `root`;
-    /// false, with nothing changed, for any other run. A final status that was written leaves
-    /// the memory.
     fn update(&self, root: &Path, run: &str, change: impl FnOnce(&mut Status)) -> bool {
         let mut state = self.lock();
         let Some(status) = state.runs.get_mut(run).filter(|s| !is_done(s)) else {
@@ -155,7 +131,6 @@ impl Shared {
         true
     }
 
-    /// Hands the worker the next waiting run, now `RUNNING`; `None` ends the worker.
     fn advance(&self, root: &Path) -> Option<Job> {
         let next = {
             let mut state = self.lock();
@@ -171,26 +146,18 @@ impl Shared {
 }
 
 impl DesktopManager {
-    /// Checks every value of a `StartVerify`, which may not set the fields of
-    /// `StartCheckedVerify`; the repository is checked by [`Self::start_verify`].
     pub(crate) fn verify_spec(req: StartVerifyRequest) -> Result<VerifySpec, DesktopError> {
         VerifySpec::parse(req, false)
     }
 
-    /// Checks every value of a `StartCheckedVerify`: like [`Self::verify_spec`], with the
-    /// expected hashes, report paths and `resolve_only` honoured.
     pub(crate) fn verify_checked_spec(req: StartVerifyRequest) -> Result<VerifySpec, DesktopError> {
         VerifySpec::parse(req, true)
     }
 
-    /// Whether a run may have a setup: only the vsock transport has the registries namespace.
     pub(crate) fn verify_setup_allowed(&self) -> bool {
         self.cfg.transport == Transport::Vsock
     }
 
-    /// Accepts the run and answers its state: `RUNNING` when no other run is, else `QUEUED`.
-    /// A run that is already known answers its current state and starts nothing. `None` when
-    /// [`MAX_WAITING`] runs wait already.
     pub(crate) async fn start_verify(
         &self,
         spec: VerifySpec,
@@ -211,8 +178,6 @@ impl DesktopManager {
         Ok(self.enqueue(spec, repo, setup_net))
     }
 
-    /// The absolute path of the run's repository: a directory of the agent (`uid`) with no
-    /// symlink anywhere in its path. The agent's home is opened in no other way.
     fn agent_repo(&self, spec: &VerifySpec, uid: u32) -> Result<String, DesktopError> {
         let home = self.home(&user_name(&spec.agent));
         match safe_fs::open_read(Path::new(&home), &spec.repo_rel) {
@@ -223,7 +188,6 @@ impl DesktopManager {
         }
     }
 
-    /// Records the run and starts the worker when none runs. See [`Self::start_verify`].
     fn enqueue(&self, spec: VerifySpec, repo: String, net: Vec<String>) -> Option<VerifyState> {
         let (root, shared) = (self.verify.root(), &self.verify.shared);
         let mut state = shared.lock();
@@ -253,7 +217,6 @@ impl DesktopManager {
         Some(begin)
     }
 
-    /// The status of a run the daemon knows: from memory, else from its status file.
     async fn known_verify(&self, run: &str) -> Option<Status> {
         let in_memory = self.verify.shared.lock().runs.get(run).cloned();
         if in_memory.is_some() {
@@ -263,8 +226,6 @@ impl DesktopManager {
         status_of(&tokio::fs::read_to_string(path).await.ok()?)
     }
 
-    /// The state and results of a run, with the reports its checks kept: `UNKNOWN` for one the
-    /// daemon does not know, `LOST` for one a daemon restart ended.
     pub(crate) async fn get_verify(&self, run_id: &str) -> Result<Status, DesktopError> {
         let run = validate_run(run_id)?;
         let Some(mut status) = self.known_verify(&run).await else {
@@ -277,9 +238,6 @@ impl DesktopManager {
         Ok(status)
     }
 
-    /// Stops a run: it is `DONE` and `stopped` at once, its units are stopped (the worker also
-    /// stops the unit it holds by its exact name), and no later check runs (those keep
-    /// `ran = false`). An unknown or finished run is left alone.
     pub(crate) async fn stop_verify(&self, run_id: &str) -> Result<(), DesktopError> {
         let run = validate_run(run_id)?;
         let shared = &self.verify.shared;
@@ -306,9 +264,6 @@ impl DesktopManager {
         Ok(())
     }
 
-    /// At a daemon start: stops the verify units a previous daemon left running (their runs are
-    /// `LOST`), deletes the run folders it left and keeps only the newest status folders. Errors
-    /// are logged.
     pub async fn stop_leftover_verify_units(&self) {
         let stop = Cmd::new("systemctl", ["stop", "magnet-verify-*.service"]);
         if let Err(e) = run_ok(self.host.as_ref(), &stop).await {

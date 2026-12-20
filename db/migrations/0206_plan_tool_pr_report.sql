@@ -1,16 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row;
--- idempotent).
--- The plan tool's ship takes an optional pr: the state of the pull request (open, merged or
--- closed) and of its checks (pending, passed, failed or none), optionally with the head sha (40 or
--- 64 hex) and a summary of 1..2000 characters, as the connector shows them; a call carries result
--- or pr, not both. The ship description says so. Descriptions and risk classes of the other
--- actions, the tool id, the version and every on flag are unchanged.
--- As 0197: the row then equals the `plan` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. An old pod that gets a ship with pr answers
--- plan_invalid from the store. FORCE is lifted for the update, with the system user id set, and the
--- immutability trigger only for the update; both are restored below (one transaction per migration
--- file).
--- On a lock timeout or a deadlock error nothing has changed; run the migration again.
 SET LOCAL lock_timeout = '5s';
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);

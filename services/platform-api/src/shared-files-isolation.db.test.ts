@@ -1,10 +1,3 @@
-/**
- * Cross-user isolation of the shared-files endpoints against real Postgres RLS.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it. It runs in the DB CI
- * job (issue #126): user B must get 404 for every route naming user A's paths, A's data must
- * stay untouched, and B's stream must not see A's events.
- */
 import { WebSocket } from 'ws';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startHarness } from './shared-files-harness.js';
@@ -31,11 +24,9 @@ describe.skipIf(databaseUrl === undefined)(
       fetch(`${h.base}${path}`, {
         method,
         headers: { authorization: `Bearer good-${user}` },
-        // Cast: @types/node types Buffer/Uint8Array as ArrayBufferLike-backed (incl. SharedArrayBuffer); the body type of Node fetch RequestInit (BufferSource = ArrayBufferView<ArrayBuffer>) rejects that, though fetch accepts it at runtime. Remove when @types/node and that BufferSource align.
         ...(body === undefined ? {} : { body: body as RequestInit['body'] }),
       });
 
-    /** A socket authenticated as `user`, after its ready frame. */
     const login = async (user: 'a' | 'b'): Promise<WebSocket> => {
       const ws = new WebSocket(h.wsUrl);
       await new Promise((resolve) => ws.once('open', resolve));
@@ -45,7 +36,6 @@ describe.skipIf(databaseUrl === undefined)(
       return ws;
     };
 
-    /** The event of the next frame the socket receives. */
     const nextEvent = (ws: WebSocket): Promise<unknown> =>
       new Promise((resolve) =>
         ws.once('message', (d) => resolve((JSON.parse(String(d)) as { event?: unknown }).event)),
@@ -90,8 +80,6 @@ describe.skipIf(databaseUrl === undefined)(
       const toA = nextEvent(a);
       const toB = nextEvent(b);
       await as('a', 'PUT', '/v1/shared-files/private/other.txt', SECRET);
-      // A's own frame means the hub has handled A's event; B's own later event is the sentinel,
-      // so anything of A's leaked to B would be B's first frame instead.
       expect(await toA).toMatchObject({ payload: { path: 'private/other.txt' } });
       await as('b', 'PUT', '/v1/shared-files/private/sentinel.txt', 'bee');
       expect(await toB).toMatchObject({ payload: { path: 'private/sentinel.txt' } });

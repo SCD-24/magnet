@@ -1,13 +1,9 @@
-//! Real-container tests of `/shared` on the agent VM image (#191): modes, ACLs and the
-//! `shared_enabled` toggle. VM roles and skipping are documented in `image.rs`.
-
 #![allow(clippy::too_many_lines, clippy::result_large_err)]
 
 mod image_common;
 
 use image_common::*;
 
-/// First display of this target's range (see [`image_common::next_display`]).
 const DISPLAY_BASE: i32 = 300;
 
 #[tokio::test]
@@ -39,7 +35,6 @@ async fn shared_is_root_shared_2770_with_a_default_acl_and_agents_edit_each_othe
         );
     }
 
-    // The unit's umask is 0077, yet files A creates are group-writable through the default ACL.
     let dir = format!("/shared/{}", user_of(&a));
     in_unit(
         &vm,
@@ -56,7 +51,6 @@ async fn shared_is_root_shared_2770_with_a_default_acl_and_agents_edit_each_othe
         "2770"
     );
 
-    // B reads, edits, renames and deletes A's files and directories.
     in_unit(
         &vm,
         &b,
@@ -72,7 +66,6 @@ async fn shared_is_root_shared_2770_with_a_default_acl_and_agents_edit_each_othe
         exec(&vm, &["cat", &format!("{dir}/renamed.txt")]).must("cat renamed"),
         "from-a\nmore"
     );
-    // And A can in turn edit and delete B's file.
     in_unit(
         &vm,
         &a,
@@ -111,7 +104,6 @@ async fn shared_enabled_toggles_access_on_an_isolated_vm_even_with_files_in_shar
     let id = new_agent();
     let (user, display) = (user_of(&id), next_display());
 
-    // Enabled: /shared is provisioned and the agent's desktop can use it.
     ensure_on(&vm, &id, true, display).await;
     assert_eq!(
         exec(&vm, &["stat", "-c", "%U:%G %a", "/shared"]).must("stat /shared"),
@@ -121,8 +113,6 @@ async fn shared_enabled_toggles_access_on_an_isolated_vm_even_with_files_in_shar
     assert!(read_write_paths(&vm, &id).contains("/shared"));
     in_unit(&vm, &id, "echo kept > /shared/keep.txt").must("write /shared while enabled");
 
-    // Disabled while /shared holds data (bug 1): EnsureDesktop must still succeed, drop the
-    // agent from the group, and keep the data.
     let (pid, invocation_id) = (main_pid(&vm, &id), invocation(&vm, &id));
     ensure_on(&vm, &id, false, display).await;
     assert!(
@@ -134,13 +124,10 @@ async fn shared_enabled_toggles_access_on_an_isolated_vm_even_with_files_in_shar
         "kept",
         "user data in /shared is never deleted"
     );
-    // A running desktop keeps its access until it restarts: the process was not touched and its
-    // supplementary groups are fixed at start.
     assert_eq!(main_pid(&vm, &id), pid);
     assert_eq!(invocation(&vm, &id), invocation_id);
     in_unit(&vm, &id, "echo still >> /shared/keep.txt").must("running desktop keeps access");
 
-    // After a restart the desktop has no access to /shared any more.
     stop(&vm, &id).await;
     ensure_on(&vm, &id, false, display).await;
     assert_ne!(invocation(&vm, &id), invocation_id, "the unit restarted");
@@ -163,7 +150,6 @@ async fn shared_enabled_toggles_access_on_an_isolated_vm_even_with_files_in_shar
         "kept\nstill"
     );
 
-    // Enabling again restores access, and the files are still there.
     stop(&vm, &id).await;
     ensure_on(&vm, &id, true, display).await;
     assert!(groups_of(&vm, &user).contains("shared"));

@@ -1,44 +1,5 @@
--- Owning component: operational-store (runtime schema; additive and idempotent, one data backfill).
--- Refs #45 (W8, owner answers Q1 = A and Q4 = yes). A secret that lists no agent is used by NO agent.
--- Until now an empty runtime.user_secret.agent_ids meant "every agent". The Guard SQL (secret windows,
--- check_secret), the egress proxy's selector and the TS contract (routeEligible) now read it as
--- "nobody", so this migration must be applied together with that code. Code without this file stops
--- every secret of a user who never ticked an agent; this file without the code leaves those secrets
--- open to the agents it ticked, which is the old rule for a user with one agent.
---
--- 1. The route trigger (0169) no longer treats two secrets that list no agent as a clash: they are
---    inert, as routingConflict in the TS contract says. The one-default-per-host index of 0169 existed
---    only for the "all agents" shape and goes with it. Two secrets still clash when they share a key
---    and list a common agent.
--- 2. Owner answer Q1 (option A): every live secret (pending or set, not revoked) that lists no agent
---    gets every current agent of its owner ticked: agents that are not archived, at most 64 (the limit
---    of user_secret_agent_ids_valid, 0169). An agent already ticked on ANOTHER live secret of the same
---    host with a shared route key is left out: under the old rule that agent was served by the other
---    secret (the attached one beat the all-agents one) and the trigger would refuse the overlap, so
---    leaving it out keeps who is served by which secret exactly as it was. A user with no agent keeps
---    the secret with no agent. Revoked secrets are left alone. A second run finds nothing to change.
--- 3. The Vault host index (`hosts/<host>`, written by the model gateway) stores each route's `agents`,
---    so every host this migration changed must be written again. A migration cannot reach Vault, so it
---    queues each changed host that has a set secret in runtime.user_secret_host_resync. The platform
---    API resync loop (services/platform-api/src/secrets-resync.ts) sends the host's full route list to
---    the gateway with a fresh generation and deletes the row. Until a host is written the proxy sees
---    routes with no agents and serves nobody: it fails closed, it never serves too much. A legacy
---    `{handle}` index document (written before 0169) is the same case and goes through the same queue.
---    The queue holds a user id, a host name and a time: no value, no credential. Row-level security:
---    ENABLE and FORCE, tenant_isolation on user_id = app.user_id for USING and WITH CHECK, as for
---    user_secret_host_generation (0331). Grants (explicit; nothing to PUBLIC): platform_api_secrets
---    gets SELECT, DELETE and UPDATE of queued_at alone (the rows are inserted only here; a host that
---    fails is moved to the back of the queue so it cannot starve the hosts behind it).
---    runtime.user_secret_resync_pending lists waiting rows across tenants for the loop, as runtime.task_reconcile_candidates (0317) does:
---    SECURITY DEFINER, owner runtime_owner, EXECUTE for platform_api_secrets only; its read is admitted
---    by the policy resync_read, which holds only while current_user is runtime_owner. A user delete
---    removes the user's queue rows (runtime.purge_user_dev_settings, below).
--- FORCE is lifted on the three tables only for the backfill (the migrator has no app.user_id and would
--- see no rows, as in 0050 and 0333) and restored in this same transaction.
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
--- 1. Route trigger: a clash needs a shared key and a common agent. Same lock and error as 0169.
 CREATE OR REPLACE FUNCTION runtime.user_secret_route_guard()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER
@@ -71,7 +32,6 @@ ALTER FUNCTION runtime.user_secret_route_guard() OWNER TO runtime_owner;
 
 DROP INDEX IF EXISTS runtime.user_secret_user_host_legacy;
 
--- 3a. The queue of hosts whose Vault index must be written again.
 CREATE TABLE IF NOT EXISTS runtime.user_secret_host_resync (
   user_id text NOT NULL,
   host text NOT NULL CHECK (char_length(host) BETWEEN 1 AND 253),
@@ -89,11 +49,8 @@ CREATE POLICY resync_read ON runtime.user_secret_host_resync FOR SELECT TO runti
   USING (current_user = 'runtime_owner');
 REVOKE ALL ON runtime.user_secret_host_resync FROM PUBLIC;
 GRANT SELECT, DELETE ON runtime.user_secret_host_resync TO platform_api_secrets;
--- The loop moves a host that failed to the back of the queue (queued_at = now()); no other column.
 GRANT UPDATE (queued_at) ON runtime.user_secret_host_resync TO platform_api_secrets;
 
--- 2 and 3b. Q1 option A and the queue of the hosts it changed, in one statement: only a row that was
--- changed is queued.
 ALTER TABLE runtime.user_secret NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE registry.agent NO FORCE ROW LEVEL SECURITY;
 ALTER TABLE runtime.user_secret_host_resync NO FORCE ROW LEVEL SECURITY;
@@ -135,7 +92,6 @@ ALTER TABLE runtime.user_secret_host_resync FORCE ROW LEVEL SECURITY;
 ALTER TABLE registry.agent FORCE ROW LEVEL SECURITY;
 ALTER TABLE runtime.user_secret FORCE ROW LEVEL SECURITY;
 
--- 3c. The loop's cross-tenant read of the queue.
 CREATE OR REPLACE FUNCTION runtime.user_secret_resync_pending(p_limit integer)
 RETURNS TABLE (user_id text, host text)
 LANGUAGE sql STABLE SECURITY DEFINER
@@ -149,7 +105,6 @@ ALTER FUNCTION runtime.user_secret_resync_pending(integer) OWNER TO runtime_owne
 REVOKE ALL ON FUNCTION runtime.user_secret_resync_pending(integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.user_secret_resync_pending(integer) TO platform_api_secrets;
 
--- User delete: the body of 0331 plus the user's queue rows.
 CREATE OR REPLACE FUNCTION runtime.purge_user_dev_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER
@@ -181,12 +136,6 @@ $$;
 ALTER FUNCTION runtime.purge_user_dev_settings() OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.purge_user_dev_settings() FROM PUBLIC;
 
--- 4. The secrets tool text (Refs #45 W8, Q4): a requested secret is ticked to the requesting agent only;
--- only_this_agent has no effect (its description is the `only_this_agent` string of the schema below).
--- Same in-place update of the one seeded row as 0336 (FORCE lifted with the system user id set, the
--- immutability trigger off only for the update, both restored; a second run finds the row in place and
--- changes nothing), so the row equals the
--- `secrets` entry of FIRST_PARTY_TOOL_SEEDS (packages/api-contract/src/first-party-tools-secrets.ts).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

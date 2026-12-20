@@ -6,7 +6,6 @@ import { ulid } from 'ulid';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** A type outside the runtime_subscriber_read allow-list. */
 const UNLISTED_TYPE = 'task.completed';
 
 describe.skipIf(!DATABASE_URL)('runtime_subscriber_read against postgres', () => {
@@ -27,7 +26,6 @@ describe.skipIf(!DATABASE_URL)('runtime_subscriber_read against postgres', () =>
       ),
     );
 
-  /** Ids of the test events runtime_service sees with no tenant context (the cross-tenant path). */
   const visibleIds = async (): Promise<string[]> => {
     const r = await runtime.query<{ id: string }>(
       'SELECT id FROM event_log.event WHERE id = ANY($1::text[])',

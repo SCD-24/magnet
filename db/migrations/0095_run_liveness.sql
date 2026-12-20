@@ -1,12 +1,3 @@
--- Owning component: policy-engine (destination gate run liveness; additive, idempotent).
--- policy.run_is_live: whether the calling tenant's run still has an unfinished task. A run grant
--- only counts while this is true. The Guard's role has no read on runtime.task.run_id or status,
--- so it gets this one answer instead of the columns, as with policy.task_principal (0094):
--- SECURITY DEFINER owned by runtime_owner, EXECUTE only for policy_owner. runtime_owner's
--- task_principal_lookup policy (0010) sees every tenant's tasks, so the function filters on
--- app.user_id itself. done, failed and cancelled are the terminal statuses. A task with a NULL
--- status is not counted as unfinished (every task writer sets one), and a NULL run id matches
--- nothing, so neither is ever live.
 DROP FUNCTION IF EXISTS policy.run_is_live(text);
 
 CREATE FUNCTION policy.run_is_live(p_run_id text)

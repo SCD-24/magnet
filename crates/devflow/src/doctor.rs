@@ -1,5 +1,3 @@
-//! `devflow doctor`: git identity, toolchains, fetch hosts, resources and repo state.
-
 use std::collections::BTreeSet;
 use std::ffi::{CString, OsString};
 use std::fs;
@@ -15,10 +13,8 @@ use crate::cli::Ctx;
 use crate::git;
 use crate::out::{Fail, Report};
 
-/// Title of the one block that asks for everything missing.
 const ASK_TITLE: &str = "Ask the user for:";
 
-/// Largest manifest or lockfile read for hosts.
 const MAX_MANIFEST_BYTES: u64 = 2 * 1024 * 1024;
 
 const KIB_PER_MIB: u64 = 1024;
@@ -28,14 +24,11 @@ const MEMINFO: &str = "/proc/meminfo";
 const PROC_DIR: &str = "/proc";
 const IDENTITY_KEYS: [&str; 2] = ["user.name", "user.email"];
 
-/// Host of a URL (`scheme://[user@]host`) or of an scp-style `git@host:` address.
 const HOST_PATTERN: &str = r#"[A-Za-z][A-Za-z0-9+.-]*://(?:[^\s@/'"<>]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)|git@([A-Za-z0-9][A-Za-z0-9.-]*):"#;
 
-/// Files whose URLs name the hosts a build will fetch from (`*` matches any run).
 const HOST_FILES: &str = "package*.json pnpm-lock.yaml *.lock Cargo.toml pyproject.toml \
     requirements*.txt go.mod pom.xml build.gradle* Gemfile Pipfile";
 
-/// Git state that means an operation is half done: marker inside the git dir, name.
 const OPERATIONS: &[(&str, &str)] = &[
     ("MERGE_HEAD", "merge"),
     ("rebase-merge", "rebase"),
@@ -43,8 +36,6 @@ const OPERATIONS: &[(&str, &str)] = &[
     ("CHERRY_PICK_HEAD", "cherry-pick"),
 ];
 
-/// A toolchain: name, the tracked file names that imply it, and the commands it
-/// needs (each a list of alternative names; any one on PATH satisfies it).
 type Toolchain = (
     &'static str,
     &'static [&'static str],
@@ -66,10 +57,8 @@ const TOOLCHAINS: &[Toolchain] = &[
     ("docker", &["Dockerfile", "docker-compose.yml"], &[&["docker"]]),
 ];
 
-/// A command that is not on PATH and the manifest that needs it.
 type Missing = (&'static str, String);
 
-/// Everything doctor learned about the repo and the computer.
 struct Facts {
     identity_missing: Vec<&'static str>,
     toolchains: Vec<String>,
@@ -83,7 +72,6 @@ struct Facts {
     operations: Vec<&'static str>,
 }
 
-/// `devflow doctor`.
 pub fn run(ctx: &Ctx, args: &[String]) -> Result<Report, Fail> {
     if !args.is_empty() {
         return Err(Fail::usage("usage: devflow doctor"));
@@ -133,7 +121,6 @@ fn tracked_files(root: &Path) -> Result<Vec<String>, Fail> {
         .collect())
 }
 
-/// Stdout of a git run that must succeed.
 fn git_ok(root: &Path, args: &[&str]) -> Result<String, Fail> {
     let out = git::run(root, args)?;
     if out.success() {
@@ -145,8 +132,6 @@ fn git_ok(root: &Path, args: &[&str]) -> Result<String, Fail> {
     )))
 }
 
-/// Identity keys with no value in the repo config or the user's own git config files.
-/// The wrapper ignores global config, so the user's files are read with `--file`.
 fn identity_missing(root: &Path, home: Option<&Path>) -> Result<Vec<&'static str>, Fail> {
     let mut missing = Vec::new();
     for key in IDENTITY_KEYS {
@@ -199,13 +184,11 @@ fn name_matches(name: &str, pattern: &str) -> bool {
     }
 }
 
-/// True when the file's own name (not its folder) matches any pattern.
 fn matches_any(path: &str, patterns: &[&str]) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
     patterns.iter().any(|pattern| name_matches(name, pattern))
 }
 
-/// One line per toolchain the tracked files imply, and the commands not on PATH.
 fn detect(files: &[String], path_var: Option<OsString>) -> (Vec<String>, Vec<Missing>) {
     let dirs: Vec<PathBuf> = std::env::split_paths(&path_var.unwrap_or_default()).collect();
     let (mut lines, mut missing) = (Vec::new(), Vec::new());
@@ -230,7 +213,6 @@ fn detect(files: &[String], path_var: Option<OsString>) -> (Vec<String>, Vec<Mis
     (lines, missing)
 }
 
-/// True when `name` is an executable file in one of `dirs`; nothing is run.
 fn on_path(name: &str, dirs: &[PathBuf]) -> bool {
     dirs.iter().any(|dir| {
         fs::metadata(dir.join(name))
@@ -238,7 +220,6 @@ fn on_path(name: &str, dirs: &[PathBuf]) -> bool {
     })
 }
 
-/// Hosts named by URLs in the tracked manifests and lockfiles; credentials are dropped.
 fn hosts(root: &Path, files: &[String]) -> BTreeSet<String> {
     let pattern = Regex::new(HOST_PATTERN).expect("host pattern is valid");
     let names: Vec<&str> = HOST_FILES.split_whitespace().collect();
@@ -279,7 +260,6 @@ fn free_disk_mib(path: &Path) -> Option<u64> {
     Some(stat.f_bavail.saturating_mul(stat.f_frsize) / BYTES_PER_MIB)
 }
 
-/// True when a running `git` process has its working folder inside `root`.
 fn live_git_in(root: &Path) -> bool {
     let entries = fs::read_dir(PROC_DIR).into_iter().flatten();
     entries.flatten().any(|entry| {
@@ -359,7 +339,6 @@ fn state_lines(facts: &Facts) -> Vec<String> {
     lines
 }
 
-/// The one block that lists every package and host to ask for, in a single batch.
 fn ask_lines(facts: &Facts) -> Vec<String> {
     let mut lines = vec![ASK_TITLE.to_owned()];
     if !facts.identity_missing.is_empty() {

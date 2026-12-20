@@ -1,5 +1,3 @@
-//! Unit tests for control-token mint/verify.
-
 use pasetors::version4::PublicToken;
 
 use crate::*;

@@ -1,5 +1,3 @@
-//! The credential-free plain-HTTP path of the VM listener.
-
 use bytes::Bytes;
 use http::{Request, Response, StatusCode};
 use hyper::body::Incoming;
@@ -13,7 +11,6 @@ use crate::vm::gate::{enforce_at_listed, Who};
 use crate::vm::policy::check_plain;
 use crate::vm::policy::{HTTPS_PORT, HTTP_PORT};
 
-/// The normalized host and port of a plain request that passes the shape and list rules.
 fn plain_host(
     vm: &VmState,
     req: &Request<Incoming>,
@@ -36,8 +33,6 @@ fn plain_host(
     Ok((host, port))
 }
 
-/// The credential-free GET/HEAD path of a guest VM: shape and list rules, the
-/// per-VM slot, the gate, then a body-less forward.
 pub(super) async fn plain(
     state: &ProxyState,
     vm_id: &str,
@@ -59,7 +54,6 @@ pub(super) async fn plain(
     if let Err(reason) = dev_mode(&state.vm, who, &host).await {
         return refuse(reason);
     }
-    // GET/HEAD only: any request body is dropped, never forwarded.
     let (parts, _body) = req.into_parts();
     let meter = Some(Box::new(move |n| slot.charge(n)) as _);
     forward(&state.vm.egress, parts, Bytes::new(), None, true, 0, meter).await

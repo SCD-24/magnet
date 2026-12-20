@@ -42,7 +42,6 @@ interface ModeRadioProps {
   patch: PatchDraft;
   label: string;
   disabled?: boolean;
-  /** Why the radio is disabled and what to do instead; shown under it. */
   hint?: string;
 }
 
@@ -137,7 +136,6 @@ function ModeGroup({ draft, patch, deployment }: DraftProps & { deployment: stri
 
 interface SaveButtonProps {
   disabled: boolean;
-  /** True while the draft lacks a provider or a model, so the button says what is missing. */
   incomplete: boolean;
 }
 
@@ -192,18 +190,11 @@ function IndexStatus({ status }: { status: RetrievalStatus }) {
   );
 }
 
-/** Props of RetrievalSection. */
 export interface RetrievalSectionProps {
   api: Api;
   onUnauthorized: () => void;
 }
 
-/**
- * The Search and memory settings: the embedding choice and the index status. It renders nothing
- * while the feature is off, the load failed, or the backend has no retrieval calls.
- * @param props - backend and unauthorized handler.
- * @returns the section, or null.
- */
 export function RetrievalSection({ api, onUnauthorized }: RetrievalSectionProps) {
   const retrieval = useRetrieval(api, onUnauthorized);
   const { status } = retrieval;

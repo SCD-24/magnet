@@ -10,7 +10,6 @@ export const SIGN_OUT_FAILED_TEXT = "Couldn't sign out. Try again.";
 
 const BOTH = ['room', 'chat'] as const;
 
-/** What the user types for each theme; 'system' is stored as 'auto'. */
 const THEMES: ReadonlyMap<string, Theme> = new Map([
   ['light', 'light'],
   ['dark', 'dark'],
@@ -55,11 +54,6 @@ function runTheme(ctx: CommandContext, args: CommandArgs, control: ThemeControl)
   ctx.notify({ title: `Theme set to ${wanted}` });
 }
 
-/**
- * Builds /theme, which needs the theme state of the app (`useTheme`).
- * @param current - the theme state, read when the command runs.
- * @returns the command.
- */
 export function createThemeCommand(current: () => ThemeControl): SlashCommand {
   return {
     name: 'theme',
@@ -86,7 +80,6 @@ function confirmSignOut(ctx: CommandContext): void {
   });
 }
 
-/** The app commands; /theme comes from {@link createThemeCommand}. */
 export const appCommands: readonly SlashCommand[] = [
   {
     name: 'settings',

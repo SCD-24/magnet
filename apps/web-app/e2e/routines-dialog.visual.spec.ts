@@ -5,7 +5,6 @@ useFixedClock();
 
 async function openRoutines(page: Page): Promise<Locator> {
   await page.locator('.chat-header-toggle').click();
-  // On a phone the details panel is a sheet, not a complementary landmark.
   await page.getByRole('tab', { name: 'Routines' }).click();
   const section = page.getByRole('region', { name: 'Routines', exact: true });
   await expect(section.getByRole('listitem').first()).toBeVisible();

@@ -1,6 +1,3 @@
-/**
- * Tests for affected.mjs. Run with: node --test scripts/affected.test.mjs
- */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -50,11 +47,6 @@ const METADATA = JSON.stringify({
   ],
 });
 
-/**
- * Builds injected I/O around a fake command table.
- * @param {{ argv?: string[], env?: Record<string, string>, diff?: string, overrides?: Record<string, {status: number, stdout: string}> }} opts - fake setup.
- * @returns {{ io: object, calls: string[] }} resolver I/O and the recorded commands.
- */
 function fakeIo({ argv = [], env = {}, diff = '', overrides = {} } = {}) {
   const calls = [];
   const table = {

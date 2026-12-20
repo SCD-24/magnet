@@ -21,7 +21,6 @@ const POLICY_SQL =
   "SELECT with_check FROM pg_policies WHERE policyname = 'policy_guard_insert_types'";
 const INSERT_SQL = `INSERT INTO event_log.event (id, user_id, type, occurred_at, source, trust)
   VALUES ($1, $2, $3, now(), $4, $5)`;
-/** Every type the Guard could append before 0202 (0108 and 0113); none may be dropped. */
 const OLD_TYPES = [
   'policy.decision',
   'policy.dispatch_failed',
@@ -41,7 +40,6 @@ const OLD_TYPES = [
   'tool.outcome',
 ];
 
-/** Creates the Guard role when the bootstrap did not, and gives it INSERT, all in the transaction. */
 async function ensureGuardRole(c: pg.Client): Promise<boolean> {
   await lockMigrationDdl(c);
   await c.query(
@@ -90,7 +88,6 @@ describe.skipIf(!dbUrl)('policy.pr_approval_changed event policy (0202, integrat
 
   it('lets the Guard insert the new type; a wrong trust, source or type is refused', async () => {
     await inTx(async (c) => {
-      // A bootstrapped Guard role the migrator cannot SET to is checked by the policy text above.
       if (!(await ensureGuardRole(c))) return;
       await asTenant(c, A);
       await c.query(`SET LOCAL ROLE ${GUARD_ROLE}`);

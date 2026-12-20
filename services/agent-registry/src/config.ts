@@ -1,14 +1,11 @@
 import { z } from 'zod';
 
-/** Default HTTP port for agent-registry. */
 export const DEFAULT_PORT = 4060;
 
-/** Default gRPC port for agent-registry. */
 export const DEFAULT_GRPC_PORT = 4101;
 
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
-/** Environment schema for agent-registry. */
 export const configSchema = z
   .object({
     PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
@@ -27,5 +24,4 @@ export const configSchema = z
     { error: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
   );
 
-/** Parsed agent-registry configuration. */
 export type Config = z.output<typeof configSchema>;

@@ -1,7 +1,6 @@
 import type { Logger } from '@magnet/service-kit';
 import type { Config } from './config.js';
 
-/** Warns when web_search is configured but no provider-connections client can check keys. */
 export function warnWebSearchUnreachable(
   config: Pick<Config, 'WEB_SEARCH_PROVIDER'>,
   providerConnections: unknown,

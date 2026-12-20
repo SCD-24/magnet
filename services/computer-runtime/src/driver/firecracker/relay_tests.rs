@@ -1,6 +1,3 @@
-//! Tests of `relay.rs`: forwarding, the egress-proxy preamble, full close, ports without a
-//! target, the connection cap, ownership of the socket and teardown.
-
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 
@@ -20,31 +17,22 @@ use crate::driver::relay::MAX_CONNECTIONS;
 use crate::driver::relay_tls::tests::{dns_addr, proxy_acceptor, target as mtls_target};
 
 pub(crate) const ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
-/// A second VM, for the tests of two VMs side by side.
 const ID_B: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCE";
-/// Guard against a hang; every wait below ends on an event long before it.
 const WAIT: Duration = Duration::from_secs(10);
 
-/// What an [`egress_target`] does with a connection after reading its preamble line.
 #[derive(Clone, Copy)]
 enum Mode {
-    /// Echo until the peer's EOF, then close.
     Echo,
-    /// Echo until the peer's EOF, then keep the connection open (a keep-alive proxy).
     Linger,
-    /// Close at once.
     Close,
 }
 
-/// An mTLS target that reads the preamble line of each connection, reports it on `lines`, then
-/// acts per its [`Mode`].
 struct ProxyTarget {
     addr: String,
     lines: mpsc::UnboundedReceiver<Vec<u8>>,
     _task: Task,
 }
 
-/// Reads up to and including the first `\n`, byte by byte so no later byte is consumed.
 async fn read_line(stream: &mut (impl tokio::io::AsyncRead + Unpin)) -> Vec<u8> {
     let mut line = Vec::new();
     loop {
@@ -92,7 +80,6 @@ async fn egress_target(mode: Mode) -> ProxyTarget {
     }
 }
 
-/// A config rooted in `dir` relaying the egress-proxy port to `target`; jailed as `ids`.
 fn cfg_in(dir: &Path, target: &str, ids: Option<(u32, u32)>) -> FirecrackerConfig {
     let mut env = base_env();
     env.insert("FIRECRACKER_STATE_DIR", dir.display().to_string());
@@ -112,7 +99,6 @@ pub(crate) fn layout_in(cfg: &FirecrackerConfig) -> VmLayout {
     layout
 }
 
-/// Whether `stream` is relayed: a byte sent comes back. `false` when the relay closed it.
 pub(crate) async fn relayed(stream: &mut UnixStream) -> bool {
     if stream.write_all(b"x").await.is_err() {
         return false;
@@ -125,7 +111,6 @@ pub(crate) async fn relayed(stream: &mut UnixStream) -> bool {
     }
 }
 
-/// Waits until the relay closes `stream`: EOF, with no bytes before it.
 pub(crate) async fn closed(stream: &mut UnixStream) {
     let mut rest = Vec::new();
     let read = tokio::time::timeout(WAIT, stream.read_to_end(&mut rest)).await;
@@ -136,14 +121,10 @@ pub(crate) async fn closed(stream: &mut UnixStream) {
     );
 }
 
-/// Waits until a connect to `path` is refused: the listener is gone. Dropping the relays aborts
-/// the listener task, which lands at its next poll, so a connect right after the drop may
-/// still succeed; such a connection is dropped and the connect tried again.
 async fn refused(path: &Path) {
     gone(path, &[std::io::ErrorKind::ConnectionRefused]).await;
 }
 
-/// Like [`refused`], but a missing socket file counts too: nothing listens there either way.
 async fn listener_gone(path: &Path) {
     let kinds = [
         std::io::ErrorKind::ConnectionRefused,
@@ -152,13 +133,6 @@ async fn listener_gone(path: &Path) {
     gone(path, &kinds).await;
 }
 
-/// Connects to `path` until the connect fails with one of `kinds`; any other error panics.
-///
-/// A connect that races the listener's teardown can end in `ConnectionReset` (seen in CI) as
-/// well as in a refusal or a success: the listener was still there when the connect began and
-/// went away under it. The connection is denied either way, but it says the listener has not
-/// finished going, the same as a connect that succeeds, so it is tried again; the wait only
-/// ends on one of `kinds`, and callers bound it.
 async fn gone(path: &Path, kinds: &[std::io::ErrorKind]) {
     loop {
         let attempt = tokio::time::timeout(WAIT, UnixStream::connect(path)).await;
@@ -176,8 +150,6 @@ async fn gone(path: &Path, kinds: &[std::io::ErrorKind]) {
     }
 }
 
-/// Connects to the relay socket at `path` until a connection is relayed, and returns it. Each
-/// try ends on the relay's answer (relayed or closed); the caller bounds the whole wait.
 async fn relayed_again(path: &Path) -> UnixStream {
     loop {
         let mut guest = UnixStream::connect(path).await.unwrap();
@@ -234,8 +206,6 @@ async fn connections_over_the_cap_are_closed_and_the_cap_counts_live_ones() {
     assert!(!relayed(&mut over).await, "over the cap but relayed");
     assert!(relayed(&mut live[0]).await, "the live ones stay");
 
-    // Once one ends, a new connection is relayed again. Its end reaches the relay through the
-    // target, so the first tries may still be closed at once.
     drop(live.pop());
     let _again = tokio::time::timeout(WAIT, relayed_again(&path))
         .await
@@ -338,8 +308,6 @@ async fn a_recorded_owner_makes_the_preamble_version_2() {
     drop(relays);
 }
 
-/// REGRESSION: a guest that shuts down its write half used to leave the connection open (a
-/// keep-alive target never closes), so idle connections pinned the cap.
 #[tokio::test]
 async fn a_guest_write_shutdown_closes_the_connection_and_frees_the_cap() {
     let dir = tempfile::tempdir().unwrap();
@@ -378,19 +346,14 @@ async fn the_target_closing_closes_the_guest() {
     drop(relays);
 }
 
-/// The layout of VM `id` under `cfg`, with its run directory made.
 fn layout_for(cfg: &FirecrackerConfig, id: &str) -> VmLayout {
     let layout = VmLayout::new(cfg, id).unwrap();
     std::fs::create_dir_all(layout.run_dir()).unwrap();
     layout
 }
 
-/// What a [`stamping_proxy`] saw of one connection: the attribution line, and every byte after
-/// it up to the end of the connection.
 type Seen = (Vec<u8>, Vec<u8>);
 
-/// An mTLS stand-in for the Egress Proxy that reports each connection it gets, tying the
-/// attribution line to that connection's own bytes.
 async fn stamping_proxy() -> (String, mpsc::UnboundedReceiver<Seen>, Task) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = dns_addr(&listener);
@@ -413,7 +376,6 @@ async fn stamping_proxy() -> (String, mpsc::UnboundedReceiver<Seen>, Task) {
     (addr, seen, Task(task))
 }
 
-/// Writes `bytes` from a guest of `path`, then closes its write half.
 async fn guest_says(path: &Path, bytes: &[u8]) -> UnixStream {
     let mut guest = UnixStream::connect(path).await.unwrap();
     guest.write_all(bytes).await.unwrap();
@@ -421,9 +383,6 @@ async fn guest_says(path: &Path, bytes: &[u8]) -> UnixStream {
     guest
 }
 
-/// STAMP: two VMs each connect out through their own relay to one proxy, and the proxy sees each
-/// connection stamped with the VM that made it (and that VM's owner), whatever the guest wrote:
-/// a guest that sends a line naming the other VM first is still stamped as itself.
 #[tokio::test]
 async fn two_vms_connecting_out_are_each_stamped_with_their_own_record() {
     let dir = tempfile::tempdir().unwrap();
@@ -463,11 +422,6 @@ async fn two_vms_connecting_out_are_each_stamped_with_their_own_record() {
     assert_eq!(rest_b, b"from-b");
 }
 
-/// CROSS-REACH: a guest reaches only the relay at its own VM's socket path, and a VM's listeners
-/// die with its relays. The two VMs share no socket path; nothing listens at B's paths while
-/// only A's relays run, so A cannot be used to reach B; when B is bound, a connection to B's
-/// path is B's and stamped B, never A; and once A's relays are dropped A's listener is gone
-/// while B's still relays.
 #[tokio::test]
 async fn one_vm_cannot_reach_the_listener_of_another() {
     let dir = tempfile::tempdir().unwrap();
@@ -508,9 +462,6 @@ async fn one_vm_cannot_reach_the_listener_of_another() {
         .await
         .expect("A's listener never went away");
     let _still = guest_says(&b.relay_socket(port), b"after-a").await;
-    // Connections the wait above made to A's path while A's listener was going away may reach
-    // the proxy as A-stamped, byte-less sessions. A guest of A sent nothing, so anything that
-    // carries bytes, or is stamped B, must be the one session made at B's path just above.
     let stamp_a = format!("MAGNET-VM 1 {ID}\r\n");
     let (line, rest) = loop {
         let (line, rest) = tokio::time::timeout(WAIT, seen.recv())
@@ -534,9 +485,6 @@ async fn one_vm_cannot_reach_the_listener_of_another() {
     drop(relays_b);
 }
 
-/// A second `bind` for the same VM replaces the first listener rather than failing or serving
-/// two sockets: the path ends with the second relays, so a guest connecting there is stamped and
-/// relayed by them, and it keeps working after the first relays are dropped.
 #[tokio::test]
 async fn binding_the_same_vm_twice_leaves_one_listener_owned_by_the_second() {
     let dir = tempfile::tempdir().unwrap();

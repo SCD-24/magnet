@@ -17,7 +17,6 @@ function templateFiles(dir = 'templates'): string[] {
 
 describe('magnet umbrella chart (static checks)', () => {
   describe('optionalCaFile', () => {
-    // The chart's only optionalCaFile blocks: each guarded by `with` + `if .configMap`.
     const guarded = (text: string): string[] =>
       [...text.matchAll(/\{\{- with \$svc\.optionalCaFile \}\}([\s\S]*?)\{\{- end \}\}\n/g)].map(
         (m) => m[1] ?? '',
@@ -58,7 +57,6 @@ describe('magnet umbrella chart (static checks)', () => {
       expect(volume).toContain('- key: {{ .key | quote }}');
       expect(volume).not.toMatch(/secret|emptyDir/i);
       expect(env).toContain('- name: {{ .env }}\n  value: {{ .mountPath | quote }}');
-      // Not a secret: no ExternalSecret, init-container copy or secretKeyRef for it.
       for (const file of templateFiles().filter((f) => !/deployment|_helpers/.test(f))) {
         expect(read(file), file).not.toContain('optionalCaFile');
       }

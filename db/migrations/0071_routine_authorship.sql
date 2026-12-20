@@ -1,20 +1,11 @@
--- Owning component: operational-store (routine authorship; additive, idempotent).
--- Agents can now author routines through the routines tool. A routine prompt written by an
--- agent is not the user's own intent, so scheduling.routine records who wrote the prompt and
--- policy.task_principal reports the tasks such a routine spawns as requested_by 'agent:<id>'
--- (the guard's goal_trusted() then treats the goal as untrusted data). A user edit of the
--- prompt resets the author to 'user' (platform-api).
 ALTER TABLE scheduling.routine
   ADD COLUMN IF NOT EXISTS prompt_author text NOT NULL DEFAULT 'user'
     CHECK (prompt_author = 'user' OR prompt_author ~ '^agent:[0-9A-HJKMNP-TV-Z]{26}$');
 
--- Idempotency key for agent-created routines: a retried create returns the same routine.
 ALTER TABLE scheduling.routine ADD COLUMN IF NOT EXISTS created_request_id public.ulid;
 CREATE UNIQUE INDEX IF NOT EXISTS routine_created_request_idx
   ON scheduling.routine (user_id, created_request_id) WHERE created_request_id IS NOT NULL;
 
--- Role the agent-worker uses to manage its own agent's routines. The tenant_isolation policy of
--- 0029 applies to every role, so RLS admits it exactly as it admits platform_api_routines.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_worker_routines') THEN
@@ -40,17 +31,12 @@ BEGIN
 END
 $$;
 
--- task_principal (SECURITY DEFINER, owned by runtime_owner) reads the routine that spawned the
--- task before app.user_id is known. Same shape as task_principal_lookup in 0010: SELECT only,
--- and only while current_user is runtime_owner (inside that function or an explicit SET ROLE).
 GRANT USAGE ON SCHEMA scheduling TO runtime_owner;
 GRANT SELECT (id, prompt_author) ON scheduling.routine TO runtime_owner;
 DROP POLICY IF EXISTS task_principal_lookup ON scheduling.routine;
 CREATE POLICY task_principal_lookup ON scheduling.routine
   FOR SELECT TO runtime_owner USING (current_user = 'runtime_owner');
 
--- Recreated as in 0044 (same signature, SECURITY DEFINER owned by runtime_owner, EXECUTE only
--- for policy_owner); requested_by is the routine's prompt_author when an agent wrote it.
 DROP FUNCTION IF EXISTS policy.task_principal(public.ulid);
 
 CREATE FUNCTION policy.task_principal(p_task_id public.ulid)

@@ -19,14 +19,12 @@ import { defaultRegistry } from './registry.js';
 
 const SERVICE_NAME = 'connector-runner';
 
-/** Handle to the running servers. */
 export interface Running {
   port: number;
   grpcPort: number;
   close(): Promise<void>;
 }
 
-/** Restrict Execute to {@link EXECUTOR_CALLERS} (no-op under the insecure dev flag). */
 function callerGuarded(
   execute: (req: ExecuteRequest) => Promise<ExecuteResponse>,
 ): (req: ExecuteRequest, ctx: HandlerContext) => Promise<ExecuteResponse> {
@@ -36,12 +34,6 @@ function callerGuarded(
   };
 }
 
-/**
- * Start connector-runner (health + gRPC Executor).
- * @param config - parsed service configuration.
- * @param connectors - connector registry (defaults per {@link defaultRegistry}).
- * @returns the running server handle.
- */
 export async function start(config: Config, connectors?: ConnectorRegistry): Promise<Running> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
   const health = await startHealthServer({ service: SERVICE_NAME, port: config.PORT, logger });

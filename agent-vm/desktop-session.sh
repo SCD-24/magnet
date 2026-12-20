@@ -1,15 +1,4 @@
 #!/bin/sh
-# Desktop session of one agent, run by vm-daemon inside the agent's sandboxed systemd service:
-#   desktop-session <display-number> <vnc-unix-socket>
-# Starts Xvfb, a session D-Bus and the AT-SPI accessibility bus, an XFCE desktop (xfwm4, with
-# openbox as the fallback window manager, the panel and xfdesktop) and x11vnc. It starts no
-# browser: agents open Chromium themselves with open-browser. VNC is served on the unix socket
-# only; there is no TCP listener (Xvfb -nolisten tcp, x11vnc -rfbport 0 -rfbportv6 0). The session
-# bus listens on <run dir>/bus (the directory of the VNC socket), where vm-daemon's ui_tree helper
-# finds it.
-# X access control: Xvfb's abstract socket is reachable by every agent on the VM, so the server
-# runs with -auth on $XAUTHORITY (set by vm-daemon, in the agent's 0700 run directory) holding a
-# fresh random MIT-MAGIC-COOKIE-1; only clients that can read that file (this agent, root) connect.
 set -eu
 umask 077
 
@@ -23,7 +12,6 @@ run_dir=$(dirname "$socket")
 bus="$run_dir/bus"
 export XDG_RUNTIME_DIR="$run_dir"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$bus"
-# Toolkits (Chromium included) export their accessibility tree to AT-SPI only when asked to.
 export ACCESSIBILITY_ENABLED=1
 
 pids=""
@@ -34,8 +22,6 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# The cookie never appears in an argv (other agents can read /proc/*/cmdline): od reads it from
-# /dev/urandom into a pipe and printf is a shell builtin feeding xauth on stdin.
 rm -f "$xauthority"
 : >"$xauthority"
 cookie=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
@@ -67,22 +53,12 @@ done
 /usr/libexec/at-spi-bus-launcher --launch-immediately &
 pids="$pids $!"
 
-# xfce-desktop:begin
-# An XFCE desktop, so a person who takes over can switch, minimize and restore windows (xfwm4 and
-# the panel's task list) and, from the desktop's right-click menu, open a terminal or the file
-# manager even after every app is closed. The parts are started one by one, not through
-# xfce4-session. None of them can stop the session: a missing binary or a failed start ends only
-# its own background job.
-
-# Runs in the window-manager subshell (which does not inherit the traps): stop what it waits on.
 stop_window_manager() {
   # shellcheck disable=SC2086
   [ -z "$wm" ] || kill $wm 2>/dev/null || true
   exit 0
 }
 
-# xfwm4, then openbox once xfwm4 exits for any reason (missing, crashed, quit), so there is always
-# a window manager whose root menu opens a terminal. The compositor is off: Xvfb has no GPU.
 run_window_manager() {
   trap stop_window_manager TERM INT
   wm=""
@@ -97,8 +73,6 @@ run_window_manager() {
   wm=""
 }
 
-# The panel and the desktop stay off the AT-SPI bus, so ui_tree reports the agent's apps rather
-# than the XFCE chrome.
 start_desktop() {
   run_window_manager &
   pids="$pids $!"
@@ -107,19 +81,13 @@ start_desktop() {
   NO_AT_BRIDGE=1 xfdesktop &
   pids="$pids $!"
 }
-# xfce-desktop:end
 
 start_desktop
 
 rm -f "$socket"
-# The unit allows inet sockets (for the egress proxy), so the IPv6 listener is turned off too:
-# -rfbport 0 only covers IPv4; without -rfbportv6 0, x11vnc 0.9.16 still listens on [::]:5900
-# (-no6 and -noipv6 do not stop it).
 x11vnc -display "$DISPLAY" -unixsock "$socket" -rfbport 0 -rfbportv6 0 -forever -shared -nopw -quiet &
 x11vnc_pid=$!
 pids="$pids $x11vnc_pid"
-# If Xvfb crashes, x11vnc would otherwise stay alive serving a permanent black screen; stop it so
-# systemd marks the unit failed and the next ensure_desktop restarts a healthy display.
 (
   while kill -0 "$xvfb_pid" 2>/dev/null; do
     sleep 1

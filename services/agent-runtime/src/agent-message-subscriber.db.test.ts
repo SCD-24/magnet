@@ -65,7 +65,6 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
         [userEventId, userPayload, userId],
       );
     });
-    // The agent.message event and its row are written as runtime_service, as the guard path does.
     await withUserContext(runtime, userId, async (c) => {
       await c.query(
         `INSERT INTO runtime.agent_message
@@ -112,7 +111,6 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
     await admin.end();
   });
 
-  // runtime_service has no DELETE on the cursor table; the migrator role resets it.
   const resetCursor = async (name: string): Promise<void> => {
     await admin.query('DELETE FROM runtime.subscription_cursor WHERE name = $1', [name]);
   };
@@ -137,7 +135,6 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
 
   const countCreated = (): Promise<number> =>
     withUserContext(runtime, userId, async (c) => {
-      // runtime_service reads other tenants' events of the 8 runtime_subscriber_read types; scope.
       const r = await c.query(
         "SELECT 1 FROM event_log.event WHERE type = 'task.created' AND user_id = $1",
         [userId],
@@ -185,15 +182,12 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
       expect(JSON.stringify(agentTasks)).not.toContain(SECRET);
       expect(await countCreated()).toBe(2);
 
-      // Each subscriber advanced only its own cursor; ULIDs sort by time, other packages'
-      // DB tests append events concurrently so a cursor may legitimately pass ours.
       const [userLast, agentLast] = [await cursorOf(userCursor), await cursorOf(agentCursor)];
       expect(userLast >= userEventId).toBe(true);
       expect(agentLast >= messageEventId).toBe(true);
       expect(userCursor).not.toBe(agentCursor);
       expect(AGENT_MESSAGE_CURSOR_NAME).not.toBe(userCursor);
 
-      // Redelivery: rewind only the agent-message cursor, as a restart or lookback would.
       await resetCursor(agentCursor);
       await Promise.all([router.drain(), agentRouter.drain()]);
       expect(await tasksOf(userEventId)).toHaveLength(1);
@@ -201,7 +195,6 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
       expect(await countCreated()).toBe(2);
       expect((await cursorOf(userCursor)) >= userLast).toBe(true);
 
-      // A fresh cursor also routes other tests' leftover events; count only this tenant's starts.
       const agentStarts = calls.filter(
         (call) => call.args[0].userId === userId && call.args[0].sourceEventId === messageEventId,
       );
@@ -287,7 +280,6 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
     TIMEOUT_MS,
   );
 
-  // One agent.message row and event of a conversation, written as runtime_service.
   const seedChainMessage = (chain: string): Promise<{ messageId: string; eventId: string }> => {
     const ids = { messageId: ulid(), eventId: ulid() };
     return withUserContext(runtime, userId, async (c) => {
@@ -368,13 +360,11 @@ describe.skipIf(!DATABASE_URL)('agent-message subscriber against postgres', () =
         expect(await chainTaskCount(chain)).toBe(cap);
         expect(await wakeDropsOf(chain)).toBe(extra);
 
-        // Redelivery on every cursor, again in parallel, changes nothing.
         await Promise.all(cursors.map((name) => resetCursor(name)));
         await Promise.all(subs.map((s) => s.drain()));
         expect(await chainTaskCount(chain)).toBe(cap);
         expect(await wakeDropsOf(chain)).toBe(extra);
 
-        // A user-originated task has no correlation id, so the capped chain does not affect it.
         const userEvent = ulid();
         await withUserContext(admin, userId, async (c) => {
           const payload = JSON.stringify({ threadId: ulid(), text: 'hello', mentions: [] });

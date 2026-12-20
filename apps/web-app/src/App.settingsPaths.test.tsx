@@ -6,7 +6,6 @@ import { makeAuth } from './test/appHarness';
 
 const ATLAS: Agent = { id: 'A1', handle: 'atlas', status: 'active' };
 
-/** A client whose every call stays pending: enough for each page to show its header. */
 function pendingClient(): never {
   const handler: ProxyHandler<object> = {
     get: (_target, key) => (key === 'then' ? undefined : () => new Promise(() => undefined)),

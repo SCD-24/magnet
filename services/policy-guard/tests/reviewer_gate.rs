@@ -1,7 +1,3 @@
-//! The reviewer sub-agent end to end (DB-gated on `DATABASE_URL`), with a real `runtime.sub_agent`
-//! row whose `review_id` is set: it never spawns and calls only its fixed read-only tool set, even
-//! where its ceiling lists more, on the single and the batch path. An ordinary sub-agent with the
-//! same ceiling keeps what its ceiling allows.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -15,21 +11,13 @@ use policy_guard::api::{propose_action, propose_actions};
 use policy_guard::store::Store;
 use serde_json::{json, Value};
 
-/// Stage of every refusal here.
 const HARD_RULES: &str = "hard_rules";
-/// Refusal: a reviewer's spawn.
 const NO_SPAWN: &str = "reviewer_no_spawn";
-/// Refusal: a reviewer's tool ref outside its fixed set.
 const TOOL_NOT_ALLOWED: &str = "reviewer_tool_not_allowed";
-/// Refusal: a reviewer's exec that is not a safe run without network.
 const EXEC_NOT_SAFE: &str = "reviewer_exec_not_safe";
-/// Stage and reason of a spawn no hard rule, user rule or taint stops.
 const SPAWN_ALLOW: (&str, &str) = ("grant", "spawn_allow");
-/// Refusal: a review spawn asking for a tool action outside the reviewer's set.
 const SPAWN_TOOLS: &str = "reviewer_spawn_tools";
 
-/// A harness whose agents hold allow grants for `files`, `computer` and `plan`, with the
-/// computer's internal destination, and a user's (top-level) task.
 async fn setup() -> Option<(Harness, Seed)> {
     let pool = connect().await?;
     let h = Harness::new(Store::from_pool(pool.clone()));
@@ -39,7 +27,6 @@ async fn setup() -> Option<(Harness, Seed)> {
     Some((h, Seed::new(pool).await))
 }
 
-/// The ceiling `files [read, write]`, `computer [exec]`, `plan [show, record_review]`.
 fn ceiling() -> String {
     tool_list(&[
         tool_entry("computer", &["exec"]),
@@ -48,8 +35,6 @@ fn ceiling() -> String {
     ])
 }
 
-/// A running sub-agent of `top`'s task with [`ceiling`], started for a plan; a reviewer when
-/// `review` is set.
 async fn sub_agent(top: &Seed, review: bool) -> SubAgent {
     let sub = SubAgent::child_task(top, None).await;
     let review_id = review.then(new_id);
@@ -58,7 +43,6 @@ async fn sub_agent(top: &Seed, review: bool) -> SubAgent {
     sub
 }
 
-/// A `TOOL_CALL` of `seed`'s task for `tool_ref` on `destination` with `args`.
 fn tool_request(seed: &Seed, tool_ref: &str, destination: &str, args: &Value) -> ActionRequest {
     let mut req = seed.request();
     req.tool_ref = tool_ref.into();
@@ -68,7 +52,6 @@ fn tool_request(seed: &Seed, tool_ref: &str, destination: &str, args: &Value) ->
     req
 }
 
-/// A `files@1:write` of `seed`'s task on `internal:files`.
 fn files_write(seed: &Seed) -> ActionRequest {
     tool_request(
         seed,
@@ -78,28 +61,23 @@ fn files_write(seed: &Seed) -> ActionRequest {
     )
 }
 
-/// A `computer@1:exec` of `seed`'s task on `internal:computer` with `args`.
 fn exec(seed: &Seed, args: &Value) -> ActionRequest {
     tool_request(seed, "computer@1:exec", "internal:computer", args)
 }
 
-/// A `SPAWN_SUBAGENT` of `seed`'s task asking for `files` `read`, inside the ceiling.
 fn spawn(seed: &Seed) -> ActionRequest {
     spawn_request(seed, &tool_list(&[tool_entry("files", &["read"])]))
 }
 
-/// Proposes `req` on the single path as its own agent.
 async fn propose(h: &Harness, req: ActionRequest) -> ActionOutcome {
     let caller = req.agent_id.clone();
     propose_action(&h.deps, &caller, req).await.unwrap()
 }
 
-/// The outcome, stage and reason of `out`.
 fn verdict(out: &ActionOutcome) -> (Outcome, &str, &str) {
     (out.outcome(), out.stage.as_str(), out.reason.as_str())
 }
 
-/// The verdict of a BLOCK at stage `hard_rules` with `reason`.
 fn blocked(reason: &str) -> (Outcome, &str, &str) {
     (Outcome::Block, HARD_RULES, reason)
 }
@@ -188,7 +166,6 @@ async fn an_ordinary_sub_agent_with_the_same_ceiling_still_writes_and_spawns() {
     cleanup(&top).await;
 }
 
-/// The tool entries of the reviewer's eight actions, plus `extra`.
 fn reviewer_tools(extra: &[String]) -> String {
     let mut entries = vec![
         tool_entry("computer", &["exec"]),
@@ -200,8 +177,6 @@ fn reviewer_tools(extra: &[String]) -> String {
     tool_list(&entries)
 }
 
-/// A `SPAWN_SUBAGENT` of `seed`'s task asking for `tools`, marked as a review spawn when
-/// `review` is set.
 fn review_spawn(seed: &Seed, tools: &str, review: bool) -> ActionRequest {
     let mut req = spawn_request(seed, tools);
     if review {

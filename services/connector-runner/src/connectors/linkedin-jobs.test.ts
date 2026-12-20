@@ -6,8 +6,6 @@ import type { ConnectorInput } from '../executor.js';
 import { createLinkedinJobsConnector } from './linkedin-jobs.js';
 import { DESCRIPTION_MAX_CHARS } from './linkedin-jobs-html.js';
 
-// Recorded with curl on 2026-11-23 (no cookies, no credentials): the search for
-// keywords=software engineer, location=Berlin, start=0, and the posting of its first card.
 const fixture = (name: string): string =>
   readFileSync(new URL(`./fixtures/linkedin-jobs/${name}`, import.meta.url), 'utf8');
 const SEARCH_HTML = fixture('search-software-engineer-berlin.html');
@@ -89,7 +87,6 @@ describe('linkedin_jobs search', () => {
   });
 
   it('returns an empty rows array for a page without job cards', async () => {
-    // Hand-written: LinkedIn served fallback cards for nonsense keywords, so no empty page was recorded.
     for (const body of ['', '<!DOCTYPE html>\n']) {
       const out = await run(inputFor('search', { keywords: 'x' }, res(200, body)));
       expect(out).toEqual({ keywords: 'x', location: '', start: 0, rows: [] });
@@ -97,7 +94,6 @@ describe('linkedin_jobs search', () => {
   });
 
   it('includes salary when the card has one', async () => {
-    // Hand-written card in the recorded card markup, plus the salary element it can carry.
     const card = `<li><div data-entity-urn="urn:li:jobPosting:42">
       <h3 class="base-search-card__title">Dev &amp; Ops</h3>
       <h4 class="base-search-card__subtitle"><a href="https://de.linkedin.com/company/x">Acme</a></h4>
@@ -161,7 +157,6 @@ describe('linkedin_jobs read', () => {
   });
 
   it('caps the description at the text cap', async () => {
-    // Hand-written page in the recorded markup with an oversized description.
     const html = `<h2 class="top-card-layout__title">T</h2>
       <div class="show-more-less-html__markup">${'word '.repeat(DESCRIPTION_MAX_CHARS)}</div>`;
     const out = await run(inputFor('read', { job_url: JOB_ID }, res(200, html)));
@@ -253,7 +248,6 @@ describe('linkedin_jobs upstream statuses', () => {
     [500, 'linkedin_http_error'],
   ];
   it.each(cases)('maps status %i to %s for both actions', async (status, error) => {
-    // The 429 body LinkedIn really sends is a script challenge page; its text must not leak.
     const body = '<html><script>challenge()</script></html>';
     expect(await run(inputFor('search', { keywords: 'x' }, res(status, body)))).toEqual({
       error,

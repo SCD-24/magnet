@@ -26,7 +26,6 @@ function request(signal: AbortSignal): ProviderRequest {
   };
 }
 
-/** A fake SDK stream that never ends on its own; `abort()` rejects it like the SDK does. */
 function pendingStream() {
   let rejectFinal: (e: unknown) => void = () => undefined;
   const final = new Promise<never>((_, rej) => {
@@ -36,7 +35,6 @@ function pendingStream() {
   return { final, abort, on: vi.fn() };
 }
 
-/** A fetch whose SSE body stays open until the request's signal aborts it. */
 function hangingFetch() {
   const upstream = { aborted: false };
   const fetchMock = vi.fn(async (_url: unknown, init?: RequestInit) => {
@@ -51,7 +49,6 @@ function hangingFetch() {
   return { fetchMock, upstream };
 }
 
-/** Let pending fetch/stream setup run. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10));
 
 describe('provider adapters honour the request signal (#880)', () => {

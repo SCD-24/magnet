@@ -86,9 +86,6 @@ describe('room reply mentions: capped Guard retries', () => {
   });
 
   it('counts attempts per event, and a handled event starts over if it is replayed and fails again', async () => {
-    // Failures total 4 (> the cap of 3), yet no single event reaches 3 in a row. Pass 4 replays the
-    // handled reply (the lookback window), which fails once more: only the reset after its success
-    // keeps that at attempt 1.
     const g = guardByDestination({
       [`agent:${A}`]: [down(), down(), Outcome.ALLOW, down(), Outcome.ALLOW],
       [`agent:${B}`]: [down(), Outcome.ALLOW],

@@ -20,7 +20,6 @@ const FORMATTED = [
 
 const AGENT_TURN = '.turn-agent:not(.turn-streaming)';
 
-// The visual projects pin the time zone and locale; the clock is frozen here.
 useFixedClock();
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
@@ -28,7 +27,6 @@ test.describe('markdown reply snapshots', () => {
   test('formatted reply (headings, lists, table, quote)', async ({ page }) => {
     await sendAndReply(page, await openReplyApp(page), FORMATTED);
     const turn = page.locator(AGENT_TURN);
-    // The renderer chunk loads lazily; until it lands the reply shows as raw markdown text.
     await expect(turn.getByRole('heading', { name: 'Release plan' })).toBeVisible();
     await expect(turn.getByRole('region', { name: 'Table' })).toBeVisible();
     await expectRegion(page, turn, 'markdown-formatted-reply');

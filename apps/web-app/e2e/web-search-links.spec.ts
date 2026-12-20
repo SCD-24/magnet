@@ -9,13 +9,11 @@ import {
 
 const PANEL_NAME = '@triage-bot details';
 const MOBILE_VIEWPORT = { width: 390, height: 844 };
-/** The exact line an agent without a web search key replies with (agent-worker prompt-context). */
 const NO_KEY_REPLY =
   "I can't search the web yet. [Add a search key in Settings](/settings#web-search).";
 
 resetWebSearchMock();
 
-/** Marks the page so a full reload (which would drop the mark) can be detected. */
 async function markPage(page: Page): Promise<void> {
   await page.evaluate(() => {
     (window as unknown as { e2eMark?: boolean }).e2eMark = true;
@@ -26,7 +24,6 @@ async function stillSamePage(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as { e2eMark?: boolean }).e2eMark === true);
 }
 
-/** Opens the agent panel (a side panel, or a sheet dialog on a phone) and clicks Add key. */
 async function clickAddKey(page: Page, role: 'complementary' | 'dialog'): Promise<void> {
   await page.locator('.chat-header-toggle').click();
   const panel = page.getByRole(role, { name: PANEL_NAME });

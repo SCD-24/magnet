@@ -9,38 +9,24 @@ import {
 } from 'react';
 import { DEFAULT_AGENT_REASON } from './defaultAgentReason';
 
-/** Why the menu asks to close: Escape/Tab, a press outside, or a chosen action. */
 export type MenuCloseReason = 'escape' | 'outside' | 'action';
 
-/** Props of AgentContextMenu. */
 export interface AgentContextMenuProps {
-  /** Viewport position of the menu's top-left corner. */
   x: number;
   y: number;
-  /** Whether the row has unread replies. */
   unread: boolean;
-  /** False when hiding would leave the rail empty; the item is then aria-disabled. */
   canHide: boolean;
   onOpenDetails: () => void;
-  /** Opens the panel on the agent's profile; without it the entry is not shown. */
   onEditProfile?: () => void;
-  /** Opens the rename dialog; without it, or for an archived agent, the entry is not shown. */
   onRename?: () => void;
-  /** Opens the Move to section… dialog; without it, or for an archived agent, the entry is not shown. */
   onMoveToSection?: () => void;
   onMarkRead: () => void;
   onHide: () => void;
-  /** Archives or unarchives the agent; without it the lifecycle entries are not shown. */
   onToggleArchive?: () => void;
-  /** Asks to permanently delete the agent; enabled only while it is archived. */
   onDelete?: () => void;
-  /** Whether the agent is archived. */
   archived?: boolean;
-  /** Whether the agent is hidden from the sidebar; the Hide entry then reads Show in sidebar. */
   hidden?: boolean;
-  /** Whether this is the user's first agent, which can be neither archived nor deleted. */
   isDefault?: boolean;
-  /** Dismisses the menu. */
   onClose: (reason: MenuCloseReason) => void;
 }
 
@@ -99,18 +85,11 @@ function menuKeyHandler(root: RefObject<HTMLDivElement | null>, close: CloseMenu
 interface ItemProps {
   label: string;
   disabled?: boolean;
-  /** Styles the entry as a destructive action. */
   danger?: boolean;
-  /** Why the entry is disabled; shown under the label and read as its description. */
   reason?: string;
   onChoose: () => void;
 }
 
-/**
- * One menu entry; aria-disabled items stay focusable but do nothing.
- * @param props - label, disabled flag and the chosen callback.
- * @returns the menu item.
- */
 export function MenuItem({ label, disabled = false, danger = false, reason, onChoose }: ItemProps) {
   const id = useId();
   const why = disabled ? reason : undefined;
@@ -153,7 +132,6 @@ interface MenuShellProps {
   children: ReactNode;
 }
 
-/** Shifts the menu back inside the viewport when its position would push it off an edge. */
 function useKeepInViewport(root: RefObject<HTMLDivElement | null>, x: number, y: number): void {
   useLayoutEffect(() => {
     const el = root.current;
@@ -164,12 +142,6 @@ function useKeepInViewport(root: RefObject<HTMLDivElement | null>, x: number, y:
   }, [root, x, y]);
 }
 
-/**
- * The popover frame shared by the rail context menus: positioning, initial focus, arrow-key
- * navigation, Escape/Tab and outside-press dismissal.
- * @param props - position, accessible name, close callback and the menu items.
- * @returns the menu popover.
- */
 export function MenuShell({ x, y, label, unread, onClose, children }: MenuShellProps) {
   const root = useRef<HTMLDivElement>(null);
   useMenuLifecycle(root, onClose);
@@ -190,7 +162,6 @@ export function MenuShell({ x, y, label, unread, onClose, children }: MenuShellP
   );
 }
 
-/** Why Delete is off for an agent that is still active. */
 export const ARCHIVE_FIRST_REASON = 'Archive this agent first.';
 
 interface LifecycleItemsProps {
@@ -201,7 +172,6 @@ interface LifecycleItemsProps {
   choose: (action: () => void) => () => void;
 }
 
-/** Archive or Unarchive, and the danger Delete that only works on an archived agent. */
 function LifecycleItems(props: LifecycleItemsProps) {
   const { archived, isDefault, onToggleArchive, onDelete, choose } = props;
   const deleteReason = isDefault ? DEFAULT_AGENT_REASON : ARCHIVE_FIRST_REASON;
@@ -233,12 +203,6 @@ function Lifecycle(props: AgentContextMenuProps & { choose: LifecycleItemsProps[
   return <LifecycleItems {...items} />;
 }
 
-/**
- * Context menu of a rail row with Open details, Edit profile, Rename… and Move to section… (active agents), Mark read, Hide from sidebar and,
- * when given, Archive or Unarchive and Delete permanently.
- * @param props - position, row state and the action callbacks.
- * @returns the menu popover.
- */
 export function AgentContextMenu(props: AgentContextMenuProps) {
   const { x, y, unread, canHide, onOpenDetails, onEditProfile, onRename, onMarkRead } = props;
   const { onHide, onClose } = props;

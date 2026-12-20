@@ -1,12 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { agentInitials } from '../chat/agentLogo';
 
-/** Props of AccountMenu. */
 export interface AccountMenuProps {
   username: string;
-  /** Opens the Review page; the item is omitted when not given. */
   onReview?: () => void;
-  /** Proposals waiting for review, shown as a badge on the Review item; hidden at 0. */
   reviewCount?: number;
   onSettings: () => void;
   onSignOut: () => void;
@@ -26,7 +23,6 @@ function useDismiss(open: boolean, close: () => void, root: RefObject<HTMLDivEle
 function useMenuKeyboard(root: RefObject<HTMLDivElement | null>, close: () => void) {
   return (event: KeyboardEvent): void => {
     if (event.key === 'Escape') {
-      // Marks the key as handled so an enclosing drawer stays open.
       event.preventDefault();
       return close();
     }
@@ -54,7 +50,6 @@ function MenuItem({ label, action }: { label: string; action: () => void }) {
   );
 }
 
-/** The Review item; its badge shows the pending count, and the name says it. */
 function ReviewItem({ count = 0, action }: { count?: number; action: () => void }) {
   const name = count > 0 ? `Review, ${count} pending` : 'Review';
   return (
@@ -116,13 +111,6 @@ function RowContent({ initials, username }: { initials: string; username: string
   );
 }
 
-/**
- * Account row (avatar, username, chevron) that opens a menu with Settings, Review (with its pending
- * count, only when onReview is given) and Sign out.
- * The button name starts with the visible initials so it contains its visible label (WCAG 2.5.3).
- * @param props - username and the action callbacks.
- * @returns the account menu.
- */
 export function AccountMenu(props: AccountMenuProps) {
   const { open, setOpen, root, button, close } = useAccountMenu();
   const initials = agentInitials(props.username);

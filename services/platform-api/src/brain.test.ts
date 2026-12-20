@@ -176,7 +176,6 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
       groupBy: GroupKind.PROGRAM,
       includeArchived: true,
     });
-    // defaults to tool grouping without archived lessons
     rpc.listLessons?.mockResolvedValue({ groups: [], lessons: [] });
     await call('GET', '/v1/me/brain/lessons');
     expect(rpc.listLessons).toHaveBeenCalledWith({
@@ -248,7 +247,6 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
     ]);
     expect(rpc.getModes).toHaveBeenCalledWith({ userId: USER });
     expect(rpc.setMode).toHaveBeenCalledWith({ userId: USER, mode: BrainMode.SHADOW });
-    // reads and sets the mode of an owned agent, 404 for any other
     rpc.getModes?.mockResolvedValue({
       settings: [{ mode: BrainMode.SHADOW }, { agentId: AGENT, mode: BrainMode.ON }],
     });
@@ -260,7 +258,6 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
     ]);
     expect(getAgent).toHaveBeenCalledWith({ userId: USER, agentId: AGENT });
     expect(rpc.setMode).toHaveBeenCalledWith({ userId: USER, agentId: AGENT, mode: BrainMode.OFF });
-    // answers 404 for an agent the caller does not own and never calls BrainAdmin
     rpc.getModes?.mockClear();
     getAgent.mockImplementation(() => reject(Code.NotFound));
     expect((await call('GET', agentPath))[0]).toBe(404);
@@ -307,7 +304,6 @@ describe('brain routes proxy to BrainAdmin as the caller', () => {
       },
     });
     expect(json({ failuresAvoided: 0n })).toHaveProperty('failures_avoided', 0);
-    // omits every impact key when the server did not send them
 
     for (const key of ['failures_avoided', 'time_saved_ms', 'lesson_tasks', 'health']) {
       expect(json({})).not.toHaveProperty(key);
@@ -358,7 +354,6 @@ describe('brain route errors', () => {
       502,
       { code: 'brain_unavailable', message: 'brain unavailable' },
     ]);
-    // maps InvalidArgument to 400 and other failures to 502 / 503
     for (const [code, want] of [
       [Code.InvalidArgument, 400],
       [Code.Unavailable, 503],

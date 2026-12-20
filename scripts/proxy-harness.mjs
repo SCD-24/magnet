@@ -1,9 +1,6 @@
 import http from 'node:http';
 import net from 'node:net';
 
-// Helpers of scripts/proxy.test.mjs: free port, fake upstream, raw request.
-
-/** @returns {Promise<number>} a free TCP port on loopback. */
 export function freePort() {
   return new Promise((resolve, reject) => {
     const s = net.createServer();
@@ -15,7 +12,6 @@ export function freePort() {
   });
 }
 
-/** A fake upstream: answers every request with JSON of what it received, and accepts WebSocket upgrades. */
 export function fakeUpstream(name) {
   const server = http.createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
@@ -29,7 +25,6 @@ export function fakeUpstream(name) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
-/** One raw request: the path goes out byte for byte (no URL normalisation), Host is chosen by the caller. */
 export function request(port, host, path, headers = {}) {
   return new Promise((resolve, reject) => {
     const req = http.request(

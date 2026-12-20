@@ -1,4 +1,3 @@
-/** Destination of every files action; the executor and guard route on it. */
 export const FILES_DESTINATION = 'internal:files';
 
 const HOME_NOTE =

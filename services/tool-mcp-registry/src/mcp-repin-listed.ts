@@ -21,28 +21,21 @@ const PAUSED = 'paused';
 const REVOKED = 'revoked';
 const ACTIVE = 'active';
 
-/** A listed server whose pinned revision differs from the catalogue's. */
 export interface StaleServer {
   id: string;
   owner_id: string;
   listed_id: string;
 }
 
-/** Logger surface used by the re-pin pass. */
 export interface RepinLogger {
   info(obj: object, msg?: string): void;
   warn(obj: object, msg?: string): void;
 }
 
-/** The revision a server pinned from the connector carries (the hash of its pinned tools). */
 function revisionOf(connector: ListedConnector): string {
   return schemaHash(pinnedTools(connector));
 }
 
-/**
- * Active listed servers, across tenants, whose listed_revision differs from the catalogue's
- * current one. Goes through the SECURITY DEFINER function; the table itself is tenant-isolated.
- */
 export async function listStaleListed(
   pool: pg.Pool,
   connectors: readonly ListedConnector[],
@@ -59,7 +52,6 @@ function isStale(row: ServerRow | undefined, connector: ListedConnector): row is
   return row !== undefined && row.status === ACTIVE && row.listed_id === connector.id;
 }
 
-/** Pause every live version of the changed tools; they stay paused until reviewed. */
 async function pauseChanged(
   c: pg.PoolClient,
   serverId: string,
@@ -83,7 +75,6 @@ async function currentRevision(c: pg.PoolClient, id: string): Promise<string | n
   return res.rows[0]?.listed_revision ?? null;
 }
 
-/** Version the catalogue's tools, pause the changed ones, keep the catalogue as the pending change. */
 async function applyCatalogue(
   c: pg.PoolClient,
   row: ServerRow,
@@ -107,12 +98,6 @@ async function applyCatalogue(
   await saveRefreshed(c, row.id, { credentialHandle, tools: pinned.tools, pending });
 }
 
-/**
- * Re-pin one stale server from the catalogue under a row lock. Tools that differ from the approved
- * pin are versioned and paused (never approved), removed ones are revoked, and the catalogue's tools
- * are kept as the pending change; the new revision is recorded either way.
- * @returns false when the server is no longer stale.
- */
 async function repinLocked(
   c: pg.PoolClient,
   server: StaleServer,
@@ -134,11 +119,6 @@ async function repinOne(
   return withUserContext(pool, server.owner_id, (c) => repinLocked(c, server, connector));
 }
 
-/**
- * Re-pin up to `limit` stale listed servers. One failing server is logged and skipped; the rest
- * still run.
- * @returns the number of servers re-pinned.
- */
 export async function repinStaleListed(
   pool: pg.Pool,
   connectors: readonly ListedConnector[],

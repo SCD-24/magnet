@@ -1,10 +1,3 @@
-//! `IssueControlToken`: a short-lived control token that lets the user's viewer input reach the
-//! agent's desktop at the VM daemon.
-//!
-//! The user comes only from the OIDC token the guard validates itself and must own the agent;
-//! the gRPC caller (the Platform API) is merely allowed to relay it, after the user's explicit
-//! take-over. The runtime-written control lock is never consulted.
-
 use exec_token::{ControlClaims, AUDIENCE_DESKTOP_CONTROL};
 use guard_proto::guard::v1::{
     GetAgentPrincipalRequest, IssueControlTokenRequest, IssueControlTokenResponse,
@@ -20,7 +13,6 @@ use super::Deps;
 use crate::config::CONTROL_TOKEN_TTL_SECS;
 use crate::token::{self, unix_now};
 
-/// Mints a control token for `req.agent_id` on behalf of the user behind `req.user_oidc_token`.
 pub async fn handle(
     d: &Deps,
     req: IssueControlTokenRequest,

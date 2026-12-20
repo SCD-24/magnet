@@ -1,13 +1,8 @@
-//! Tests of the scratch clear of `GrpcDesktopDriver` against the stub daemon of `dial_tests.rs`,
-//! reached over the in-memory pipe of `dial_workspace_tests.rs`.
-
 use super::workspace::piped;
 use super::*;
 use crate::desktop::{ProgramDriver, ScratchAnswer, CLEAR_SCRATCH_DEADLINE_S};
 
-/// The agent the call is for.
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
-/// The task whose folder is cleared.
 const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
 
 fn requests(stub: &StubDesktop) -> Vec<WorkRequest> {

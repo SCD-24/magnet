@@ -52,7 +52,6 @@ describe('preflight', () => {
     ]) {
       expect(message).toContain(name);
     }
-    // buf comes from the @bufbuild/buf devDependency, so a missing global buf is not reported.
     expect(message).not.toContain('buf');
     expect(message).toContain('README "Integration tests"');
     expect(stepCalls(h)).toEqual([]);
@@ -376,7 +375,6 @@ describe('process docs', () => {
     const template = read('../.github/pull_request_template.md');
     expect(template).toContain('\n## Not verified\n');
     expect(template).toContain('Agent: ');
-    // The section sits after the gate block so the gate rewrite never touches it.
     expect(template.indexOf('## Not verified')).toBeGreaterThan(
       template.indexOf('magnet-gate:end'),
     );

@@ -24,10 +24,6 @@ impl Syncer {
         }
     }
 
-    /// Whether `rel` is on disk, looked up without following symlinks; a path an agent made
-    /// unusable (a symlink in it) counts as gone. A regular file with several links is there
-    /// (the sync only refuses to read it): a delete event for its path, which `ln -f` or a
-    /// replace by link makes, must not delete the server copy.
     fn exists_locally(&self, rel: &str) -> Result<bool, SyncError> {
         self.abs(rel)?;
         match safe_fs::open_read(&self.cfg.root, rel) {
@@ -46,7 +42,6 @@ impl Syncer {
         let norm = nfc(rel);
         let targets = self.known_under(&norm);
         if targets.is_empty() || self.exists_locally(rel)? || self.exists_locally(&norm)? {
-            // Never synced, or recreated since: a write event covers it.
             return Ok(());
         }
         for (path, version) in targets {
@@ -55,7 +50,6 @@ impl Syncer {
                 return Ok(());
             };
             self.remove_one(&path, version, &agent).await?;
-            // Saved per file, so a failure later in a directory keeps the deletes done so far.
             self.persist().await?;
         }
         Ok(())
@@ -70,8 +64,6 @@ impl Syncer {
             Ok(()) => {}
             Err(e) if e.is_not_found() => {}
             Err(e) if e.is_version_conflict() => {
-                // Someone changed it after our last look: the newer version wins and the
-                // pull brings the file back.
                 self.pull().await?;
                 return Ok(());
             }
@@ -90,7 +82,6 @@ impl Syncer {
         let from = &nfc(from);
         let targets = self.known_under(from);
         if targets.is_empty() {
-            // Moved in from outside the synced tree (or never synced): it is new here.
             return self.upload(to, uid).await;
         }
         let to = &self.normalize_on_disk(to)?;
@@ -101,7 +92,6 @@ impl Syncer {
                 return Ok(());
             };
             self.rename_one(&old, &new, version, &agent, uid).await?;
-            // Saved per file, so a failure later in a directory keeps the moves done so far.
             self.persist().await?;
         }
         Ok(())
@@ -125,8 +115,6 @@ impl Syncer {
         };
         match self.api.move_file(req).await {
             Ok(file) => {
-                // The server now holds the moved file at `new`, and nothing at `old`: any
-                // version there this VM never applied is gone.
                 self.diverged.remove(old);
                 self.diverged.remove(new);
                 self.known.remove(old);
@@ -144,8 +132,6 @@ impl Syncer {
                 self.upload(new, uid).await
             }
             Err(e) if e.is_version_conflict() => {
-                // The old name changed on the server: it wins and comes back with the
-                // pull; the renamed file is uploaded as a new one.
                 self.pull().await?;
                 self.upload(new, uid).await
             }
@@ -156,10 +142,6 @@ impl Syncer {
         }
     }
 
-    /// Renames `old` onto `new`, a name the server already holds: the renamed file is written
-    /// there without overwriting a server version this VM has not seen (that version wins and
-    /// the renamed content becomes a conflict copy). The old name goes only once the renamed
-    /// content is on the server.
     async fn rename_onto_taken(
         &mut self,
         old: &str,
@@ -168,7 +150,6 @@ impl Syncer {
         agent: &str,
     ) -> Result<(), SyncError> {
         if !self.push_guarded(new, agent).await? {
-            // The renamed content is on this VM's disk only: the old name keeps it on the server.
             tracing::warn!(
                 from = old,
                 to = new,

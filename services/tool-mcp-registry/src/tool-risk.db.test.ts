@@ -26,9 +26,6 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   const classes = { fetch: 'read', send: 'spend' };
   const schema = { allowed_domains: ['example.com'] };
 
-  // Seeds a tenant-owned tool version as `owner` (tenant RLS lets a user insert only its own
-  // rows). Catalogue (NULL-owner) rows are never written here: the migration-seeded web_search
-  // covers global visibility, and no DDL or table lock is taken, so parallel files can't deadlock.
   async function seed(
     id: string,
     version: number,
@@ -50,7 +47,6 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     });
   }
 
-  // Seeds an owner mcp_server plus a kind 'mcp' tool (schema.mcp_tool = real upstream name) bound to it.
   async function seedMcp(
     id: string,
     status: string,
@@ -72,7 +68,6 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
     await seedMcpVersion(id, 1, versionStatus);
   }
 
-  // Adds a version of a seeded mcp tool.
   async function seedMcpVersion(id: string, version: number, status: string): Promise<void> {
     await withUserContext(pool, owner, async (c) => {
       await c.query(
@@ -140,7 +135,6 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
       [refs[6], 'error', Code.NotFound],
     ]);
 
-    // Another tenant must not see the owner's tool; the global tool stays visible.
     const crossRefs = [`${ownTool}@1:fetch`, 'web_search@1:search'];
     const cross = await batch({ userId: other, toolRefs: crossRefs });
     const crossOut = (cross.results ?? []).map((r) => [
@@ -201,13 +195,10 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   });
 
   afterAll(async () => {
-    // tool_version rows are immutable (0011 trigger blocks DELETE); ids are unique per run,
-    // so seeded rows are left in place rather than deleted.
     await pool.end();
   });
 
   it('returns the class and domains of a global tool', async () => {
-    // web_search@1 is the catalogue row seeded by migration 0056 (NULL owner, read-only here).
     const res = await handler({ userId: other, toolRef: 'web_search@1:search' });
     expect(res).toEqual({
       toolId: 'web_search',
@@ -339,7 +330,6 @@ describe.skipIf(!process.env.DATABASE_URL)('ToolRisk against Postgres (needs DAT
   }
 
   describe('a connection that needs reconnect', () => {
-    // Distinct id lengths keep seedMcp's generated prefixes apart.
     const staleMcp = `t-mcpstale-${run}`;
     const freshMcp = `t-mcpok-${run}`;
     const staleHttp = `t-httpstale-${run}`;

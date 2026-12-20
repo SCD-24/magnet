@@ -1,13 +1,3 @@
-//! `ReinstallLocalDebs`: local `.deb` files on the user's approved list, installed again from the
-//! agent's home when dpkg does not have them at their recorded version.
-//!
-//! The agent can change its own files at any time, so the file is only a source: root copies it
-//! (never through a symlink) into a private `0600` file under [`DEB_DIR`], and the recorded
-//! sha256 checked on that copy is the one trust anchor. dpkg installs the copy, never the agent's
-//! file, in the same root unit as an install; the copy is removed on every path. Every
-//! filesystem step is a [`Host`] command. A reinstall holds the single-install guard of the
-//! [`Installer`] and runs in a task of its own, so a client reset never skips the strip.
-
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -20,38 +10,23 @@ use crate::host::{Cmd, Host, Limited};
 use crate::install::{is_package_name, task_failed, Installer, Run, DENIED_PACKAGES};
 use crate::pkg_change::{DEB_DIR, MAX_DEB_BYTES};
 
-/// Most `.deb` files one request names.
 pub const MAX_LOCAL_DEBS: usize = 10;
-/// Prefix of every agent home; the id after it is lowercase alphanumerics.
 const HOME_PREFIX: &str = "/home/agent-";
-/// What dpkg reports for a fully installed package.
 const STATUS_INSTALLED: &str = "install ok installed";
 
-/// Source of unique copy names within this daemon's life.
 static COPIES: AtomicU64 = AtomicU64::new(0);
 
-/// A reinstall, owned by the task that runs it.
 struct Job {
     host: Arc<dyn Host>,
-    /// The installer's run number of this reinstall; each unit adds its own count.
     base: u64,
-    /// Units started so far.
     runs: u64,
 }
 
-/// What became of one `.deb` that was not refused.
 enum Done {
     Installed,
     Present,
 }
 
-/// Installs those of `debs` that dpkg does not have at their version, from root's checked copy,
-/// holding the installer's guard until the strip is done.
-///
-/// # Errors
-/// [`DesktopError::InvalidArgument`] for more than [`MAX_LOCAL_DEBS`] files;
-/// [`DesktopError::InstallRunning`] while an install runs; a failed setuid strip or cleanup;
-/// [`DesktopError::Host`] if the task panicked.
 pub async fn reinstall(
     installer: &Installer,
     debs: &[LocalDebRequest],
@@ -74,7 +49,6 @@ pub async fn reinstall(
 }
 
 impl Job {
-    /// [`Self::reinstall`], holding `running` until it is done.
     async fn guarded(
         mut self,
         debs: Vec<LocalDebRequest>,
@@ -85,7 +59,6 @@ impl Job {
         out
     }
 
-    /// Handles each `.deb` in turn, then hardens once if any unit ran.
     async fn reinstall(
         &mut self,
         debs: &[LocalDebRequest],
@@ -104,8 +77,6 @@ impl Job {
         Ok(out)
     }
 
-    /// Checks one `.deb` and installs it from a copy unless dpkg has it; the copy is always
-    /// removed. Returns why it was not installed, if it was not.
     async fn one(&mut self, deb: &LocalDebRequest) -> Result<Done, String> {
         check_request(deb)?;
         let host = Arc::clone(&self.host);
@@ -120,7 +91,6 @@ impl Job {
         done.map(|()| Done::Installed)
     }
 
-    /// Copies `deb` to `copy`, checks the copy against the request and installs it.
     async fn install_copy(&mut self, deb: &LocalDebRequest, copy: &str) -> Result<(), String> {
         let host = Arc::clone(&self.host);
         stage(host.as_ref(), &deb.path, copy).await?;
@@ -149,7 +119,6 @@ fn failure(deb: &LocalDebRequest, reason: String) -> PackageFailure {
     }
 }
 
-/// A run that only hardens; it starts no unit, so it has no unit name.
 fn lister(host: &Arc<dyn Host>) -> Run {
     Run {
         host: Arc::clone(host),
@@ -157,7 +126,6 @@ fn lister(host: &Arc<dyn Host>) -> Run {
     }
 }
 
-/// Why a unit failed, or `None` when it exited 0.
 fn failure_reason(out: &Limited) -> Option<String> {
     if out.timed_out {
         return Some("timeout".into());
@@ -169,8 +137,6 @@ fn failure_reason(out: &Limited) -> Option<String> {
     }
 }
 
-/// Refuses a malformed or denied package name, a sha256 that is not 64 lowercase hex digits and
-/// an empty version.
 fn check_request(deb: &LocalDebRequest) -> Result<(), String> {
     if !is_package_name(&deb.package) {
         return Err("invalid_name".into());
@@ -185,8 +151,6 @@ fn check_request(deb: &LocalDebRequest) -> Result<(), String> {
     Ok(())
 }
 
-/// The agent home `path` lies in: `path` must be `/home/agent-<id>/<name>[/<name>...]` with a
-/// lowercase alphanumeric id, no `.`, `..` or empty component and no control character.
 fn agent_home(path: &str) -> Option<&str> {
     let (id, tail) = path.strip_prefix(HOME_PREFIX)?.split_once('/')?;
     let id_ok = !id.is_empty()
@@ -198,8 +162,6 @@ fn agent_home(path: &str) -> Option<&str> {
     (id_ok && tail_ok).then(|| &path[..HOME_PREFIX.len() + id.len()])
 }
 
-/// Refuses `path` unless it is, itself and through every parent, a regular file of at most
-/// [`MAX_DEB_BYTES`] in an agent home.
 async fn check_source(host: &dyn Host, path: &str) -> Result<(), String> {
     let home = agent_home(path).ok_or("bad_path")?;
     check_regular(host, path, "deb_missing").await?;
@@ -220,8 +182,6 @@ async fn check_source(host: &dyn Host, path: &str) -> Result<(), String> {
     }
 }
 
-/// Refuses unless `path` itself (not a symlink's target) is a regular file of at most
-/// [`MAX_DEB_BYTES`]; `missing` is the reason when `stat` fails.
 async fn check_regular(host: &dyn Host, path: &str, missing: &str) -> Result<(), String> {
     let out = output(host, Cmd::new("stat", ["-c", "%F:%s", "--", path]), missing).await?;
     let (kind, size) = out.trim().rsplit_once(':').unwrap_or_default();
@@ -234,7 +194,6 @@ async fn check_regular(host: &dyn Host, path: &str, missing: &str) -> Result<(),
     }
 }
 
-/// Whether dpkg has `deb`'s package fully installed at exactly its version.
 pub(crate) async fn installed_at(host: &dyn Host, deb: &LocalDebRequest) -> bool {
     let format = "--showformat=${Version} ${Status}\\n";
     let cmd = Cmd::new("dpkg-query", ["-W", format, &deb.package]);
@@ -244,8 +203,6 @@ pub(crate) async fn installed_at(host: &dyn Host, deb: &LocalDebRequest) -> bool
         .is_ok_and(|out| out.trim_end_matches('\n') == want)
 }
 
-/// Copies `src` into root's private `copy` (never through a symlink, at most one block more than
-/// [`MAX_DEB_BYTES`]) and checks the copy is a regular file within the limit.
 async fn stage(host: &dyn Host, src: &str, copy: &str) -> Result<(), String> {
     let mkdir = Cmd::new("install", ["-d", "-m", "0700", DEB_DIR]);
     output(host, mkdir, "copy_failed").await?;
@@ -266,8 +223,6 @@ async fn stage(host: &dyn Host, src: &str, copy: &str) -> Result<(), String> {
         .map_err(|_| "deb_changed".to_string())
 }
 
-/// Refuses a copy whose sha256 is not the recorded one (`deb_changed`), or whose package or
-/// version is not the requested one (`deb_mismatch`).
 async fn check_copy(host: &dyn Host, deb: &LocalDebRequest, copy: &str) -> Result<(), String> {
     let sums = output(host, Cmd::new("sha256sum", ["--", copy]), "copy_failed").await?;
     if sums.split_whitespace().next() != Some(deb.sha256.as_str()) {
@@ -288,7 +243,6 @@ async fn check_copy(host: &dyn Host, deb: &LocalDebRequest, copy: &str) -> Resul
     Ok(())
 }
 
-/// The stdout of `cmd`, which must exit 0; `reason` otherwise, with the detail logged.
 async fn output(host: &dyn Host, cmd: Cmd, reason: &str) -> Result<String, String> {
     match host.run(&cmd).await {
         Ok(out) if out.ok() => Ok(out.stdout),
@@ -308,7 +262,6 @@ async fn output(host: &dyn Host, cmd: Cmd, reason: &str) -> Result<String, Strin
     }
 }
 
-/// Deletes one copy; a failure is logged.
 async fn remove(host: &dyn Host, copy: &str) {
     if output(host, Cmd::new("rm", ["-f", "--", copy]), "")
         .await

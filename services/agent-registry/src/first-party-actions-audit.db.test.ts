@@ -18,7 +18,6 @@ const check = (file: string): string =>
 const STORED_ACTIONS = check('stored-first-party-actions.sql');
 const NULL_GRANTS = check('null-grant-actions.sql');
 
-/** Every action of `files` was removed from the seeds (#841): the map says so for both old names. */
 const REMOVED_ALL = {
   files: {
     readfile: { to: null, risk: 'read' as const },
@@ -26,12 +25,6 @@ const REMOVED_ALL = {
   },
 };
 
-/**
- * #841: the audit queries of db/checks and the sync of a tool whose every action was removed.
- * The queries are meant for a role that bypasses row-level security; here they run as the owner
- * of the agents under test, so they see that user's rows (and the shared first-party tool
- * versions) only. That is enough to check the SQL itself, not what a real database holds.
- */
 describe.skipIf(!hasDb)(
   'first-party action audit and removed actions (requires DATABASE_URL)',
   () => {
@@ -46,7 +39,6 @@ describe.skipIf(!hasDb)(
           ),
         )
       ).rows.map((r) => r.actions);
-    /** Stores a version the way an older release did, bypassing the registry's checks. */
     const storeVersion = async (
       agentId: string,
       version: number,
@@ -93,7 +85,6 @@ describe.skipIf(!hasDb)(
         ),
       );
       expect(text.rows[0]?.literal).toBe('{}');
-      // The other tool is untouched, and the NULL-actions check does not list the empty grant.
       const nulls = await run(user, (c) => c.query<{ tool_id: string }>(NULL_GRANTS));
       expect(nulls.rows.map((r) => r.tool_id)).not.toContain('files');
     });
@@ -110,7 +101,6 @@ describe.skipIf(!hasDb)(
         { tool_id: 'files', version: 1, actions: ['peek'] },
       ]);
       expect(await audit(clean)).toEqual([]);
-      // Version 1 is active and clean; versions 2 and 3 are stale and not active.
       expect(await audit(stale)).toEqual([
         {
           agent_id: stale,

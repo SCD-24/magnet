@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { ApiError } from '../api';
 import type { RowProps } from './SecretsSection';
 
-/** Props of SecretAskEachTime. */
 export type SecretAskEachTimeProps = Pick<RowProps, 'row' | 'secrets'> & {
   control: Pick<RowProps['control'], 'run' | 'stepUp'>;
 };
@@ -15,22 +14,15 @@ const STEP_UP_FAILED_TEXT = "Could not confirm it's you. Try again.";
 const HELP =
   'An agent can use this secret only after you allow it for a command. Turning this off needs you to confirm it is you.';
 
-/** Whether a failed call asks for a step-up (403 `step_up_required`). */
 const needsStepUp = (error: unknown): boolean =>
   error instanceof ApiError && error.code === 'step_up_required';
 
-/**
- * The state the switch shows: the saved write's, until the list is read again. Every read brings
- * new row objects, so a saved state belongs to the row it was saved against and is dropped when
- * any reload replaces that row, even one that returns the same stored state as before.
- */
 function useShown(row: RowProps['row']): [boolean, (saved: boolean) => void] {
   const [saved, setSaved] = useState<{ on: boolean; row: RowProps['row'] } | null>(null);
   const shown = saved !== null && saved.row === row ? saved.on : row.askEachTime;
   return [shown, (on) => setSaved({ on, row })];
 }
 
-/** Starts the step-up sign-in; one that cannot start (a failed or cancelled passkey check) is said, not thrown. */
 function useStepUpStart(
   stepUp: SecretAskEachTimeProps['control']['stepUp'],
   fail: (text: string) => void,
@@ -42,7 +34,6 @@ function useStepUpStart(
   };
 }
 
-/** The switch's save: turning it on needs no step-up, turning it off may ask for one. */
 function useAskSave({ row, secrets, control }: SecretAskEachTimeProps) {
   const [error, setError] = useState('');
   const [verify, setVerify] = useState(false);
@@ -69,7 +60,6 @@ function useAskSave({ row, secrets, control }: SecretAskEachTimeProps) {
 
 type AskForm = ReturnType<typeof useAskSave>;
 
-/** The switch itself, with its label and help text. */
 function AskSwitch({ row, form, id }: { row: RowProps['row']; form: AskForm; id: string }) {
   return (
     <>
@@ -95,14 +85,6 @@ function AskSwitch({ row, form, id }: { row: RowProps['row']; form: AskForm; id:
   );
 }
 
-/**
- * The "Ask me each time" switch of one secret. On: an agent gets the secret only inside a window
- * the user allowed. Off: needs a fresh step-up; the backend answers `step_up_required` and the
- * row then offers Verify, which signs in again and returns to Settings (the user flips it again).
- * Renders nothing for a revoked secret.
- * @param props - the row, the secrets client, the write runner and the step-up trigger.
- * @returns the switch with its help and any error.
- */
 export function SecretAskEachTime(props: SecretAskEachTimeProps) {
   const { row } = props;
   const { stepUp } = props.control;

@@ -1,6 +1,3 @@
-//! #45, #24: a CONNECT to a host with stored secrets, none of which reaches the caller, says why on its
-//! `egress.decision` line (`secret_withheld`), and no log line holds a secret value.
-
 use std::sync::Arc;
 
 use tonic::Code;
@@ -17,7 +14,6 @@ use crate::vm::GateMode;
 
 const DOCS: &str = "user.docs";
 const OTHER_AGENT: &str = "01BX5ZZKBKACTAV9WEVGEMMVRZ";
-/// Values the stores of these tests hold: none may reach any log line.
 const SECRET_PARTS: [&str; 3] = ["fake-user.docs", "fake-user.all", "fake-secret-value"];
 
 fn route(handle: &str, agents: &[&str]) -> Route {
@@ -35,13 +31,10 @@ fn agent_preamble(agent: &str) -> String {
     format!("{V2}MAGNET-AGENT {agent}\r\n")
 }
 
-/// A rig whose Guard answers `placement` (`attached`: may attached secrets be injected; false is the
-/// shared VM, root or not), with `routes` stored for the host.
 async fn rig_placed(placement: Result<bool, Code>, attached: bool, routes: Vec<Route>) -> Rig {
     rig_rooted(placement, (attached, false), routes).await
 }
 
-/// [`rig_placed`] where the Guard also says whether root can act as a sibling on the shared VM.
 async fn rig_rooted(
     placement: Result<bool, Code>,
     (attached, root): (bool, bool),
@@ -60,7 +53,6 @@ async fn rig_rooted(
     .await
 }
 
-/// The CONNECT's decision line out of `logs`; there is exactly one.
 fn connect_line(logs: &str) -> &str {
     let is_line = |l: &&str| l.contains("egress.decision") && l.contains("method=CONNECT");
     let lines: Vec<&str> = logs.lines().filter(is_line).collect();
@@ -68,7 +60,6 @@ fn connect_line(logs: &str) -> &str {
     lines[0]
 }
 
-/// Opens an opaque tunnel for `preamble` and returns the logs captured on this thread.
 async fn tunnel_logs(r: &Rig, preamble: &str) -> String {
     assert_opaque(r, preamble).await;
     let logs = captured();
@@ -176,7 +167,6 @@ async fn a_host_without_stored_secrets_logs_no_reason() {
     assert_has(connect_line(&logs), "secret_withheld=\"\"");
 }
 
-/// A request through an intercepted connection that carries the stored secret.
 async fn injected(routes: Vec<Route>) -> String {
     capture_logs();
     let r = rig_placed(Ok(true), true, routes).await;
@@ -214,13 +204,11 @@ async fn every_reason_is_a_fixed_label_never_a_handle_or_value() {
     }
 }
 
-/// The decision lines of the requests (not the CONNECT) of an intercepted connection.
 fn request_lines(logs: &str) -> Vec<&str> {
     let is_request = |l: &&str| l.contains("egress.decision") && l.contains("method=GET");
     logs.lines().filter(is_request).collect()
 }
 
-/// One keep-alive request on `tls`; returns once the whole `ok` reply is read.
 async fn keep_alive_get(tls: &mut tokio_rustls::client::TlsStream<tokio::net::TcpStream>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let get = format!("GET / HTTP/1.1\r\nHost: {UP}\r\n\r\n");

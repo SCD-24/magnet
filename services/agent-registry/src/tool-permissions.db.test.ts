@@ -38,14 +38,11 @@ describe.skipIf(!hasDb)('Get/SetToolPermissions (requires DATABASE_URL)', () => 
   const other = unique();
   const userTool = `ut_${unique().slice(-12).toLowerCase()}`;
   const offList = `ut_${unique().slice(-12).toLowerCase()}`;
-  // Shape of tool-mcp-registry's mcpToolId: mcp_<server ULID>_<sanitized name>.
   const mcpTool = `mcp_${unique()}_send_mail`;
   const foreignTool = `ut_${unique().slice(-12).toLowerCase()}`;
   const custom: Entry = { tool_id: userTool, version: 1, actions: ['fetch', 'send'] };
   const run = <T>(u: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     withUserContext(pool, u, fn);
-  // The production role: the handler's and the create path's statements run under
-  // registry_service, so the 0056/0064 RLS policies and column grants are exercised.
   const asRegistry = <T>(u: string, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     registryTx(pool, u, fn);
   const create = async (tools: Entry[]): Promise<string> =>

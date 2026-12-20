@@ -1,12 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- A files read or view page grows from 8000 to 24000 characters (MAX_READ_CHARS in the Computer
--- Runtime): the read and view max_chars maximum and the default they state change.
--- As 0142: the row then equals the `files` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. Only input schema bounds and text differ from
--- 0142; the actions and risk classes are unchanged, so no agent definition moves (a definition
--- lists actions, not their schemas). FORCE is lifted for the update, with the system user id set,
--- and the immutability trigger only for the update; both are restored below (one transaction per
--- migration file).
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

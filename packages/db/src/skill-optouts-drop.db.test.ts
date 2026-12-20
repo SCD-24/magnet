@@ -26,7 +26,6 @@ const OPTOUT_SQL =
   'INSERT INTO runtime.agent_skill_optouts (user_id, agent_id, skill_key) VALUES ($1, $2, $3)';
 const ROWS_SQL = `SELECT agent_id, skill_key, enabled, source FROM runtime.skill_setting
   WHERE user_id = $1 ORDER BY skill_key`;
-/** What the catalog still holds of the opt-out table, its mirror function and its two triggers. */
 const LEFT_SQL = `SELECT to_regclass('runtime.agent_skill_optouts') IS NOT NULL AS "table",
   (SELECT count(*)::int FROM pg_proc
     WHERE proname = 'mirror_skill_optout' AND pronamespace = 'runtime'::regnamespace) AS functions,
@@ -34,12 +33,10 @@ const LEFT_SQL = `SELECT to_regclass('runtime.agent_skill_optouts') IS NOT NULL 
     WHERE tgname IN ('skill_optout_mirror_insert', 'skill_optout_mirror_delete')) AS triggers`;
 const GONE = { table: false, functions: 0, triggers: 0 };
 
-/** Whether the table exists, and how many mirror functions and triggers the catalog holds. */
 async function left(c: pg.Client): Promise<unknown> {
   return (await c.query(LEFT_SQL)).rows[0];
 }
 
-/** User A's skill_setting rows as [agent_id, skill_key, enabled, source]. */
 async function settings(c: pg.Client): Promise<unknown[][]> {
   return (await c.query({ text: ROWS_SQL, values: [A], rowMode: 'array' })).rows;
 }
@@ -60,7 +57,6 @@ describe.skipIf(!dbUrl)('drop of runtime.agent_skill_optouts (0185, integration)
       await asTenant(c, A);
       await c.query(OPTOUT_SQL, [A, agentX, 'skill-x']);
       await c.query(OPTOUT_SQL, [A, agentY, 'skill-y']);
-      // Skill Y was switched back on through skill_setting; its opt-out row is still there.
       await c.query('DELETE FROM runtime.skill_setting WHERE user_id = $1 AND skill_key = $2', [
         A,
         'skill-y',

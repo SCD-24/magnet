@@ -1,6 +1,3 @@
-//! `FakeDesktopDriver`: the in-memory test double of the VM daemon's desktops.
-
-// Test double: its mutex locks only panic if poisoned.
 #![allow(clippy::missing_panics_doc)]
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -26,54 +23,36 @@ pub use repo_facts::RepoFactsCall;
 pub use verify::VerifyCall;
 pub use workspace::{WorkspaceCall, FAKE_BASE_SHA};
 
-/// What the fake desktop answers to an `exec` input.
 pub const FAKE_EXEC_RESULT: &[u8] = br#"{"exit_code":0,"stdout":"fake-exec","stderr":""}"#;
-/// What the fake desktop answers to an `install` input.
 pub const FAKE_INSTALL_RESULT: &[u8] = br#"{"installed":[],"exit_code":0,"output_tail":""}"#;
-/// What the fake desktop answers to a `ui_tree` input.
 pub const FAKE_UI_TREE_RESULT: &[u8] = br#"{"role":"desktop","children":[]}"#;
-/// What the fake desktop answers to a `screenshot` input: a PNG signature.
 pub const FAKE_SCREENSHOT_RESULT: &[u8] = b"\x89PNG\r\n\x1a\nfake";
 
-/// One recorded desktop driver call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopCall {
-    /// `ensure`, `stop`, `set_control`, `agent_input`, `open_stream` or `sync_filesystems`.
     pub op: &'static str,
-    /// The VM the call was for.
     pub vm_id: String,
-    /// The agent the call was for.
     pub agent_id: String,
-    /// The `shared_enabled` an `ensure` was given; false for `stop`.
     pub shared_enabled: bool,
-    /// The display an `ensure` was given; 0 for `stop`.
     pub display: i32,
-    /// The flag a `set_control` was given; false otherwise.
     pub held_by_user: bool,
 }
 
-/// One recorded `set_clock` or `post_restore` call: both set the guest clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClockCall {
-    /// `set_clock` or `post_restore`.
     pub op: &'static str,
-    /// The VM whose clock was set.
     pub vm_id: String,
-    /// How many times that VM's daemon had answered `ready` when its clock was set.
     pub readies: usize,
 }
 
-/// The fake daemon's clock: how often each VM answered `ready`, and every `set_clock`.
 #[derive(Debug, Default)]
 struct FakeClock {
     readies: HashMap<String, usize>,
     calls: Vec<ClockCall>,
-    /// What `post_restore` reports of the guest's leaf; valid when unset.
     identity: Option<GuestIdentity>,
 }
 
 impl FakeClock {
-    /// Records a clock call of `op` for `vm_id`.
     fn record(&mut self, op: &'static str, vm_id: &str) {
         let readies = self.readies.get(vm_id).copied().unwrap_or_default();
         let vm_id = vm_id.to_string();
@@ -81,7 +60,6 @@ impl FakeClock {
     }
 }
 
-/// A desktop driver that records calls and can be told to fail.
 #[derive(Debug, Default)]
 pub struct FakeDesktopDriver {
     calls: Mutex<Vec<DesktopCall>>,
@@ -107,14 +85,10 @@ pub struct FakeDesktopDriver {
     clock: Mutex<FakeClock>,
 }
 
-/// The fake daemon's packages: what dpkg lists, how reinstalls answer, and what was asked.
 #[derive(Debug, Default)]
 struct FakePackages {
-    /// Names dpkg lists; empty at first, so every checked name is missing.
     installed: HashSet<String>,
-    /// Names a reinstall fails to install, with the reason it reports.
     failing: HashMap<String, String>,
-    /// How many more reinstalls answer [`ReinstallError::Busy`].
     busy: usize,
     check_delay: Duration,
     reinstall_delay: Duration,
@@ -122,30 +96,19 @@ struct FakePackages {
     reinstalls: Vec<Vec<String>>,
 }
 
-/// One input the fake desktop was given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FakeInput {
-    /// The VM the input was for.
     pub vm_id: String,
-    /// The agent whose desktop got it.
     pub agent_id: String,
-    /// The desktop's display number.
     pub display: i32,
-    /// `move`, `click`, `scroll`, `type`, `key`, `exec`, `exec_root`, `install`, `ui_tree` or
-    /// `screenshot`.
     pub kind: String,
-    /// The kind's arguments.
     pub args: Vec<String>,
-    /// The action token it came with.
     pub execution_token: String,
-    /// The tool reference it came with.
     pub tool_ref: String,
-    /// The argument bytes it came with.
     pub arguments: Vec<u8>,
 }
 
 impl FakePackages {
-    /// Installs every name of `packages` not made to fail, recording the call.
     fn reinstall(&mut self, packages: &[String]) -> Reinstall {
         self.reinstalls.push(packages.to_vec());
         let mut out = Reinstall::default();
@@ -164,7 +127,6 @@ impl FakePackages {
     }
 }
 
-/// The user the fake reports for an agent, mirroring the daemon's naming.
 #[must_use]
 pub fn fake_user(agent_id: &str) -> String {
     format!("agent-{}", agent_id.to_ascii_lowercase())
@@ -172,8 +134,6 @@ pub fn fake_user(agent_id: &str) -> String {
 
 #[async_trait]
 impl DesktopDriver for FakeDesktopDriver {
-    /// Not recorded in [`FakeDesktopDriver::calls`]; fails while `fail_on("ready")` holds. An
-    /// answer counts toward [`ClockCall::readies`].
     async fn ready(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let delay = *self.ready_delay.lock().unwrap();
         tokio::time::sleep(delay).await;
@@ -185,9 +145,6 @@ impl DesktopDriver for FakeDesktopDriver {
         Ok(())
     }
 
-    /// Recorded in [`FakeDesktopDriver::clock_calls`], not in [`FakeDesktopDriver::calls`];
-    /// fails while `fail_on("set_clock")` holds, and answers as a daemon without `SetClock`
-    /// while `fail_on("set_clock_unsupported")` holds.
     async fn set_clock(&self, vm: &VmSpec, _now: SystemTime) -> Result<ClockOutcome, DriverError> {
         self.clock.lock().unwrap().record("set_clock", &vm.id);
         let delay = *self.set_clock_delay.lock().unwrap();
@@ -202,10 +159,6 @@ impl DesktopDriver for FakeDesktopDriver {
         Ok(ClockOutcome::Answered { applied: true })
     }
 
-    /// Recorded in [`FakeDesktopDriver::clock_calls`] like `set_clock`, and takes the same
-    /// [`FakeDesktopDriver::set_clock_delay`]; fails while `fail_on("post_restore")` holds,
-    /// answers as a daemon without `PostRestore` while `fail_on("post_restore_unsupported")`
-    /// holds, and reports the leaf as [`FakeDesktopDriver::set_guest_identity`] says.
     async fn post_restore(
         &self,
         vm: &VmSpec,
@@ -232,8 +185,6 @@ impl DesktopDriver for FakeDesktopDriver {
         })
     }
 
-    /// Recorded in [`FakeDesktopDriver::calls`] (no agent), then answers after the
-    /// [`FakeDesktopDriver::set_sync_delay`]; fails while `fail_on("sync_filesystems")` holds.
     async fn sync_filesystems(&self, vm: &VmSpec) -> Result<(), DriverError> {
         let recorded = self.record(DesktopCall {
             op: "sync_filesystems",
@@ -248,13 +199,10 @@ impl DesktopDriver for FakeDesktopDriver {
         recorded
     }
 
-    /// Recorded in [`FakeDesktopDriver::forgotten`], not in [`FakeDesktopDriver::calls`].
     fn forget(&self, vm_id: &str) {
         self.forgotten.lock().unwrap().push(vm_id.to_string());
     }
 
-    /// While `fail_on("agent_input")` holds, fails as if the daemon gave no answer; while
-    /// `fail_on("agent_input_answer")` holds, the daemon answers that the input failed.
     async fn agent_input(
         &self,
         vm: &VmSpec,
@@ -271,8 +219,6 @@ impl DesktopDriver for FakeDesktopDriver {
             held_by_user: false,
         })
         .map_err(InputError::Driver)?;
-        // As the daemon: the control-free kinds and home reads skip the hold, and any display will
-        // do for them; home write, edit and delete are refused like any other input.
         let held = *self.held_by_user.lock().unwrap();
         let free = token_verify::input::is_control_free(&input.kind)
             || token_verify::input::is_home_read(&input.kind);
@@ -361,8 +307,6 @@ impl DesktopDriver for FakeDesktopDriver {
         })
     }
 
-    /// The fake desktop sends [`FAKE_RFB_BANNER`] and records every byte it is given; it
-    /// ignores control tokens.
     async fn open_stream(&self, vm: &VmSpec, agent_id: &str) -> Result<DesktopStream, DriverError> {
         self.record(DesktopCall {
             op: "open_stream",

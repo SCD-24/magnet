@@ -1,6 +1,3 @@
-//! Interception end to end: a guest client pinned to the test CA, the proxy,
-//! and a local TLS upstream whose own CA only the proxy's egress client trusts.
-
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
@@ -22,13 +19,10 @@ use crate::vm::policy::HostList;
 pub(super) const UP: &str = "up.test";
 const V1: &str = "MAGNET-VM 1 VM01\r\n";
 pub(super) const V2: &str = "MAGNET-VM 2 VM01 u1\r\n";
-/// A connection of the owner's VM that names the agent the fake store's default route lists.
 pub(super) const V2_AGENT: &str =
     "MAGNET-VM 2 VM01 u1\r\nMAGNET-AGENT 01ARZ3NDEKTSV4RRFFQ69G5FAW\r\n";
 pub(super) const HANDLE: &str = "user.gh";
-/// Obvious fake credential value.
 pub(super) const FAKE_SECRET: &str = "Bearer fake-secret-value";
-/// Lower-case part of [`FAKE_SECRET`] to look for in upstream requests.
 pub(super) const FAKE_SECRET_LOWER: &str = "bearer fake-secret-value";
 pub(super) const MISMATCH: &str = r#"{"reason":"credential_host_mismatch"}"#;
 pub(super) const SPOOFY_GET: &str = "GET /repo.git/info/refs?service=upload HTTP/1.1\r\nHost: evil.test\r\n\
@@ -43,9 +37,7 @@ pub(super) struct Rig<S = FakeStore> {
     pub(super) vm: SocketAddr,
     pub(super) log: Log,
     pub(super) store: Arc<S>,
-    /// Trusted by the guest for intercepted connections.
     pub(super) proxy_root: String,
-    /// The upstream's own root: what a guest sees through an opaque tunnel.
     upstream_root: String,
 }
 
@@ -103,7 +95,6 @@ async fn tls_to(s: TcpStream, root: &str) -> std::io::Result<TlsStream<TcpStream
     guest_tls(s, root, UP).await
 }
 
-/// TLS over a connected stream, pinned to `root`, for tests that keep it open.
 pub(super) async fn tls_over(s: TcpStream, root: &str) -> TlsStream<TcpStream> {
     tls_to(s, root).await.expect("guest trusts the certificate")
 }
@@ -115,7 +106,6 @@ pub(super) async fn through(vm: SocketAddr, preamble: &str, root: &str, request:
     exchange(&mut tls, request).await
 }
 
-/// [`through`] for an intercepted connection.
 pub(super) async fn intercepted<S>(r: &Rig<S>, request: &str) -> String {
     through(r.vm, V2_AGENT, &r.proxy_root, request).await
 }
@@ -181,8 +171,6 @@ async fn v2_host_with_secret_is_intercepted_and_injected() {
     );
 }
 
-/// With another injected header nothing overwrites `Authorization`, so only
-/// the stripping can keep the client's value from upstream.
 #[tokio::test]
 async fn client_authorization_is_stripped_when_the_record_injects_another_header() {
     let mut store = store_pinned_to(Some(UP));
@@ -217,8 +205,6 @@ async fn request_target_authority_cannot_leave_the_connect_host() {
     assert_eq!(seen_count(&r.log), 1);
 }
 
-/// An opaque tunnel: the guest sees the upstream's own certificate, its own
-/// headers reach upstream untouched and nothing is injected or scrubbed.
 pub(super) async fn assert_opaque(r: &Rig, preamble: &str) {
     let text = through(r.vm, preamble, &r.upstream_root, SPOOFY_GET).await;
     assert_has(&text, FAKE_SECRET);
@@ -333,7 +319,6 @@ async fn post_over_the_cap_is_refused() {
         c.vm.tunnel_idle = Duration::from_secs(2);
     })
     .await;
-    // Head only: just the declared size can answer, not the streamed count.
     let sized = post("Content-Length: 5\r\n", "");
     assert_status(&intercepted(&r, &sized).await, 413);
     assert_eq!(seen_count(&r.log), 0, "declared size: no request");
@@ -396,8 +381,6 @@ async fn one_decision_per_request_with_the_handle_and_nothing_secret() {
     assert_lacks(&logs, &["vm=1"]);
 }
 
-/// Upload neither moving nor answered: bounded by the VM idle time, not the
-/// 20 s service budget a long push would never fit.
 #[tokio::test(start_paused = true)]
 async fn stalled_upload_times_out_after_idle() {
     let r = rig_cfg(|c| {

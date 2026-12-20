@@ -1,5 +1,3 @@
-//! `devflow map` facts, the line cap and `devflow map --check` staleness.
-
 use std::fs;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -9,7 +7,6 @@ use tempfile::TempDir;
 const MAX_LINES: usize = 60;
 const MANY_FOLDERS: usize = 80;
 
-/// Plain git for test setup, with the user's own config kept out.
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
         .args(args)
@@ -57,7 +54,6 @@ fn commit_all(dir: &Path) {
     );
 }
 
-/// A committed repo with small manifests, plus a separate HOME.
 fn repo() -> (TempDir, TempDir) {
     let repo = TempDir::new().expect("repo");
     let home = TempDir::new().expect("home");

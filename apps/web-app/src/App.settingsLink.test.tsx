@@ -19,7 +19,6 @@ const BOTH = {
   authMode: 'api_key' as const,
   subscriptionAvailable: true,
 };
-/** Providers with both credentials (so the auth-mode switches show) and web search on offer. */
 const PROVIDERS = {
   providers: [
     { ...BOTH, provider: 'anthropic' },
@@ -56,7 +55,6 @@ const label = (page: string) => SETTINGS_PAGES.find((p) => p.id === page)?.label
 const nav = () => screen.getByRole('navigation', { name: 'Settings' });
 const current = () => nav().querySelector('[aria-current="page"]');
 
-/** Waits for the settings page to show under the shell, with no dialog. */
 async function onPage(page: string): Promise<void> {
   await screen.findByRole('heading', { name: label(page), level: 1 });
   expect(current()).toHaveTextContent(label(page));

@@ -3,7 +3,6 @@ const MIN_PER_DAY = 1440;
 const MS_PER_MIN = 60_000;
 const DEFAULT_TIMEZONE = 'UTC';
 
-/** Quiet-hours settings of a notification route. */
 export interface QuietWindow {
   quietStartMin?: number;
   quietEndMin?: number;
@@ -29,11 +28,6 @@ function formatter(
   }
 }
 
-/**
- * Minutes since local midnight at an instant (invalid timezones fall back to UTC).
- * @param nowMs - epoch milliseconds.
- * @param timezone - IANA timezone name.
- */
 export function localMinutes(nowMs: number, timezone: string): number {
   const parts = formatter(timezone).formatToParts(new Date(nowMs));
   const get = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? 0);
@@ -50,7 +44,6 @@ const FULL_OPTIONS = {
   hourCycle: 'h23',
 } as const;
 
-/** UTC offset (ms) of a timezone at an instant, derived from Intl. */
 function offsetMs(instantMs: number, timezone: string): number {
   const parts = formatter(timezone, FULL_OPTIONS).formatToParts(new Date(instantMs));
   const get = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? 0);
@@ -65,21 +58,10 @@ function offsetMs(instantMs: number, timezone: string): number {
   return local - Math.floor(instantMs / MS_PER_SEC) * MS_PER_SEC;
 }
 
-/**
- * Whether a minute-of-day is inside the quiet window (inclusive start..end, may cross midnight).
- * @param minute - minutes since local midnight.
- * @param start - window start minute.
- * @param end - window end minute.
- */
 export function isQuiet(minute: number, start: number, end: number): boolean {
   return start <= end ? minute >= start && minute <= end : minute >= start || minute <= end;
 }
 
-/**
- * Milliseconds until quiet hours end (the minute after the end minute); 0 when not quiet.
- * @param nowMs - epoch milliseconds (workflow time).
- * @param window - quiet-hours settings.
- */
 export function quietDelayMs(nowMs: number, window: QuietWindow): number {
   const { quietStartMin: start, quietEndMin: end } = window;
   if (start === undefined || end === undefined) return 0;
@@ -91,7 +73,6 @@ export function quietDelayMs(nowMs: number, window: QuietWindow): number {
   return Math.max(0, correctForOffset(nowMs, naive, window.timezone) - nowMs);
 }
 
-/** Shift a naive target by the UTC-offset change between now and the candidate (DST-safe). */
 function correctForOffset(nowMs: number, naive: number, timezone: string): number {
   const nowOffset = offsetMs(nowMs, timezone);
   const wantLocal = naive + nowOffset;
@@ -103,8 +84,6 @@ function correctForOffset(nowMs: number, naive: number, timezone: string): numbe
   }
   const other = wantLocal - offsetMs(candidate, timezone);
   if (other === candidate) return candidate;
-  // Not converged: the wanted local time falls in a spring-forward gap. Resolve to the first
-  // instant whose local time is at or after it.
   let lo = Math.min(candidate, other);
   let hi = Math.max(candidate, other);
   for (;;) {

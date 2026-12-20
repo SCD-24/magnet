@@ -75,7 +75,6 @@ describe.skipIf(!dbUrl)('secret exec end marker, migration 0329 (integration)', 
       await c.query(MARK, [A, TASK, 'exec-1']);
       await asTenant(c, B);
       expect((await c.query('SELECT 1 FROM runtime.secret_exec_end')).rows).toEqual([]);
-      // B cannot write a marker for A (RLS WITH CHECK); the same exec id as B's own is another row.
       await expectDenied(c, MARK, [A, TASK, 'exec-9'], PG_INSUFFICIENT_PRIVILEGE);
       await c.query(MARK, [B, TASK, 'exec-1']);
       await asTenant(c, A);

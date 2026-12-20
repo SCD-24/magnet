@@ -77,10 +77,10 @@ describe('nextFireAt', () => {
     const schedule = 'CRON_TZ=Europe/Paris 0 9 * * *';
     const before = nextFireAt(schedule, new Date('2025-03-29T12:00:00Z'));
     const after = nextFireAt(schedule, new Date('2025-03-30T12:00:00Z'));
-    expect(before.toISOString()).toBe('2025-03-30T07:00:00.000Z'); // CEST (UTC+2)
+    expect(before.toISOString()).toBe('2025-03-30T07:00:00.000Z');
     expect(after.toISOString()).toBe('2025-03-31T07:00:00.000Z');
     expect(nextFireAt(schedule, new Date('2025-03-28T12:00:00Z')).toISOString()).toBe(
-      '2025-03-29T08:00:00.000Z', // CET (UTC+1)
+      '2025-03-29T08:00:00.000Z',
     );
   });
 

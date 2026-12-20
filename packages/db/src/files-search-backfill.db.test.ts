@@ -6,7 +6,6 @@ import { A, asTenant, dbUrl, randomUlid } from './__fixtures__/db.js';
 import { migrate, migrationsDir } from './migrate.js';
 
 const MIGRATION_FILE = '0128_files_search_edit.sql';
-/** Advisory-lock key of migrate.ts, so a re-apply here never interleaves with a migrator. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const BASE = { instructions: 'Send the weekly report.', model_class: 'coordinator' };
 const files = (...actions: string[]) => ({ tool_id: 'files', version: 1, actions });

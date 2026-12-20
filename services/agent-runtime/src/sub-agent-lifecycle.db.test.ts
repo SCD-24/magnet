@@ -7,12 +7,10 @@ import type { WorkspaceClient } from './sub-agent-workspace.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-// Every transaction this file opens takes the migration lock first, so it never runs beside one.
 const MIGRATION_LOCK_KEY = 7_421_001;
 const BASE_SHA = 'a'.repeat(40);
 const HEAD_SHA = 'b'.repeat(40);
 
-/** One sub-agent to seed: its child task's status, its own status and the task that spawned it. */
 interface Seed {
   taskStatus: string;
   subStatus: string;
@@ -29,7 +27,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
   const agentId = ulid();
   const deps = { pool: runtime };
 
-  /** Run `fn` as the user in a committed transaction that takes the migration lock first. */
   const tx = <T>(pool: pg.Pool, fn: (c: pg.PoolClient) => Promise<T>): Promise<T> =>
     withUserContext(pool, userId, async (c) => {
       await c.query('SELECT pg_advisory_xact_lock($1)', [MIGRATION_LOCK_KEY]);
@@ -54,7 +51,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
     await admin.end();
   });
 
-  /** A task of the agent as the runtime writes one; `parent` makes it a sub-agent's child task. */
   const insertTask = (c: pg.PoolClient, id: string, status: string, parent: string | null) =>
     c.query(
       `INSERT INTO runtime.task
@@ -73,7 +69,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
     return id;
   };
 
-  /** Seed a child task and its sub_agent row in one transaction, as prepareSubAgent does. */
   const spawn = async (seed: Seed): Promise<{ subAgentId: string; childTaskId: string }> => {
     const ids = { subAgentId: ulid(), childTaskId: ulid() };
     await tx(runtime, async (c) => {
@@ -93,7 +88,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
     return ids;
   };
 
-  /** Give the sub-agent the desktop of its root task (the Guard's policy.claim_desktop writes it). */
   const hold = (rootTaskId: string, subAgentId: string) =>
     tx(admin, (c) =>
       c.query(
@@ -125,7 +119,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
       )
     ).map((r) => r.sub_agent_id);
 
-  /** Give a sub-agent its own folder in `state`, as a spawn records one (a pending one has no path). */
   const isolate = (subAgentId: string, state: 'pending' | 'ready') =>
     tx(runtime, (c) =>
       c.query(
@@ -168,12 +161,10 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
       const waiting = await of('awaiting_delegations', 'running');
       const done = await of('done', 'completed');
       const failed = await of('failed', 'failed');
-      // Ended earlier without its task being closed (a collect that ran before this fix).
       const stale = await of('running', 'timed_out');
       const grandchild = await of('awaiting_control', 'running', waiting.childTaskId, 2);
       const doneGrandchild = await of('done', 'completed', waiting.childTaskId, 2);
       await hold(root, grandchild.subAgentId);
-      // Another task's tree, which must not be touched.
       const other = await newTask('running');
       const foreign = await spawn({
         ...{ taskStatus: 'running', subStatus: 'running', parentTaskId: other, rootTaskId: other },
@@ -182,7 +173,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
 
       const end = endSubAgents(deps);
       await end({ userId, taskId: root });
-      // Idempotent: Temporal may run the activity again.
       await end({ userId, taskId: root });
 
       for (const s of [queued, running, approving, waiting, grandchild]) {
@@ -234,7 +224,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
       await collect(collectInput(root, selfFailed, 'failed'));
       expect(await taskStatus(selfFailed.childTaskId)).toBe('failed');
 
-      // Completed without a reply: the sub-agent is recorded failed, its finished task stays done.
       await collect(collectInput(root, silent, 'completed'));
       expect((await subAgent(silent.subAgentId))?.status).toBe('failed');
       expect(await taskStatus(silent.childTaskId)).toBe('done');
@@ -273,7 +262,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
       await outcome(userId, busy.childTaskId, 'error', 'write');
       await outcome(userId, busy.childTaskId, 'ok', 'edit');
       await outcome(userId, idle.childTaskId, 'ok', 'delete');
-      // A row of another tenant under the same task id is invisible to this user.
       const otherUser = ulid();
       await withUserContext(admin, otherUser, (c) =>
         c.query('INSERT INTO registry."user" (id, username) VALUES ($1, $2)', [
@@ -290,7 +278,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
         'sub-agent researcher did not finish in time; it was cancelled. Before it was cancelled it ' +
           'finished 3 tool calls (2 ok); the last was files edit (ok). Its own words and results are not returned.',
       );
-      // Only its own task's rows count: the one-call sibling, and a task with no rows at all.
       expect((await collect(collectInput(root, idle, 'timed_out'))).content).toContain(
         'finished 1 tool calls (1 ok); the last was files delete (ok).',
       );
@@ -318,7 +305,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
           (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth,
            source_event_id, requested_by, hop, parent_task_id)
           VALUES ($1, $2, 'g', $3, $4, $5, 'normal', 0, $6, 'user', 0, $7)`;
-        // The parent already failed (its second prepare threw); the first child was never started.
         await c.query(row, [root, lonelyAgent, 'failed', `task-${root}`, userId, ulid(), null]);
         await c.query(row, [child, lonelyAgent, 'queued', `task-${child}`, userId, ulid(), root]);
         await c.query(
@@ -329,7 +315,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
           [ulid(), userId, lonelyAgent, root, child],
         );
       });
-      // The fact that keeps the agent's VM awake; it reads the tenant's tasks (app.user_id).
       const unfinished = (): Promise<boolean> =>
         tx(admin, async (c) => {
           const res = await c.query<{ busy: boolean }>(
@@ -391,7 +376,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent lifecycle against postgres', () => {
       });
       expect(await subAgent(inTree.subAgentId)).toEqual({ status: 'cancelled', ended: true });
       expect(await taskStatus(inTree.childTaskId)).toBe('cancelled');
-      // Only the ready folder was ever asked about, once.
       expect(finish).toHaveBeenCalledTimes(1);
     },
     TIMEOUT_MS,

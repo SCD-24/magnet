@@ -1,5 +1,3 @@
-//! Unit tests for the `run_job` mapping.
-
 use serde_json::{json, Value};
 
 use crate::input::{
@@ -7,7 +5,6 @@ use crate::input::{
     RUN_JOB_MINUTES_DEFAULT, RUN_JOB_MINUTES_MIN,
 };
 
-// Takes the arguments by value so each case reads as one literal.
 #[allow(clippy::needless_pass_by_value)]
 fn run_job(arguments: Value) -> Option<Vec<String>> {
     input_of("computer@1:run_job", &arguments).map(|i| {

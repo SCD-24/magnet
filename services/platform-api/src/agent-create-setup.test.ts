@@ -25,7 +25,6 @@ import {
   USER,
 } from './agent-create-harness.js';
 
-/** A saved setup key as setups-store makes it: `custom-` and a lowercase ULID. */
 const SAVED = `custom-${ulid().toLowerCase()}`;
 const TEMPLATE = `custom-${ulid()}`;
 const MAIL = ulid();
@@ -37,7 +36,6 @@ const SETUP_TOOLS: AgentToolGrant[] = [
   { tool_id: MAIL, version: 2, actions: ['read', 'send'] },
 ];
 const ADDED = SETUP_TOOLS.map((t) => ({ tool_id: t.tool_id, actions: t.actions }));
-/** The caller's defaults: DEFAULT_AGENT_TOOLS without web_search, which the caller excluded. */
 const DEFAULTS = DEFAULT_AGENT_TOOLS.filter((t) => t.tool_id !== 'web_search');
 const RISKS: Record<string, Record<string, string>> = {
   web_search: { search: 'read' },
@@ -62,7 +60,6 @@ const templateRow = () => ({
 });
 const setupRow = { key: SAVED, title: 'Mail', description: '', tools: SETUP_TOOLS };
 
-/** The caller's tool preferences, one custom template, one saved setup and skill-row writes. */
 function query(sql: string, p: unknown[] = []) {
   if (sql.startsWith('SELECT tool_id, include_in_new_agents')) {
     return rows([{ tool_id: 'web_search', include_in_new_agents: false }]);

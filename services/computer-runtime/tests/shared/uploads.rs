@@ -1,14 +1,8 @@
-//! `uploads/` holds the user's chat attachments: an agent's VM can neither change them nor receive
-//! them. Exec in the VM only reaches `/shared`, which reaches the server through these same RPCs
-//! (the sync daemon sends them for every local write, move and delete) and is fed by this same
-//! change feed, so these tests cover it too.
-
 use super::*;
 
 const UPLOAD: &str = "uploads/01ARZ3NDEKTSV4RRFFQ69G5FAV/01ARZ3NDEKTSV4RRFFQ69G5FB0-photo.png";
 const RESERVED: SharedError = SharedError::Invalid("reserved_path");
 
-/// Stores a file as the platform API does when the user uploads it.
 async fn user_upload(e: &Env, user: &str, path: &str) {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     sqlx::query(
@@ -25,7 +19,6 @@ async fn user_upload(e: &Env, user: &str, path: &str) {
     tx.commit().await.unwrap();
 }
 
-/// `(version, sha256)` of the row at `path`.
 async fn row_of(e: &Env, user: &str, path: &str) -> Option<(i32, String)> {
     let mut tx = scoped(&e.admin, "platform_api_files", user).await;
     let row = sqlx::query_as(

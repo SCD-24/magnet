@@ -39,7 +39,6 @@ const uses = (...u: [string, string, object][]): GenerateResult => ({
   })),
 });
 
-/** A pool whose plan_request_review answers the review id; every other query answers no row. */
 function reviewPool() {
   return sharedFakePool({
     handler: (sql) =>
@@ -52,7 +51,6 @@ function delegations(res: StepResult) {
   return res;
 }
 
-/** The tool use ids the conversation holds a tool result for. */
 function answered(res: { state: { messages: { blocks: { type: string }[] }[] } }): string[] {
   const blocks = res.state.messages.flatMap((m) => m.blocks);
   return blocks.flatMap((b) => (b.type === 'tool_result' ? [(b as never)['toolUseId']] : []));

@@ -1,24 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 
-/** How long Copied / Couldn't copy stays on a button and in the live region. */
 export const COPY_FEEDBACK_MS = 2000;
 
 export const COPIED_TEXT = 'Copied';
 export const COPY_FAILED_TEXT = "Couldn't copy";
 
-/** Where a copy outcome is announced: the thread's one polite live region. */
 export type Announce = (message: string) => void;
 
 export const CopyAnnounceContext = createContext<Announce>(() => undefined);
 
-/** The thread's announcer; a no-op outside a thread. */
 export function useAnnounceCopy(): Announce {
   return useContext(CopyAnnounceContext);
 }
 
 export type CopyState = 'idle' | 'copied' | 'failed';
 
-/** Selects every character inside an element, so Ctrl/Cmd+C works when the clipboard is blocked. */
 export function selectContents(element: Element | null | undefined): void {
   const selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
   if (!element || !selection) return;
@@ -37,17 +33,11 @@ async function write(text: string): Promise<CopyState> {
   }
 }
 
-/** Result of useCopy. */
 export interface UseCopy {
   state: CopyState;
-  /** Copies text; on failure runs onFail (select-the-text fallback) and reports 'failed'. */
   copy: (text: string, onFail?: () => void) => Promise<void>;
 }
 
-/**
- * Clipboard copy with a 2s Copied / Couldn't copy state, announced politely.
- * @returns the state and the copy function.
- */
 export function useCopy(): UseCopy {
   const announce = useAnnounceCopy();
   const [state, setState] = useState<CopyState>('idle');

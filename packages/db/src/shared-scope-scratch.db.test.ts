@@ -33,7 +33,6 @@ const vmA = fixture('VA');
 const vmB = fixture('VB');
 const task = fixture('T1');
 
-/** One tenant's user, agent, VM and a room the agent is a member of, inserted as the migrator. */
 async function seedTenant(
   c: pg.Client,
   user: string,
@@ -49,7 +48,6 @@ async function seedTenant(
   await c.query(MEMBER_SQL, [room, user, agent]);
 }
 
-/** Seeds tenants A and B (A also owns an agent outside its room), then leaves no tenant set. */
 async function seed(c: pg.Client): Promise<void> {
   await seedTenant(c, A, agentA, roomA, vmA);
   await asTenant(c, A);
@@ -58,7 +56,6 @@ async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, NO_TENANT);
 }
 
-/** Calls the function as computer_service inside `tenant`, then returns to the migrator. */
 async function inRoom(
   c: pg.Client,
   tenant: string,

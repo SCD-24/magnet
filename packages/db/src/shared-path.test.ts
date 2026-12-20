@@ -9,7 +9,6 @@ import {
   type SharedPathErrorCode,
 } from './shared-path.js';
 
-/** Test vectors shared with services/computer-runtime/src/shared_path.rs (the Rust port). */
 interface Vectors {
   limits: { maxPathBytes: number; maxSegmentBytes: number; maxDepth: number };
   accept: { input: string; expected: string }[];
@@ -62,7 +61,6 @@ describe('normalizeSharedPath', () => {
   });
 
   it('counts the segment limit in bytes, not characters', () => {
-    // 86 three-byte characters = 258 bytes but only 86 characters.
     expect(Buffer.byteLength('名'.repeat(86))).toBeGreaterThan(MAX_SHARED_SEGMENT_BYTES);
   });
 });

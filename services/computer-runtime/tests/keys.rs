@@ -1,4 +1,3 @@
-//! `KeyDistribution` hosted next to `Computer` over real mTLS: only the Policy Guard may publish.
 mod common;
 
 use std::sync::Arc;

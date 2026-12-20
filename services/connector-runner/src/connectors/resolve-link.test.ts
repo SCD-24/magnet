@@ -10,8 +10,6 @@ const TARGET = 'https://jobs.example.org/apply?id=7&ref=li';
 const STATUS_OK = 200;
 const STATUS_FOUND = 302;
 
-// Hand-written from the observed structure of the LinkedIn external-link interstitial (an anchor
-// marked external_url_click whose href is the target, entity-encoded); NOT a recorded response.
 const INTERSTITIAL = `<!DOCTYPE html><html><head><title>Redirecting</title></head><body>
   <p>This link will take you to a page that's not on LinkedIn</p>
   <a data-tracking-control-name="other" href="https://www.linkedin.com/help">Help</a>

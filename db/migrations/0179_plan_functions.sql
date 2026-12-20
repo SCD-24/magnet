@@ -1,17 +1,3 @@
--- Owning component: operational-store (plan helpers and the plan functions create and update;
--- additive, idempotent).
--- The worker has no table access to the plan store (0177): it changes a plan only through the
--- SECURITY DEFINER functions here and in 0180 and 0181, after SET LOCAL ROLE agent_worker_plan.
--- 1. Type runtime.plan_caller: who calls, as runtime.plan_actor derives it. The caller is never
---    trusted for who it is: the user is app.user_id, the agent owns the task, the sub-agent is the
---    runtime.sub_agent row of the task, and `tainted` is p_tainted OR the task carries inherited
---    taint. Every plan function calls plan_actor first and never reads p_tainted itself.
--- 2. Helpers: plain functions owned by runtime_owner, EXECUTE granted to nobody.
--- 3. runtime.plan_create and runtime.plan_update, EXECUTE only for agent_worker_plan.
--- A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is exactly one plan error code.
--- FORCE ROW LEVEL SECURITY binds runtime_owner too; every statement also filters on user_id.
--- Lock order: the key's advisory lock, the agent's limit lock, the plan row FOR UPDATE, child rows.
-
 DO $$
 BEGIN
   IF to_regtype('runtime.plan_caller') IS NULL THEN
@@ -21,7 +7,6 @@ BEGIN
     ALTER TYPE runtime.plan_caller OWNER TO runtime_owner;
   END IF;
 END $$;
--- 2. Helpers. A fresh ULID: 10 characters of millisecond time, then 16 of randomness (as 0127).
 CREATE OR REPLACE FUNCTION runtime.plan_new_id() RETURNS public.ulid
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -46,19 +31,16 @@ BEGIN
   END LOOP;
   RETURN v_id;
 END $$;
--- A JSON string of 1..p_max characters. Never NULL.
 CREATE OR REPLACE FUNCTION runtime.plan_text_ok(p jsonb, p_max integer) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT coalesce(jsonb_typeof(p) = 'string' AND char_length(p #>> '{}') BETWEEN 1 AND p_max, false)
 $$;
--- At most 100 file paths of 1..300 characters.
 CREATE OR REPLACE FUNCTION runtime.plan_paths_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'array' AND jsonb_array_length(p) <= 100 THEN
     NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p) e WHERE NOT runtime.plan_text_ok(e, 300))
   ELSE false END
 $$;
--- An object of boolean risk flags; no other key.
 CREATE OR REPLACE FUNCTION runtime.plan_risk_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' THEN
@@ -66,8 +48,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
       NOT IN ('deletes_data', 'changes_public_contract', 'changes_stored_format'))
   ELSE false END
 $$;
--- One task object: a valid id, every given field valid, no other key. p_full also requires the
--- fields a new task needs; without it the object is a change to a task.
 CREATE OR REPLACE FUNCTION runtime.plan_task_valid(p jsonb, p_full boolean) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' AND jsonb_typeof(p->'id') = 'string' THEN
@@ -85,8 +65,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
         ELSE false END) FROM jsonb_each(p) e)
   ELSE false END
 $$;
--- The plan fields of create and update: every key of p_required is there and every given field
--- is valid. Keys this does not know (ids, task lists, the tool's own repo input) pass.
 CREATE OR REPLACE FUNCTION runtime.plan_fields_ok(p jsonb, p_required text[]) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   SELECT CASE WHEN jsonb_typeof(p) = 'object' AND p ?& p_required THEN
@@ -101,7 +79,6 @@ LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
         ELSE true END), true) FROM jsonb_each(p) e)
   ELSE false END
 $$;
--- Who calls: 'plan_task_unknown' unless p_task_id is a user task with an agent and <= 1 sub-agent.
 CREATE OR REPLACE FUNCTION runtime.plan_actor(p_task_id public.ulid, p_tainted boolean)
 RETURNS runtime.plan_caller LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -123,8 +100,6 @@ BEGIN
   a.tainted := coalesce(p_tainted, false) OR coalesce(cardinality(v_taint), 0) > 0;
   RETURN a;
 END $$;
--- The plan of the caller's user and agent, locked when p_lock, else 'plan_not_found'. A sub-agent
--- reaches only the plan it was spawned for. Links the calling task to the plan once.
 CREATE OR REPLACE FUNCTION runtime.plan_load(
   p_plan_id public.ulid, a runtime.plan_caller, p_lock boolean)
 RETURNS runtime.plan LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -147,8 +122,6 @@ BEGIN
   ON CONFLICT DO NOTHING;
   RETURN v_plan;
 END $$;
--- 'plan_limit' when one more open plan (p_map_key NULL) or a repo map under a new key would pass
--- the agent's cap. Takes the agent's limit lock, so the writers of one agent count in turn.
 CREATE OR REPLACE FUNCTION runtime.plan_limit(a runtime.plan_caller, p_map_key text) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE -- PLAN_MAX_OPEN_PLANS and PLAN_MAX_REPO_MAPS of the plan contract.
@@ -162,7 +135,6 @@ BEGIN
       FROM runtime.repo_map m WHERE m.user_id = a.user_id AND m.agent_id = a.agent_id)
     END) THEN RAISE EXCEPTION 'plan_limit'; END IF;
 END $$;
--- The `plan` summary of a result; tasks by wave, then position. `tainted`: the plan's or any task's.
 CREATE OR REPLACE FUNCTION runtime.plan_summary(p_plan_id public.ulid) RETURNS jsonb
 LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object('id', p.id, 'status', p.status, 'status_reason', p.status_reason,
@@ -180,7 +152,6 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   FROM runtime.plan p
   WHERE p.id = p_plan_id AND p.user_id = current_setting('app.user_id', true)
 $$;
--- Inserts new tasks (TASK_ITEM objects) with the given taint, after the tasks the plan holds.
 CREATE OR REPLACE FUNCTION runtime.plan_put_tasks(
   p_plan_id public.ulid, p_user public.ulid, p_tasks jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -204,8 +175,6 @@ BEGIN
     coalesce(p_tainted, false)
   FROM jsonb_array_elements(p_tasks) WITH ORDINALITY AS x(e, o);
 END $$;
--- The distinct task ids of a JSON array of ids. 'plan_invalid' for a bad shape, a repeated id or
--- an id the plan does not hold; 'plan_task_state' when a task's status is not in p_allowed.
 CREATE OR REPLACE FUNCTION runtime.plan_task_ids(p_plan runtime.plan, p_ids jsonb, p_allowed text[])
 RETURNS text[] LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE v_ids text[]; v_found integer; v_ok integer;
@@ -223,7 +192,6 @@ BEGIN
   IF v_ok <> v_found THEN RAISE EXCEPTION 'plan_task_state'; END IF;
   RETURN v_ids;
 END $$;
--- plan_update, part 1: the text fields given are replaced; the plan now holds the caller's text.
 CREATE OR REPLACE FUNCTION runtime.plan_update_fields(
   p_plan runtime.plan, p_args jsonb, p_tainted boolean)
 RETURNS void LANGUAGE sql SET search_path = pg_catalog, runtime, public AS $$
@@ -234,7 +202,6 @@ RETURNS void LANGUAGE sql SET search_path = pg_catalog, runtime, public AS $$
     tainted = tainted OR coalesce(p_tainted, false), updated_at = now()
   WHERE id = p_plan.id AND user_id = p_plan.user_id
 $$;
--- Part 2: the base moves only while every task is open and no attempt is recorded.
 CREATE OR REPLACE FUNCTION runtime.plan_update_base(p_plan runtime.plan, p_args jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 BEGIN
@@ -249,8 +216,6 @@ BEGIN
     base_sha = coalesce(p_args->>'base_sha', base_sha)
   WHERE id = p_plan.id AND user_id = p_plan.user_id;
 END $$;
--- Part 3: `remote` re-keys a plan filed under a local key; the agent's map follows when the new
--- key has none. The caller holds the advisory lock of the new key.
 CREATE OR REPLACE FUNCTION runtime.plan_update_remote(p_plan runtime.plan, p_args jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE v_key text := p_args->>'repo_key';
@@ -270,8 +235,6 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM runtime.repo_map n WHERE n.user_id = m.user_id
                       AND n.agent_id = m.agent_id AND n.repo_key = v_key);
 END $$;
--- Part 4: risk flags are only added. A flag given as true needs the user's approval again; no
--- plan function sets approval_required back to false or sets approved_at.
 CREATE OR REPLACE FUNCTION runtime.plan_update_risk(p_plan runtime.plan, p_risk jsonb)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE v_add jsonb;
@@ -287,8 +250,6 @@ BEGIN
   UPDATE runtime.plan SET risk = risk || v_add, approval_required = true, approved_at = NULL
   WHERE id = p_plan.id AND user_id = p_plan.user_id;
 END $$;
--- Part 5: remove (open tasks), change (open or blocked), add, reopen (done or blocked). Any task
--- change needs the approval again and returns a ready_to_ship plan to open.
 CREATE OR REPLACE FUNCTION runtime.plan_update_tasks(
   p_plan runtime.plan, p_args jsonb, p_tainted boolean)
 RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
@@ -321,8 +282,6 @@ BEGIN
     status = CASE WHEN status = 'ready_to_ship' THEN 'open' ELSE status END
   WHERE id = p_plan.id AND user_id = p_plan.user_id;
 END $$;
--- 3. plan_create -> {plan, created}. One plan per user, agent and repo key that is not shipped or
--- abandoned: a second create only links the task to it. 'plan_limit' over the cap of open plans.
 CREATE OR REPLACE FUNCTION runtime.plan_create(p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -356,7 +315,6 @@ BEGIN
   VALUES (v_id, a.task_id, a.user_id, 'lead');
   RETURN jsonb_build_object('plan', runtime.plan_summary(v_id), 'created', true);
 END $$;
--- plan_update -> {plan}. The lead changes an open or ready_to_ship plan.
 CREATE OR REPLACE FUNCTION runtime.plan_update(p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
@@ -382,7 +340,6 @@ BEGIN
   PERFORM runtime.plan_update_tasks(v_plan, p_args, a.tainted);
   RETURN jsonb_build_object('plan', runtime.plan_summary(v_plan.id));
 END $$;
--- Ownership and grants: every function is owned by runtime_owner and closed to PUBLIC.
 DO $$
 DECLARE f regprocedure;
 BEGIN

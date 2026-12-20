@@ -11,10 +11,8 @@ export const IDLE_TIMEOUT = 'idle_timeout';
 export const MS_PER_SECOND = 1000;
 export const HTTP_CONFLICT = 409;
 export const HTTP_UNAVAILABLE = 503;
-/** How long a notice or a conflict message stays up. */
 export const MESSAGE_MS = 4000;
 
-/** Text shown when a control request fails. */
 export const CONTROL_ERRORS = {
   conflict: 'Control changed in another tab.',
   unavailable: "Take over isn't available right now.",
@@ -22,34 +20,24 @@ export const CONTROL_ERRORS = {
   handBack: "Couldn't hand back. Try again.",
 } as const;
 
-/** Who holds the input lock, as last learned, with the version that orders updates. */
 export interface Lock {
   holder: 'agent' | 'user';
   version: number;
-  /** True while the agent has asked the user for control. */
   requested: boolean;
-  /** Unix seconds at which the state lapses back to the agent; 0 when unknown or at rest. */
   expiresAt: number;
 }
 
-/** What happened to the lock that the user should hear about once. */
 export interface ControlNotice {
-  /** `handed_back`: the user gave control back; `returned`: the lock left the user by itself. */
   kind: 'handed_back' | 'returned';
-  /** True when the return came from the 5 minute idle timeout. */
   idle: boolean;
 }
 
 export interface State {
   lock: Lock | null;
-  /** True while this window drives the computer (the live view is interactive). */
   driven: boolean;
-  /** Epoch ms at which the idle warning says control returns to the agent; 0 for none. */
   warningUntil: number;
-  /** A take over or hand back is in flight. */
   pending: boolean;
   error: string | null;
-  /** The request whose failure a retry would repeat; null when the error has no retry. */
   failed: ComputerControlAction | null;
   notice: ControlNotice | null;
 }
@@ -101,13 +89,11 @@ function applyLock(state: State, next: LockInput): State {
   };
 }
 
-/** Folds one action into the control state. */
 export function reduce(state: State, action: Action): State {
   switch (action.type) {
     case 'lock':
       return applyLock(state, action.lock);
     case 'warn':
-      // A warning only means something while the user holds the lock.
       return state.lock?.holder === 'agent' ? state : { ...state, warningUntil: action.until };
     case 'dismissWarning':
       return state.warningUntil === 0 ? state : { ...state, warningUntil: 0 };
@@ -122,7 +108,6 @@ export function reduce(state: State, action: Action): State {
   }
 }
 
-/** The lock a status poll reports; only a running computer says who holds the lock. */
 export function lockOfStatus(status: ComputerStatus | null): Action | null {
   if (!status || (status.state !== 'agent' && status.state !== 'user')) return null;
   const holder = status.state;
@@ -130,7 +115,6 @@ export function lockOfStatus(status: ComputerStatus | null): Action | null {
   return { type: 'lock', lock: { holder, version: status.lock_version, requested } };
 }
 
-/** The lock a control response reports. */
 export function lockOfResponse(response: ComputerControlResponse): Action {
   return {
     type: 'lock',
@@ -143,16 +127,10 @@ export function lockOfResponse(response: ComputerControlResponse): Action {
   };
 }
 
-/**
- * Who holds the input lock once it moved to `to`: 'user' while the user holds it or a handoff to
- * them is pending, else 'agent'.
- * @param to - the event's `to` state.
- */
 export function holderOf(to: string): Lock['holder'] {
   return to === 'user' || to === 'handoff_pending' ? 'user' : 'agent';
 }
 
-/** The lock a `computer.control_changed` event of this agent reports, or null for another agent. */
 export function lockOfEvent(payload: Record<string, unknown>, agentId: string): Action[] {
   if (payload.agent_id !== agentId) return [];
   const { to, version, expires_at: expires, reason } = payload;
@@ -160,7 +138,6 @@ export function lockOfEvent(payload: Record<string, unknown>, agentId: string): 
   const holder = holderOf(to);
   const expiresAt = typeof expires === 'number' ? expires : 0;
   if (reason === IDLE_WARNING) {
-    // The warning keeps the version of the hold it warns about.
     return expiresAt > 0 ? [{ type: 'warn', until: expiresAt * MS_PER_SECOND }] : [];
   }
   const why = typeof reason === 'string' ? reason : undefined;
@@ -168,18 +145,13 @@ export function lockOfEvent(payload: Record<string, unknown>, agentId: string): 
   return [{ type: 'lock', lock: why ? { ...lock, reason: why } : lock }];
 }
 
-/** What a failed control request shows, the lock it reported, and whether the status is stale. */
 export interface Failure {
-  /** Null when the failure needs no message. */
   text: string | null;
   current: Action | null;
-  /** True when nothing explained the lock and the status should be read again. */
   refresh: boolean;
-  /** True when trying again can help. */
   retry: boolean;
 }
 
-/** Reads a failed control request into its message, reported lock and retry hint. */
 export function describeFailure(error: unknown, action: ComputerControlAction): Failure {
   const generic = action === 'take_over' ? CONTROL_ERRORS.takeOver : CONTROL_ERRORS.handBack;
   const failed: Failure = { text: generic, current: null, refresh: false, retry: true };

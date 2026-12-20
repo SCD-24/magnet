@@ -1,14 +1,3 @@
--- Owning component: operational-store (work-item store fixes found in the review of ADR 0003 WP2;
--- additive, idempotent). Forward-only: a defect is fixed by a later migration.
--- 1. runtime.purge_agent_work_items (0260) changed items without bumping rev or updated_at, so a
---    caller that compares rev (expect_rev, task.work_item_rev) or orders by updated_at did not see
---    the change. Both UPDATEs now set rev = rev + 1 and updated_at = now(). An item that was
---    `waiting` on the purged agent has nobody left to wait for and moves to `open` (the owner
---    takes it up again; `blocked` stays blocked, the owner decides). An item whose assigner was
---    purged just loses the assigner: the owner may then take it to done.
--- 2. The fact dedupe key (0260 work_item_fact_dedupe_key) ignored source, ref_kind and
---    relayed_from_agent_id, so a relayed claim could be swallowed by an earlier self claim of the
---    same text. The key now holds them, so work_item_fact (0261) finds the same set.
 SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION runtime.purge_agent_work_items(p_agent_id public.ulid)

@@ -7,30 +7,22 @@ import { TemplateCard } from './TemplateCard';
 import { TemplateEditor } from './TemplateEditor';
 import { LOAD_FAILED, useAgentTemplates, type AgentTemplatesState } from './useAgentTemplates';
 
-/** The line under the section heading. */
 export const DEFINITIONS_INTRO =
   'Starting points for new agents. Editing one does not change agents you already have.';
-/** Confirmation text of Reset defaults. */
 export const RESET_DEFAULTS_TEXT =
   'Restore the built-in definitions to their defaults? Your agents and your own definitions are not changed.';
 const HEADING_ID = 'agent-definitions-heading';
 
-/** Props of DefinitionsSection. */
 export interface DefinitionsSectionProps {
   api: AgentTemplatesApi;
   onUnauthorized: () => void;
-  /** Opens the New agent modal with this definition picked. */
   onCreateFrom: (key: string) => void;
-  /** The setups a definition may start with. */
   listSetups: () => Promise<SetupItem[]>;
 }
 
-/** The open editor: a definition to edit, or `{}` to add one. */
 type Editing = { template?: AgentTemplateItem } | null;
-/** The open confirmation: reset or delete of one definition, or Reset defaults. */
 type Confirming = { template: AgentTemplateItem } | { all: true } | null;
 
-/** Dialog state, the status line, and a focus request for the heading after a card goes away. */
 function useSectionState() {
   const [editing, setEditing] = useState<Editing>(null);
   const [confirming, setConfirming] = useState<Confirming>(null);
@@ -38,7 +30,6 @@ function useSectionState() {
   const [focusRequest, setFocusRequest] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    // Runs after a closed dialog has restored focus, so the heading wins.
     if (focusRequest > 0) heading.current?.focus();
   }, [focusRequest]);
   const done = (text: string): void => {
@@ -57,7 +48,6 @@ type ConfirmTexts = Pick<
 >;
 type Done = (text: string) => void;
 
-/** Texts and action of the Reset defaults confirmation. */
 function resetAllProps(templates: AgentTemplatesState, done: Done): ConfirmTexts {
   return {
     title: 'Reset defaults',
@@ -69,7 +59,6 @@ function resetAllProps(templates: AgentTemplatesState, done: Done): ConfirmTexts
   };
 }
 
-/** Texts of deleting one of the user's own definitions. */
 function deleteTexts(title: string, done: Done): Omit<ConfirmTexts, 'confirm'> {
   return {
     title: 'Delete definition',
@@ -80,7 +69,6 @@ function deleteTexts(title: string, done: Done): Omit<ConfirmTexts, 'confirm'> {
   };
 }
 
-/** Texts and action of resetting one built-in definition, or deleting one of the user's own. */
 function removeOneProps(
   template: AgentTemplateItem,
   templates: AgentTemplatesState,
@@ -99,7 +87,6 @@ function removeOneProps(
   };
 }
 
-/** Texts and action of the open confirmation. */
 function confirmProps(
   confirming: NonNullable<Confirming>,
   templates: AgentTemplatesState,
@@ -116,7 +103,6 @@ interface DialogsProps {
   listSetups: () => Promise<SetupItem[]>;
 }
 
-/** The editor of the open definition, or of a new one. */
 function EditorSlot({ state, templates, onUnauthorized, listSetups }: DialogsProps) {
   const { editing } = state;
   if (!editing) return null;
@@ -198,13 +184,6 @@ function Toolbar({ state }: { state: SectionState }) {
   );
 }
 
-/**
- * The Agent definitions section of the Agents page: the user's starting points for new agents,
- * with edit, reset, delete, add and Reset defaults.
- * @param props - the definitions client, the expiry callback, the create-from handler and the
- *   setups list.
- * @returns the section.
- */
 export function DefinitionsSection(props: DefinitionsSectionProps) {
   const { api, onUnauthorized, onCreateFrom, listSetups } = props;
   const templates = useAgentTemplates(api, onUnauthorized);

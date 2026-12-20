@@ -25,7 +25,6 @@ vi.mock('@magnet/db', async (original) => ({
     Promise.resolve().then(() => fn(pool.client)),
   skillsForAgent: mocks.skills,
 }));
-/** The real review skill ships; the mock replaces its requirements so each test sets them. */
 vi.mock('@magnet/api-contract/skills', async (original) => {
   const real = await original<typeof import('@magnet/api-contract/skills')>();
   const BUILTIN_SKILLS = real.BUILTIN_SKILLS.map((s) =>
@@ -52,14 +51,12 @@ const NOT_IN_ROOMS = 'spawn_subagent is not available in rooms';
 const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
 const ASK = { outcome: Outcome.ASK, approvalId: 'ap-1', reason: '' } as ActionOutcome;
 
-/** The review joined with its plan, as SELECT_REVIEW returns it. */
 const ROW = {
   ...{ plan_id: PLAN, status: 'requested', commit_sha: 'b'.repeat(40), base_sha: 'a'.repeat(40) },
   ...{ context: 'look at the parser', review_tainted: false, agent_id: AGENT },
   ...{ repo_label: 'repo', repo_key: 'key', goal: 'ship it', plan_tainted: false },
 };
 const PLAN_TASK = { id: 'n1-build', title: 'Build', done_when: 'tests pass', tainted: false };
-/** The agent's tools: more than a reviewer gets, so the cut is visible. */
 const TOOLS = [
   { toolId: 'files', version: 1, actions: ['read', 'list', 'grep', 'glob', 'write'] },
   { toolId: 'computer', version: 1, actions: ['exec', 'start_program'] },
@@ -86,15 +83,12 @@ interface Opts {
   review?: Partial<typeof ROW> | null;
   tasks?: (typeof PLAN_TASK)[];
   tools?: typeof TOOLS;
-  /** A reviewer row already stored for the request. */
   existing?: boolean;
   spawnDisabled?: boolean;
   outcome?: ActionOutcome;
-  /** What plan_review_started throws. */
   startError?: object;
 }
 
-/** A lead task, its review rows and everything a prepare of it reaches. */
 function world(opts: Opts = {}) {
   const stored: { id: string; child_task_id: string; name: string; brief: string }[] = [];
   const queries: [string, unknown[]][] = [];
@@ -132,7 +126,6 @@ function world(opts: Opts = {}) {
     limits: { maxConcurrent: 20, maxDepth: 2, maxTotal: 50 },
   };
   const ran = (part: string) => queries.filter(([sql]) => sql.includes(part)).map(([, p]) => p);
-  /** reviewCall on its own, for a lead whose agent has `skills`. */
   const build = (skills: string[] = [], input = INPUT, parent = LEAD) =>
     reviewCall({ query } as unknown as pg.PoolClient, deps, input, {
       ...{ parent, skills: new Set(skills), grants: grantsOf(opts.tools ?? TOOLS) },

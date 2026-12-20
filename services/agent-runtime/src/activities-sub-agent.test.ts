@@ -69,11 +69,9 @@ describe('buildContext model for sub-agent tasks', () => {
 });
 
 describe('buildContext spawn offer', () => {
-  /** The room task that delegated TASK, and its room. */
   const ROOM_PARENT = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
   const ROOM = '01ARZ3NDEKTSV4RRFFQ69G5FAZ';
 
-  /** The offered tool names of TASK's turn, with messaging and sub-agents configured. */
   async function offered(parentTask: string | null, roomTasks: string[] = []) {
     const query = vi.fn((sql: string, params: unknown[] = []) => {
       let rows: unknown[] = [];

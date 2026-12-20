@@ -1,6 +1,3 @@
-//! Tests of the local `.deb` capture of `exec_root`: the command tokenizer, the pre-run copy and
-//! its refusals, and the post-run check against dpkg.
-
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -23,8 +20,6 @@ fn stat(path: &str) -> String {
     format!("stat -c %F:%s -- {path}")
 }
 
-/// A host where `HOME` and every path in `debs` are real regular files in the home, and the
-/// copies hash to `SHA` and read as `fields`.
 fn host_with(debs: &[&str], fields: &str) -> Arc<FakeHost> {
     let host = Arc::new(FakeHost::new());
     for path in [HOME].iter().chain(debs) {
@@ -220,7 +215,6 @@ async fn prepare_skips_denied_and_malformed_package_names_and_deletes_their_copi
     }
 }
 
-/// Two prepared files: hello 2.10-3 and other 1.0.
 async fn two_prepared() -> Vec<Prepared> {
     let mut out = Vec::new();
     let other = "/home/agent-x/other.deb";

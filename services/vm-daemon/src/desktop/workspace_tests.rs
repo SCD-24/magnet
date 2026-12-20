@@ -1,6 +1,3 @@
-//! Tests of the sub-agent workspaces: the commands the daemon runs as the agent and their order
-//! (fake host), with the folder checks made against a temp home.
-
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,7 +19,6 @@ pub(super) const SUB_LOWER: &str = "01bx5zzkbkactav9wevgemmvrz";
 const PATH: &str = "~/.sub-agents/01bx5zzkbkactav9wevgemmvrz";
 pub(super) const BRANCH: &str = "sub/01bx5zzkbkactav9wevgemmvrz";
 pub(super) const BRANCH_REF: &str = "refs/heads/sub/01bx5zzkbkactav9wevgemmvrz";
-/// What goes before a guarded subcommand when the repository names no filter.
 pub(super) const NO_FILTERS: &str = "-c merge.renormalize=false";
 pub(super) const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 pub(super) const OTHER_SHA: &str = "89abcdef0123456789abcdef0123456789abcdef";
@@ -36,9 +32,6 @@ pub(super) const GONE: Ended = Ok(FinishedWorkspace {
     head_sha: String::new(),
 });
 
-/// A [`FakeHost`] whose folder commands act on the temp home: `worktree add` and `install -d`
-/// make the folder they name (unless `inert`), `rmdir` removes it when it is empty. It yields
-/// before every command, so calls that are not serialised interleave.
 struct ActingHost {
     fake: Arc<FakeHost>,
     inert: AtomicBool,
@@ -68,7 +61,6 @@ impl Host for ActingHost {
     }
 }
 
-/// A manager over a temp home root where the agent's home holds the folder `repo`.
 pub(super) struct Fixture {
     pub(super) host: Arc<FakeHost>,
     acting: Arc<ActingHost>,
@@ -82,7 +74,6 @@ impl Fixture {
         Self::over(|host| host)
     }
 
-    /// [`Self::new`] with the manager on the host `wrap` makes of this one.
     pub(super) fn over(wrap: impl FnOnce(Arc<dyn Host>) -> Arc<dyn Host>) -> Self {
         let root = tempfile::tempdir().unwrap();
         let home_root = root.path().to_str().unwrap().to_string();
@@ -104,12 +95,10 @@ impl Fixture {
             home,
             _root: root,
         };
-        // No marker yet: the read of it fails.
         fixture.reply(1, 1, "");
         fixture
     }
 
-    /// [`Self::new`] with the workspace folder already in place.
     pub(super) fn with_workspace() -> Self {
         let fixture = Self::new();
         fs::create_dir_all(fixture.dir()).unwrap();
@@ -124,7 +113,6 @@ impl Fixture {
         format!("{}/repo", self.home)
     }
 
-    /// Scripts the `n`th workspace unit of this manager: its exit and stdout, or (`None`) a hang.
     pub(super) fn script(&self, n: u32, exit: Option<i32>, stdout: &str) {
         let reply = LimitedReply {
             status: exit.unwrap_or(0),
@@ -140,7 +128,6 @@ impl Fixture {
         self.script(n, Some(status), stdout);
     }
 
-    /// What each workspace unit ran: its argv after `--`, as one line.
     pub(super) fn ran(&self) -> Vec<String> {
         let calls = self.host.calls().into_iter();
         let units = calls.filter(|c| c.program == "systemd-run");
@@ -162,7 +149,6 @@ pub(super) fn git(repo: &str, args: &str) -> String {
     format!("{DEVFLOW} --repo {repo} git -- {args}")
 }
 
-/// The probe of the config of `folder`, as a unit runs it (`$` escaped for systemd).
 pub(super) fn probe(folder: &str) -> String {
     git(folder, &GUARD_PROBE.join(" ").replace('$', "$$"))
 }
@@ -328,13 +314,11 @@ async fn a_rev_parse_answer_that_is_not_a_commit_id_is_refused() {
 
 #[tokio::test]
 async fn a_workspace_that_is_not_the_agent_s_own_folder_is_refused() {
-    // Nothing made the folder, whatever the command's exit said.
     let f = Fixture::new();
     f.acting.inert.store(true, Ordering::SeqCst);
     f.reply(2, 0, &format!("{SHA}\n"));
     assert_eq!(f.prepare("~/repo", "main").await, REFUSED);
     assert_eq!(f.prepare("", "").await, REFUSED);
-    // A planted link took the write.
     let f = Fixture::new();
     let elsewhere = format!("{}/elsewhere", f.home);
     fs::create_dir_all(format!("{elsewhere}/{SUB_LOWER}")).unwrap();
@@ -348,7 +332,6 @@ async fn a_workspace_that_is_not_the_agent_s_own_folder_is_refused() {
 #[tokio::test]
 async fn finish_of_a_workspace_that_does_not_exist_removes_nothing() {
     let f = Fixture::new();
-    // The one command asks for the branch, which is not there either (unit 1 fails).
     assert_eq!(f.finish("~/repo").await, GONE);
     let asked = git(
         &f.repo(),

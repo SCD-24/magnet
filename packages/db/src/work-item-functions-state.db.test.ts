@@ -20,7 +20,6 @@ import {
 
 type State = 'open' | 'in_progress' | 'waiting' | 'blocked' | 'done';
 const STATES: State[] = ['open', 'in_progress', 'waiting', 'blocked', 'done'];
-/** The edges of ADR 0003 and the spec: every other pair is refused. */
 const EDGES: Record<State, State[]> = {
   open: ['in_progress', 'waiting', 'blocked', 'done'],
   in_progress: ['waiting', 'blocked', 'done', 'open'],
@@ -31,7 +30,6 @@ const EDGES: Record<State, State[]> = {
 const EVENTS =
   "SELECT payload, source, trust, user_id FROM event_log.event WHERE type = 'work_item.transitioned' ORDER BY id";
 
-/** An item of OWNER with no assigner, put in `state` as the table owner (done needs done_at). */
 async function itemIn(
   c: Parameters<typeof createItem>[0],
   state: State,
@@ -142,7 +140,6 @@ describe.skipIf(!dbUrl)('work-item functions: state (0262, integration)', () => 
       );
       const res = await callWork(c, 'state', await taskOf(c, ASSIGNER), { item: id, to: 'done' });
       expect(res.item).toMatchObject({ state: 'done', done_by_agent_id: ASSIGNER });
-      // Only the owner or the assigner reopens a done item; a party with an access row may not.
       await grantAccess(c, id, PEER);
       const peerOpens = {
         fn: 'state' as const,
@@ -209,7 +206,6 @@ describe.skipIf(!dbUrl)('work-item functions: state (0262, integration)', () => 
       }
       const moved = await callWork(c, 'state', peer, { item: id, to: 'in_progress' });
       expect(moved.item).toMatchObject({ state: 'in_progress', waiting_on_agent_id: null, rev: 2 });
-      // Another waiting item waits on someone else: the peer may not move it.
       const other = await itemIn(c, 'waiting');
       await setItem(c, other.id, `waiting_on_agent_id = '${ASSIGNER}'`);
       await grantAccess(c, other.id, PEER);
@@ -237,16 +233,13 @@ describe.skipIf(!dbUrl)('work-item functions: state (0262, integration)', () => 
         'SELECT agent_id, via, granted_by_agent_id FROM runtime.work_item_access',
       );
       expect(rows).toEqual([{ agent_id: PEER, via: 'waiting_on', granted_by_agent_id: OWNER }]);
-      // waiting -> blocked without a name keeps who it waits on; blocked -> in_progress clears it.
       const blocked = await callWork(c, 'state', task, { item: id, to: 'blocked' });
       expect(blocked.item.waiting_on_agent_id).toBe(PEER);
       const back = await callWork(c, 'state', task, { item: id, to: 'in_progress' });
       expect(back.item.waiting_on_agent_id).toBeNull();
-      // open -> waiting with no name waits on nobody; the peer keeps the access row it got.
       const none = await callWork(c, 'state', task, { item: id, to: 'waiting' });
       expect(none.item.waiting_on_agent_id).toBeNull();
       expect(await ownerRows(c, 'SELECT 1 FROM runtime.work_item_access')).toHaveLength(1);
-      // The assigner as waiting_on adds no row: it is a column of the item.
       await setItem(
         c,
         id,
@@ -281,7 +274,6 @@ describe.skipIf(!dbUrl)('work-item functions: state (0262, integration)', () => 
       expect(
         (await callWork(c, 'state', task, { item: id, to: 'blocked', expect_rev: 2 })).item.rev,
       ).toBe(3);
-      // An outsider with a wrong rev still learns nothing but not found.
       const outsider = {
         fn: 'state' as const,
         taskId: await taskOf(c, OUTSIDER),

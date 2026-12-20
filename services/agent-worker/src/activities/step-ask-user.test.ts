@@ -52,7 +52,6 @@ describe('runAgentStep ask_user', () => {
     const r = waiting(await h.acts.runAgentStep(withAsk));
     expect(r).toMatchObject({ toolUseId: 'a1', questionId: 'q1', expiresAt: EXPIRES });
     expect(r.state.pending).toEqual([]);
-    // The conversation ends with the assistant turn holding the ask: the workflow adds its result.
     expect(r.state.messages.map((m) => m.role)).toEqual(['user', 'assistant']);
     expect(h.requests).toHaveLength(1);
     expect(h.proposed.map((p) => p.toolRef)).toEqual(['ask_user@1:ask']);
@@ -83,7 +82,6 @@ describe('runAgentStep ask_user', () => {
       ['ask_user@1:ask', undefined],
       ['ask_user@1:ask', 'ok'],
     ]);
-    // Only the call's shape and the size of a fixed text; neither the question nor an answer.
     expect(JSON.stringify(payloads)).not.toContain('Deploy?');
     expect(payloads[1]?.['resultBytes']).toBe(new TextEncoder().encode(QUESTION_ASKED_TEXT).length);
   });

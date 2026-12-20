@@ -8,10 +8,8 @@ import { idFloor } from './routine-gate.js';
 import { parseTriggers, routineTrigger } from './triggers.js';
 import type { DesiredTrigger, RoutineLike } from './triggers.js';
 
-/** Agents requested per ListTriggerSources page. */
 export const SYNC_PAGE_SIZE = 200;
 
-/** One agent's triggers as returned by the registry. */
 export interface TriggerSourceLike {
   agentId: string;
   userId: string;
@@ -19,7 +17,6 @@ export interface TriggerSourceLike {
   triggersJson: Uint8Array;
 }
 
-/** Registry client surface used by the sync. */
 export interface TriggerSourcesClient {
   listTriggerSources(req: { pageSize: number; pageToken: string }): Promise<{
     sources: TriggerSourceLike[];
@@ -27,7 +24,6 @@ export interface TriggerSourcesClient {
   }>;
 }
 
-/** Dependencies of the trigger sync. */
 export interface SyncDeps {
   pool: pg.Pool;
   registry: TriggerSourcesClient;
@@ -36,20 +32,15 @@ export interface SyncDeps {
   newId?: () => string;
 }
 
-/** Counts from one sync pass. */
 export interface SyncResult {
   agents: number;
   replaced: number;
   unchanged: number;
   failed: number;
   deleted: number;
-  /** Routine triggers inserted or updated. */
   routinesSynced: number;
-  /** Routine triggers already up to date. */
   routinesUnchanged: number;
-  /** Routines whose trigger could not be synced. */
   routinesFailed: number;
-  /** Routine triggers deleted (routine disabled, deleted or unusable). */
   routinesDeleted: number;
 }
 
@@ -60,7 +51,6 @@ interface StoredRow {
   goal: string | null;
 }
 
-/** Advisory-lock namespace serialising per-agent reconciles (distinct from fire.ts locks). */
 const SYNC_LOCK_PREFIX = 'task-scheduler:sync:';
 const LOCK_AGENT = 'SELECT pg_advisory_xact_lock(hashtext($1))';
 const SELECT_AGENT_TRIGGERS =
@@ -112,7 +102,6 @@ async function insertRows(
   }
 }
 
-/** Reconcile one agent; returns true when rows were replaced. */
 async function reconcileAgent(deps: SyncDeps, src: TriggerSourceLike): Promise<boolean> {
   const { rows: desired, warnings } = parseTriggers(src.triggersJson, src.definitionVersion);
   for (const warning of warnings) {
@@ -128,7 +117,6 @@ async function reconcileAgent(deps: SyncDeps, src: TriggerSourceLike): Promise<b
   });
 }
 
-/** Delete rows of unseen agents minted before the pass began (later rows belong to other replicas). */
 async function deleteVanished(deps: SyncDeps, seen: Set<string>, floor: string): Promise<number> {
   const stored = await deps.pool.query<{ agent_id: string; user_id: string }>(
     SELECT_STORED_AGENTS,
@@ -149,9 +137,7 @@ async function deleteVanished(deps: SyncDeps, seen: Set<string>, floor: string):
   return deleted;
 }
 
-/** Routines requested per page of the routine scan. */
 export const ROUTINE_PAGE_SIZE = 500;
-/** Definition version stamped on routine trigger rows (they have no agent definition). */
 const ROUTINE_DEFINITION_VERSION = 0;
 const ROUTINE_LOCK_PREFIX = 'task-scheduler:sync:routine:';
 const SELECT_ROUTINES = `SELECT id, user_id, agent_id, kind, cron, timezone, event_filter, prompt,
@@ -167,7 +153,6 @@ const INSERT_ROUTINE_TRIGGER = `INSERT INTO scheduling."trigger"
 const UPDATE_ROUTINE_TRIGGER = `UPDATE scheduling."trigger"
   SET agent_id = $2, kind = $3, spec = $4, goal = $5, next_fire_at = $6, goal_author = $7
   WHERE id = $1`;
-// Only the author differs (the first sync after 0226 fills it): next_fire_at must not move.
 const UPDATE_ROUTINE_TRIGGER_AUTHOR =
   'UPDATE scheduling."trigger" SET goal_author = $2 WHERE id = $1';
 const SELECT_ROUTINE_TRIGGERS_BEFORE =
@@ -178,7 +163,6 @@ const DELETE_ROUTINE_TRIGGERS =
 interface RoutineRow extends RoutineLike {
   user_id: string;
   agent_id: string;
-  /** Who wrote `prompt`: `user` or `agent:<id>` (0071). Copied to the trigger with the goal. */
   prompt_author: string;
   ends_at: Date | null;
 }
@@ -192,7 +176,6 @@ interface RoutineTriggerRow {
   goal_author: string | null;
 }
 
-/** Upsert the routine's trigger row; returns true when a row was written. */
 async function upsertRoutine(
   deps: SyncDeps,
   routine: RoutineRow,
@@ -216,7 +199,6 @@ async function upsertRoutine(
   });
 }
 
-/** Insert (no `existingId`) or update the routine's trigger row. */
 async function writeRoutineTrigger(
   c: pg.PoolClient,
   deps: SyncDeps,
@@ -237,7 +219,6 @@ async function writeRoutineTrigger(
   }
 }
 
-/** Delete routine trigger rows (minted before `floor`) whose routine is no longer desired. */
 async function deleteStaleRoutineTriggers(
   deps: SyncDeps,
   desired: Set<string>,
@@ -262,7 +243,6 @@ async function deleteStaleRoutineTriggers(
   return deleted;
 }
 
-/** Upsert one routine's row; returns whether it was written, or null on failure. */
 async function tryUpsert(
   deps: SyncDeps,
   routine: RoutineRow,
@@ -292,7 +272,6 @@ async function syncRoutine(
     );
     return;
   }
-  // A failed routine keeps its previous row (if any): it stays desired, so it is never pruned.
   desired.add(routine.id);
   const written = await tryUpsert(deps, routine, built);
   if (written === null) result.routinesFailed += 1;
@@ -300,14 +279,6 @@ async function syncRoutine(
   else result.routinesUnchanged += 1;
 }
 
-/**
- * Sync enabled routines (scheduling.routine) into scheduling."trigger": one row per routine
- * (routine_id set; schedule `CRON_TZ=<tz> <cron>` or the event filter; goal = prompt). Rows of
- * disabled, deleted or unusable routines are deleted. Definition triggers (routine_id NULL)
- * are never touched. Deletion is skipped after a failed scan.
- * @param deps - pool and logger.
- * @param result - counters to update.
- */
 async function syncRoutines(deps: SyncDeps, result: SyncResult): Promise<void> {
   const floor = idFloor(Date.now());
   const desired = new Set<string>();
@@ -364,7 +335,6 @@ function emptyResult(): SyncResult {
   };
 }
 
-/** Run the routine pass; a failure is logged so the registry sync still runs. */
 async function syncRoutinesSafely(deps: SyncDeps, result: SyncResult): Promise<void> {
   try {
     await syncRoutines(deps, result);
@@ -374,14 +344,6 @@ async function syncRoutinesSafely(deps: SyncDeps, result: SyncResult): Promise<v
   }
 }
 
-/**
- * Sync deployed agents' triggers from the registry, and enabled routines, into scheduling."trigger".
- * A registry error aborts the pass (propagates) before anything is pruned; rows of agents
- * the registry no longer returns are deleted only after a complete, failure-free pass.
- * @param deps - pool, registry client, logger.
- * @returns counts of the pass.
- * @throws when a registry page cannot be fetched.
- */
 export async function syncTriggers(deps: SyncDeps): Promise<SyncResult> {
   const result = emptyResult();
   await syncRoutinesSafely(deps, result);

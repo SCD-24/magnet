@@ -3,8 +3,6 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 
-// #819: opt-in override that runs computer-runtime without `privileged: true`. Static checks only:
-// nothing here starts a container, so it proves the override's shape, not that Firecracker boots.
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
@@ -19,7 +17,6 @@ const runtimeOf = (rel: string): Runtime =>
 
 const OVERRIDE = '../deploy/compose/computer-runtime-unprivileged.yml';
 const override = runtimeOf(OVERRIDE);
-/** Capabilities that would give a container the host kernel or network; never acceptable here. */
 const FORBIDDEN = ['ALL', 'SYS_MODULE', 'SYS_RAWIO', 'SYS_BOOT', 'NET_ADMIN', 'SYS_TIME'];
 
 describe('computer-runtime without privileged (opt-in override, #819)', () => {

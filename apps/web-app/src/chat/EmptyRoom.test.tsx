@@ -96,7 +96,6 @@ describe('EmptyRoom', () => {
   });
 
   describe('after a failed add, with the optimistic add that unmounts the button', () => {
-    /** A room that shows the add at once and undoes it when `fail` is called, as the real hook does. */
     function Room({ onReady }: { onReady: (fail: () => void) => void }) {
       const [members, setMembers] = useState([atlas]);
       const onAdd = () => {
@@ -121,7 +120,6 @@ describe('EmptyRoom', () => {
       render(<Room onReady={(f) => (fail = f)} />);
       const button = screen.getByRole('button', { name: 'Add @bea to Ops' });
       button.focus();
-      // `detail` is how a browser tells a keyboard press (0) from a mouse click (1 or more).
       fireEvent.click(button, { detail });
       return { fail: () => act(async () => fail()), composer: screen.getByRole('textbox') };
     };

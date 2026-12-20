@@ -8,17 +8,11 @@ import { createRunPlanRun } from './plan-run.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts; every transaction here takes it first. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const REPO_PATH = '~/code/app';
 const HEAD = 'c'.repeat(40);
 const sha = (t: string) => createHash('sha256').update(t, 'utf8').digest('hex');
 
-/*
- * Rows are seeded in committed transactions that take the migration lock first (seeds as the
- * store's owner, copied from packages/db/src/__fixtures__/repo-checks.ts) and deleted again in
- * afterAll. The activity runs as runtime_service while this file holds the lock on a session.
- */
 describe.skipIf(!DATABASE_URL)('plan checks run against postgres', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -51,7 +45,6 @@ describe.skipIf(!DATABASE_URL)('plan checks run against postgres', () => {
   const proposal = (id: string) => ({
     ...{ id, tier: 'fast', command: `pnpm ${id}`, timeout_s: 600, paths: [] },
   });
-  /** The approval hash of a fast check seeded as ($4 command, $6 script sha256). */
   const hashSql = `runtime.repo_check_hash('fast', $4, $6, '', '', 600)`;
 
   interface Seed {
@@ -61,7 +54,6 @@ describe.skipIf(!DATABASE_URL)('plan checks run against postgres', () => {
     rejected?: string;
   }
 
-  /** A plan of `repo` and a requested resolve run of the proposals `ids`. */
   const seedRun = (s: Seed) =>
     owner(async (c) => {
       const [plan, run, requester] = [ulid(), ulid(), ulid()];

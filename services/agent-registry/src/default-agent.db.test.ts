@@ -17,7 +17,6 @@ const spec = {
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-// Skipped without DATABASE_URL: these tests need a migrated Postgres.
 describe.skipIf(!hasDb)('setDefaultAgentTx (requires DATABASE_URL)', () => {
   let user = '';
   let other = '';
@@ -55,11 +54,9 @@ describe.skipIf(!hasDb)('setDefaultAgentTx (requires DATABASE_URL)', () => {
   };
   let first = '';
 
-  // Each test gets a fresh user and default agent, so no test depends on another.
   beforeEach(async () => {
     user = await newUser();
     other = await newUser();
-    // The first agent created becomes the user's default agent.
     first = await mk();
   });
 
@@ -90,7 +87,6 @@ describe.skipIf(!hasDb)('setDefaultAgentTx (requires DATABASE_URL)', () => {
   });
 
   it('is FailedPrecondition not_active for an archived agent', async () => {
-    // Archiving refuses the default agent, so move the default off `first` before archiving it.
     const second = await mk();
     await setDefault(second);
     await expect(archive(first)).resolves.toMatchObject({ status: 'archived' });

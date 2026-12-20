@@ -43,9 +43,7 @@ function setup(
     noKnowledge?: boolean;
     pins?: () => Promise<unknown>;
     failSql?: RegExp;
-    /** Answer of computer.agent_programs_should_stop: true = archived or gone (the default). */
     stopped?: boolean;
-    /** Answers of should_stop in order (the last repeats); overrides `stopped`. */
     stoppedSeq?: boolean[];
   } = {},
 ) {
@@ -125,8 +123,6 @@ describe('deleteAgentPermanently', () => {
       'deleteMemory',
       'purgeAgent',
     ]);
-    // The agent's own shared folder is released first, as platform_api_files, in the same
-    // transaction, then the role is dropped again for the room steps (#1430 D1).
     const text = t.sql.join('\n');
     expect(text).toMatch(/SET LOCAL ROLE platform_api_files/);
     expect(text).toMatch(/DELETE FROM computer\.shared_file/);
@@ -141,8 +137,6 @@ describe('deleteAgentPermanently', () => {
   });
 
   it('answers 5xx and does not purge when the login may not assume platform_api_files', async () => {
-    // A custom login without the grant of 0027 (see the Helm README): the release step fails
-    // first, so nothing is half-done and the call can be retried after the grant (#1430 D1).
     const t = setup({ failSql: /SET LOCAL ROLE platform_api_files/ });
     const { res, sent } = fakeRes();
     await deleteAgentPermanently(t.deps, USER, AGENT, res);
@@ -163,8 +157,6 @@ describe('deleteAgentPermanently', () => {
   });
 
   it('still refuses in the release transaction when it is unarchived after the early check (N3)', async () => {
-    // The registry and the early check say archived, then the user unarchives: the re-check under
-    // the lock inside the cleanup transaction refuses before any row is deleted.
     const t = setup({ stoppedSeq: [true, false] });
     const { res, sent } = fakeRes();
     await deleteAgentPermanently(t.deps, USER, AGENT, res);
@@ -262,8 +254,6 @@ describe('deleteAgentPermanently', () => {
     expect(sent.status).toBe(503);
     expect(t.calls).toEqual(['getAgent', 'deleteOwnComputer']);
     expect(t.calls).not.toContain('purgeAgent');
-    // The only SQL before the computer call is the read-only archived re-check (`stillArchived`):
-    // nothing is deleted, released or written, and the cleanup transaction never starts.
     expect(t.sql.filter((s) => /should_stop/.test(s))).toHaveLength(1);
     expect(t.sql.join('\n')).not.toMatch(
       /DELETE|INSERT|UPDATE|shared_file|shared_object_release|scheduling\.|room_member|RESET ROLE/,

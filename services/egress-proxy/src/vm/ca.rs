@@ -1,5 +1,3 @@
-//! The CA that signs per-host leaf certificates for TLS interception.
-
 use std::collections::HashMap;
 use std::fmt;
 use std::fs;
@@ -19,16 +17,10 @@ use tokio::time::Instant;
 
 use super::{VM_CA_CERT_ENV, VM_CA_KEY_ENV};
 
-/// Time a leaf is valid for, backdating included.
 const LEAF_VALIDITY: Duration = Duration::from_hours(24);
-/// A leaf starts this long before minting, for guests whose clock lags.
 const LEAF_BACKDATE: Duration = Duration::from_mins(5);
-/// A cached leaf is replaced after this long, so one handed out always has
-/// hours left.
 pub const LEAF_RENEW_AFTER: Duration = Duration::from_hours(12);
-/// Most leaves kept in memory.
 pub const MAX_LEAVES: usize = 1024;
-/// The only ALPN protocol offered to the guest.
 const ALPN_HTTP1: &[u8] = b"http/1.1";
 
 struct CachedLeaf {
@@ -36,15 +28,12 @@ struct CachedLeaf {
     minted: Instant,
 }
 
-/// A freshly signed leaf.
 pub(super) struct Minted {
-    /// The leaf certificate.
     #[cfg(test)]
     pub(super) der: CertificateDer<'static>,
     config: Arc<ServerConfig>,
 }
 
-/// The loaded CA and its bounded leaf cache.
 pub struct VmCa {
     issuer: Issuer<'static, KeyPair>,
     leaves: Mutex<HashMap<String, CachedLeaf>>,
@@ -66,15 +55,10 @@ fn read_pem(env: &str, path: &str) -> Result<String, String> {
     fs::read_to_string(path).map_err(|e| format!("{env}: cannot read {path}: {e}"))
 }
 
-/// Whether the certificate is a CA by its basicConstraints; one rcgen 0.13 could not convert
-/// (a `pathLenConstraint` above 255, a subject alternative name it had no type for, ...) is an
-/// error.
 fn is_ca(cert: &CertificateDer<'_>) -> Result<bool, String> {
     service_kit::ca_cert::is_ca(cert).map_err(|e| format!("{VM_CA_CERT_ENV}: {e}"))
 }
 
-/// Refuses a key that is not the certificate's: leaves signed with it would
-/// not verify, and only guests would notice.
 fn check_pair(cert_pem: &str, key_pem: &str) -> Result<(), String> {
     let cert = CertificateDer::from_pem_slice(cert_pem.as_bytes())
         .map_err(|_| format!("{VM_CA_CERT_ENV}: invalid certificate PEM"))?;
@@ -86,10 +70,6 @@ fn check_pair(cert_pem: &str, key_pem: &str) -> Result<(), String> {
 }
 
 impl VmCa {
-    /// Reads the CA paths through `get`; both blank or unset means no CA.
-    ///
-    /// # Errors
-    /// Only one of the two set, or a CA [`Self::from_pem`] refuses.
     pub fn from_vars(get: &dyn Fn(&str) -> Option<String>) -> Result<Option<Self>, String> {
         let set = |key: &str| get(key).filter(|v| !v.trim().is_empty());
         match (set(VM_CA_CERT_ENV), set(VM_CA_KEY_ENV)) {
@@ -105,10 +85,6 @@ impl VmCa {
         }
     }
 
-    /// Loads a CA certificate and its PKCS#8 key.
-    ///
-    /// # Errors
-    /// Invalid PEM, a key that does not match, or a certificate that is no CA.
     pub fn from_pem(cert_pem: &str, key_pem: &str) -> Result<Self, String> {
         check_pair(cert_pem, key_pem)?;
         let key = KeyPair::from_pem(key_pem).map_err(|e| format!("{VM_CA_KEY_ENV}: {e}"))?;
@@ -125,11 +101,6 @@ impl VmCa {
         })
     }
 
-    /// A TLS server config with a leaf for exactly `host`, reused until
-    /// [`LEAF_RENEW_AFTER`].
-    ///
-    /// # Errors
-    /// Signing failed.
     pub fn server_config(&self, host: &str) -> Result<Arc<ServerConfig>, String> {
         let mut leaves = self.leaves.lock().unwrap_or_else(PoisonError::into_inner);
         let now = Instant::now();
@@ -165,7 +136,6 @@ impl VmCa {
         })
     }
 
-    /// Leaves currently cached.
     #[cfg(test)]
     pub(super) fn cached_leaves(&self) -> usize {
         self.leaves
@@ -198,7 +168,6 @@ fn leaf_params(host: &str, now: SystemTime) -> Result<CertificateParams, String>
         .duration_since(UNIX_EPOCH)
         .map_err(|e| format!("clock: {e}"))?;
     let whole = Duration::from_secs(since.as_secs());
-    // rcgen's own epoch, so this crate needs no direct `time` dependency.
     params.not_before = rcgen::date_time_ymd(1970, 1, 1) + whole - LEAF_BACKDATE;
     params.not_after = params.not_before + LEAF_VALIDITY;
     Ok(params)

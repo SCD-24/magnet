@@ -32,7 +32,6 @@ function supportsEffort(agent: Listed): boolean {
   return found?.supports_effort !== false;
 }
 
-/** The saved agent; like the Platform it carries no `effort` key once the effort is cleared. */
 function withEffort(agent: Listed, effort: Listed['effort']): Listed {
   const next = { ...agent, version: (agent.version ?? 0) + 1, effort };
   if (!effort) delete next.effort;
@@ -66,13 +65,6 @@ async function fileFeedback(req: IncomingMessage, res: ServerResponse): Promise<
   sendJson(res, STATUS_CREATED, { id: fixtureId('feedback', 1) });
 }
 
-/**
- * PUT /v1/agents/:id/effort (422 effort_unsupported, 409 version_conflict) and POST /v1/feedback.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when answered.
- */
 export const handleEffortAndFeedback: Handler = (req, res, url) => {
   const effort = req.method === 'PUT' ? EFFORT_PATH.exec(url.pathname) : null;
   const feedback = req.method === 'POST' && url.pathname === '/v1/feedback';

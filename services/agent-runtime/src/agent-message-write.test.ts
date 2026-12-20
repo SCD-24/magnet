@@ -24,7 +24,6 @@ interface ParentRow {
   sender_thread_id: string | null;
 }
 
-/** Stateful fake pool emulating the tables the writer and the send activity touch. */
 function fakeDb(parent: Partial<ParentRow> = {}, archived: string[] = []) {
   const messages: { params: unknown[] }[] = [];
   const events: { params: unknown[] }[] = [];
@@ -34,7 +33,6 @@ function fakeDb(parent: Partial<ParentRow> = {}, archived: string[] = []) {
     if (sql.includes('FROM runtime.task')) return rows([{ hop: 0, correlation_id: null }]);
     if (sql.includes('count(*)')) return rows([{ n: 0 }]);
     if (sql.includes('FROM runtime.agent_message m')) {
-      // By default the parent was sent to SENDER by RECIPIENT, so SENDER's reply goes back to it.
       const row = {
         ...{ thread_id: THREAD, sender_agent_id: RECIPIENT, recipient_agent_id: SENDER },
         sender_thread_id: null,
@@ -118,7 +116,6 @@ describe('sender thread and return threading', () => {
   });
 
   it("does not hand a third agent the parent sender's thread (reply to another recipient)", async () => {
-    // B (SENDER) answers M1 from A (OTHER, in SENDER_THREAD) but addresses C (RECIPIENT).
     const s = setup({
       ...{ thread_id: ID0, sender_agent_id: OTHER, recipient_agent_id: SENDER },
       sender_thread_id: SENDER_THREAD,
@@ -132,7 +129,6 @@ describe('sender thread and return threading', () => {
   });
 
   it("does not hand a third agent the parent's thread when its sender follows up elsewhere", async () => {
-    // A (SENDER) sent M1 to B (OTHER) in THREAD, then replies to C (RECIPIENT).
     const s = setup({ sender_agent_id: SENDER, recipient_agent_id: OTHER });
     await s.send(input({ in_reply_to: PARENT }));
     expect(s.messages[0]?.params[4]).toBe(ID0);

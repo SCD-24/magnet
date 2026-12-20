@@ -1,11 +1,3 @@
--- Owning component: operational-store (skill description cap, and an in-place update of the seeded
--- skills@1 row; additive, idempotent).
--- Raises the cap on runtime.user_skills.description and runtime.skill_proposal.description from 300
--- to 500. The number mirrors SKILL_DESCRIPTION_MAX in packages/api-contract/src/skills.ts.
--- The checks are those 0081 and 0127 declared inline, which Postgres names
--- user_skills_description_check and skill_proposal_description_check. They are replaced by name, so
--- the change applies on a fresh and on an existing database. A rerun is a no-op.
--- 1. The two checks.
 ALTER TABLE runtime.user_skills DROP CONSTRAINT IF EXISTS user_skills_description_check;
 ALTER TABLE runtime.user_skills ADD CONSTRAINT user_skills_description_check
   CHECK (char_length(description) BETWEEN 1 AND 500);
@@ -13,9 +5,6 @@ ALTER TABLE runtime.skill_proposal DROP CONSTRAINT IF EXISTS skill_proposal_desc
 ALTER TABLE runtime.skill_proposal ADD CONSTRAINT skill_proposal_description_check
   CHECK (char_length(description) BETWEEN 1 AND 500);
 
--- 2. As 0157: the skills@1 row then equals its entry of FIRST_PARTY_TOOL_SEEDS (propose accepts a
--- description of up to 500). FORCE is lifted for the update, with the system user id set, and the
--- immutability trigger only for the update; both are restored below.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

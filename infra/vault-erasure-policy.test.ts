@@ -2,11 +2,6 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-/**
- * #1430 (E2 slice 2, part 5): the Vault policy of the account-erasure job and the secrets inventory in
- * docs/architecture/account-erasure.md. Static: reads policy files and the doc, talks to no Vault.
- * Adding a Vault path family to a service without adding it here (and to the doc) fails the test.
- */
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
@@ -16,7 +11,6 @@ const code = (rel: string): string =>
     .filter((l) => !l.trim().startsWith('#'))
     .join('\n');
 
-/** Path -> capabilities of a policy file, comments dropped. Same shape as vault-init.test.ts. */
 function grants(rel: string): Record<string, string[]> {
   const out: Record<string, string[]> = {};
   const re = /path\s+"([^"]+)"\s*\{\s*capabilities\s*=\s*\[([^\]]*)\]\s*\}/g;
@@ -27,7 +21,6 @@ function grants(rel: string): Record<string, string[]> {
   return out;
 }
 
-/** Vault policy matching: `+` is exactly one segment, a trailing `*` is a prefix match. */
 function matches(pattern: string, path: string): boolean {
   const glob = pattern.endsWith('*');
   const body = glob ? pattern.slice(0, -1) : pattern;
@@ -43,13 +36,8 @@ const can = (g: Record<string, string[]>, cap: string, path: string): boolean =>
 
 const ERASURE = './vault/erasure-worker.hcl';
 const SERVICES = ['egress-proxy', 'model-gateway', 'oauth-broker'];
-/** Capabilities that can create or change a key or its custom_metadata. */
 const WRITES = ['create', 'update', 'patch'];
 
-/**
- * The inventory: every key family under `secret/.../users/<uid>/`, the service that writes it and a
- * sample key. Keep in step with the table in docs/architecture/account-erasure.md.
- */
 const FAMILIES = [
   { dir: 'llm', owner: 'model-gateway', sample: 'llm/anthropic' },
   { dir: 'llm-pending', owner: 'model-gateway', sample: 'llm-pending/anthropic' },
@@ -116,8 +104,6 @@ describe('secrets inventory', () => {
       for (const [p, caps] of Object.entries(grants(`./vault/policies/${s}.hcl`))) {
         if (!/^secret\/(data|metadata)\/users\//.test(p) || !caps.some((c) => WRITES.includes(c)))
           continue;
-        // A write grant that is not `users/+/<literal dir>/...` (a wildcard uid, a leaf or a wildcard
-        // directly under users/+/) would be skipped by the family list, so it fails here.
         const m = /^secret\/data\/users\/\+\/([^/*+]+)\//.exec(p);
         expect(m, `${s}: ${p} [${caps}] is not a users/+/<dir>/ grant`).not.toBeNull();
         written.add(m?.[1] ?? '');

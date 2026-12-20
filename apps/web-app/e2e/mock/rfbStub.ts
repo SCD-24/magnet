@@ -1,8 +1,3 @@
-/**
- * Stand-in for noVNC's RFB client in E2E (the dev server aliases `@novnc/novnc` to this file). It
- * paints a fixed canvas into the target once the WebSocket opens and reports connect/disconnect
- * like the real client, so specs exercise the live view without a VNC server.
- */
 const WIDTH = 640;
 const HEIGHT = 400;
 const WINDOW = { x: 40, y: 40, width: 360, height: 220 };
@@ -23,7 +18,6 @@ function paint(canvas: HTMLCanvasElement): void {
   context.fillText('Magnet desktop', TITLE.x, TITLE.y);
 }
 
-/** The subset of noVNC's RFB the live view uses. */
 export default class RFB extends EventTarget {
   scaleViewport = false;
   showDotCursor = false;
@@ -72,7 +66,6 @@ export default class RFB extends EventTarget {
     this.canvas?.setAttribute('data-focus-on-click', String(value));
   }
 
-  /** Focuses the canvas like noVNC does, so keyboard input would reach the remote desktop. */
   focus(): void {
     this.canvas?.focus();
   }

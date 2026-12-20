@@ -1,18 +1,12 @@
-//! The in-memory keep-awake store: the shared store behaviour, the events it records and its
-//! failure knobs.
-
 use computer_runtime::keep_awake::{KeepAwakeStore, MemKeepAwake};
 use computer_runtime::store::VmRow;
 
 use crate::common::keep_awake::{behaves_as_a_keep_awake_store, row, ASKED_AT};
 use crate::common::{shared, Fixture, AGENT, USER};
 
-/// A second agent of `USER`, sorting after `AGENT`.
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
-/// The task of every row.
 const TASK: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAY";
 
-/// A store over a fixture with `USER`'s shared VM RUNNING.
 async fn running() -> (MemKeepAwake, VmRow) {
     let f = Fixture::new();
     let vm = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();

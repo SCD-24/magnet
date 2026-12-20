@@ -17,12 +17,6 @@ import { after, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';
 
-// deploy/install.sh local (one-machine install with a preflight). The REAL scripts (install.sh, env-gen.sh,
-// status.sh) run in a scratch copy of the repository with a fake `docker`, `ss` and `uname` first on PATH. The fakes
-// answer the preflight questions from environment variables and record every docker call. What is proven: which
-// problems the preflight reports and that it writes and starts nothing when there is one, which Compose command a
-// local install runs, and that an upgrade only adds keys. Not proven: that Docker, Compose, KVM or the real stack
-// behave that way.
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 const FAKE_DOCKER = `#!/bin/sh
@@ -68,7 +62,6 @@ after(() => {
   for (const d of tmpDirs) rmSync(d, { recursive: true, force: true });
 });
 
-/** Tools install.sh, env-gen.sh and status.sh call, linked into a bin dir when docker must be "not installed". */
 const TOOLS = [
   'bash',
   'sh',
@@ -100,14 +93,12 @@ const TOOLS = [
   'readlink',
   'getent',
   'id',
-  // the agent VM image build's host tools (install.sh checks them when it must build the image)
   'curl',
   'tar',
   'sha256sum',
   'truncate',
 ];
 
-// Stands in for scripts/agent-vm-image.sh: records what it was given and writes the two files of an image.
 const FAKE_VM_IMAGE_SCRIPT = `#!/usr/bin/env bash
 set -eu
 printf 'KEYSET_ROOT_PUBKEY=%s OUT=%s VM_IMAGE_VERSION=%s ALLOW_OVERWRITE=%s\\n' "$KEYSET_ROOT_PUBKEY" "$OUT" "$VM_IMAGE_VERSION" "\${ALLOW_OVERWRITE:-}" >>"$FAKE_VM_IMAGE_LOG"
@@ -122,10 +113,6 @@ function tool(name) {
   return r.stdout.trim();
 }
 
-/**
- * A scratch repository with the scripts, the fakes and a passing machine: Linux x86-64, a readable fake KVM device,
- * a VM image, no busy ports. Options change what the machine looks like.
- */
 function harness({ docker = true, ss = true } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'magnet-local-'));
   tmpDirs.push(dir);
@@ -164,7 +151,6 @@ function harness({ docker = true, ss = true } = {}) {
   writeFileSync(join(dir, '.agent-vm-image/dev/vmlinux'), '');
   mkdirSync(join(dir, 'scripts'));
   writeFileSync(join(dir, 'scripts/agent-vm-image.sh'), FAKE_VM_IMAGE_SCRIPT);
-  // The image build's host tools that a CI runner may lack; the rest (curl, tar, ...) come from the real PATH.
   exe('fakeroot', '#!/bin/sh\n[ "$1" != -- ] || shift\nexec "$@"\n');
   exe('mkfs.ext4', '#!/bin/sh\nexit 0\n');
   const dockerLog = join(dir, 'docker.log');
@@ -186,7 +172,6 @@ function harness({ docker = true, ss = true } = {}) {
   return {
     dir,
     kvm,
-    /** The Compose project of the scratch checkout, named the way Compose and install.sh name it. */
     project: dir
       .split('/')
       .pop()
@@ -194,7 +179,6 @@ function harness({ docker = true, ss = true } = {}) {
       .replace(/[^a-z0-9_-]/g, ''),
     vmImageLog: () => readFileSync(vmImageLog, 'utf8'),
     shell: (cmd) => spawnSync('sh', ['-c', cmd], { encoding: 'utf8', cwd: dir, env: baseEnv }),
-    /** Run with only the scratch bin dir on PATH (the linked TOOLS and the fakes), so host tools look missing. */
     binOnlyPath: join(dir, 'bin'),
     run: (args = [], extraEnv = {}) =>
       spawnSync('bash', [join(dir, 'deploy/install.sh'), 'local', ...args], {
@@ -218,7 +202,6 @@ function harness({ docker = true, ss = true } = {}) {
     hasEnv: () => existsSync(join(dir, '.env')),
     setPorts: (lines) => writeFileSync(ssFile, `${lines.join('\n')}\n`),
     setVolumes: (names) => writeFileSync(volumeFile, names.map((n) => `${n}\n`).join('')),
-    /** Makes the scratch repository a git checkout with one commit (and an optional tag); returns the commit. */
     gitCheckout: (tag) => {
       const git = (...a) =>
         spawnSync(
@@ -252,7 +235,6 @@ const envMap = (text) =>
       .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
   );
 
-/** A failed preflight: exit 1, a numbered list on stderr, nothing written, nothing started. */
 function assertRefused(h, r, ...patterns) {
   assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
   assert.match(r.stderr, /preflight found \d+ problem/);
@@ -415,7 +397,6 @@ describe('install.sh local: the preflight', () => {
     assert.match(r.stdout, /agent VM image: none at .*\.agent-vm-image\/dev yet; it is built/);
     assert.match(r.stdout, /agent VM image: built at .*\.agent-vm-image\/dev/);
     assert.ok(existsSync(join(h.dir, '.agent-vm-image/dev/rootfs.ext4')));
-    // The build got the key tls-init printed, the checkout's image dir and version dev.
     assert.match(
       h.vmImageLog(),
       new RegExp(
@@ -423,13 +404,11 @@ describe('install.sh local: the preflight', () => {
         'm',
       ),
     );
-    // Order: tls-init runs after .env exists (Compose reads every variable), and before `up`.
     const calls = h.calls();
     const tls = calls.findIndex((c) => /\[run\] \[--rm\] \[tls-init\]/.test(c));
     const up = calls.findIndex((c) => /\[up\]/.test(c));
     assert.ok(tls >= 0 && up > tls, calls.join('\n'));
     assert.match(calls[tls], /\[--env-file\] \[\.env\]/);
-    // A second run finds the image and builds nothing.
     writeFileSync(join(h.dir, 'vm-image.log'), '');
     const again = h.run();
     assert.equal(again.status, 0, again.stderr);
@@ -458,8 +437,6 @@ describe('install.sh local: the preflight', () => {
     h.removeImage();
     rmSync(join(h.dir, 'bin/fakeroot'));
     rmSync(join(h.dir, 'bin/curl'), { force: true });
-    // Only the scratch bin on PATH, so the host's own fakeroot and curl do not count. (mkfs.ext4 is also found
-    // at /usr/sbin and /sbin, which are not on a user's PATH on Debian, so it cannot be hidden here.)
     const r = h.run([], { PATH: h.binOnlyPath });
     assert.equal(r.status, 1, r.stderr);
     assert.match(
@@ -509,7 +486,7 @@ describe('install.sh local: the preflight', () => {
     h.removeImage();
     mkdirSync(join(h.dir, '.agent-vm-image'), { mode: 0o555 });
     const r = h.run();
-    if (spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim() === '0') return; // root writes anyway
+    if (spawnSync('id', ['-u'], { encoding: 'utf8' }).stdout.trim() === '0') return;
     assertRefused(h, r, /\.agent-vm-image is not writable by this user.*sudo chown -R/);
   });
 
@@ -609,7 +586,6 @@ describe('install.sh local: the preflight', () => {
 
   test('ss missing: the port check cannot run, so it is a problem, not a silent pass', () => {
     const h = harness({ ss: false });
-    // ss is absent and PATH holds only the linked tools; docker is also absent then, so add it back
     writeFileSync(join(h.dir, 'bin/docker'), FAKE_DOCKER);
     chmodSync(join(h.dir, 'bin/docker'), 0o755);
     assertRefused(h, h.run(['--no-kvm']), /ss \(the iproute2 package\) is not installed/);
@@ -626,7 +602,6 @@ describe('install.sh local: the preflight', () => {
         `already has Magnet data in Docker volumes: ${p}_postgres18-data ${p}_vault-init-data\\.`,
       ),
     );
-    // COMPOSE_PROJECT_NAME names the project, as it does for Compose.
     const named = harness();
     named.setVolumes(['mine_postgres18-data', 'mine_minio-data']);
     assertRefused(
@@ -750,11 +725,9 @@ describe('install.sh local: options and upgrades', () => {
 
   test('agent size: a fresh install whose .env was written by env-gen.sh first gets the default 2 vCPUs', () => {
     const h = harness();
-    // The workaround of the first real install: env-gen.sh by hand, then the installer. No volumes yet.
     const gen = h.shell('bash deploy/env-gen.sh --mode local');
     assert.equal(gen.status, 0, gen.stderr);
     assert.doesNotMatch(h.env(), /^FIRECRACKER_VCPUS=/m);
-    // Volumes of another project are no evidence either.
     h.setVolumes(['a2-integ_postgres18-data']);
     const r = h.run(['--no-start'], { MAGNET_HOST_CPUS: '16' });
     assert.equal(r.status, 0, r.stderr);
@@ -1010,7 +983,6 @@ describe('status.sh --local', () => {
 });
 
 describe('install.sh local: stays in step with the Compose files', () => {
-  /** Host ports of the services that start by default (no profile) in a Compose file. */
   function hostPorts(rel) {
     const doc = parse(readFileSync(join(root, rel), 'utf8'));
     const out = [];

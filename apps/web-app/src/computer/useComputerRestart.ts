@@ -7,7 +7,6 @@ import { useMounted } from '../useMounted';
 const HTTP_CONFLICT = 409;
 const HTTP_NOT_FOUND = 404;
 
-/** Plain words for each reason the server refuses a restart with (HTTP 409). */
 export const RESTART_REFUSAL_TEXT: Record<string, string> = {
   restart_input_held:
     'Someone holds the computer or a handoff is pending. Finish or hand back control, then try again.',
@@ -23,34 +22,18 @@ const RESTARTED_SIZE_TEXT = `${RESTARTED_TEXT} The new size applies when it is b
 const NOT_RUNNING_TEXT = 'The computer is not running, so there is nothing to restart.';
 const FAILED_TEXT = "Couldn't restart the computer. Try again.";
 
-/** Result of {@link useComputerRestart}. */
 export interface RestartControl {
-  /** True while the restart request is in flight. */
   restarting: boolean;
-  /** What the last restart did, in plain words; empty before the first one or after a clear. */
   message: string;
-  /**
-   * Asks the server to restart; `confirmStopPrograms` is the user's tick in the box. `isolated`
-   * says the computer is the agent's own, the only kind that has a size to apply.
-   * `resetSystemDisk` boots onto a fresh system disk instead of just restarting.
-   */
   restart: (confirmStopPrograms: boolean, isolated?: boolean, resetSystemDisk?: boolean) => void;
-  /** Forgets the message. */
   clear: () => void;
 }
 
-/** Which computer to restart: one agent's (`api` and `agentId`) or the shared one (no `agentId`). */
 export type RestartTarget =
   { api: ComputerApi; agentId: string } | { api: SharedComputerApi; agentId?: undefined };
 
-/** Options of {@link useComputerRestart}. */
 export type ComputerRestartOptions = RestartTarget & {
-  /** Called after every attempt that reached the server, to read the settings again. */
   onSettled: () => void;
-  /**
-   * Called once the server accepted a restart: the computer is now starting. Gets a callback to
-   * run when the computer is back, which forgets the restart message.
-   */
   onRestarted?: ((onBack: () => void) => void) | undefined;
   onUnauthorized?: (() => void) | undefined;
 };
@@ -63,7 +46,6 @@ function messageFor(error: unknown): string {
   return FAILED_TEXT;
 }
 
-/** Sends the restart to the shared computer or to the agent's, as `options` say. */
 function send(options: RestartTarget, confirmStopPrograms: boolean, reset: boolean) {
   const body = {
     confirm_stop_programs: confirmStopPrograms,
@@ -74,7 +56,6 @@ function send(options: RestartTarget, confirmStopPrograms: boolean, reset: boole
     : options.api.restartComputer(options.agentId, body);
 }
 
-/** Asks for the restart and answers what to tell the user, whatever happened. */
 function attempt(
   options: ComputerRestartOptions,
   confirmStopPrograms: boolean,
@@ -93,13 +74,6 @@ function attempt(
     });
 }
 
-/**
- * Restarts one agent's computer so a stored size applies, or the shared computer (give the shared
- * api and no `agentId`), and keeps what happened as a message. Only the signed-in owner's session
- * can call it; there is no agent-side path.
- * @param options - api, agent (none for the shared computer), the settings reload and the sign-out callback.
- * @returns the restart state and actions.
- */
 export function useComputerRestart(options: ComputerRestartOptions): RestartControl {
   const [state, setState] = useState({ restarting: false, message: '' });
   const latest = useRef(options);
@@ -122,16 +96,6 @@ export function useComputerRestart(options: ComputerRestartOptions): RestartCont
   return { ...state, restart, clear };
 }
 
-/**
- * Reads the settings again when a restart this component started ends, that is when the computer
- * leaves waking for a known state, so the restart shows the size it came back with. An ordinary
- * wake does not read. The state comes from the Computer tab's status poll. The same moment runs the
- * callback the restart handed over, so its message does not outlive the restart.
- * @param state - the computer's state when known.
- * @param refresh - the silent settings read.
- * @param onRestarted - the caller's callback for an accepted restart.
- * @returns the `onRestarted` callback to give {@link useComputerRestart}; it arms the read.
- */
 export function useRestartRefresh(
   state: ComputerViewState | undefined,
   refresh: () => void,

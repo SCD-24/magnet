@@ -1,19 +1,3 @@
--- Owning component: operational-store (runtime schema; additive, idempotent).
--- Refs #45, Refs #118, Refs #123 (F2b). platform-api sends every write of a user secret's host to the
--- model gateway with a generation, and the gateway refuses a write below the generation it stored.
--- The generation was the database clock alone, so a clock that stepped back made every later write
--- of the host (revokes included) look stale until the clock caught up. This table is the counter:
--- one row per (user, host) holding the last generation handed out. The next one is
--- GREATEST(clock in microseconds, last + 1), taken under the host's advisory lock (0169), so it
--- never goes down. It is a row of its own, not a column of runtime.user_secret, because a revoked
--- secret row can be deleted (0123) and the counter must outlive it: the gateway keeps the
--- generation in the host index for good.
--- The row holds ids, a host name and a number: no value, no credential. Row-level security:
--- ENABLE and FORCE, tenant_isolation on user_id = app.user_id for USING and WITH CHECK, as for
--- user_secret (0086). Grants (explicit; nothing to PUBLIC): platform_api_secrets, the role of the
--- routes that write secrets, gets SELECT, INSERT and UPDATE (never DELETE). No other service role
--- gets anything. A user delete removes the rows (runtime.purge_user_dev_settings, below).
--- Forward-only: a defect is fixed by a later migration, never by editing this file.
 SET LOCAL lock_timeout = '5s';
 
 CREATE TABLE IF NOT EXISTS runtime.user_secret_host_generation (
@@ -34,7 +18,6 @@ CREATE POLICY tenant_isolation ON runtime.user_secret_host_generation
 REVOKE ALL ON runtime.user_secret_host_generation FROM PUBLIC;
 GRANT SELECT, INSERT, UPDATE ON runtime.user_secret_host_generation TO platform_api_secrets;
 
--- User delete: the body of 0330 plus the user's host generation counters.
 CREATE OR REPLACE FUNCTION runtime.purge_user_dev_settings()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER

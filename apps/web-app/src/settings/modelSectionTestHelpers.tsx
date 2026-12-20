@@ -23,7 +23,6 @@ export const AGENT: Agent = {
   model_id: null,
 };
 
-/** Mock API with a successful catalogue. */
 export function makeApi() {
   return {
     listModels: jest.fn().mockResolvedValue(readFixture('list-models.ok.json')),
@@ -32,7 +31,6 @@ export function makeApi() {
   };
 }
 
-/** Renders ModelSection with mock callbacks. */
 export function setup(api = makeApi(), agent: Agent = AGENT) {
   const onUnauthorized = jest.fn();
   const onAgentChanged = jest.fn();
@@ -47,12 +45,10 @@ export function setup(api = makeApi(), agent: Agent = AGENT) {
   return { api, onUnauthorized, onAgentChanged };
 }
 
-/** Reads an agent fixture. */
 export function fixtureAgent(name: string): Agent {
   return readFixture(name) as Agent;
 }
 
-/** Opens the combobox and clicks the option for an encoded pin. */
 export async function pick(value: string) {
   const select = await screen.findByRole('combobox', { name: 'Model' });
   fireEvent.focus(select);
@@ -62,12 +58,10 @@ export async function pick(value: string) {
   return select;
 }
 
-/** Clicks Save model. */
 export function save(): void {
   fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
 }
 
-/** An ApiError built from a fixture body. */
 export function reject(status: number, name: string): ApiError {
   return new ApiError(status, 'unknown', '', readFixture(name));
 }

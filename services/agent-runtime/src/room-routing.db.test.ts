@@ -46,7 +46,6 @@ describe.skipIf(!DATABASE_URL)('room turn-taking against postgres', () => {
           [roomId, userId, id],
         );
       }
-      // Only the outsider is named: no member is, so the members that wake on all messages wake.
       const mentions = ['outsider'];
       const payload = JSON.stringify({ threadId: roomId, text: 'hello room', mentions });
       await c.query(
@@ -73,7 +72,6 @@ describe.skipIf(!DATABASE_URL)('room turn-taking against postgres', () => {
       const sub = createSubscriber({
         pool: scopePoolToTenant(runtime, userId),
         listenClientFactory: () => Promise.reject(new Error('unused')),
-        // Only this tenant's agents exist: foreign events of a fresh cursor are skipped (#192).
         agents: scopeAgentsToTenant(userId, {
           getAgent: vi.fn().mockResolvedValue({ id: agentIds[0], definitionVersion: '1' }),
           resolveHandle: vi.fn((r: { handle: string }) =>
@@ -95,7 +93,6 @@ describe.skipIf(!DATABASE_URL)('room turn-taking against postgres', () => {
           'SELECT owner_agent_id, correlation_id FROM runtime.task WHERE source_event_id = $1 ORDER BY owner_agent_id',
           [eventId],
         );
-        // runtime_service reads other tenants' events of the 8 runtime_subscriber_read types; scope.
         const e = await c.query<{ type: string; payload: Record<string, unknown> }>(
           `SELECT type, payload FROM event_log.event
            WHERE user_id = $1 AND type LIKE 'room.%' ORDER BY type`,
@@ -108,7 +105,6 @@ describe.skipIf(!DATABASE_URL)('room turn-taking against postgres', () => {
         [...agentIds].slice(0, WAKE_CAP).sort(),
       );
       expect(new Set(tasks.map((t) => t.correlation_id))).toEqual(new Set([eventId]));
-      // Reprocessing the event wrote each room.* event once.
       expect(events.map((e) => e.type)).toEqual(['room.mention_ignored', 'room.wake_capped']);
       expect(events[1]?.payload).toMatchObject({
         roomId,

@@ -1,14 +1,4 @@
 #!/usr/bin/env bash
-# Seeds the dev-mode Vault of the kind smoke test with throw-away test material for every Vault
-# path the chart reads: service secretEnv, mTLS (magnet/<svc>/tls), secretFiles (policy-guard
-# signing keys) and the db-bootstrap roles path. Paths and keys come from deploy/services.yaml and
-# deploy/helm/magnet/values.yaml via node, so they cannot drift from the chart. Role and password
-# names come from infra/postgres/init/01-databases.sh. magnet/postgres/admin is written by the
-# tofu smoke root (modules/postgres) and is only checked here, never overwritten.
-# Usage: VAULT_TOKEN=<dev root token> deploy/ci/seed-vault.sh
-# Needs: kubectl, curl, jq, openssl, node + `pnpm install` (yaml package).
-# Env: VAULT_K8S_NAMESPACE (vault), VAULT_K8S_SERVICE (vault), VAULT_LOCAL_PORT (8200),
-#      PG_HOST (magnet-pg-rw.magnet-data.svc). Every generated value is ::add-mask::ed.
 set -euo pipefail
 umask 077
 

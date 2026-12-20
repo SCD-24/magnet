@@ -38,10 +38,7 @@ describe('cross-service src import rule', () => {
     return result.messages.map((m) => m.ruleId ?? '');
   }
 
-  /** Time allowed for the one-off ESLint warm-up. */
   const WARMUP_TIMEOUT_MS = 30_000;
-  // ESLint's first lintText pays a cold start (config + plugin load) that can
-  // exceed vitest's 5s default under the parallel set-check harness; warm it once.
   beforeAll(async () => {
     await ruleIds('services/platform-api/src/warmup.ts', OWN);
   }, WARMUP_TIMEOUT_MS);

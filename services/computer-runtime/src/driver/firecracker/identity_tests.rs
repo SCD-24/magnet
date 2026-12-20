@@ -1,6 +1,3 @@
-//! Tests of `identity.rs`: the minted leaf, the config drive's contents and expiry record, its
-//! place among the drives, and restores of snapshots taken with and without it.
-
 use std::collections::HashMap;
 use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
@@ -20,8 +17,6 @@ use crate::driver::host_tools::LinuxHostTools;
 use crate::driver::{ColdBootReason, Observe, Restored, VmDriver, VmmState};
 use crate::machine::VmKind;
 
-/// Writes a throwaway issuer CA (`issuer-ca.pem`, `issuer-ca.key`) and a trust bundle
-/// (`bundle.pem`, the CA itself) into `dir`, and names them in `env`.
 pub(crate) fn issuer_files(dir: &Path, env: &mut HashMap<&'static str, String>) {
     let key = KeyPair::generate().unwrap();
     let cert = ca_params("test issuer").self_signed(&key).unwrap();
@@ -36,7 +31,6 @@ pub(crate) fn issuer_files(dir: &Path, env: &mut HashMap<&'static str, String>) 
     }
 }
 
-/// Parameters of an unconstrained CA named `cn`.
 fn ca_params(cn: &str) -> CertificateParams {
     let mut params = CertificateParams::new(vec![]).unwrap();
     params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
@@ -44,7 +38,6 @@ fn ca_params(cn: &str) -> CertificateParams {
     params
 }
 
-/// The output of `debugfs -R <request>` on the ext4 image `image`.
 fn debugfs(image: &Path, request: &str) -> String {
     let out = std::process::Command::new("debugfs")
         .args(["-R", request])
@@ -55,7 +48,6 @@ fn debugfs(image: &Path, request: &str) -> String {
     String::from_utf8(out.stdout).unwrap()
 }
 
-/// The `PUT /drives/*` bodies the stand-in API received, in order.
 fn drives(seen: &Seen) -> Vec<serde_json::Value> {
     let seen = seen.lock().unwrap();
     let puts = seen.iter().filter(|r| r.starts_with("PUT /drives/"));
@@ -70,7 +62,6 @@ fn a_minted_leaf_is_the_vm_for_thirty_days_with_a_new_key_each_time() {
     issuer_files(dir.path(), &mut env);
     let read = |var: &str| std::fs::read_to_string(&env[var]).unwrap();
     let (ca_pem, ca_key) = (read("VM_ISSUER_CA_CERT"), read("VM_ISSUER_CA_KEY"));
-    // 1_800_000_000 seconds after the epoch.
     let now = UNIX_EPOCH + Duration::from_hours(500_000);
     let id = mint(&ca_pem, &ca_key, ID, now + Duration::from_millis(250)).unwrap();
     let again = mint(&ca_pem, &ca_key, ID, now).unwrap();
@@ -168,8 +159,6 @@ async fn the_config_drive_holds_the_identity_and_no_staging_is_left() {
     );
 }
 
-/// An own-computer VM's env also names its agent (the sync's agent for pulls and unattributed
-/// writes); an id that could add a line to the file is refused and nothing is written.
 #[tokio::test]
 async fn the_env_names_the_agent_of_an_own_computer_vm_and_refuses_a_bad_id() {
     let env = env();
@@ -192,8 +181,6 @@ async fn the_env_names_the_agent_of_an_own_computer_vm_and_refuses_a_bad_id() {
     assert!(!l.config_drive().exists());
 }
 
-/// The env names the ids the guest's vm-daemon syncs as: a shared VM its user and VM, an
-/// own-computer VM also its agent as the sync's default agent.
 #[test]
 fn vm_daemon_reads_the_sync_ids_from_the_env() {
     let shared = spec(ID);
@@ -212,9 +199,6 @@ fn vm_daemon_reads_the_sync_ids_from_the_env() {
     }
 }
 
-/// With an intermediate issuer under the bundle's root (as tls-init issues `vm-issuer` under the
-/// dev CA), the drive's `tls.crt` is the leaf then the issuer, and that chain verifies against
-/// the drive's bundle.
 #[tokio::test]
 async fn the_drive_certificate_chains_to_the_bundle_root() {
     let mut env = env();
@@ -299,10 +283,6 @@ async fn a_cold_boot_attaches_rootfs_workspace_the_read_only_config_drive_then_s
     server.abort();
 }
 
-/// A cold boot configures the VMM through an allow-list of API calls (machine, kernel, drives,
-/// vsock, start) and never a network interface: the guest's only way out is the vsock relays.
-/// A call outside the list, `PUT /network-interfaces/*` above all, fails this test, so adding a
-/// network card needs this list (and its security review) to change with it.
 #[tokio::test]
 async fn a_cold_boot_configures_no_network_interface() {
     let env = env();
@@ -346,8 +326,6 @@ async fn a_cold_boot_configures_no_network_interface() {
     server.abort();
 }
 
-/// A snapshot whose identity is not due restores over the config drive and expiry record as
-/// they are: nothing is minted, since the restored daemon keeps the certificate it booted with.
 #[tokio::test]
 async fn a_restore_keeps_the_config_drive_and_mints_nothing() {
     let env = env();
@@ -375,9 +353,6 @@ async fn a_restore_keeps_the_config_drive_and_mints_nothing() {
     server.abort();
 }
 
-/// A snapshot that does not name the config drive (taken before it existed), or whose drive is
-/// gone, is refused before any VMM is launched; the restore then cold-boots the VM with a fresh
-/// config drive, keeping the workspace volume and dropping the snapshot.
 #[tokio::test]
 async fn a_snapshot_without_its_config_drive_cold_boots() {
     for drive_gone in [false, true] {
@@ -418,8 +393,6 @@ async fn a_snapshot_without_its_config_drive_cold_boots() {
     }
 }
 
-/// With no VM CA configured the drive has no `magnet-ca.crt`; with one, it holds the
-/// certificate (0644) and nothing else of the configured file, never its private key.
 #[tokio::test]
 async fn the_vm_ca_certificate_is_staged_only_when_configured_and_never_a_key() {
     let mut env = env();
@@ -442,7 +415,6 @@ async fn the_vm_ca_certificate_is_staged_only_when_configured_and_never_a_key() 
     let cert = ca_params("vm ca").self_signed(&key).unwrap().pem();
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("vm-ca.pem");
-    // A key after the certificate: the config accepts neither, and staging re-checks.
     std::fs::write(&source, format!("{cert}{}", key.serialize_pem())).unwrap();
     env.cfg.issuer.vm_ca_cert = Some(source.clone());
     let err = build(env.cfg.clone()).await.unwrap_err();
@@ -460,9 +432,6 @@ async fn the_vm_ca_certificate_is_staged_only_when_configured_and_never_a_key() 
     assert!(!debugfs(&drive, "cat /magnet-ca.crt").contains("PRIVATE KEY"));
 }
 
-/// With no extra CAs configured the drive has no `extra-ca.crt` and `magnet-ca.crt` is staged as
-/// before; with a file of two CAs and a key, staging is refused; with two CAs alone the drive
-/// holds exactly both certificates (0644) and `magnet-ca.crt` is unchanged.
 #[tokio::test]
 async fn the_extra_cas_are_staged_only_when_configured_and_never_a_key() {
     let mut env = env();
@@ -495,7 +464,6 @@ async fn the_extra_cas_are_staged_only_when_configured_and_never_a_key() {
         .map(|(cn, key)| ca_params(cn).self_signed(key).unwrap().pem());
     let source = dir.path().join("extra-ca.pem");
     env.cfg.issuer.extra_ca_certs = Some(source.clone());
-    // A key after the certificates: the config accepts neither, and staging re-checks.
     std::fs::write(
         &source,
         format!("{first}{second}{}", keys[0].serialize_pem()),
@@ -516,9 +484,6 @@ async fn the_extra_cas_are_staged_only_when_configured_and_never_a_key() {
     assert_eq!(debugfs(&drive, "cat /magnet-ca.crt"), magnet_ca);
 }
 
-/// The issuer certificate and the trust bundle are copied to the drive from the host's files,
-/// but only their certificates: text around them is dropped, and a file that holds a key, or
-/// anything that is not a certificate, makes the build fail with nothing left on the drive path.
 #[tokio::test]
 async fn only_certificates_of_the_issuer_and_bundle_files_reach_the_drive() {
     let env = env();
@@ -539,7 +504,6 @@ async fn only_certificates_of_the_issuer_and_bundle_files_reach_the_drive() {
     let bundle_file = env.cfg.issuer.bundle.clone();
     let issuer_file = env.cfg.issuer.cert.clone();
 
-    // Text around the certificates is dropped, so none of it reaches the guest.
     std::fs::write(
         &bundle_file,
         format!("# comment\n{cert_pem}\ntrailing text\n"),
@@ -563,7 +527,6 @@ async fn only_certificates_of_the_issuer_and_bundle_files_reach_the_drive() {
     }
     let before = debugfs(&drive, "cat /tls.key");
 
-    // A key in either file refuses the build: the drive is left as it was, with no staging.
     for (file, what) in [
         (&bundle_file, "trust bundle"),
         (&issuer_file, "issuer CA certificate"),

@@ -20,7 +20,6 @@ import { createTask, insertDelegatedTask } from './routing.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { handleWakeFired } from './wake-fired-subscriber.js';
 
-/** Ids that sort in creation order even within one millisecond: replay is oldest first by id. */
 const ulid = monotonicFactory();
 
 const DATABASE_URL = process.env['DATABASE_URL'];
@@ -28,10 +27,6 @@ const TIMEOUT_MS = 30_000;
 
 type Start = (n: string, o: { args: [ChannelTaskInput] }) => Promise<void>;
 
-/**
- * A user pause of a room (room.paused with no room.pause_resumed) holds every wake into the room
- * at the task insert: room.wake_held, no task. Its resume replays each held source event once.
- */
 describe.skipIf(!DATABASE_URL)('room pause: held wakes and their replay (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -62,7 +57,6 @@ describe.skipIf(!DATABASE_URL)('room pause: held wakes and their replay (postgre
       return { id, user_id: userId, payload: body, type } as EventRow & { type: string };
     });
 
-  /** A room with a user pause in force; returns the room and the pause id. */
   const pausedRoom = async (room = ulid()) => {
     const pause = ulid();
     const body = { roomId: room, threadId: room, correlationId: pause, source: 'user' };
@@ -92,7 +86,6 @@ describe.skipIf(!DATABASE_URL)('room pause: held wakes and their replay (postgre
       return r.rows.length;
     });
 
-  /** A previous task in `room` whose task.created names it: the thread the computer events wake into. */
   const previousTaskIn = async (room: string, owner = agentId): Promise<string> => {
     const row = { id: ulid(), user_id: userId, payload: {} };
     const payload = {
@@ -166,7 +159,6 @@ describe.skipIf(!DATABASE_URL)('room pause: held wakes and their replay (postgre
           .map((sourceEventId) => ({ roomId: room, pauseId: pause, sourceEventId, agentId })),
       );
       expect(deps.temporal.workflow.start).not.toHaveBeenCalled();
-      // Resume, so the later tests start from an open room: the logged sources are replayed.
       await handlePauseResumed(deps, await resumeOf(room, pause));
       for (const id of [keep.id, fired.id, restored.id]) expect(await tasksOf(id)).toBe(1);
     },
@@ -285,7 +277,6 @@ describe.skipIf(!DATABASE_URL)('room pause: held wakes and their replay (postgre
         order.push(o.args[0].sourceEventId);
         return Promise.resolve();
       };
-      // The agent was deactivated while the room was paused: no active version any more.
       const getAgent = vi.fn((q: { agentId: string }) =>
         Promise.resolve({ id: q.agentId, definitionVersion: q.agentId === lost ? '' : '1' }),
       );

@@ -8,7 +8,6 @@ const LABELS: Record<HistoryStatus, string> = {
   error: 'Retry',
 };
 
-/** When the button goes while focused, focus moves to the chat history around it. */
 function useFocusHandOff(): RefObject<HTMLButtonElement | null> {
   const button = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -21,13 +20,6 @@ function useFocusHandOff(): RefObject<HTMLButtonElement | null> {
   return button;
 }
 
-/**
- * The control above the oldest shown message that loads the previous page. One button for every
- * state, so keyboard focus survives loading and a failure.
- * @param props - the thread's older history.
- * @param props.previous - its load status and the load, which is also its Retry.
- * @returns the button, with the error above it after a failed load.
- */
 export function PreviousPagesControl({ previous }: { previous: PreviousPages }) {
   const { status, load } = previous;
   const button = useFocusHandOff();
@@ -39,7 +31,6 @@ export function PreviousPagesControl({ previous }: { previous: PreviousPages }) 
           Could not load previous messages.
         </p>
       )}
-      {/* aria-disabled, not disabled: a disabled button would drop keyboard focus. */}
       <button
         type="button"
         className="button button-sm"

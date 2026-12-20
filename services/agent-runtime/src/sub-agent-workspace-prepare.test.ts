@@ -31,7 +31,6 @@ const LIMITS =
 const COMMIT =
   ' Commit your work on that branch. Do not push it, do not switch branches and do not detach HEAD.';
 
-/** The child's first text as prepareSubAgent builds it: the brief framed as untrusted data. */
 const FRAMED = frameAgentMessage({
   ...{ senderAgentId: AGENT, hop: 0, text: 'build it' },
   kind: 'sub_agent_brief',
@@ -45,7 +44,6 @@ const input: PrepareSubAgentWorkspaceInput = {
   },
 };
 
-/** A sub-agent row as prepareSubAgent writes one for an isolated spawn. */
 const pendingRow = {
   ...{ id: SUB, agent_id: AGENT, isolation: 'workspace', workspace_state: 'pending' },
   ...{ workspace_path: null, workspace_kind: null, workspace_branch: null },

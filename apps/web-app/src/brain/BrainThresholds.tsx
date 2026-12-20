@@ -5,13 +5,10 @@ import { SettingsSection } from '../settings/SettingsPage';
 import type { BrainData, Context } from './brainState';
 import { thresholdLabel } from './thresholdLabels';
 
-/** Shown when a lock or unlock fails without a reason from the server. */
 export const THRESHOLD_FAILED = 'That did not work. Try again.';
-/** Shown when the typed lock value is not a number. */
 export const NOT_A_NUMBER = 'Enter a number.';
 const COLUMNS = ['Setting', 'Value', 'Floor', 'Ceiling', 'Lock'];
 
-/** The server's own words for a failure, else a plain line. */
 function errorText(error: unknown): string {
   if (error instanceof ApiError) {
     const body = error.body as { message?: unknown } | null;
@@ -25,7 +22,6 @@ interface RowProps {
   ctx: Context;
 }
 
-/** The change a row performs; errors stay with the row. */
 function useRowActions({ row, ctx }: RowProps) {
   const [error, setError] = useState('');
   const [typing, setTyping] = useState<string | null>(null);
@@ -97,10 +93,6 @@ function RowButton({ label, text, onClick }: RowButtonProps) {
   );
 }
 
-/**
- * One lock control per row: a toggle button whose pressed state is the lock. Pressing it on a
- * locked row unlocks; on an unlocked row it opens the lock editor at the current value.
- */
 function LockToggle({ row, actions }: { row: BrainThreshold; actions: Actions }) {
   const label = thresholdLabel(row.name);
   return (
@@ -169,10 +161,8 @@ function ChangeLog({ changes }: { changes: BrainThresholdChange[] }) {
   );
 }
 
-/** The sideways scroll area; focusable so keyboard users can scroll it at narrow widths. */
 function ScrollArea({ children }: { children: ReactNode }) {
   return (
-    // A scrollable region must be reachable by keyboard.
     <div
       className="settings-table-scroll"
       role="region"
@@ -209,12 +199,6 @@ function Table({ rows, ctx }: { rows: BrainThreshold[]; ctx: Context }) {
   );
 }
 
-/**
- * The brain's tunable numbers with their safe range, a lock per number and the recent changes.
- * Nothing shows when the api has no threshold calls or the numbers could not be read.
- * @param props - the loaded data and the page context.
- * @returns the section, or nothing.
- */
 export function Thresholds({ data, ctx }: { data: BrainData; ctx: Context }) {
   const { thresholds, thresholdChanges } = data;
   if (thresholds === undefined || !ctx.api.lockThreshold || !ctx.api.unlockThreshold) return null;

@@ -9,13 +9,11 @@ import { matchQuickSwitcher, type MatchInput, type SwitcherResult } from './quic
 
 const ANNOUNCE_DELAY_MS = 250;
 
-/** Count text for the live region. */
 function countText(count: number): string {
   if (count === 0) return 'No results';
   return count === 1 ? '1 result' : `${count} results`;
 }
 
-/** Announcement text, updated only after the query has been still for a moment. */
 function useAnnouncement(count: number, query: string): string {
   const [text, setText] = useState('');
   useEffect(() => {
@@ -25,7 +23,6 @@ function useAnnouncement(count: number, query: string): string {
   return text;
 }
 
-/** State of {@link useQuickSwitcherState}. */
 export interface QuickSwitcherState {
   query: string;
   changeQuery: (query: string) => void;
@@ -37,12 +34,6 @@ export interface QuickSwitcherState {
   choose: (index: number) => void;
 }
 
-/**
- * Query, active option, matches and choosing of the quick switcher.
- * @param data - the matcher input without the query.
- * @param handlers - callbacks a choice triggers.
- * @returns the state.
- */
 export function useQuickSwitcherState(
   data: Omit<MatchInput, 'query'>,
   handlers: ChooseHandlers,

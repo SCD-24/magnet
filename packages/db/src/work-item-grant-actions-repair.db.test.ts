@@ -20,7 +20,6 @@ const FORCED_SQL = `SELECT relname, relforcerowsecurity AS forced FROM pg_class 
   ('registry.agent'::regclass, 'registry.agent_definition'::regclass,
    'policy."grant"'::regclass) ORDER BY relname`;
 
-/** Seeds one agent of `owner` with one definition and grants as [tool_id, mode, actions]. */
 async function seed(
   c: pg.Client,
   spec: unknown,
@@ -86,7 +85,6 @@ describe.skipIf(!dbUrl)('work_item grant actions repair migration 0288 (integrat
     planTx(async (c) => {
       const agent = await seed(c, { ...BASE, tools: [FILES, NO_ACTIONS] });
       await apply(c, BACKFILL);
-      // The defect: 0284 gave the entry without actions the seven actions.
       expect(await grants(c, agent)).toEqual([wi('allow', SEVEN)]);
       await apply(c, REPAIR);
       expect(await grants(c, agent)).toEqual([wi('allow', [])]);

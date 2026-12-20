@@ -3,20 +3,15 @@ import type { CapLogger } from './agent-message-dropped.js';
 import { COMPUTER_SETTINGS_TIMEOUT_MS } from './context-environment.js';
 import type { ComputerSettingsClient } from './context-environment.js';
 
-/** Dependencies of the root gate. */
 export interface RootGateDeps {
-  /** computer-runtime client; unset means the setting cannot be read, so root is not offered. */
   computerRuntime?: Pick<ComputerSettingsClient, 'getComputerSettings'>;
-  /** Receives computer.root_disabled warnings. */
   logger?: CapLogger;
 }
 
-/** Action suffix of the shell-as-root computer tool. */
 const EXEC_ROOT_SUFFIX = ':exec_root';
 
 const isExecRoot = (t: AgentTool): boolean => t.toolRef.endsWith(EXEC_ROOT_SUFFIX);
 
-/** Whether the agent's root_enabled setting is true; false when unreadable, unset or missing. */
 async function rootEnabled(
   deps: RootGateDeps,
   ids: { userId: string; agentId: string },
@@ -32,11 +27,6 @@ async function rootEnabled(
   }
 }
 
-/**
- * Drops the exec_root tool unless the agent's root_enabled setting is true (read only when the
- * tools include exec_root). Fails closed: an unreadable setting or missing client hides it.
- * Other computer actions are unaffected.
- */
 export async function withoutUnenabledRoot(
   deps: RootGateDeps,
   tools: AgentTool[],

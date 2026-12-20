@@ -1,6 +1,3 @@
-//! Room delegation end to end (DB-gated on `DATABASE_URL`): in a room the current lead may
-//! delegate to any other current member without `can_delegate_to`; nobody else in the room may,
-//! the delegate may not delegate again, and 1:1 delegation is unchanged.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -17,7 +14,6 @@ const NOT_LEAD: &str = "room_delegate_not_lead";
 const NOT_MEMBER: &str = "room_delegate_not_member";
 const DEPTH_EXCEEDED: &str = "room_delegation_depth_exceeded";
 
-/// `seed`'s agent delegates to `to`.
 async fn delegate(h: &Harness, seed: &Seed, to: &str) -> ActionOutcome {
     let req = delegation(seed, to, false);
     propose_action(&h.deps, &seed.agent, req).await.unwrap()
@@ -27,8 +23,6 @@ fn verdict(out: &ActionOutcome) -> (Outcome, &str) {
     (out.outcome(), out.reason.as_str())
 }
 
-/// A room led by its first agent, a harness whose agents may delegate to nobody, and the lead's
-/// task in the room.
 async fn led_room() -> Option<(Room, Harness, Seed)> {
     let pool = connect().await?;
     let room = Room::new(pool.clone()).await;

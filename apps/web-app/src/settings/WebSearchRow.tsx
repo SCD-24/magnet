@@ -3,7 +3,6 @@ import { ConfirmRemove } from './ConfirmRemove';
 import { KeyEntry, KeyOpener, KeyRow, RowStatus, useKeyEntry, type KeyEntryState } from './KeyRow';
 import type { ModelProviders } from './useModelProviders';
 
-/** Where a user gets a Brave Search API key. */
 export const BRAVE_KEY_URL = 'https://brave.com/search/api/';
 
 const KEY_ID = 'web-search-key';
@@ -109,7 +108,6 @@ function BraveRow(props: RowProps) {
   );
 }
 
-/** The status text: hidden once a confirmation opens, shown again when the status changes. */
 function useStatusText(status: string) {
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
@@ -118,13 +116,6 @@ function useStatusText(status: string) {
   return { text: hidden ? '' : status, hide: () => setHidden(true) };
 }
 
-/**
- * The user's Brave Search key: on or off, save or replace the key, remove it (after asking), and
- * where to get one. Renders nothing while the deployment has no search provider (or before the
- * first load).
- * @param props - the model providers state.
- * @returns the section, or null.
- */
 export function WebSearchRow({ mp }: { mp: ModelProviders }) {
   const status = useStatusText(mp.webStatus);
   const web = mp.webSearch;

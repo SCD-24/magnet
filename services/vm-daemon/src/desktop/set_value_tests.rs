@@ -1,6 +1,3 @@
-//! Tests of `set_value`: its arguments, the helper it runs, its result and named errors, and
-//! (with a stand-in AT-SPI) the helper's `Value`, `Selection` and `EditableText` paths.
-
 use std::process::Command;
 
 use serde_json::{json, Value};
@@ -11,9 +8,6 @@ use super::session_tests::{healthy_host, running, strings, AGENT};
 use super::set_value::{parse, SetValue, SET_VALUE_TIMEOUT};
 use crate::error::DesktopError;
 
-/// A stand-in `pyatspi` and a fresh desktop: an active frame "Shop" holding a slider (0..100),
-/// a combo box whose popup list selects "Red" or "Blue", an entry holding "hello", a password
-/// field and a label, each 10x10 along y = 0.
 const FAKE_ATSPI: &str = r#"
 import sys, types
 SHOWING, ACTIVE, FOCUSED = 1, 2, 3
@@ -69,8 +63,6 @@ sys.modules["pyatspi"] = types.SimpleNamespace(
     Registry=types.SimpleNamespace(getDesktop=lambda i: [FRAMES]))
 "#;
 
-/// Runs `body` with `python3` after the helper's mode definitions (not its dispatch) and the
-/// stand-in AT-SPI; returns the JSON `body` prints.
 pub(super) fn run_helper_defs(body: &str) -> Value {
     let defs = UI_TREE_SCRIPT.split("\nMODES = ").next().unwrap();
     let script = format!("{FAKE_ATSPI}\n{defs}\n{body}\n");

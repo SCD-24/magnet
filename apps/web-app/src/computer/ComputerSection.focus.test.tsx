@@ -30,7 +30,6 @@ async function settle(): Promise<void> {
   });
 }
 
-/** A section that is watching and then taken over, with the stream's handlers captured. */
 async function drive() {
   const setControl = jest.fn<Promise<ComputerControlResponse>, [string, unknown]>();
   setControl.mockResolvedValueOnce({

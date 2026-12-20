@@ -13,7 +13,6 @@ import {
 const DECIDE_PATH = /^\/v1\/plans\/([^/]+)\/standards\/decide$/;
 const STATUS_UNPROCESSABLE = 422;
 
-/** The plan a route names, as far as the decide route reads and changes it. */
 export interface StandardsPlan {
   standards?: PlanDetail['standards'];
 }
@@ -26,7 +25,6 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-/** Decides the repository file's standards at the hash named and answers the plan. */
 async function decide<T extends StandardsPlan>(
   ctx: { req: IncomingMessage; res: ServerResponse; answer: (plan: T) => unknown },
   plan: T | undefined,
@@ -45,15 +43,6 @@ async function decide<T extends StandardsPlan>(
   sendJson(res, STATUS_OK, answer(plan));
 }
 
-/**
- * Serves the standards decision like platform-api: POST /v1/plans/:id/standards/decide {sha256,
- * approve} (200 PlanDetail with the repository file applied or rejected; 404 plan_not_found or
- * standards_none, the latter for a plan with no repository file, as the seeded ones are; 409
- * standards_changed for another hash; 422 invalid_body).
- * @param find - finds a plan by id.
- * @param answer - the PlanDetail of a plan.
- * @returns a handler that is true when the route belongs to the standards.
- */
 export function handlePlanStandards<T extends StandardsPlan>(
   find: (planId: string) => T | undefined,
   answer: (plan: T) => unknown,

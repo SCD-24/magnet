@@ -1,8 +1,3 @@
-//! `GrantRunDestinations`: the run grants a user writes from the pre-flight, before any ask. The
-//! rules are those of `approval_scope.rs`: one agent and one run, both taken from the Guard's own
-//! lookup of the task, exact hosts, enforce mode only. It names no risk class because the gate never
-//! lets a high-risk action use a grant (`eval::gate::grant_counts`), so step-up is never bypassed.
-
 use std::collections::BTreeSet;
 
 use guard_proto::guard::v1::{
@@ -19,10 +14,8 @@ use super::Deps;
 use crate::config::{GateMode, RUN_GRANT_TTL_SECS};
 use crate::store::{self, NewRunGrant, Store};
 
-/// The most a bundle holds; keeps a request and its transaction small.
 const MAX_HOSTS: usize = 200;
 
-/// The one agent and one run a request reaches.
 struct RunScope {
     agent_id: String,
     run_id: String,
@@ -43,7 +36,6 @@ async fn checked_hosts(d: &Deps, hosts: &[String]) -> Result<Vec<String>, Status
     Ok(out.into_iter().collect())
 }
 
-/// The task's agent and live run, by the Guard's own lookup. Another user's task reads as unknown.
 async fn run_scope(d: &Deps, actor: &Actor, task_id: &str) -> Result<RunScope, Status> {
     let found = d.store.task_principal(task_id).await;
     let task = found.map_err(|e| store_err(&e))?;
@@ -67,7 +59,6 @@ async fn run_scope(d: &Deps, actor: &Actor, task_id: &str) -> Result<RunScope, S
     Ok(RunScope { agent_id, run_id })
 }
 
-/// Stores one grant and its audit event in `tx`.
 async fn write_grant(
     tx: &mut store::Tx,
     ids: (&str, &str),
@@ -92,7 +83,6 @@ async fn write_grant(
     store::insert_event(tx, event, EVENT_RUN_GRANTED, &payload).await
 }
 
-/// Writes every grant and its audit event, all or nothing.
 async fn write_grants(
     d: &Deps,
     user_id: &str,
@@ -107,8 +97,6 @@ async fn write_grants(
     tx.commit().await
 }
 
-/// Grants `req.hosts` to the agent and run of `req.task_id`. Outside enforce the gate has no effect
-/// and a grant would change what the egress proxy answers, so it is refused.
 pub async fn grant_run_destinations(
     d: &Deps,
     req: GrantRunDestinationsRequest,

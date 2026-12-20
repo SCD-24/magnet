@@ -6,7 +6,6 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationsDir, MIGRATION_LOCK_KEY } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
-/** 0336 sets the rule text; 0337 then moves one string of the request schema (only_this_agent). The row ends equal to the contract. */
 const MIGRATIONS = ['0336_secrets_window_rule_text.sql', '0337_secrets_no_ticks_no_agents.sql'];
 const SYSTEM_USER = '00000000000000000000000000';
 const ROW = `SELECT description, schema, risk_classes FROM tools.tool_version

@@ -22,7 +22,6 @@ const STORED_SQL =
 
 describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', () => {
   const admin = new pg.Pool({ connectionString: dbUrl });
-  // The worker's own role cannot touch the secret table; the executor switches role itself.
   const worker = new pg.Pool({ connectionString: dbUrl });
   worker.on('connect', (c) => void c.query('SET ROLE agent_worker_writer'));
   const seededUsers: string[] = [];
@@ -38,7 +37,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
     }
   });
 
-  /** A fresh user with one agent, and runners for its tool calls. */
   async function seed() {
     const [userId, agentId] = [ulid(), ulid()] as const;
     seededUsers.push(userId);
@@ -161,7 +159,6 @@ describe.skipIf(!process.env['DATABASE_URL'])('executeSecrets (integration)', ()
   it('maps the trigger conflict of a lost race to the named text', async () => {
     const s = await seed();
     await s.run('request', { ...REQUEST, path_prefixes: ['/repos/o/r'] });
-    // Racing writer: its pre-check saw nothing, so only the trigger can refuse it.
     const raced = withUserContext(admin, s.userId, async (c) => {
       await insertSecretRequest(c, {
         userId: s.userId,

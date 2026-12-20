@@ -126,7 +126,6 @@ describe('computer first-party tool', () => {
     for (const bad of ['', 'Upper', 'a_b', 'a b', 'a.b', 'x'.repeat(41)]) {
       expect(re.test(bad)).toBe(false);
     }
-    // No other action takes it: the Guard refuses with_secret on them.
     const others = Object.entries((seed?.schema as { actions: Record<string, Exec> }).actions)
       .filter(([name]) => name !== 'exec')
       .filter(([, a]) => 'with_secret' in a.input_schema.properties);

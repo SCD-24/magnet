@@ -6,11 +6,6 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 
-/**
- * Kubernetes install: the `magnet-keycloak-realm` ConfigMap carries the realm import with the dev origin
- * http://localhost:5173 replaced by the ingress origin, so a first install needs no admin-console step. Reads
- * `helm template` output only; no Keycloak imports anything here.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const DEV_ORIGIN = 'http://localhost:5173';
@@ -28,12 +23,10 @@ const BASE = [
   'temporal.server.image.tag=ci',
   '--set',
   'global.requireDigest=false',
-  // Production services need an https issuer when the ingress is off or has no TLS.
   '--set',
   'keycloak.externalUrl=https://sso.example.com/auth',
 ];
 
-/** The realm JSON the ConfigMap would hand to Keycloak. */
 function realm(...args: string[]): string {
   const res = spawnSync(
     'helm',
@@ -111,7 +104,6 @@ describe('ingress host values are host names', () => {
     'localhost',
   ];
 
-  // A values file, not --set: helm's --set splits a value at its commas.
   let dir = '';
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), 'helm-host-'));

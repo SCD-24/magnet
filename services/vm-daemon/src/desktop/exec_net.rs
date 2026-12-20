@@ -1,6 +1,3 @@
-//! Registry access: units that may reach only the package registries, through a per-agent
-//! network namespace and its relay.
-
 use std::path::Path;
 
 use super::input::{bad_input, user_name};
@@ -11,7 +8,6 @@ use crate::registry_net::Namespaces;
 use crate::sync::safe_fs;
 use crate::transport::Transport;
 
-/// The package cache folders a registries unit may write, relative to the agent's home.
 const CACHE_DIRS: [&str; 8] = [
     ".npm",
     ".cache",
@@ -22,12 +18,8 @@ const CACHE_DIRS: [&str; 8] = [
     ".m2",
     ".gradle/caches",
 ];
-/// Makes each positional argument a folder (mode 0700, parents included) when it is missing. A
-/// folder that cannot be made is left to the check that follows.
 const MAKE_DIRS_SCRIPT: &str =
     "umask 077; for d do /bin/mkdir -p -- \"$d\" 2>/dev/null; done; exit 0";
-/// The `setpriv` flags after the uid and gid, up to the script: no supplementary groups, no new
-/// privileges and an empty environment.
 const MAKE_DIRS_FLAGS: [&str; 7] = [
     "--clear-groups",
     "--no-new-privs",
@@ -37,25 +29,19 @@ const MAKE_DIRS_FLAGS: [&str; 7] = [
     "/bin/sh",
     "-c",
 ];
-/// Keeps npm from the audit and funding requests, which the registries path does not allow.
 const NPM_QUIET_ENV: &str = "Environment=npm_config_audit=false npm_config_fund=false";
 
-/// State of the per-agent registry namespaces.
 #[derive(Debug, Default)]
 pub(super) struct Registries {
-    /// Which agents' namespaces and relays are set up.
     namespaces: Namespaces,
 }
 
-/// Whether `cwd_rel` can stand inside a systemd property value: no whitespace, control
-/// character, `:`, `,` or backslash.
 fn fits_a_property(cwd_rel: &str) -> bool {
     !cwd_rel
         .chars()
         .any(|c| c.is_whitespace() || c.is_control() || matches!(c, ':' | ',' | '\\'))
 }
 
-/// Whether `rel` under `home` is a directory owned by `uid` with no symlink anywhere in its path.
 fn is_agent_dir(home: &str, rel: &str, uid: u32) -> bool {
     matches!(
         safe_fs::open_read(Path::new(home), rel),
@@ -63,7 +49,6 @@ fn is_agent_dir(home: &str, rel: &str, uid: u32) -> bool {
     )
 }
 
-/// `setpriv` of [`MAKE_DIRS_SCRIPT`] as `uid` over `paths`, which are positional arguments.
 fn make_dirs_cmd(uid: u32, paths: impl IntoIterator<Item = String>) -> Cmd {
     let mut argv = vec![format!("--reuid={uid}"), format!("--regid={uid}")];
     argv.extend(MAKE_DIRS_FLAGS.map(String::from));
@@ -73,8 +58,6 @@ fn make_dirs_cmd(uid: u32, paths: impl IntoIterator<Item = String>) -> Cmd {
 }
 
 impl DesktopManager {
-    /// The systemd properties of a unit that may reach only the package registries from the
-    /// agent's folder `cwd_rel`.
     pub(super) async fn registries_props(
         &self,
         id: &str,
@@ -90,9 +73,6 @@ impl DesktopManager {
         self.registries_props_as(id, cwd_rel, uid).await
     }
 
-    /// [`Self::registries_props`] for the agent whose home `uid` owns, once `cwd_rel` fits a
-    /// property: checks the folder, makes and checks the cache folders, then sets up the
-    /// namespace.
     async fn registries_props_as(
         &self,
         id: &str,
@@ -105,7 +85,6 @@ impl DesktopManager {
         }
         let caches = self.agent_caches(&home, uid).await?;
         let netns = self.registries_netns(id).await?;
-        // Exactly the path that was checked, never a re-derived one.
         let folder = format!("{home}/{cwd_rel}");
         let mut props = vec![
             format!("NetworkNamespacePath={netns}"),
@@ -122,9 +101,6 @@ impl DesktopManager {
         Ok(props)
     }
 
-    /// The absolute package cache folders under `home` a unit of `uid` may write: the missing
-    /// ones are made as the agent, and one that is then not the agent's own directory, or has a
-    /// symlink in its path, is left out.
     async fn agent_caches(&self, home: &str, uid: u32) -> Result<Vec<String>, DesktopError> {
         let paths = CACHE_DIRS.map(|rel| format!("{home}/{rel}"));
         let out = self.host.run(&make_dirs_cmd(uid, paths.clone())).await?;
@@ -138,15 +114,12 @@ impl DesktopManager {
             .collect())
     }
 
-    /// Makes sure the agent's registry namespace and its relay exist and returns the namespace
-    /// path `/run/netns/magnet-reg-<id>`.
     pub(super) async fn registries_netns(&self, id: &str) -> Result<String, DesktopError> {
         self.require_vsock()?;
         let namespaces = &self.registries.namespaces;
         namespaces.ensure(self.host.as_ref(), id).await
     }
 
-    /// Refuses registries on any transport but vsock: only it has the egress relay.
     fn require_vsock(&self) -> Result<(), DesktopError> {
         if self.cfg.transport == Transport::Vsock {
             Ok(())
@@ -173,15 +146,12 @@ mod tests {
     const ID: &str = "01arz3ndektsv4rrffq69g5faw";
     const NETNS: &str = "NetworkNamespacePath=/run/netns/magnet-reg-01arz3ndektsv4rrffq69g5faw";
 
-    /// A bind that needs no namespace: any free loopback port.
     fn loopback_bind(_netns: &Path) -> io::Result<std::net::TcpListener> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         listener.set_nonblocking(true)?;
         Ok(listener)
     }
 
-    /// A manager on `transport` over a temp home root, the agent's home path in it (holding the
-    /// folder `proj`) and the uid that owns what the test creates.
     struct Setup {
         manager: DesktopManager,
         host: Arc<FakeHost>,
@@ -306,7 +276,6 @@ mod tests {
     #[tokio::test]
     async fn the_owner_of_the_home_is_the_one_the_folder_is_checked_against() {
         let s = setup(Transport::Vsock);
-        // The host names an agent uid that owns the home; the test's own uid owns the folder.
         s.host.reply("stat -c %u", 0, "20001\n");
         let err = s.manager.registries_props(ID, "proj").await.unwrap_err();
         assert_eq!(err, invalid("the folder is not a directory of the agent"));

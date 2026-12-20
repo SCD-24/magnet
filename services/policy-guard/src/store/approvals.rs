@@ -1,117 +1,69 @@
-//! Approvals and execution-token rows.
-
 use serde_json::Value;
 use sqlx::Row;
 
 use super::{Store, Tx};
 
-/// An approval to create.
 #[derive(Debug, Clone, Copy)]
 pub struct NewApproval<'a> {
-    /// Approval id.
     pub id: &'a str,
-    /// Owning user.
     pub user_id: &'a str,
-    /// Agent.
     pub agent_id: &'a str,
-    /// Task.
     pub task_id: &'a str,
-    /// Request id.
     pub request_id: &'a str,
-    /// Action hash.
     pub action_hash: &'a [u8],
-    /// Risk class name.
     pub risk_class: &'a str,
-    /// Action snapshot shown on the approval card.
     pub action: &'a Value,
-    /// Seconds until the approval expires.
     pub ttl_secs: i64,
-    /// Short code used to decide from a channel.
     pub channel_code: &'a str,
-    /// Why the action can never become a standing rule; `None` when it can.
     pub not_convertible_reason: Option<&'a str>,
-    /// Display-only origin of the proposal; `None` when there is no record (unknown).
     pub origin: Option<&'a Value>,
-    /// Whether the destination gate asked for it (or the egress proxy raised it); display only.
     pub destination_gate: bool,
-    /// The sub-agent that asked, when the task is a sub-agent's.
     pub sub_agent_id: Option<&'a str>,
-    /// The role of the pull-request stage that raised it; `None` for any other approval.
     pub pr_stage: Option<&'a str>,
-    /// Whether the pull-request stage asks once.
     pub pr_ask_once: bool,
-    /// The gate commit a pull-request approval is given on.
     pub pr_gate_commit: Option<&'a str>,
 }
 
-/// An approval's channel code, for matching.
 #[derive(Debug, Clone)]
 pub struct ChannelCodeRow {
-    /// Approval id.
     pub id: String,
-    /// Stored channel code.
     pub code: String,
 }
 
-/// The current state of an approval.
 #[derive(Debug, Clone)]
 pub struct ApprovalRow {
-    /// Approval id.
     pub id: String,
-    /// Status (`pending` when unset).
     pub status: String,
-    /// True when `expires_at` has passed.
     pub expired: bool,
-    /// Hash stored on the approval.
     pub action_hash: Vec<u8>,
 }
 
-/// An approval as shown to a decision.
 #[derive(Debug, Clone)]
 pub struct ApprovalDetail {
-    /// Approval id.
     pub id: String,
-    /// Task the approval belongs to.
     pub task_id: String,
-    /// Proposing agent.
     pub agent_id: String,
-    /// Request id.
     pub request_id: String,
-    /// Status (`pending` when unset).
     pub status: String,
-    /// True when `expires_at` has passed.
     pub expired: bool,
-    /// Hash stored on the approval.
     pub action_hash: Vec<u8>,
-    /// Risk class name.
     pub risk_class: String,
-    /// Action snapshot.
     pub action: Value,
 }
 
-/// An execution token row to persist.
 #[derive(Debug, Clone, Copy)]
 pub struct NewToken<'a> {
-    /// Token id.
     pub jti: &'a str,
-    /// Owning user.
     pub user_id: &'a str,
-    /// Agent.
     pub agent_id: &'a str,
-    /// Action hash.
     pub action_hash: &'a [u8],
-    /// Destination.
     pub destination: &'a str,
-    /// Credential handle.
     pub credential_handle: &'a str,
-    /// Expiry, unix seconds.
     pub exp: i64,
-    /// Signing key id.
     pub kid: &'a str,
 }
 
 impl Store {
-    /// The user's approval `approval_id`; `None` when absent or owned by another user.
     pub async fn get_approval(
         &self,
         user_id: &str,
@@ -146,7 +98,6 @@ impl Store {
         .transpose()
     }
 
-    /// The user's pending, unexpired approvals that carry a channel code (large safety bound).
     pub async fn channel_codes(&self, user_id: &str) -> Result<Vec<ChannelCodeRow>, sqlx::Error> {
         let mut tx = self.begin(user_id).await?;
         let rows = sqlx::query(
@@ -168,7 +119,6 @@ impl Store {
             .collect()
     }
 
-    /// The approval linked to `request_id`, if any.
     pub async fn approval_for_request(
         &self,
         user_id: &str,
@@ -196,7 +146,6 @@ impl Store {
     }
 }
 
-/// Channel codes of the user's pending, unexpired approvals, inside `tx`.
 pub async fn pending_channel_codes_in(
     tx: &mut Tx,
     user_id: &str,
@@ -212,7 +161,6 @@ pub async fn pending_channel_codes_in(
     rows.iter().map(|r| r.try_get("channel_code")).collect()
 }
 
-/// Creates a pending approval.
 pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO policy.approval (id, task_id, agent_id, action, status, expires_at, \
@@ -245,8 +193,6 @@ pub async fn insert_approval(tx: &mut Tx, a: &NewApproval<'_>) -> Result<(), sql
     Ok(())
 }
 
-/// Records a decision on a pending, unexpired approval; false when it was not pending
-/// (already decided, expired or consumed).
 pub async fn decide_approval(
     tx: &mut Tx,
     approval_id: &str,
@@ -267,7 +213,6 @@ pub async fn decide_approval(
     Ok(res.rows_affected() == 1)
 }
 
-/// Marks a pending approval whose deadline passed as expired; false when nothing changed.
 pub async fn mark_expired(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
     let res = sqlx::query(
         "UPDATE policy.approval SET status = 'expired' \
@@ -280,7 +225,6 @@ pub async fn mark_expired(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::
     Ok(res.rows_affected() == 1)
 }
 
-/// Records that the decision signal reached the workflow; false when already recorded.
 pub async fn mark_signalled(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
     let res = sqlx::query(
         "UPDATE policy.approval SET signalled_at = now() \
@@ -292,22 +236,14 @@ pub async fn mark_signalled(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx
     Ok(res.rows_affected() == 1)
 }
 
-/// A decided approval whose workflow signal is unconfirmed.
 #[derive(Debug, Clone)]
 pub struct UnsignalledApproval {
-    /// Approval id.
     pub id: String,
-    /// Owning user.
     pub user_id: String,
-    /// Task the approval belongs to.
     pub task_id: String,
-    /// `approved` or `denied`.
     pub status: String,
 }
 
-/// Decided approvals across all users whose signal is unconfirmed (oldest first, at most
-/// `limit`), via `policy.unsignalled_approvals`: the only cross-user read of `policy.approval`.
-/// Runs outside any tenant transaction, so it never sets `app.user_id`.
 pub async fn unsignalled_approvals(
     store: &Store,
     limit: i32,
@@ -331,7 +267,6 @@ pub async fn unsignalled_approvals(
         .collect()
 }
 
-/// Consumes an approved approval; false when another call already did.
 pub async fn consume_approval(tx: &mut Tx, approval_id: &str) -> Result<bool, sqlx::Error> {
     let res = sqlx::query(
         "UPDATE policy.approval SET consumed_at = now(), status = 'consumed' \
@@ -344,7 +279,6 @@ pub async fn consume_approval(tx: &mut Tx, approval_id: &str) -> Result<bool, sq
     Ok(res.rows_affected() == 1)
 }
 
-/// Persists an issued execution token (never the token itself).
 pub async fn insert_token(tx: &mut Tx, t: &NewToken<'_>) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO policy.execution_token (jti, user_id, agent_id, action_hash, destination, \

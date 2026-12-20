@@ -1,5 +1,3 @@
-//! The agent's Linux user, its directories and the desktop session unit.
-
 use std::path::Path;
 
 use super::input::{service_name, slice_name};
@@ -10,12 +8,8 @@ use crate::error::DesktopError;
 use crate::host::Cmd;
 use crate::shared::run_ok;
 
-/// XFCE helpers ignore SIGTERM; the session is throwaway, so systemd SIGKILLs the rest after this bound.
 const DESKTOP_STOP_TIMEOUT_S: u32 = 10;
 
-/// `mkdir -p -m 700` of `dirs` with the agent's own uid and gid. For every folder made inside one
-/// the agent can write: there root never creates, chowns or chmods a path, because a symlink the
-/// agent planted would redirect it.
 pub(super) fn mkdir_as_agent(user: &str, dirs: impl IntoIterator<Item = String>) -> Cmd {
     let mut args = vec![format!("--reuid={user}"), format!("--regid={user}")];
     let fixed = [
@@ -34,9 +28,6 @@ pub(super) fn mkdir_as_agent(user: &str, dirs: impl IntoIterator<Item = String>)
 }
 
 impl DesktopManager {
-    /// Creates the user if missing, with the uid the map holds for it across VM resets, and checks
-    /// an existing user's uid against the agent range and the map. A new user's browsers trust
-    /// the VM CA when it is installed; a failure there is logged and does not fail this call.
     pub(super) async fn ensure_user(&self, user: &str) -> Result<(), DesktopError> {
         let host = self.host.as_ref();
         let mut map = UidMap::load(&self.cfg.home_root)?;
@@ -65,7 +56,6 @@ impl DesktopManager {
         Ok(out.ok().then(|| out.stdout.trim().parse().ok()).flatten())
     }
 
-    /// Home `0700`, Chromium profile, and the run directory for the VNC socket.
     pub(super) async fn ensure_dirs(&self, user: &str) -> Result<(), DesktopError> {
         let host = self.host.as_ref();
         let home = self.home(user);
@@ -77,7 +67,6 @@ impl DesktopManager {
             format!("{home}/.config/chromium-profile"),
         ];
         run_ok(host, &mkdir_as_agent(user, dirs)).await?;
-        // Agents may traverse the parent (to reach their own directory) but not list it.
         run_ok(
             host,
             &Cmd::new(
@@ -114,8 +103,6 @@ impl DesktopManager {
         .await
     }
 
-    /// Starts the sandboxed Xvfb + x11vnc service in the agent's slice unless it already runs;
-    /// returns whether it started it.
     pub(super) async fn start(
         &self,
         id: &str,
@@ -132,14 +119,11 @@ impl DesktopManager {
             return Ok(false);
         }
         let socket = self.socket(user);
-        // A stale socket from a crashed session would make x11vnc fail to bind.
         run_ok(host, &Cmd::new("rm", ["--force", &socket])).await?;
         run_ok(host, &self.systemd_run(id, user, display, shared)).await?;
         Ok(true)
     }
 
-    /// The `systemd-run` invocation that starts the desktop. Public for the tests that pin
-    /// its sandboxing properties.
     #[must_use]
     pub fn systemd_run(&self, id: &str, user: &str, display: i32, shared: bool) -> Cmd {
         let mut args: Vec<String> = vec![

@@ -29,23 +29,18 @@ const step = (extra: Partial<PlanStep> = {}): PlanStep => ({
 const use = (action: string, input: Record<string, unknown> = { plan: PLAN }) => ({
   ...{ toolUseId: 'tu1', modelName: `plan__${action}`, action, input },
 });
-/** Run a plan use that must end in a tool result, not in a spawn. */
 async function planResult(...args: Parameters<typeof runPlanCall>) {
   const out = await runPlanCall(...args);
   if (!('result' in out)) throw new Error('expected a tool result');
   return out;
 }
-/** A pg-style error with a SQLSTATE. */
 const pgError = (message: string, code?: string) => Object.assign(new Error(message), { code });
-/** The query mock answers the role statement, then the function result. */
 const answer = (result: Record<string, unknown>) =>
   mocks.query.mockResolvedValueOnce({ rows: [] }).mockResolvedValueOnce({ rows: [{ result }] });
 
-/** The query mock also answers plan_left, after the function. */
 const answerLeft = (result: Record<string, unknown>, left: unknown[]) =>
   answer(result).mockResolvedValueOnce({ rows: [{ result: { left } }] });
 
-/** Each action that is on, its input and the function it calls. */
 const ON_CALLS: [string, Record<string, unknown>, string][] = [
   ['create', { repo: '~/app', request: 'r', goal: 'g' }, 'plan_create'],
   ['update', { plan: PLAN, goal: 'g' }, 'plan_update'],
@@ -81,7 +76,6 @@ describe('runPlanCall', () => {
     const [sql, params] = mocks.query.mock.calls[1] as [string, unknown[]];
     expect(sql).toContain(`runtime.${fn}(`);
     expect(params[0]).toBe('t1');
-    // plan_show takes no taint flag; every write gets the round's taint.
     if (fn === 'plan_show') expect(params).toHaveLength(2);
     else expect(params[2]).toBe(true);
   });

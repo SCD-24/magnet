@@ -29,7 +29,6 @@ const EVENTS =
 const PR = { repo: 'code.example.org/Team/App', number: 7 };
 const KEY = 'code.example.org/team/app';
 
-/** The refs the Guard's role reads for `repo` and `number` under `user` (null: no tenant set). */
 async function guardRefs(
   c: pg.Client,
   user: string | null,
@@ -62,7 +61,6 @@ describe.skipIf(!dbUrl)('work-item pull request link (0267, integration)', () =>
       const events = (await adminRows(c, EVENTS)).map((e) =>
         workItemTransitionedPayloadSchema.parse(e['payload']),
       );
-      // The create appends no event: one per change.
       expect(events).toHaveLength(3);
       for (const e of events) expect(e).toMatchObject({ refChanged: true });
       const shown = await callWork(c, 'show', task, { item: id });
@@ -204,18 +202,15 @@ describe.skipIf(!dbUrl)('work-item pull request link (0267, integration)', () =>
       await callWork(c, 'update', a.task, { item: a.id, pr: PR });
       await callWork(c, 'update', b.task, { item: b.id, pr: PR });
       expect((await guardRefs(c, USER)).sort()).toEqual([SHA_A, SHA_B]);
-      // The key folds, the number must be the same.
       expect((await guardRefs(c, USER, 'Code.Example.org/TEAM/App')).sort()).toEqual([
         SHA_A,
         SHA_B,
       ]);
       expect(await guardRefs(c, USER, KEY, 8)).toEqual([]);
       expect(await guardRefs(c, USER, 'code.example.org/team/other')).toEqual([]);
-      // Another tenant and an unset tenant see nothing.
       expect(await guardRefs(c, OTHER_USER)).toEqual([]);
       expect(await guardRefs(c, null)).toEqual([]);
       expect(await guardRefs(c, '')).toEqual([]);
-      // An item with no pinned ref gives no row; a done item gives none.
       await callWork(c, 'update', a.task, { item: a.id, ref: null });
       expect(await guardRefs(c, USER)).toEqual([SHA_B]);
       await setItem(c, b.id, "state = 'done', done_at = now()");
@@ -261,7 +256,6 @@ describe.skipIf(!dbUrl)('work-item pull request link (0267, integration)', () =>
           config: ['search_path=pg_catalog, runtime, pg_temp'],
         },
       ]);
-      // The worker's login inherits agent_worker_work_item; it must not reach the function either.
       const login = await c.query(
         `SELECT has_function_privilege(r.rolname, 'policy.work_item_pr_refs(text, integer)', 'EXECUTE') AS ok
          FROM pg_roles r WHERE r.rolname = 'magnet_agent_worker'`,

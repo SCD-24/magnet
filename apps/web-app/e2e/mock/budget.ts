@@ -22,7 +22,6 @@ const DEFAULT_PATH = '/v1/me/agent-budget-default';
 
 type Limits = Pick<AgentBudget, 'daily_usd_micros' | 'monthly_usd_micros'>;
 
-/** The operator's default: $5 a day and $50 a month, so an agent never saved reads "Server default". */
 const DEPLOYMENT: Limits = { daily_usd_micros: 5_000_000, monthly_usd_micros: 50_000_000 };
 
 interface AgentRow extends Limits {
@@ -34,11 +33,9 @@ interface UserDefault extends Limits {
   version: number;
 }
 
-/** The agents' own budget rows by agent id, and the caller's saved default (undefined = none). */
 const agentRows = new Map<string, AgentRow>();
 let userDefault: UserDefault | undefined;
 
-/** Forgets every saved agent budget and the saved default, so the deployment default applies. */
 export function resetBudgets(): void {
   agentRows.clear();
   userDefault = undefined;
@@ -143,16 +140,6 @@ function defaultRoute(req: Parameters<Handler>[0], res: Res): boolean {
   return true;
 }
 
-/**
- * Serves GET, PUT and DELETE /v1/agents/:id/budget and /v1/me/agent-budget-default from memory,
- * with the platform API's shapes: the limits in force resolve agent row, then the caller's
- * default, then the deployment default; a stale `expected_version` answers 409 `version_conflict`
- * with the current value under `budget`. POST /__mock/reset forgets both.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route belongs to the budgets.
- */
 export const handleBudgets: Handler = (req, res, url) => {
   if (url.pathname === DEFAULT_PATH) return defaultRoute(req, res);
   const match = AGENT_BUDGET.exec(url.pathname);

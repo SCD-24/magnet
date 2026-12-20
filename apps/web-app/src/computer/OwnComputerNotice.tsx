@@ -11,16 +11,10 @@ const CANCEL_ID = 'own-computer-cancel';
 const WARNING =
   'Files, logins and downloads on that computer are lost for good. This cannot be undone.';
 
-/** Announcements of the delete, read through the placement status line. */
 export const OWN_DELETED_TEXT = 'Its own computer was deleted.';
 const BUSY_TEXT = "Couldn't delete it right now. Try again.";
 const FAILED_TEXT = "Couldn't delete it. Try again later.";
 
-/**
- * Formats unix seconds as a short local date and time.
- * @param seconds - unix seconds.
- * @returns the display form.
- */
 function formatLastActive(seconds: number): string {
   return new Date(seconds * MS_PER_SECOND).toLocaleString(undefined, {
     month: 'short',
@@ -30,12 +24,6 @@ function formatLastActive(seconds: number): string {
   });
 }
 
-/**
- * Text announced for a failed delete.
- * @param error - what the delete rejected with.
- * @param handle - the agent's handle.
- * @returns the status text.
- */
 export function ownDeleteFailureText(error: unknown, handle: string): string {
   const status = error instanceof ApiError ? error.status : 0;
   if (status === HTTP_CONFLICT) {
@@ -44,31 +32,23 @@ export function ownDeleteFailureText(error: unknown, handle: string): string {
   return status === HTTP_UNAVAILABLE ? BUSY_TEXT : FAILED_TEXT;
 }
 
-/** What {@link useOwnDelete} needs. */
 export interface OwnDeleteOptions {
   api: ComputerApi;
   agentId: string;
   handle: string;
-  /** True while the status still reports the own computer. */
   present: boolean;
-  /** Reads the status again. */
   refresh: () => void;
   onUnauthorized: () => void;
 }
 
-/** Result of {@link useOwnDelete}. */
 export interface OwnDeleteControl {
   busy: boolean;
-  /** What to announce about the last delete of this agent; empty before one or once cleared. */
   message: string;
-  /** Forgets the message, e.g. when the user starts a placement edit or save. */
   clearMessage: () => void;
-  /** Receives focus once a successful delete has removed the notice. */
   statusRef: RefObject<HTMLParagraphElement | null>;
   remove: () => Promise<void>;
 }
 
-/** Moves focus to the status line once armed and the notice is gone. */
 function useFocusStatusWhenGone(present: boolean) {
   const statusRef = useRef<HTMLParagraphElement>(null);
   const [armed, setArmed] = useState(false);
@@ -81,14 +61,12 @@ function useFocusStatusWhenGone(present: boolean) {
   return { statusRef, arm };
 }
 
-/** Message for a failed delete; signs out on a 401. A 409 also asks for a fresh status. */
 function reportFailure(error: unknown, o: OwnDeleteOptions, say: (text: string) => void): void {
   if (isUnauthorized(error)) o.onUnauthorized();
   else say(ownDeleteFailureText(error, o.handle));
   if (error instanceof ApiError && error.status === HTTP_CONFLICT) o.refresh();
 }
 
-/** One delete: announces the outcome, refreshes after a success and arms the focus move. */
 async function attempt(o: OwnDeleteOptions, arm: () => void, say: (text: string) => void) {
   try {
     await o.api.deleteOwnComputer(o.agentId);
@@ -100,12 +78,6 @@ async function attempt(o: OwnDeleteOptions, arm: () => void, say: (text: string)
   }
 }
 
-/**
- * Deletes the agent's own computer and reports the outcome as a message. A success or a 409
- * refreshes the status; after a success focus goes to the status line once the notice is gone.
- * @param options - api, agent, whether the notice shows and the refresh and sign-out callbacks.
- * @returns busy flag, message, focus target and the delete action.
- */
 export function useOwnDelete(options: OwnDeleteOptions): OwnDeleteControl {
   const [busy, setBusy] = useState(false);
   const [held, setHeld] = useState({ agentId: options.agentId, text: '' });
@@ -172,7 +144,6 @@ function ConfirmOwnDelete(props: DialogProps) {
   );
 }
 
-/** Returns focus to the button when the dialog closes. */
 function useReturnFocus(open: boolean): RefObject<HTMLButtonElement | null> {
   const button = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
@@ -183,20 +154,12 @@ function useReturnFocus(open: boolean): RefObject<HTMLButtonElement | null> {
   return button;
 }
 
-/** Props of OwnComputerNotice. */
 export interface OwnComputerNoticeProps {
   own: OwnComputer;
-  /** Deletes it; rejects with the failure. */
   remove: () => Promise<void>;
-  /** True while the delete is running. */
   busy: boolean;
 }
 
-/**
- * The leftover own computer: what is kept, and a button that opens the confirm dialog.
- * @param props - the computer, the delete call and whether it is running.
- * @returns the notice with the button and, when asked, the dialog.
- */
 export function OwnComputerNotice({ own, remove, busy }: OwnComputerNoticeProps) {
   const [open, setOpen] = useState(false);
   const button = useReturnFocus(open);

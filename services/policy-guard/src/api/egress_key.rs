@@ -1,15 +1,8 @@
-//! The egress key: what the allowlist, run grants and egress cards name for one destination. For
-//! the web ports (and an unspecified port, which means 443) it is the bare host, so every existing
-//! row keeps its meaning; for any other port it is `host:port`, which no bare-host row can match.
-
 use tonic::Status;
 
-/// Ports whose key is the bare host; 0 is an unspecified port and means 443.
 const WEB_PORTS: [u32; 3] = [0, 80, 443];
-/// The highest TCP port.
 const MAX_PORT: u32 = 65_535;
 
-/// `port`, refused when no TCP port has that number.
 pub(super) fn checked_port(port: u32) -> Result<u32, Status> {
     if port > MAX_PORT {
         return Err(Status::invalid_argument("port_out_of_range"));
@@ -17,8 +10,6 @@ pub(super) fn checked_port(port: u32) -> Result<u32, Status> {
     Ok(port)
 }
 
-/// The key of normalized `host` on `port`: the bare host for 0, 80 and 443, otherwise
-/// `host:port`, with an IPv6 literal in brackets.
 pub(super) fn egress_key(host: &str, port: u32) -> String {
     if WEB_PORTS.contains(&port) {
         host.to_string()
@@ -29,8 +20,6 @@ pub(super) fn egress_key(host: &str, port: u32) -> String {
     }
 }
 
-/// `(host, port)` of a key; port 0 when it names none. The last colon splits only when the tail is
-/// all digits and the head is not a bare IPv6 literal; a bracketed head loses its brackets.
 pub(super) fn split_key(key: &str) -> (&str, u32) {
     let Some((head, tail)) = key.rsplit_once(':') else {
         return (key, 0);

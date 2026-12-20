@@ -54,58 +54,35 @@ import { useAnnouncedTurns } from './useAnnouncedTurns';
 import { useFocusApproval, useFocusMessage } from './useThreadFocus';
 import type { PreviousPages } from './useThreadHistory';
 
-/** Props of Thread. */
 export interface ThreadProps {
   turns: Turn[];
   agents: Agent[];
   approvals?: Approvals;
-  /** Questions agents asked; each shows as an option card after the approvals. */
   questions?: Questions;
-  /** Approval to scroll to and focus once its card is rendered. */
   focusId?: string;
-  /** Agent message to scroll to and focus once rendered (expanding a collapsed reply). */
   focusMessageId?: string;
-  /** Opens the recipient's conversation at a message (the card's 'View @recipient's chat'). */
   onOpenAgentChat?: (link: AgentChatLink) => void;
-  /** Defaults to 'ready'. */
   status?: 'ready' | 'loading' | 'error';
   onRetry?: () => void;
   retrying?: boolean;
-  /** The older history: while some is left, a button above the messages loads the previous page. */
   previous?: PreviousPages;
-  /** Rendered instead of the list when ready with no turns or approvals. */
   empty?: ReactNode;
-  /** Defaults to 'Could not load this conversation.'. */
   errorMessage?: string;
-  /** Agent whose reply is streaming; shows the typing bubble after the last turn. */
   streaming?: Pick<Agent, 'id' | 'handle'>;
-  /** Resends the user text before a failed turn; without it error bubbles show no Retry. */
   onResend?: (text: string, attachments?: Turn['attachments']) => void;
-  /** Disables Retry while a send is in flight. */
   resendDisabled?: boolean;
-  /** Phase of the pending turn; shows 'Still working…', the approval wait or the stalled card. */
   pending?: PendingView;
-  /** Agent the conversation is with: author of failure cards (none in a room). */
   replyAgent?: Pick<Agent, 'id' | 'handle'>;
-  /** A room's placeholders, one per woken agent in a stable order, each with its own phase. */
   agentPending?: AgentPlaceholder[];
-  /** Stops waiting for one agent's task (the Cancel of its 'Still working…' row). */
   onCancelTask?: (taskId: string) => void;
-  /** Retries a failure card or the stalled card by turn id. */
   onRetryTurn?: (turnId: string) => void;
-  /** Stops waiting for the pending turn. */
   onCancel?: () => void;
-  /** Resumes a room's hop_limit pause (its notes' Continue); unset outside an active room. */
   onResumePause?: ResumePause;
-  /** The pre-flight cards of this thread, as list items. */
   preflight?: ReactNode;
-  /** Reads a task's status from the server, for 'Ask for status' (needed while a message is queued). */
   onAskStatus?: (taskId: string) => Promise<TaskStatusResponse>;
-  /** Casts a thumbs verdict on a finished task and resolves the stored one; thumbs show only with it. */
   onVote?: (taskId: string, verdict: TaskVerdict) => Promise<TaskVerdict>;
 }
 
-/** The props the thread renders from: the turns with resumed pauses, and their Continue control. */
 type ThreadView = ThreadProps & { pause?: PauseControl };
 
 const noop = (): void => undefined;
@@ -238,10 +215,6 @@ function PendingEntry(props: ThreadProps) {
   );
 }
 
-/**
- * One polite live region per thread: announces each pending/failed/stopped/copy transition once,
- * and the count of new messages that arrived while the view was scrolled up.
- */
 function LiveRegion(props: ThreadProps & { newMessages: string }) {
   const copied = useCopyMessage();
   return (
@@ -321,7 +294,6 @@ function ThreadBody(props: ThreadView) {
   return <ThreadList {...props} />;
 }
 
-/** The props with each pause resumed through Continue shown resumed, and the Continue control. */
 function useThreadView(props: ThreadProps): ThreadView {
   const resumes = usePauseResume(props.turns, props.onResumePause);
   useFocusApproval(props.focusId, props.approvals);
@@ -329,7 +301,6 @@ function useThreadView(props: ThreadProps): ThreadView {
   return { ...props, turns: resumes.turns, pause: resumes.control };
 }
 
-/** The scroll region's content: the live region, the Load previous control and the list. */
 function ThreadContent({ view, scroll }: { view: ThreadView; scroll: ThreadScroll }) {
   const ready = (view.status ?? 'ready') === 'ready';
   const { previous } = view;
@@ -345,14 +316,6 @@ function ThreadContent({ view, scroll }: { view: ThreadView; scroll: ThreadScrol
   );
 }
 
-/**
- * List of message bubbles; failures appear as alert bubbles after the turn they follow.
- * Can instead show a loading skeleton, an inline error or an empty state. Opens at the latest
- * message, follows new entries while the view is at the bottom and otherwise offers a
- * new-messages pill or a Jump to latest button.
- * @param props - turns, the agents used to label them and optional state props.
- * @returns the thread.
- */
 export function Thread(props: ThreadProps) {
   const view = useThreadView(props);
   const ready = (view.status ?? 'ready') === 'ready';
@@ -364,7 +327,6 @@ export function Thread(props: ThreadProps) {
         className="thread"
         role="region"
         aria-label="Chat history"
-        // The scroll region is focusable so the keyboard can scroll it.
         // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
         tabIndex={0}
         ref={scroll.ref}

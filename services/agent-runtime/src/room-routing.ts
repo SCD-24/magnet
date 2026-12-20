@@ -29,13 +29,11 @@ const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
 const MAX_HANDLE_LENGTH = 128;
 
-/** A room member and when it wakes. */
 export interface RoomMember {
   agentId: string;
   wake: string;
 }
 
-/** A room as read for routing. */
 export interface RoomInfo {
   id: string;
   leadAgentId: string | null;
@@ -43,13 +41,11 @@ export interface RoomInfo {
   members: RoomMember[];
 }
 
-/** The room a message.received event was posted to, and that event's id. */
 export interface RoomWakeContext {
   room: RoomInfo;
   eventId: string;
 }
 
-/** Resolves a mention handle to an agent id; undefined when no such agent exists. */
 export type HandleLookup = (handle: string) => Promise<string | undefined>;
 
 const SELECT_ROOM = 'SELECT lead_agent_id, archived_at FROM runtime.room WHERE id = $1';
@@ -66,13 +62,6 @@ const SELECT_IGNORED_SEEN = `SELECT 1 FROM event_log.event
   WHERE type = $1 AND payload->>'eventId' = $2
     AND coalesce(payload->>'handle', payload->>'agentId') = $3 LIMIT 1`;
 
-/**
- * Load the room a thread is, if it is one (a room IS a thread: room.id is the thread id).
- * @param deps - routing dependencies (pool).
- * @param userId - tenant id.
- * @param threadId - the message's thread id.
- * @returns the room with its members, or undefined when the thread is not a room.
- */
 export async function loadRoom(
   deps: Pick<RoutingDeps, 'pool'>,
   userId: string,
@@ -95,7 +84,6 @@ export async function loadRoom(
   });
 }
 
-/** Record shape of each ignored non-member mention of one message. */
 function ignoredPayloads(
   { room, eventId }: RoomWakeContext,
   ignored: RoomPick['ignored'],
@@ -117,7 +105,6 @@ async function recordEvent(
   await c.query(INSERT_EVENT, params);
 }
 
-/** The room.wake_capped payload, when the cap dropped anyone. */
 function cappedPayload(
   { room, eventId }: RoomWakeContext,
   dropped: string[],
@@ -127,7 +114,6 @@ function cappedPayload(
   return { roomId: room.id, eventId, limit, droppedAgentIds: dropped };
 }
 
-/** Resolve handles to agents; a handle that names no agent keeps just its handle. */
 async function resolveHandles(handles: string[], lookup: HandleLookup): Promise<RoomMention[]> {
   return Promise.all(
     handles.map(async (handle) => {
@@ -137,7 +123,6 @@ async function resolveHandles(handles: string[], lookup: HandleLookup): Promise<
   );
 }
 
-/** The mentions of a message: its target agent, else its handles looked up. */
 async function mentionsOf(
   { targetAgentId, handles }: RoomAddressing,
   lookup: HandleLookup,
@@ -146,7 +131,6 @@ async function mentionsOf(
   return resolveHandles(handles, lookup);
 }
 
-/** Append each room.mention_ignored not yet recorded for its message and mentioned handle. */
 async function recordIgnored(
   c: pg.PoolClient,
   who: { deps: Pick<RoutingDeps, 'newId'>; userId: string },
@@ -160,17 +144,12 @@ async function recordIgnored(
   }
 }
 
-/** The room.* events one message produced. */
 interface RoomEvents {
   ignored: RoomMentionIgnoredPayload[];
   capped?: RoomWakeCappedPayload | undefined;
   noTarget?: RoomNoTargetPayload | undefined;
 }
 
-/**
- * Append the room.* events of one message, once each: reprocessing the event writes nothing more.
- * Payloads carry ids and the mentioned handle only, never message text.
- */
 async function recordRoomEvents(
   deps: RoutingDeps,
   userId: string,
@@ -180,8 +159,6 @@ async function recordRoomEvents(
   const eventId = capped?.eventId ?? noTarget?.eventId ?? ignored[0]?.eventId;
   if (eventId === undefined) return;
   await withUserContext(deps.pool, userId, async (c) => {
-    // Serialise per message: concurrent drains of one event would otherwise both pass the
-    // seen-check (read committed) and each append the same room.* event.
     await c.query(LOCK_ROOM_EVENTS, [`room-events:${eventId}`]);
     await recordIgnored(c, { deps, userId }, ignored);
     const once = [
@@ -195,39 +172,15 @@ async function recordRoomEvents(
   });
 }
 
-/** The members a room message wakes, and the handles of members it named but did not wake. */
 export interface RoomTargets {
   targets: string[];
   alsoNamed: string[];
 }
 
-/** Room targets, and whether room rules declined a named real agent (room.mention_ignored). */
 export interface RoomResolution extends RoomTargets {
-  /** A named agent was not a member: a replay after it joins may still wake it. */
   declined: boolean;
 }
 
-/**
- * Resolve which members of a room a message wakes. The rule is pickRoomTargets
- * (shared with the web app); this looks up the handles and records the room.* events.
- * A side question wakes only the one member it names (targetAgentId, else its single mention),
- * else nobody, recorded as room.no_target. Every other message follows the rules below.
- * @here wakes nobody and records nothing. @everyone / @all (users only) wakes every member, at most ROOM_EVERYONE_MAX_WAKES. Otherwise
- * only the first-named member wakes (text order; mentions of real agents that are not members are
- * ignored and recorded as room.mention_ignored, so the first named member wakes); the other named
- * members are not woken and their handles come back as alsoNamed, with no room.wake_capped note.
- * With none mentioned, the lead wakes; with no lead, every member. At most
- * ROOM_MAX_WAKES_PER_MESSAGE of those wake; the rest are recorded as one room.wake_capped. A
- * message that wakes nobody is recorded as room.no_target.
- * @param deps - routing dependencies.
- * @param userId - tenant id.
- * @param payload - parsed message.received payload.
- * @param ctx - the room and the id of the message event.
- * @param lookup - handle to agent id resolution.
- * @returns the member agent ids to wake, and the handles of the named members left unwoken
- *   (empty unless more than one member was named and the message did not address everyone), and
- *   `declined` when a mention of a real non-member agent was ignored.
- */
 export async function resolveRoomTargets(
   deps: RoutingDeps,
   userId: string,
@@ -253,25 +206,11 @@ export async function resolveRoomTargets(
 const REPLY_MENTION_PATTERN = /(?<![\w@.])@([a-z0-9-]+)/gi;
 const MAX_REPLY_MENTIONS = 10;
 
-/** A room agent's reply, as far as routing its mentions needs. */
 export interface RoomReply {
   senderAgentId: string;
   text: string;
 }
 
-/**
- * Resolve which members an agent's reply in a room hands the conversation to: the members it
- * @mentions, other than itself. @here, @everyone and @all are for users and are ignored here, as are
- * mentions of real non-member agents (recorded as room.mention_ignored). At most
- * ROOM_MAX_WAKES_PER_MESSAGE wake; the rest are recorded as one room.wake_capped. A mention inside a
- * code fence, an inline code span or a block quote is not a mention.
- * @param deps - routing dependencies.
- * @param userId - tenant id.
- * @param reply - the sender and the reply text.
- * @param ctx - the room and the id of the agent.reply event.
- * @param lookup - handle to agent id resolution.
- * @returns distinct member agent ids to wake, in mention order; empty without mentions.
- */
 export async function resolveReplyTargets(
   deps: RoutingDeps,
   userId: string,

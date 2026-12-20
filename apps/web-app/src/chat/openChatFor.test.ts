@@ -12,7 +12,6 @@ describe('openChatFor', () => {
       sharedRoute: { hide: () => void order.push('shared') },
       newAgent: { openExisting },
     };
-    // The routes are partial test doubles: only the calls under test exist.
     openChatFor(parts as unknown as Parameters<typeof openChatFor>[0])(link);
     expect(order).toEqual(['settings', 'review', 'shared', 'open']);
     expect(openExisting).toHaveBeenCalledWith('A1', link);

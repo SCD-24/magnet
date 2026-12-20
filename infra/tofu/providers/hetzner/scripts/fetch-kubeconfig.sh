@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# OpenTofu external data source: reads {host,key} JSON on stdin, prints {kubeconfig_b64}.
 set -euo pipefail
 input=$(cat)
 host=$(jq -r .host <<<"$input")

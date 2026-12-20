@@ -1,6 +1,3 @@
-//! The `Computer` gRPC service.
-
-// `tonic::Status` is the mandated error type for gRPC handlers.
 #![allow(clippy::result_large_err)]
 
 mod auth;
@@ -61,18 +58,15 @@ pub use auth::{
 };
 pub use status::{eta_seconds, lock_of};
 
-/// The `Computer` service.
 pub struct ComputerService {
     lifecycle: Arc<Lifecycle>,
     shared: Option<Arc<SharedFiles>>,
     files: Option<Arc<FileActions>>,
     keys: Option<Arc<KeyState>>,
-    /// Seconds of inactivity before the idle loop pauses a RUNNING VM.
     pause_after: i64,
 }
 
 impl ComputerService {
-    /// Creates the service.
     #[must_use]
     pub fn new(lifecycle: Arc<Lifecycle>) -> Self {
         Self {
@@ -84,29 +78,24 @@ impl ComputerService {
         }
     }
 
-    /// Enables `ExecuteFileAction`; without it the RPC answers `UNAVAILABLE`.
     #[must_use]
     pub fn with_files(mut self, files: Arc<FileActions>) -> Self {
         self.files = Some(files);
         self
     }
 
-    /// Holds the Policy Guard's published key set, which `KeyDistribution` fills; the execute
-    /// RPCs verify action tokens against it and answer `UNAVAILABLE` while it is missing or empty.
     #[must_use]
     pub fn with_keys(mut self, keys: Arc<KeyState>) -> Self {
         self.keys = Some(keys);
         self
     }
 
-    /// Enables the shared-file RPCs; without it they answer `UNAVAILABLE`.
     #[must_use]
     pub fn with_shared(mut self, shared: Arc<SharedFiles>) -> Self {
         self.shared = Some(shared);
         self
     }
 
-    /// Wraps the service for a tonic server.
     #[must_use]
     pub fn into_server(self) -> ComputerServer<Self> {
         ComputerServer::new(self)

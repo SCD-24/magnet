@@ -15,7 +15,6 @@ const agentAdmin = { setDefaultAgent } as unknown as Client<typeof AgentAdmin>;
 const agents = {} as unknown as Client<typeof Agents>;
 const models = {} as unknown as Client<typeof ModelGateway>;
 
-/** Starts a platform-api test server with the given AgentAdmin client (or none). */
 function start(admin: Client<typeof AgentAdmin> | undefined): Promise<HttpServer> {
   return startHttpServer({
     service: 'platform-api',
@@ -44,14 +43,12 @@ beforeAll(async () => {
 afterAll(() => server.close());
 beforeEach(() => setDefaultAgent.mockReset());
 
-/** PUTs a raw body to the default-agent endpoint. */
 const put = (raw: string, origin = base): Promise<Response> =>
   fetch(`${origin}/v1/me/default-agent`, {
     method: 'PUT',
     headers: { authorization: 'Bearer good-a', 'content-type': 'application/json' },
     body: raw,
   });
-/** PUTs a JSON body to the default-agent endpoint. */
 const putJson = (b: unknown): Promise<Response> => put(JSON.stringify(b));
 
 describe('PUT /v1/me/default-agent success', () => {

@@ -37,7 +37,6 @@ const request: PrepareSubAgentInput = {
   },
 };
 
-/** A spawn that passes every check and the Guard; the registry answers `parent`. */
 function setup(parent: () => Promise<{ definitionVersion?: string }>) {
   mocks.created.mockReset();
   mocks.created.mockResolvedValue('child-1');
@@ -81,7 +80,6 @@ describe('prepareSubAgent pins the parent active version on the child task (#678
   });
 
   it('rejects, creating nothing, when the parent agent is gone at the pin (NotFound)', async () => {
-    // The spawn checks read the parent first; it vanishes before the version is pinned.
     let reads = 0;
     const s = setup(() =>
       ++reads === 1

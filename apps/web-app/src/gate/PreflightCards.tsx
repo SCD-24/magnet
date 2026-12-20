@@ -14,12 +14,10 @@ import {
 
 const OTHERS_ASK = 'Other sites will still ask, and so does any high-risk action.';
 
-/** Props of PreflightCards. */
 export interface PreflightCardsProps {
   state: Pick<ChatState, 'pending' | 'owners'>;
 }
 
-/** Learns of a run from its task in this thread, once it exists: nothing is held for the answer. */
 function usePreflightEntries({ pending, owners }: PreflightCardsProps['state']) {
   const { status, gate, seenRuns } = useGate();
   const [entries, setEntries] = useState<PreflightEntry[]>([]);
@@ -92,7 +90,6 @@ interface CardProps {
   onClose: () => void;
 }
 
-/** Writes the picked hosts as run grants and keeps the sentence that reports it. */
 function useAccept(taskId: string, picked: PreflightOption[]) {
   const { gate } = useGate();
   const [message, setMessage] = useState('');
@@ -184,13 +181,6 @@ function PreflightCard({ entry, onClose }: CardProps) {
   );
 }
 
-/**
- * The pre-flight: when a run of this thread starts while the user is here, one card per agent lists
- * its tools, the allowlist and the bundles, and writes run grants for what the user picks. It does
- * not predict sites and does not hold the run.
- * @param props - the thread's pending tasks and their owners.
- * @returns the cards, as list items of the thread.
- */
 export function PreflightCards({ state }: PreflightCardsProps) {
   const entries = usePreflightEntries(state);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());

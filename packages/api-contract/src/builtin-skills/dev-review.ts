@@ -1,6 +1,5 @@
 import type { DevSkill } from './dev-skill.js';
 
-/** What binds the reviewer, and reading the plan and the range. */
 const READ: readonly string[] = [
   'Use this when the runtime starts you as the reviewer of a plan: you read one commit range ' +
     'and record one verdict.',
@@ -45,7 +44,6 @@ const READ: readonly string[] = [
     'matches: a miss is not proof of no use.',
 ];
 
-/** What to check, how to rate it and how to record it. */
 const JUDGE: readonly string[] = [
   '7. Check:',
   "   - each task's done_when against the code at the commit: is the fact it names true? " +
@@ -97,7 +95,6 @@ const JUDGE: readonly string[] = [
     'change is right.',
 ];
 
-/** dev-review: the reviewer the runtime starts for a plan. */
 export const DEV_REVIEW: DevSkill = {
   key: 'dev-review',
   name: 'dev-review',

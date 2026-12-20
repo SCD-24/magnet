@@ -1,12 +1,9 @@
-//! Desktop rows against Postgres: display allocation and ownership.
-
 use sqlx::postgres::PgPool;
 use tonic::Code;
 
 use crate::common::pg::{env, seed, ulid, vms_undisturbed};
 use crate::common::{scoped, shared};
 
-/// Adds a second agent owned by `user`.
 async fn add_agent(pool: &PgPool, user: &str) -> String {
     let agent = ulid();
     let mut tx = pool.begin().await.unwrap();
@@ -35,7 +32,6 @@ async fn desktops_get_distinct_stable_displays_and_follow_start_and_stop() {
     let b = add_agent(&e.admin, &user).await;
     let vm = e.lifecycle.ensure_running(&shared(&user)).await.unwrap();
 
-    // Racing allocations for two agents never share a display; repeats keep the agent's own.
     let calls: Vec<_> = [&a, &b, &a, &b]
         .into_iter()
         .map(|agent| {

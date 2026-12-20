@@ -13,7 +13,6 @@ import {
 const hasDb = Boolean(process.env.DATABASE_URL);
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 
-/** A rename map as a future seed change would add it: `files:readfile` became `read`, `files:peek` was removed. */
 const RENAMES = {
   files: {
     readfile: { to: 'read', risk: 'read' as const },
@@ -22,8 +21,6 @@ const RENAMES = {
 };
 const STALE_FILES = { tool_id: 'files', version: 1, actions: ['readfile', 'peek', 'write'] };
 
-// #835: stored definitions are immutable, so a spec written before a seed rename keeps the old
-// action name. The sync check of #830 must not make such a version undeployable.
 describe.skipIf(!hasDb)(
   'stored spec with a renamed first-party action (requires DATABASE_URL)',
   () => {
@@ -38,7 +35,6 @@ describe.skipIf(!hasDb)(
           ),
         )
       ).rows[0]?.actions ?? null;
-    /** Stores a version holding the stale action the way an older release did, bypassing the registry's checks. */
     const storeStaleVersion = async (agentId: string, version: number): Promise<void> => {
       const spec = JSON.stringify(specWith([WEB_FETCH, STALE_FILES]));
       await run(user, (c) =>

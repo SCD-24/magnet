@@ -1,5 +1,3 @@
-//! The push command-list parser and the git request classifier.
-
 use super::git_push::{classify, parse, GitRequest, Parsed, RefUpdate};
 
 const OLD: &str = "1111111111111111111111111111111111111111";
@@ -7,14 +5,12 @@ const NEW: &str = "2222222222222222222222222222222222222222";
 const ZERO: &str = "0000000000000000000000000000000000000000";
 const FLUSH: &[u8] = b"0000";
 
-/// Frames `payload` as one pkt-line.
 fn pkt(payload: &[u8]) -> Vec<u8> {
     let mut out = format!("{:04x}", payload.len() + 4).into_bytes();
     out.extend_from_slice(payload);
     out
 }
 
-/// One command packet, with optional capabilities after a NUL.
 fn cmd(old: &str, new: &str, name: &str, caps: Option<&str>) -> Vec<u8> {
     let mut line = format!("{old} {new} {name}").into_bytes();
     if let Some(caps) = caps {
@@ -25,7 +21,6 @@ fn cmd(old: &str, new: &str, name: &str, caps: Option<&str>) -> Vec<u8> {
     pkt(&line)
 }
 
-/// Packets joined, then a flush.
 fn list(packets: &[Vec<u8>]) -> Vec<u8> {
     let mut out = packets.concat();
     out.extend_from_slice(FLUSH);
@@ -157,11 +152,9 @@ fn hundred_commands_pass_and_one_more_is_refused() {
 #[test]
 fn oversized_lists_are_refused() {
     assert!(refused(&vec![b'a'; 70_000]));
-    // Two valid commands padded with capabilities past the byte limit.
     let pad = "x".repeat(40_000);
     let big = cmd(OLD, NEW, "refs/heads/a", Some(&pad));
     assert!(refused(&[big.clone(), big].concat()));
-    // A header that would end past the limit is refused before it arrives.
     let first = cmd(OLD, NEW, "refs/heads/a", Some(&"x".repeat(65_535 - 100)));
     assert_eq!(first.len(), 65_535);
     assert!(refused(&[first.clone(), b"00".to_vec()].concat()));
@@ -204,7 +197,6 @@ fn push_options_are_refused() {
     ])));
 }
 
-/// Fixed-seed xorshift generator for the never-panics sweep.
 struct Rng(u64);
 
 impl Rng {

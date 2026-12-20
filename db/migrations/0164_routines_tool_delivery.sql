@@ -1,10 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- The `routines` tool's create and update actions gain `delivery` (chat, room or runs) and
--- `room_id`. As 0153: the `routines` row then equals the `routines` entry of
--- FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools.ts. FORCE is lifted for
--- the update, with the system user id set, and the immutability trigger only for the update; both
--- are restored below (one transaction per migration file). No action is added, so no agent
--- definition is backfilled.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

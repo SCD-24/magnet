@@ -1,7 +1,3 @@
-//! The transport contract run against an in-memory transport, so the cases are checked with no
-//! sockets and no launcher: a second implementation that the same cases must accept, and the
-//! shape a new launcher's rig can copy. Streams are `tokio::io::duplex` pairs.
-
 use std::collections::{HashMap, HashSet};
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -14,11 +10,8 @@ use tokio::sync::mpsc;
 use super::contract::{contract_tests, read_line, Rig, Service};
 use super::*;
 
-/// Buffer of each in-memory stream.
 const PIPE: usize = 64 * 1024;
 
-/// What the fake host keeps: the VMs booted, their guest services, and each listener by
-/// `(vm, port)` with a generation so a dropped listener never removes its replacement.
 #[derive(Default)]
 struct Host {
     booted: HashSet<String>,
@@ -54,7 +47,6 @@ impl GuestListener for FakeListener {
     async fn accept(&mut self) -> io::Result<DuplexStream> {
         match self.incoming.recv().await {
             Some(guest) => Ok(guest),
-            // Replaced by a newer listener: this one never hears from a guest again.
             None => std::future::pending().await,
         }
     }
@@ -163,7 +155,6 @@ impl Rig for FakeRig {
     }
 
     fn assert_restricted(&self, vm_id: &str, port: u32) {
-        // Nothing to restrict in memory: a listener exists only for the VM and port it names.
         let host = self.host.lock().unwrap();
         assert!(host.listeners.contains_key(&(vm_id.to_string(), port)));
     }
@@ -171,7 +162,6 @@ impl Rig for FakeRig {
 
 contract_tests!(FakeRig);
 
-/// The greeting reader the contract uses sees exactly one line of a fake service.
 #[tokio::test]
 async fn the_fake_service_greets_with_one_line() {
     let rig = FakeRig::start();

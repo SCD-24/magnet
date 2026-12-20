@@ -9,7 +9,6 @@ const WORKING = '@atlas is working…';
 
 const RELOADED_THREAD = 'RELOADED';
 
-/** A thread reloaded from history: its running task was created before the page opened. */
 const RELOADED_HISTORY = [
   {
     id: 'H0',

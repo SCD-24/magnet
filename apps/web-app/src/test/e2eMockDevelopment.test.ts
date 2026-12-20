@@ -1,8 +1,3 @@
-/**
- * Guards the development routes of the Playwright mock server against drifting from the contract:
- * their answers parse with the contract schemas, they answer 404 while off, they refuse in the
- * order services/platform-api/README.md gives, and the plan seeds parse with PlanDetail.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DEV_SETTINGS, DevSettingsView, onDevSettingKeys } from '@magnet/api-contract/dev-settings';
 import { PlanDetail } from '@magnet/api-contract/plan-view';
@@ -36,7 +31,6 @@ interface Answer {
   body: unknown;
 }
 
-/** Sends a request to the mock's handlers; resolves with the recorded status and JSON body. */
 function send(method: string, path: string, body?: unknown): Promise<Answer> {
   return new Promise<Answer>((resolve) => {
     let status = 0;
@@ -126,7 +120,6 @@ describe('PUT refusals', () => {
     await control({ on: true });
   });
 
-  /** The refused write's status and code, and that the value the write named is unchanged. */
   async function refused(path: string, body: unknown): Promise<[number, string]> {
     const answer = await send('PUT', path, body);
     const code = (answer.body as { code: string }).code;

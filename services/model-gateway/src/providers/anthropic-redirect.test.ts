@@ -13,8 +13,6 @@ describe('anthropicClientOptions fetch', () => {
     ['oauth', { kind: 'oauth', accessToken: 't' }],
     ['api key', { kind: 'api_key', apiKey: 'k' }],
   ])('%s: refuses redirects so the credential cannot follow one to another host', async (_n, a) => {
-    // Emulates fetch on a 302: `redirect: 'error'` rejects, any other mode would resend the
-    // credential header to the redirect target.
     const fetchMock = vi.fn((_input: unknown, init?: RequestInit) => {
       if (init?.redirect === 'error') {
         return Promise.reject(new TypeError('fetch failed: unexpected redirect'));
@@ -23,7 +21,6 @@ describe('anthropicClientOptions fetch', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
     const sdkFetch = anthropicClientOptions(a).fetch as typeof fetch;
-    // The SDK passes no `redirect`; a caller-supplied `follow` must not win either.
     await expect(sdkFetch(URL, { method: 'POST' })).rejects.toThrow(/redirect/);
     await expect(sdkFetch(URL, { method: 'POST', redirect: 'follow' })).rejects.toThrow(/redirect/);
     expect(fetchMock).toHaveBeenCalledTimes(2);

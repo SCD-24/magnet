@@ -9,18 +9,15 @@ import { LICENSE_PATH, saveLicense } from './admin-license.js';
 import type { AdminLicenseDeps } from './admin-license.js';
 import { ADMIN_FEEDBACK_PATH, listFeedback } from './admin-feedback.js';
 
-/** Dependencies of the admin routes. */
 export interface AdminDeps extends AdminLicenseDeps {
   userDirectory: Client<typeof UserDirectory>;
   pool: pg.Pool;
 }
 
-/** The caller facts the admin check needs. */
 export interface AdminCaller {
   userId: string;
   email?: string | undefined;
   emailVerified: boolean;
-  /** The local-mode first-admin claim holder, as the registry answered at sign-in (0327). */
   firstAdmin?: boolean | undefined;
 }
 
@@ -37,22 +34,13 @@ const GET_PATHS = [LIST_PATH, DECISIONS_PATH, ADMIN_FEEDBACK_PATH];
 const CURSOR = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const DECIDE_PATH = /^\/v1\/admin\/users\/([^/]+)\/(approve|reject)$/;
 const BASE = 'http://localhost';
-/** The registry's refusal of an approval beyond the account cap, and the API error code. */
 const CAP_REACHED = 'account_cap_reached';
-/** Capture group of the approve/reject verb in {@link DECIDE_PATH}. */
 const DECISION_GROUP = 2;
 
-/**
- * Whether the caller is an admin: a verified token email in MAGNET_ADMIN_EMAILS (read per call), or the
- * holder of the local-mode first-admin claim, which the registry reports only when MAGNET_FIRST_USER_ADMIN=1
- * and the issuer is a loopback http one.
- * @param c - the caller.
- */
 export function isAdminCaller(c: AdminCaller): boolean {
   return c.firstAdmin === true || isAdminEmail(c.email, c.emailVerified);
 }
 
-/** Whether the request targets an admin route. */
 export function isAdminRoute(method: string | undefined, path: string): boolean {
   if (method === 'GET') return GET_PATHS.includes(path);
   if (method === 'PUT') return path === LICENSE_PATH;
@@ -73,10 +61,6 @@ function mapRegistryError(err: unknown, res: ServerResponse): boolean {
   return true;
 }
 
-/**
- * Answer a failed DecideAccount; false when the error is not one the route maps. The cap refusal
- * is matched on code and message: the transport also raises ResourceExhausted.
- */
 function mapDecideError(err: unknown, cap: number, res: ServerResponse): boolean {
   const atCap =
     err instanceof ConnectError &&
@@ -142,7 +126,6 @@ function toDecisionView(d: Decision): object {
   };
 }
 
-/** The validated cursor of a decisions request: '' for the first page, null when malformed. */
 function readCursor(q: URLSearchParams): string | null {
   const cursor = q.get('cursor') ?? '';
   return cursor === '' || CURSOR.test(cursor) ? cursor : null;
@@ -204,7 +187,6 @@ async function decide(
   sendJson(res, HTTP_OK, { id: targetUserId, status: approve ? 'approved' : 'rejected' });
 }
 
-/** The admin lists: feedback reports, account decisions, else accounts. */
 function read(
   deps: AdminDeps,
   c: AdminCaller,
@@ -217,16 +199,6 @@ function read(
   return path === DECISIONS_PATH ? listDecisions(deps, c, q, res) : listUsers(deps, c, req, res);
 }
 
-/**
- * Handle the admin routes (list pending, decisions and feedback, approve, reject, save the license
- * key); non-admins get 403.
- * @param deps - admin dependencies.
- * @param c - authenticated caller.
- * @param req - request.
- * @param path - request path.
- * @param q - parsed query string.
- * @param res - response.
- */
 export async function handleAdmin(
   deps: AdminDeps,
   c: AdminCaller,

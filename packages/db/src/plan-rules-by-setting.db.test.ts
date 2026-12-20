@@ -25,7 +25,6 @@ const PASS = { command: 'pnpm test', exit_code: 0 };
 const FAIL = { command: 'pnpm lint', exit_code: 1 };
 const REVIEW_SQL = `INSERT INTO runtime.plan_review (id, plan_id, user_id, commit_sha, base_sha,
     verdict, status) VALUES ($1, $2, $3, $4, $5, $6, 'recorded')`;
-/** A body that takes the plan row: plan_load with lock true, a FOR UPDATE on it, or its insert. */
 const TAKES_PLAN_ROW = [
   /runtime\.plan_load\([^;]*,\s*true\s*\)/i,
   /FROM\s+runtime\.plan\s+(\w+\s+)?WHERE[^;]*FOR\s+UPDATE/i,
@@ -48,37 +47,31 @@ interface Fn {
   body: string;
 }
 
-/** Writes settings of one scope as the user, through the Platform API's function; none: no call. */
 async function put(c: pg.Client, scope: 'user' | 'agent', id: string, set: PlanArgs) {
   if (Object.keys(set).length === 0) return;
   await asRole(c, SETTINGS_ROLE, U);
   await c.query(PUT_SQL, [scope, id, JSON.stringify(set)]);
 }
 
-/** Creates a plan of a new agent (or of `agent`) and returns it. */
 async function create(c: pg.Client, extra: PlanArgs = {}, agent = randomUlid()): Promise<Plan> {
   const task = await seedTask(c, U, agent);
   const res = await callPlan(c, U, 'create', task, createArgs(extra));
   return { task, id: res.plan.id };
 }
 
-/** Whether the plan row needs approval. */
 async function needs(c: pg.Client, plan: Plan): Promise<unknown> {
   return (await readPlan(c, U, plan.id))['approval_required'];
 }
 
-/** Calls plan_task_set on `plan` as its lead. */
 function taskSet(c: pg.Client, plan: Plan, args: PlanArgs): Promise<unknown> {
   return callPlan(c, U, 'task_set', plan.task, { plan: plan.id, ...args });
 }
 
-/** Records one plan-scope verify of `plan`. */
 function verify(c: pg.Client, plan: Plan, passed: boolean): Promise<Verified> {
   const args = { plan: plan.id, scope: 'plan', commit: SHA, checks: [passed ? PASS : FAIL] };
   return callPlan<Verified>(c, U, 'record_checks', plan.task, args);
 }
 
-/** A plan of `agent` with t1 started, after the settings `set` of that agent. */
 async function startedPlan(c: pg.Client, set: PlanArgs): Promise<Plan> {
   const agent = randomUlid();
   await put(c, 'agent', agent, set);
@@ -87,7 +80,6 @@ async function startedPlan(c: pg.Client, set: PlanArgs): Promise<Plan> {
   return plan;
 }
 
-/** Records `n` failed verifies; returns whether each escalated, and the last attempt_limit. */
 async function failTimes(c: pg.Client, plan: Plan, n: number) {
   const escalated: boolean[] = [];
   let limit = 0;
@@ -99,7 +91,6 @@ async function failTimes(c: pg.Client, plan: Plan, n: number) {
   return { escalated, limit };
 }
 
-/** Every function outside the system schemas, with its body. */
 async function functions(c: pg.Client): Promise<Fn[]> {
   const res = await c.query<Fn>(`SELECT n.nspname || '.' || p.proname AS name, p.prosrc AS body
     FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
@@ -107,16 +98,11 @@ async function functions(c: pg.Client): Promise<Fn[]> {
   return res.rows;
 }
 
-/** Where `body` first takes the plan row, or -1. */
 function planRowAt(body: string): number {
   const at = TAKES_PLAN_ROW.map((re) => body.search(re)).filter((i) => i >= 0);
   return at.length ? Math.min(...at) : -1;
 }
 
-/**
- * The functions on a path to `callee` (named by `marker` in its callers' bodies) that never take
- * the plan row before reaching it: a caller that does not is walked to its own callers.
- */
 function unlocked(all: Fn[], name: string, marker: RegExp, depth: number): string[] {
   const callers = all.filter((f) => f.name !== name && marker.test(f.body));
   if (callers.length === 0 || depth >= MAX_WALK) return [name];
@@ -238,7 +224,6 @@ describe.skipIf(!dbUrl)('verify attempts by setting (0210)', () => {
 });
 
 describe.skipIf(!dbUrl)('review per wave by setting (0210)', () => {
-  /** A plan of a new agent with t1 (wave 1) verified on SHA and t2 (wave 2) open. */
   async function waveOneDone(c: pg.Client, set: PlanArgs): Promise<Plan> {
     const agent = randomUlid();
     await put(c, 'agent', agent, set);
@@ -249,7 +234,6 @@ describe.skipIf(!dbUrl)('review per wave by setting (0210)', () => {
     return plan;
   }
 
-  /** Records a review of `plan` on `sha` with `verdict`. */
   async function review(c: pg.Client, plan: Plan, sha: string, verdict: string): Promise<void> {
     await asOwner(c, U, REVIEW_SQL, [randomUlid(), plan.id, U, sha, BASE_SHA, verdict]);
   }

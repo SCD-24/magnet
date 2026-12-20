@@ -28,7 +28,6 @@ function nameOf(item: AgentPlaceholder): string {
   return formatHandle(item.agent.handle);
 }
 
-/** One agent's pending tasks, grouped in first-seen order. */
 interface AgentTasks {
   agent: AgentPlaceholder['agent'];
   phases: AgentPlaceholder['phase'][];
@@ -44,7 +43,6 @@ function tasksByAgent(items: AgentPlaceholder[]): AgentTasks[] {
   return [...groups.values()];
 }
 
-/** Names the agent when every held message waits on the same agent's question. */
 function heldText(held: AgentPlaceholder[]): string {
   const names = new Set(held.map(nameOf));
   return names.size === 1 ? queuedBehindQuestionText([...names][0] ?? '') : QUEUED_TEXT;
@@ -69,7 +67,6 @@ function roomStatus(items: AgentPlaceholder[]): string {
   return names.length > 1 ? `${names.join(', ')} are thinking…` : '';
 }
 
-/** A pause note's announcement: its text, or 'Room resumed.' once resumed. */
 function pauseLine(note: Turn, agents: Agent[]): string {
   return note.resumed ? RESUME_COPY.announced : noteBody(note, agents);
 }
@@ -89,10 +86,6 @@ function roomLast(turns: Turn[], agents: Agent[]): string {
   return '';
 }
 
-/**
- * A room's announcement: the latest reply (announced as it posts) followed by the state of the
- * agents still working, the one needing attention first. Never one sentence for the whole room.
- */
 export function roomAnnouncement(
   turns: Turn[],
   agents: Agent[],
@@ -101,20 +94,15 @@ export function roomAnnouncement(
   return [roomLast(turns, agents), roomStatus(items)].filter(Boolean).join(' ');
 }
 
-/** What a thread's live region announces from. */
 export interface AnnouncementView {
   turns: Turn[];
   agents: Agent[];
-  /** Agent whose reply is streaming. */
   streaming?: Pick<Agent, 'handle'>;
   pending?: PendingView;
-  /** Agent the conversation is with (none in a room). */
   replyAgent?: Pick<Agent, 'handle'>;
-  /** A room's placeholders; set means the thread is a room. */
   agentPending?: AgentPlaceholder[];
 }
 
-/** What a screen reader hears for a pending 1:1 turn, by phase and live step status. */
 function pendingLine(pending: PendingView, name: string): string {
   if (pending.phase === 'waiting') return WAITING_TEXT;
   if (pending.phase === 'paused' && pending.pausedSince !== undefined) {
@@ -129,10 +117,6 @@ function pendingLine(pending: PendingView, name: string): string {
   return thinkingLabel(name);
 }
 
-/**
- * The sentence a screen reader hears for the thread's latest transition, or ''.
- * @param view - the thread's turns, agents and pending state.
- */
 export function threadAnnouncement(view: AnnouncementView): string {
   const { streaming, pending, turns, replyAgent, agentPending } = view;
   if (agentPending) return roomAnnouncement(turns, view.agents, agentPending);
@@ -151,10 +135,8 @@ export function threadAnnouncement(view: AnnouncementView): string {
   return '';
 }
 
-/** Announced when archiving or unarchiving a room fails with no fresher room to show. */
 export function archiveFailureText(archived: boolean): string {
   return `Could not ${archived ? 'unarchive' : 'archive'} the room. Try again.`;
 }
 
-/** Announced when the room changed elsewhere; the list now shows its current state. */
 export const ARCHIVE_CONFLICT_TEXT = 'The room changed elsewhere and was refreshed. Try again.';

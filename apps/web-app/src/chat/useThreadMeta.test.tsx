@@ -18,7 +18,6 @@ function msg(id: string, thread: string, at: string, text: string, reply = false
   return { id, type, occurred_at: at, payload: { threadId: thread, text, agentId: 'A1' } };
 }
 
-/** P2 forked from P1 at 10:02; F forked from P2 at 10:05. */
 const EVENTS: Record<string, ApiEvent[]> = {
   P1: [
     msg('E1', 'P1', '2026-11-30T10:00:00.000Z', 'first'),

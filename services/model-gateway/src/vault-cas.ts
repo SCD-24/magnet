@@ -2,7 +2,6 @@ import { mergePart, toDocument } from './vault-document.js';
 import type { AuthMode, ConnectionDocument } from './vault-document.js';
 import type { Credential } from './vault.js';
 
-/** One Vault KV v2 request: secret kind (`data`/`metadata`), path, method and optional JSON body. */
 export type Call = (
   kind: string,
   path: string,
@@ -11,13 +10,10 @@ export type Call = (
   signal?: AbortSignal,
 ) => Promise<Response>;
 
-/** How many check-and-set writes a connection update tries before giving up. */
 export const CAS_MAX_ATTEMPTS = 5;
-/** KV v2 answers a check-and-set version mismatch with HTTP 400. */
 const HTTP_BAD_REQUEST = 400;
 const HTTP_NOT_FOUND = 404;
 
-/** Thrown when every check-and-set attempt lost to a concurrent write; the text is fixed. */
 export class ConnectionWriteConflictError extends Error {
   constructor() {
     super('vault write conflict: retries exhausted');
@@ -25,7 +21,6 @@ export class ConnectionWriteConflictError extends Error {
   }
 }
 
-/** Thrown when the auth mode cannot change: no connection, or no stored part for that mode. */
 export class AuthModeUnavailableError extends Error {
   constructor(message: string) {
     super(message);
@@ -33,17 +28,11 @@ export class AuthModeUnavailableError extends Error {
   }
 }
 
-/**
- * Turns the freshly read document into the one to write, or undefined to leave it as read
- * (nothing is written); re-run on every attempt.
- */
 export type DocumentChange = (
   doc: ConnectionDocument | undefined,
 ) => ConnectionDocument | undefined;
 
-/** The conditional needs_reauth write of the credential store. */
 export interface ReauthMarker {
-  /** Mark the subscription needs_reauth in one check-and-set update while it holds `accessToken`. */
   markNeedsReauth(userId: string, provider: string, accessToken: string): Promise<void>;
 }
 
@@ -60,20 +49,12 @@ const versionOf = (body: KvBody): number | undefined => {
   return typeof version === 'number' ? version : undefined;
 };
 
-/** True for KV v2's "secret not found" 404 body (empty or no `errors`), not a misroute. */
 function isMissing(body: KvBody): boolean {
   if (body === undefined || body === null || typeof body !== 'object') return false;
   const { errors } = body;
   return errors === undefined || (Array.isArray(errors) && errors.length === 0);
 }
 
-/**
- * Read a secret with its KV v2 version. A missing secret reads at the version its metadata
- * still reports (a soft-deleted secret), else 0.
- * @param call - the Vault request function.
- * @param path - the secret path under the mount.
- * @returns the secret data (undefined when missing) and its version.
- */
 export async function readVersioned(
   call: Call,
   path: string,
@@ -89,7 +70,6 @@ export async function readVersioned(
   return { data: body?.data?.data ?? undefined, version };
 }
 
-/** Write `data` only while the secret is at version `cas`; false on a version mismatch. */
 export async function casWrite(
   call: Call,
   path: string,
@@ -102,14 +82,6 @@ export async function casWrite(
   return true;
 }
 
-/**
- * Read the connection document with its version, apply `change`, and write it with
- * check-and-set; on a conflict re-read and re-apply, at most CAS_MAX_ATTEMPTS times.
- * @param call - the Vault request function.
- * @param path - the connection document path.
- * @param change - the change to apply to the freshly read document.
- * @returns the written document, or the read one when `change` left it alone.
- */
 export async function casUpdate(
   call: Call,
   path: string,
@@ -125,20 +97,10 @@ export async function casUpdate(
   throw new ConnectionWriteConflictError();
 }
 
-/**
- * A change that stores `cred` as its kind's part, keeping the other part and the mode.
- * @param cred - the credential to store.
- * @returns the document change.
- */
 export function putPart(cred: Credential): DocumentChange {
   return (doc) => mergePart(doc, cred);
 }
 
-/**
- * A change that sets only the mode; refuses when the document or that mode's part is missing.
- * @param authMode - the mode to use.
- * @returns the document change.
- */
 export function withMode(authMode: AuthMode): DocumentChange {
   return (doc) => {
     if (doc === undefined) throw new AuthModeUnavailableError('connection not found');
@@ -148,12 +110,6 @@ export function withMode(authMode: AuthMode): DocumentChange {
   };
 }
 
-/**
- * A change that marks the subscription needs_reauth only while it still holds `accessToken`;
- * a newer sign-in, a missing subscription or a missing document is left as read.
- * @param accessToken - the access token the provider rejected.
- * @returns the document change.
- */
 export function markReauth(accessToken: string): DocumentChange {
   return (doc) => {
     const sub = doc?.subscription;

@@ -6,19 +6,12 @@ import type { JWK } from 'jose';
 type KeyPair = Awaited<ReturnType<typeof generateKeyPair>>;
 type KeyLike = KeyPair['publicKey'];
 
-/** A listening ephemeral test server. */
 export interface EphemeralServer {
-  /** `http://127.0.0.1:<port>` */
   url: string;
   port: number;
-  /** Resolves once the server has fully closed (keep-alive sockets are dropped first). */
   close: () => Promise<void>;
 }
 
-/**
- * Listens `server` on 127.0.0.1 with an OS-assigned port.
- * `close()` calls `closeAllConnections()` when available so keep-alive sockets don't hang it.
- */
 export async function listenEphemeral(server: Server): Promise<EphemeralServer> {
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
@@ -42,16 +35,12 @@ export async function listenEphemeral(server: Server): Promise<EphemeralServer> 
   };
 }
 
-/** Options for {@link TestSigningKey.sign}. Defaults: subject unset, issued 100s ago, expires in 1h. */
 export interface SignOptions {
   issuer?: string;
   audience?: string;
   subject?: string;
-  /** jose time span or number, e.g. `'5m'`, `'-10s'`. */
   expiresIn?: string | number;
-  /** Seconds since epoch; defaults to now - 100. */
   issuedAt?: number;
-  /** Overrides the key id placed in the JWS header. */
   kid?: string;
 }
 
@@ -60,9 +49,7 @@ export interface TestSigningKey {
   alg: 'RS256';
   publicKey: KeyLike;
   privateKey: KeyLike;
-  /** The public key as a JWKS document (`{ keys: [{ kid, alg: 'RS256', use: 'sig', ... }] }`). */
   jwks: () => Promise<{ keys: JWK[] }>;
-  /** Signs an RS256 JWT carrying `claims`. */
   sign: (claims?: Record<string, unknown>, opts?: SignOptions) => Promise<string>;
 }
 
@@ -71,7 +58,6 @@ const SKEW_SECONDS = 100;
 const MS_PER_SECOND = 1000;
 let memo: Promise<TestSigningKey> | undefined;
 
-/** Memoized per-process RS256 key pair with JWKS and JWT-signing helpers. */
 export function testSigningKey(): Promise<TestSigningKey> {
   memo ??= (async () => {
     const { publicKey, privateKey } = await generateKeyPair('RS256');

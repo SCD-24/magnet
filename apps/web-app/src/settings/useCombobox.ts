@@ -55,7 +55,6 @@ function makeHandlers(c: KeyContext) {
   };
 }
 
-/** Combobox state: open/query/active row, the filtered view and the input's event handlers. */
 export function useCombobox(props: ModelComboboxProps) {
   const { models, savedValue, value, onChange } = props;
   const [nav, setNav] = useState<Nav>(CLOSED);
@@ -74,5 +73,4 @@ export function useCombobox(props: ModelComboboxProps) {
   return { nav, view, select, handlers };
 }
 
-/** What useCombobox returns. */
 export type Combobox = ReturnType<typeof useCombobox>;

@@ -65,7 +65,6 @@ async function lead(ctx: RoomCommandContext, args: CommandArgs): Promise<void> {
   });
 }
 
-/** /invite, /remove, /members and /lead. */
 export const roomMemberCommands = [
   roomCommand(
     { name: 'invite', argsHint: '@handle', description: 'Add an agent to this room' },

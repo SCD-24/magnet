@@ -1,6 +1,5 @@
 import { cleanHead } from './plan-run-text.js';
 
-/** One test case read out of a report. */
 export interface TestTime {
   name: string;
   durationMs: number;
@@ -74,7 +73,6 @@ function parseAttributes(tag: string): Map<string, string> {
   return attributes;
 }
 
-/** Index of the `>` ending the start tag that begins at `from`, or -1 when it is cut off. */
 function findTagEnd(text: string, from: number): number {
   let quote = '';
   for (let i = from; i < text.length; i += 1) {
@@ -98,7 +96,6 @@ function findOpen(text: string, from: number): number {
   return at;
 }
 
-/** Reads the case whose start tag begins at `start`; null when the report is cut inside it. */
 function scanCase(text: string, start: number, truncated: boolean): ScannedCase | null {
   const tagEnd = findTagEnd(text, start + OPEN.length);
   if (tagEnd === -1) return null;
@@ -150,12 +147,6 @@ function rank(a: TestTime, b: TestTime): number {
   return failed !== 0 ? failed : b.durationMs - a.durationMs;
 }
 
-/**
- * Reads per-test timings from an XML test report. Never throws; text that is not a report
- * gives []. When `truncated`, a test case cut off by the end of the bytes is dropped. Returns
- * at most 2000 results: every failed test first, then the slowest. Names are extracted, not
- * interpreted.
- */
 export function readTestReport(bytes: Uint8Array, truncated: boolean): TestTime[] {
   const text = new TextDecoder('utf-8').decode(bytes);
   const found: TestTime[] = [];

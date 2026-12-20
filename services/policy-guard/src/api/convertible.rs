@@ -1,8 +1,3 @@
-//! Whether an approved action can become a standing rule, and the rule's match conditions.
-//!
-//! `ConvertApprovalToRule` and `ListAgentApprovals` share this, so the list never offers a
-//! conversion the guard would refuse for the action's shape.
-
 use serde_json::{json, Value};
 
 use crate::eval::builtin::{is_desktop_start_program, is_install_packages};
@@ -15,25 +10,14 @@ use crate::eval::{
     INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
 };
 
-/// `ConvertApprovalToRule` refusal for package installs; the Platform API relays it as `ruleError`.
 pub(super) const INSTALL_NO_RULE: &str =
     "Package installs always need approval; no rule was saved.";
-/// `ConvertApprovalToRule` refusal for a program started on the agent's desktop; the rule's
-/// conditions could not tell it from a plain `start_program`.
 pub(super) const DESKTOP_NO_RULE: &str =
     "Desktop programs always need approval; no rule was saved.";
-/// `ConvertApprovalToRule` refusal for a use of a secret ("ask me each time", #45 W5): the user
-/// answers for this one use, and a rule on the tool or host would answer for every later one.
 pub(super) const SECRET_NO_RULE: &str =
     "Using a secret always needs your approval each time; no rule was saved.";
-/// `ConvertApprovalToRule` refusal for an action no rule can match.
 pub(super) const NOT_CONVERTIBLE: &str = "not_convertible";
 
-/// Match conditions of the standing rule for an approved action: the tool, plus the destination
-/// host for an external destination. The Computer Runtime's `internal:*` destinations have no
-/// host, so their rule matches on the tool alone. Agent messages and delegations (`agent:<id>`)
-/// have no host either and never convert. Neither do `internal:rooms`, `internal:ask_user` and
-/// `internal:work_item`: their writes are hand-offs whose taint ASK only the gate lifts.
 pub(super) fn rule_conditions(action: &Value) -> Option<Value> {
     let tool_ref = action.get("tool_ref")?.as_str()?;
     let dest = action.get("destination")?.as_str()?;
@@ -53,10 +37,6 @@ pub(super) fn rule_conditions(action: &Value) -> Option<Value> {
     Some(json!({"tool_ref": tool_ref, "destination_host": host}))
 }
 
-/// Whether the call uses one of the user's secrets: a `secrets@1:send`, or a command with a
-/// `with_secret` argument (present, whatever its value, so a malformed one is no way round). The
-/// action alone cannot tell an "ask me each time" secret from another, so every such approval is
-/// refused as a rule: fail closed.
 fn names_secret(tool_ref: &str, arguments: &Value) -> bool {
     is_secrets_send(tool_ref)
         || (command_action(tool_ref).is_some()
@@ -65,8 +45,6 @@ fn names_secret(tool_ref: &str, arguments: &Value) -> bool {
                 .is_some_and(|o| o.contains_key(WITH_SECRET_KEY)))
 }
 
-/// Why the approved `action` cannot become a standing rule; `None` when its shape can. An
-/// always-ask approval is refused on top of this by `ConvertApprovalToRule`.
 pub(super) fn not_convertible_reason(action: &Value) -> Option<&'static str> {
     let tool_ref = action.get("tool_ref").and_then(Value::as_str);
     if tool_ref.is_some_and(is_install_packages) {
@@ -134,8 +112,6 @@ mod tests {
         }
     }
 
-    /// A room post and a question to the user are hand-offs whose taint ASK only the gate lifts:
-    /// like agent messages, their approval never becomes a standing rule.
     #[test]
     fn room_posts_and_user_questions_are_not_convertible() {
         for (tool, dest) in [
@@ -148,8 +124,6 @@ mod tests {
         }
     }
 
-    /// A work-item write hands work to other agents and its taint ASK only the gate lifts, as for a
-    /// room post: no work-item approval, read or write, becomes a standing rule.
     #[test]
     fn work_item_actions_are_not_convertible() {
         for tool in WORK_ITEM_REFS {
@@ -159,9 +133,6 @@ mod tests {
         }
     }
 
-    /// #45 W5: a use of a secret is answered for once. A send, and any command with a
-    /// `with_secret` argument (whatever its value), never becomes a standing rule; a command
-    /// without one converts as before.
     #[test]
     fn a_use_of_a_secret_is_never_convertible() {
         let with = |tool: &str, dest: &str, args: Value| {

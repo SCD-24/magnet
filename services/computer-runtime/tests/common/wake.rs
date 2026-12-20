@@ -1,14 +1,9 @@
-//! The behaviour every `WakeStore` shares, run against the in-memory and the Postgres store.
-
 use computer_runtime::config::WakeLimits;
 use computer_runtime::store::VmRow;
 use computer_runtime::wake::{FiredReason, Registered, WakeKind, WakeRow, WakeStore};
 
-/// When the rows `behaves_as_a_wake_store` registers were registered.
 pub const CREATED: i64 = 5_000;
-/// When it ends rows.
 pub const NOW: i64 = 5_010;
-/// Caps small enough to reach: 2 pending per agent, 3 per user.
 pub const LIMITS: WakeLimits = WakeLimits {
     default_timeout_minutes: 60,
     max_timeout_minutes: 240,
@@ -17,8 +12,6 @@ pub const LIMITS: WakeLimits = WakeLimits {
     max_hold_secs: 1_000,
 };
 
-/// A fresh pending wake of `agent` on `vm` for `task`: a program wake on `web` when `program`,
-/// else a timer, due at `deadline_at`, registered at [`CREATED`].
 pub fn wake(vm: &VmRow, agent: &str, task: &str, program: bool, deadline_at: i64) -> WakeRow {
     WakeRow {
         id: ulid::Ulid::generate().to_string(),
@@ -43,9 +36,6 @@ fn ids(rows: &[WakeRow]) -> Vec<String> {
     rows.iter().map(|r| r.id.clone()).collect()
 }
 
-/// Registers, caps, lists, cancels, fires once and marks on a restart on the RUNNING `vm`, as
-/// agents `a` and `b` of its user with task `task`. Fires exactly twice (one `timeout`, one
-/// `vm_restarted`), and leaves no wake of `vm` pending.
 pub async fn behaves_as_a_wake_store(
     store: &dyn WakeStore,
     vm: &VmRow,
@@ -84,7 +74,6 @@ pub async fn behaves_as_a_wake_store(
     caps_the_raw_pending_count_of_released_wakes(store, vm, (a, b), task).await;
 }
 
-/// `a`'s `a_timer` is cancelled by `a` only, once.
 async fn cancels_only_its_own(
     store: &dyn WakeStore,
     vm: &VmRow,
@@ -111,8 +100,6 @@ async fn cancels_only_its_own(
     assert_eq!(mine.len(), 1);
 }
 
-/// `a` registers far more wakes than any daily count would allow inside one window, cancelling each
-/// (no event, so the callers' fired counts hold) so the pending caps are not hit: every one is stored.
 async fn registers_any_number_of_wakes_in_a_day(
     store: &dyn WakeStore,
     vm: &VmRow,
@@ -128,7 +115,6 @@ async fn registers_any_number_of_wakes_in_a_day(
     }
 }
 
-/// `a_program` fires once; the cancelled `a_timer` never fires.
 async fn fires_once(store: &dyn WakeStore, vm: &VmRow, a_program: &WakeRow, a_timer: &WakeRow) {
     let user = vm.user_id.as_str();
     let timeout = FiredReason::Timeout;
@@ -146,8 +132,6 @@ async fn fires_once(store: &dyn WakeStore, vm: &VmRow, a_program: &WakeRow, a_ti
         .unwrap());
 }
 
-/// A restart marks `a`'s program wake once, leaving it pending and timers unmarked; a stale holder
-/// marks nothing. The marked wake then fires `vm_restarted`. Last, `b`'s wakes are dropped by agent.
 async fn marks_program_wakes_on_a_restart(
     store: &dyn WakeStore,
     vm: &VmRow,
@@ -185,9 +169,6 @@ async fn marks_program_wakes_on_a_restart(
     assert_eq!(store.vm_pending_wakes(vm).await.unwrap(), []);
 }
 
-/// `a` holds its whole pending cap (2) with program wakes. A registration naming one of them as
-/// released passes, an id that is no pending wake releases nothing, and a released wake stays
-/// pending. Ends by dropping `a`'s wakes.
 async fn releases_wakes_of_exited_programs(store: &dyn WakeStore, vm: &VmRow, a: &str, task: &str) {
     let at_row = |program: bool| wake(vm, a, task, program, CREATED + 900);
     let (p1, p2) = (at_row(true), at_row(true));
@@ -216,10 +197,6 @@ async fn releases_wakes_of_exited_programs(store: &dyn WakeStore, vm: &VmRow, a:
     assert_eq!(store.vm_pending_wakes(vm).await.unwrap(), []);
 }
 
-/// `a` starts and exits programs, one batch of wakes per program (the sequence A, B, C): each
-/// batch fills the pending cap, the program exits, and the next registration releases the batch.
-/// The raw pending count, released wakes included, stops at twice the agent cap (4); then `b`
-/// reaches twice the user cap (6) the same way. Ends by dropping the wakes of `a` and `b`.
 async fn caps_the_raw_pending_count_of_released_wakes(
     store: &dyn WakeStore,
     vm: &VmRow,
@@ -236,7 +213,6 @@ async fn caps_the_raw_pending_count_of_released_wakes(
     let mut held: Vec<String> = Vec::new();
     for agent in [a, b] {
         let mut stored_here = 0;
-        // Program after program: every registration names all the wakes held so far as released.
         for _ in 0..=agent_ceiling {
             let row = program(agent);
             let verdict = store.register_wake_releasing(&row, &limits, &held).await;

@@ -4,12 +4,10 @@ import { collectPageErrors, expectNoSeriousViolations, signInWithStream } from '
 import { openLongThread, pushReply, scrollTo, threadRegion } from './support/long-thread';
 import { MOCK_URL } from './support/visual';
 
-/** The long thread holds 40 messages: the latest page 30, one older page the first 10. */
 const LATEST_MESSAGES = 30;
 const ALL_MESSAGES = 40;
 const ROOM_ID = 'e2e-room-launch';
 const MESSAGES = '.turn-user, .turn-agent';
-/** Sub-pixel rounding allowed when comparing positions. */
 const TOLERANCE_PX = 1;
 
 test.afterEach(async ({ request }) => {
@@ -43,13 +41,11 @@ test('loads the older messages while the view stays on the same message', async 
   await page.keyboard.press('Enter');
   await expect(region.locator(MESSAGES)).toHaveCount(ALL_MESSAGES);
   expect(Math.abs((await topOf(first)) - before)).toBeLessThanOrEqual(TOLERANCE_PX);
-  // The whole thread is loaded: the button goes and its focus moves to the history.
   await expect(loadButton(region)).toHaveCount(0);
   await expect(region).toBeFocused();
   await expect(page.getByRole('button', { name: /new message/ })).toHaveCount(0);
   await expect(region.locator('[aria-live="polite"]')).toHaveText('');
   await expect(region.locator('.thread-day time')).toHaveCount(3);
-  // A live reply is still counted while the view is scrolled up.
   pushReply(push, 1);
   await expect(page.getByRole('button', { name: 'Jump to 1 new message' })).toBeVisible();
   expect(errors).toEqual([]);

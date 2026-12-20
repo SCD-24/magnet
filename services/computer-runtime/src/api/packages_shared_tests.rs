@@ -1,6 +1,3 @@
-//! The package RPCs of the user's shared VM, named by the user alone: they list and answer as
-//! the agent-keyed RPCs do for a shared agent, and never reach another VM's offer.
-
 use tonic::Code;
 
 use super::*;
@@ -16,7 +13,6 @@ use crate::size::SizeFailure;
 const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const START: i64 = 1_000_000;
-/// Long enough for a bring-up and its package check to settle (virtual time).
 const SETTLED: Duration = Duration::from_secs(5);
 
 struct Fx {
@@ -50,7 +46,6 @@ fn names(list: &[&str]) -> Vec<String> {
     list.iter().map(|&n| n.to_owned()).collect()
 }
 
-/// An answer of `USER` to `offer_id`, as `AnswerSharedOffer` builds it (no agent).
 fn shared_answer(offer_id: &str, reinstall: &[&str]) -> AnswerOfferRequest {
     AnswerOfferRequest {
         user_id: USER.into(),
@@ -62,7 +57,6 @@ fn shared_answer(offer_id: &str, reinstall: &[&str]) -> AnswerOfferRequest {
 }
 
 impl Fx {
-    /// Starts the VM `key`, approves `htop` and `jq` and opens an offer of both for the VM.
     async fn offer_on(&self, key: &VmKey) -> Offer {
         let row = self.lc.ensure_running(key).await.unwrap();
         tokio::time::sleep(SETTLED).await;
@@ -77,7 +71,6 @@ impl Fx {
         latest.unwrap().unwrap().status
     }
 
-    /// Makes `AGENT` isolated, so its desktop lives on a VM of its own.
     async fn isolate(&self) {
         let isolated = Change {
             isolated: true,
@@ -156,7 +149,6 @@ async fn an_isolated_vms_offer_is_not_answered_through_the_shared_vm() {
     assert_eq!(f.status(&offer).await, OfferStatus::Pending);
 }
 
-/// A settings source that always fails.
 struct BrokenSettings;
 
 #[async_trait::async_trait]

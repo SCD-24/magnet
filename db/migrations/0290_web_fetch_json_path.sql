@@ -1,14 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- Issue #884 item C. The web_fetch `fetch` action takes an optional `json_path` (a tiny selector
--- for JSON bodies: keys, [n], [*] and a trailing .{a,b} projection; no code, no regex, own
--- properties only) and its action description says so. The filtered text is still fetched page
--- data and goes through the same untrusted wrapping as an unfiltered window.
--- As 0266: the row then equals the `web_fetch` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. Only tools.tool_version.schema is written: the
--- tool description and the risk classes (fetch: read) are unchanged, no action is added, and the
--- argument is optional, so no agent definition or grant moves. FORCE is lifted for the update,
--- with the system user id set, and the immutability trigger only for the update; both are
--- restored below (one transaction per migration file). 0289 is taken by the open #1245.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

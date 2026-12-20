@@ -21,7 +21,6 @@ const DECISION_SQL = `INSERT INTO policy.policy_decision
   VALUES ($1, $2, $3, $4, '\\x00', 'allow', 's', 'r', now(), $5, 'routines@1:create')`;
 const ACTION_SQL = `INSERT INTO scheduling.routine_action (decision_id, user_id, agent_id, result)
   VALUES ($1, $2, $3, $4)`;
-/** Every column 0111 grants platform_api_routines on policy.policy_decision. */
 const GRANTED_DECISION_READ = `SELECT id, user_id, agent_id, task_id, request_id, tool_ref,
   action_hash, outcome, decided_at, superseded_at FROM policy.policy_decision WHERE id = ANY($1)`;
 const UNGRANTED_DECISION_READ = 'SELECT reason FROM policy.policy_decision WHERE id = $1';
@@ -33,7 +32,6 @@ const d2 = fixture('D2');
 const firstResult = { routineId: fixture('1') };
 const replayResult = { routineId: fixture('2') };
 
-/** Seed one allow decision for user A and one for user B (as policy_owner). */
 async function seed(c: pg.Client): Promise<void> {
   await c.query('SET LOCAL ROLE policy_owner');
   await asTenant(c, A);
@@ -44,7 +42,6 @@ async function seed(c: pg.Client): Promise<void> {
   await asTenant(c, A);
 }
 
-/** Switch to `role` as `user`; RESET first so the tenant setting runs as the session user. */
 async function as(c: pg.Client, role: string, user: string): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, user);
@@ -118,7 +115,6 @@ describe.skipIf(!dbUrl)('scheduling.routine_action (0111, integration)', () => {
         d1,
       ]);
       expect(seen.rowCount).toBe(0);
-      // The primary key spans tenants: B cannot claim A's decision id under its own user_id.
       await expectDenied(c, ACTION_SQL, [d1, B, b1, replayResult], PG_UNIQUE_VIOLATION);
     });
   });

@@ -14,10 +14,6 @@ const THREAD = '01ARZ3NDEKTSV4RRFFQ69G5FB3';
 const MESSAGE = '01ARZ3NDEKTSV4RRFFQ69G5FB5';
 const ALLOW = { outcome: Outcome.ALLOW, approvalId: '', reason: '' } as ActionOutcome;
 
-/**
- * A delegation to WORKER that passes every check and the Guard, so it reaches delegate(); the
- * registry answers `recipient` for the worker. Records every statement the pool sees.
- */
 function setup(recipient: () => Promise<{ definitionVersion?: string }>) {
   const sql: string[] = [];
   const query = vi.fn((text: string) => {

@@ -1,8 +1,3 @@
-/**
- * rankedItems over real Postgres, as memory-engine's own roles. Every test runs in one transaction
- * that takes the migration lock first and is rolled back (inTx of retrieval-harness.ts).
- * Skipped without DATABASE_URL.
- */
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAX_MEMORY_ITEMS } from '../context.js';
@@ -23,19 +18,16 @@ const MODEL = 'provider:model';
 
 interface ItemSeed {
   name: string;
-  /** Seconds after BASE of updated_at. */
   at: number;
   id?: string;
   scope?: string;
   agent?: string | null;
   trust?: string;
-  /** The text of the item's one index chunk; no chunk when unset. */
   chunk?: string;
   vector?: number[];
   model?: string;
 }
 
-/** Inserts a memory item named `name` and, with `chunk`, its one index chunk. */
 async function item(c: pg.PoolClient, user: string, seed: ItemSeed): Promise<string> {
   const id = seed.id ?? unique();
   const [scope, agent, trust] = [seed.scope ?? 'team', seed.agent ?? null, seed.trust ?? 'trusted'];
@@ -66,7 +58,6 @@ describe.skipIf(!hasDb)('rankedItems (requires DATABASE_URL)', () => {
     await pool.end();
   });
 
-  /** Seeds as the test role, then runs `fn` as memory-engine's roles for the same user. */
   const world = (
     seed: (c: pg.PoolClient, user: string, agent: string) => Promise<void>,
     fn: (c: pg.PoolClient, agent: string) => Promise<void>,

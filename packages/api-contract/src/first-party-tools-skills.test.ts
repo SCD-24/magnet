@@ -2,8 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { SKILLS_RISK_CLASSES, SKILLS_SCHEMA } from './first-party-tools-skills.js';
 
-// The skills@1 seed that migration 0258 last writes into tools.tool_version. The tool schema here
-// must stay equal to it, so the test reads the JSON literal out of the committed migration.
 const MIGRATION = new URL('../../../db/migrations/0258_skill_description_max.sql', import.meta.url);
 
 const migrationLiteral = (variable: string): unknown => {

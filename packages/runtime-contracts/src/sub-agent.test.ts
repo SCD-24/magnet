@@ -256,7 +256,6 @@ describe('neverGrantableToSubAgents', () => {
   });
 });
 
-/** The Guard's list, read from its source: string literals, and constants resolved by name. */
 function guardNeverGrantable(): string[] {
   const file = new URL('../../../services/policy-guard/src/config.rs', import.meta.url);
   const src = readFileSync(file, 'utf8');
@@ -265,7 +264,6 @@ function guardNeverGrantable(): string[] {
   return entries.filter((e) => e !== '').map((e) => /^"(.*)"$/.exec(e)?.[1] ?? constant(src, e));
 }
 
-/** The value of a Rust `pub const NAME: &str = "…";`, or the name itself when it is not found. */
 function constant(src: string, name: string): string {
   return new RegExp(`pub const ${name}: &str = "([^"]*)";`).exec(src)?.[1] ?? name;
 }
@@ -278,7 +276,6 @@ describe('NEVER_GRANTABLE_TO_SUB_AGENTS', () => {
   });
 });
 
-/** The Guard's reviewer refs, read from its source: string literals, and constants by name. */
 function guardReviewerRefs(): string[] {
   const file = new URL('../../../services/policy-guard/src/eval/reviewer.rs', import.meta.url);
   const src = readFileSync(file, 'utf8');
@@ -290,7 +287,6 @@ function guardReviewerRefs(): string[] {
   return entries.map((e) => /^"(.*)"$/.exec(e)?.[1] ?? requiredConstant(src, e));
 }
 
-/** The value of a Rust `const NAME: &str = "…";` (pub or not); throws when there is none. */
 function requiredConstant(src: string, name: string): string {
   const value = new RegExp(`(?:pub )?const ${name}: &str = "([^"]*)";`).exec(src)?.[1];
   if (value === undefined) {
@@ -310,7 +306,6 @@ describe('REVIEWER_TOOL_ACTIONS', () => {
 
 describe('DESKTOP_INPUT_ACTIONS', () => {
   it('equals the Guard DESKTOP_HELD_ACTIONS', () => {
-    // Source of truth: services/policy-guard/src/eval/spawn.rs:12
     expect([...DESKTOP_INPUT_ACTIONS]).toEqual([
       'move',
       'click',

@@ -32,7 +32,6 @@ const REF = attachmentRefSchema.parse({
   size: 23,
 });
 
-/** A runtime that answers every files action with `result`, recording the calls. */
 function fake(result: string) {
   const files: ExecuteInput[] = [];
   const client: ComputerClient = {
@@ -57,16 +56,13 @@ function toolResult(h: ReturnType<typeof harness>) {
   };
 }
 
-/** The parts of the tool result in the second gateway request. */
 const partsOf = (h: ReturnType<typeof harness>) => toolResult(h).parts;
 
-/** The content the step stored for its user turn. */
 function storedUserTurn(h: ReturnType<typeof harness>): string {
   const insert = h.queries.find((q) => q.sql.includes('INSERT INTO history.interaction_turn'));
   return insert?.params[4] as string;
 }
 
-/** A model reply calling `name` with the given raw input JSON. */
 function useWith(name: string, inputJson: string) {
   const res = useRes(name);
   (res.blocks?.[0]?.block.value as { inputJson: string }).inputJson = inputJson;

@@ -110,7 +110,6 @@ async fn the_write_that_crosses_the_agent_quota_stores_nothing() {
     assert_eq!(over["error"], "quota_exceeded");
     assert_eq!(e.files.files_of(USER).len(), 1);
     assert_eq!(e.objects.len(), 1, "the new object is removed again");
-    // Replacing a file counts only the difference; exactly at the quota passes.
     let fit = e
         .call(
             "write",
@@ -125,7 +124,6 @@ async fn the_write_that_crosses_the_agent_quota_stores_nothing() {
         )
         .await;
     assert_eq!(swap["version"], 2);
-    // Another writer's files outside the folder do not count against the agent.
     e.files.insert(USER, "elsewhere.bin", "k", 5000);
     let still = e
         .call(
@@ -218,8 +216,6 @@ async fn a_deleted_path_written_again_continues_past_its_version() {
     assert_eq!(again["version"], 2);
 }
 
-/// #1430 step 2: the files tool releases the key an overwrite or a delete drops. The in-memory
-/// store mirrors `PgStore`, whose `tests/files_pg` case checks the real release rows.
 #[tokio::test]
 async fn an_overwrite_and_a_delete_release_the_dropped_object_key() {
     let e = env();
@@ -284,7 +280,6 @@ async fn a_room_write_is_bounded_by_the_shared_quota() {
         .call("write", json!({"path": path, "content": "a".repeat(11)}))
         .await;
     assert_eq!(over["error"], "quota_exceeded");
-    // Over the agent quota but within the shared quota: the shared quota is the bound.
     let fit = e
         .call("write", json!({"path": path, "content": "a".repeat(10)}))
         .await;
@@ -299,7 +294,6 @@ async fn a_room_write_is_bounded_by_the_shared_quota() {
 
 #[tokio::test]
 async fn the_own_folder_through_the_shared_root_keeps_the_agent_quota() {
-    // B9: "/agents/<own>/x" is the relative path "x", so the agent quota bounds it.
     let actions = Arc::new(MemActions::new());
     let files = Arc::new(MemFiles::new());
     let objects = Arc::new(MemObjects::new());

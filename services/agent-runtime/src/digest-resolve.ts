@@ -8,13 +8,11 @@ import type { DigestRef } from './delivery-types.js';
 
 const NOTIFY_TEXT_MAX = 8000;
 
-/** Only this user's pending, unexpired approvals: a decided or expired one is not worth a card. */
 const SELECT_PENDING_APPROVALS = `SELECT id, risk_class, action, expires_at, channel_code
   FROM policy.approval
   WHERE id::text = ANY($1::text[]) AND user_id::text = $2
     AND status = 'pending' AND expires_at > now()`;
 
-/** Only agent.reply events of this user and agent. */
 const SELECT_REPLIES = `SELECT id, payload->>'text' AS text
   FROM event_log.event
   WHERE id::text = ANY($1::text[]) AND user_id::text = $2
@@ -51,13 +49,6 @@ function loadRows(pool: pg.Pool, userId: string, agentId: string, want: Wanted) 
   });
 }
 
-/**
- * Turn digest refs into notify items by re-reading their content from the database for `userId`
- * (and `agentId` for replies). The refs arrive on an unauthenticated Temporal signal, so nothing
- * but ids is taken from them; a ref that is not this user's current content is dropped.
- * @param pool - database pool.
- * @param input - user, agent and the refs, in delivery order.
- */
 export async function resolveDigestItems(
   pool: pg.Pool,
   input: { userId: string; agentId: string; items: readonly DigestRef[] },

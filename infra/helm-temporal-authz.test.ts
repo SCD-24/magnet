@@ -5,10 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #946 slice 2: the in-cluster Temporal runs the Magnet server image (SPIFFE claim mapper + allow-list) in
- * enforce mode on the public frontend, and the internal frontend carries Temporal's own traffic.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -108,7 +104,6 @@ describe('Temporal authorizer values (#946)', () => {
     expect(read('deploy/docker/temporal-server.Dockerfile.dockerignore')).toMatch(
       /^!infra\/temporal-server\/$/m,
     );
-    // The Dockerfile's Temporal version follows go.mod and the subchart's server image tag.
     const gomod = read('infra/temporal-server/go.mod');
     const version = /go\.temporal\.io\/server (v[\d.]+)/.exec(gomod)?.[1];
     expect(dockerfile).toContain(`ARG TEMPORAL_VERSION=${version?.slice(1)}`);
@@ -153,7 +148,6 @@ describe('Temporal authorizer values (#946)', () => {
         expect(image, svc).toContain(REPOSITORY);
         expect(image, svc).toMatch(tag as RegExp);
       }
-      // The mode is only on the public frontend; internal-frontend uses Temporal's own claim mapper.
       expect(envOf(container(docs, 'temporal-frontend'), MODE)).toBe('enforce');
       expect(envOf(container(docs, 'temporal-internal-frontend'), MODE)).toBeUndefined();
       expect(envOf(container(docs, 'temporal-history'), MODE)).toBeUndefined();

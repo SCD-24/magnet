@@ -1,15 +1,12 @@
 import { createRemoteJWKSet, errors, jwtVerify } from 'jose';
 import type { JWTPayload } from 'jose';
 
-/** Machine-readable reason an authentication attempt failed. */
 export type AuthErrorReason = 'missing' | 'malformed' | 'invalid' | 'expired' | 'discovery';
 
-/** Thrown when a bearer token cannot be authenticated. */
 export class AuthError extends Error {
   constructor(
     public readonly reason: AuthErrorReason,
     message: string,
-    /** Token `exp` as epoch seconds; set only for `expired`. */
     public readonly exp?: number,
   ) {
     super(message);
@@ -17,32 +14,24 @@ export class AuthError extends Error {
   }
 }
 
-/** Verified caller identity. */
 export interface VerifiedIdentity {
   issuer: string;
   subject: string;
   preferredUsername: string;
   acr?: string;
-  /** `email` claim, when present. */
   email?: string;
-  /** True only when the `email_verified` claim is strictly boolean true. */
   emailVerified: boolean;
   name?: string;
   authTime?: number;
-  /** Token expiry as epoch seconds (`exp`); the verifier requires it, so it is always set. */
   expiresAt?: number;
 }
 
-/** Options for {@link createBearerVerifier}. */
 export interface BearerVerifierOptions {
-  /** Expected `iss` claim of accepted tokens. */
   issuer: string;
   audience: string;
-  /** Base URL used to fetch OIDC discovery when it differs from `issuer` (defaults to `issuer`). The `iss` claim is still checked against `issuer`. */
   discoveryUrl?: string;
 }
 
-/** Bearer token verifier. */
 export interface BearerVerifier {
   verify(authorizationHeaderOrToken: string | undefined): Promise<VerifiedIdentity>;
 }
@@ -50,16 +39,8 @@ export interface BearerVerifier {
 type Jwks = ReturnType<typeof createRemoteJWKSet>;
 const BEARER_PREFIX = /^Bearer\s+/i;
 const JWT_PARTS = 3;
-/**
- * Signature algorithms accepted for user tokens, as the Guard's verifier accepts them
- * (services/policy-guard/src/oidc.rs ACCEPTED_ALGS). Keycloak signs with RS256 by default.
- * ES384 and RS384 are accepted so the realm keys can move to a P-384 or SHA-384 key (PQC-6a) without
- * downtime; nothing signs with them yet. Never add `none` or an HMAC algorithm here.
- */
 const ACCEPTED_ALGORITHMS = ['RS256', 'ES256', 'ES384', 'RS384'];
-/** Allowed clock skew when checking `exp`, seconds (the Guard's CLOCK_LEEWAY_SECS). */
 const CLOCK_TOLERANCE_SECONDS = 5;
-/** Maximum wait for OIDC discovery or JWKS fetch before failing closed. */
 const DISCOVERY_TIMEOUT_MS = 10_000;
 
 async function discover(issuer: string): Promise<Jwks> {
@@ -98,7 +79,6 @@ function toIdentity(p: JWTPayload): VerifiedIdentity {
   return id;
 }
 
-/** Maps a jose verification failure to the AuthError reason it surfaces as. JWKS fetch or parse failures are `discovery`, not a bad token. */
 function reasonFor(err: unknown): AuthErrorReason {
   if (err instanceof errors.JWTExpired) return 'expired';
   if (!(err instanceof errors.JOSEError)) return 'discovery';
@@ -128,12 +108,6 @@ async function verifyToken(
   return toIdentity(payload);
 }
 
-/**
- * Create a verifier that validates Keycloak-style OIDC access tokens.
- * Discovery is fetched lazily; failures are not cached.
- * @param options - expected issuer and audience.
- * @returns a verifier whose verify() throws AuthError on failure.
- */
 export function createBearerVerifier(options: BearerVerifierOptions): BearerVerifier {
   let jwks: Promise<Jwks> | undefined;
   const getJwks = (): Promise<Jwks> => {

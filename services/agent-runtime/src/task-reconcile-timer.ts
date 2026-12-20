@@ -4,27 +4,19 @@ import { DEFAULT_RECONCILE_SETTINGS } from './task-reconcile-config.js';
 
 const MS_PER_MINUTE = 60_000;
 
-/** Session advisory lock: one pass at a time across all agent-runtime replicas. */
 const PASS_LOCK = "SELECT pg_try_advisory_lock(hashtextextended('task-reconcile', 0)) AS got";
 const PASS_UNLOCK = "SELECT pg_advisory_unlock(hashtextextended('task-reconcile', 0))";
 
-/** A pass that found another replica running one. */
 export interface TaskReconcileSkipped {
   skipped: true;
 }
 
-/** The periodic reconciler. */
 export interface TaskReconcileTimer {
   start(): void;
   stop(): void;
-  /**
-   * One pass now; never throws. A pass already running here is not started again (same promise);
-   * one running on another replica makes this return `{ skipped: true }`.
-   */
   run(): Promise<TaskReconcileResult | TaskReconcileSkipped | undefined>;
 }
 
-/** Run the pass while holding the cross-replica lock; skipped when another replica holds it. */
 async function lockedPass(
   deps: ReconcileDeps,
   after: string | null,
@@ -37,7 +29,6 @@ async function lockedPass(
     try {
       return await reconcileTasks(deps, after);
     } finally {
-      // A lock that cannot be released with its session is released by dropping the session.
       await holder.query(PASS_UNLOCK).catch(() => {
         broken = true;
       });
@@ -47,7 +38,6 @@ async function lockedPass(
   }
 }
 
-/** One locked pass that never throws; logs the counts when it looked at anything. */
 async function safePass(
   deps: ReconcileDeps,
   after: string | null,
@@ -72,11 +62,6 @@ async function safePass(
 
 type PassResult = TaskReconcileResult | TaskReconcileSkipped | undefined;
 
-/**
- * A runner of passes that resumes where the last one stopped, so a backlog of long-running tasks
- * cannot starve the newer ones (a short page starts over). A pass already running is not started
- * a second time (same promise).
- */
 function passRunner(deps: ReconcileDeps): () => Promise<PassResult> {
   let running: Promise<PassResult> | undefined;
   let cursor: string | null = null;
@@ -94,13 +79,6 @@ function passRunner(deps: ReconcileDeps): () => Promise<PassResult> {
   };
 }
 
-/**
- * Run {@link reconcileTasks} at start and then every `intervalMinutes` (unref'd). Replicas take
- * turns through a session advisory lock. Mode `off` starts no timer. The logs carry counts and
- * ids of tasks, never user ids or error messages.
- * @param deps - pool, Temporal describe client, logger and settings.
- * @returns start, stop and run controls.
- */
 export function createTaskReconcileTimer(deps: ReconcileDeps): TaskReconcileTimer {
   const settings = deps.settings ?? DEFAULT_RECONCILE_SETTINGS;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -120,10 +98,6 @@ export function createTaskReconcileTimer(deps: ReconcileDeps): TaskReconcileTime
   };
 }
 
-/**
- * Start the reconciler; the runtime stops it on close. Mode `off` runs nothing.
- * @param deps - pool, Temporal describe client, logger and settings.
- */
 export function startTaskReconcile(deps: ReconcileDeps): TaskReconcileTimer {
   const reconcile = createTaskReconcileTimer(deps);
   reconcile.start();

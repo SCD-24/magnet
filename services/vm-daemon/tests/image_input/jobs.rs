@@ -1,8 +1,3 @@
-//! Proofs on the built image of `run_job` units. The VMs run the tcp transport, where the daemon
-//! refuses `run_job`. So the units here are the `systemd-run` lines the daemon generates for the
-//! vsock transport, run as root in the VM, and the daemon's own `list_programs` and
-//! `stop_program` act on them.
-
 use serde_json::{json, Value};
 use vm_daemon::desktop::{program_unit_name, RunJob};
 use vm_daemon::host::Cmd;
@@ -11,13 +6,9 @@ use vm_daemon::transport::Transport;
 use super::exec_options::{home_of, input, manager, run_cmd, x_desktop};
 use super::*;
 
-/// The random part of the unit names: 16 hex digits, as the daemon makes them.
 const UNIT_RANDOM: &str = "00112233aabbccdd";
-/// The runtime limit, in seconds, that stands in for a job's shortest one (a minute), so the
-/// test does not wait a minute for the limit.
 const SHORT_RUNTIME_S: u32 = 2;
 
-/// A job without the registries: `command` for one minute, in `~/<cwd_rel>` or the home.
 fn job(name: &str, command: &str, cwd_rel: Option<&str>) -> RunJob {
     RunJob {
         name: name.into(),
@@ -29,7 +20,6 @@ fn job(name: &str, command: &str, cwd_rel: Option<&str>) -> RunJob {
     }
 }
 
-/// The unit (with `.service`) and the `systemd-run` line the daemon generates for `job` on vsock.
 fn job_unit(id: &str, job: &RunJob) -> (String, Cmd) {
     let lower = id.to_ascii_lowercase();
     let unit = program_unit_name(&lower, UNIT_RANDOM, &job.name);
@@ -37,14 +27,12 @@ fn job_unit(id: &str, job: &RunJob) -> (String, Cmd) {
     (format!("{unit}.service"), cmd)
 }
 
-/// Starts `cmd` as root in the VM, after the slice cap the daemon sets first.
 fn start(vm: &Vm, id: &str, cmd: &Cmd) {
     let limits = manager(Transport::Vsock).agent_slice_limits(&id.to_ascii_lowercase());
     run_cmd(vm, &limits).must("set-property on the agent slice");
     run_cmd(vm, cmd).must("systemd-run");
 }
 
-/// `cmd` with its `RuntimeMaxSec` replaced by `seconds`.
 fn with_runtime(mut cmd: Cmd, seconds: u32) -> Cmd {
     let limits = cmd
         .args
@@ -59,13 +47,11 @@ fn with_runtime(mut cmd: Cmd, seconds: u32) -> Cmd {
     cmd
 }
 
-/// What the daemon's `list_programs` answers for the agent.
 async fn listed(vm: &Vm, id: &str) -> Value {
     let listed = input(vm, id, 0, "list_programs", &[]).await.unwrap();
     serde_json::from_slice(&listed).unwrap()
 }
 
-/// The agent's loaded program units, as `systemctl list-units` lists them.
 fn program_units(vm: &Vm, id: &str) -> String {
     let pattern = format!("magnet-prog-{}-*.service", id.to_ascii_lowercase());
     let list = ["list-units", "--all", "--plain", "--no-legend", &pattern];
@@ -74,8 +60,6 @@ fn program_units(vm: &Vm, id: &str) -> String {
     exec(vm, &line).must("systemctl list-units")
 }
 
-/// A job without the network is a program unit described `job <name>`: it runs in its folder,
-/// writes its log under `~/.magnet-programs`, and stays loaded as `active/exited` once it ended.
 #[tokio::test]
 async fn a_job_is_listed_as_a_job_writes_its_log_and_stays_loaded_after_an_early_exit() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -119,7 +103,6 @@ async fn a_job_is_listed_as_a_job_writes_its_log_and_stays_loaded_after_an_early
     stop(&vm, &id).await;
 }
 
-/// A job that is still running at its `RuntimeMaxSec` ends `failed` with the result `timeout`.
 #[tokio::test]
 async fn a_job_that_outlives_its_runtime_limit_ends_failed_with_the_result_timeout() {
     let Some(vm) = vm(Role::Isolated) else { return };
@@ -138,8 +121,6 @@ async fn a_job_that_outlives_its_runtime_limit_ends_failed_with_the_result_timeo
     stop(&vm, &id).await;
 }
 
-/// On the tcp transport the daemon refuses a signed `run_job`: no unit is started and the
-/// command does not run.
 #[tokio::test]
 async fn a_run_job_is_refused_on_tcp_and_nothing_runs() {
     let Some(vm) = vm(Role::Isolated) else { return };

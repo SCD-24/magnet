@@ -8,12 +8,6 @@ import {
   type RoutineSpec,
 } from './routine-grant.js';
 
-/*
- * Shared vectors: the Guard's Rust check (services/policy-guard/src/eval/routine_grant.rs, test
- * routine_grant_tests.rs) reads the same file, so `routineGrantCovers`/`routineSpecHash` here and
- * the Guard stage that enforces a routine's grant give every case the same answer. A change to one
- * side that the other does not follow fails one of the two tests.
- */
 interface Case {
   name: string;
   routine: RoutineSpec;
@@ -35,7 +29,6 @@ const FILE = new URL(
 const vectors = JSON.parse(readFileSync(FILE, 'utf8')) as Vectors;
 const ROUTINE_ID = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 
-/** The call as the Guard reads it from a tool call's arguments. */
 function callOf(c: Case, specHash: string): RoutineGrantCall {
   const a = c.arguments;
   const str = (k: string): string | undefined =>

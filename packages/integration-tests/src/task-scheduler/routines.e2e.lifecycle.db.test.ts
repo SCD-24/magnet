@@ -1,11 +1,3 @@
-/**
- * Routines end to end on real Postgres (issue #188), part 3: the routine lifecycle. Edits,
- * disabling and deleting reach the scheduler on its next sync, a stale `expected_version` is a
- * 409, a deleted agent's routines are pinned, tenants cannot touch each other's routines, bad
- * input is a 400 (including prompts counted in bytes, not characters), and the history pages.
- *
- * Needs a migrated Postgres at DATABASE_URL; skipped without it. See `routines-e2e-harness.ts`.
- */
 import { withUserContext } from '@magnet/db';
 import { ulid } from 'ulid';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -16,7 +8,7 @@ import { deleteAgent, execAs } from '../../../../services/task-scheduler/src/rou
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 const PROMPT_BYTES = 16_384;
-const EMOJI = '\u{1F600}'; // 4 bytes of UTF-8, 2 UTF-16 code units
+const EMOJI = '\u{1F600}';
 const NOON = '2026-06-01T12:00:00Z';
 
 interface RoutineJson {
@@ -127,7 +119,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
 
       const ok = await patch(f.u, made.id, { name: 'again', expected_version: current.version });
       expect(ok.status).toBe(200);
-      // Without expected_version the last write wins.
       expect((await patch(f.u, made.id, { name: 'blind' })).status).toBe(200);
       expect((await patch(f.u, made.id, {})).status).toBe(400);
     },
@@ -143,8 +134,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
       await h.sync();
       await deleteAgent(h.seed, f.u.id, f.u.y);
 
-      // The tenant policy needs the agent to exist, so the orphan can neither be edited nor
-      // listed under its agent; it can still be deleted, which is the way to clean it up.
       expect((await h.call('GET', `/v1/agents/${f.u.y}/routines`, f.u)).status).toBe(404);
       expect(
         (await h.call('POST', `/v1/agents/${f.u.y}/routines`, f.u, scheduleBody())).status,
@@ -153,8 +142,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
 
       h.at('2026-06-01T13:00:05Z');
       await h.tick();
-      // Nothing ties a routine to its agent in the scheduler: it keeps firing (there is no FK and
-      // no agent check), so the orphan and the healthy routine both start a run.
       const tasks = await h.tasks(f.u.id);
       expect(tasks.map((t) => t.routine_id).sort()).toEqual([made.id, keep.id].sort());
       expect(h.startsOf(f.u.id)).toHaveLength(2);
@@ -184,20 +171,17 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
         expect(res.status).toBe(404);
         expect(await code(res)).toBe('not_found');
       }
-      // A routine body naming someone else's agent in the body is refused before the database.
       const mismatch = await h.call('POST', `/v1/agents/${f.v.w}/routines`, f.v, {
         ...scheduleBody(),
         agent_id: f.u.x,
       });
       expect(mismatch.status).toBe(400);
 
-      // Untouched, and each side still sees only its own.
       const own = await page<RoutineJson>(f.u, `/v1/agents/${f.u.x}/routines`, 'routines');
       expect(own.items.map((r) => r.id)).toEqual([mine.id]);
       expect((await h.call('GET', `/v1/routines/${theirs.id}/runs`, f.v)).status).toBe(200);
       expect((await h.call('GET', `/v1/agents/${f.u.x}/routines`, null)).status).toBe(401);
 
-      // Row-level security: V cannot attach a routine to U's agent even with direct SQL.
       const insert = `INSERT INTO scheduling.routine (id, user_id, agent_id, name, kind, cron, timezone, prompt)
         VALUES ('${ulid()}', $1, $2, 'x', 'schedule', '0 * * * *', 'UTC', 'p')`;
       await expect(
@@ -206,11 +190,9 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
       await expect(
         withUserContext(h.routines, f.v.id, (c) => c.query(insert, [f.u.id, f.v.w])),
       ).rejects.toThrow(/row-level security/);
-      // The read-only API role cannot write at all.
       await expect(
         withUserContext(h.reader, f.u.id, (c) => c.query(insert, [f.u.id, f.u.x])),
       ).rejects.toThrow(/permission denied/);
-      // And the scheduler's own role only reads routines.
       await expect(
         withUserContext(h.scheduler, f.u.id, (c) =>
           c.query('UPDATE scheduling.routine SET name = $1 WHERE id = $2', ['x', mine.id]),
@@ -252,7 +234,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
 
       const edit = await patch(f.u, made.id, { prompt: over });
       expect(edit.status).toBe(400);
-      // Characters beyond the contract's limit are refused too.
       const long = await h.call(
         'POST',
         `/v1/agents/${f.u.x}/routines`,
@@ -299,8 +280,6 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
       );
       expect((await h.call('GET', `/v1/agents/not-an-id/routines`, f.u)).status).toBe(400);
 
-      // A row that got past the API (e.g. written by hand) with a cron the scheduler cannot
-      // parse is skipped on sync; healthy routines still sync.
       const broken = await h.seedRoutine(f.u.id, f.u.y, { cron: 'definitely not cron' });
       await h.sync();
       expect(await h.triggers(broken)).toHaveLength(0);
@@ -345,13 +324,11 @@ describe.skipIf(!DATABASE_URL)('routines end to end (lifecycle, isolation, input
       expect(new Set(keys).size).toBe(130);
       expect(pages).toBe(3);
 
-      // The default page size is 50; a huge limit is clamped to 200 and returns everything.
       expect((await page(f.u, path, 'runs')).items).toHaveLength(50);
       const all = await page<{ skipped: boolean }>(f.u, `${path}?limit=9999`, 'runs');
       expect(all.items).toHaveLength(130);
       expect(all.nextAfter).toBeNull();
       expect(all.items.filter((r) => r.skipped)).toHaveLength(10);
-      // The other routine's runs never leak in.
       expect((await page(f.u, `/v1/routines/${other.id}/runs`, 'runs')).items).toHaveLength(2);
 
       for (const query of ['?limit=0', '?limit=abc', '?after=nope']) {

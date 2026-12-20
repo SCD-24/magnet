@@ -4,7 +4,6 @@ import { ConfirmDialog } from '../agentsPage/ConfirmDialog';
 import { isUnauthorized } from '../api';
 import type { SkillHistoryApi } from './skillsApi';
 
-/** Shown when the versions cannot be loaded. */
 export const HISTORY_LOAD_FAILED = 'Could not load the history.';
 const RESTORE_FAILED = 'Could not restore this version. Try again.';
 const ORIGIN_LABELS: Record<SkillVersionOrigin, string> = {
@@ -14,13 +13,11 @@ const ORIGIN_LABELS: Record<SkillVersionOrigin, string> = {
   reset: 'Reset',
 };
 
-/** Props of SkillHistory. */
 export interface SkillHistoryProps {
   skillKey: string;
   name: string;
   api: SkillHistoryApi;
   onUnauthorized: () => void;
-  /** Called after a version was restored, so the caller reloads the skill. */
   onRestored: () => void;
   onClose: () => void;
 }
@@ -30,11 +27,9 @@ type Phase = 'loading' | 'ready' | 'error';
 interface Loaded {
   setPhase: (phase: Phase) => void;
   setVersions: (list: SkillVersion[]) => void;
-  /** False once the history is unmounted. */
   live: { current: boolean };
 }
 
-/** Fetches the versions into `into`; an expired session goes to `onUnauthorized`. */
 function fetchVersions(props: SkillHistoryProps, into: Loaded): void {
   const { setPhase, setVersions, live } = into;
   props.api.versions(props.skillKey).then(
@@ -50,7 +45,6 @@ function fetchVersions(props: SkillHistoryProps, into: Loaded): void {
   );
 }
 
-/** Loads the versions of a skill; `reload` fetches them again. */
 function useVersions(props: SkillHistoryProps) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [versions, setVersions] = useState<SkillVersion[]>([]);
@@ -112,7 +106,6 @@ function RestoreButton({ version, onRestore }: Pick<RowProps, 'version' | 'onRes
   );
 }
 
-/** View and Restore buttons of one row; the newest version cannot be restored. */
 function RowButtons({ version, isHead, open, onView, onRestore }: RowProps) {
   return (
     <>
@@ -152,7 +145,6 @@ interface RestoreProps {
   onClose: () => void;
 }
 
-/** Confirmation of restoring one version; on success the caller reloads the skill and history. */
 function RestoreDialog({ history, version, reload, onClose }: RestoreProps) {
   return (
     <ConfirmDialog
@@ -215,12 +207,6 @@ function Versions({ props, versions, reload }: VersionsProps) {
   );
 }
 
-/**
- * Inline history of one skill: its saved versions, newest first, each viewable, and Restore on
- * every older one after a confirmation.
- * @param props - the skill, the client and the callbacks.
- * @returns the history.
- */
 export function SkillHistory(props: SkillHistoryProps) {
   const state = useVersions(props);
   return (

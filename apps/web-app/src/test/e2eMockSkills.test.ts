@@ -1,7 +1,3 @@
-/**
- * Guards the Playwright mock's skill list: with NATIVE_DEVELOPMENT off it lists exactly the
- * general built-in skills, and it answers 404 for the keys hidden with it.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { BUILTIN_SKILL_KEYS, NATIVE_DEVELOPMENT_SKILL_KEYS } from '@magnet/api-contract/skills';
 import { ORIGIN } from '../../e2e/mock/http.js';
@@ -9,7 +5,6 @@ import { handleSkills, resetSkills } from '../../e2e/mock/skills.js';
 
 const hidden: readonly string[] = NATIVE_DEVELOPMENT_SKILL_KEYS;
 
-/** Calls the skills handler with a fake GET and returns the recorded status and parsed JSON body. */
 function get(path: string): { status: number; body: unknown } {
   let status = 0;
   let raw = '';
@@ -28,7 +23,6 @@ function get(path: string): { status: number; body: unknown } {
   return { status, body: JSON.parse(raw) };
 }
 
-/** The keys GET /v1/me/skills lists, in order. */
 function listedKeys(): string[] {
   const { body } = get('/v1/me/skills');
   return (body as { skills: { key: string }[] }).skills.map((s) => s.key);

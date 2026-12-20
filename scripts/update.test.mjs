@@ -18,10 +18,6 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// deploy/update.sh (#1020, S7 items 1-8 and 13-16): update and rollback of a Compose install. Docker is
-// replaced by deploy/backup/test/fake-docker.mjs; git, age, tar and install.sh are real, and the origin
-// is a local git repository. The tests check the order and the refusals of the script, not Docker, Vault,
-// Keycloak or a real migration.
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 const DOMAIN = 'magnet.example.com';
@@ -62,7 +58,6 @@ const git = (cwd, ...args) => {
   return r.stdout.trim();
 };
 
-/** The files of the repository an install needs, committed in a local "origin". */
 function makeOrigin(base) {
   const src = join(base, 'origin');
   mkdirSync(src, { recursive: true });
@@ -80,7 +75,6 @@ function makeOrigin(base) {
   mkdirSync(join(src, 'deploy/compose'), { recursive: true });
   writeFileSync(join(src, 'deploy/compose/production.env'), 'MAGNET_NODE_ENV=production\n');
   writeFileSync(join(src, 'docker-compose.yml'), 'services: {}\n');
-  // backup.sh writes the newest migration name into the backup (files/VERSION) and refuses without one
   mkdirSync(join(src, 'db/migrations'), { recursive: true });
   writeFileSync(join(src, 'db/migrations/0001_init.sql'), '-- test\n');
   mkdirSync(join(src, 'infra/vault'), { recursive: true });
@@ -92,7 +86,6 @@ function makeOrigin(base) {
   return src;
 }
 
-/** A second release on origin: one more file, and the Vault config too when vault is true. */
 function release(src, tag, { vault = false } = {}) {
   writeFileSync(join(src, `release-${tag}.txt`), `${tag}\n`);
   if (vault) writeFileSync(join(src, 'infra/vault/config.hcl'), `# ${tag}\n`);
@@ -116,7 +109,6 @@ suite('deploy/update.sh', () => {
   });
   after(() => rmSync(base, { recursive: true, force: true }));
 
-  /** A fake install: a clone of a fresh origin at v1, .env from install.sh, volumes, a fake docker. */
   function makeInstall() {
     const dir = join(base, `i${n++}`);
     mkdirSync(dir, { recursive: true });
@@ -130,7 +122,6 @@ suite('deploy/update.sh', () => {
     for (const d of [state, bin, tls]) mkdirSync(d, { recursive: true });
     writeFileSync(
       join(bin, 'docker'),
-      // node would read a `--env-file` after the script name as its own option: drop Compose's global flags here.
       `#!/bin/sh\nif [ "$1" = compose ]; then echo "COMPOSE_FILE=$COMPOSE_FILE $*" >> "$FAKE_DOCKER_STATE/flags.log"; shift; while [ "$1" = --env-file ] || [ "$1" = -f ]; do shift 2; done; set -- compose "$@"; fi\nexec node "${join(repoRoot, 'deploy/backup/test/fake-docker.mjs')}" "$@"\n`,
     );
     chmodSync(join(bin, 'docker'), 0o755);
@@ -172,9 +163,6 @@ suite('deploy/update.sh', () => {
       encoding: 'utf8',
       input: '',
     });
-  // The keys of this suite are classical age keys, and the flag is always given: these tests check what update.sh does,
-  // not which keys backup.sh accepts, so they behave the same on every age version. It also proves update.sh passes
-  // the flag on to backup.sh. The post-quantum default of backup.sh is tested in scripts/backup.test.mjs.
   const base_args = (inst, ref) => [
     '--ref',
     ref,
@@ -188,7 +176,6 @@ suite('deploy/update.sh', () => {
     existsSync(join(inst.state, 'calls.log'))
       ? readFileSync(join(inst.state, 'calls.log'), 'utf8').split('\n').filter(Boolean)
       : [];
-  /** Every `docker compose` call with its global flags (the fake drops them from calls.log) and COMPOSE_FILE. */
   const flags = (inst) =>
     existsSync(join(inst.state, 'flags.log'))
       ? readFileSync(join(inst.state, 'flags.log'), 'utf8').split('\n').filter(Boolean)
@@ -200,7 +187,6 @@ suite('deploy/update.sh', () => {
   const idx = (list, re) => list.findIndex((c) => re.test(c));
   const pgFile = (inst) => join(inst.state, 'volumes/p_postgres18-data/PG_VERSION');
 
-  /** The rules of S7 item 3 and 4 and the secret rules of item 6, over every call a run made. */
   function assertSafeCalls(inst) {
     for (const c of calls(inst)) {
       assert.doesNotMatch(c, /\bdown\b/, c);
@@ -209,7 +195,6 @@ suite('deploy/update.sh', () => {
       assert.doesNotMatch(c, /generate-root|operator unseal|sys\/unseal/, c);
       assert.doesNotMatch(c, /\b(logs|exec)\b/, c);
       if (/^compose .*\bup\b/.test(c)) {
-        // The fake drops the global flags; the real flags are checked in the script text below.
         assert.doesNotMatch(c, /--force-recreate (?!vault$)/, c);
       }
     }
@@ -274,8 +259,6 @@ suite('deploy/update.sh', () => {
     release(inst.origin, 'v2.0.0');
     const r = upd(inst, ['--ref', 'v2.0.0', '--out', inst.out, '--recipient', pub]);
     assert.notEqual(r.status, 0, r.stdout + r.stderr);
-    // The refusal comes from backup.sh: its recipient check, or on an age older than 1.3.0 its version check. Both
-    // name --allow-legacy-recipient and both come before anything is touched.
     assert.match(r.stderr, /--allow-legacy-recipient/);
     assert.match(r.stderr, /the backup failed: the update is stopped and nothing was changed/);
     assert.equal(head(inst), inst.v1);
@@ -359,7 +342,6 @@ suite('deploy/update.sh', () => {
       assert.ok(!existsSync(join(inst.out, `${OLD(2)}.sha256`)));
       assert.match(r.stdout, /rotated out/);
       assert.notEqual(head(inst), inst.v1, 'the update ran');
-      // the record of this update points at the new backup, so a rollback still has its target
       const log = readFileSync(join(inst.out, 'update.log'), 'utf8');
       assert.match(log, new RegExp(`pre-update file=${fresh[0]} `));
     });
@@ -498,10 +480,8 @@ suite('deploy/update.sh', () => {
     test('--light: every Compose call of the update names light.yml, and the backup is a --light backup (#1020, #1017)', () => {
       const inst = makeInstall();
       const v2 = release(inst.origin, 'v2.0.0');
-      // A light install has none of the volumes that light.yml removes.
       for (const v of ['minio-data', 'computer-runtime-state', 'computer-runtime-cold-tier'])
         rmSync(join(inst.state, 'volumes', `p_${v}`), { recursive: true });
-      // Without --light the same host is a full stack with missing volumes: the backup refuses, nothing changes.
       let r = upd(inst, base_args(inst, 'v2.0.0'));
       assert.notEqual(r.status, 0);
       assert.match(r.stderr, /backup failed/);
@@ -513,8 +493,6 @@ suite('deploy/update.sh', () => {
       assert.equal(head(inst), v2);
       assert.match(r.stdout, /--light: no volume p_minio-data, skipped/);
       const compose = flags(inst).filter((c) => / compose /.test(c));
-      // pull and up are update.sh's own calls and carry the -f flags; ps, stop and start come from backup.sh,
-      // which reads COMPOSE_FILE.
       const own = compose.filter((c) => / compose (--env-file \S+ )*-f .*\b(pull|up)\b/.test(c));
       assert.equal(own.length, 2, compose.join('\n'));
       for (const c of own)
@@ -536,7 +514,6 @@ suite('deploy/update.sh', () => {
     test('a rotation that cannot finish stops the update before it changes anything, and deletes nothing', () => {
       const inst = makeInstall();
       release(inst.origin, 'v2.0.0');
-      // a pre-update record that names no backup file: the rollback target is unknown, so nothing is rotated
       withOldBackups(inst, '20200101T010000Z pre-update file=not-a-backup commit=x to=y\n');
       const r = upd(inst, [...base_args(inst, 'v2.0.0'), '--keep', '2']);
       assert.notEqual(r.status, 0);
@@ -563,7 +540,6 @@ suite('deploy/update.sh', () => {
   test('refuses a ref that is not a fast-forward, or not a ref', () => {
     const inst = makeInstall();
     release(inst.origin, 'v2.0.0');
-    // A local commit that origin does not have: HEAD has diverged from v2.0.0.
     writeFileSync(join(inst.repo, 'local.txt'), 'x\n');
     git(inst.repo, 'add', 'local.txt');
     git(inst.repo, 'commit', '-q', '-m', 'local');
@@ -729,7 +705,6 @@ suite('deploy/update.sh', () => {
   test('ignores the exit code of a one-shot container left over from an earlier run when up failed', () => {
     const inst = makeInstall();
     release(inst.origin, 'v2.0.0');
-    // The build failed: `up` started nothing, and the old signup-guard container still says "exited 5".
     const r = upd(inst, base_args(inst, 'v2.0.0'), {
       FAKE_DOCKER_EXIT_SIGNUP_GUARD: '5',
       FAKE_DOCKER_UP_RC: '1',

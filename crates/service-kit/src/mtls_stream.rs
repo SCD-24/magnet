@@ -1,5 +1,3 @@
-//! Raw-stream mTLS on top of [`MtlsConfig`]: rustls configs and peer workload.
-
 use std::fmt;
 use std::sync::Arc;
 
@@ -12,12 +10,9 @@ use rustls::{ClientConfig, RootCertStore, ServerConfig};
 use crate::mtls::{single_uri_san, MtlsConfig, SpiffeId};
 use crate::tls_provider;
 
-/// Errors building a raw-stream mTLS config. Messages never contain key material.
 #[derive(Debug)]
 pub enum MtlsStreamError {
-    /// PEM input could not be used.
     Pem(&'static str),
-    /// rustls refused the material.
     Tls(String),
 }
 
@@ -66,11 +61,6 @@ fn trust_roots(mtls: &MtlsConfig) -> Result<Arc<RootCertStore>, MtlsStreamError>
     Ok(Arc::new(roots))
 }
 
-/// Server config presenting our certificate and requiring a client certificate
-/// that chains to the bundle.
-///
-/// # Errors
-/// Unusable PEM, or material rustls refuses.
 pub fn server_config(mtls: &MtlsConfig) -> Result<Arc<ServerConfig>, MtlsStreamError> {
     let (chain, key) = own_identity(mtls)?;
     let verifier = WebPkiClientVerifier::builder_with_provider(trust_roots(mtls)?, provider())
@@ -85,11 +75,6 @@ pub fn server_config(mtls: &MtlsConfig) -> Result<Arc<ServerConfig>, MtlsStreamE
     Ok(Arc::new(config))
 }
 
-/// Client config presenting our certificate and trusting only the bundle
-/// (no system roots).
-///
-/// # Errors
-/// Unusable PEM, or material rustls refuses.
 pub fn client_config(mtls: &MtlsConfig) -> Result<Arc<ClientConfig>, MtlsStreamError> {
     let (chain, key) = own_identity(mtls)?;
     let config = ClientConfig::builder_with_provider(provider())
@@ -101,8 +86,6 @@ pub fn client_config(mtls: &MtlsConfig) -> Result<Arc<ClientConfig>, MtlsStreamE
     Ok(Arc::new(config))
 }
 
-/// SPIFFE workload path (e.g. `/computer-runtime`) of the peer's leaf certificate.
-/// `None` for no certificate, no or several URI SANs, or a foreign trust domain.
 #[must_use]
 pub fn peer_workload(certs: Option<&[CertificateDer<'_>]>) -> Option<String> {
     let leaf = certs?.first()?;

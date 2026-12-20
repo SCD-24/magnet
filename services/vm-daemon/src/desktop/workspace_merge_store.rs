@@ -1,9 +1,3 @@
-//! The stored answers of the merge calls: a finished merge with a known `request_id` answers
-//! what it answered. The daemon keeps them itself, as root, in its own folder
-//! `<run_root>/merges/<agent id>/<request_id>` (folders `0700`, file `0600`), outside every home:
-//! the agent cannot write there, so a stored answer is never a forged one. The folder does not
-//! outlive a boot; a repeated merge is answered correctly without it.
-
 use std::fs;
 use std::io::{self, Write};
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
@@ -15,21 +9,15 @@ use super::super::target::invalid;
 use super::super::Ws;
 use super::parse::{BranchOutcome, BranchResult, MergedWorkspaces, TargetOutcome};
 
-/// How many answers are kept per agent; older ones are removed when one is written.
 pub(super) const MAX_STORED: usize = 64;
 
-/// What a merge call was asked: a stored answer is believed only for the same question.
 pub(super) struct Asked<'a> {
-    /// The repository, as its canonical absolute path.
     pub(super) repo: &'a str,
-    /// The target branch.
     pub(super) target: &'a str,
-    /// The branches in merge order: sub-agent id and head commit.
     pub(super) branches: &'a [(String, String)],
 }
 
 impl Asked<'_> {
-    /// The question as the JSON a stored answer holds.
     fn json(&self) -> Value {
         let branches: Vec<Value> = self
             .branches
@@ -40,7 +28,6 @@ impl Asked<'_> {
     }
 }
 
-/// The answer as the JSON that is stored.
 fn answer_json(answer: &MergedWorkspaces) -> Value {
     let result = |r: &BranchResult| {
         json!({
@@ -54,7 +41,6 @@ fn answer_json(answer: &MergedWorkspaces) -> Value {
     json!({ "target": answer.target.name(), "head_sha": answer.head_sha, "results": results })
 }
 
-/// One result of a stored answer.
 fn result_of(json: &Value) -> Option<BranchResult> {
     let files = json.get("conflict_files")?.as_array()?.iter();
     let files: Option<Vec<String>> = files.map(|f| f.as_str().map(str::to_string)).collect();
@@ -66,7 +52,6 @@ fn result_of(json: &Value) -> Option<BranchResult> {
     })
 }
 
-/// The answer a stored JSON holds.
 fn answer_of(json: &Value) -> Option<MergedWorkspaces> {
     let results = json.get("results")?.as_array()?.iter().map(result_of);
     Some(MergedWorkspaces {
@@ -76,8 +61,6 @@ fn answer_of(json: &Value) -> Option<MergedWorkspaces> {
     })
 }
 
-/// The answer stored in `dir` for `request_id`; `None` when there is none that can be read.
-/// Invalid when it answers another question: the id was used for a different merge.
 pub(super) fn read(dir: &Path, request_id: &str, asked: &Asked) -> Ws<Option<MergedWorkspaces>> {
     let Ok(bytes) = fs::read(dir.join(request_id)) else {
         return Ok(None);
@@ -95,9 +78,6 @@ pub(super) fn read(dir: &Path, request_id: &str, asked: &Asked) -> Ws<Option<Mer
     }
 }
 
-/// Stores `answer` in `dir` for `request_id`: written to a temporary name and renamed, then all
-/// but the [`MAX_STORED`] newest answers of the folder are removed. A request id holds no dot,
-/// so the temporary name is no answer's name.
 pub(super) fn write(
     dir: &Path,
     request_id: &str,
@@ -119,7 +99,6 @@ pub(super) fn write(
     prune(dir)
 }
 
-/// Removes all but the [`MAX_STORED`] newest files of `dir`; of two as new, the name decides.
 fn prune(dir: &Path) -> io::Result<()> {
     let mut files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
     for entry in fs::read_dir(dir)? {

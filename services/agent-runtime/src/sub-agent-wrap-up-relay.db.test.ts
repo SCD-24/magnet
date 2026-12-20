@@ -6,7 +6,6 @@ import { collectSubAgentResult } from './sub-agent-lifecycle.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-// Every transaction this file opens takes the migration lock first, so it never runs beside one.
 const MIGRATION_LOCK_KEY = 7_421_001;
 
 describe.skipIf(!DATABASE_URL)('sub-agent wrap-up relay against postgres (#884)', () => {
@@ -48,7 +47,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent wrap-up relay against postgres (#884)'
       ],
     );
 
-  /** A running lead task with one running sub-agent and its child task, as prepareSubAgent leaves them. */
   const seed = async () => {
     const ids = { root: ulid(), subAgentId: ulid(), childTaskId: ulid() };
     await tx(runtime, async (c) => {
@@ -70,7 +68,6 @@ describe.skipIf(!DATABASE_URL)('sub-agent wrap-up relay against postgres (#884)'
     async () => {
       const ids = await seed();
       const reply = { taskId: ids.childTaskId, threadId: ulid(), agentId };
-      // Offsets are database time: the reply rows are placed around the request by the same clock.
       const put = (payload: object, offset: string) =>
         tx(admin, (c) =>
           c.query(
@@ -91,12 +88,10 @@ describe.skipIf(!DATABASE_URL)('sub-agent wrap-up relay against postgres (#884)'
           ids.childTaskId,
         ]),
       );
-      // Asked, but the only reply is from before the request: the fixed text.
       const first = await collect(input);
       expect(first.isError).toBe(true);
       expect(first.content).toMatch(/^sub-agent researcher did not finish in time; it was asked/);
       expect(first.content).not.toContain('ordinary answer before');
-      // Later rows: the newest matching reply counts; a room post never does.
       await put({ ...reply, text: 'older after request' }, '1 minute');
       await put({ ...reply, text: 'newest after request', taint: ['web'] }, '2 minutes');
       await put({ ...reply, text: 'room post after', via: 'room_post' }, '3 minutes');

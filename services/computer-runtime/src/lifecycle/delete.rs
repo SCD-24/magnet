@@ -1,6 +1,3 @@
-//! Deleting an agent's own (isolated) VM: claim it, destroy it under the lease, then delete the
-//! row, record the deletion and (for a deleted agent) drop its settings in one write.
-
 use tonic::Status;
 
 use crate::driver::DriverErrorKind;
@@ -10,21 +7,18 @@ use crate::store::{FolderBatch, Pending, VmKey, VmOp, VmRow};
 use super::lease::{Fault, Leased};
 use super::{driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS};
 
-/// Files of an agent's folder released per transaction.
 pub const FOLDER_BATCH: i64 = 500;
 
 fn own_computer_in_use() -> Status {
     Status::failed_precondition("own_computer_in_use")
 }
 
-/// The message of the `UNAVAILABLE` answer to a destroy that found the cold tier down.
 pub(super) const COLD_TIER_UNAVAILABLE: &str = "cold_tier_unavailable";
 
 fn cold_tier_unavailable() -> Status {
     Status::unavailable(COLD_TIER_UNAVAILABLE)
 }
 
-/// The key of `agent_id`'s own VM.
 fn own_key(user_id: &str, agent_id: &str) -> VmKey {
     VmKey {
         user_id: user_id.to_string(),
@@ -34,21 +28,6 @@ fn own_key(user_id: &str, agent_id: &str) -> VmKey {
 }
 
 impl Lifecycle {
-    /// Deletes `agent_id`'s own (isolated) VM; the user's shared VM is never looked at. Returns
-    /// the deleted VM's id, or `None` when there was none (success: a retry finds nothing).
-    /// `Unused` is refused (`FAILED_PRECONDITION`, `own_computer_in_use`) while the agent's
-    /// settings say isolated, checked again under the claim before the destroy; `AgentDeleted`
-    /// also deletes the agent's settings, with or without a VM, and first marks the agent's
-    /// programs on any VM for stopping, so they stop at the next idle scan or wake without a token;
-    /// a mark that cannot be written fails the call, which the platform retries. A live claim answers `UNAVAILABLE` (`vm_busy`). Otherwise the VM is claimed
-    /// (`delete`), destroyed under the lease, and its row deleted with one `computer.deleted`
-    /// event. A destroy that fails leaves the row with its claim released, so a retry may
-    /// delete it: `UNAVAILABLE` (`cold_tier_unavailable`) when the cold tier is down.
-    /// Once the own VM is gone (or there was none), `AgentDeleted` first releases the agent's own
-    /// shared folder ([`Self::release_agent_folder`]; a failure fails the call, `UNAVAILABLE`),
-    /// then its desktop on the shared VM and its control lock ([`Self::release_agent`]). That release is
-    /// best effort and never fails the call: what it leaves, the orphan reconcile releases once
-    /// the agent is purged.
     pub async fn delete_own_computer(
         &self,
         user_id: &str,
@@ -57,21 +36,12 @@ impl Lifecycle {
     ) -> Result<Option<String>, Status> {
         let deleted = self.remove_own_vm(user_id, agent_id, reason).await?;
         if reason == DeleteReason::AgentDeleted {
-            // After the VM is gone (no sync can race), before anything irreversible: a failure
-            // fails the call, so the platform answers 503 and retries the whole delete.
             self.release_agent_folder(user_id, agent_id).await?;
             self.release_agent(user_id, agent_id).await;
         }
         Ok(deleted)
     }
 
-    /// Releases `agent_id`'s own shared folder (`agents/<agent_id>/`) through the normal release
-    /// path (#1430 D1): in batches of [`FOLDER_BATCH`] files, each its own transaction, until a
-    /// batch finds nothing. The rows are deleted and each of their object keys gets a release
-    /// row with the 7-day window; no object is deleted here (the sweep does that, and keeps a
-    /// key some other row still references). Files the agent wrote elsewhere stay. Idempotent:
-    /// a retry finds what is left. `UNAVAILABLE` (`agent_folder_release_failed`) on a database
-    /// error; the log carries counts only, never a path, key or URL. Returns the totals.
     pub async fn release_agent_folder(
         &self,
         user_id: &str,
@@ -104,7 +74,6 @@ impl Lifecycle {
         Ok(total)
     }
 
-    /// [`Self::delete_own_computer`] without the release of the agent's shared-VM rows.
     async fn remove_own_vm(
         &self,
         user_id: &str,
@@ -132,9 +101,6 @@ impl Lifecycle {
         Ok(Some(row.id))
     }
 
-    /// Claims `row` for a delete (`UNAVAILABLE`, `vm_busy`, while another claim is live or the
-    /// row moved on) and drops what is kept about its guest ([`Self::forget_guest`]): the guest
-    /// is about to be destroyed.
     pub(super) async fn claim_for_delete(&self, row: &VmRow) -> Result<VmRow, Status> {
         let now = self.clock.now_secs();
         if row.pending.is_some_and(|p| p.live(now)) {
@@ -146,10 +112,6 @@ impl Lifecycle {
         Ok(claimed)
     }
 
-    /// Re-reads the settings of an `Unused` delete under its claim, so an agent switched back to
-    /// its own computer since the first check keeps it: the claim is released (the row stays
-    /// claimable) and `FAILED_PRECONDITION` (`own_computer_in_use`) returned. A failed read
-    /// releases the claim too.
     async fn recheck_unused(
         &self,
         claimed: &VmRow,
@@ -171,9 +133,6 @@ impl Lifecycle {
         Err(status)
     }
 
-    /// Ends a delete after its destroy: deletes the row on success; on a driver error releases
-    /// the claim so the delete may be retried; past the deadline or with the lease lost, fails
-    /// the VM as every other driver call does.
     pub(super) async fn finish_delete(
         &self,
         destroyed: Leased,
@@ -196,9 +155,6 @@ impl Lifecycle {
         Err(driver_status(&e))
     }
 
-    /// Deletes the destroyed VM's row (CAS on `ours`), on a later version when that one carries
-    /// a renewal this holder `sent` but never saw land. `UNAVAILABLE` (`vm_busy`) when the row
-    /// moved on.
     async fn remove_row(
         &self,
         mut ours: VmRow,

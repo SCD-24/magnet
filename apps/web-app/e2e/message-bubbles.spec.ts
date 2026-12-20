@@ -26,7 +26,6 @@ interface Harness {
   failSends: (fail: boolean) => void;
 }
 
-/** Stubs POST /v1/messages (recording texts) and opens the app with a controllable stream. */
 async function open(page: Page): Promise<Harness> {
   const posts: string[] = [];
   let threadId = '';
@@ -55,7 +54,6 @@ async function send(page: Page, text: string): Promise<void> {
   await box.press('Enter');
 }
 
-/** Resolves a theme token to the colour the browser computes for it. */
 function token(page: Page, name: string, property: 'background-color' | 'color'): Promise<string> {
   return page.evaluate(
     ([variable, prop]) => {
@@ -102,7 +100,6 @@ function horizontalOverflow(page: Page): Promise<number> {
   });
 }
 
-/** The right edge of a locator's box. */
 async function rightEdge(locator: Locator): Promise<number> {
   const box = await locator.boundingBox();
   return (box?.x ?? 0) + (box?.width ?? 0);

@@ -1,7 +1,3 @@
-//! OAuth Broker binary: health endpoint plus the mTLS `ConnectionCredentials` and `OAuthFlow`
-//! gRPC servers, and the periodic access-token refresh.
-
-// `tonic::Status` is the error type fixed by the generated service trait.
 #![allow(clippy::result_large_err)]
 
 mod grpc;
@@ -28,18 +24,13 @@ use crate::state::Clock;
 use crate::token::{HttpTokenExchange, HttpTokenRefresher};
 use crate::vault::{CredentialVault, VaultStore};
 
-/// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "oauth-broker";
-/// Default health HTTP port.
 const DEFAULT_PORT: u16 = 4220;
-/// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4221;
-/// Prefix of the `<PREFIX>_TLS_CERT` / `_KEY` / `_BUNDLE` variables.
 const TLS_ENV_PREFIX: &str = "OAUTH";
 
 #[tokio::main]
 async fn main() -> Result<(), BoxError> {
-    // First: every TLS config below, and tonic, take the process default provider.
     service_kit::tls_provider::install_default()?;
     service_kit::init_tracing_from_env(SERVICE_NAME);
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
@@ -59,7 +50,6 @@ async fn main() -> Result<(), BoxError> {
     Ok(())
 }
 
-/// The refresher over the vault's refresh records and the providers' token endpoints.
 fn refresher(
     config: &FlowConfig,
     vault: &Arc<VaultStore>,
@@ -76,7 +66,6 @@ fn refresher(
     ))
 }
 
-/// The `OAuthFlow` server and the refresher, or `None` when their settings are unset.
 fn oauth_flow(
     vault: &Arc<VaultStore>,
     tls: &MtlsConfig,
@@ -100,7 +89,6 @@ fn oauth_flow(
     Ok(Some((flow, refresher)))
 }
 
-/// The `OAuthFlow` server over the vault, the token endpoints and the registry.
 fn flow(
     config: FlowConfig,
     vault: &Arc<VaultStore>,
@@ -120,11 +108,9 @@ fn flow(
     Ok(Flow::new(config, backends, clock, wall).into_server())
 }
 
-/// Serves `ConnectionCredentials` and `OAuthFlow` over mTLS, and refreshes tokens, until shutdown.
 async fn serve_grpc(vault: VaultStore) -> Result<(), BoxError> {
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
     let grpc_port = service_kit::env_or("GRPC_PORT", DEFAULT_GRPC_PORT);
-    // The per-service token has a finite TTL (#819); the handle keeps it renewed until this returns.
     let _renewal = vault.spawn_renewal();
     let vault = Arc::new(vault);
     let (flow, refresher) = oauth_flow(&vault, &tls)?.unzip();

@@ -6,7 +6,6 @@ import { createRuntimeActivities } from './activities.js';
 
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
-/** What task-scheduler stamps on a routine task (services/task-scheduler/src/sync.ts). */
 const UNPINNED = 0;
 const ACTIVE_VERSION = 8;
 const EARLIER_VERSION = 5;
@@ -14,7 +13,6 @@ const INSERT_TASK = `INSERT INTO runtime.task
   (id, owner_agent_id, goal, status, workflow_id, user_id, mode, delegation_depth, source_event_id, routine_id, definition_version)
   VALUES ($1, $2, 'g', 'queued', $6, $3, 'normal', 0, $1, $4, $5)`;
 
-/** A routine task stamped 0 is pinned to the agent's active version when its first turn builds context. */
 describe.skipIf(!DATABASE_URL)('routine tasks are pinned at task start (postgres)', () => {
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
@@ -22,7 +20,6 @@ describe.skipIf(!DATABASE_URL)('routine tasks are pinned at task start (postgres
   const userId = ulid();
   const agentId = ulid();
 
-  /** A registry stub: the asked version, or the active one when none is asked. */
   const getAgent = () =>
     vi.fn(({ definitionVersion }: { definitionVersion?: number }) =>
       Promise.resolve({
@@ -113,7 +110,6 @@ describe.skipIf(!DATABASE_URL)('routine tasks are pinned at task start (postgres
     async () => {
       const taskId = await insertTask(ulid(), UNPINNED);
       const racing = getAgent();
-      // The winner pins the row while this start is still reading the active definition.
       racing.mockImplementationOnce(async () => {
         await withUserContext(runtime, userId, (c) =>
           c.query('UPDATE runtime.task SET definition_version = $2 WHERE id = $1', [

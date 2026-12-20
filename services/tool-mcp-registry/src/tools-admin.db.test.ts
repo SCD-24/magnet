@@ -16,7 +16,6 @@ describe.skipIf(!process.env.DATABASE_URL)(
     const user = newUlid();
     const other = newUlid();
 
-    // tool_version rows are immutable (no DELETE); ids are unique per run, so rows stay.
     afterAll(async () => {
       await pool.end();
     });

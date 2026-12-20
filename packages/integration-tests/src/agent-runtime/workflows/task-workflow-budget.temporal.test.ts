@@ -42,7 +42,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow with the real agent-worker step'
     costUsdMicros: BigInt(cost),
     pricingKnown: true,
   });
-  /** A pool whose queries are recorded; `budgetRow` answers the budget/spend query. */
   const budgetPool = (budgetRow?: Record<string, string | null>) => {
     const { pool, calls } = fakePool({
       handler: (sql) => {
@@ -53,7 +52,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow with the real agent-worker step'
     });
     return { pool: pool as Pg, queries: calls };
   };
-  /** Sum of the costUsdMicros of every step.model_call row the fake pool saw inserted. */
   const recordedSpend = (queries: { sql: string; params: unknown[] }[]): number => {
     let sum = 0;
     for (const { sql, params } of queries) {

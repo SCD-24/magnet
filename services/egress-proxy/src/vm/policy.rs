@@ -1,14 +1,10 @@
-//! Host deny/allow lists and the request-shape rules for VM traffic.
-
 use service_kit::host::normalize_host;
 
 use crate::decision::{
     ReasonCode, DESTINATION_DENIED, DESTINATION_NOT_ALLOWED, METHOD_NOT_ALLOWED, PORT_NOT_ALLOWED,
 };
 
-/// Port required for CONNECT tunnels and absolute-form `https` requests.
 pub const HTTPS_PORT: u16 = 443;
-/// Port required for absolute-form `http` requests.
 pub const HTTP_PORT: u16 = 80;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -17,11 +13,6 @@ enum Entry {
     Suffix(String),
 }
 
-/// Parsed comma list of exact hosts and `*.suffix` patterns.
-///
-/// `*.example.com` matches subdomains only; it does NOT match bare
-/// `example.com` (list both to cover both). Matching ignores case and one
-/// trailing dot.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct HostList {
     entries: Vec<Entry>,
@@ -48,10 +39,6 @@ fn parse_entry(raw: &str) -> Result<Entry, String> {
 }
 
 impl HostList {
-    /// Parses a comma-separated list; a blank string is the empty list.
-    ///
-    /// # Errors
-    /// Any malformed entry (empty label, `/`, `:`, whitespace, stray `*`).
     pub fn parse(raw: &str) -> Result<Self, String> {
         if raw.trim().is_empty() {
             return Ok(Self::default());
@@ -63,13 +50,11 @@ impl HostList {
         Ok(Self { entries })
     }
 
-    /// True when no entries are configured.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
 
-    /// True if `host` matches any entry.
     #[must_use]
     pub fn matches(&self, host: &str) -> bool {
         let h = normalize_host(host);
@@ -80,10 +65,6 @@ impl HostList {
     }
 }
 
-/// Deny wins; a non-empty allowlist must match; otherwise allowed.
-///
-/// # Errors
-/// `destination_denied` or `destination_not_allowed`.
 pub fn check_host(deny: &HostList, allow: &HostList, host: &str) -> Result<(), ReasonCode> {
     if deny.matches(host) {
         return Err(DESTINATION_DENIED);
@@ -94,11 +75,6 @@ pub fn check_host(deny: &HostList, allow: &HostList, host: &str) -> Result<(), R
     Ok(())
 }
 
-/// Plain (non-tunnel) VM request rule: GET/HEAD only, `http` on 80,
-/// `https` absolute-form on 443.
-///
-/// # Errors
-/// `method_not_allowed` or `port_not_allowed`.
 pub fn check_plain(method: &str, scheme: &str, port: u16) -> Result<(), ReasonCode> {
     if !matches!(method, "GET" | "HEAD") {
         return Err(METHOD_NOT_ALLOWED);
@@ -115,10 +91,6 @@ pub fn check_plain(method: &str, scheme: &str, port: u16) -> Result<(), ReasonCo
     }
 }
 
-/// CONNECT is only allowed to port 443.
-///
-/// # Errors
-/// `port_not_allowed`.
 pub fn check_connect_port(port: u16) -> Result<(), ReasonCode> {
     if port == HTTPS_PORT {
         Ok(())

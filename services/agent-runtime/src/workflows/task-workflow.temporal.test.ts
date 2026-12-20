@@ -13,7 +13,6 @@ type Scheduled = {
 };
 type History = { events?: { activityTaskScheduledEventAttributes?: Scheduled | null }[] };
 
-/** The decoded input of the first scheduled activity named `name` in a workflow history. */
 const activityInput = (history: unknown, name: string): unknown => {
   const events = (history as History).events ?? [];
   const found = events.find(
@@ -292,7 +291,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow', () => {
       const handle = await h.start();
       await handle.result();
       expect(h.step.inputs[0]?.model).toEqual({ provider: 'openai', id: 'gpt-x' });
-      // buildContext receives the task's text to rank memory by.
       const built = activityInput(await handle.fetchHistory(), 'buildContext');
       expect(built).toMatchObject({ query: 'hello' });
     },

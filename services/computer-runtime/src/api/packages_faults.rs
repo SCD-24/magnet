@@ -1,6 +1,3 @@
-//! A [`PackageStore`] for the package RPC tests: [`PackagesMem`] with injected `forget` and
-//! `finish_offer` failures, and a yield inside `approved` so concurrent answers interleave.
-
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -10,19 +7,14 @@ use serde_json::Value;
 use crate::packages::{ApprovedPackage, DebEntry, Offer, OfferResult, PackageStore, PackagesMem};
 use crate::store::StoreError;
 
-/// [`PackagesMem`] with switchable failures.
 #[derive(Default)]
 pub(super) struct Faulty {
     pub(super) mem: Arc<PackagesMem>,
-    /// `forget` calls left to fail.
     forgets: AtomicUsize,
-    /// `finish_offer` calls left to fail.
     finishes: AtomicUsize,
-    /// Whether `approved` yields to other tasks before it reads.
     yields: AtomicBool,
 }
 
-/// Takes one failure off `left`; the error when there was one.
 fn take(left: &AtomicUsize) -> Result<(), StoreError> {
     let had = left.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
     match had {
@@ -32,17 +24,14 @@ fn take(left: &AtomicUsize) -> Result<(), StoreError> {
 }
 
 impl Faulty {
-    /// Fails the next `n` `forget` calls.
     pub(super) fn fail_forgets(&self, n: usize) {
         self.forgets.store(n, Ordering::SeqCst);
     }
 
-    /// Fails the next `n` `finish_offer` calls.
     pub(super) fn fail_finishes(&self, n: usize) {
         self.finishes.store(n, Ordering::SeqCst);
     }
 
-    /// Makes every `approved` call yield first.
     pub(super) fn yield_on_approved(&self) {
         self.yields.store(true, Ordering::SeqCst);
     }

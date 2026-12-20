@@ -1,50 +1,29 @@
-//! What the user's gate switches lift, once the destination gate enforces. Pure: the caller
-//! loads the facts and only in enforce mode, so a default [`GateSwitches`] changes nothing.
-//!
-//! The per-agent override lifts the destination gate and nothing else. The user's skip-all, and an
-//! agent's skip-all for that agent's calls, count the call [`approved`]: the gate is not applied
-//! and every ask is satisfied (rule and always-ask rule asks, the built-in always-asks, grant-level
-//! approve, a spend with no cap, a judge ask or an unavailable judge, taint), so no ask is raised
-//! and no approval is opened. Every block stands: deny rules, hard rules (a spend cap exceeded, a
-//! denied grant, the user's control hold, an unattended high-risk action among them), proactive
-//! mode and a judge block. The judge still runs. A lifted ALLOW names the switch ([`mark_lifted`]).
-
 use super::{finish, run_stages, Decision, EvalCtx, JudgeResult, Outcome, Stage};
 use crate::config::GateMode;
 
-/// Reason of an ALLOW that the user's skip-all let through.
 pub const REASON_SKIP_ALL_LIFTED: &str = "skip_all_lifted";
-/// Reason of an ALLOW that the agent's skip-all let through.
 pub const REASON_AGENT_SKIP_ALL_LIFTED: &str = "agent_skip_all_lifted";
-/// Reason of an ALLOW that the agent's override let through.
 pub const REASON_AGENT_OVERRIDE_LIFTED: &str = "agent_override_lifted";
 
-/// The user's switches for one agent. The default is all off.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct GateSwitches {
-    /// The user's skip-all.
     pub skip_all: bool,
-    /// This agent's skip-all.
     pub agent_skip_all: bool,
-    /// This agent's override.
     pub agent_override: bool,
 }
 
 impl GateSwitches {
-    /// Whether a skip-all, the user's or this agent's, is on.
     #[must_use]
     pub fn skips_all(self) -> bool {
         self.skip_all || self.agent_skip_all
     }
 
-    /// Whether the destination gate is lifted.
     #[must_use]
     pub fn lifts_gate(self) -> bool {
         self.skips_all() || self.agent_override
     }
 }
 
-/// `ctx` counted approved, as a skip-all counts every call it applies to.
 #[must_use]
 pub fn approved<'a>(ctx: &EvalCtx<'a>) -> EvalCtx<'a> {
     EvalCtx {
@@ -53,18 +32,12 @@ pub fn approved<'a>(ctx: &EvalCtx<'a>) -> EvalCtx<'a> {
     }
 }
 
-/// Whether the stages of the [`approved`] call wait for the judge.
 #[must_use]
 pub fn waits_for_judge(modes: (GateMode, GateMode), ctx: &EvalCtx<'_>) -> bool {
     let stage = run_stages(modes.0, modes.1, &approved(ctx));
     matches!(stage, Stage::NeedsJudge(_))
 }
 
-/// A tool call's decision under a skip-all, with the Guard destination gate and the VM egress gate
-/// in `modes`: the [`approved`] call's stages, finished with `judge`, named for the switch when the
-/// call as proposed would have asked at a stage, at the gate (`gate_stopped`), at the judge or at
-/// taint. The judge is asked when [`waits_for_judge`]; no answer counts as an unavailable judge, as
-/// a failed judge call does.
 #[must_use]
 pub fn skip_all_decision(
     modes: (GateMode, GateMode),
@@ -78,7 +51,6 @@ pub fn skip_all_decision(
     mark_lifted(decided, asked, switches)
 }
 
-/// The decision of `ctx`'s stages, finished with `judge` when they wait for it.
 fn staged(modes: (GateMode, GateMode), ctx: &EvalCtx<'_>, judge: Option<JudgeResult>) -> Decision {
     match run_stages(modes.0, modes.1, ctx) {
         Stage::Done(d) => d,
@@ -89,8 +61,6 @@ fn staged(modes: (GateMode, GateMode), ctx: &EvalCtx<'_>, judge: Option<JudgeRes
     }
 }
 
-/// An agent message's or delegation's decision by `evaluate`: under a skip-all, a call that would
-/// ask is evaluated [`approved`] and a resulting ALLOW names the switch; any other answer stands.
 #[must_use]
 pub fn lift_hand_off(
     ctx: &EvalCtx<'_>,
@@ -104,8 +74,6 @@ pub fn lift_hand_off(
     mark_lifted(evaluate(&approved(ctx)), true, switches)
 }
 
-/// Names the switch on an ALLOW it let through; any other decision is returned unchanged. The
-/// user's skip-all is named first, then the agent's, then the override.
 #[must_use]
 pub fn mark_lifted(decision: Decision, lifted: bool, switches: GateSwitches) -> Decision {
     if !lifted || decision.outcome != Outcome::Allow {
@@ -151,7 +119,6 @@ mod tests {
         agent_skip_all: false,
         agent_override: true,
     };
-    /// Each skip-all with the reason of an ALLOW it lets through.
     const SKIP_ALLS: [(GateSwitches, &str); 2] = [
         (SKIP_ALL, REASON_SKIP_ALL_LIFTED),
         (AGENT_SKIP_ALL, REASON_AGENT_SKIP_ALL_LIFTED),
@@ -206,12 +173,10 @@ mod tests {
         }
     }
 
-    /// The decision with no switch on, the gate passing.
     fn unswitched(c: &EvalCtx<'_>, judge: JudgeResult) -> Decision {
         staged(MODES, c, Some(judge))
     }
 
-    /// `base` changed by `change`.
     fn edit<'a>(base: EvalCtx<'a>, change: impl FnOnce(&mut EvalCtx<'a>)) -> EvalCtx<'a> {
         let mut c = base;
         change(&mut c);
@@ -295,7 +260,6 @@ mod tests {
         let over_cap = edit(base, |c| (c.risk, c.grant) = (SPEND, Some(&capped)));
         let proactive = edit(base, |c| (c.mode, c.rules) = (PROACTIVE, &ask));
         let unattended = edit(base, |c| (c.unattended, c.risk) = (true, IRREVERSIBLE));
-        // An always-ask is stage 1: the approved call still meets the blocks after it.
         let always_denied = edit(base, |c| c.rules = &always_deny);
         let install_denied = edit(install, |c| c.rules = &deny);
         let connector_over_cap = edit(over_cap, |c| c.tool_ref = MCP);
@@ -321,8 +285,6 @@ mod tests {
         }
     }
 
-    /// #804: a grant that lists other actions blocks under either skip-all, whatever would have
-    /// asked first (an always-ask rule, a built-in always-ask); the block is not an ask to lift.
     #[test]
     fn skip_all_does_not_lift_an_action_the_grant_does_not_list() {
         let (args, domains) = (json!({}), domains());
@@ -353,7 +315,6 @@ mod tests {
                 }
             }
         }
-        // The same call with the action listed is what a skip-all does lift.
         let listed = Grant {
             actions: Some(vec!["send".to_string()]),
             ..listing.clone()
@@ -401,7 +362,6 @@ mod tests {
         }
     }
 
-    /// The domains every case above is allowed to reach.
     fn domains() -> Vec<String> {
         vec!["api.example.com".to_string()]
     }

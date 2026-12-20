@@ -1,23 +1,3 @@
--- Owning component: operational-store (schema registry; listed admins kept by the account cap).
--- registry.apply_account_cap (0250) keeps the accounts whose stored VERIFIED email is in the
--- admin list first. Accounts backfilled by 0136 have no email, and ensure_user stored a verified
--- email only when it created an account or promoted a pending admin, so after an upgrade no
--- listed admin could be told apart and the cap kept the oldest accounts instead.
--- 1. registry.ensure_user (same 9 arguments, same return shape, same 0250 body otherwise) stores
---    the verified email of the identity on every sign-in of an approved or suspended account.
---    An unverified email is never stored as verified. Pending accounts (other than the 0136 admin
---    promotion) and rejected accounts are untouched. ensure_user restores nobody: Platform API
---    runs apply_account_cap again when a listed verified admin signs in suspended.
--- 2. registry.apply_account_cap (same arguments) ranks a row with no stored email as not listed
---    (coalesce, never NULL first), so the oldest listed admin is kept when one has a stored
---    verified email; when none has, the oldest approved or suspended account is kept. The cap
---    lock, owner, SECURITY DEFINER, search_path and EXECUTE grants are as in 0250.
--- 3. runtime.instance_lease.last_error_key_id: key_id of the key last_error was recorded for, so
---    a rejection of a new key is shown while an earlier lease still counts. Display only, like
---    every decoded column of 0249; it never drives the cap.
--- Locks: ADD COLUMN takes ACCESS EXCLUSIVE on runtime.instance_lease (one row) briefly; CREATE OR
--- REPLACE FUNCTION locks no table.
-
 ALTER TABLE runtime.instance_lease ADD COLUMN IF NOT EXISTS last_error_key_id text;
 COMMENT ON COLUMN runtime.instance_lease.last_error_key_id IS
   'Display only: key_id of the key last_error was recorded for. Never drives the account cap.';

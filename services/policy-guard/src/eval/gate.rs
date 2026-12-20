@@ -1,45 +1,26 @@
-//! Destination gate: a tool call to a host the user has not allowed asks for approval.
-//!
-//! It runs on the output of [`super::run_stages`] and only on a decision still waiting for the
-//! judge, which puts it after mode and before the judge. A stage that already decided stays
-//! decided: an ask or block is tighter, a sandbox ALLOW has no host, and the user-rule ALLOW is the
-//! standing rule that counts as allowed. The facts are loaded by the caller, so this stays pure.
-
 use super::{Decision, EvalCtx, RiskClass, Stage};
 
-/// Stage name of the gate.
 pub const STAGE_GATE: &str = "destination_gate";
-/// Reason of the gate's ASK.
 pub const REASON_NOT_ALLOWED: &str = "destination_not_allowed";
-/// Reason of the gate's BLOCK in a run nobody attends.
 pub const REASON_UNATTENDED: &str = "unattended_destination_not_allowed";
 
-/// What the gate knows about a host for this agent and run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct DestinationFacts {
-    /// An allowlist entry covers the host.
     pub allowlisted: bool,
-    /// A live grant of this agent's run covers the host.
     pub granted: bool,
-    /// The agent has no tool that can reach private data.
     pub research_only: bool,
 }
 
-/// The normalized host the gate must rule on; `None` when `stage` is not the gate's to change.
 #[must_use]
 pub fn gated_host(ctx: &EvalCtx<'_>, stage: &Stage) -> Option<String> {
     let waiting = matches!(stage, Stage::NeedsJudge(_)) && !ctx.approved;
     ctx.host.filter(|_| waiting).map(str::to_owned)
 }
 
-/// Whether grants may satisfy the gate: a high-risk action needs its own approval with step-up
-/// every time, so it never uses one.
 fn grant_counts(risk: RiskClass) -> bool {
     !matches!(risk, RiskClass::WriteIrreversible | RiskClass::Spend)
 }
 
-/// The gate's decision for a host; `None` lets the action go on to the judge. An agent with nothing
-/// private to leak reads freely. A run nobody attends fails at once rather than waiting on a human.
 #[must_use]
 pub fn verdict(ctx: &EvalCtx<'_>, facts: &DestinationFacts) -> Option<Decision> {
     let passes = facts.allowlisted

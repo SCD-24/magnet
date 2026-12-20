@@ -1,4 +1,3 @@
--- Owning component: operational-store (task-scheduler access; additive).
 DO $$
 DECLARE
   r text;
@@ -17,8 +16,6 @@ BEGIN
 END
 $$;
 
--- scheduling.trigger: tenant_isolation still governs writes; the scheduler
--- additionally scans all tenants' triggers without app.user_id.
 GRANT USAGE ON SCHEMA scheduling TO scheduler_service;
 GRANT SELECT, INSERT, UPDATE, DELETE ON scheduling."trigger" TO scheduler_service;
 DROP POLICY IF EXISTS scheduler_read ON scheduling."trigger";
@@ -30,8 +27,6 @@ CREATE INDEX IF NOT EXISTS trigger_agent_id_idx ON scheduling."trigger" (agent_i
 CREATE INDEX IF NOT EXISTS trigger_user_kind_event_idx
   ON scheduling."trigger" (user_id, kind) WHERE kind = 'event';
 
--- event_log.event: tenant_isolation (PUBLIC, permissive) already admits
--- tenant-scoped inserts; the RESTRICTIVE policy narrows scheduler_service only.
 GRANT USAGE ON SCHEMA event_log TO scheduler_service;
 GRANT SELECT, INSERT ON event_log.event TO scheduler_service;
 DROP POLICY IF EXISTS scheduler_insert_types ON event_log.event;
@@ -46,16 +41,10 @@ DROP POLICY IF EXISTS scheduler_subscriber_read ON event_log.event;
 CREATE POLICY scheduler_subscriber_read ON event_log.event
   FOR SELECT TO scheduler_service USING (true);
 
--- runtime: the scheduler creates tasks (runtime.task.requested_by = 'scheduler';
--- the column is free text, so no constraint change) and holds its own cursor.
 GRANT USAGE ON SCHEMA runtime TO scheduler_service;
 GRANT SELECT, INSERT ON runtime.task TO scheduler_service;
 GRANT SELECT, INSERT, UPDATE ON runtime.subscription_cursor TO scheduler_service;
 
--- registry: agent and agent_definition are FORCE RLS keyed on app.user_id.
--- list_trigger_sources (SECURITY DEFINER, owned by registry_owner) enumerates
--- active agents across tenants; the current_user check holds only inside it
--- (or an explicit SET ROLE), never in an ordinary tenant session.
 DROP POLICY IF EXISTS registry_owner_read ON registry.agent;
 CREATE POLICY registry_owner_read ON registry.agent
   FOR SELECT TO registry_owner USING (current_user = 'registry_owner');
@@ -81,7 +70,6 @@ ALTER FUNCTION registry.list_trigger_sources(public.ulid, int) OWNER TO registry
 REVOKE ALL ON FUNCTION registry.list_trigger_sources(public.ulid, int) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION registry.list_trigger_sources(public.ulid, int) TO registry_service;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_task_scheduler') THEN

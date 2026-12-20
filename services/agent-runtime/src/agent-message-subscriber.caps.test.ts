@@ -27,14 +27,11 @@ describe('agent-message subscriber caps and taint', () => {
       if (taint.length > 0) {
         for (const c of t.calls) expect(c.input).toMatchObject({ taint });
       }
-      // Each refused wake is its own message: one pause record per message, none repeated.
       expect(db.dropped.map((d) => [d.reason, d.messageId, d.limit])).toEqual([
         ['wake_limit', msgs[2]?.messageId, 2],
         ['wake_limit', msgs[3]?.messageId, 2],
       ]);
-      // Each wake_limit row names only its own recipient.
       expect(db.dropped.map((d) => d.heldAgentIds)).toEqual([[RECIPIENT], [RECIPIENT]]);
-      // Reprocessing neither re-drops (one record per message) nor re-counts the existing tasks.
       db.cursors.delete(AGENT_MESSAGE_CURSOR_NAME);
       await sub.drain();
       expect(db.tasks.size).toBe(2);
@@ -49,7 +46,6 @@ describe('agent-message subscriber caps and taint', () => {
     await subscriber(db, t).sub.drain();
     expect(db.tasks.size).toBe(1);
     expect(t.calls[0]?.input).toMatchObject({ ownerAgentId: RECIPIENT, taint: ['web'] });
-    // The task row records the taint once (inherited_taint, the third to last insert param, before the run id and the sender task id).
     expect([...db.tasks.values()].map((x) => x.params.at(-3))).toEqual([['web']]);
   });
 

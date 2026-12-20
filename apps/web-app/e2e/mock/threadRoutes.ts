@@ -69,7 +69,6 @@ async function patch({ req, res, thread }: Call): Promise<void> {
   sendJson(res, STATUS_OK, thread.state);
 }
 
-/** The fork point: a reply's own time; a user message also keeps the reply that follows it. */
 function cutoffOf({ events }: MockThread, messageId: string): string | undefined {
   const at = events.findIndex((e) => e.id === messageId);
   const message = events[at];
@@ -94,7 +93,6 @@ async function fork({ req, res, thread }: Call): Promise<void> {
   sendJson(res, STATUS_CREATED, { threadId });
 }
 
-/** Records the request and appends thread.compacted, which a spec pushes on its stream. */
 async function compact({ req, res, thread }: Call): Promise<void> {
   const body = parse(await readBody(req)) as { agentId?: string } | undefined;
   const threadId = thread.state.thread_id;
@@ -103,7 +101,6 @@ async function compact({ req, res, thread }: Call): Promise<void> {
   sendJson(res, STATUS_ACCEPTED, { threadId, agentId });
 }
 
-/** Context use; a room's window is the assumed one, so it reads as estimated. */
 function usage({ state }: MockThread): unknown {
   return {
     inputTokens: INPUT_TOKENS,
@@ -138,14 +135,6 @@ function threadRoute(req: IncomingMessage, res: ServerResponse, url: URL): boole
   return Boolean(read ?? write);
 }
 
-/**
- * The thread list, state, patch, fork, compact, context and history routes, for seeded and forked
- * threads only: every other spec keeps the routes it had.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when answered.
- */
 export const handleThreadRoutes: Handler = (req, res, url) => {
   const agent = req.method === 'GET' ? AGENT_THREADS.exec(url.pathname) : null;
   const all = url.searchParams.get('include_archived') === 'true';
@@ -154,14 +143,6 @@ export const handleThreadRoutes: Handler = (req, res, url) => {
   return Boolean(threads) || threadRoute(req, res, url);
 };
 
-/**
- * Test-only route: POST /__mock/threads seeds the chats and the room history of threadStore.ts;
- * POST /__mock/reset drops them.
- * @param req - the request.
- * @param res - the response.
- * @param url - parsed request URL.
- * @returns true when the route is this control.
- */
 export const handleThreadControl: Handler = (req, res, url) => {
   if (req.method !== 'POST' || url.pathname !== '/__mock/threads') return false;
   seedThreads();

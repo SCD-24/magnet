@@ -8,7 +8,6 @@ const ON = { enabled: true, intervalMs: INTERVAL };
 const fakeLogger = () => ({ info: vi.fn(), error: vi.fn() });
 const asLogger = (l: ReturnType<typeof fakeLogger>): Logger => l as unknown as Logger;
 
-/** A run that stays in flight until `finish` is called. */
 function heldRun() {
   const finishers: (() => void)[] = [];
   const run = vi.fn(

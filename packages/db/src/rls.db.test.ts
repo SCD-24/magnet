@@ -19,7 +19,6 @@ const SEEDED: [string, string][] = [
   [B, AGENT_B],
 ];
 
-/** Seed a user, agent and definition per tenant as the table owner (no handle: it is UNIQUE). */
 async function seed(c: pg.Client): Promise<void> {
   for (const [user, agent] of SEEDED) {
     await c.query('RESET ROLE');
@@ -41,7 +40,6 @@ async function seed(c: pg.Client): Promise<void> {
   }
 }
 
-/** Drop back to the session role and become `registry_service` for `tenant`. */
 async function asService(c: pg.Client, tenant: string): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, tenant);
@@ -56,7 +54,6 @@ const COUNT_SQL = [
 const SEEDED_AGENTS = [AGENT_A, AGENT_B];
 const SEEDED_USERS = [A, B];
 
-/** Count seeded rows visible in each tenant table. */
 async function visibleCounts(c: pg.Client): Promise<number[]> {
   const counts: number[] = [];
   for (const [i, sql] of COUNT_SQL.entries()) {

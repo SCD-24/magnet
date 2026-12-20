@@ -1,14 +1,3 @@
--- Owning component: operational-store (per-user saved setups and the setup a custom template
--- points at; additive, idempotent).
--- A row of runtime.user_setup is one of the user's saved setups (key 'custom-<lowercase ulid>',
--- which fits the general setup key pattern below): a title, a description, the tool grants
--- ({tool_id, version, actions} objects), the skill keys and whether sub-agents are allowed. Platform API writes and reads the rows; it enforces the cap of 20 saved
--- setups per user under a per-user advisory lock, as it does the custom-template cap.
--- runtime.user_agent_templates.setup_key names the setup a template uses. NULL means: for a
--- built-in override row, the built-in's own setup; for a custom template, General. The pattern is
--- generic on purpose, so built-in and saved setup keys both fit. A rerun is a no-op.
--- The tools and skills caps (20 and 32) are SETUP_TOOLS_MAX and SETUP_SKILLS_MAX of
--- packages/api-contract/src/setups.ts; Platform API refuses a larger setup before it inserts.
 DO $$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_setups') THEN
@@ -61,7 +50,6 @@ BEGIN
 END
 $$;
 
--- Dev service role inherits the NOLOGIN role, only where it exists.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

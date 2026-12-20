@@ -1,6 +1,3 @@
-//! Deleting an agent's own VM against Postgres: the row delete, the settings delete and the
-//! `computer.deleted` event land together or not at all.
-
 use computer_runtime::clock::Clock;
 use computer_runtime::machine::DeleteReason;
 use computer_runtime::settings::{Change, Settings};
@@ -10,7 +7,6 @@ use sqlx::postgres::PgPool;
 use crate::common::isolated;
 use crate::common::pg::{env, read_events, seed, vms_undisturbed, Env};
 
-/// Payloads of the `computer.deleted` events of `vm_id`.
 async fn deleted_events(pool: &PgPool, user: &str, vm_id: &str) -> Vec<serde_json::Value> {
     let rows: Vec<(serde_json::Value,)> = read_events(
         pool,
@@ -23,7 +19,6 @@ async fn deleted_events(pool: &PgPool, user: &str, vm_id: &str) -> Vec<serde_jso
     rows.into_iter().map(|(p,)| p).collect()
 }
 
-/// Saves isolated settings for `agent`.
 async fn save_isolated(e: &Env, user: &str, agent: &str) {
     let change = Change {
         isolated: true,

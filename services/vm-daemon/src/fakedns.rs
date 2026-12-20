@@ -1,12 +1,3 @@
-//! Fake DNS for transparent egress: every hostname a guest process looks up gets a stable
-//! address from the pool `198.18.0.0/15`, so a later connect to that address maps back to the
-//! name. The stub on `127.0.0.1:53` answers every query itself and never sends one on: an A
-//! query gets one pool address, every other type an empty NOERROR (a dropped AAAA stalls glibc
-//! for seconds), and a name with nothing to proxy gets NXDOMAIN.
-//!
-//! The A record TTL ([`ANSWER_TTL`], 60 s) is far below the map TTL ([`MAP_TTL`], 600 s), so an
-//! answer an application cached still maps when it connects.
-
 mod server;
 mod wire;
 
@@ -22,27 +13,17 @@ pub use wire::{
     answer, parse_query, Query, Reject, ANSWER_TTL, FORMERR, NOERROR, NOTIMP, NXDOMAIN, SERVFAIL,
 };
 
-/// First address of the pool the names map to.
 pub const POOL_NET: Ipv4Addr = Ipv4Addr::new(198, 18, 0, 0);
-/// Addresses in the pool (a /15); its first and last are never handed out.
 pub const POOL_LEN: u32 = 1 << 17;
-/// How long a name keeps its address after its last lookup.
 pub const MAP_TTL: Duration = Duration::from_secs(600);
-/// Most names mapped at once; the least recently looked up goes first.
 pub const MAX_ENTRIES: usize = 60_000;
-/// Longest hostname, without its trailing dot.
 pub const MAX_NAME_LEN: usize = 253;
-/// Longest label of a hostname.
 pub const MAX_LABEL_LEN: usize = 63;
 
-/// The sizes a [`FakeDns`] map works with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// How long a name keeps its address after its last lookup.
     pub ttl: Duration,
-    /// Most names mapped at once.
     pub max_entries: usize,
-    /// Addresses in the pool from [`POOL_NET`]; its first and last are never handed out.
     pub pool: u32,
 }
 
@@ -56,12 +37,9 @@ impl Default for Limits {
     }
 }
 
-/// Why a name got no address.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AllocError {
-    /// Not a hostname with something to proxy (see [`normalize_name`]).
     InvalidName,
-    /// Every pool address is mapped or still inside the TTL of the name it last served.
     PoolExhausted,
 }
 
@@ -71,22 +49,16 @@ struct Entry {
     seq: u64,
 }
 
-/// The map. Every lookup moves its name to the back of `order` with expiry `now + ttl`, so
-/// `order` is least-recently-used order and expiry order at once.
 #[derive(Default)]
 struct Table {
     by_name: HashMap<String, Entry>,
     by_offset: HashMap<u32, String>,
     order: BTreeMap<u64, String>,
-    /// Offsets of evicted names, with when they may serve another name.
     retired: HashMap<u32, Instant>,
     next_seq: u64,
     cursor: u32,
 }
 
-/// The shared name map: cloning shares it. Names are stored lowercase and only ever hold
-/// hostname characters (`a-z`, `0-9`, `-`, `_`, `.`), so a name read back can go into a
-/// request line as it is.
 #[derive(Clone)]
 pub struct FakeDns {
     table: Arc<Mutex<Table>>,
@@ -100,7 +72,6 @@ impl Default for FakeDns {
 }
 
 impl FakeDns {
-    /// An empty map with `limits`.
     #[must_use]
     pub fn new(limits: Limits) -> Self {
         let table = Table {
@@ -113,8 +84,6 @@ impl FakeDns {
         }
     }
 
-    /// The address of `name`, handing out the next free one if it has none. A name looked up
-    /// again keeps its address and its expiry moves to `now + ttl`.
     pub fn lookup_or_alloc(&self, name: &str) -> Result<Ipv4Addr, AllocError> {
         let name = normalize_name(name).ok_or(AllocError::InvalidName)?;
         let now = Instant::now();
@@ -129,7 +98,6 @@ impl FakeDns {
         Ok(addr_of(offset))
     }
 
-    /// The name `ip` was handed out for, while that mapping lives.
     #[must_use]
     pub fn name_of(&self, ip: Ipv4Addr) -> Option<String> {
         let offset = u32::from(ip).wrapping_sub(u32::from(POOL_NET));
@@ -148,8 +116,6 @@ impl FakeDns {
 }
 
 impl Table {
-    /// The next free offset after the cursor, wrapping around; offsets in use or still inside
-    /// the TTL of their last name are skipped.
     fn alloc(&mut self, now: Instant, pool: u32) -> Result<u32, AllocError> {
         for _ in 0..pool.saturating_sub(2) {
             let offset = self.cursor;
@@ -197,7 +163,6 @@ impl Table {
         }
     }
 
-    /// Drops the least recently used name; its address stays retired until its expiry.
     fn remove_oldest(&mut self) {
         let Some((_, name)) = self.order.pop_first() else {
             return;
@@ -217,9 +182,6 @@ fn hostname_byte(b: u8) -> bool {
     b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_'
 }
 
-/// `name` lowercased without its trailing dot, when it is a hostname with something to proxy:
-/// at most [`MAX_NAME_LEN`] long, at least one dot, labels of 1 to [`MAX_LABEL_LEN`] hostname
-/// characters, and not `localhost` or under it.
 #[must_use]
 pub fn normalize_name(name: &str) -> Option<String> {
     let name = name.strip_suffix('.').unwrap_or(name).to_ascii_lowercase();

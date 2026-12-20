@@ -4,17 +4,11 @@ import type { ComputerAllow } from './computer-allow.js';
 import { withGuardOrUnavailable } from './guard-availability.js';
 import type { ToolContext } from './tools.js';
 
-/**
- * Close the secret windows of an `exec` that named a secret, under the id it was proposed with.
- * A failed close is logged (the secret name is no value) and never fails the tool result: the
- * window still expires at its TTL. A call without `with_secret` closes nothing.
- */
 export async function closeExecWindows(ctx: ToolContext, a: ComputerAllow): Promise<void> {
   const secret = execSecretName(a);
   if (secret === undefined) return;
   const { taskId, agentId } = ctx;
   try {
-    // No Guard client (guard.unavailable, logged there) leaves the window to its TTL.
     await withGuardOrUnavailable(ctx, (guard) =>
       guard.closeSecretWindows({ taskId, execId: a.requestId }),
     );
@@ -25,7 +19,6 @@ export async function closeExecWindows(ctx: ToolContext, a: ComputerAllow): Prom
   }
 }
 
-/** The `with_secret` of an `exec` call; undefined for any other call, or when it is absent. */
 function execSecretName(a: ComputerAllow): string | undefined {
   if (!isComputerTool(a.tool.toolRef) || a.tool.action !== 'exec') return undefined;
   const input = a.call.input;

@@ -1,4 +1,3 @@
--- Owning component: operational-store (schema scheduling).
 CREATE TABLE IF NOT EXISTS scheduling."trigger" (
   id public.ulid PRIMARY KEY,
   user_id public.ulid NOT NULL,

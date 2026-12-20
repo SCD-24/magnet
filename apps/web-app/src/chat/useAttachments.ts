@@ -22,63 +22,45 @@ import { FILES_NOT_READY_TEXT, type FilesBlock } from './filesBlock';
 import { useSharedImageAccess } from './sharedImageContext';
 import { needsShrinking, shrinkImage } from './shrinkImage';
 
-/** The server allows 4 uploads per user at once and answers 429 beyond; the rest wait here. */
 const MAX_CONCURRENT = 3;
 const OCTET_STREAM = 'application/octet-stream';
 const MAX_REF_TEXT = 255;
 
 type UploadClient = Pick<SharedFilesApi, 'uploadChatAttachment' | 'deleteSharedFile'>;
 
-/** Where a composer's files go. */
 export interface AttachmentTarget {
-  /** Thread the files belong to; undefined until the conversation's thread is known. */
   threadId?: string;
   onUnauthorized: () => void;
 }
 
-/** The text behind a pasted-text file, and its size. */
 export interface PasteStats {
-  /** The pasted text, kept so it can be shown before, during and after the upload. */
   text: string;
   characters: number;
   lines: number;
-  /** The draft was a command when this was pasted, so it may be that command's text. */
   intoCommand?: boolean;
 }
 
-/** One file of the tray. */
 export interface TrayItem {
   id: number;
   name: string;
   type: string;
   size: number;
   loaded: number;
-  /** Object URL of an allowlisted image; every other file shows as a name chip. */
   previewUrl?: string;
-  /** Set once the upload finished: the reference the message will carry. */
   ref?: AttachmentRef;
-  /** Set only on a file made from pasted text. */
   paste?: PasteStats;
-  /** Set only on an image over the model limit: being made smaller, or the result. */
   shrink?: 'working' | 'done' | 'kept';
 }
 
-/** The files waiting to go with the next message. */
 export interface Tray {
   items: TrayItem[];
-  /** Why files were refused or failed. */
   notices: string[];
   uploading: boolean;
-  /** False until the thread id is known. */
   ready: boolean;
-  /** References of the finished uploads. */
   refs: AttachmentRef[];
   add: (files: readonly File[]) => void;
-  /** Adds the file made from pasted text; its reference is marked as a paste. */
   addPaste: (file: File, stats: PasteStats) => void;
-  /** Takes a file out and best-effort deletes its upload, so it stops using quota. */
   remove: (id: number) => void;
-  /** Empties the tray after a send; the uploads stay, as the message refers to them. */
   clear: () => void;
 }
 
@@ -89,15 +71,12 @@ interface Job {
   paste?: PasteStats;
 }
 
-/** Bookkeeping that outlives renders and must not cause them. */
 interface Live {
   next: number;
   active: number;
   queue: Job[];
-  /** Ids in the tray, so two adds before a render still see the real count. */
   held: Set<number>;
   aborts: Map<number, AbortController>;
-  /** Ids taken out while their upload could still land. */
   removed: Set<number>;
   urls: Map<number, string>;
 }
@@ -142,7 +121,6 @@ function patch(ctx: Ctx, id: number, change: Partial<TrayItem>): void {
   ctx.setItems((items) => items.map((item) => (item.id === id ? { ...item, ...change } : item)));
 }
 
-/** Takes the item off the tray and frees its preview. */
 function forget(ctx: Ctx, id: number): void {
   const url = ctx.live.urls.get(id);
   if (url) URL.revokeObjectURL(url);
@@ -175,9 +153,7 @@ function upload(ctx: Ctx, job: Job, signal: AbortSignal): Promise<void> {
   );
 }
 
-/** Makes a big image smaller, then uploads what came back (the original, if it could not). */
 async function shrinkThenUpload(ctx: Ctx, job: Job, signal: AbortSignal): Promise<void> {
-  // shrinkImage never rejects: a file it cannot make smaller comes back as it was.
   const file = await shrinkImage(job.file);
   if (signal.aborted) return;
   if (file === job.file) {
@@ -193,7 +169,6 @@ function run(ctx: Ctx, job: Job): void {
   const controller = new AbortController();
   live.active += 1;
   live.aborts.set(job.id, controller);
-  // A file that needs no shrinking goes straight to the upload, in the same tick.
   const done = needsShrinking(job.file)
     ? shrinkThenUpload(ctx, job, controller.signal)
     : upload(ctx, job, controller.signal);
@@ -249,7 +224,6 @@ function clearTray(ctx: Ctx, items: readonly TrayItem[]): void {
   ctx.setNotices([]);
 }
 
-/** On unmount: stop what is running or queued, and free every preview. */
 function teardown(live: Live): void {
   live.queue = [];
   live.aborts.forEach((controller, id) => {
@@ -289,14 +263,6 @@ function actionsOf(ctx: Ctx | undefined, threadId: string | undefined, items: Tr
   };
 }
 
-/**
- * The tray's upload queue. A thin hook rather than files/useUploads: that one writes with PUT to a
- * path the client names, while a chat attachment's path comes from the server and a finished
- * upload must yield a reference.
- * @param api - the shared-files client, when the app provides one.
- * @param target - the thread and the unauthorized handler.
- * @returns the tray and its controls.
- */
 export function useAttachments(api?: UploadClient, target?: AttachmentTarget): Tray {
   const [items, setItems] = useState<TrayItem[]>([]);
   const [notices, setNotices] = useState<string[]>([]);
@@ -311,41 +277,29 @@ export function useAttachments(api?: UploadClient, target?: AttachmentTarget): T
   return { items, notices, ready, ...progressOf(items), ...actionsOf(ctx, threadId, items) };
 }
 
-/** A composer's attachment controls. */
 export interface ComposerTray {
-  /** False hides the controls: no shared-files client, no target, or a disabled composer. */
   enabled: boolean;
   tray: Tray;
   dragging: boolean;
-  /** While a command that opens another chat runs: files are refused, with a message. */
   block: FilesBlock;
   dropHandlers?: DropZone['handlers'];
   onPaste?: (event: ClipboardEvent<HTMLTextAreaElement>) => void;
 }
 
-/** A disabled composer still says why it takes no files; one with no target stays silent. */
 function refusedDrops(disabled: boolean, drop: DropZone): DropZone['handlers'] | undefined {
   return disabled ? drop.handlers : undefined;
 }
 
-/** Paste of files into the box: keeps rich text, refuses while a command leaves the chat. */
 function pasteHandler(tray: Tray, block: FilesBlock) {
   return (event: ClipboardEvent<HTMLTextAreaElement>): void => {
     const files = Array.from(event.clipboardData.files);
     if (files.length === 0) return;
-    // Rich copies carry text and an image of it: keep the text, the image can be removed.
     if (!event.clipboardData.types.includes('text/plain')) event.preventDefault();
     if (block.command !== undefined) return block.refuse();
     tray.add(namePasted(files, Date.now()));
   };
 }
 
-/**
- * Wires a composer's tray to the shared-files client and to paste and drop.
- * @param target - the thread and the unauthorized handler; omit for a composer without files.
- * @param disabled - the composer is disabled.
- * @returns the tray and the handlers to spread.
- */
 export function useComposerTray(
   target: AttachmentTarget | undefined,
   disabled: boolean,
@@ -354,7 +308,6 @@ export function useComposerTray(
   const access = useSharedImageAccess();
   const tray = useAttachments(access?.api, target);
   const enabled = access !== undefined && target !== undefined && !disabled;
-  // A chat with no thread yet cannot take a file: the drag says so, as a disabled one does.
   const notReady = enabled && !tray.ready;
   const active = block.command !== undefined || disabled || notReady;
   const drop = useDropZone(tray.add, { active, refuse: block.refuse });

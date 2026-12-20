@@ -4,7 +4,6 @@ import { base, harness, textRes } from './step-harness.js';
 describe('runAgentStep teammates block', () => {
   const self = { handle: 'coord', title: 'Coordinator' };
   const mate = { handle: 'research', title: 'Researcher', description: 'Finds sources' };
-  /** The system prompt, the stable context, and the task's own context from its user message. */
   const run = async (context: object) => {
     const h = harness([textRes('ok')], []);
     await h.acts.runAgentStep({ ...base, context: { turns: [], memoryItems: [], ...context } });

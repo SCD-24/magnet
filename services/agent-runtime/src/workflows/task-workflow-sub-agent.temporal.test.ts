@@ -19,16 +19,13 @@ import {
 
 const ULID_LENGTH = 26;
 const STATE = { messages: [], pending: [] };
-/** The parent task the harness starts, as endSubAgents must be called for it. */
 const PARENT = { userId: 'U', taskId: 'T' };
 const RQ1 = '01K9RQ00000000000000000001';
 const RQ2 = '01K9RQ00000000000000000002';
-/** How long a test waits for a collect that must come before anything else moves. */
 const EARLY_COLLECT_TIMEOUT_MS = 20_000;
 
 type Step = (i: RunAgentStepInput) => Promise<unknown>;
 const replies: Step = (i) => Promise.resolve({ kind: 'replied', replyEventId: i.taskId });
-/** Waits on an approval for a day: longer than the 60-minute delegation wait. */
 const hangs: Step = () =>
   Promise.resolve({ kind: 'awaiting_approval', approvalIds: ['NEVER'], state: STATE });
 const boom = (): Promise<never> => Promise.reject(ApplicationFailure.nonRetryable('boom'));
@@ -42,7 +39,6 @@ const spawnCall = (requestId: string): SpawnCall => ({
 describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
   let h: DelegationHarness;
   let tag = 0;
-  /** The statuses recorded when endSubAgents ran. */
   let statusesAtEnd: string[] = [];
   beforeAll(async () => {
     h = await startDelegationHarness();
@@ -69,7 +65,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
     };
   });
 
-  /** A ULID-shaped id of this test, derived from the request; unique so REJECT_DUPLICATE never trips. */
   const idOf = (kind: 'SA' | 'CT', rq: string): string =>
     `01K9${kind}${String(tag)}X${rq}`.slice(0, ULID_LENGTH - 1) + rq.slice(-1);
   const subAgent = (rq: string): string => idOf('SA', rq);
@@ -87,7 +82,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
       },
     });
 
-  /** The parent's first round is `first`, then `onResume`; children run `children[rq]`. */
   const parent =
     (first: object, children: Record<string, Step> = {}, onResume: Step = replies): Step =>
     (i) => {
@@ -141,11 +135,9 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
     SERVER_TIMEOUT_MS,
   );
 
-  // Runs before the cancellation test below: after that one the test server no longer skips time.
   it(
     'collects a sub-agent still running at the wait limit as timed out, after its finished sibling',
     async () => {
-      /** The parent's status when the first collect ran. */
       let parentAtCollect: string | undefined;
       const collects = h.collectSub.impl;
       h.collectSub.impl = (i) => {
@@ -177,7 +169,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
     SERVER_TIMEOUT_MS,
   );
 
-  /** Every message on the error's cause chain (a workflow failure wraps the activity's own). */
   const causeMessages = (error: unknown): string[] => {
     const out: string[] = [];
     for (let e = error; e instanceof Error; e = e.cause) out.push(e.message);
@@ -304,7 +295,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
     SERVER_TIMEOUT_MS,
   );
 
-  /** A child step that stays in its first round until `open` is called. */
   const gate = () => {
     let open: () => void = () => undefined;
     const passed = new Promise<void>((resolve) => (open = resolve));
@@ -312,7 +302,6 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
     return { open: () => open(), step };
   };
   const collected = (): string[] => h.collectSub.inputs.map((i) => i.childTaskId);
-  /** Passes once exactly these spawns are collected while the parent has not been resumed. */
   const collectedBeforeResume = async (...rqs: string[]): Promise<void> => {
     await expect.poll(collected, { timeout: EARLY_COLLECT_TIMEOUT_MS }).toEqual(rqs.map(child));
     expect(parentResume()).toBeUndefined();

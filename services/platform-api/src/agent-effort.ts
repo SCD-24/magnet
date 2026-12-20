@@ -14,7 +14,6 @@ import type { AgentLike, AgentModelDeps, FailCtx } from './agent-model.js';
 import { ULID } from './paging.js';
 import { parseBody } from './validation.js';
 
-/** Path of the agent effort endpoint; capture 1 is the agent id. */
 export const AGENT_EFFORT_PATH = /^\/v1\/agents\/([^/]+)\/effort$/;
 
 const HTTP_OK = 200;
@@ -26,7 +25,6 @@ const MAX_BODY_BYTES = 1024;
 const MAX_INT32 = 2_147_483_647;
 const READ_BACK_MESSAGE = 'effort saved; re-read the agent with GET /v1/agents/:id';
 
-/** Contract body; this service adds only the int32 cap on the version. */
 const effortBody = SetAgentEffort.extend({
   expected_version: SetAgentEffort.shape.expected_version.max(MAX_INT32),
 }).strict();
@@ -37,10 +35,6 @@ interface ModelRef {
   model: string;
 }
 
-/**
- * The model the agent runs on now: its pinned model, else what the gateway resolves. Both empty
- * when nothing resolves; null when the gateway could not be asked.
- */
 async function currentModel(t: Target, a: AgentLike): Promise<ModelRef | null> {
   if (a.modelProvider !== '' && a.modelId !== '') {
     return { provider: a.modelProvider, model: a.modelId };
@@ -53,11 +47,6 @@ function unavailable(res: ServerResponse): false {
   return false;
 }
 
-/**
- * Whether the catalogue allows effort on the model; answers the error itself when not. A model the
- * catalogue does not list is not known to lack effort, so it is allowed. A degraded catalogue
- * cannot refuse a model for good: 503, to retry.
- */
 async function catalogueAllows(t: Target, ref: ModelRef): Promise<boolean> {
   const { models, userId, res } = { models: t.deps.models, userId: t.userId, res: t.res };
   if (models === undefined) return true;
@@ -74,7 +63,6 @@ async function catalogueAllows(t: Target, ref: ModelRef): Promise<boolean> {
   return false;
 }
 
-/** Whether effort may be set on the agent's current model; answers the error itself when not. */
 async function effortSupported(t: Target): Promise<boolean> {
   if (t.deps.models === undefined) return true;
   let agent: AgentLike;
@@ -101,7 +89,6 @@ async function save(
   } catch (err) {
     return failRegistry(t, err);
   }
-  // The save is committed: a read-back failure must not be reported as a failed save.
   try {
     sendJson(t.res, HTTP_OK, toAgentJson(await t.deps.agents.getAgent(ids)));
   } catch {
@@ -109,15 +96,6 @@ async function save(
   }
 }
 
-/**
- * Handle PUT /v1/agents/:id/effort: set the agent's reasoning effort, or clear it with null
- * (always allowed).
- * @param deps - registry clients and model gateway.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param req - request.
- * @param res - response.
- */
 export async function putAgentEffort(
   deps: AgentModelDeps,
   userId: string,

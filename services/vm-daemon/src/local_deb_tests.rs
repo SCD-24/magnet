@@ -1,6 +1,3 @@
-//! Unit tests of `ReinstallLocalDebs`: the request and path refusals, the root copy and its
-//! checks, the present skip, the install unit, and the copy cleanup.
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -19,9 +16,6 @@ const FIELDS: &str = "Package: hello\nVersion: 2.10-3\n";
 const QUERY: &str = "dpkg-query -W --showformat=${Version} ${Status}\\n hello";
 const INSTALLED: &str = "2.10-3 install ok installed\n";
 
-/// A [`FakeHost`] where [`DEB`] is a real regular file whose copy hashes to [`SHA`] and reads as
-/// [`FIELDS`]; dpkg lists `hello` at its version from the start when `present`, or once an
-/// install unit ran when `installs`.
 struct DebHost {
     inner: FakeHost,
     present: bool,
@@ -60,7 +54,6 @@ impl DebHost {
         calls.filter(|c| c.program == program).collect()
     }
 
-    /// The copies `dd` wrote, each of which must also have been removed.
     fn assert_copies_removed(&self) {
         let lines = self.lines();
         for dd in self.ran("dd") {
@@ -119,7 +112,6 @@ async fn run_one(host: &Arc<DebHost>, deb: LocalDebRequest) -> ReinstallPackages
     out
 }
 
-/// A request refused before any file is touched: no command runs at all.
 async fn assert_refused_early(deb: LocalDebRequest, reason: &str) {
     let host = DebHost::new();
     let mut expected = failed(reason);
@@ -128,7 +120,6 @@ async fn assert_refused_early(deb: LocalDebRequest, reason: &str) {
     assert_eq!(host.lines(), Vec::<String>::new());
 }
 
-/// A file refused by its checks: never copied, never installed, no hardening.
 async fn assert_refused_file(host: &Arc<DebHost>, reason: &str) {
     assert_eq!(run_one(host, deb()).await, failed(reason));
     assert_eq!(host.ran("dd").len(), 0);

@@ -1,21 +1,15 @@
 import { z } from 'zod';
 
-/** Default HTTP port for connector-runner. */
 export const DEFAULT_PORT = 4100;
-/** Default gRPC port for the Executor service. */
 export const DEFAULT_GRPC_PORT = 4121;
-/** Default egress proxy URL (egress-proxy PORT_PROXY default). */
 export const DEFAULT_EGRESS_PROXY_URL = 'http://127.0.0.1:4212';
 
-/** Default tool_id mapped to the HTTP connector. */
 export const DEFAULT_HTTP_TOOL_IDS = 'http';
 
-/** Supported WEB_SEARCH_PROVIDER values (unset or empty disables web_search). */
 export const SEARCH_PROVIDERS = ['brave'] as const;
 
 const TLS_KEYS = ['GRPC_TLS_CERT', 'GRPC_TLS_KEY', 'GRPC_TLS_CA'] as const;
 
-/** Environment schema for connector-runner. */
 export const configSchema = z
   .object({
     PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
@@ -40,7 +34,6 @@ export const configSchema = z
       (v) => (v === '' ? undefined : v),
       z.enum(SEARCH_PROVIDERS).optional(),
     ),
-    /** Must equal the egress-proxy EGRESS_UPSTREAM_TIMEOUT_MS; web_fetch's deadline is this + 2 s. */
     EGRESS_UPSTREAM_TIMEOUT_MS: z.preprocess(
       (v) => (v === '' ? undefined : v),
       z.coerce.number().int().positive().optional(),
@@ -58,5 +51,4 @@ export const configSchema = z
     { error: 'GRPC_TLS_CERT, GRPC_TLS_KEY and GRPC_TLS_CA must be set together' },
   );
 
-/** Parsed connector-runner configuration. */
 export type Config = z.output<typeof configSchema>;

@@ -1,5 +1,3 @@
-//! Approved packages are recorded only by a first, clean `install_packages` execution.
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -23,7 +21,6 @@ const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const DECISION: &str = "01ARZ3NDEKTSV4RRFFQ69G5FC0";
 const START: i64 = 1_000_000;
 
-/// A store whose approvals always fail; the rest of the trait is never reached.
 struct FailingStore;
 
 #[async_trait]
@@ -68,12 +65,10 @@ impl PackageStore for FailingStore {
     }
 }
 
-/// A lifecycle over in-memory fakes whose desktop answers `output` to every input.
 fn lifecycle(packages: Arc<dyn PackageStore>, output: &str) -> Arc<Lifecycle> {
     lifecycle_with(packages, output, Vec::new())
 }
 
-/// [`lifecycle`] whose desktop also reports `installed_debs` on every input.
 fn lifecycle_with(
     packages: Arc<dyn PackageStore>,
     output: &str,
@@ -130,7 +125,6 @@ fn request(tool_ref: &str) -> ActionRequest {
     }
 }
 
-/// Executes `tool_ref` with `arguments` on `lc`, returning the action's status code.
 async fn run(lc: &Arc<Lifecycle>, tool_ref: &str, arguments: &Value) -> tonic::Code {
     let input = input_of(tool_ref, arguments).unwrap();
     match lc.execute_action(&request(tool_ref), &input).await {
@@ -210,7 +204,6 @@ fn root_args() -> Value {
     serde_json::json!({ "command": "dpkg -i hello.deb", "timeout_s": 5 })
 }
 
-/// Runs `tool_ref` on a lifecycle with root on, whose desktop reports one deb.
 async fn run_with_deb(store: Arc<dyn PackageStore>, output: &str, tool_ref: &str) -> tonic::Code {
     let lc = lifecycle_with(store, output, vec![deb()]);
     let change = Change {

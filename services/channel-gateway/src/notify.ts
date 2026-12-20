@@ -19,22 +19,13 @@ const HTTP_SERVER_ERROR_MIN = 500;
 
 type NotifyRequest = ReturnType<typeof notifyRequestSchema.parse>;
 
-/** Dependencies of the notify pipeline. */
 export interface NotifyDeps {
   adapters: AdapterMap;
   links?: Client<typeof ChannelLinks>;
   logger: Logger;
-  /** Base of the approval links; the only origin a link may point at. */
   webAppUrl?: string;
 }
 
-/**
- * Items as adapters render them. The caller never supplies a link: an approval marked `webOnly`
- * gets `<webAppUrl>/?approval=<id>` built here from this service's own configuration. Without a
- * `webAppUrl` such an approval is sent as plain text, with no button and no code.
- * @param items - validated notify items.
- * @param webAppUrl - WEB_APP_URL of this service.
- */
 export function withWebLinks(
   items: NotifyRequest['items'],
   webAppUrl: string | undefined,
@@ -66,10 +57,6 @@ function providerStatus(err: unknown): number {
   return HTTP_BAD_GATEWAY;
 }
 
-/**
- * SMS and email conversationRefs carry the recipient address, so it must be the checked identity.
- * Slack / Teams refs are opaque and are not cross-checked (see README).
- */
 function refMatchesUser(d: {
   kind: string;
   conversationRef: string;
@@ -85,10 +72,6 @@ function refMatchesUser(d: {
   }
 }
 
-/**
- * Create the /internal/notify pipeline: validate, check destination ownership, render and send.
- * @param deps - adapters, registry client and logger.
- */
 export function createNotifyHandler(deps: NotifyDeps): NotifyHandler {
   return async (body) => {
     const parsed = notifyRequestSchema.safeParse(body);

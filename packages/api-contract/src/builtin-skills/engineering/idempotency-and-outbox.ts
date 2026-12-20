@@ -1,6 +1,5 @@
 import type { EngineeringSkill } from '../engineering-skill.js';
 
-/** The idempotency and outbox engineering skill. */
 export const IDEMPOTENCY_AND_OUTBOX: EngineeringSkill = {
   key: 'idempotency-and-outbox',
   name: 'idempotency-and-outbox',

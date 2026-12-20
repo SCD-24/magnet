@@ -1,7 +1,3 @@
-//! Tests of the identity of a `REDIRECT`ed connection. The rows are the ones the transparent
-//! egress spike (`docs/spikes/transparent-egress.md`, A3) read on the host kernel: uid 1000
-//! connected from `198.18.0.7:42658` to `198.18.0.7:443`, redirected to `127.0.0.1:3129`.
-
 use std::io;
 use std::net::{SocketAddr, SocketAddrV4};
 
@@ -10,13 +6,9 @@ use crate::relay::{Head, TcpEnds};
 
 const HEADER: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
 const LISTENING: &str = "   0: 0100007F:0C39 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 5001 1 0000000000000000 100 0 0 10 0\n";
-/// The daemon's accepted socket: its remote is the client, its uid the daemon's.
 const ACCEPTED: &str = "   1: 0100007F:0C39 070012C6:A6A2 01 00000000:00000000 00:00000000 00000000     0        0 5003 1 0000000000000000 20 4 30 10 -1\n";
-/// The client's socket keeps the pre-NAT tuple.
 const CLIENT: &str = "   2: 070012C6:A6A2 070012C6:01BB 01 00000000:00000000 00:00000000 00000000  1000        0 5002 1 0000000000000000 20 4 30 10 -1\n";
-/// An earlier connection with the same pair, in `TIME_WAIT`: no process holds it.
 const TIME_WAIT: &str = "   3: 070012C6:A6A2 070012C6:01BB 06 00000000:00000000 03:00000F9F 00000000     0        0 0 3 0000000000000000\n";
-/// The client's socket after the proxy closed its side (`CLOSE_WAIT`): still held, not live.
 const CLOSE_WAIT: &str = "   2: 070012C6:A6A2 070012C6:01BB 08 00000000:00000000 00:00000000 00000000  1000        0 5002 1 0000000000000000 20 4 30 10 -1\n";
 
 const PASSWD: &str = "root:x:0:0:root:/root:/bin/bash\n\

@@ -24,30 +24,14 @@ import { handleWakeFired } from './wake-fired-subscriber.js';
 import { createWorkItemWakeBudget } from './work-item-wake-budget.js';
 import { handleWorkItemTransition } from './work-item-subscriber.js';
 
-/**
- * The replay of a user pause's held wakes (room-pause-resume.ts routes its resume here).
- *
- * Each held wake (source event, agent) is replayed once: only the agents the pause held are woken
- * (deps.replayHeld), and a wake whose replay finished is recorded (room-pause-replayed.ts), so a
- * resume read again replays only what is left. A wake that can never run is skipped for that
- * agent, visibly, and the replay goes on with the next held source: an agent with no active
- * version gets an agent_wake.event_abandoned alert (shown in the room, as for a live message),
- * and a held source event that is gone is alerted too. Anything else that fails throws, so the
- * resume is retried from the first wake not yet replayed, and the order holds.
- */
-
-/** The subscriber name the replay's abandoned-wake alerts carry. */
 const REPLAY_SUBSCRIBER = 'room-pause-replay';
 
-/** The part of a room.pause_resumed payload a user pause's resume is told by. */
 const correlationSchema = z.object({ correlationId: z.string().min(1) });
 
-/** The user pause a resume names: a room.paused event recorded by Platform API. */
 const SELECT_USER_PAUSE = `SELECT id FROM event_log.event
   WHERE id = $1 AND user_id = $2 AND type = '${EVENT_TYPES.roomPaused}' AND trust = 'user'
     AND source = 'platform-api'`;
 
-/** The source events a pause held, oldest first; one row per event however many agents it held. */
 const SELECT_HELD_SOURCES = `SELECT s.id, s.user_id, s.payload, s.type, s.trust, s.source
   FROM event_log.event s
   WHERE s.user_id = $1 AND s.id IN (SELECT h.payload->>'sourceEventId' FROM event_log.event h
@@ -55,7 +39,6 @@ const SELECT_HELD_SOURCES = `SELECT s.id, s.user_id, s.payload, s.type, s.trust,
       AND h.source = 'agent-runtime' AND h.payload->>'pauseId' = $2)
   ORDER BY s.id`;
 
-/** The wakes a pause held: one row per (source event, agent). */
 const SELECT_HELD_WAKES = `SELECT w.payload->>'sourceEventId' AS source_event_id,
     w.payload->>'agentId' AS agent_id, w.payload->>'roomId' AS room_id
   FROM event_log.event w
@@ -63,34 +46,26 @@ const SELECT_HELD_WAKES = `SELECT w.payload->>'sourceEventId' AS source_event_id
     AND w.source = 'agent-runtime' AND w.payload->>'pauseId' = $2
   ORDER BY w.id`;
 
-/** A held source event as read back. */
 type SourceRow = EventRow & { type: string; trust: string; source: string };
 
-/** One held wake as read back. */
 interface HeldWakeRow {
   source_event_id: string;
   agent_id: string;
   room_id: string;
 }
 
-/** What a resume replays: the held source events with a wake not yet replayed, oldest first. */
 interface Held {
   sources: SourceRow[];
-  /** The held wakes not yet replayed, by source event id. */
   pending: Map<string, HeldWake[]>;
 }
 
-/** How one type of source event is replayed, as its own subscriber handles it. */
 interface Replayer {
   trust: string;
-  /** Required source, where the original subscriber pins one. */
   source?: string;
   handle(deps: RoutingDeps, row: EventRow): Promise<unknown>;
-  /** The handler notes an agent with no active version itself (no_active_version), per recipient. */
   notesMissingVersion?: true;
 }
 
-/** The work-item handler with the budget the work-item subscriber runs under. */
 function replayWorkItem(deps: RoutingDeps, row: EventRow): Promise<boolean> {
   const limits = deps.workItemWakeLimits ?? DEFAULT_WORK_ITEM_WAKE_LIMITS;
   const budget = createWorkItemWakeBudget({
@@ -100,7 +75,6 @@ function replayWorkItem(deps: RoutingDeps, row: EventRow): Promise<boolean> {
   return handleWorkItemTransition({ ...deps, budget }, row);
 }
 
-/** Every wake source a pause can hold, by event type. Built on use: the handlers' modules import this one's. */
 function replayers(): Record<string, Replayer> {
   return {
     [EVENT_TYPES.messageReceived]: { trust: 'user', handle: handleMessage },
@@ -113,7 +87,6 @@ function replayers(): Record<string, Replayer> {
     [WAKE_FIRED_EVENT]: { trust: 'system', handle: handleWakeFired },
     [KEEP_AWAKE_CHECK_DUE_EVENT]: { trust: 'system', handle: handleKeepAwakeCheck },
     [PROGRAMS_RESTORED_EVENT]: { trust: 'system', handle: handleProgramsRestored },
-    // A chain Continue held by the pause: replayed as the loop-guard resume it is.
     [EVENT_TYPES.roomPauseResumed]: {
       ...{ trust: 'user', source: 'platform-api' },
       handle: resumeLoopGuard,
@@ -121,7 +94,6 @@ function replayers(): Record<string, Replayer> {
   };
 }
 
-/** The replayer of a held source event; undefined (logged) for one no wake subscriber reads. */
 function replayerOf(deps: RoutingDeps, row: SourceRow): Replayer | undefined {
   const replayer = replayers()[row.type];
   if (replayer?.trust === row.trust && (replayer.source ?? row.source) === row.source) {
@@ -132,7 +104,6 @@ function replayerOf(deps: RoutingDeps, row: SourceRow): Replayer | undefined {
   return undefined;
 }
 
-/** Log and alert (never throw) one wake the replay skips for good; `fields` names the agent. */
 function alertSkipped(deps: RoutingDeps, row: EventRow, fields: Record<string, string>): void {
   const what = { event: 'room.pause_replay_skipped', eventId: row.id, ...fields };
   deps.logger.warn(what, 'held wake not replayed');
@@ -142,13 +113,6 @@ function alertSkipped(deps: RoutingDeps, row: EventRow, fields: Record<string, s
   });
 }
 
-/**
- * Deps under which a wake whose agent has no active version is skipped instead of thrown: a wake
- * `threadOf` names (one the pause held, or a resumed agent) is alerted unless its task already
- * exists; any other is only logged. Every other error still throws.
- * @param deps - routing dependencies.
- * @param threadOf - the thread a skipped wake is shown in; undefined for a wake nobody held.
- */
 export function skippingMissingVersion(
   deps: RoutingDeps,
   threadOf: (row: EventRow, agentId: string) => string | undefined,
@@ -164,12 +128,6 @@ export function skippingMissingVersion(
   return { ...deps, onMissingVersion };
 }
 
-/**
- * The user pause a room.pause_resumed event resumes: its correlationId names a room.paused event.
- * @param deps - routing dependencies.
- * @param row - the room.pause_resumed event.
- * @returns the room.paused event id; undefined for a loop-guard resume.
- */
 export async function userPauseOf(deps: RoutingDeps, row: EventRow): Promise<string | undefined> {
   const parsed = correlationSchema.safeParse(row.payload);
   if (!parsed.success) return undefined;
@@ -180,7 +138,6 @@ export async function userPauseOf(deps: RoutingDeps, row: EventRow): Promise<str
   return found.rows[0]?.id;
 }
 
-/** The held wakes not yet replayed, by source event id, in the order they were held. */
 function pendingOf(wakes: readonly HeldWakeRow[], replayed: Set<string>): Map<string, HeldWake[]> {
   const pending = new Map<string, HeldWake[]>();
   for (const w of wakes) {
@@ -191,7 +148,6 @@ function pendingOf(wakes: readonly HeldWakeRow[], replayed: Set<string>): Map<st
   return pending;
 }
 
-/** Alert and finish (dropping them from `pending`) the held wakes whose source event is gone. */
 async function skipGone(
   ...[deps, row, pauseId, sources, pending]: [
     RoutingDeps,
@@ -212,10 +168,6 @@ async function skipGone(
   }
 }
 
-/**
- * What the pause held and is not yet replayed, read now (every hold committed before the resume
- * did). A held wake whose source event is gone is alerted and finished here.
- */
 async function heldOf(deps: RoutingDeps, row: EventRow, pauseId: string): Promise<Held> {
   const params = [row.user_id, pauseId];
   const [sources, wakes, replayed] = await withUserContext(deps.pool, row.user_id, async (c) => {
@@ -228,10 +180,6 @@ async function heldOf(deps: RoutingDeps, row: EventRow, pauseId: string): Promis
   return { sources: sources.filter((s) => pending.has(s.id)), pending };
 }
 
-/**
- * The deps one held source is replayed under: only the agents the pause held for it and not yet
- * replayed may be woken, and a missing active version is skipped ({@link skippingMissingVersion}).
- */
 function replayDeps(deps: RoutingDeps, held: Held, replayer: Replayer): RoutingDeps {
   const roomOf = (row: EventRow, agentId: string) =>
     held.pending.get(row.id)?.find((w) => w.agentId === agentId)?.roomId;
@@ -242,17 +190,6 @@ function replayDeps(deps: RoutingDeps, held: Held, replayer: Replayer): RoutingD
   return replayer.notesMissingVersion === true ? only : skippingMissingVersion(only, roomOf);
 }
 
-/**
- * Replay a user pause's held wakes not yet replayed: each held source event, oldest first, once,
- * through its own subscriber's handler, waking only the agents the pause held for it; then its
- * wakes are recorded as replayed. One at a time, so the order holds. A wake that can never run is
- * skipped visibly (above); any other failure throws and the resume is retried from that source. A
- * source held again meanwhile, by a newer pause, is recorded under that pause and waits for its
- * resume.
- * @param deps - routing dependencies.
- * @param row - the room.pause_resumed event.
- * @param pauseId - the room.paused event it resumes.
- */
 export async function replayHeldWakes(
   deps: RoutingDeps,
   row: EventRow,
@@ -269,7 +206,6 @@ export async function replayHeldWakes(
   }
 }
 
-/** Give up on one held source's wakes: each agent it has not woken is alerted in its room. */
 async function giveUp(
   ...[deps, pauseId, source, wakes, error]: [RoutingDeps, string, SourceRow, HeldWake[], unknown]
 ): Promise<void> {
@@ -283,17 +219,6 @@ async function giveUp(
   await markReplayed(deps, source.user_id, pauseId, wakes);
 }
 
-/**
- * Give up on the one held source whose Guard call kept failing: the replay stops at the first
- * source not yet replayed, so that is the one. Each of its agents not yet woken gets an
- * agent_wake.event_abandoned alert in its room (never deduplicated against an older note), and the
- * replay goes on with the sources after it, which are tried as usual: one that fails throws, and
- * its retries start over (subscriber.ts). Throws when it cannot record, so the resume is retried.
- * @param deps - routing dependencies.
- * @param row - the room.pause_resumed event.
- * @param pauseId - the room.paused event it resumes.
- * @param error - the Guard failure that exhausted the retries.
- */
 export async function abandonHeldWakes(
   deps: RoutingDeps,
   row: EventRow,

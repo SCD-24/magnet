@@ -8,7 +8,6 @@ import { FINISHED, LIVE, refuseRun } from './plan-run-poll.js';
 import type { GateFacts, GateFinish, PlanRunRow, PlanRunStore } from './plan-run-store.js';
 
 const MS_PER_MINUTE = 60_000;
-/** The refusals of runtime.plan_gate_finish the run fails with. */
 const STORE_CODES: ReadonlySet<string> = new Set([
   'plan_invalid',
   'plan_run_state',
@@ -22,7 +21,6 @@ const OWN_SENTENCES: ReadonlyMap<string, string> = new Map([
   ],
 ]);
 
-/** What runGate needs. */
 export interface GateDeps {
   store: PlanRunStore;
   planRuns: PlanRunClient;
@@ -32,18 +30,11 @@ export interface GateDeps {
   heartbeat?: () => void;
 }
 
-/**
- * The text of a gate run that failed with `code`: the fixed sentence of the code, told to ship
- * rather than verify again.
- * @param code - the run's error code.
- * @returns the text; never anything the VM sent.
- */
 export function gateFailureText(code: string | null): string {
   const own = code === null ? undefined : OWN_SENTENCES.get(code);
   return own ?? failureText(code).replaceAll('verify again', 'ship again');
 }
 
-/** Read the facts of the plan branch's head in one RepoFacts call and prove the binding. */
 async function boundFacts(deps: GateDeps, run: PlanRunRow, deadline: number): Promise<RepoFacts> {
   const request = {
     ...{ userId: deps.userId, agentId: run.agentId, repoPath: run.repoPath ?? '' },
@@ -66,18 +57,15 @@ async function finishGate(store: PlanRunStore, runId: string, facts: GateFacts) 
   }
 }
 
-/** Bind the run, start it at the head read (or its stored commit), let the store compute it. */
 async function gateBound(deps: GateDeps, run: PlanRunRow): Promise<GateFinish> {
   const budget = deps.maxMinutes * MS_PER_MINUTE;
   const facts = await boundFacts(deps, run, (run.startedAt?.getTime() ?? Date.now()) + budget);
   const started = await deps.store.startRun(run.id, facts.headSha);
-  // Facts read again on a retry prove nothing about the stored commit: the gate cannot pass.
   const proven = started.commit === facts.headSha;
   const sent = proven ? gateFacts(facts, run.plan.baseSha !== null) : UNPROVEN_FACTS;
   return finishGate(deps.store, run.id, sent);
 }
 
-/** A finished run's result, rebuilt from the plan's stored gate of the run's commit. */
 async function rebuild(deps: GateDeps, run: PlanRunRow): Promise<RunPlanRunResult> {
   const computed = run.state !== 'lost' && run.error === null && run.commitSha !== null;
   const stored = computed ? await deps.store.storedGate(run.plan.id) : undefined;
@@ -87,15 +75,6 @@ async function rebuild(deps: GateDeps, run: PlanRunRow): Promise<RunPlanRunResul
   return gateText(run.agentId, { ...stored, ready: run.state === 'passed' });
 }
 
-/**
- * Run a gate run: prove the binding, read the facts of the plan branch's head in the VM (its
- * change and secret scans against the plan base), let the store compute the gate's clauses and
- * tell the lead each one and what to do next. A foreign origin computes nothing. A finished run
- * returns its result rebuilt from the stored gate. Safe to call again after a crash at any point.
- * @param deps - the store, the VM client, the user, the run budget, cancellation and heartbeat.
- * @param run - the run and its plan.
- * @returns the tool result: framed as untrusted when a gate is reported, a plain refusal else.
- */
 export async function runGate(deps: GateDeps, run: PlanRunRow): Promise<RunPlanRunResult> {
   if (FINISHED.has(run.state)) return rebuild(deps, run);
   if (!LIVE.has(run.state)) return { content: PLAN_RUN_FAILED_TEXT, taint: [], isError: true };

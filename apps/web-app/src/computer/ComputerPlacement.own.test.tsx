@@ -8,7 +8,6 @@ import { useComputerStatus } from './useComputerStatus';
 
 const SETTLE_TICKS = 6;
 
-/** The placement fed as the Computer tab feeds it: one status poll whose refresh reads again. */
 function Polled(props: Omit<ComputerPlacementProps, 'status' | 'refreshStatus'>) {
   const { api, agentId, active, onUnauthorized } = props;
   const polled = useComputerStatus({ api, agentId, enabled: active, onUnauthorized });

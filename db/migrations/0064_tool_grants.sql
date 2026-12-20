@@ -1,23 +1,3 @@
--- Owning component: operational-store (schemas tools and policy; additive, idempotent; issue #336).
--- The Policy Guard allows a tool only when the agent has a policy."grant" for it, and 0056 let the
--- Agent Registry write grants for the three first-party tools only, so every user-registered or
--- MCP tool was blocked. This migration:
--- 1. Adds two helper functions the registry_service policies use: the tool id of a registry rule's
---    conditions, and whether a tools.tool row is visible to a user (global catalogue row, or owned
---    by that user; ownership is tools.tool.owner_id, not tool_version.user_id, because a tenant can
---    insert a version row for another tenant's tool id).
--- 2. Lets the registry insert and delete grants for any visible tool (the first-party ids stay
---    admitted). A NULL tool_id grant is an allow-all wildcard in the guard and stays refused.
--- 3. Lets the registry insert and delete per-action rules for a visible non-first-party tool:
---    scope 'agent', conditions exactly {"tool_ref":"<tool_id>@*:<action>"}, mode 'ask' with
---    always_ask or mode 'deny', no approval, no expiry. For first-party tools only the 0056
---    files@*:delete rule stays admitted.
--- 4. Gives registry_service read access to the catalogue columns it needs to pick defaults.
--- 5. Keeps one grant per (user, agent, tool) for every non-NULL tool id (grant_tool_key).
--- 6. Backfills the allow grant and the default ask rules for allowlisted non-first-party tools.
--- 7. Extends the SECURITY DEFINER purge to delete the new rule shape with the agent.
-
--- 1. Helpers. Plain (SECURITY INVOKER) functions: they run with the caller's privileges and RLS.
 CREATE OR REPLACE FUNCTION policy.registry_rule_tool_id(p_conditions jsonb)
 RETURNS text
 LANGUAGE sql IMMUTABLE
@@ -47,16 +27,11 @@ REVOKE ALL ON FUNCTION policy.registry_tool_visible(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION policy.registry_rule_tool_id(jsonb) TO registry_service, registry_owner;
 GRANT EXECUTE ON FUNCTION policy.registry_tool_visible(text, text) TO registry_service;
 
--- 4. Catalogue read access, column-level. tenant_isolation still limits rows to global ones and
---    the caller's own; user_id is readable so the registry's queries can state that tenant
---    predicate explicitly too.
 GRANT USAGE ON SCHEMA tools TO registry_service;
 GRANT SELECT (id, owner_id) ON tools.tool TO registry_service;
 GRANT SELECT (tool_id, version, user_id, risk_classes, status) ON tools.tool_version
   TO registry_service;
 
--- 2. Grants. The 0056 RESTRICTIVE policies keep their names; only their expressions widen. The
---    first-party ids stay literal so a first-party grant does not depend on its catalogue row.
 ALTER POLICY registry_first_party_insert ON policy."grant"
   WITH CHECK (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files')
     OR policy.registry_tool_visible(tool_id, user_id)));
@@ -65,8 +40,6 @@ ALTER POLICY registry_first_party_delete ON policy."grant"
   USING (tool_id IS NOT NULL AND (tool_id IN ('web_fetch', 'web_search', 'files')
     OR policy.registry_tool_visible(tool_id, user_id)));
 
--- 3. Rules. The first branch is the 0056 default files@*:delete shape, unchanged; the second is
---    the per-action rule for a visible tool that is not first-party.
 ALTER POLICY registry_default_rule_insert ON policy.policy_rule
   WITH CHECK (scope = 'agent' AND scope_ref IS NOT NULL
     AND created_from_approval_id IS NULL AND expires_at IS NULL
@@ -83,9 +56,6 @@ ALTER POLICY registry_default_rule_delete ON policy.policy_rule
         AND policy.registry_rule_tool_id(conditions) NOT IN ('web_fetch', 'web_search', 'files')
         AND policy.registry_tool_visible(policy.registry_rule_tool_id(conditions), user_id))));
 
--- 5. One grant per (user, agent, tool) for every non-NULL tool id. Duplicates left before this
---    index are removed first, keeping the most restrictive mode (deny, then approve, then allow),
---    as 0056 did for first-party ids. grant_first_party_key (0056) stays; it is now redundant.
 DELETE FROM policy."grant" g
 USING (
   SELECT ctid AS row_id,
@@ -102,13 +72,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS grant_tool_key
   ON policy."grant" (user_id, agent_id, tool_id)
   WHERE tool_id IS NOT NULL;
 
--- 6. Backfill. For each agent's active definition and each allowlisted tool that is not
---    first-party (0056 covers those) and is visible to the agent's owner: an allow grant, and,
---    only when that grant is inserted now, an always-ask rule per allowlisted action whose risk
---    class in the allowlisted version is not 'read' (an unknown class or version counts as not
---    read). A re-run inserts no grant, so it inserts no rule either. As in 0050 and 0054, FORCE
---    RLS is lifted only for the backfill (the migrator has no app.user_id) and restored in this
---    same transaction.
 CREATE OR REPLACE FUNCTION pg_temp.backfill_ulid() RETURNS text
 LANGUAGE plpgsql VOLATILE
 AS $$
@@ -185,8 +148,6 @@ ALTER TABLE tools.tool FORCE ROW LEVEL SECURITY;
 ALTER TABLE registry.agent_definition FORCE ROW LEVEL SECURITY;
 ALTER TABLE registry.agent FORCE ROW LEVEL SECURITY;
 
--- 7. Purge. As 0056, plus the per-action rules of the shape in section 3 (any tool, visible or
---    not: the agent is gone). Rules converted from approvals and other user rules are kept.
 CREATE OR REPLACE FUNCTION registry.purge_agent(p_agent_id public.ulid, p_event_id public.ulid)
 RETURNS text
 LANGUAGE plpgsql SECURITY DEFINER

@@ -1,9 +1,3 @@
-/**
- * Test kit for the lease code: Ed25519 lease tokens signed with a key made per run (node:crypto,
- * the same compact JWS the license server sends), the public-key map the verifier is given
- * through its test-only option, and an in-memory pool that answers the license statements of
- * lease-store.ts and license-status.ts. The real SQL is covered by lease-store.db.test.ts.
- */
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import { LEASE_JWS_TYP } from '@magnet/service-kit';
@@ -11,16 +5,13 @@ import type { VerifyLeaseOptions } from '@magnet/service-kit';
 import type pg from 'pg';
 import { vi } from 'vitest';
 
-/** A key in the contract's format, and its key_id (first 16 chars of base64url(SHA-256(key))). */
 export const KEY = `mlk_${'A'.repeat(43)}`;
 export const KEY_ID = createHash('sha256').update(KEY).digest('base64url').slice(0, 16);
-/** A second key, for key changes. */
 export const OTHER_KEY = `mlk_${'B'.repeat(43)}`;
 export const OTHER_KEY_ID = createHash('sha256').update(OTHER_KEY).digest('base64url').slice(0, 16);
 export const INSTANCE_ID = '3f6c1d0e-8a52-4b1f-9c57-0d2b7a4e9f10';
 export const OTHER_INSTANCE_ID = '0f9e8d7c-6b5a-4c3d-8e2f-1a0b9c8d7e6f';
 export const KID = 'test-kid-1';
-/** Fixed clock of the tests, epoch ms. */
 export const NOW = Date.parse('2026-12-01T00:00:00Z');
 export const NOW_S = NOW / 1000;
 export const DAY_S = 86_400;
@@ -28,19 +19,12 @@ export const DAY_S = 86_400;
 const pair = generateKeyPairSync('ed25519');
 const attacker = generateKeyPairSync('ed25519');
 
-/** The public-key map holding {@link KID}; passed only through the verifiers' test option. */
 export const PUBLIC_KEYS: NonNullable<VerifyLeaseOptions['publicKeys']> = new Map([
   [KID, pair.publicKey.export({ format: 'jwk' }) as Record<string, string>],
 ]);
 
 const b64 = (v: unknown): string => Buffer.from(JSON.stringify(v)).toString('base64url');
 
-/**
- * A compact JWS over `payload`, signed EdDSA with the test key (or `privateKey`).
- * @param payload - the lease payload.
- * @param header - header overrides.
- * @param privateKey - another signing key (a bad signature).
- */
 export function signToken(
   payload: unknown,
   header: Record<string, unknown> = {},
@@ -50,11 +34,9 @@ export function signToken(
   return `${input}.${sign(null, Buffer.from(input), privateKey).toString('base64url')}`;
 }
 
-/** A token signed by a key nobody trusts. */
 export const signByAttacker = (payload: unknown): string =>
   signToken(payload, {}, attacker.privateKey);
 
-/** An active payload for {@link KEY_ID} / {@link INSTANCE_ID}, valid for 7 days from NOW. */
 export function activePayload(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     status: 'active',
@@ -71,7 +53,6 @@ export function activePayload(over: Record<string, unknown> = {}): Record<string
   };
 }
 
-/** A revoked payload for {@link KEY_ID} (or `keyId`) / {@link INSTANCE_ID}. */
 export function revokedPayload(reason: string, keyId = KEY_ID): Record<string, unknown> {
   return {
     status: 'revoked',
@@ -83,7 +64,6 @@ export function revokedPayload(reason: string, keyId = KEY_ID): Record<string, u
   };
 }
 
-/** The lease row as stored, display columns included. */
 export interface FakeLeaseRow {
   status: string;
   response_jws: string | null;
@@ -101,21 +81,16 @@ export interface FakeLeaseRow {
   last_error_key_id: string | null;
 }
 
-/** State of {@link fakeLicensePool}; tests read and edit it. */
 export interface FakeLicenseState {
   instance: { instance_id: string; first_started_at: Date } | undefined;
   savedKey?: string | undefined;
   lease?: FakeLeaseRow | undefined;
   applied: { cap: number; emails: string[] }[];
-  /** Every statement in order. */
   log: string[];
-  /** A statement matching this fails with a Postgres error code. */
   failOn?: RegExp | undefined;
-  /** Another replica holds the renewal claim. */
   claimHeld?: boolean | undefined;
 }
 
-/** A stored active row for `token` with the display columns of {@link activePayload}. */
 export function activeRow(token: string, over: Partial<FakeLeaseRow> = {}): FakeLeaseRow {
   return {
     status: 'active',
@@ -152,7 +127,6 @@ const emptyRow = (): FakeLeaseRow => ({
 
 const seconds = (v: unknown): Date => new Date(Number(v) * 1000);
 
-/** Apply one lease upsert to the state, by its distinctive VALUES clause. */
 function upsertLease(state: FakeLicenseState, sql: string, p: unknown[]): void {
   const row = state.lease ?? emptyRow();
   if (sql.includes("VALUES (true, 'active'")) {
@@ -179,7 +153,6 @@ function upsertLease(state: FakeLicenseState, sql: string, p: unknown[]): void {
   state.lease = row;
 }
 
-/** Answer one client statement. */
 function answer(state: FakeLicenseState, sql: string, p: unknown[] = []): { rows: unknown[] } {
   if (sql.startsWith('SELECT license_key')) {
     return { rows: state.savedKey === undefined ? [] : [{ license_key: state.savedKey }] };
@@ -196,16 +169,11 @@ function answer(state: FakeLicenseState, sql: string, p: unknown[] = []): { rows
   return { rows: [] };
 }
 
-/** Reject like Postgres when the statement matches `failOn`. */
 function failing(state: FakeLicenseState, sql: string): Promise<never> | undefined {
   if (state.failOn?.test(sql) !== true) return undefined;
   return Promise.reject(Object.assign(new Error('terminating connection'), { code: '57P01' }));
 }
 
-/**
- * An in-memory pool for the license statements.
- * @param init - the starting state; the instance row defaults to {@link INSTANCE_ID}.
- */
 export function fakeLicensePool(init: Partial<FakeLicenseState> = {}): {
   pool: pg.Pool;
   state: FakeLicenseState;

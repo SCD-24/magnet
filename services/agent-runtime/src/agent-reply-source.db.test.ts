@@ -7,12 +7,6 @@ import { MAX_WAKE_CHAIN, returnSourceOf } from './agent-reply-source.js';
 const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 
-/**
- * #1428 P2: the walk from a wake_when continuation up to the agent message that started its chain,
- * read as runtime_service under row-level security (the unit tests use a fake pool): the
- * parent_task_id column is readable, and neither another tenant's nor another agent's task is
- * followed.
- */
 describe.skipIf(!DATABASE_URL)('return source of a wake continuation (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -55,7 +49,6 @@ describe.skipIf(!DATABASE_URL)('return source of a wake continuation (postgres)'
     ...{ kind: 'program', reason: 'condition', firedAt: 1, note: 'n' },
   });
 
-  /** A wake task of `owner` continuing `parent`, in `user`'s tenant. */
   const wakeTask = async (
     user: string,
     owner: string,
@@ -106,7 +99,6 @@ describe.skipIf(!DATABASE_URL)('return source of a wake continuation (postgres)'
         otherUserId,
       ]),
     );
-    // The delegation message that started the member's child task, and that child task.
     await withUserContext(admin, userId, async (c) => {
       const payload = {
         ...{ messageId: delegationId, userId, senderAgentId: lead, recipientAgentId: member },
@@ -149,7 +141,6 @@ describe.skipIf(!DATABASE_URL)('return source of a wake continuation (postgres)'
   });
 
   it('does not accept a wake firing that is not system-trusted', async () => {
-    // Only the trust predicate of the query refuses this: type, owner and tenant all match.
     const wake = await wakeTask(userId, member, child, 'untrusted');
     expect(await sourceOf(userId, wake, member)).toBeUndefined();
   });
@@ -183,7 +174,6 @@ describe.skipIf(!DATABASE_URL)('return source of a wake continuation (postgres)'
   });
 
   it('does not follow a parent task of another agent of the same user, even when its source is addressed to this agent', async () => {
-    // Only the owner binding of the query refuses this: the message check alone would accept it.
     const foreignParent = ulid();
     await withUserContext(admin, userId, (c) =>
       insertTask(c, {
@@ -197,9 +187,7 @@ describe.skipIf(!DATABASE_URL)('return source of a wake continuation (postgres)'
 
   it("does not cross to another tenant's task, in either direction", async () => {
     const wake = await wakeTask(userId, member, child);
-    // The answering event names another tenant: RLS hides the whole chain.
     expect(await sourceOf(otherUserId, wake, member)).toBeUndefined();
-    // A wake in another tenant whose parent id is this tenant's child: the parent is not visible.
     const foreign = await wakeTask(otherUserId, otherUserMember, child);
     expect(await sourceOf(otherUserId, foreign, otherUserMember)).toBeUndefined();
   });

@@ -1,8 +1,3 @@
-/*
- * platform-api wiring of the agent-message E2E (re-exported from agent-message-e2e-db-harness.ts):
- * the real `createRoutes` and `createStream` over one HTTP server, reading as the
- * platform_api_reader pool. Never imported by production code (excluded from the build).
- */
 import type { Client } from '@connectrpc/connect';
 import type { Agents } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
@@ -17,39 +12,29 @@ import {
   stubVerifier,
 } from '../../../../services/platform-api/src/test-helpers.js';
 
-/** Short names of the platform-api test users: bearer `good-u` is U, `good-v` is V. */
 export type PlatformUser = 'u' | 'v';
 
-/** A parsed thread-history page. */
 export interface ThreadEventsPage {
   status: number;
-  /** Raw body text (assert it does not contain secrets). */
   raw: string;
   events: { id: string; type: string; text?: string; [k: string]: unknown }[];
   nextAfter: string | null;
 }
 
-/** One `/v1/stream` frame: `{ type: 'event', event }` (event.text is set for agent messages). */
 export interface StreamFrame {
   type: string;
   event?: { id: string; type?: string; text?: string; [k: string]: unknown };
 }
 
-/** An open authenticated `/v1/stream` socket collecting its frames. */
 export interface StreamCapture {
-  /** Every frame received after `ready`, parsed. */
   frames: StreamFrame[];
-  /** Resolve with the first (existing or future) frame matching `pred`. */
   waitForFrame(pred: (f: StreamFrame) => boolean, timeoutMs?: number): Promise<StreamFrame>;
   close(): void;
 }
 
-/** Platform-api wired against the reader pool. */
 export interface PlatformHarness {
   baseUrl: string;
-  /** GET /v1/threads/{id}/events as `user` (query like `limit=1&after=...`). */
   getThreadEvents(user: PlatformUser, threadId: string, query?: string): Promise<ThreadEventsPage>;
-  /** Open `/v1/stream` as `user`, authenticate and wait for `ready`. */
   openStream(user: PlatformUser): Promise<StreamCapture>;
   close(): Promise<void>;
 }
@@ -60,24 +45,16 @@ interface MinimalWs {
   addEventListener(type: string, fn: (e: { data?: unknown }) => void): void;
 }
 
-/** The part of the E2E fixtures the platform harness needs (structural: see `E2eFixtures`). */
 export interface PlatformUsers {
   u: { id: string; agents: { x: { id: string } } };
   v: { id: string };
 }
 
-/**
- * Open `/v1/stream` on a local platform-api, authenticate with `token` and wait for `ready`.
- * @param port - the HTTP server's port on 127.0.0.1.
- * @param token - the bearer token sent in the auth frame.
- * @param sockets - collects the socket so the caller can close it later.
- */
 export async function openStreamCapture(
   port: number,
   token: string,
   sockets: MinimalWs[] = [],
 ): Promise<StreamCapture> {
-  // Node >= 22 ships a global WebSocket client; avoids a direct `ws` dependency in this package.
   const WS = (globalThis as unknown as { WebSocket: new (u: string) => MinimalWs }).WebSocket;
   const ws = new WS(`ws://127.0.0.1:${port}/v1/stream`);
   sockets.push(ws);
@@ -111,11 +88,6 @@ export async function openStreamCapture(
   };
 }
 
-/**
- * Start platform-api's real `createRoutes` and `createStream` on one HTTP server, reading as the
- * `reader` pool (role platform_api_reader) with a stub verifier (`good-u` / `good-v`) and
- * directory. The stream LISTENs on `url`.
- */
 export async function startPlatformHarness(
   reader: pg.Pool,
   url: string,

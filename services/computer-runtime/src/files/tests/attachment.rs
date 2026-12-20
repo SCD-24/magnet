@@ -10,7 +10,6 @@ fn sha_of(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
-/// Stores `bytes` as an uploaded file and returns its pin; not yet on any message.
 fn upload(e: &Env, bytes: &[u8], content_type: &str) -> PinnedRef {
     let size = i64::try_from(bytes.len()).unwrap();
     e.objects.insert("up", bytes, content_type);
@@ -24,7 +23,6 @@ fn upload(e: &Env, bytes: &[u8], content_type: &str) -> PinnedRef {
     }
 }
 
-/// [`upload`], with the pin on the message that started the task.
 fn attached(e: &Env, bytes: &[u8], content_type: &str) -> PinnedRef {
     let pin = upload(e, bytes, content_type);
     e.files.attach(USER, AGENT, TASK, pin.clone());
@@ -97,7 +95,6 @@ async fn a_file_not_on_the_tasks_message_is_refused_whether_or_not_it_exists() {
     let e = env();
     let pin = upload(&e, b"bytes", "image/png");
     assert_eq!(e.call("view", args(&pin)).await, json!({"error": REFUSED}));
-    // On another task's message, or another agent's task: still not this task's.
     e.files.attach(USER, AGENT, "another-task", pin.clone());
     e.files.attach(USER, OTHER_AGENT, TASK, pin.clone());
     assert_eq!(e.call("view", args(&pin)).await, json!({"error": REFUSED}));
@@ -186,11 +183,8 @@ async fn text_keeps_the_limits_of_a_text_read() {
     );
 }
 
-/// What the Agent Worker keeps of one runtime result: this many UTF-16 units of the JSON after
-/// markup escaping (its `MAX_COMPUTER_TEXT_CHARS`); the rest is cut.
 const WORKER_CAP: usize = 24_000;
 
-/// The length the worker measures against [`WORKER_CAP`].
 fn worker_len(result: &Value) -> usize {
     result
         .to_string()
@@ -279,7 +273,6 @@ async fn write_and_delete_cannot_reach_uploads_by_any_spelling() {
         assert_eq!(delete, json!({"error": PATH_OUTSIDE}), "delete {path}");
     }
     assert_eq!(e.files.files_of(USER), before);
-    // A folder of that name inside the agent's own folder is just a folder.
     let own = e.call("write", json!({"path": PATH, "content": "x"})).await;
     assert_eq!(own["path"], PATH);
     let rows = e.files.files_of(USER);
@@ -322,7 +315,6 @@ async fn a_pdf_at_the_cap_is_returned_and_a_declared_pdf_over_it_is_a_clear_erro
     let got = e.call("view", args(&pin)).await;
     assert_eq!(got, json!({"error": "pdf_too_large"}));
 
-    // Not declared a PDF and over the cap: not text, as before.
     let e = env();
     let pin = attached(&e, &over, "application/octet-stream");
     let got = e.call("view", args(&pin)).await;

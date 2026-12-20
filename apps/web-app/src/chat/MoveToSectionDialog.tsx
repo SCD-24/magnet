@@ -2,23 +2,15 @@ import { useState, type FormEvent } from 'react';
 import { SettingsModal } from '../account/SettingsModal';
 import { MAX_SECTIONS } from './railSections';
 
-/** Value of the radio that stands for no section (the agent returns to TEAMMATES). */
 const NONE = '';
-/** Value of the radio that asks for a new section; section ids are never this. */
 const NEW = '__new__';
 
-/** Props of MoveToSectionDialog. */
 export interface MoveToSectionDialogProps {
-  /** The agent being moved, as shown in the rail (`@alice`). */
   agent: string;
   sections: readonly { id: string; name: string }[];
-  /** Id of the section the agent is in now; null for none. */
   current: string | null;
-  /** False when the limit of sections is reached; the New section… radio is then disabled. */
   canCreate: boolean;
-  /** Called with the chosen section id, or null for no section. */
   onMove: (sectionId: string | null) => void;
-  /** Called when the user chose New section…; the caller opens the create dialog. */
   onNewSection: () => void;
   onClose: () => void;
 }
@@ -66,7 +58,6 @@ function useChoice(props: MoveToSectionDialogProps) {
 
 type ChoicesProps = MoveToSectionDialogProps & ReturnType<typeof useChoice>;
 
-/** The "New section…" radio; disabled with a reason at the limit. */
 function NewPick({ canCreate, value, setValue }: ChoicesProps) {
   return (
     <Pick
@@ -80,7 +71,6 @@ function NewPick({ canCreate, value, setValue }: ChoicesProps) {
   );
 }
 
-/** The radio list: No section, each section, New section…. */
 function Choices(props: ChoicesProps) {
   const { value, setValue, start } = props;
   const row = (id: string, label: string) => (
@@ -103,12 +93,6 @@ function Choices(props: ChoicesProps) {
   );
 }
 
-/**
- * Modal that moves one agent to a section, to none, or to a new section. The radio list starts on
- * where the agent is now; Move on that choice just closes.
- * @param props - the agent, the sections, where the agent is and the callbacks.
- * @returns the modal.
- */
 export function MoveToSectionDialog(props: MoveToSectionDialogProps) {
   const choice = useChoice(props);
   return (

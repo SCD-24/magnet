@@ -22,16 +22,12 @@ import {
 import { SETUP_ONLY_TOOL_IDS, isSetupOnlyTool } from './setups.js';
 import { TOOL_DISPLAY_NAMES, TOOL_RISKS } from './tool-catalog.js';
 
-// The ask_user@1 seed that migration 0241 writes into tools.tool and tools.tool_version. The seed
-// here must stay equal to it, so the test reads the literals out of the committed migration.
 const MIGRATION = new URL('../../../db/migrations/0241_ask_user_tool.sql', import.meta.url);
 const SQL = readFileSync(MIGRATION, 'utf8');
 
-/** The seed row of the migration: id, name, description, schema and risk classes. */
 const SEED_ROW =
   /\(\s*'([^']*)',\s*'([^']*)',\s*'([^']*)',\s*\$json\$([\s\S]*?)\$json\$::jsonb,\s*'([^']*)'::jsonb\s*\)/;
 
-// 0293 rewrites only the schema of that row (the #958 wording); the seed is 0241's with 0293's schema.
 const WORDING_SQL = readFileSync(
   new URL('../../../db/migrations/0293_ask_user_wording_958.sql', import.meta.url),
   'utf8',
@@ -42,7 +38,6 @@ const wordingSchema = (): unknown => {
   return JSON.parse(match[1] ?? '') as unknown;
 };
 
-// 0302 rewrites only the description of that row (the #958 help line; 0297 was the first version).
 const HELP_SQL = readFileSync(
   new URL('../../../db/migrations/0302_ask_user_help_line_channels_958.sql', import.meta.url),
   'utf8',
@@ -79,7 +74,6 @@ const ok = {
   ],
 };
 
-/** The question.asked payload the worker would build from a model input. */
 const payload = (value: Record<string, unknown>): Record<string, unknown> => ({
   id: '01AAAAAAAAAAAAAAAAAAAAAAB1',
   threadId: '01AAAAAAAAAAAAAAAAAAAAAAB2',
@@ -112,7 +106,6 @@ describe('ask_user tool seed', () => {
     expect(actions.ask?.destination).toBe(ASK_USER_DESTINATION);
     expect(actions.ask?.description).toContain('2 to 6 short options');
     expect(actions.ask?.description).toContain('never put secrets');
-    // #958: when to ask and when not to, within the 600 characters the spec allows.
     expect(actions.ask?.description).toContain('a wrong guess would cost them work');
     expect(actions.ask?.description).toContain('Do not ask what you can find out yourself');
     expect(actions.ask?.description.length).toBeLessThanOrEqual(600);
@@ -238,7 +231,6 @@ describe('migration 0241', () => {
   it('names ask_user in the CHECK, both grant policies, both default-rule policies and purge', () => {
     const lists = SQL.match(/\('web_fetch', [^)]*\)/g) ?? [];
     expect(lists).toHaveLength(6);
-    // The ids as they stood when 0241 shipped: later tools append to FIRST_PARTY_TOOL_IDS.
     const ids = FIRST_PARTY_TOOL_IDS.slice(0, FIRST_PARTY_TOOL_IDS.indexOf('ask_user') + 1);
     for (const list of lists) {
       expect(list).toBe(`(${ids.map((id) => `'${id}'`).join(', ')})`);

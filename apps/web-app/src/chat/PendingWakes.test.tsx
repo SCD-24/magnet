@@ -7,7 +7,6 @@ import { PendingWakes } from './PendingWakes';
 
 const DEADLINE = Date.UTC(2026, 0, 1, 15, 40) / 1000;
 const MINUTE_MS = 60_000;
-/** Two and a half minutes before the deadline. */
 const BEFORE_DEADLINE = DEADLINE * 1000 - 2.5 * MINUTE_MS;
 const deadlineLabel = new Date(DEADLINE * 1000).toLocaleTimeString(undefined, {
   hour: 'numeric',
@@ -129,7 +128,6 @@ it('signs out on a 401', async () => {
 
 const OVERDUE = `Overdue since ${deadlineLabel}`;
 const HOUR = 3600;
-/** A hold by a running task created an hour before the deadline. */
 const HELD_BY_RUNNING = {
   task_id: 't1',
   task_status: 'running',
@@ -311,7 +309,6 @@ it('keeps the newer answer when an earlier read answers late', async () => {
 
 const AGENT: Agent = { id: 'a1', handle: 'atlas', status: 'active' };
 
-/** A conversation with the computer API, its stream handlers captured. */
 function converse() {
   const handlers: { current?: StreamHandlers } = {};
   const listWakes = jest.fn(async () => [TIMER]);

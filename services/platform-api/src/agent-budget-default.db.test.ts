@@ -1,12 +1,3 @@
-/**
- * GET/PUT/DELETE /v1/me/agent-budget-default over real Postgres RLS (pool = a test role inheriting
- * platform_api_budgets, like the deployed service role): the caller's default is stored and read
- * back with the deployment default, under optimistic versioning, is cleared by DELETE, and is
- * never visible to or writable for another user.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import { AgentBudgetDefault } from '@magnet/api-contract';
 import { createPool, migrate, withUserContext } from '@magnet/db';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
@@ -34,7 +25,6 @@ const CREATE_ROLE_SQL = `DO $$ BEGIN
     END IF;
   END IF;
 END $$`;
-/** The deployment default this server is configured with. */
 const DEPLOYMENT = { daily_usd_micros: 7_000_000, monthly_usd_micros: null };
 
 describe.skipIf(databaseUrl === undefined)('agent budget default (requires DATABASE_URL)', () => {
@@ -156,7 +146,6 @@ describe.skipIf(databaseUrl === undefined)('agent budget default (requires DATAB
 
   it("keeps each user's default to themselves", async () => {
     expect(await get('b')).toEqual(unsaved);
-    // B's version-0 save creates B's own row; it neither conflicts with nor changes A's.
     expect((await call('PUT', 'b', body(9, null, 0))).status).toBe(HTTP_OK);
     expect(await get('b')).toMatchObject({ daily_usd_micros: 9, version: 1 });
     expect((await call('DELETE', 'b')).status).toBe(HTTP_NO_CONTENT);

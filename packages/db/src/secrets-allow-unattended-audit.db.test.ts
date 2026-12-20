@@ -45,7 +45,6 @@ describe.skipIf(!dbUrl)('allow_unattended audit event, migration 0348 (integrati
     await c.end();
   });
 
-  /** Runs `fn` as `role` for `user` in a transaction that is always rolled back. */
   async function asRole(role: string, user: string, fn: () => Promise<void>): Promise<void> {
     await c.query('BEGIN');
     try {
@@ -57,7 +56,6 @@ describe.skipIf(!dbUrl)('allow_unattended audit event, migration 0348 (integrati
     }
   }
 
-  /** The audit events of `user`, read as the migrator in that tenant's context. */
   async function auditEvents(user: string): Promise<AuditRow[]> {
     await c.query('RESET ROLE');
     await asTenant(c, user);
@@ -96,11 +94,11 @@ describe.skipIf(!dbUrl)('allow_unattended audit event, migration 0348 (integrati
     await asRole('platform_api_secrets', A, async () => {
       const row = await insertSecretRequest(c, { userId: A, ...REQUEST });
       const id = { userId: A, secretId: row.id };
-      await updateSecretRouting(c, { ...id, allowUnattended: false }); // already false
+      await updateSecretRouting(c, { ...id, allowUnattended: false });
       await updateSecretRouting(c, { ...id, pathPrefixes: ['/repos'] });
       await updateSecretRouting(c, { ...id, allowUnattended: true });
       await c.query('SET LOCAL ROLE platform_api_secrets');
-      await updateSecretRouting(c, { ...id, allowUnattended: true }); // repeat of true
+      await updateSecretRouting(c, { ...id, allowUnattended: true });
       await updateSecretRouting(c, { ...id, askEachTime: false });
       expect(await auditEvents(A)).toHaveLength(1);
     });
@@ -221,7 +219,6 @@ describe.skipIf(!dbUrl)('allow_unattended audit event, migration 0348 (integrati
       await asTenant(c, A);
       await c.query('SET LOCAL ROLE platform_api_secrets');
       const mine = await insertSecretRequest(c, { userId: A, ...REQUEST });
-      // Tenant B names A's secret id: row-level security finds no row, so nothing changes.
       await asTenant(c, B);
       const stolen = await updateSecretRouting(c, {
         ...{ userId: B, secretId: mine.id },
@@ -237,7 +234,6 @@ describe.skipIf(!dbUrl)('allow_unattended audit event, migration 0348 (integrati
       await c.query('ROLLBACK TO other_tenant');
       expect(await auditEvents(A)).toHaveLength(0);
       expect(await auditEvents(B)).toHaveLength(0);
-      // B's own flip is B's event; A cannot read it.
       await asTenant(c, B);
       await c.query('SET LOCAL ROLE platform_api_secrets');
       const theirs = await insertSecretRequest(c, { userId: B, ...REQUEST });

@@ -32,7 +32,6 @@ interface InputProps {
   field: SizeField;
 }
 
-/** The typed text as a size: empty is the default (null), anything else the number it reads as. */
 function parse(event: ChangeEvent<HTMLInputElement>): number | null {
   return event.target.value === '' ? null : Number(event.target.value);
 }
@@ -123,7 +122,6 @@ function PresetButton({ settings, saved, preset }: PresetProps) {
   );
 }
 
-/** Standard and Dev buttons that only fill the size inputs; saving is the form's Save. */
 function Presets({ settings, saved }: Omit<PresetProps, 'preset'>) {
   return (
     <div className="placement-size-presets" role="group" aria-label="Size presets">
@@ -134,7 +132,6 @@ function Presets({ settings, saved }: Omit<PresetProps, 'preset'>) {
   );
 }
 
-/** "Now: …" from the booted size and "After restart: …" when the stored size differs. */
 function Pending({ saved }: { saved: ComputerSettings }) {
   const booted = bootedSize(saved);
   if (booted === null) return null;
@@ -169,13 +166,6 @@ function Failure({
   );
 }
 
-/**
- * The size of an agent's own computer: CPU, memory and disk inputs inside their allowed range,
- * what the computer runs with now against what it will run with after a restart, and why a size
- * did not apply. Shown only under "Its own computer".
- * @param props - the settings control.
- * @returns the size fields, or nothing while the settings are not loaded.
- */
 export function ComputerSize({ settings }: { settings: ComputerSettingsControl }) {
   const { saved } = settings;
   if (saved === null) return null;

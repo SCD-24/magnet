@@ -1,6 +1,3 @@
-//! The allowlist and bundle changes that lift the destination gate for every agent need a fresh
-//! step-up, like skip-all. A refusal writes nothing; taking access back and one-agent entries stay
-//! free.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -102,11 +99,9 @@ async fn editing_an_allowed_bundle_to_add_a_host_needs_a_step_up() {
         f.events_of("policy.destination_bundle_edited").await.len(),
         0
     );
-    // Renaming adds nothing to the allowlist: free.
     f.edit_bundle_as(TOKEN, &bundle.id, "Renamed", &["c.example.com"])
         .await
         .unwrap();
-    // With a step-up the new host is written.
     f.edit_bundle(&bundle.id, "Sites", &both).await.unwrap();
     assert_eq!(f.allowed().await.len(), 2);
     f.seed.cleanup().await;

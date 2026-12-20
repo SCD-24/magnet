@@ -6,7 +6,6 @@ import { ID, codeOf, httpErr, okReply, req, setup } from './generate.test.helper
 import { StreamStalledError } from './providers/stream-idle.js';
 import type { StallDetails } from './providers/stream-idle.js';
 
-/** The structured log object for the first line with message `msg` (the logger fake keeps JSON). */
 const logged = (lines: string[], msg: string): Record<string, unknown> => {
   const hit = lines.map((l) => JSON.parse(l) as { o: Record<string, unknown>; m: string });
   const entry = hit.find((l) => l.m === msg);
@@ -14,7 +13,6 @@ const logged = (lines: string[], msg: string): Record<string, unknown> => {
   return entry.o;
 };
 
-/** A stalled provider stream (#844 item 4): retried a bounded number of times inside the call. */
 describe('Generate retries of a stalled provider stream', () => {
   const explicit = () => req({ provider: 'anthropic', model: 'big' });
   const details: StallDetails = {
@@ -60,7 +58,6 @@ describe('Generate retries of a stalled provider stream', () => {
         .mockRejectedValue(httpErr(s));
       const { handler, adapters } = setup(generate);
       await codeOf(handler(explicit()));
-      // One stall retry, then the usual handling: 400 never retried, 401 recovered once, 403 never.
       const expected = s === 401 ? 3 : 2;
       expect(adapters.anthropic.generate).toHaveBeenCalledTimes(expected);
     },

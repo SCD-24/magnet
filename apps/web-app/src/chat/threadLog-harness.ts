@@ -1,14 +1,11 @@
 import type { ApiEvent, ThreadItem } from '../api';
 
-/** Prefix of the fixture ULIDs: a fixed time part, so ids sort in the order they are made. */
 const ULID_PREFIX = '01JDQ6Z';
 const ULID_LENGTH = 26;
 const BASE_TIME = Date.parse('2026-01-02T03:04:05.000Z');
 const SECOND_MS = 1000;
 
-/** The 1:1 thread the recorded 1:1 log belongs to. */
 export const ONE_TO_ONE = '01JDQ5T0000000000000000THR';
-/** The room (its thread id is the room id) the recorded room log belongs to. */
 export const ROOM = '01JDQ5T0000000000000000ROM';
 const CHILD = '01JDQ5T0000000000000000CHD';
 
@@ -20,7 +17,6 @@ const task = (n: number): string => ulid('01JDQ6T', n);
 
 type Draft = Omit<ApiEvent, 'id'> | Omit<ThreadItem, 'id'>;
 
-/** Gives the drafts ascending event ids and times, as the event log records them. */
 function recorded(drafts: Draft[]): ThreadItem[] {
   return drafts.map((draft, i) => {
     const id = ulid(ULID_PREFIX, i + 1);
@@ -71,7 +67,6 @@ const message = (over: Record<string, unknown>): Draft => ({
   ...over,
 });
 
-/** A 1:1 log: lesson, judge block, tools, feedback, failure, cancel, delegation chain, open task. */
 export const ONE_TO_ONE_LOG: ThreadItem[] = recorded([
   said(ONE_TO_ONE, 'hi'),
   created(ONE_TO_ONE, task(1), 'A1'),
@@ -118,7 +113,6 @@ const roomEvent = (type: string, extra = {}): Draft => ({
   payload: { roomId: ROOM, threadId: ROOM, ...extra },
 });
 
-/** A room log: wake cap, two woken agents, handoff, pause and resume, notes, open task. */
 export const ROOM_LOG: ThreadItem[] = recorded([
   said(ROOM, '@atlas @borea go'),
   roomEvent('room.wake_capped', { droppedAgentIds: ['A3'], limit: 2 }),

@@ -4,25 +4,20 @@ import { isUnauthorized } from '../api';
 
 const CANCEL_ID = 'confirm-dialog-cancel';
 
-/** Props of ConfirmDialog. */
 export interface ConfirmDialogProps {
   title: string;
   message: string;
   confirmLabel: string;
-  /** Performs the action; the dialog closes through `onDone` once it resolves. */
   confirm: () => Promise<void>;
-  /** Text shown when the action fails. */
   failedText: string;
   onUnauthorized: () => void;
   onClose: () => void;
   onDone: () => void;
 }
 
-/** Busy flag, failure text and the submit handler that runs the action once. */
 function useConfirm(props: ConfirmDialogProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  // Set synchronously so a second submit in the same tick never runs the action twice.
   const sending = useRef(false);
   const onSubmit = (event: FormEvent): void => {
     event.preventDefault();
@@ -59,11 +54,6 @@ function ConfirmActions({ busy, label, onClose }: ConfirmActionsProps) {
   );
 }
 
-/**
- * Modal that asks the user to confirm an action that cannot be undone; Cancel takes focus first.
- * @param props - texts, the action and the close/done callbacks.
- * @returns the modal.
- */
 export function ConfirmDialog(props: ConfirmDialogProps) {
   const { busy, error, onSubmit } = useConfirm(props);
   return (

@@ -1,10 +1,3 @@
-/**
- * Model-routing compare-and-set over real Postgres as the `platform_api_model_routing` role:
- * the first save (expected 0) writes version 1, a stale version is refused, and another user's
- * row is neither read nor changed.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it.
- */
 import { createPool, migrate } from '@magnet/db';
 import type pg from 'pg';
 import { ulid } from 'ulid';

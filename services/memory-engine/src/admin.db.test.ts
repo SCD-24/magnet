@@ -1,8 +1,3 @@
-/**
- * MemoryAdmin over real Postgres RLS: the admin pool runs as memory_engine_writer, BuildContext
- * as memory_engine_reader, like the deployed role. Needs a migrated Postgres (`DATABASE_URL`, a
- * non-superuser login so RLS applies); skipped cleanly without it.
- */
 import { Code, ConnectError, createClient } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createGrpcTransport } from '@connectrpc/connect-node';
@@ -189,7 +184,6 @@ describe.skipIf(databaseUrl === undefined)('MemoryAdmin (requires DATABASE_URL)'
       Code.NotFound,
     );
     expect((await list())[0]?.content).toBe('secret of A');
-    // A direct INSERT with A's user_id under B's app.user_id fails the WITH CHECK.
     await expect(
       withUserContext(writer, userB, (c) =>
         c.query(

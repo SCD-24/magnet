@@ -1,26 +1,20 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import { DotsIcon } from './icons';
 
-/** One entry of the menu. */
 export interface RowMenuItem {
   key: string;
   label: string;
 }
 
-/** Props of RowMenu. */
 export interface RowMenuProps {
-  /** Name of the row's entry, used in the trigger's label. */
   label: string;
-  /** Identifies the row so focus can return to it after a refresh. */
   rowKey: string;
   items: RowMenuItem[];
   onChoose: (key: string) => void;
 }
 
-/** Focus movement per arrow key. */
 const STEPS: Record<string, number> = { ArrowDown: 1, ArrowUp: -1 };
 
-/** Closes the menu on a click outside it and its trigger. */
 function useOutsideClose(
   open: boolean,
   root: RefObject<HTMLElement | null>,
@@ -36,7 +30,6 @@ function useOutsideClose(
   }, [open, root, close]);
 }
 
-/** Open state, refs and handlers of the menu. */
 function useRowMenu(count: number, onChoose: (key: string) => void) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLSpanElement>(null);
@@ -63,11 +56,6 @@ function useRowMenu(count: number, onChoose: (key: string) => void) {
   return { open, setOpen, root, trigger, itemRefs, onKeyDown, choose };
 }
 
-/**
- * Row actions menu: an icon-only three-dots trigger that opens a list of menu items.
- * @param props - entry name, row key, the items and the choose callback.
- * @returns the trigger and, when open, the menu.
- */
 export function RowMenu({ label, rowKey, items, onChoose }: RowMenuProps) {
   const m = useRowMenu(items.length, onChoose);
   return (
@@ -90,7 +78,6 @@ export function RowMenu({ label, rowKey, items, onChoose }: RowMenuProps) {
   );
 }
 
-/** The open menu; focus goes to its first item on mount. */
 function MenuList(props: {
   label: string;
   items: RowMenuItem[];
@@ -99,7 +86,6 @@ function MenuList(props: {
   const { m } = props;
   useEffect(() => {
     m.itemRefs.current[0]?.focus();
-    // Runs once, when the menu opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
@@ -119,7 +105,6 @@ function MenuList(props: {
   );
 }
 
-/** Attributes and handlers shared by every menu item. */
 function itemProps(m: ReturnType<typeof useRowMenu>, key: string, index: number) {
   return {
     type: 'button' as const,

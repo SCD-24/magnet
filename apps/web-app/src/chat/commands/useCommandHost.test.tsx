@@ -20,7 +20,6 @@ function fakeIO(text = '', counts = NO_FILES): ComposerIO & { text: string } {
   return io;
 }
 
-/** A command whose run the test settles by hand. */
 function deferredCommand() {
   const runs: { ctx: CommandContext; settle: (error?: Error) => void }[] = [];
   const command: SlashCommand = {

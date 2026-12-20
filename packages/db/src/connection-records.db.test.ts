@@ -20,7 +20,6 @@ const INSERT_CONNECTION = `INSERT INTO tools.oauth_connection
   (id, user_id, provider, scopes, vault_ref, status, name, auth_kind, host, mcp_server_id)
   VALUES ($1, $2, 'github', ARRAY['repo'], 'vault://x', $3, 'My GitHub', 'oauth', 'api.github.com', 'srv1')`;
 
-/** Runs as tool_registry_service for `user` (RLS reads app.user_id). */
 async function asRegistry(c: import('pg').Client, user: string): Promise<void> {
   await asTenant(c, user);
   await c.query('SET LOCAL ROLE tool_registry_service');

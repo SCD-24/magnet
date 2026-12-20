@@ -175,7 +175,6 @@ describe('PUT /v1/agents/:id/connections/:connId', () => {
       serversAsked();
       return Promise.resolve({ servers });
     });
-    // The connection list answers only once the server list was asked for: a serial read hangs.
     listConnections.mockImplementationOnce(() => asked.then(() => ({ connections })));
     expect((await put(CONN, {}))[0]).toBe(200);
   });

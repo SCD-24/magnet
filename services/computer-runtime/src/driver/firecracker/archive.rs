@@ -1,18 +1,3 @@
-//! Cold storage: moving a VM's workspace volume, shared disk (and snapshot) to
-//! `<archive_dir>/<vm_id>/` and back.
-//!
-//! An archive is complete once its `manifest.json` exists. Files are copied into
-//! `<archive_dir>/<vm_id>.tmp-<ulid>/` and fsynced, the manifest is written last, and the
-//! directory is renamed into place; only then are the local copies deleted. A local workspace
-//! volume is never older than an archive copy, so while one exists it is authoritative.
-//!
-//! Every read or write of the archive directory first checks for the operator's cold-tier
-//! marker ([`COLD_TIER_MARKER`]) and fails without it: an unmounted mountpoint must never read
-//! as "nothing archived" (a fresh empty volume) nor have an archive written into it.
-//!
-//! The shared disk is recorded under its own key ([`SHARED_KEY`]), never in `files`, whose unknown
-//! paths an older runtime refuses. An archive without it fetches none; the boot creates one.
-
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -26,48 +11,33 @@ use crate::driver::launcher::OpGuard;
 use crate::driver::{ColdBootReason, DriverError};
 use crate::snapshot_pack::PackError;
 
-/// Written last; its presence makes an archive complete.
 pub const MANIFEST: &str = "manifest.json";
-/// The file the operator creates once in the mounted cold-storage directory. Without it the
-/// directory may be an unmounted mountpoint, so nothing in it is read or written.
 pub const COLD_TIER_MARKER: &str = ".magnet-cold-tier";
 const VOLUME: &str = "workspace.ext4";
 const VOLUME_ID: &str = "volume-id";
 const ROOTFS: &str = "rootfs.ext4";
 const VMSTATE: &str = "snapshot/vmstate";
 const MEM: &str = "snapshot/mem";
-/// Every file an archive may hold, relative to the VM root and the archive directory.
 const KNOWN: [&str; 5] = [VOLUME, VOLUME_ID, ROOTFS, VMSTATE, MEM];
-/// The shared disk, relative to the VM root and the archive directory; not in [`KNOWN`].
 const SHARED: &str = "shared.ext4";
-/// The manifest key recording the archived shared disk ([`ArchivedDisk`]); `null` if none.
 pub(super) const SHARED_KEY: &str = "shared_disk";
-/// Suffix of a file being copied back from cold storage.
 const STAGED: &str = ".restore";
 
-/// What a complete archive holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
-    /// The archived VM.
     pub vm_id: String,
-    /// Archived files (relative path, length).
     pub files: Vec<(String, u64)>,
-    /// SHA-256 of the archived `volume-id`.
     pub volume_id_sha256: Option<String>,
-    /// A snapshot (and the rootfs copy it runs on) was archived.
     pub has_snapshot: bool,
-    /// The archived shared disk, stored as [`SHARED`] beside the other files.
     pub shared_disk: Option<ArchivedDisk>,
 }
 
 impl Manifest {
-    /// Whether a workspace volume was archived.
     #[must_use]
     pub fn has_volume(&self) -> bool {
         self.files.iter().any(|(p, _)| p == VOLUME)
     }
 
-    /// Every archived file (relative path, length): `files`, then the shared disk.
     fn objects(&self) -> Vec<(String, u64)> {
         let shared = self.shared_disk.iter().map(|d| (SHARED.to_string(), d.len));
         self.files.iter().cloned().chain(shared).collect()
@@ -88,8 +58,6 @@ impl Manifest {
         })
     }
 
-    /// Parses a manifest; only [`KNOWN`] paths are accepted, and a [`SHARED_KEY`] value must be
-    /// `null` or a well-formed [`ArchivedDisk`].
     fn parse(v: &Value) -> Option<Self> {
         let file = |f: &Value| -> Option<(String, u64)> {
             let path = f.get("path")?.as_str()?;
@@ -116,8 +84,6 @@ impl Manifest {
     }
 }
 
-/// Fails unless the cold-tier marker ([`COLD_TIER_MARKER`]) is in the archive directory, so an
-/// unmounted cold tier never reads as "nothing archived". The runtime never creates it.
 pub fn cold_tier(cfg: &FirecrackerConfig) -> Result<(), DriverError> {
     let marker = cfg.archive_dir.join(COLD_TIER_MARKER);
     if marker.is_file() {
@@ -130,8 +96,6 @@ pub fn cold_tier(cfg: &FirecrackerConfig) -> Result<(), DriverError> {
     }
 }
 
-/// The manifest of the VM's complete archive; `None` when there is none. Fails when the cold
-/// tier is unavailable.
 pub fn complete(cfg: &FirecrackerConfig, vm_id: &str) -> Result<Option<Manifest>, DriverError> {
     cold_tier(cfg)?;
     let path = archive_dir(cfg, vm_id)?.join(MANIFEST);
@@ -148,9 +112,6 @@ pub fn complete(cfg: &FirecrackerConfig, vm_id: &str) -> Result<Option<Manifest>
         .ok_or_else(|| DriverError::new(format!("{}: invalid manifest", path.display())))
 }
 
-/// The VM's complete archive, for a boot to fetch from (without a local volume) or to
-/// discard once the VMM is registered. Only a VM without a local volume needs the cold tier:
-/// with one, an unavailable tier reads as no archive copy.
 pub fn for_boot(
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
@@ -161,22 +122,11 @@ pub fn for_boot(
     complete(cfg, layout.vm_id())
 }
 
-/// Whether both snapshot files exist locally.
 #[must_use]
 pub fn has_snapshot(layout: &VmLayout) -> bool {
     layout.snapshot_vmstate().is_file() && layout.snapshot_mem().is_file()
 }
 
-/// What a failed read of an MPK2 snapshot pack means for a restore: `Some(reason)` when the
-/// pack itself is unusable and the VM must cold-boot, `None` when the failure is transient (the
-/// pack may be fine, so the snapshot stays restorable). Exhaustive on purpose: a new
-/// [`PackError`] variant must be classified here before the build passes.
-///
-/// [`ColdBootReason::OwnerMismatch`] is the one reason whose snapshot must not be deleted: the
-/// caller [`quarantine`]s it and logs a `security_event`.
-///
-/// Not called on the restore path yet: the pack reader has no caller until the UFFD restore
-/// (#6) lands, and it must use this function.
 #[must_use]
 pub fn classify_pack_error(e: &PackError) -> Option<ColdBootReason> {
     match e {
@@ -195,21 +145,11 @@ pub fn classify_pack_error(e: &PackError) -> Option<ColdBootReason> {
     }
 }
 
-/// Moves the VM's snapshot aside to `<vm dir>/snapshot.quarantine-<unix secs>` (synced) instead of
-/// deleting it, so it can be examined. Returns the new path. The path is inside
-/// [`VmLayout::vm_dir`], so destroying the VM deletes it. At most one quarantine is kept per VM:
-/// once the new one is in place the older ones are deleted (a failure to delete is logged). The
-/// caller cold-boots afterwards (the cold boot drops only [`VmLayout::snapshot_dir`]). Called by
-/// the restore when Firecracker rejects the snapshot; see also [`classify_pack_error`].
-///
-/// # Errors
-/// The rename or the sync failed (the snapshot stays where it was).
 pub async fn quarantine(layout: &VmLayout) -> Result<PathBuf, DriverError> {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
     let target = layout.vm_dir().join(format!("{QUARANTINE}{secs}"));
-    // Same second as an earlier one: that one is the older quarantine and is replaced.
     files::remove(&target).await?;
     files::rename(&layout.snapshot_dir(), &target)?;
     files::sync(vec![
@@ -221,7 +161,6 @@ pub async fn quarantine(layout: &VmLayout) -> Result<PathBuf, DriverError> {
     Ok(target)
 }
 
-/// Name prefix of a quarantined snapshot in the VM's directory.
 const QUARANTINE: &str = "snapshot.quarantine-";
 
 async fn drop_older_quarantines(layout: &VmLayout, keep: &Path) {
@@ -239,12 +178,10 @@ async fn drop_older_quarantines(layout: &VmLayout, keep: &Path) {
     }
 }
 
-/// Whether the VM is archived: a complete archive and no local workspace volume.
 pub fn archived(cfg: &FirecrackerConfig, layout: &VmLayout) -> Result<bool, DriverError> {
     Ok(!layout.workspace().exists() && complete(cfg, layout.vm_id())?.is_some())
 }
 
-/// The volume id held in cold storage, if any.
 pub fn archived_volume_id(
     cfg: &FirecrackerConfig,
     vm_id: &str,
@@ -256,10 +193,6 @@ pub fn archived_volume_id(
         .map(|s| s.trim().to_string()))
 }
 
-/// Moves the local workspace volume, volume id, shared disk and snapshot (with its rootfs copy)
-/// to cold storage. The caller ensures no VMM runs. Idempotent: with a complete archive and no
-/// local volume it only clears local leftovers. Removes `.tmp-` directories of earlier
-/// interrupted calls; a dropped call leaves only its own, which `guard` removes.
 pub async fn archive(
     tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
@@ -304,9 +237,6 @@ pub async fn archive(
     remove_local(layout).await
 }
 
-/// Copies the archived volume, volume id and shared disk (and, when `with_snapshot`, the snapshot
-/// and its rootfs) back under the VM root: staged as `<name>.restore`, verified against the
-/// manifest, fsynced, then renamed into place with the volume last. The archive is left as it is.
 pub async fn fetch(
     tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
@@ -346,7 +276,6 @@ pub async fn fetch(
     files::sync(vec![root.to_path_buf(), layout.snapshot_dir()]).await
 }
 
-/// Deletes the VM's archive (manifest first, so a partial delete is never complete).
 pub async fn discard(cfg: &FirecrackerConfig, vm_id: &str) -> Result<(), DriverError> {
     cold_tier(cfg)?;
     remove_archive(&archive_dir(cfg, vm_id)?).await?;
@@ -358,8 +287,6 @@ async fn remove_archive(dir: &Path) -> Result<(), DriverError> {
     files::remove(dir).await
 }
 
-/// Removes `<vm_id>.tmp-*` directories of interrupted archive calls. VM ids contain no `.`,
-/// so the prefix never matches another VM's.
 pub(crate) async fn clean_tmp(cfg: &FirecrackerConfig, vm_id: &str) -> Result<(), DriverError> {
     let prefix = format!("{vm_id}.tmp-");
     let entries =
@@ -373,8 +300,6 @@ pub(crate) async fn clean_tmp(cfg: &FirecrackerConfig, vm_id: &str) -> Result<()
     Ok(())
 }
 
-/// The local files to archive: the shared disk whenever it exists; nothing else without a
-/// workspace volume; the snapshot only with the rootfs copy it runs on.
 fn local_files(layout: &VmLayout) -> Result<Vec<&'static str>, DriverError> {
     let mut local = Vec::new();
     if layout.shared_disk().exists() {
@@ -399,8 +324,6 @@ fn local_files(layout: &VmLayout) -> Result<Vec<&'static str>, DriverError> {
     Ok(local)
 }
 
-/// The manifest of the `local` files as they are under the VM root: the shared disk under
-/// [`SHARED_KEY`] with its length, everything else in `files`.
 fn manifest_of(layout: &VmLayout, local: &[&str]) -> Result<Manifest, DriverError> {
     let mut entries = Vec::new();
     for rel in local.iter().filter(|rel| **rel != SHARED) {
@@ -426,7 +349,6 @@ fn manifest_of(layout: &VmLayout, local: &[&str]) -> Result<Manifest, DriverErro
     })
 }
 
-/// Deletes the local copies, the volume first (without it the rest are leftovers).
 async fn remove_local(layout: &VmLayout) -> Result<(), DriverError> {
     for path in [
         layout.workspace(),
@@ -444,7 +366,6 @@ async fn remove_local(layout: &VmLayout) -> Result<(), DriverError> {
     Ok(())
 }
 
-/// Checks that each file exists with its recorded length and that `volume-id` hashes to `sha`.
 fn verify(
     wanted: &[(String, u64)],
     sha: Option<&str>,

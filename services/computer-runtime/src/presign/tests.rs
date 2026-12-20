@@ -1,6 +1,5 @@
 use super::*;
 
-// The AWS documentation's presigned-GET example (Signature V4, query string auth).
 fn aws_example() -> Presigner {
     Presigner::new(
         "https://examplebucket.s3.amazonaws.com",
@@ -14,7 +13,6 @@ fn aws_example() -> Presigner {
 
 #[test]
 fn matches_the_aws_documentation_vector() {
-    // 2013-05-24T00:00:00Z
     let url = aws_example().sign(
         "GET",
         "examplebucket.s3.amazonaws.com",
@@ -79,8 +77,6 @@ fn put_urls_are_path_style_five_minutes_and_scoped_to_the_key() {
     assert!(url.contains("X-Amz-Date=20231114T221320Z"));
     assert!(url.contains("&X-Amz-SignedHeaders=content-length%3Bhost%3Bx-amz-content-sha256&"));
     assert!(!url.contains("UNSIGNED-PAYLOAD"));
-    // Same inputs, same URL; another method, key, time, hash or length changes the
-    // signature.
     assert_eq!(url, put(&key, &sha, 10, 1_700_000_000));
     let sig = |u: &str| u.rsplit_once("X-Amz-Signature=").unwrap().1.to_string();
     assert_eq!(sig(&url).len(), 64);
@@ -92,7 +88,6 @@ fn put_urls_are_path_style_five_minutes_and_scoped_to_the_key() {
     assert_ne!(sig(&url), sig(&put(&key, &sha, 10, 1_700_000_001)));
     assert_ne!(sig(&url), sig(&put(&key, &other_sha, 10, 1_700_000_000)));
     assert_ne!(sig(&url), sig(&put(&key, &sha, 11, 1_700_000_000)));
-    // Reads stay on the unsigned payload.
     assert!(p
         .get_url(&key, 1_700_000_000)
         .contains("&X-Amz-SignedHeaders=host&"));
@@ -191,7 +186,6 @@ fn the_versioning_url_signs_the_subresource_after_the_x_amz_parameters() {
         url.contains("&X-Amz-SignedHeaders=host&versioning=&X-Amz-Signature="),
         "{url}"
     );
-    // The subresource changes the signature: it is not the plain bucket URL's.
     let plain = aws_example().sign(
         "GET",
         "examplebucket.s3.amazonaws.com",
@@ -222,7 +216,6 @@ fn the_list_url_signs_its_parameters_in_name_order_after_the_x_amz_parameters() 
         ),
         "{after}"
     );
-    // Each parameter is part of the signature.
     let sig = |u: &str| u.rsplit_once("X-Amz-Signature=").unwrap().1.to_string();
     assert_ne!(sig(&url), sig(&after));
     assert_ne!(

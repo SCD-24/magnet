@@ -1,27 +1,3 @@
--- Owning component: operational-store (the ship gate on the old ship path, and the user's gate
--- acknowledgement and switch; additive, idempotent).
--- D. runtime.plan_ship_gates (0181) replaced: one check added at its end. For an agent whose dev
---    setting requires the gate, every plan is 'plan_gate_not_passed', whatever its gate row says:
---    a gated plan is made ready to ship only by plan_gate_finish (0199), which never asks this
---    function for such an agent. So a previous release's worker that calls runtime.plan_ship
---    directly cannot make a gated agent's plan ready to ship, nor replay a pass of an older
---    commit after a reopen. Signature, STABLE, owner and grants are unchanged.
--- E. runtime.plan_gate_ack, SECURITY DEFINER, EXECUTE only for platform_api_plans: the user
---    acknowledges the check-defining files of exactly the commit they saw. The gate row's state
---    becomes passed, but the plan's status is not changed and is not a pass: only the next gate
---    run on that commit, with the same remote base, makes the plan ready to ship.
--- F. runtime.dev_agent_setting_set, SECURITY DEFINER, EXECUTE only for platform_api_plans: the
---    user switches the gate requirement and force-with-lease of one agent.
--- No agent role executes E or F. Every function is SET search_path = pg_catalog, runtime, public,
--- pg_temp (pg_temp last, so no temporary object shadows a name and TEMP needs no REVOKE) and
--- names every table, type and function of schemas runtime and public schema-qualified; built-in
--- functions and operators resolve in pg_catalog, which comes first.
--- The caller is never an argument: the user is app.user_id ('plan_not_found' without one) and
--- every statement carries it. A refusal is RAISE EXCEPTION (SQLSTATE P0001) whose message is
--- exactly one code: plan_not_found, plan_invalid, gate_not_waiting, gate_changed.
--- Lock order: the runtime.plan row FOR UPDATE, then the plan_gate row.
-
--- D. plan_ship without a result: the gates an open plan passes before it is ready to ship.
 CREATE OR REPLACE FUNCTION runtime.plan_ship_gates(p_plan runtime.plan) RETURNS void
 LANGUAGE plpgsql STABLE SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 BEGIN
@@ -46,9 +22,6 @@ END $$;
 ALTER FUNCTION runtime.plan_ship_gates(runtime.plan) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.plan_ship_gates(runtime.plan) FROM PUBLIC;
 
--- E. plan_gate_ack -> {state, commit, acked_at}. The plan must not be shipped or abandoned and the
--- gate must wait for the acknowledgement ('gate_not_waiting'), and be the one of p_commit
--- ('gate_changed'). The gate row then passes and its check_files clause is ok.
 CREATE OR REPLACE FUNCTION runtime.plan_gate_ack(p_plan_id public.ulid, p_commit text)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
@@ -82,7 +55,6 @@ BEGIN
     'acked_at', v_gate.acked_at);
 END $$;
 
--- F. dev_agent_setting_set -> the setting row. NULL leaves a field as it is (false for a new row).
 CREATE OR REPLACE FUNCTION runtime.dev_agent_setting_set(
   p_agent_id public.ulid, p_require_gate boolean, p_force_with_lease boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -105,7 +77,6 @@ BEGIN
   RETURN to_jsonb(v_row);
 END $$;
 
--- Ownership and grants: owned by runtime_owner, closed to PUBLIC, run by the Platform API.
 ALTER FUNCTION runtime.plan_gate_ack(public.ulid, text) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.plan_gate_ack(public.ulid, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION runtime.plan_gate_ack(public.ulid, text) TO platform_api_plans;

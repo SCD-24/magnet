@@ -1,19 +1,3 @@
-/**
- * The development settings routes (development.ts) over real Postgres, called as a test role that
- * inherits platform_api_plans and platform_api_reader, like the deployed service role: a round
- * trip at the user and the agent level with the source of each value, a cleared agent key that
- * falls back to the user level, tenants that never see each other's values, and a stale write
- * without a step-up that waits for a concurrent tightening and is refused instead of undoing it.
- *
- * Each test runs in one transaction that is always rolled back and takes the migration lock first,
- * as planTx (packages/db/src/__fixtures__/plan.ts, not exported to this service) does: other test
- * files re-apply the plan migrations, whose DDL locks the plan tables. The routes' own
- * transactions become savepoints. The race test runs two real transactions on two connections
- * instead; it holds the migration lock on a third for its whole run and deletes its rows after.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); skipped
- * cleanly without it.
- */
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Readable } from 'node:stream';
 import type { Client } from '@connectrpc/connect';
@@ -31,7 +15,6 @@ import { STEP_UP_ACR } from './channels.js';
 import { dispatchDevelopment } from './development.js';
 
 const databaseUrl = process.env.DATABASE_URL;
-/** MIGRATION_LOCK_KEY of packages/db/src/migrate.ts. */
 const MIGRATION_LOCK_KEY = 7_421_001;
 const TEST_ROLE = 'platform_api_development_test';
 const CREATE_ROLE_SQL = `DO $$ BEGIN
@@ -45,14 +28,12 @@ const CREATE_ROLE_SQL = `DO $$ BEGIN
 END $$`;
 const ME_URL = '/v1/me/development';
 
-/** The routes' transaction statements, as savepoints of the test transaction. */
 const NESTED: Record<string, string> = {
   BEGIN: 'SAVEPOINT development',
   COMMIT: 'RELEASE SAVEPOINT development',
   ROLLBACK: 'ROLLBACK TO SAVEPOINT development',
 };
 
-/** A pool whose one client is the test transaction, switched to the test role. */
 function txPool(c: pg.Client): pg.Pool {
   const client = {
     query: (sql: string, params?: unknown[]) => c.query(NESTED[sql] ?? sql, params),
@@ -66,7 +47,6 @@ function txPool(c: pg.Client): pg.Pool {
   return { connect } as unknown as pg.Pool;
 }
 
-/** One request as `user`, with a step-up unless `acr` says otherwise; every agent is the caller's. */
 async function call(
   pool: pg.Pool,
   user: string,
@@ -99,7 +79,6 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
   const agentUrl = `/v1/agents/${agent}/development`;
   let admin: pg.Pool;
 
-  /** Runs `fn` in a transaction that takes the migration lock first and is always rolled back. */
   async function planTx(fn: (pool: pg.Pool) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {
@@ -118,7 +97,6 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
     await admin.query(CREATE_ROLE_SQL);
   });
   afterAll(async () => {
-    // The pool is unset when beforeAll failed; teardown must not throw over that setup error.
     await (admin as pg.Pool | undefined)?.end();
   });
 
@@ -177,8 +155,6 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
       expect(back.body.values['follow_up_days']).toEqual({ value: 7, source: 'default' });
     }));
 
-  /** A pool whose every client is its own connection as the test role; `hook` sees each statement
-   * before it is sent. The connection is closed on release, so the role never leaks. */
   function rolePool(hook: (sql: string) => Promise<void> = () => Promise.resolve()): pg.Pool {
     const connect = async () => {
       const c = await admin.connect();
@@ -192,7 +168,6 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
     return { connect } as unknown as pg.Pool;
   }
 
-  /** A promise and the function that resolves it. */
   function latch(): { done: Promise<void>; open: () => void } {
     let open = () => undefined as void;
     const done = new Promise<void>((resolve) => (open = resolve));
@@ -206,10 +181,8 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
     const commit = latch();
     let tighten: ReturnType<typeof call> | undefined;
     try {
-      // Committed transactions here, so the migration lock is held for the session instead.
       await lock.query('SELECT pg_advisory_lock($1)', [MIGRATION_LOCK_KEY]);
       const parked = latch();
-      // The tightening, with a step-up, parks with its write done and not yet committed.
       tighten = call(
         rolePool(async (sql) => {
           if (sql !== 'COMMIT') return;
@@ -222,8 +195,6 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
         { set: { require_gate: true } },
       );
       await parked.done;
-      // The stale request read require_gate false (the default) before the tightening commits; the
-      // tightening commits once the stale one asks for the scope lock (or, unlocked, writes).
       const waits = /pg_advisory_xact_lock|dev_setting_put/;
       const statements = rolePool(async (sql) => {
         if (waits.test(sql)) commit.open();
@@ -236,8 +207,6 @@ describe.skipIf(databaseUrl === undefined)('development routes (requires DATABAS
       expect(read.body.values['require_gate']).toEqual({ value: true, source: 'agent' });
     } finally {
       commit.open();
-      // A throwing stale request must not leave the parked transaction, its connection or its
-      // row locks open.
       await tighten?.catch(() => undefined);
       await lock.query('BEGIN');
       await lock.query("SELECT set_config('app.user_id', $1, true)", [user]);

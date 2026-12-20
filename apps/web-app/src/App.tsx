@@ -48,47 +48,29 @@ import { openChatFor } from './chat/openChatFor';
 import { VersionBanner } from './version/VersionBanner';
 import { SignOutProvider } from './chat/commands/signOutContext';
 
-/** Injected dependencies of the app. */
 export interface AppProps {
   auth: AuthClient;
   api: Api;
   stream: StreamFactory;
-  /** Shared files client; without it the Shared files view is not offered. */
   sharedFiles?: SharedFilesApi;
-  /** System guidance client; without it the System page is not offered. */
   system?: SystemApi;
-  /** Admin client; without it the Admin page and menu item are not offered. */
   admin?: AdminApi;
-  /** Agent definitions client; without it the Agents page is not offered. */
   agentTemplates?: AgentTemplatesApi;
-  /** Skills client; without it the Skills page is not offered. */
   skills?: SkillsApi;
-  /** Brain client; without it the Lessons page is not offered. */
   brain?: BrainApi;
-  /** Tool defaults client; without it the Tools page is not offered. */
   tools?: ToolsApi;
-  /** Connections client; without it the Connections page is not offered. */
   connections?: ConnectionsApi;
-  /** Skill proposals client; without it the Review page and menu item are not offered. */
   review?: ReviewApi;
-  /** Preferences client; without it the theme stays on the stored hint and is not saved. */
   preferences?: PreferencesApi;
-  /** Development settings client; without it the Development page is not offered. */
   development?: DevelopmentApi;
-  /** Where the Tools page's "Request a tool" link goes. */
   toolRequestUrl?: string;
-  /** Computer client and stream for the Computer tab of the agent panel. */
   computer?: ComputerAccess;
-  /** Account erasure client; without it the deletion notice has no cancel button. */
   accountErasure?: AccountErasureApi;
   newId: () => string;
-  /** Shown on the sign-in prompt, e.g. after a failed redirect callback. */
   signInError?: string;
-  /** Step-up state returned by a completed redirect callback. */
   resume?: StepUpState;
 }
 
-/** The app's clients with the route of each full-page view. */
 type RoutedApp = AppProps & ViewRoutes;
 
 type BodyProps = RoutedApp & {
@@ -113,7 +95,6 @@ type BodyProps = RoutedApp & {
 
 import { GatedNotice, Status, WithMenu } from './AppNotices';
 
-/** Opens one settings page when its client is given; the menu item is omitted otherwise. */
 function pageOpener(props: BodyProps, page: SettingsPageId, client: unknown) {
   return client === undefined ? undefined : () => props.settingsRoute.show(page);
 }
@@ -130,7 +111,6 @@ function Chat(props: BodyProps) {
       onSignOut={() => void auth.signOut()}
     />
   );
-  // The chat's /logout command signs out through this.
   return (
     <SignOutProvider value={auth.signOut}>
       <ChatGate {...props} menu={menu} />
@@ -138,7 +118,6 @@ function Chat(props: BodyProps) {
   );
 }
 
-/** True once the welcome panel has been shown, so the first agent's composer can take focus. */
 function useWelcomed(show: boolean): boolean {
   const [welcomed, setWelcomed] = useState(false);
   useEffect(() => {
@@ -147,7 +126,6 @@ function useWelcomed(show: boolean): boolean {
   return welcomed;
 }
 
-/** True when the automatic first-agent setup ran and failed. */
 function setupFailed(session: Session): boolean {
   return session.agentBootstrap === 'failed' || session.agentBootstrap === 'unavailable';
 }
@@ -185,7 +163,6 @@ function ChatGate(props: BodyProps & { menu: ReactNode }) {
   );
 }
 
-/** The session values ChatView shows: the agents, who to greet and the storage scope. */
 function sessionChatProps(session: BodyProps['session']) {
   return {
     agents: session.agents,
@@ -227,7 +204,6 @@ function ChatPane(props: BodyProps & { menu: ReactNode; focusComposer: boolean }
   );
 }
 
-/** Opens an agent in the chat, leaving Settings (if open) so the chat can take focus. */
 function openAgentFor(props: BodyProps): (id: string, section?: AgentPanelSection) => void {
   return (id, section) => {
     props.settingsRoute.leave();
@@ -260,13 +236,11 @@ function NewAgentSlot(props: BodyProps) {
   );
 }
 
-/** What chat replies need to turn an agent link into a pill that opens that agent's chat. */
 function agentOpenerFor(props: BodyProps): AgentOpener {
   const { agents, archivedAgents } = props.session;
   return { agents, archivedAgents, open: openAgentFor(props) };
 }
 
-/** The notices above every view: the version skew and the license state, version first. */
 function Banners(props: BodyProps) {
   const { session, settingsRoute } = props;
   return (
@@ -284,12 +258,10 @@ function Banners(props: BodyProps) {
 
 function Ready(props: BodyProps) {
   const { sharedFiles, sharedRoute } = props;
-  // Chat replies show the user's /shared/ images inline through this.
   const sharedImages = useMemo<SharedImageAccess | undefined>(
     () => (sharedFiles ? { api: sharedFiles, openFiles: sharedRoute.show } : undefined),
     [sharedFiles, sharedRoute.show],
   );
-  // Chat links and notices open Settings at a row through this (e.g. /settings#web-search).
   return (
     <SettingsOpenerProvider value={props.onOpenSettingsAt}>
       <AgentOpenerProvider value={agentOpenerFor(props)}>
@@ -310,7 +282,6 @@ function Ready(props: BodyProps) {
   );
 }
 
-/** Whether a session phase shows the account status screen instead of the app. */
 function isAccountPhase(phase: Phase): phase is AccountPhase {
   return phase === 'pending' || phase === 'rejected' || phase === 'suspended';
 }
@@ -340,7 +311,6 @@ function Body(props: BodyProps) {
   return <Ready {...props} />;
 }
 
-/** Reads the development probe whenever the session becomes ready and shares it with the body. */
 function DevelopedBody(props: Omit<BodyProps, 'developmentOn'>) {
   const probe = useDevelopmentProbe(props.development, props.session.phase === 'ready');
   return (
@@ -350,7 +320,6 @@ function DevelopedBody(props: Omit<BodyProps, 'developmentOn'>) {
   );
 }
 
-/** The handlers that put an edited agent (model, profile) back into the session. */
 function agentEditProps(control: SessionControl) {
   return {
     onAgentChanged: control.applyAgent,
@@ -361,11 +330,6 @@ function agentEditProps(control: SessionControl) {
   };
 }
 
-/**
- * Agent console: orchestrates auth state and renders sign-in, empty or chat views.
- * @param props - injected auth, api, stream and id generator.
- * @returns the console.
- */
 export function App(props: AppProps) {
   const control = useSession(props.auth, props.api);
   const { expire, refreshProviders, refresh, retry, bootstrap, ...session } = control;

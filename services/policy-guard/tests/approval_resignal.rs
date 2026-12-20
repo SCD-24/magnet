@@ -1,7 +1,3 @@
-//! Approval signal re-delivery sweep (DB-gated, fake clients).
-//!
-//! The sweep reads across all users, so tests share one lock and judge only their own tasks.
-// Handlers return `Result<_, tonic::Status>`; that shape is fixed by tonic.
 #![allow(clippy::result_large_err)]
 mod common;
 
@@ -38,7 +34,6 @@ async fn setup() -> Option<Ctx> {
 }
 
 impl Ctx {
-    /// Proposes a fresh request and returns its pending approval id.
     async fn ask(&self, seed: &Seed) -> String {
         let out = propose_action(&self.h.deps, &seed.agent, seed.request())
             .await
@@ -47,7 +42,6 @@ impl Ctx {
         out.approval_id
     }
 
-    /// Approves `id` while the signal channel is down: committed, signal not delivered.
     async fn decide_unsignalled(&self, seed: &Seed, id: &str) {
         self.h.signals.fail.store(true, Ordering::SeqCst);
         let mut tx = seed.tx().await;
@@ -74,7 +68,6 @@ impl Ctx {
         assert!(self.h.signals.sent.lock().unwrap().is_empty());
     }
 
-    /// Moves the decision out of the DB function's grace window.
     async fn backdate(seed: &Seed, id: &str) {
         seed.exec(
             "UPDATE policy.approval SET decided_at = now() - interval '1 minute' \
@@ -84,7 +77,6 @@ impl Ctx {
         .await;
     }
 
-    /// Runs one sweep; returns the signals it sent for `task`.
     async fn sweep_for(&self, task: &str) -> Vec<(String, String, bool)> {
         self.h.signals.sent.lock().unwrap().clear();
         resignal_once(&self.h.deps).await.unwrap();

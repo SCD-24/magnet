@@ -1,10 +1,3 @@
-/**
- * Computer placement end to end (issue #223): platform-api names only (user_id, agent_id) to the
- * Computer Runtime, which resolves the VM from the agent's settings. Real Postgres, a real
- * agent-registry, the real routes and desktop stream gateway, and a recording Computer stub.
- *
- * Needs a migrated Postgres (`DATABASE_URL`); skipped cleanly without it.
- */
 import { ComputerStatus, ComputerViewTicket } from '@magnet/api-contract';
 import { Code } from '@connectrpc/connect';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -44,10 +37,6 @@ describe.skipIf(!databaseUrl)('computer placement (requires DATABASE_URL)', () =
     scan();
   });
 
-  /**
-   * Scans every request recorded so far: only (user_id, agent_id) ever name the placement, and
-   * never a vm or kind. Runs before any step that clears the recording, and after each test.
-   */
   const scan = (): void => {
     expect(h.unexpectedFields()).toEqual([]);
     const users = new Set([h.userU, h.userV]);
@@ -120,7 +109,6 @@ describe.skipIf(!databaseUrl)('computer placement (requires DATABASE_URL)', () =
       expected_version: 0,
     });
     expect(put.status).toBe(HTTP_NOT_FOUND);
-    // A ticket of the owner is useless to the stranger.
     expect((await h.openStream('v', mine, h.agentU1)).status).toBe(HTTP_FORBIDDEN);
     expect(h.calls.filter((c) => c.req['agentId'] === h.agentU1)).toEqual([]);
   });
@@ -138,11 +126,9 @@ describe.skipIf(!databaseUrl)('computer placement (requires DATABASE_URL)', () =
       version: 1,
       applies_on_next_wake: true,
     });
-    // Saving wakes, moves and streams nothing (it reads the stored size to keep it, then writes).
     expect(rpcs()).toEqual(['getComputerSettings', 'updateComputerSettings']);
     const read = await h.getSettings('u', h.agentU1);
     expect(await read.json()).toMatchObject({ isolated: true, shared_enabled: false, version: 1 });
-    // The next wake (the next ticket) is what lands in the new VM.
     scan();
     h.calls.length = 0;
     const after = h.decodeTicket(await issue('u', h.agentU1)).vm;

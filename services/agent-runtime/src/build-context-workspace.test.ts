@@ -12,13 +12,11 @@ const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 
 const SUB_AGENT_SQL = 'FROM runtime.sub_agent WHERE';
 const SUB_ROW = { depth: 1, tools_ceiling: [], skills: [], model_provider: null, model_id: null };
-// The folder and branch a git-worktree workspace is stored with (see sub-agent-insert.ts).
 const FOLDER = {
   workspace_path: `/home/u/.sub-agents/${TASK}`,
   workspace_branch: `sub/${TASK}`,
 };
 
-/** A pool answering every read with no rows, except the sub-agent query with `subRow`. */
 function pool(subRow: object | undefined): pg.Pool {
   const query = (sql: string) => {
     const rows = subRow !== undefined && sql.includes(SUB_AGENT_SQL) ? [subRow] : [];
@@ -30,7 +28,6 @@ function pool(subRow: object | undefined): pg.Pool {
 
 const WORKSPACES: WorkspaceClient = { prepare: vi.fn(), finish: vi.fn() };
 
-/** One buildContext for TASK; `subRow` is its sub-agent row, if any. */
 async function build(subRow: object | undefined, workspaces?: WorkspaceClient) {
   const deps: RuntimeActivityDeps = {
     pool: pool(subRow),
@@ -43,7 +40,6 @@ async function build(subRow: object | undefined, workspaces?: WorkspaceClient) {
     subAgentLimits: { maxConcurrent: 20, maxDepth: 3, maxTotal: 50 },
     ...(workspaces === undefined ? {} : { workspaces }),
   };
-  // Messaging on: spawn_subagent is offered only where send_agent_message is.
   return buildContextActivity(
     deps,
     true,

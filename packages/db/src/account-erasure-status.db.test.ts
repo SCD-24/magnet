@@ -16,7 +16,6 @@ const statusSql = 'SELECT registry.get_account_status($1) AS status';
 const OPEN_STATES = ['pending', 'running'];
 const CLOSED_STATES = ['cancelled', 'done'];
 
-/** A user with an account_status row of `status` (registered pending, then set as the owner). */
 async function seedUser(c: pg.Client, id: string, status: string): Promise<void> {
   await c.query('SET LOCAL ROLE registry_service');
   await c.query(ensure, [id, 'iss', `er-${id}`, `er${id.slice(-3)}`, null, false, null, false]);
@@ -26,10 +25,6 @@ async function seedUser(c: pg.Client, id: string, status: string): Promise<void>
   await c.query('RESET ROLE');
 }
 
-/**
- * An erasure request in `state`: filed (and cancelled) as the role and tenant Platform API uses
- * (0310); running and done are set as the table owner, which the 0312 trigger does not restrict.
- */
 async function seedRequest(c: pg.Client, userId: string, state: string): Promise<void> {
   await c.query('RESET ROLE');
   await asTenant(c, userId);
@@ -44,8 +39,6 @@ async function seedRequest(c: pg.Client, userId: string, state: string): Promise
       [userId],
     );
   } else if (state !== 'pending') {
-    // The 0312 trigger lets platform_api_erasure go pending -> cancelled only; running and done
-    // belong to the erasure worker, so the fixture moves them as the table owner (tenant kept).
     await c.query('RESET ROLE');
     await c.query('SET LOCAL ROLE registry_owner');
     await c.query('UPDATE registry.erasure_request SET state = $2 WHERE user_id = $1', [
@@ -56,7 +49,6 @@ async function seedRequest(c: pg.Client, userId: string, state: string): Promise
   await c.query('RESET ROLE');
 }
 
-/** The status registry.ensure_user returns for an existing user (what Platform API's gate reads). */
 async function ensureStatusAs(c: pg.Client, userId: string): Promise<string> {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', '', true)");
@@ -75,7 +67,6 @@ async function ensureStatusAs(c: pg.Client, userId: string): Promise<string> {
   return res.rows[0]?.status ?? '';
 }
 
-/** The status as the registry and the scheduler read it: no tenant context, their own roles. */
 async function statusAs(c: pg.Client, role: string, userId: string): Promise<string> {
   await c.query('RESET ROLE');
   await c.query("SELECT set_config('app.user_id', '', true)");

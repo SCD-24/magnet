@@ -22,9 +22,6 @@ import { dirname, join } from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-// deploy/backup/{backup,restore}.sh (#1020): encrypted backup of a Compose install. Docker is
-// replaced by deploy/backup/test/fake-docker.mjs; age and tar are real. The tests check the script
-// logic (what is encrypted, when the stack stops and starts, what restore refuses), not Docker.
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, '..');
 const VOLUMES = [
@@ -37,7 +34,6 @@ const VOLUMES = [
   'computer-runtime-state',
   'computer-runtime-cold-tier',
 ];
-// The VM archives hold unencrypted guest memory, so backup.sh leaves this volume out on purpose (#11).
 const COLD_TIER = 'computer-runtime-cold-tier';
 const BACKED_UP = VOLUMES.filter((v) => v !== COLD_TIER);
 const MIGRATIONS = ['0001_foundation.sql', '0002_registry.sql', '0010_newer_thing.sql'];
@@ -54,10 +50,6 @@ if (!hasAge)
   );
 const suite = hasAge ? describe : describe.skip;
 
-// backup.sh accepts only post-quantum recipients (age1pq1..., age 1.3.0 and newer) unless --allow-legacy-recipient is
-// given (PQC-2). With age 1.3.0 or newer the suite makes post-quantum keys. With an older age (Debian trixie ships
-// 1.2.1) it makes classical keys and passes the flag, so the old cases still run; the cases that need a real
-// post-quantum key skip with a warning. `sh` adds the flag for backup.sh only when it is needed; `strict` turns that off.
 const ageVersion = /(\d+)\.(\d+)/.exec(
   hasAge ? (spawnSync('age', ['--version'], { encoding: 'utf8' }).stdout ?? '') : '',
 );
@@ -70,7 +62,6 @@ const keygen = (file) =>
   spawnSync('age-keygen', hasPq ? ['-pq', '-o', file] : ['-o', file], { encoding: 'utf8' });
 const pqTest = (name, fn) => test(name, { skip: !hasPq && 'needs age 1.3.0 or newer' }, fn);
 
-/** Build an isolated fake install: repo copy with the scripts, .env, TLS dir, volumes, a fake docker. */
 function makeInstall(base, name) {
   const dir = join(base, name);
   const repo = join(dir, 'p');
@@ -79,7 +70,6 @@ function makeInstall(base, name) {
   const tls = join(dir, 'tls');
   for (const d of [join(repo, 'deploy'), state, bin, tls]) mkdirSync(d, { recursive: true });
   cpSync(join(repoRoot, 'deploy/backup'), join(repo, 'deploy/backup'), { recursive: true });
-  // backup.sh and restore.sh read the migration file names of the checkout (the version marker, #1020)
   mkdirSync(join(repo, 'db/migrations'), { recursive: true });
   for (const m of MIGRATIONS) writeFileSync(join(repo, 'db/migrations', m), '-- test\n');
   writeFileSync(
@@ -93,7 +83,6 @@ function makeInstall(base, name) {
     FAKE_DOCKER_STATE: state,
     COMPOSE_PROJECT_NAME: 'p',
     MAGNET_TLS_DIR: tls,
-    // No ledger unless a test writes one: never the real /var/lib/magnet/erasure-ledger of the machine running the tests.
     MAGNET_ERASURE_LEDGER: join(dir, 'erasure-ledger'),
   };
   delete env.MAGNET_BACKUP_RECIPIENT;
@@ -112,7 +101,6 @@ function seed(inst) {
 }
 
 const sha256 = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
-/** The newest backup in out (the .sha256 file next to it is not the backup). */
 const backupIn = (out) =>
   join(
     out,
@@ -132,7 +120,6 @@ const sh = (inst, script, args, { strict = false, env = inst.env } = {}) =>
 const calls = (inst) =>
   readFileSync(join(inst.state, 'calls.log'), 'utf8').split('\n').filter(Boolean);
 
-/** Every regular file under dir, with its bytes, for plaintext scans. */
 function* filesUnder(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
@@ -198,14 +185,12 @@ suite('backup.sh and restore.sh', () => {
     assert.match(r.stderr, /unknown option/);
   });
 
-  // PQC-2: post-quantum recipients by default. The refusals happen before age runs, so they need no post-quantum age.
   const FAKE_PQ = `age1pq1${'q'.repeat(60)}`;
   const classicPub = () => {
     const key = join(base, 'classic-key.txt');
     if (!existsSync(key)) spawnSync('age-keygen', ['-o', key], { encoding: 'utf8' });
     return spawnSync('age-keygen', ['-y', key], { encoding: 'utf8' }).stdout.trim();
   };
-  /** A refusal: exit 1 before the stack is touched, nothing written, the reason and the override named. */
   const assertRefusedByDefault = (inst, out, r) => {
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /post-quantum/);
@@ -230,7 +215,6 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(r.status, 0, r.stderr);
       assert.doesNotMatch(r.stderr, /allow-legacy-recipient/);
       const info = spawnSync('age-inspect', ['--json', backupIn(out)], { encoding: 'utf8' });
-      // age-inspect ships with newer age releases; when it is there, the file really is post-quantum
       if (info.status === 0) assert.match(info.stdout, /"postquantum": *"yes"/);
       const back = sh(
         inst,
@@ -251,7 +235,6 @@ suite('backup.sh and restore.sh', () => {
     const out = join(inst.dir, 'out');
     const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', classicPub()], { strict: true });
     assertRefusedByDefault(inst, out, r);
-    // the environment variable is a recipient like any other: it does not bypass the rule
     const viaEnv = sh(inst, 'backup.sh', ['--out', out], {
       strict: true,
       env: { ...inst.env, MAGNET_BACKUP_RECIPIENT: classicPub() },
@@ -289,14 +272,12 @@ suite('backup.sh and restore.sh', () => {
     seed(inst);
     const out = join(inst.dir, 'out');
     const file = join(inst.dir, 'recipients.txt');
-    // comments, blank lines and CRLF are fine; the one classical line is not
     writeFileSync(
       file,
       `# operators\r\n${FAKE_PQ}\r\n\r\n${FAKE_PQ}x\n${classicPub()}\n${FAKE_PQ}y\n`,
     );
     const r = sh(inst, 'backup.sh', ['--out', out, '--recipient-file', file], { strict: true });
     assertRefusedByDefault(inst, out, r);
-    // ssh keys in a file, and a file of comments only, are refused too
     writeFileSync(file, `${FAKE_PQ}\nssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMq t\n`);
     assertRefusedByDefault(
       inst,
@@ -328,14 +309,12 @@ suite('backup.sh and restore.sh', () => {
     assert.match(warnings[0], /quantum computer; this backup is not protected/);
     const bytes = readFileSync(backupIn(out));
     assert.ok(bytes.subarray(0, 21).toString().startsWith('age-encryption.org/v1'));
-    // an old backup still restores: restore.sh has no recipient rule
     const dst = makeInstall(base, 'legacy-restore');
     const keyFile = join(base, 'classic-key.txt');
     const back = sh(dst, 'restore.sh', ['--identity', keyFile, '--skip-checksum', backupIn(out)], {
       strict: true,
     });
     assert.equal(back.status, 0, back.stderr);
-    // the flag alone is not a recipient
     const alone = sh(
       inst,
       'backup.sh',
@@ -368,7 +347,6 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(existsSync(out), false);
   });
 
-  /** A directory with an `age` that answers --version and nothing else (never encrypts), first on PATH. */
   const withAgeVersion = (inst, version) => {
     const bin = join(inst.dir, 'oldage');
     mkdirSync(bin, { recursive: true });
@@ -486,7 +464,6 @@ suite('backup.sh and restore.sh', () => {
     const run = log.findIndex((c) => c.startsWith('run '));
     const start = log.findIndex((c) => c === 'compose start');
     assert.ok(stop >= 0 && stop < run && run < start, `order: ${log.join(' | ')}`);
-    // nothing outside the output directory holds plaintext either
     const strays = [...filesUnder(inst.dir)].filter(
       (f) =>
         !f.startsWith(join(inst.dir, 'out')) &&
@@ -524,7 +501,6 @@ suite('backup.sh and restore.sh', () => {
         env: inst.env,
         encoding: 'utf8',
       });
-    /** The files install.sh reads, next to the backup scripts in the scratch repo. */
     const withInstaller = (inst) => {
       cpSync(join(repoRoot, 'deploy/install.sh'), join(inst.repo, 'deploy/install.sh'));
       cpSync(join(repoRoot, 'deploy/env-gen.sh'), join(inst.repo, 'deploy/env-gen.sh'));
@@ -535,7 +511,6 @@ suite('backup.sh and restore.sh', () => {
       );
     };
 
-    // Source install: a real .env and realm from install.sh, plus the volumes, TLS and proxy-data.
     const src = makeInstall(base, 'clean-src');
     withInstaller(src);
     seed(src);
@@ -549,7 +524,6 @@ suite('backup.sh and restore.sh', () => {
     const b = sh(src, 'backup.sh', ['--out', out, '--recipient', pub]);
     assert.equal(b.status, 0, b.stderr);
     const file = backupIn(out);
-    // A backup holds no rendered realm: that is why restore needs install.sh --render-realm.
     const members = spawnSync(
       'sh',
       ['-c', 'age -d -i "$1" "$2" | tar -tf -', 'sh', identity, file],
@@ -559,7 +533,6 @@ suite('backup.sh and restore.sh', () => {
     ).stdout;
     assert.doesNotMatch(members, /rendered/);
 
-    // A fresh host: nothing but the repository files and an empty TLS directory.
     const dst = makeInstall(base, 'clean-dst');
     withInstaller(dst);
     assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume before the restore');
@@ -569,7 +542,6 @@ suite('backup.sh and restore.sh', () => {
 
     const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
     assert.equal(r.status, 0, r.stderr);
-    // No --force was needed, and nothing was removed: the restore created every volume itself.
     const dockerCalls = calls(dst);
     assert.equal(
       dockerCalls.some((c) => /^volume (rm|prune)/.test(c)),
@@ -590,13 +562,11 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(statSync(join(dst.repo, '.env')).mode & 0o777, 0o600);
     assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY);
 
-    // The restored host has no rendered realm yet: the proxy overlay would not start, and --verify says why.
     assert.equal(existsSync(join(dst.repo, 'deploy/rendered')), false);
     const before = installSh(dst, '--verify');
     assert.notEqual(before.status, 0);
     assert.match(before.stderr, /no rendered realm/);
 
-    // The documented next step: re-render from the restored .env, then verify. .env is left as it was.
     const envBefore = sha256(join(dst.repo, '.env'));
     const render = installSh(dst, '--render-realm');
     assert.equal(render.status, 0, render.stderr);
@@ -610,7 +580,6 @@ suite('backup.sh and restore.sh', () => {
   });
 
   describe('MAGNET_TLS_DIR comes from the restored .env, not only from the shell (#1020 R2)', () => {
-    /** A backup of an install whose .env sets MAGNET_TLS_DIR (a relative path, as Compose reads it). */
     const backupWithTlsDirInEnv = (name, envLine) => {
       const src = makeInstall(base, `${name}-src`);
       seed(src);
@@ -678,7 +647,6 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume was created');
     });
 
-    /** Restore a backup whose .env names tlsValue into an install with a populated TLS dir; nothing may change. */
     const refused = (name, tlsValue, reason, { shell, args = [] } = {}) => {
       const file = backupWithTlsDirInEnv(name, `MAGNET_TLS_DIR=${tlsValue}`);
       const dst = makeInstall(base, `${name}-dst`);
@@ -722,7 +690,6 @@ suite('backup.sh and restore.sh', () => {
     test('refuses a ".." that survives resolving, from the .env and from the shell (#1020 I5)', () => {
       const nx = join(base, 'tlsnx-nonexistent');
       refused('tlsnx', nx + '/..', /'\.\.' component/, { shell: nx + '/..', args: ['--force'] });
-      // a shell value alone is the operator's own, but a '..' behind a missing directory still moves the target
       const file = backupWithTlsDirInEnv('tlsnx2', 'A_OTHER=1');
       const dst = makeInstall(base, 'tlsnx2-dst');
       dst.env.MAGNET_TLS_DIR = nx + '/..';
@@ -746,7 +713,6 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(readFileSync(join(dst.repo, '.git/hooks/pre-commit'), 'utf8'), 'keep');
       assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
 
-      // a tracked directory (here: deploy/, which holds the scripts) is not a TLS directory either
       const tracked = backupWithTlsDirInEnv('tlstracked', 'MAGNET_TLS_DIR=./deploy/backup');
       const dst2 = makeInstall(base, 'tlstracked-dst');
       delete dst2.env.MAGNET_TLS_DIR;
@@ -758,7 +724,6 @@ suite('backup.sh and restore.sh', () => {
       assert.match(r2.stderr, /is refused.*files that git tracks/);
       assert.equal(existsSync(join(dst2.repo, 'deploy/backup/restore.sh')), true);
 
-      // the tracked-files test ignores case too (a case-insensitive file system reaches ./DEPLOY/BACKUP, F2)
       const upper = backupWithTlsDirInEnv('tlstrackedupper', 'MAGNET_TLS_DIR=./DEPLOY/BACKUP');
       const r3 = sh(dst2, 'restore.sh', [...restoreArgs(upper), '--force']);
       assert.notEqual(r3.status, 0);
@@ -775,7 +740,6 @@ suite('backup.sh and restore.sh', () => {
       assert.match(r.stderr, /is refused.*inside \.git/);
       assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
 
-      // a .git that git cannot read (here: not a repository; in life: "dubious ownership") is "unknown", so refused
       const file = backupWithTlsDirInEnv('tlsbadgit', 'MAGNET_TLS_DIR=./tlsdir');
       const dst2 = makeInstall(base, 'tlsbadgit-dst');
       delete dst2.env.MAGNET_TLS_DIR;
@@ -786,7 +750,6 @@ suite('backup.sh and restore.sh', () => {
       assert.match(r2.stderr, /Nothing was changed/);
       assert.equal(existsSync(join(dst2.state, 'volumes')), false, 'no volume may be created');
 
-      // a real repository with nothing tracked in that directory is accepted
       const dst3 = makeInstall(base, 'tlsgoodgit-dst');
       delete dst3.env.MAGNET_TLS_DIR;
       assert.equal(
@@ -816,7 +779,6 @@ suite('backup.sh and restore.sh', () => {
       const outside = join(base, 'tlsok-elsewhere');
       const file = backupWithTlsDirInEnv('tlsok', `MAGNET_TLS_DIR=${outside}`);
       const dst = makeInstall(base, 'tlsok-dst');
-      // a real install is a git checkout: git ls-files exits 128 for a path outside it, which must not refuse (#1020)
       assert.equal(
         spawnSync('git', ['-C', dst.repo, 'init', '-q'], { encoding: 'utf8' }).status,
         0,
@@ -1069,7 +1031,6 @@ suite('backup.sh and restore.sh', () => {
       const file = backupOf('led11');
       const dst = makeInstall(base, 'led11-dst');
       writeLedger(dst, `20261201T000000Z ${H1}\n`);
-      // docker fails on the extraction (tar -xpf into the volumes), which comes after the destructive steps
       const real = join(dst.dir, 'bin/docker');
       const wrapped = readFileSync(real, 'utf8');
       writeFileSync(
@@ -1141,12 +1102,10 @@ suite('backup.sh and restore.sh', () => {
     assert.doesNotMatch(r.stdout, /Start the stack with: docker compose up -d\n/);
   });
 
-  /** The members of a backup, as `age -d | tar -tf -` lists them. */
   const membersOf = (file) =>
     spawnSync('sh', ['-c', 'age -d -i "$1" "$2" | tar -tf -', 'sh', identity, file], {
       encoding: 'utf8',
     }).stdout.split('\n');
-  /** The text of one member of a backup. */
   const memberText = (file, name) =>
     spawnSync('sh', ['-c', 'age -d -i "$1" "$2" | tar -xOf - "$3"', 'sh', identity, file, name], {
       encoding: 'utf8',
@@ -1155,7 +1114,6 @@ suite('backup.sh and restore.sh', () => {
   test('backup.sh writes files/VERSION: format, commit and the newest migration by file name (#1020 R3)', () => {
     const src = makeInstall(base, 'ver-src');
     seed(src);
-    // a real git checkout, so the commit is real; the newest migration is by name, not by creation order
     const git = (...a) => spawnSync('git', ['-C', src.repo, ...a], { encoding: 'utf8' });
     git('init', '-q');
     git('add', '-A');
@@ -1174,7 +1132,6 @@ suite('backup.sh and restore.sh', () => {
       'magnet-backup-format=1\ncommit=' + head + '\nnewest-migration=0010_newer_thing.sql\n',
     );
     assert.match(r.stdout, /version marker: format 1, .* newest migration 0010_newer_thing\.sql/);
-    // the temporary marker file is gone from the output directory
     assert.deepEqual(
       readdirSync(out).filter((n) => !n.startsWith('magnet-backup-')),
       [],
@@ -1184,7 +1141,7 @@ suite('backup.sh and restore.sh', () => {
   test('backup.sh without a git checkout records commit=unknown; without migrations it refuses before stopping the stack', () => {
     const src = makeInstall(base, 'ver-nogit');
     seed(src);
-    src.env.GIT_DIR = join(src.dir, 'no-such-git-dir'); // keeps a git of the test host out of it
+    src.env.GIT_DIR = join(src.dir, 'no-such-git-dir');
     const out = join(src.dir, 'out');
     assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
     assert.match(memberText(backupIn(out), 'files/VERSION'), /\ncommit=unknown\n/);
@@ -1210,7 +1167,6 @@ suite('backup.sh and restore.sh', () => {
     const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
     assert.equal(r.status, 0, r.stderr);
     assert.doesNotMatch(r.stderr, /no files\/VERSION/);
-    // no VERSION and no files/ directory anywhere in the repository, the TLS directory or the volumes
     assert.equal(existsSync(join(dst.repo, 'VERSION')), false);
     assert.equal(existsSync(join(dst.repo, 'files')), false);
     assert.equal(existsSync(join(dst.tls, 'VERSION')), false);
@@ -1221,7 +1177,6 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(readFileSync(join(dst.repo, '.env'), 'utf8'), ENV_SECRET + '\n');
   });
 
-  /** A restore the version marker refuses: nothing may change, with or without --force. */
   function assertVersionRefused(name, marker, message) {
     const file = craft(name, { ...GOOD, 'files/VERSION': marker });
     for (const extra of [[], ['--force']]) {
@@ -1241,7 +1196,6 @@ suite('backup.sh and restore.sh', () => {
       assert.equal(readFileSync(join(dst.repo, '.env'), 'utf8'), 'OLD=1\n');
       assert.deepEqual(readdirSync(dst.tls), []);
       assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
-      // the one `docker run` allowed reads the marker out of the archive: it has no mount
       const runs = calls(dst).filter((c) => c.startsWith('run '));
       assert.equal(
         runs.every((c) => !c.includes(' -v ')),
@@ -1291,7 +1245,6 @@ suite('backup.sh and restore.sh', () => {
     writeFileSync(join(stage, 'files/tls/ca.crt'), 'crt');
     writeFileSync(join(stage, 'volumes/vault-data/data'), 'v');
     const tarFile = join(base, 'ver-dir.tar');
-    // members in this order: the directory entry files/VERSION/ is listed, no regular files/VERSION
     const t = spawnSync('tar', [
       '-C',
       stage,
@@ -1333,7 +1286,6 @@ suite('backup.sh and restore.sh', () => {
       sqlFiles.filter((n) => !pattern.test(n)),
       [],
     );
-    // the same pattern is the one in backup.sh and restore.sh
     for (const script of ['backup.sh', 'restore.sh']) {
       const text = readFileSync(join(repoRoot, 'deploy/backup', script), 'utf8');
       assert.ok(text.includes('^[0-9]{4}_[A-Za-z0-9_.-]+\\.sql$'), ` uses the pattern`);
@@ -1389,7 +1341,6 @@ suite('backup.sh and restore.sh', () => {
     const file = backupIn(out);
     const dst = makeInstall(base, 'oldrestore-dst');
     const script = join(dst.repo, 'deploy/backup/restore.sh');
-    // the allow-list of the previous release: this script minus the files/VERSION entry
     const old = readFileSync(script, 'utf8').replace('|files/VERSION', '');
     assert.notEqual(old, readFileSync(script, 'utf8'));
     writeFileSync(script, old);
@@ -1454,14 +1405,12 @@ suite('backup.sh and restore.sh', () => {
     seed(inst);
     inst.env.FAKE_DOCKER_RUNNING = '1';
     const out = join(inst.dir, 'out');
-    // post-quantum in form, so the recipient check passes and age itself fails on it
     const r = sh(inst, 'backup.sh', ['--out', out, '--recipient', 'age1pq1notarealrecipientkey']);
     assert.notEqual(r.status, 0);
     assert.deepEqual(readdirSync(out), []);
     assert.ok(calls(inst).includes('compose start'), 'stack must be started again');
   });
 
-  // #1108 I1: rotation deletes the .partial of an "earlier" stamp, so two backup.sh in one --out must not overlap.
   const hasFlock = spawnSync('flock', ['--version']).status === 0;
   test(
     'a second backup.sh in the same --out stops before the stack is touched, and works once the first is done (#1108)',
@@ -1472,7 +1421,6 @@ suite('backup.sh and restore.sh', () => {
       inst.env.FAKE_DOCKER_RUNNING = '1';
       const out = join(inst.dir, 'out');
       mkdirSync(out, { recursive: true });
-      // Stands in for a running backup.sh: holds the same lock on the directory.
       const holder = spawn(
         'sh',
         ['-c', 'exec 7< "$1" && flock -n 7 && echo locked && exec sleep 60', 'sh', out],
@@ -1517,7 +1465,6 @@ suite('backup.sh and restore.sh', () => {
     assert.match(r.stderr, /--light/, 'the error names the light option');
   });
 
-  // The light override (deploy/compose/light.yml, #1017) removes these three volumes' services.
   const LIGHT_GONE = ['minio-data', 'computer-runtime-state', 'computer-runtime-cold-tier'];
   const dropLightVolumes = (inst) => {
     for (const v of LIGHT_GONE) rmSync(join(inst.state, `volumes/p_${v}`), { recursive: true });
@@ -1541,7 +1488,6 @@ suite('backup.sh and restore.sh', () => {
       members.some((m) => m.startsWith('volumes/computer-runtime-state')),
       'the state volume is saved',
     );
-    // A light stack without the volume prints nothing about it and does not stop.
     rmSync(join(src.state, 'volumes', 'p_' + COLD_TIER), { recursive: true });
     const light = sh(src, 'backup.sh', [
       '--out',
@@ -1597,7 +1543,6 @@ suite('backup.sh and restore.sh', () => {
     const file = backupIn(out);
     const args = ['--identity', identity, '--sha256', sha256(file), file];
 
-    // The host still has the three volumes (and the core ones) from a full stack.
     const dst = makeInstall(base, 'light-force-dst');
     seed(dst);
     for (const v of LIGHT_GONE) {
@@ -1643,7 +1588,6 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(readFileSync(join(dst.state, 'volumes/p_minio-data/marker'), 'utf8'), 'kept');
     assert.equal(existsSync(join(dst.state, 'volumes/p_computer-runtime-state')), false);
 
-    // a core volume is never optional, with or without --light
     const core = makeInstall(base, 'light-core');
     seed(core);
     rmSync(join(core.state, 'volumes/p_vault-data'), { recursive: true });
@@ -1660,18 +1604,12 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(calls(core).includes('compose stop'), false);
   });
 
-  /**
-   * Build a hostile backup: stage the given entries (path -> content, or {link: target}) in a
-   * scratch tree, pack them with tar exactly as named (-P keeps '..' and absolute names), and
-   * encrypt them to the real recipient, as anyone who knows the public key can.
-   */
   function craft(name, entries, { hardlinkTo } = {}) {
     const dir = join(base, `craft-${name}`);
     const stage = join(dir, 'stage');
     mkdirSync(stage, { recursive: true });
     const names = [];
     for (const [rel, what] of Object.entries(entries)) {
-      // an absolute member name is staged under abs/ and renamed by tar --transform
       const abs = join(stage, rel.startsWith('/') ? `abs${rel}` : rel);
       mkdirSync(dirname(abs), { recursive: true });
       if (typeof what === 'object') symlinkSync(what.link, abs);
@@ -1698,7 +1636,6 @@ suite('backup.sh and restore.sh', () => {
     return file;
   }
 
-  /** A restore of a crafted archive must be refused, and must change nothing. */
   function assertRefused(name, file, message) {
     const dst = makeInstall(base, `refused-${name}`);
     const outside = join(dst.dir, 'outside');
@@ -1854,12 +1791,10 @@ suite('backup.sh and restore.sh', () => {
     assert.match(r.stderr, /sha256 of the backup is required/);
     r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', 'zz', file]);
     assert.match(r.stderr, /64 hex digits/);
-    // a crafted but perfectly valid archive, swapped in for the real one: the recorded hash catches it
     const evil = craft('swap', { ...GOOD, 'files/repo/docker-compose.yml': 'x' });
     r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', good, evil]);
     assert.notEqual(r.status, 0);
     assert.match(r.stderr, /sha256 mismatch/);
-    // the sidecar file written by backup.sh works as --sha256-file
     r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256-file', `${file}.sha256`, file]);
     assert.equal(r.status, 0, r.stderr);
     assert.equal(existsSync(join(dst.repo, 'docker-compose.yml')), false);
@@ -1869,7 +1804,6 @@ suite('backup.sh and restore.sh', () => {
   describe('--keep N rotation (#1020, S7 items 17-20)', () => {
     const OLD = (n) => `magnet-backup-2020010${n}T000000Z.tar.age`;
     const STAMPED = /^magnet-backup-\d{8}T\d{6}Z\.tar\.age$/;
-    /** An install with a seeded volume set and an out dir holding old backups OLD(1)..OLD(count). */
     const withOld = (name, count) => {
       const inst = makeInstall(base, name);
       seed(inst);
@@ -1953,7 +1887,6 @@ suite('backup.sh and restore.sh', () => {
       for (let n = 1; n <= 4; n++) assert.ok(existsSync(join(out, OLD(n))), OLD(n));
     });
 
-    /** update.log that exists but cannot be read: the rollback target is unknown, so nothing may be rotated. */
     const unreadableLog = (label, makeLog) => {
       const { inst, out } = withOld(`rot-${label}`, 4);
       writeFileSync(join(out, 'notes.txt'), 'mine');
@@ -1973,7 +1906,6 @@ suite('backup.sh and restore.sh', () => {
     };
 
     test('an update.log that exists but cannot be read (mode 000) stops the rotation without deleting anything', (t) => {
-      // root reads a mode 000 file, so the case cannot be built there
       if (process.getuid?.() === 0) return t.skip('root can read a mode 000 file');
       unreadableLog('mode000', (p) => {
         writeFileSync(
@@ -2015,7 +1947,6 @@ suite('backup.sh and restore.sh', () => {
     });
 
     describe('--max-age-days D (retention limit, #178)', () => {
-      /** Stamp of a backup made `days` days before now (UTC, as backup.sh names them). */
       const AGO = (days, extra = 0) =>
         `magnet-backup-${new Date(Date.now() - days * 86400e3 - extra * 1000)
           .toISOString()
@@ -2051,9 +1982,9 @@ suite('backup.sh and restore.sh', () => {
       test('age comes from the name, not the mtime', () => {
         const { inst, out, files } = fresh('age-mtime', 40, 1);
         const recent = new Date();
-        utimesSync(join(out, files[0]), recent, recent); // looks new, is old by name
+        utimesSync(join(out, files[0]), recent, recent);
         const longAgo = new Date(Date.now() - 90 * 86400e3);
-        utimesSync(join(out, files[1]), longAgo, longAgo); // looks old, is young by name
+        utimesSync(join(out, files[1]), longAgo, longAgo);
         assert.equal(run(inst, out, '--max-age-days', '30').status, 0);
         assert.equal(existsSync(join(out, files[0])), false);
         assert.ok(existsSync(join(out, files[1])));
@@ -2088,7 +2019,6 @@ suite('backup.sh and restore.sh', () => {
         assert.equal(r.status, 0, r.stderr);
         const left = archives(out);
         assert.equal(left.includes(files[0]), false, 'expired');
-        // the new backup and the 1-day-old one are the newest 2; the 2- and 3-day-old ones go by --keep
         assert.equal(left.includes(files[1]), false);
         assert.equal(left.includes(files[2]), false);
         assert.ok(left.includes(files[3]));
@@ -2109,7 +2039,6 @@ suite('backup.sh and restore.sh', () => {
         const real = spawnSync('sh', ['-c', 'command -v date'], { encoding: 'utf8' }).stdout.trim();
         const bin = join(inst.dir, 'fastdate');
         mkdirSync(bin, { recursive: true });
-        // `date` with no -d (the stamp and "now") reads 400 days ahead; `date -d ...` is untouched.
         writeFileSync(
           join(bin, 'date'),
           `#!/bin/sh\ncase " $* " in *" -d "*) exec ${real} "$@" ;; esac\nexec ${real} -d '400 days' "$@"\n`,

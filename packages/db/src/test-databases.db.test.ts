@@ -4,13 +4,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { dbUrl } from './__fixtures__/db.js';
 import { dropRunDatabases, prepareTestDatabases, testDbName } from './test-databases.js';
 
-/**
- * Provisioning migrates a template database, which is slow while the whole gate runs. Dropping
- * one right after that waits for the server to finish with it (autovacuum), so cleanup shares it.
- */
 const PROVISION_TIMEOUT_MS = 30_000;
 
-/** Unique per run, so this file only ever drops databases it provisioned itself. */
 const newRunId = (): string => randomUUID().slice(0, 8);
 
 describe.skipIf(!dbUrl)('dropRunDatabases', () => {

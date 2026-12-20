@@ -4,13 +4,8 @@ import type { Questions } from './questions';
 import type { Turn } from './chatState';
 import type { ScrollEntry } from './useThreadScroll';
 
-/** Ids numbered by position, which a history replay renumbers when it adds older turns. */
 const POSITIONAL_ID = /^(send-error|stop-error|cancelled)-\d+$/;
 
-/**
- * A key per turn that survives older history being added: its id, except that a positionally
- * numbered turn is told by its kind, text and how many equal ones follow it.
- */
 function stableKeys(turns: Turn[]): Map<Turn, string> {
   const keys = new Map<Turn, string>();
   const later = new Map<string, number>();
@@ -39,13 +34,6 @@ function turnEntry(entry: ThreadEntry, keys: Map<Turn, string>): ScrollEntry {
   return { key, counts: role !== 'user' && role !== 'note', own: role === 'user' };
 }
 
-/**
- * What the scroll behaviour needs to know about each list entry; notes and own turns never count.
- * @param turns - the thread's turns in order.
- * @param approvals - the thread's approvals, listed after the turns.
- * @param questions - the thread's questions, listed after the approvals.
- * @returns the entries in the order shown.
- */
 export function scrollEntries(
   turns: Turn[],
   approvals: Approvals | undefined,

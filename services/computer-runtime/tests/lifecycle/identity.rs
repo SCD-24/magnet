@@ -1,6 +1,3 @@
-//! A RUNNING or PAUSED VM whose guest identity is due for renewal is reset (a cold boot that
-//! keeps the VM and its volume) the next time it is ensured, before it is used.
-
 use crate::common::{shared, Fixture, AGENT, USER};
 use computer_runtime::driver::Observe;
 use computer_runtime::machine::VmState;

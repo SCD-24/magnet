@@ -48,7 +48,6 @@ const run = (o: Opts): PlanRunRow => ({
     ...{ branch: 'feat/x', status: 'open' },
   },
 });
-/** What the VM reports for a check; `script` is the text of the script that ran. */
 const res = (id: string, o: Partial<PlanRunResult> & { script?: string } = {}): PlanRunResult => {
   const { script = `script ${id}`, ...rest } = o;
   return {
@@ -106,7 +105,6 @@ async function go(s: ReturnType<typeof setup>, o: Opts = {}) {
 }
 
 type Sent = { runId: string; checks: { id: string; command: string }[] };
-/** What each daemon start was sent: the run and its checks' ids and commands. */
 const starts = (s: ReturnType<typeof setup>) =>
   (s.planRuns.start.mock.calls as unknown as [Sent][]).map(([r]) => ({
     runId: r.runId,

@@ -1,35 +1,26 @@
-/**
- * Stub Vault (KV v2) and stub model provider HTTP servers for the model-selection e2e tests.
- * Both listen on 127.0.0.1 port 0, record every request and can be scripted per test.
- */
 import { createServer } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { generateSse } from './model-e2e-stub-sse.js';
 
-/** A running stub HTTP server. */
 export interface StubServer {
-  /** Base URL, e.g. `http://127.0.0.1:41234`. */
   url: string;
   close(): Promise<void>;
 }
 
 type Handler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 
-/** Read a request body as text. */
 export async function readBody(req: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const c of req) chunks.push(c as Buffer);
   return Buffer.concat(chunks).toString('utf8');
 }
 
-/** Send a JSON body (or an empty one when `body` is undefined). */
 export function sendJson(res: ServerResponse, status: number, body?: unknown, headers = {}): void {
   res.writeHead(status, { 'content-type': 'application/json', ...headers });
   res.end(body === undefined ? '' : JSON.stringify(body));
 }
 
-/** Listen on 127.0.0.1 with an ephemeral port. */
 export async function listen(handler: Handler): Promise<StubServer> {
   const server = createServer((req, res) => {
     handler(req, res).catch(() => {
@@ -49,26 +40,19 @@ export async function listen(handler: Handler): Promise<StubServer> {
   };
 }
 
-/** How the stub Vault answers: normally, 503, 404 for the route, or 404 for a missing secret. */
 export type VaultMode = 'normal' | 'unavailable' | 'route-404' | 'not-found';
 
-/** One request seen by the stub Vault. */
 export interface VaultRequest {
   method: string;
   path: string;
   token: string;
 }
 
-/** Stub Vault KV v2 server (mount `secret`, as services/model-gateway/src/vault.ts uses it). */
 export interface StubVault extends StubServer {
-  /** The token the gateway must present (`X-Vault-Token`); other tokens get 403. */
   token: string;
-  /** Switch freely between tests; applies to the next request. */
   mode: VaultMode;
-  /** Stored secrets keyed by KV path, e.g. `users/<id>/llm/anthropic`. */
   secrets: Map<string, unknown>;
   requests: VaultRequest[];
-  /** Back to normal mode with no recorded requests (secrets are kept). */
   reset(): void;
 }
 
@@ -82,12 +66,10 @@ function vaultFailure(mode: VaultMode, res: ServerResponse): boolean {
   return true;
 }
 
-/** Start the stub Vault. */
 export async function startStubVault(): Promise<StubVault> {
   const vault = { token: 'e2e-vault-token', mode: 'normal' as VaultMode } as StubVault;
   vault.secrets = new Map();
   vault.requests = [];
-  // KV v2 version per path (0 = no secret); reset() keeps it, as it keeps the secrets.
   const versions = new Map<string, number>();
   vault.reset = () => {
     vault.mode = 'normal';
@@ -103,7 +85,6 @@ export async function startStubVault(): Promise<StubVault> {
     const m = VAULT_PATH.exec(url.pathname);
     if (token !== vault.token || m === null) return sendJson(res, 403, { errors: ['denied'] });
     const [, kind = '', path = ''] = m;
-    // A secret seeded straight into `secrets` (no write) is at version 1.
     const version = versions.get(path) ?? (vault.secrets.has(path) ? 1 : 0);
     if (kind === 'data' && method === 'GET') {
       if (!vault.secrets.has(path)) return sendJson(res, 404, { errors: [] });
@@ -140,46 +121,28 @@ export async function startStubVault(): Promise<StubVault> {
   return Object.assign(vault, server);
 }
 
-/** Providers the stub provider serves. */
 export type ProviderName = 'anthropic' | 'openai' | 'openrouter' | 'gemini';
 
-/**
- * One scripted answer to a generate call; defaults to 200 with the default text and usage.
- * Successes are streamed as server-sent events (see model-e2e-stub-sse.ts).
- */
 export interface ScriptStep {
-  /** HTTP status; >= 400 answers an error body in the provider's shape. */
   status?: number;
   text?: string;
-  /**
-   * Prompt tokens as the provider reports them: for Anthropic the uncached input (the gateway adds
-   * `cacheReadTokens` back), for Chat Completions the total including cached tokens.
-   */
   inputTokens?: number;
   outputTokens?: number;
   cacheReadTokens?: number;
-  /** Answer with this tool call (stop reason tool_use) instead of finishing with text. */
   toolCall?: { id: string; name: string; arguments: string };
 }
 
-/** One request seen by the stub provider. */
 export interface ProviderRequest {
   provider: ProviderName;
-  /** `generate` (chat), `verify` (SDK models.list at connect time) or `catalogue` (gateway list). */
   kind: 'generate' | 'verify' | 'catalogue';
   method: string;
   path: string;
-  /** Lower-cased request headers. */
   headers: Record<string, string>;
-  /** Parsed JSON body (undefined for GET). */
   body: unknown;
-  /** The API key presented (x-api-key or bearer token). */
   apiKey: string;
-  /** Status answered. */
   status: number;
 }
 
-/** A catalogue entry; prices are USD per token as decimal strings (OpenRouter shape). */
 export interface CatalogueEntry {
   id: string;
   name?: string;
@@ -188,18 +151,12 @@ export interface CatalogueEntry {
   completionPrice?: string;
 }
 
-/** Stub model provider serving Anthropic, OpenAI, OpenRouter and Gemini (compat) shaped APIs. */
 export interface StubProvider extends StubServer {
   requests: ProviderRequest[];
-  /** Queue answers for the next generate calls of a provider (consumed in order). */
   script(provider: ProviderName, ...steps: ScriptStep[]): void;
-  /** Answer 401 to every call (generate, verify, catalogue) made with this API key. */
   rejectKey(apiKey: string): void;
-  /** Replace a provider's catalogue, or make it answer an error status. */
   setCatalogue(provider: ProviderName, entries: CatalogueEntry[] | number): void;
-  /** Recorded requests, optionally filtered by provider and kind. */
   calls(provider?: ProviderName, kind?: ProviderRequest['kind']): ProviderRequest[];
-  /** Clear requests, scripts, rejected keys and restore the default catalogues. */
   reset(): void;
 }
 
@@ -213,8 +170,6 @@ const ROUTES: Route[] = [
   { provider: 'anthropic', base: '/anthropic/v1', generatePath: '/messages' },
   { provider: 'openai', base: '/openai/v1', generatePath: '/chat/completions' },
   { provider: 'openrouter', base: '/openrouter/api/v1', generatePath: '/chat/completions' },
-  // Gemini's OpenAI-compatible endpoint (what `stubAdapters` wires); the Interactions API has its
-  // own wire format and is covered by the gateway's own fake-provider tests.
   { provider: 'gemini', base: '/gemini/api/v1', generatePath: '/chat/completions' },
 ];
 
@@ -265,7 +220,6 @@ function lowerHeaders(req: IncomingMessage): Record<string, string> {
   return out;
 }
 
-/** Start the stub provider. */
 export async function startStubProvider(): Promise<StubProvider> {
   const state = {
     scripts: new Map<ProviderName, ScriptStep[]>(),
@@ -285,7 +239,6 @@ export async function startStubProvider(): Promise<StubProvider> {
     const status = step.status ?? 200;
     const model = String((r.body as { model?: unknown } | undefined)?.model ?? 'unknown');
     if (status >= 400) return reply(res, route, status);
-    // The gateway adapters call the SDKs in streaming mode, so a success is an SSE body.
     res.writeHead(status, { 'content-type': 'text/event-stream' });
     res.end(generateSse(route.provider, model, step));
     return status;

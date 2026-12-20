@@ -7,18 +7,14 @@ const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/i;
 const NOT_FOUND = 'That approval was not found or has already been decided.';
 const LOOKUP_FAILED = 'Could not look up that approval. Try opening the link again.';
 
-/** Outcome of resolving an `?approval=` link. */
 export interface DeepLink {
   phase: 'none' | 'loading' | 'found' | 'notice';
-  /** Approval to open when found. */
   target?: StepUpState;
-  /** Inline notice text when phase is 'notice'. */
   notice?: string;
 }
 
 const PENDING_KEY = 'magnet.pendingApproval';
 
-/** Saves a valid `?approval=` id so it survives the sign-in redirect; stores nothing else. */
 export function rememberPendingApproval(): void {
   const id = new URLSearchParams(window.location.search).get(PARAM)?.toUpperCase();
   if (id && ULID.test(id)) window.sessionStorage.setItem(PENDING_KEY, id);
@@ -51,13 +47,6 @@ function outcome(target: StepUpState | undefined): DeepLink {
   return target ? { phase: 'found', target } : { phase: 'notice', notice: NOT_FOUND };
 }
 
-/**
- * Resolves `?approval=<ulid>` once the session is ready, then clears the parameter.
- * @param api - backend client.
- * @param ready - true once the user is signed in and agents are loaded.
- * @param onUnauthorized - called when the session ended.
- * @returns the state of the link.
- */
 export function useDeepLink(api: Api, ready: boolean, onUnauthorized: () => void): DeepLink {
   const [raw] = useState(readParam);
   const [link, setLink] = useState<DeepLink>({ phase: raw === null ? 'none' : 'loading' });

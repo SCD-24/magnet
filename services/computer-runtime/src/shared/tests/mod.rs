@@ -17,9 +17,6 @@ const USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
 const AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAW";
 const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
-/// Live files and tombstones, at most one entry per path, each with its feed `seq`, the
-/// object keys released so far (what `computer.shared_object_release` records in Postgres) and
-/// the room memberships.
 #[derive(Default)]
 struct Mem(
     Mutex<Vec<super::Change>>,
@@ -28,18 +25,14 @@ struct Mem(
 );
 
 impl Mem {
-    /// Records that a row stopped referring to `key`, as the Postgres store does in the
-    /// transaction of the change.
     fn release(&self, key: &str) {
         self.1.lock().unwrap().push(key.to_string());
     }
 
-    /// Every key released so far, in order.
     fn released(&self) -> Vec<String> {
         self.1.lock().unwrap().clone()
     }
 
-    /// Appends `file` at the next `seq`, replacing whatever entry its path had.
     fn record(&self, file: SharedFile, deleted: bool) {
         let mut all = self.0.lock().unwrap();
         let seq = all.iter().map(|c| c.seq).max().unwrap_or(0) + 1;
@@ -54,8 +47,6 @@ impl Mem {
             .map(|c| c.file.clone())
     }
 
-    /// The version a write at `path` gets: `base`, or past the tombstone left there, as in
-    /// Postgres (migration 0059).
     fn next_version(&self, path: &str, base: i32) -> i32 {
         let all = self.0.lock().unwrap();
         let tombstone = all
@@ -65,7 +56,6 @@ impl Mem {
         base.max(tombstone)
     }
 
-    /// Replaces the live file at `file.path` by its tombstone.
     fn bury(&self, file: &SharedFile) {
         let tombstone = SharedFile {
             id: String::new(),
@@ -155,7 +145,6 @@ impl SharedStore for Mem {
             updated_by: c.actor(),
             ..source.clone()
         };
-        // As in Postgres: the moved row is stamped first, then the old path's tombstone.
         self.record(row.clone(), false);
         self.bury(&source);
         Ok(row)
@@ -194,7 +183,6 @@ impl SharedStore for Mem {
     }
 }
 
-/// Only [`AGENT`] has uploaded: every object under its prefix has this size, no other exists.
 struct Objects(Option<i64>);
 
 #[async_trait]
@@ -220,7 +208,6 @@ struct Fixture {
 }
 
 impl Fixture {
-    /// Saves the agent's `shared_enabled` setting at `expected_version`.
     async fn set_setting(&self, shared_enabled: bool, expected_version: i32) {
         let change = Change {
             isolated: true,
@@ -348,7 +335,6 @@ async fn commit_finds_only_the_calling_agents_upload() {
         agent_id: other.into(),
         ..f.caller.clone()
     };
-    // The same bytes uploaded by AGENT live under AGENT's key, not the other agent's.
     let up = f
         .svc
         .put(&theirs, "a.txt", SHA, 10, "", None)
@@ -382,7 +368,6 @@ async fn quota_and_size_limits_apply() {
         .await
         .unwrap_err();
     assert_eq!(err, SharedError::QuotaExceeded);
-    // Replacing the file reuses its own bytes.
     f.svc.put(&f.caller, "a", SHA, 15, "", None).await.unwrap();
     let err = f
         .svc
@@ -424,8 +409,6 @@ async fn bad_arguments_are_invalid() {
     );
 }
 
-/// An object that exists for the first `present` probes and is gone afterwards, as if a sweep
-/// removed it between the service's early check and the store's check under the user lock.
 struct Vanishing {
     probes: AtomicUsize,
     present: usize,
@@ -469,9 +452,6 @@ async fn commit_rechecks_the_object_in_the_store_and_writes_no_row_when_it_vanis
     }
 }
 
-/// #1430 step 2: the key a VM overwrite-commit or a VM delete drops is recorded as released, and
-/// the key of a change that drops nothing is not. The Mem store mirrors `PgStore`, whose
-/// `tests/shared` case checks the real `computer.shared_object_release` rows.
 #[tokio::test]
 async fn overwrite_commit_and_remove_release_the_dropped_object_key() {
     let f = fixture(VmKind::Shared, Some(10), 100).await;

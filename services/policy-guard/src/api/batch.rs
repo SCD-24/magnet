@@ -1,5 +1,3 @@
-//! `ProposeActions`: shared lookups once, then each action through the per-action pipeline.
-
 use std::collections::{HashMap, HashSet};
 
 use futures_util::future::join_all;
@@ -18,7 +16,6 @@ use super::Deps;
 use crate::clients::ClientError;
 use crate::store::TaskPrincipal;
 
-/// Most actions accepted in one batch.
 pub const MAX_BATCH_ACTIONS: usize = 32;
 
 fn check_shape(caller: &str, actions: &[ActionRequest]) -> Result<(), Status> {
@@ -155,7 +152,6 @@ fn all_unknown(actions: &[ActionRequest]) -> ActionBatchOutcome {
     ActionBatchOutcome { results }
 }
 
-/// Handles a batch from the agent identified by `caller` (taken from its SVID).
 pub async fn handle(
     d: &Deps,
     caller: &str,
@@ -168,10 +164,6 @@ pub async fn handle(
         return Ok(all_unknown(&actions));
     };
     let pre = prefetch(d, &tp, caller, &actions).await?;
-    // `tp` is read once and the items run concurrently, so the taint floor an Enforce-mode ALLOW of
-    // one item writes (`policy.taint_task`) is not seen by the other items of the same batch: they
-    // are evaluated against the task's taint as it stood when the batch arrived, plus each item's
-    // own request taint. The written floor applies from the task's next proposal or batch on.
     let results = join_all(actions.iter().map(|a| one(d, &tp, &pre, a))).await;
     Ok(ActionBatchOutcome { results })
 }

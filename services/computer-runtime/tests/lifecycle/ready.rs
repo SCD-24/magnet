@@ -1,6 +1,3 @@
-//! A VM settles RUNNING only once its daemon answers (`DesktopDriver::ready`): on start and
-//! on every wake, and a daemon that never answers fails the VM.
-
 use std::time::Duration;
 
 use crate::common::actions::{env, request, run, start_web, timed_env, Env};
@@ -20,7 +17,6 @@ use serde_json::Value;
 use std::sync::Arc;
 use tonic::Code;
 
-/// A timed env whose shared VM ran, then slept `sleeps` times (3 also archives it).
 async fn asleep(sleeps: usize) -> Env<TimedFixture> {
     let e = timed_env(LEASE);
     e.lifecycle.ensure_running(&shared(USER)).await.unwrap();
@@ -44,7 +40,6 @@ async fn a_vm_is_running_only_after_its_daemon_answers() {
     let lc = e.lifecycle.clone();
     let start = tokio::spawn(async move { lc.ensure_running(&shared(USER)).await });
     tokio::time::sleep(Duration::from_secs(5)).await;
-    // The driver's start is done; the daemon has not answered.
     assert_eq!(e.f.driver.count("start"), 1);
     let row = row_of(&e.f.store);
     assert_eq!(row.state, VmState::Starting);
@@ -85,8 +80,6 @@ async fn a_wake_from_each_sleep_state_waits_for_the_daemon_and_fails_without_it(
         let err = e.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
         assert_eq!(err.code(), Code::Unavailable, "{driver_op}");
         let row = row_of(&e.f.store);
-        // From ARCHIVED too: the restore landed (the archive is gone, a VMM runs), so the VM
-        // is FAILED for Retire or reset to clean up, not left ARCHIVED.
         assert_eq!(
             (row.state, row.pending),
             (VmState::Failed, None),
@@ -95,8 +88,6 @@ async fn a_wake_from_each_sleep_state_waits_for_the_daemon_and_fails_without_it(
     }
 }
 
-/// A restore that rebuilt the guest ends the programs on it whether or not the daemon then answers,
-/// and the next attempt will not report a cold boot. A start in flight may still land, so it stays.
 #[tokio::test(start_paused = true)]
 async fn a_cold_boot_forgets_the_program_rows_even_when_the_daemon_never_answers() {
     const STARTING: &str = "01ARZ3NDEKTSV4RRFFQ69G5FAX";
@@ -124,9 +115,6 @@ async fn a_cold_boot_forgets_the_program_rows_even_when_the_daemon_never_answers
     }
 }
 
-/// A holder's restore cold-booted and it stalled past its claim, while another holder brought the
-/// VM up and a program of that guest started and ended its mark. However the stalled call ends (the
-/// daemon's answer first, or the holder giving up), the live program keeps its row.
 #[tokio::test(start_paused = true)]
 async fn a_stalled_holder_forgets_no_row_of_the_holder_that_took_over() {
     let lease = LEASE.unsigned_abs();
@@ -167,19 +155,15 @@ async fn waiting_for_running_answers_vm_not_ready_while_the_daemon_is_pending() 
     assert_ne!(row_of(&e.f.store).state, VmState::Running);
 }
 
-/// Every guest clock set so far, as (VM id, how many times that VM's daemon had answered).
 fn clock_sets<F>(e: &Env<F>) -> Vec<(String, usize)> {
     let calls = e.desktops.clock_calls().into_iter();
     calls.map(|c| (c.vm_id, c.readies)).collect()
 }
 
-/// The clock sets after the first `before` of them.
 fn sets_since<F>(e: &Env<F>, before: usize) -> Vec<(String, usize)> {
     clock_sets(e).split_off(before)
 }
 
-/// A guest restored from a snapshot resumes at the snapshot's time: every bring-up sets its clock
-/// from the host's once the daemon answers, and none is set while the daemon does not.
 #[tokio::test(start_paused = true)]
 async fn every_bring_up_sets_the_guest_clock_once_the_daemon_answers() {
     let e = timed_env(LEASE);
@@ -210,8 +194,6 @@ async fn every_bring_up_sets_the_guest_clock_once_the_daemon_answers() {
     }
 }
 
-/// Setting the clock is best effort: a daemon that fails it, or an older one without `SetClock`,
-/// still lets the VM settle RUNNING.
 #[tokio::test(start_paused = true)]
 async fn a_clock_that_cannot_be_set_does_not_fail_the_bring_up() {
     for failing in ["set_clock", "set_clock_unsupported"] {
@@ -223,11 +205,8 @@ async fn a_clock_that_cannot_be_set_does_not_fail_the_bring_up() {
     }
 }
 
-/// How many leases a bring-up may run before it is abandoned (`lease::DEADLINE_LEASES`).
 const DEADLINE_LEASES: u32 = 3;
 
-/// Setting the clock never pushes a wake past its lease: a wake whose daemon answers just before
-/// the bring-up's deadline still settles RUNNING when the clock set then takes its whole deadline.
 #[tokio::test(start_paused = true)]
 async fn a_slow_clock_set_does_not_push_a_wake_past_its_deadline() {
     let deadline = Duration::from_secs(LEASE.unsigned_abs()) * DEADLINE_LEASES;
@@ -243,7 +222,6 @@ async fn a_slow_clock_set_does_not_push_a_wake_past_its_deadline() {
     }
 }
 
-/// A program store whose listing never answers: the exit check before a reset has nothing to read.
 struct Hung(MemVmPrograms);
 
 #[async_trait]
@@ -274,11 +252,8 @@ impl VmProgramStore for Hung {
     }
 }
 
-/// The longest the exit check before a running reset may hold the reset up, well under a lease.
 const EXIT_CHECK_BOUND: Duration = Duration::from_secs(10);
 
-/// The exit check before a reset has an overall limit: a check that never answers is dropped, the
-/// guest is still synced, and the reset goes on.
 #[tokio::test(start_paused = true)]
 async fn a_hung_exit_check_does_not_hold_up_a_running_reset() {
     let f = TimedFixture::with_claim_timeout(LEASE);

@@ -21,14 +21,12 @@ const pinnedSchema = z.object({
   pending: z.object({ schemaHash: z.string(), tools: z.array(toolSchema) }).optional(),
 });
 
-/** Contents of tools.mcp_server.pinned_tools: pinned tools plus a not-yet-approved change. */
 export interface Pinned {
   credentialHandle: string;
   tools: McpToolInfo[];
   pending?: { schemaHash: string; tools: McpToolInfo[] };
 }
 
-/** Row of tools.mcp_server. */
 export interface ServerRow {
   id: string;
   url: string;
@@ -44,10 +42,8 @@ export interface ServerRow {
 const SERVER_COLUMNS =
   'id, url, auth_method, pinned_tools, status, schema_hash, approval_status, prefix, listed_id';
 
-/** Unique index allowing one active server per owner and prefix. */
 const ACTIVE_PREFIX_INDEX = 'mcp_server_active_prefix_key';
 
-/** Parse stored pinned_tools; corrupt data yields an empty pin. */
 export function parsePinned(raw: unknown): Pinned {
   const parsed = pinnedSchema.safeParse(raw);
   if (!parsed.success) return { credentialHandle: '', tools: [] };
@@ -65,7 +61,6 @@ export function parsePinned(raw: unknown): Pinned {
   };
 }
 
-/** Load a server under RLS; `lock` takes a row lock for update. */
 export async function loadServer(
   c: pg.PoolClient,
   serverId: string,
@@ -78,7 +73,6 @@ export async function loadServer(
   return res.rows[0];
 }
 
-/** Load one of the owner's servers; owner scoping is in the SQL on top of RLS. */
 export async function loadOwnServer(
   c: pg.PoolClient,
   ownerId: string,
@@ -92,10 +86,6 @@ export async function loadOwnServer(
   return res.rows[0];
 }
 
-/**
- * Server bound to one of the user's connections.
- * @returns undefined when the user has no such connection, null when it is bound to no server.
- */
 export async function serverOfConnection(
   c: pg.PoolClient,
   userId: string,
@@ -108,7 +98,6 @@ export async function serverOfConnection(
   return res.rows[0]?.mcp_server_id;
 }
 
-/** A freshly pinned server. */
 export interface NewServer {
   id: string;
   userId: string;
@@ -120,10 +109,6 @@ export interface NewServer {
   hash: string;
 }
 
-/**
- * Insert a freshly pinned, approved server; name stays NULL.
- * @throws ConnectError AlreadyExists 'prefix_in_use' when the owner has an active server with the prefix.
- */
 export async function insertServer(c: pg.PoolClient, s: NewServer): Promise<void> {
   try {
     await c.query(
@@ -140,11 +125,6 @@ export async function insertServer(c: pg.PoolClient, s: NewServer): Promise<void
   }
 }
 
-/**
- * Record a refresh: replace pinned_tools (the approved pin plus any pending change), set
- * approval_status to 'pending_reapproval' when a change is pending, else 'approved', and stamp
- * last_refreshed_at; the approved schema_hash is left as it is.
- */
 export async function saveRefreshed(c: pg.PoolClient, id: string, pinned: Pinned): Promise<void> {
   const approval = pinned.pending === undefined ? 'approved' : 'pending_reapproval';
   await c.query(
@@ -154,7 +134,6 @@ export async function saveRefreshed(c: pg.PoolClient, id: string, pinned: Pinned
   );
 }
 
-/** An approved or paused version of one of a server's tools. */
 export interface LiveVersionRow {
   tool_id: string;
   version: number;
@@ -162,13 +141,11 @@ export interface LiveVersionRow {
   schema: unknown;
 }
 
-/** Raw MCP tool name a stored version was pinned for (`schema.mcp_tool`), if it has one. */
 export function mcpToolOf(schema: unknown): string | undefined {
   const parsed = z.object({ mcp_tool: z.string().min(1) }).safeParse(schema);
   return parsed.success ? parsed.data.mcp_tool : undefined;
 }
 
-/** Raw tool name each stored tool id was minted for; ids that are not MCP-pinned are left out. */
 export function ownersOf(
   rows: readonly { tool_id: string; schema: unknown }[],
 ): Map<string, string> {
@@ -180,7 +157,6 @@ export function ownersOf(
   return owners;
 }
 
-/** Every approved or paused version of the server's tools. */
 export async function liveVersions(c: pg.PoolClient, serverId: string): Promise<LiveVersionRow[]> {
   const res = await c.query<LiveVersionRow>(
     `SELECT v.tool_id, v.version, v.status, v.schema ${TOOL_VERSION_FROM}
@@ -190,7 +166,6 @@ export async function liveVersions(c: pg.PoolClient, serverId: string): Promise<
   return res.rows;
 }
 
-/** Set the status of one tool version. */
 export async function setVersionStatus(
   c: pg.PoolClient,
   row: Pick<LiveVersionRow, 'tool_id' | 'version'>,
@@ -203,7 +178,6 @@ export async function setVersionStatus(
   ]);
 }
 
-/** Revoke every version of the given tools. */
 export async function revokeTools(c: pg.PoolClient, toolIds: readonly string[]): Promise<void> {
   if (toolIds.length === 0) return;
   await c.query(
@@ -212,7 +186,6 @@ export async function revokeTools(c: pg.PoolClient, toolIds: readonly string[]):
   );
 }
 
-/** Revoke every live version pinned for one of the raw tool names (whatever id it carries). */
 export async function revokeByName(
   c: pg.PoolClient,
   serverId: string,
@@ -225,12 +198,10 @@ export async function revokeByName(
   );
 }
 
-/** Ids of the tools whose latest version is revoked. */
 export function revokedIds(latest: readonly ToolVersionRow[]): Set<string> {
   return new Set(latest.filter((r) => r.status === REVOKED).map((r) => r.tool_id));
 }
 
-/** Record an approved pin: new hash, tools and pinned_at. */
 export async function saveApproved(
   c: pg.PoolClient,
   id: string,
@@ -244,10 +215,6 @@ export async function saveApproved(
   );
 }
 
-/**
- * Revoke one of the owner's servers (freeing its prefix) and every version of its tools.
- * @returns the sorted ids of tools with a version newly revoked, or undefined when the owner has no such server.
- */
 export async function revokeServer(
   c: pg.PoolClient,
   ownerId: string,
@@ -268,7 +235,6 @@ export async function revokeServer(
   return [...new Set(res.rows.map((r) => r.tool_id))].sort();
 }
 
-/** Latest version of every tool bound to the server. */
 export async function latestVersions(
   c: pg.PoolClient,
   serverId: string,
@@ -281,7 +247,6 @@ export async function latestVersions(
   return res.rows;
 }
 
-/** Parameters for a new MCP tool version. */
 export interface McpVersionInput {
   serverId: string;
   userId: string;
@@ -293,10 +258,6 @@ export interface McpVersionInput {
   classes: Readonly<Record<string, string>>;
 }
 
-/**
- * Insert an approved MCP tool version (creating the tool row for version 1), with
- * redteam_status 'not_required'.
- */
 export async function insertMcpVersion(c: pg.PoolClient, v: McpVersionInput): Promise<void> {
   if (v.version === 1) {
     await c.query(
@@ -312,7 +273,6 @@ export async function insertMcpVersion(c: pg.PoolClient, v: McpVersionInput): Pr
   );
 }
 
-/** Build the McpServer response. */
 export async function serverView(
   c: pg.PoolClient,
   row: ServerRow,
@@ -328,7 +288,6 @@ export async function serverView(
   };
 }
 
-/** An own, non-revoked server with the latest version of each of its tools. */
 export interface ListedServer {
   id: string;
   name: string | null;
@@ -343,7 +302,6 @@ export interface ListedServer {
 type ListedServerRow = Omit<ListedServer, 'tools'>;
 type ListedToolRow = ToolVersionRow & { mcp_server_id: string };
 
-/** The user's own servers whose status is not 'revoked', oldest first; owner scoping is in the SQL. */
 export async function listServers(c: pg.PoolClient, userId: string): Promise<ListedServer[]> {
   const servers = await c.query<ListedServerRow>(
     `SELECT id, name, url, prefix, credential_handle, schema_hash, listed_id FROM tools.mcp_server

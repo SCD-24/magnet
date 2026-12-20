@@ -14,7 +14,6 @@ test.afterEach(async ({ request }) => {
   await request.post(`${MOCK_URL}/__mock/reset`);
 });
 
-/** Opens the desktop side panel from the header toggle. */
 async function openPanel(page: Page): Promise<Locator> {
   await page.locator('.chat-header-toggle').click();
   const panel = page.getByRole('complementary', { name: PANEL_NAME });

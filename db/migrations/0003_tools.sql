@@ -1,4 +1,3 @@
--- Owning component: operational-store (schema tools).
 CREATE TABLE IF NOT EXISTS tools.tool (
   id text PRIMARY KEY,
   owner_id public.ulid,
@@ -10,7 +9,6 @@ CREATE TABLE IF NOT EXISTS tools.tool (
 ALTER TABLE tools.tool OWNER TO tools_owner;
 ALTER TABLE tools.tool ENABLE ROW LEVEL SECURITY;
 ALTER TABLE tools.tool FORCE ROW LEVEL SECURITY;
--- owner_id NULL = global catalogue, readable by everyone.
 CREATE POLICY tenant_isolation ON tools.tool
   USING (owner_id IS NULL OR owner_id = current_setting('app.user_id', true));
 

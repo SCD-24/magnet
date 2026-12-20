@@ -18,7 +18,6 @@ async function settle(): Promise<void> {
   });
 }
 
-/** Mounts the Computer tab with a fake API whose status reads are counted. */
 function mountSection(first: ComputerSettings = settingsFixture()) {
   const getComputerStatus = jest.fn<Promise<ComputerStatus>, [string]>(async () => ASLEEP);
   const api = {
@@ -54,7 +53,6 @@ describe('ComputerSection status polling', () => {
   });
 });
 
-/** Mounts the placement alone with the status it is given and a refresh to count. */
 function mountPlacement(first: ComputerSettings, status: ComputerStatus | null) {
   const getComputerStatus = jest.fn();
   const putComputerSettings = jest.fn();

@@ -39,7 +39,6 @@ describe.skipIf(!DATABASE_URL)('recordDropped pause records against postgres', (
   });
 
   type Reason = 'hop_limit' | 'wake_limit';
-  /** `messageId` null: a send-stage drop, refused before a message row exists. */
   const payload = (
     correlationId: string,
     threadId: string,

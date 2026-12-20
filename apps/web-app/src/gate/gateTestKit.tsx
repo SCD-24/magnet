@@ -8,7 +8,6 @@ export const OTHER_AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 export const TASK = '01ARZ3NDEKTSV4RRFFQ69G5FAX';
 export const RUN = '01ARZ3NDEKTSV4RRFFQ69G5FAY';
 
-/** What GET /v1/gate/outbound answers: a built-in with any site, a search, a connector. */
 export const OUTBOUND: OutboundAgent[] = [
   {
     agentId: AGENT,
@@ -36,7 +35,6 @@ export const BUNDLE: Bundle = {
 
 const HTTP_NOT_FOUND = 404;
 
-/** Native development is off unless a test says otherwise: the GET answers 404. */
 function prApprovalFakes() {
   return {
     getPrApproval: jest.fn().mockRejectedValue(new ApiError(HTTP_NOT_FOUND, 'not_found')),
@@ -51,7 +49,6 @@ const allowFakes = () => ({
   removeAllow: jest.fn().mockResolvedValue(undefined),
 });
 
-/** A GateApi fake in `mode`, every call a jest mock. */
 export function fakeGate(
   mode: GateMode,
   skipAll = false,
@@ -78,7 +75,6 @@ export function fakeGate(
   } satisfies GateApi;
 }
 
-/** Renders `children` under a provider reading `gate`. */
 export function withGate(gate: GateApi | undefined, children: ReactNode) {
   return <GateProvider gate={gate}>{children}</GateProvider>;
 }

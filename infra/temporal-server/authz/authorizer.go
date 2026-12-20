@@ -11,11 +11,6 @@ import (
 	"go.temporal.io/server/common/log/tag"
 )
 
-// Authorizer is the per-identity API allow-list. Claims come from SpiffeMapper: a nil Claims, or a Subject
-// that is not in the policy, is denied. Health checks and GetSystemInfo are open to everyone, as in the
-// default authorizer. Only the configured namespace is reachable and no cluster-scope API is, whatever the
-// identity: namespace administration goes through the internal frontend, whose callers (Temporal's own services,
-// claims AuthType "temporal" / Subject "internal") are allowed everything.
 type Authorizer struct {
 	policy      Policy
 	trustDomain string
@@ -26,7 +21,6 @@ type Authorizer struct {
 
 var _ authorization.Authorizer = (*Authorizer)(nil)
 
-// NewAuthorizer builds the authorizer for cfg and policy.
 func NewAuthorizer(cfg Config, policy Policy, logger log.Logger) *Authorizer {
 	return &Authorizer{policy: policy, trustDomain: cfg.TrustDomain, namespace: cfg.Namespace, mode: cfg.Mode, logger: logger}
 }
@@ -36,8 +30,6 @@ var (
 	deny  = authorization.Result{Decision: authorization.DecisionDeny}
 )
 
-// Authorize implements authorization.Authorizer. In audit mode a call the policy denies is logged as
-// "would-deny" with the API, namespace and identity, and then allowed.
 func (a *Authorizer) Authorize(_ context.Context, claims *authorization.Claims, target *authorization.CallTarget) (authorization.Result, error) {
 	if authorization.IsHealthCheckAPI(target.APIName) {
 		return allow, nil
@@ -79,15 +71,10 @@ func (a *Authorizer) permitted(claims *authorization.Claims, target *authorizati
 	return grant.allows(api.MethodName(target.APIName), onlyWorkflowService(target.APIName))
 }
 
-// isInternal is the principal Temporal's own claim mapper gives its internal-frontend callers (system
-// worker, namespace replication). SpiffeMapper never produces it: on the public frontend every claim is
-// AuthTypeMTLS, so a client cannot present itself as internal.
 func isInternal(claims *authorization.Claims) bool {
 	return claims != nil && claims.AuthType == authorization.InternalPrincipalType && claims.Subject == authorization.InternalPrincipalName
 }
 
-// onlyWorkflowService returns the metadata of a WorkflowService method and the zero value (scope unknown,
-// so never allowed to a worker grant) for the operator, admin and Nexus services.
 func onlyWorkflowService(fullName string) api.MethodMetadata {
 	if !strings.HasPrefix(fullName, api.WorkflowServicePrefix) {
 		return api.MethodMetadata{}
@@ -95,7 +82,6 @@ func onlyWorkflowService(fullName string) api.MethodMetadata {
 	return api.GetMethodMetadata(fullName)
 }
 
-// serviceName is the policy key of a SPIFFE id of this trust domain, or "" for any other id.
 func (a *Authorizer) serviceName(subject string) string {
 	prefix := "spiffe://" + a.trustDomain + "/"
 	name, found := strings.CutPrefix(subject, prefix)

@@ -129,7 +129,6 @@ describe('a connector rejection reported by the Guard', () => {
       'https://a.example/x',
       'https://a.example/y',
     ]);
-    // An error result carries no fetched content, so it does not taint the correction.
     expect(h.proposed.map((p) => p.taint)).toEqual([[], []]);
   });
 

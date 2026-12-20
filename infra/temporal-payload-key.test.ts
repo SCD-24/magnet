@@ -5,11 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * #906 payload codec: agent-runtime, agent-worker, task-scheduler and policy-guard (#946) read TEMPORAL_PAYLOAD_KEY from
- * Vault magnet/temporal/payload-codec, Compose leaves it empty (plaintext), and the kind smoke's
- * Vault seeding writes a value the services accept (not the default hex string).
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -19,7 +14,6 @@ const PATH = 'magnet/temporal/payload-codec';
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 
 interface ManifestService {
@@ -116,7 +110,6 @@ describe('kind smoke Vault seeding writes an acceptable payload key (#906)', () 
       .map((l) => l.split('\t'));
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.slice(1)).toEqual(['key', 'temporal-codec']);
-    // Every other secretEnv keeps the default kind.
     expect(res.stdout).toMatch(/\trandom\n/);
   });
 
@@ -131,7 +124,6 @@ describe('kind smoke Vault seeding writes an acceptable payload key (#906)', () 
     const [id, b64] = res.stdout.split(':');
     expect(id).toBe('k1');
     expect(Buffer.from(b64 ?? '', 'base64')).toHaveLength(32);
-    // Masked in the CI log, whole value and key part.
     expect(body).toContain('mask "$v"');
     expect(body).toContain('mask "${v#k1:}"');
   });
@@ -154,7 +146,6 @@ describe('TEMPORAL_PAYLOAD_STRICT in the chart (#946 step 4 guards)', () => {
     const values = parse(read('deploy/helm/magnet/values.yaml')) as {
       services: Record<string, { env?: Record<string, string> }>;
     };
-    // One chart value feeds the three services (#946 step 5): no per-service entry in the defaults.
     for (const name of SERVICES) {
       expect(values.services[name]?.env?.['TEMPORAL_PAYLOAD_STRICT'], name).toBeUndefined();
     }

@@ -1,5 +1,3 @@
-//! Reset, and archived VMs: waking from cold storage or rebuilding.
-
 use std::time::Duration;
 
 use crate::common::{shared, Fixture, TimedFixture, USER};
@@ -15,10 +13,8 @@ use tonic::Code;
 use crate::wake_sleep::{recording_forgets, syncs, SYNC_DELAY};
 use crate::{reasons_of, row_of, states, SHORT_LEASE};
 
-/// How long the lifecycle uses an image digest it read before reading it again (seconds).
 const DIGEST_REFRESH_SECS: i64 = 60;
 
-/// A reset, an archive and a retire each replace or stop the guest, so each forgets it.
 #[tokio::test]
 async fn reset_archive_and_retire_forget_the_guest() {
     let (f, desktops) = recording_forgets(Fixture::new());
@@ -27,7 +23,6 @@ async fn reset_archive_and_retire_forget_the_guest() {
     assert_eq!(desktops.forgotten().len(), 2, "start, reset");
 
     let archived = archive(&f.lifecycle).await;
-    // Pause, hibernate, archive.
     assert_eq!(desktops.forgotten().len(), 5, "archive");
 
     let (f, desktops) = recording_forgets(Fixture::new());
@@ -47,8 +42,6 @@ async fn reset_archive_and_retire_forget_the_guest() {
     assert_ne!(archived.id, failed.id);
 }
 
-/// A reset of a RUNNING VM flushes the guest's filesystems before the driver rebuilds it, as
-/// the rebuild deletes its snapshot.
 #[tokio::test(start_paused = true)]
 async fn a_reset_of_a_running_vm_syncs_its_filesystems_first() {
     let (f, desktops) = recording_forgets(Fixture::new());
@@ -66,8 +59,6 @@ async fn a_reset_of_a_running_vm_syncs_its_filesystems_first() {
     assert_eq!(f.driver.count("reset"), 1);
 }
 
-/// A guest that is not running has nothing to flush: the reset of a PAUSED VM, and of a FAILED
-/// one (by the user or by `ensure_running`), syncs nothing.
 #[tokio::test]
 async fn a_reset_of_a_vm_that_is_not_running_does_not_sync() {
     let (f, desktops) = recording_forgets(Fixture::new());
@@ -90,7 +81,6 @@ async fn a_reset_of_a_vm_that_is_not_running_does_not_sync() {
     assert_eq!(syncs(&desktops), 1, "only the reset of the running VM");
 }
 
-/// A sync that fails is only logged: the reset goes on.
 #[tokio::test]
 async fn a_reset_goes_on_when_the_sync_fails() {
     let (f, desktops) = recording_forgets(Fixture::new());
@@ -104,9 +94,6 @@ async fn a_reset_goes_on_when_the_sync_fails() {
     assert_eq!(f.driver.count("reset"), 1);
 }
 
-/// The digest of a RUNNING VM's target image is read again at most every
-/// [`DIGEST_REFRESH_SECS`]: a rebuild is not noticed by every idle scan, but by the first one
-/// that long after the last read, and the move that follows forgets the guest.
 #[tokio::test]
 async fn a_rebuilt_image_under_a_running_vm_is_noticed_within_the_refresh() {
     let (f, desktops) = recording_forgets(Fixture::strict());
@@ -142,7 +129,6 @@ async fn reset_rebuilds_from_any_state_and_keeps_the_vm() {
     assert_eq!(row.id, first.id);
     assert_eq!(row.state, VmState::Running);
     assert_eq!(f.driver.count("reset"), 1);
-    // Hibernated -> starting (reset) -> running (started).
     let tail: Vec<_> = states(&f).into_iter().rev().take(2).collect();
     assert_eq!(
         tail,
@@ -153,7 +139,6 @@ async fn reset_rebuilds_from_any_state_and_keeps_the_vm() {
     );
 }
 
-/// Hibernates then archives the shared VM, as the idle loop's archive step does.
 async fn archive(lc: &Lifecycle) -> VmRow {
     lc.ensure_running(&shared(USER)).await.unwrap();
     lc.sleep(&shared(USER)).await.unwrap();
@@ -204,8 +189,6 @@ async fn reset_from_archived_still_rebuilds_and_keeps_the_vm() {
     assert_eq!(f.driver.count("restore_archived"), 0);
 }
 
-/// A wake from ARCHIVED whose driver call fails leaves the VM ARCHIVED (its volume is still in
-/// cold storage) and releases the claim: a retry wakes it, and reset is not kept busy.
 #[tokio::test]
 async fn a_failed_wake_from_archived_stays_archived_and_releases_its_claim() {
     let f = Fixture::new();
@@ -225,8 +208,6 @@ async fn a_failed_wake_from_archived_stays_archived_and_releases_its_claim() {
     assert_eq!(f.driver.count("restore_archived"), 2);
 }
 
-/// A wake from ARCHIVED hung past its deadline is abandoned: ARCHIVED cannot fail, so the VM
-/// stays ARCHIVED and only the claim is released.
 #[tokio::test(start_paused = true)]
 async fn a_wake_from_archived_past_its_deadline_stays_archived_and_releases_its_claim() {
     let f = TimedFixture::new();
@@ -242,8 +223,6 @@ async fn a_wake_from_archived_past_its_deadline_stays_archived_and_releases_its_
     assert_eq!(f.driver.count("restore_archived"), 0);
 }
 
-/// A wake from ARCHIVED whose holder loses its lease (a renewal committed unseen as it
-/// stopped) releases the claim on the row it renewed and leaves the VM ARCHIVED.
 #[tokio::test(start_paused = true)]
 async fn a_wake_from_archived_that_loses_its_lease_stays_archived_and_releases_its_claim() {
     let f = TimedFixture::with_claim_timeout(SHORT_LEASE);
@@ -254,7 +233,6 @@ async fn a_wake_from_archived_that_loses_its_lease_stays_archived_and_releases_i
     tokio::time::sleep(Duration::from_secs(1)).await;
     let claimed = row_of(&f.store);
     assert_eq!(claimed.pending.map(|p| p.op), Some(VmOp::Wake));
-    // The renewal at 4 s is lost; the one at 8 s lands but never answers; the stop at 9 s wins.
     f.store.fail_writes(Write::Claim, WriteFault::Lost, 1);
     tokio::time::sleep(Duration::from_secs(4)).await;
     f.store.fail_writes(Write::Claim, WriteFault::Hung, 1);
@@ -271,8 +249,6 @@ async fn a_wake_from_archived_that_loses_its_lease_stays_archived_and_releases_i
     );
 }
 
-/// An expired wake claim on an ARCHIVED VM (its holder died) is released, as the idle sweep
-/// does, and the wake is driven again.
 #[tokio::test]
 async fn an_expired_wake_claim_on_an_archived_vm_is_taken_over() {
     let f = Fixture::new();
@@ -291,9 +267,6 @@ async fn an_expired_wake_claim_on_an_archived_vm_is_taken_over() {
     assert_eq!(f.driver.count("restore_archived"), 1);
 }
 
-/// An ARCHIVED VM with nothing in cold storage (archived by an older release, without a driver
-/// call) answers `FAILED_PRECONDITION` (`vm_archive_missing`), stays ARCHIVED with no claim and
-/// boots nothing in its place; a reset brings it back.
 #[tokio::test]
 async fn an_archived_vm_with_nothing_archived_must_be_reset() {
     let f = Fixture::strict();

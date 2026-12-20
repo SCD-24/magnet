@@ -7,24 +7,18 @@ import { MembersTrigger } from './RoomMembersTrigger';
 import { RoomMembersPopover } from './RoomMembersPopover';
 import type { RoomMembership } from './useRoomMembership';
 
-/** Props of RoomMembersControl. */
 export interface RoomMembersControlProps {
   room: Room;
   detail: RoomDetail;
   agents: Agent[];
-  /** Agents that own a pending task in this room right now. */
   workingIds: readonly string[];
-  /** Agents whose 1:1 chat has unread replies. */
   unreadIds: ReadonlySet<string>;
   membership: RoomMembership;
   mobile: boolean;
-  /** Opens an agent's 1:1 chat. */
   onOpenAgent: (agentId: string) => void;
-  /** Opens the New agent modal. */
   onNewAgent?: () => void;
 }
 
-/** Open state of the popover: closes on Escape and on a press outside it (desktop). */
 function useOpen(mobile: boolean) {
   const [open, setOpen] = useState(false);
   const wrap = useRef<HTMLDivElement>(null);
@@ -51,7 +45,6 @@ function useOpen(mobile: boolean) {
   return { open, setOpen, wrap, trigger, close };
 }
 
-/** The member rows, the agents that could still be added and how many members are working. */
 function useMemberData(props: RoomMembersControlProps) {
   const { detail, agents, workingIds, unreadIds } = props;
   const views = memberViews({ detail, agents, workingIds, unreadIds });
@@ -70,7 +63,6 @@ function Announce({ text }: { text: string }) {
   );
 }
 
-/** The popover's props; choosing an agent or New agent closes it without taking focus back. */
 function popoverProps(props: RoomMembersControlProps, close: (restoreFocus: boolean) => void) {
   const { room, membership, mobile, onOpenAgent, onNewAgent } = props;
   const leave = (action: () => void): void => {
@@ -87,12 +79,6 @@ function popoverProps(props: RoomMembersControlProps, close: (restoreFocus: bool
   };
 }
 
-/**
- * The Members button of the room header with its popover (a bottom sheet on phones) and the
- * live region that announces the results of membership changes.
- * @param props - the room, its members and the callbacks.
- * @returns the control.
- */
 export function RoomMembersControl(props: RoomMembersControlProps) {
   const { open, setOpen, wrap, trigger, close } = useOpen(props.mobile);
   const { views, candidates, working } = useMemberData(props);

@@ -1,9 +1,7 @@
 import { z } from 'zod';
 
-/** Default HTTP port for event-ingestion. */
 export const DEFAULT_PORT = 4010;
 
-/** Default mTLS port of the channel-messages listener. */
 export const DEFAULT_CHANNEL_PORT = 4011;
 
 const REQUIRED_IN_PRODUCTION = [
@@ -17,12 +15,6 @@ const REQUIRED_IN_PRODUCTION = [
   'CHANNEL_TLS_CA',
 ] as const;
 
-/**
- * Environment schema for event-ingestion. OIDC_DISCOVERY_URL is optional everywhere (empty =
- * unset): a container-reachable realm URL used to fetch OIDC discovery; the token `iss` is
- * still checked against OIDC_ISSUER. In production OIDC_ISSUER and OIDC_DISCOVERY_URL must be
- * https:// (case-insensitive) unless OIDC_ALLOW_INSECURE_HTTP=1.
- */
 export const configSchema = z
   .object({
     PORT: z.coerce.number().int().min(0).default(DEFAULT_PORT),
@@ -48,7 +40,6 @@ export const configSchema = z
         ctx.addIssue({ code: 'custom', path: [key], message: `${key} is required in production` });
       }
     }
-    // Anything but https:// (HTTP://, scheme-less host:port) would build a plaintext client.
     if (c.REGISTRY_URL !== undefined && !c.REGISTRY_URL.startsWith('https://')) {
       ctx.addIssue({
         code: 'custom',
@@ -58,7 +49,6 @@ export const configSchema = z
     }
   })
   .superRefine((c, ctx) => {
-    // OIDC discovery and keys are fetched from these; plaintext only on a deliberate opt-in.
     if (process.env.NODE_ENV !== 'production') return;
     if (process.env.OIDC_ALLOW_INSECURE_HTTP === '1') return;
     for (const key of ['OIDC_ISSUER', 'OIDC_DISCOVERY_URL'] as const) {
@@ -73,5 +63,4 @@ export const configSchema = z
     }
   });
 
-/** Parsed event-ingestion configuration. */
 export type Config = z.output<typeof configSchema>;

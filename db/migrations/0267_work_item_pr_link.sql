@@ -1,39 +1,5 @@
--- Owning component: operational-store (ADR 0003 WP5b: an optional pull request link on a work item,
--- and the Guard's one lookup of it; additive, idempotent).
--- 1. runtime.work_item gains pr_repo_key (text) and pr_number (integer), both NULL or both set.
---    The key is the repository key as the Guard builds it (host[:port]/owner/repo), stored in
---    lower case: the folded form. A number is 1 to 2147483647. A partial index serves the Guard's
---    lookup. Existing rows keep both NULL; nothing is backfilled.
--- 2. runtime.work_item_json (0261) also shows the link, as 'pr' ({repo, number} or null).
--- 3. runtime.work_item_update (0262) takes `pr` ({repo, number} or null) besides `ref`. At least one
---    of the two is given; a field that is left out stays as it is. The rules of 0262 hold: the
---    owner only (work_item_not_allowed), not on a done item (work_item_done), expect_rev, taint
---    OR-ed from the caller (an item is never made clean), rev + 1 and a work_item.transitioned
---    event with refChanged true (the event has no link field; the recipients are those of a ref
---    change). A value equal to the stored one, ref and pr alike, changes nothing: no rev bump, no
---    event. An argument that is not accepted (a repo key that is not host/owner/repo, a number
---    outside 1 to 2147483647, an extra key) is work_item_invalid.
--- 4. policy.work_item_pr_refs(p_repo_key, p_number): the pinned refs of the user's linked items, for
---    the Policy Guard's merge check. The Guard's role has no read on runtime.work_item, so it gets
---    this one answer instead, as for policy.run_request (0230): SECURITY DEFINER owned by
---    runtime_owner, a pinned search_path, EXECUTE revoked from PUBLIC and granted to policy_owner
---    only. runtime_owner's policy on the table is tenant isolation and is FORCEd, and the function
---    also filters on app.user_id itself; with no user set it returns no row. It returns one row per
---    item of that user that is linked to the repository (compared in lower case) and number, is not
---    done and has a pinned git_commit ref: the ref's value. An item with no pinned ref, a done item
---    and another tenant's item give no row. The Guard reads no other column.
--- 5. The seeded `work_item` tool (0264) takes `pr` on its update action, and its description says
---    so, as 0266 changes the `computer` row: the row then equals the `work_item` entry of
---    FIRST_PARTY_TOOL_SEEDS in packages/api-contract/src/first-party-tools-work-item.ts. Risk
---    classes and the tool description are unchanged; no grant and no agent definition changes.
---    FORCE is lifted for the update, with the system user id set, and the immutability trigger
---    only for the update; both are restored in this same transaction.
--- Deploy: the ALTER takes a short lock on runtime.work_item (new nullable columns, no default, no
--- rewrite); lock_timeout is 5s and on a timeout nothing has changed, so run the migration again.
--- Forward-only: a defect is fixed by a later migration.
 SET LOCAL lock_timeout = '5s';
 
--- 1. Columns, checks, index.
 ALTER TABLE runtime.work_item
   ADD COLUMN IF NOT EXISTS pr_repo_key text,
   ADD COLUMN IF NOT EXISTS pr_number integer;
@@ -60,8 +26,6 @@ CREATE INDEX IF NOT EXISTS work_item_pr_idx
   ON runtime.work_item (user_id, pr_repo_key, pr_number)
   WHERE pr_repo_key IS NOT NULL AND state <> 'done';
 
--- Argument check of a `pr` value: an object with exactly repo (a host/owner/repo key of at most 300
--- characters, no trailing .git) and number (a JSON integer from 1 to 2147483647). Never NULL.
 CREATE OR REPLACE FUNCTION runtime.work_pr_arg_ok(p jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path = pg_catalog, runtime AS $$
   SELECT coalesce(runtime.work_args_ok(p, ARRAY['repo', 'number'])
@@ -75,7 +39,6 @@ $$;
 ALTER FUNCTION runtime.work_pr_arg_ok(jsonb) OWNER TO runtime_owner;
 REVOKE ALL ON FUNCTION runtime.work_pr_arg_ok(jsonb) FROM PUBLIC;
 
--- 2. The item as the tool shows it: 0261 with the link added.
 CREATE OR REPLACE FUNCTION runtime.work_item_json(p_item runtime.work_item, p_fact_limit integer)
 RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public AS $$
   SELECT jsonb_build_object(
@@ -107,7 +70,6 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path = pg_catalog, runtime, public 
       ORDER BY f.at DESC, f.id DESC LIMIT greatest(p_fact_limit, 0)) s), '[]'::jsonb))
 $$;
 
--- 3. work_item_update {item, ref?, pr?, expect_rev?} -> {item}; 0262 with `pr` added.
 CREATE OR REPLACE FUNCTION runtime.work_item_update(
   p_task_id public.ulid, p_args jsonb, p_tainted boolean)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
@@ -164,7 +126,6 @@ BEGIN
   RETURN jsonb_build_object('item', runtime.work_item_json(v_item, 0));
 END $$;
 
--- 4. The Guard's lookup, as policy.run_request (0230).
 DROP FUNCTION IF EXISTS policy.work_item_pr_refs(text, integer);
 
 CREATE FUNCTION policy.work_item_pr_refs(p_repo_key text, p_number integer)
@@ -188,7 +149,6 @@ REVOKE CREATE ON SCHEMA policy FROM runtime_owner;
 REVOKE EXECUTE ON FUNCTION policy.work_item_pr_refs(text, integer) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION policy.work_item_pr_refs(text, integer) TO policy_owner;
 
--- 5. The seeded schema of the work_item tool.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

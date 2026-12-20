@@ -11,13 +11,11 @@ const sentence = (i: number): string => `Sentence number ${i} talks about topic 
 const prose = (sentences: number): string =>
   Array.from({ length: sentences }, (_, i) => sentence(i)).join(' ');
 
-/** Longest suffix of `a` that is also a prefix of `b`. */
 const sharedEdge = (a: string, b: string): number => {
   for (let n = Math.min(a.length, b.length); n > 0; n--) if (a.endsWith(b.slice(0, n))) return n;
   return 0;
 };
 
-/** True when the string has no lone surrogate. */
 const wellFormed = (s: string): boolean =>
   !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(s);
 

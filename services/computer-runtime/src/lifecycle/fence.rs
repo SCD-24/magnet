@@ -1,8 +1,3 @@
-//! The final write of a leased driver call, and what happens when it does not land (see the
-//! policy in the `lifecycle` module doc). A holder stops at its own `held_until` (less a
-//! margin), so a claim expires only when its holder is dead, hung, or has itself stopped; a
-//! final write that finds the row moved on comes from such a holder.
-
 use tonic::Status;
 
 use crate::driver::DriverError;
@@ -11,18 +6,11 @@ use crate::store::{Pending, StoreError, VmOp, VmRow};
 
 use super::{conflict, driver_status, Lifecycle, MAX_ATTEMPTS};
 
-/// Event reason of a VM failed because a driver call passed its deadline.
 pub(crate) const REASON_DRIVER_TIMEOUT: &str = "driver_timeout";
-/// Event reason of a VM failed because a driver call succeeded after its lease lapsed, or was
-/// stopped mid-way because its holder could no longer hold the lease.
 pub(crate) const REASON_DIVERGED: &str = "diverged";
-/// Status message of a driver call stopped because its holder could no longer hold the lease.
 pub(crate) const LEASE_LOST: &str = "lease_lost";
-/// Status message of a wake from ARCHIVED that found nothing in cold storage: reset the VM.
 pub(crate) const ARCHIVE_MISSING: &str = "vm_archive_missing";
 
-/// The final write of a driver call that succeeded: the state reached, the event reason, and
-/// whether it counts as activity.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Settle {
     pub(super) to: VmState,
@@ -31,10 +19,6 @@ pub(super) struct Settle {
 }
 
 impl Lifecycle {
-    /// Records a driver failure as FAILED (best effort) and returns the status to report. A
-    /// later version carrying one of the renewals `sent` by this holder that it never saw land
-    /// is still ours, and is failed instead. From a state with no FAILED edge (ARCHIVED: the
-    /// volume is still in cold storage) the state is kept and only the claim is released.
     pub(super) async fn mark_failed(
         &self,
         row: &VmRow,
@@ -49,10 +33,6 @@ impl Lifecycle {
         status
     }
 
-    /// A wake from ARCHIVED whose restore from cold storage landed (the archive copy is
-    /// discarded and a VMM runs) but whose daemon then never answered: ARCHIVED no longer
-    /// describes the machine, so the VM is failed like any other ready failure (its event
-    /// records ARCHIVED to FAILED), for Retire to stop its VMM or reset to rebuild it.
     pub(super) async fn fail_restored(
         &self,
         row: &VmRow,
@@ -63,8 +43,6 @@ impl Lifecycle {
         driver_status(cause)
     }
 
-    /// Moves `row` to FAILED (`to`) and releases the claim (best effort), on a later version
-    /// instead when it carries one of the renewals `sent` by this holder that it never saw land.
     async fn record_failed(&self, row: &VmRow, to: VmState, sent: &[Pending]) {
         let mut row = row.clone();
         for _ in 0..MAX_ATTEMPTS {
@@ -94,10 +72,6 @@ impl Lifecycle {
         }
     }
 
-    /// A wake from ARCHIVED found nothing in cold storage (an archive made without a driver
-    /// call, by an older release): releases the claim, keeps the VM ARCHIVED and answers
-    /// `FAILED_PRECONDITION` (`vm_archive_missing`), so the caller resets it. Never boots a
-    /// fresh volume in its place.
     pub(super) async fn archive_missing(
         &self,
         ours: &VmRow,
@@ -109,11 +83,6 @@ impl Lifecycle {
         Status::failed_precondition(ARCHIVE_MISSING)
     }
 
-    /// Settles `ours`, whose `op` just succeeded on the driver: moves it to `s.to` and releases
-    /// the claim in one write. A later version carrying one of the renewals `sent` by this
-    /// holder that it never saw land is still ours, and is settled instead. `Ok(Some)` when
-    /// that landed; `Ok(None)` when the row moved on (the lease lapsed), after failing it as
-    /// `diverged` where that applies.
     pub(super) async fn settle(
         &self,
         ours: &VmRow,
@@ -124,13 +93,6 @@ impl Lifecycle {
         self.finish(ours, op, s, Some(REASON_DIVERGED), sent).await
     }
 
-    /// Abandons `ours`, whose `op` passed its deadline: fails the VM (`driver_timeout`) and
-    /// releases the claim in one write, on a later version instead when it carries one of the
-    /// renewals `sent` by this holder that it never saw land. Returns the status to report.
-    ///
-    /// The abandoned call is only dropped here. The driver must kill the VMM process when its
-    /// call is dropped (the Firecracker driver does, through its `OpGuard`): an effect that
-    /// lands after abandonment cannot be fenced without driver-side support.
     pub(super) async fn abandon(&self, ours: &VmRow, op: VmOp, sent: &[Pending]) -> Status {
         tracing::error!(vm_id = %ours.id, op = op.as_str(), "vm driver call passed its deadline: abandoned");
         let status = Status::unavailable(REASON_DRIVER_TIMEOUT);
@@ -154,17 +116,6 @@ impl Lifecycle {
         status
     }
 
-    /// Ends `ours`, whose `op` was dropped because the holder could no longer hold its lease
-    /// (`Fault::LeaseLost`). The call stopped mid-way, so the machine may not be where the row
-    /// says: while the row is still ours it is failed (`diverged`) and the claim released in
-    /// one write. The row is still ours when it is `ours`, or a later version in the same state
-    /// whose claim is one of the renewals `sent` by this holder that it never saw land (one
-    /// committed as the holder stopped): that version is failed and released instead. Only a
-    /// row with a claim this holder never sent has moved on: the holder stopped before anyone
-    /// could take its claim over, so the newer row is left as it is. Answers `ABORTED`
-    /// (`lease_lost`).
-    ///
-    /// As with `abandon`, the driver must stop the VMM operation when the call is dropped.
     pub(super) async fn lease_lost(&self, ours: &VmRow, op: VmOp, sent: &[Pending]) -> Status {
         let status = Status::aborted(LEASE_LOST);
         let Ok(to) = next(Some(ours.state), Transition::Fail) else {
@@ -184,15 +135,6 @@ impl Lifecycle {
         status
     }
 
-    /// Writes `s` over the claim this holder owns on `ours` (CAS on its version). A write that
-    /// failed is retried while the stored version is still ours, so the claim is never left
-    /// behind by a write that did not land; a failed write whose re-read finds exactly the row
-    /// it meant to write (version one above ours, state `s.to`, no claim) landed, and counts as
-    /// written. A re-read row in `ours`'s state whose claim is one of `sent` (renewals of this
-    /// holder that landed unseen) is still ours: the write is retried on its version. When the
-    /// row moved on, it is handed to `diverged` with `lost_reason` (left as is when `None`) and
-    /// the call answers `Ok(None)`. After `MAX_ATTEMPTS` failed writes the last error is
-    /// returned; the claim then expires and the sweep fails the VM (`timeout`).
     async fn finish(
         &self,
         ours: &VmRow,
@@ -220,9 +162,7 @@ impl Lifecycle {
                 }
             };
             match self.store.get_by_id(&ours.user_id, &ours.id).await {
-                // Still ours: the write did not land. Write it again.
                 Ok(Some(current)) if current.version == ours.version => {}
-                // The failed write landed; only its reply was lost.
                 Ok(Some(current))
                     if erred
                         && current.version == ours.version + 1
@@ -231,7 +171,6 @@ impl Lifecycle {
                 {
                     return Ok(Some(current));
                 }
-                // A renewal this holder sent landed unseen: the row is still ours.
                 Ok(Some(current)) if still_ours(ours, &current, sent) => {
                     adopted = Some(current);
                 }
@@ -261,10 +200,6 @@ impl Lifecycle {
         Err(last)
     }
 
-    /// Releases the claim this holder owns on `ours` (CAS on its version), leaving the state as
-    /// it is. When the CAS misses and the re-read row is still ours (a later version carrying
-    /// one of the renewals `sent` by this holder that it never saw land), the release is
-    /// written on that version instead. `Ok(None)` when the row moved on.
     pub(super) async fn release(
         &self,
         ours: &VmRow,
@@ -283,8 +218,6 @@ impl Lifecycle {
         Ok(None)
     }
 
-    /// [`Self::release`], logging instead of returning a failure: for a caller that already
-    /// has the status to report.
     pub(super) async fn release_logged(&self, ours: &VmRow, sent: &[Pending]) {
         match self.release(ours, sent).await {
             Ok(Some(_)) => {}
@@ -293,9 +226,6 @@ impl Lifecycle {
         }
     }
 
-    /// Re-reads `ours` after a write on it missed, and returns the row when it is still ours:
-    /// a later version carrying one of the renewals `sent` by this holder that it never saw
-    /// land. `Ok(None)` when it moved on (never re-read when nothing was `sent` unseen).
     pub(super) async fn adopt(
         &self,
         ours: &VmRow,
@@ -308,10 +238,6 @@ impl Lifecycle {
         Ok(current.filter(|current| still_ours(ours, current, sent)))
     }
 
-    /// A driver call's final write lost: the row moved on while the call ran, so the machine
-    /// may not be where the row says. Logs it and, unless the VM is already FAILED or another
-    /// claim is live, fails it with `reason` (only a reset, which rebuilds the machine from its
-    /// image from any state, recovers it). Never drives the machine.
     async fn diverged(&self, mut current: VmRow, op: VmOp, reason: &'static str) {
         tracing::warn!(
             vm_id = %current.id,
@@ -353,9 +279,6 @@ impl Lifecycle {
     }
 }
 
-/// Whether `current`, re-read after a write on `ours` missed, is still this holder's row: a
-/// later version in the same state whose claim is one of the renewals `sent` by this holder
-/// that it never saw land.
 fn still_ours(ours: &VmRow, current: &VmRow, sent: &[Pending]) -> bool {
     current.version > ours.version
         && current.state == ours.state

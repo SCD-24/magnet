@@ -1,9 +1,3 @@
-/**
- * Pinned knowledge: a snapshot of a text a user pins to an agent, from a shared file (its text or
- * its PDF text) or typed in, stored whole in memory.agent_pin and changed only by the user. A pin
- * is untrusted until the user marks it trusted, and untrusted again when a refresh changes its
- * text. Pins are not indexed. No pin text is ever logged.
- */
 import type { Readable } from 'node:stream';
 import { Code, ConnectError } from '@connectrpc/connect';
 import {
@@ -31,12 +25,9 @@ import type { FileKind } from './file-text.js';
 import { pdfText } from './pdf-text.js';
 import type { PdfText } from './pdf-text.js';
 
-/** Extracts the text of a PDF; pdfText (a child process) unless a test replaces it. */
 export type PdfExtract = (bytes: Uint8Array) => Promise<PdfText>;
-/** What a pin is taken from: a shared file by its path, or a typed-in text with its title. */
 export type PinSource = { path: string } | { title: string; text: string };
 
-/** The fields of platform.v1.Pin; sourcePath '' means a typed-in text. */
 export interface PinMsg {
   id: string;
   title: string;
@@ -47,14 +38,12 @@ export interface PinMsg {
   pinnedAt: string;
 }
 
-/** The fields of platform.v1.Pins. */
 export interface PinsMsg {
   pins: PinMsg[];
   usedChars: number;
   maxChars: number;
 }
 
-/** One pin as it goes into the prompt (platform.v1.PinnedDoc). */
 export interface PinnedDocMsg {
   title: string;
   text: string;
@@ -79,7 +68,6 @@ interface FileRow {
   sha256: string;
 }
 
-/** The text a pin holds and where it came from. */
 interface Snapshot {
   title: string;
   text: string;
@@ -94,7 +82,6 @@ const HTTP_NOT_FOUND = 404;
 const NO_HEAD = new Uint8Array();
 const LIMITS = DEFAULT_FILE_TEXT_LIMITS;
 
-/** The Connect code each pin refusal is answered with. */
 const PIN_CODES: Record<PinErrorCode, Code> = {
   pin_limit: Code.ResourceExhausted,
   pin_too_large: Code.InvalidArgument,
@@ -126,67 +113,38 @@ const REFRESH_SQL = `UPDATE memory.agent_pin
 const PINNED_SQL = `SELECT title, content, trusted FROM memory.agent_pin
   WHERE agent_id = $1 ORDER BY created_at, id`;
 
-/**
- * The error of a pin refusal; its message is the code alone.
- * @param code - one of PIN_ERROR_CODES.
- * @returns the error.
- */
 export function pinError(code: PinErrorCode): ConnectError {
   return new ConnectError(code, PIN_CODES[code]);
 }
 
-/** The message of a pin row. */
 function toPin(r: PinRow): PinMsg {
   const { id, title, chars, trusted, changed } = r;
   const sourcePath = r.source_path ?? '';
   return { id, title, sourcePath, chars, trusted, changed, pinnedAt: r.created_at.toISOString() };
 }
 
-/** The pins of `agentId`, or the one pin `pinId`, oldest first. */
 async function pinRows(c: pg.ClientBase, agentId: string, pinId: string | null): Promise<PinRow[]> {
   return (await c.query<PinRow>(PIN_SQL, [agentId, pinId])).rows;
 }
 
-/**
- * One pin of the agent.
- * @param c - client inside withUserContext of the pin's user.
- * @param agentId - the agent.
- * @param pinId - the pin.
- * @returns the pin.
- * @throws ConnectError pin_not_found when it is not one of the agent's pins.
- */
 export async function pinOf(c: pg.ClientBase, agentId: string, pinId: string): Promise<PinMsg> {
   const row = (await pinRows(c, agentId, pinId))[0];
   if (row === undefined) throw pinError('pin_not_found');
   return toPin(row);
 }
 
-/**
- * The agent's pins oldest first, each with whether its source file changed (its sha256 differs
- * from the snapshot's, or the file is gone), and the characters they use and may use.
- * @param c - client inside withUserContext of the pins' user.
- * @param agentId - the agent.
- * @returns the Pins fields.
- */
 export async function listPins(c: pg.ClientBase, agentId: string): Promise<PinsMsg> {
   const pins = (await pinRows(c, agentId, null)).map(toPin);
   const usedChars = pins.reduce((sum, p) => sum + p.chars, 0);
   return { pins, usedChars, maxChars: PIN_MAX_CHARS_TOTAL };
 }
 
-/**
- * The agent's pins as they go into the prompt, in creation order; an untrusted pin is tainted.
- * @param c - client inside withUserContext of the pins' user.
- * @param agentId - the agent.
- * @returns title, text and taint of each pin.
- */
 export async function pinnedFor(c: pg.ClientBase, agentId: string): Promise<PinnedDocMsg[]> {
   type Row = { title: string; content: string; trusted: boolean };
   const { rows } = await c.query<Row>(PINNED_SQL, [agentId]);
   return rows.map((r) => ({ title: r.title, text: r.content, tainted: !r.trusted }));
 }
 
-/** Refuses a path outside 1..PIN_PATH_MAX, under uploads/ or under another agent's folder. */
 function checkPath(path: string, agentId: string): void {
   if (path.length === 0 || path.length > PIN_PATH_MAX) {
     throw invalidArgument(`path must be 1 to ${PIN_PATH_MAX} characters`);
@@ -196,14 +154,12 @@ function checkPath(path: string, agentId: string): void {
   if (folder !== undefined && folder !== agentId) throw pinError('pin_source_missing');
 }
 
-/** The refusal of a failed object-store read: 403 and 404 mean the file is gone. */
 function storeFailure(e: unknown): ConnectError {
   const status = e instanceof ObjectStoreError ? e.status : undefined;
   if (status === HTTP_FORBIDDEN || status === HTTP_NOT_FOUND) return pinError('pin_source_missing');
   return new ConnectError('object_store_unavailable', Code.Unavailable);
 }
 
-/** At most `limit` + 1 bytes of the object; the stream is destroyed once they are read. */
 async function fetchCapped(store: SharedFilesStore, key: string, limit: number): Promise<Buffer> {
   let stream: Readable;
   try {
@@ -227,7 +183,6 @@ async function fetchCapped(store: SharedFilesStore, key: string, limit: number):
   return Buffer.concat(chunks).subarray(0, limit + 1);
 }
 
-/** The text of the bytes; a PDF only through `pdf`, never parsed in this process. */
 async function extract(bytes: Uint8Array, kind: FileKind, pdf: PdfExtract): Promise<string> {
   if (kind === 'pdf') {
     const out = await pdf(bytes);
@@ -239,11 +194,6 @@ async function extract(bytes: Uint8Array, kind: FileKind, pdf: PdfExtract): Prom
   throw pinError(out.skipped === 'too_large' ? 'pin_too_large' : 'pin_unreadable');
 }
 
-/**
- * The text of a file row within the byte cap of its kind. The kind is known before the read from
- * the media type and the name; a file read as text whose bytes turn out to be a PDF is still held
- * to the text cap.
- */
 async function readText(store: SharedFilesStore, pdf: PdfExtract, row: FileRow): Promise<string> {
   const named = kindOf(row.content_type, row.path, NO_HEAD) === 'pdf';
   const limit = named ? LIMITS.maxPdfBytes : LIMITS.maxTextBytes;
@@ -254,7 +204,6 @@ async function readText(store: SharedFilesStore, pdf: PdfExtract, row: FileRow):
   return extract(bytes, kind, pdf);
 }
 
-/** Normalised text within 1..PIN_MAX_CHARS_EACH; `empty` is thrown for no text. */
 function bounded(text: string, empty: () => ConnectError): string {
   const body = normalise(text);
   if (body.trim() === '') throw empty();
@@ -262,22 +211,16 @@ function bounded(text: string, empty: () => ConnectError): string {
   return body;
 }
 
-/** A file's last path segment, cut to the longest title. */
 function titleOf(path: string): string {
   const name = path.slice(path.lastIndexOf('/') + 1) || path;
   return name.slice(0, safeCut(name, PIN_TITLE_MAX));
 }
 
-/** The object-store reader and PDF extractor a file pin uses. */
 interface Reader {
   store: SharedFilesStore | undefined;
   pdf: PdfExtract;
 }
 
-/**
- * The snapshot of a shared file of the user. The row, read under the user's RLS, is the only
- * source of the object key; a key that is not one of the user's is refused before any fetch.
- */
 async function fileSnapshot(
   pool: pg.Pool,
   reader: Reader,
@@ -297,7 +240,6 @@ async function fileSnapshot(
   return { title: titleOf(path), text, sourcePath: path, sha256: row.sha256 };
 }
 
-/** The snapshot of a typed-in text with its title. */
 function typedSnapshot(title: string, text: string): Snapshot {
   if (title.trim() === '' || title.length > PIN_TITLE_MAX || title.includes('\u0000')) {
     throw invalidArgument(`title must be 1 to ${PIN_TITLE_MAX} characters`);
@@ -306,10 +248,6 @@ function typedSnapshot(title: string, text: string): Snapshot {
   return { title, text: body, sourcePath: null, sha256: null };
 }
 
-/**
- * Takes the agent's pin lock and refuses pin_limit when `chars` more characters (and one more
- * pin when `addsPin`) would pass the per-agent caps. Pin `exceptId` is not counted.
- */
 async function checkRoom(
   c: pg.ClientBase,
   agentId: string,
@@ -325,20 +263,6 @@ async function checkRoom(
   }
 }
 
-/**
- * Pin a shared file or a typed-in text to an agent, untrusted. A file is read outside any
- * transaction; the caps are checked and the pin inserted in one transaction under the agent's
- * pin lock, so of two creates that do not both fit exactly one wins.
- * @param pool - pg pool; every statement runs in withUserContext(userId).
- * @param store - the object store of shared files; undefined when none is configured.
- * @param userId - the user.
- * @param agentId - the agent.
- * @param source - `{path}` of a shared file, or `{title, text}`.
- * @param pdf - the PDF extractor; tests replace it.
- * @returns the new pin.
- * @throws ConnectError pin_limit, pin_too_large, pin_source_missing, pin_unreadable, or
- *   InvalidArgument for a bad path, title or text.
- */
 export async function createPin(
   pool: pg.Pool,
   store: SharedFilesStore | undefined,
@@ -361,19 +285,6 @@ export async function createPin(
   });
 }
 
-/**
- * Replace a file pin's snapshot with the file's current text, keeping its id. The pin becomes
- * untrusted whenever its text changes.
- * @param pool - pg pool; every statement runs in withUserContext(userId).
- * @param store - the object store of shared files; undefined when none is configured.
- * @param userId - the user.
- * @param agentId - the agent.
- * @param pinId - the pin.
- * @param pdf - the PDF extractor; tests replace it.
- * @returns the refreshed pin.
- * @throws ConnectError pin_not_found, pin_source_missing (also for a typed-in pin), pin_limit,
- *   pin_too_large or pin_unreadable.
- */
 export async function refreshPin(
   pool: pg.Pool,
   store: SharedFilesStore | undefined,

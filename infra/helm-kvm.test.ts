@@ -5,12 +5,6 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse, parseAllDocuments } from 'yaml';
 
-/**
- * Kubernetes install: with computer.vmDriver=firecracker the computer-runtime pod is tied to KVM nodes (computer.kvm:
- * nodeSelector, tolerations, device-plugin resource) and the render fails (G6) when nothing would do that. These tests
- * only read `helm template` output and the chart files; no pod is scheduled. The chart still gives the pod none of the
- * privileges, the jailer or the VM image directory the Firecracker driver needs, and the docs must say so.
- */
 const root = fileURLToPath(new URL('..', import.meta.url));
 const chart = join(root, 'deploy/helm/magnet');
 const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
@@ -18,7 +12,6 @@ const read = (rel: string): string => readFileSync(join(root, rel), 'utf8');
 const helmAvailable =
   spawnSync('helm', ['version', '--short'], { encoding: 'utf8' }).status === 0 &&
   existsSync(join(chart, 'charts'));
-// CI must render the chart; the no-skipped-tests gate would otherwise only notice a skip.
 const helmRequired = process.env['CI'] === 'true';
 const itHelm = helmAvailable || helmRequired ? it : it.skip;
 
@@ -116,7 +109,6 @@ describe('computer.kvm defaults and schema (static)', () => {
       /Not provided yet, so computer tools still do not work from this chart alone/,
     );
     expect(readme).toMatch(/privileges[^.]*jailer[^.]*image directory/);
-    // NOTES.txt is printed only by install/upgrade against a cluster, so it is checked as text.
     const notes = read('deploy/helm/magnet/templates/NOTES.txt');
     expect(notes).toContain('KVM NODES REQUIRED');
     expect(notes).toContain(
@@ -155,7 +147,6 @@ describe('computer.kvm rendering (helm template)', () => {
     expect(pod.nodeSelector).toEqual({ 'magnet.dev/kvm': 'true' });
     expect(pod.tolerations).toBeUndefined();
     expect(JSON.stringify(pod.containers)).not.toMatch(/kvm/);
-    // Only that one Deployment is pinned.
     for (const [name, other] of all) {
       if (name.endsWith('computer-runtime')) continue;
       expect(JSON.stringify(other), name).not.toMatch(/magnet\.dev\/kvm/);
@@ -163,7 +154,6 @@ describe('computer.kvm rendering (helm template)', () => {
   });
 
   itHelm('renders the tolerations and a custom selector', () => {
-    // A map set on top of the default merges with it: the label stays, the new key is added.
     const pod = runtime(
       pods(
         ...FIRECRACKER,

@@ -1,12 +1,3 @@
--- Owning component: operational-store (schema tools; in-place update of one seeded row, idempotent).
--- `computer` gains action `install_packages` (input: packages, 1..10 Debian package names, unique):
--- the VM installs them with apt after the user approves; its risk class is write-irreversible. The
--- row then equals the `computer` entry of FIRST_PARTY_TOOL_SEEDS in
--- packages/api-contract/src/first-party-tools.ts. As 0073 does for `computer`, the immutability
--- trigger is lifted only for this update and restored in the same transaction (one transaction per
--- migration file); unlike 0073, risk_classes changes too. As in 0066 and 0073, the migrator is
--- subject to FORCE ROW LEVEL SECURITY, so FORCE is lifted for the update, with the system user id
--- set, and restored below.
 ALTER TABLE tools.tool_version NO FORCE ROW LEVEL SECURITY;
 SELECT set_config('app.user_id', '00000000000000000000000000', true);
 

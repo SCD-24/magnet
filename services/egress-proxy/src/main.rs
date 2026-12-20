@@ -1,5 +1,3 @@
-//! Egress Proxy binary: health endpoint plus the mTLS `KeyDistribution` gRPC server.
-
 use std::collections::HashSet;
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -18,18 +16,13 @@ use service_kit::mtls::MtlsConfig;
 use token_verify::keys::{KeyPublisher, KeyState};
 use tokio::net::TcpListener;
 
-/// Service name reported by the health endpoint.
 const SERVICE_NAME: &str = "egress-proxy";
-/// Default health HTTP port.
 const DEFAULT_PORT: u16 = 4210;
-/// Default gRPC port.
 const DEFAULT_GRPC_PORT: u16 = 4211;
-/// Env prefix for `EGRESS_TLS_*` mTLS material.
 const TLS_ENV_PREFIX: &str = "EGRESS";
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // First: every TLS config below, and tonic, take the process default provider.
     service_kit::tls_provider::install_default()?;
     service_kit::init_tracing_from_env(SERVICE_NAME);
     let port = service_kit::env_or("PORT", DEFAULT_PORT);
@@ -41,7 +34,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let allow_raw = std::env::var(ALLOWLIST_ENV).unwrap_or_default();
     let mut config = ProxyConfig::from_env()?;
     let vault = VaultStore::from_env();
-    // The per-service token has a finite TTL (#819); the handle keeps it renewed until main returns.
     let _renewal = vault.as_ref().map(VaultStore::spawn_renewal);
     if vault.is_none() && config.disable_interception() {
         tracing::warn!(
@@ -90,9 +82,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Guest-VM listener: only enabled when `EGRESS_VM_PROXY_PORT` is set. It must
-/// never be published outside the host's VM network. Unusable mTLS material
-/// stops the service here.
 async fn spawn_vm_listener(
     port: u16,
     state: Arc<ProxyState>,
@@ -105,10 +94,6 @@ async fn spawn_vm_listener(
     Ok(())
 }
 
-/// The Guard client: a shadow checker or the enforcing gate, by mode, plus the
-/// development gate, which is on wherever there is a client. `off` builds no
-/// client and needs no Guard URL, so it never touches the Guard. The client is
-/// returned for the mode report, which only the shadow and enforce modes send.
 fn wire_gate(
     vm: &mut VmConfig,
     tls: &MtlsConfig,
@@ -132,7 +117,6 @@ fn wire_gate(
     Ok(Some(backend))
 }
 
-/// One start-up line: whether the development rules are on and, when off, why.
 fn log_dev_rules(vm: &VmConfig) {
     match vm.dev_rules_off_reason() {
         None => tracing::info!(on = true, "egress.dev_rules"),
@@ -140,14 +124,12 @@ fn log_dev_rules(vm: &VmConfig) {
     }
 }
 
-/// Sorted, comma-joined entries of an allowlist, for one log field.
 fn sorted_entries(entries: &HashSet<String>) -> String {
     let mut sorted: Vec<&str> = entries.iter().map(String::as_str).collect();
     sorted.sort_unstable();
     sorted.join(",")
 }
 
-/// Private destinations weaken the public-only guarantee: always make them visible.
 fn log_private_allowlist(config: &ProxyConfig) {
     if config.private_allowlist.is_empty() {
         return;
@@ -156,7 +138,6 @@ fn log_private_allowlist(config: &ProxyConfig) {
     tracing::warn!(entries = %entries, "egress.private_allowlist");
 }
 
-/// Same visibility for the guest-VM path's private destinations.
 fn log_vm_private_allowlist(config: &ProxyConfig) {
     if config.vm_private_allowlist.is_empty() {
         return;

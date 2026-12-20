@@ -1,49 +1,32 @@
 import type { Logger } from '@magnet/service-kit';
 import { createBackoff } from './backoff.js';
 
-/** First reconnect delay, ms. */
 export const RECONNECT_BASE_MS = 500;
-/** Reconnect delay cap, ms. */
 export const RECONNECT_MAX_MS = 30_000;
-/** Interval of the safety wake that runs without a notification, ms: a missed NOTIFY cannot strand an event longer. */
 export const SAFETY_WAKE_MS = 60_000;
 
-/** A notification as pg delivers it; only the payload is read. */
 export interface ListenNotification {
   payload?: string | undefined;
 }
 
-/** Dedicated LISTEN connection surface (satisfied by pg.Client). */
 export interface ListenClient {
   query(sql: string): Promise<unknown>;
   on(event: string, listener: (message?: ListenNotification) => void): unknown;
   end(): Promise<void>;
 }
 
-/** Dependencies of the listener. */
 export interface ListenerDeps {
   factory: () => Promise<ListenClient>;
-  /**
-   * Called on every notification that names one of `types` or names no type, after each
-   * (re)connect, and every SAFETY_WAKE_MS.
-   */
   onWake: () => Promise<void>;
   logger: Logger;
-  /** Event types the woken drain reads; unset wakes on every notification. */
   types?: readonly string[];
 }
 
-/** Listener controls. */
 export interface Listener {
   start(): Promise<void>;
   stop(): Promise<void>;
 }
 
-/**
- * The event type an event_log notification names.
- * @param payload - the NOTIFY payload (JSON with id, user_id and, since 0145, type).
- * @returns the type, or undefined when the payload names none or is unreadable.
- */
 export function notifiedType(payload: string | undefined): string | undefined {
   try {
     const body: unknown = JSON.parse(payload ?? '');
@@ -55,14 +38,12 @@ export function notifiedType(payload: string | undefined): string | undefined {
   }
 }
 
-/** Whether a notification wakes: no type filter, an untyped notification, or a listed type. */
 function wakes(types: ReadonlySet<string> | undefined, message?: ListenNotification): boolean {
   if (types === undefined) return true;
   const type = notifiedType(message?.payload);
   return type === undefined || types.has(type);
 }
 
-/** The notification handler: wakes unless the notification names a type outside `deps.types`. */
 function notifyHandler(deps: ListenerDeps): (message?: ListenNotification) => void {
   const types = deps.types === undefined ? undefined : new Set(deps.types);
   return (message) => {
@@ -85,7 +66,6 @@ function attach(
   next.on('end', onLost);
 }
 
-/** A repeating safety wake; unref'd so it never keeps the process alive. */
 function createSafetyWake(onWake: () => Promise<void>): { start(): void; stop(): void } {
   let timer: NodeJS.Timeout | undefined;
   return {
@@ -100,12 +80,6 @@ function createSafetyWake(onWake: () => Promise<void>): { start(): void; stop():
   };
 }
 
-/**
- * LISTEN on the event_log channel with capped exponential reconnect backoff, plus a safety wake
- * every SAFETY_WAKE_MS.
- * @param deps - client factory, wake callback, logger and the optional type filter.
- * @returns start/stop controls.
- */
 export function createListener(deps: ListenerDeps): Listener {
   let client: ListenClient | undefined;
   const onNotify = notifyHandler(deps);

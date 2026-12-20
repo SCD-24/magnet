@@ -1,8 +1,3 @@
-//! Programs started again after a cold boot: every recorded program of the VM comes back without a
-//! new decision, at most `RESTART_CAP` times per window, its keep-awake time with it, and each agent
-//! gets one `computer.programs_restored` event. A warm resume replays nothing: its programs never
-//! died.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,13 +25,11 @@ fn web() -> Value {
     json!({ "name": "web", "command": WEB })
 }
 
-/// Resets the shared VM and waits for the replay of its programs.
 async fn reset(e: &Env<Fixture>) {
     let vm = e.lifecycle.reset(&shared(USER)).await.unwrap();
     e.lifecycle.programs_replayed(&vm.id).await;
 }
 
-/// The program arguments of every replay start so far, in order.
 fn replayed(e: &Env<Fixture>) -> Vec<Vec<String>> {
     e.desktops.replayed_programs()
 }
@@ -45,12 +38,10 @@ fn strings(args: &[&str]) -> Vec<String> {
     args.iter().map(|a| (*a).to_string()).collect()
 }
 
-/// The desktop daemon ops since call `from`.
 fn ops_since(e: &Env<Fixture>, from: usize) -> Vec<&'static str> {
     e.desktops.calls()[from..].iter().map(|c| c.op).collect()
 }
 
-/// The `restart_count` of every recorded program of the shared VM, by name.
 async fn restart_counts(e: &Env<Fixture>) -> Vec<(String, i32)> {
     let vm = e.f.store.rows().remove(0);
     let rows = e.vm_programs.list_programs(&vm).await.unwrap();
@@ -180,8 +171,6 @@ async fn a_warm_resume_replays_nothing() {
     assert_eq!(e.vm_programs.events(), []);
 }
 
-/// A live start always brings up the agent's session (its account, home and `/shared` membership)
-/// first; a replayed program off the desktop gets the same, with the agent's live shared access.
 #[tokio::test(start_paused = true)]
 async fn a_program_off_the_desktop_starts_once_the_agents_session_is_ensured() {
     let e = env();
@@ -205,8 +194,6 @@ async fn a_program_off_the_desktop_starts_once_the_agents_session_is_ensured() {
     assert!(ensure.shared_enabled, "the session gets /shared");
 }
 
-/// An agent archived, deleted or moved away has its records forgotten at the cold boot: nothing
-/// starts, nothing is reported, so nothing wakes the agent to start them again.
 #[tokio::test(start_paused = true)]
 async fn an_agent_whose_programs_must_stop_is_forgotten_and_not_told() {
     let e = env();
@@ -218,8 +205,6 @@ async fn an_agent_whose_programs_must_stop_is_forgotten_and_not_told() {
     assert_eq!(restart_counts(&e).await, []);
 }
 
-/// Only a start actually tried counts against the cap: a desktop program whose desktop did not
-/// come up was never started.
 #[tokio::test(start_paused = true)]
 async fn a_program_never_started_does_not_count_against_its_cap() {
     let e = env();
@@ -235,7 +220,6 @@ async fn a_program_never_started_does_not_count_against_its_cap() {
     assert_eq!(restart_counts(&e).await, [("gui".to_string(), 0)]);
 }
 
-/// A one-shot that exited 0 right before a reset is forgotten by the reset, not started again.
 #[tokio::test(start_paused = true)]
 async fn a_program_that_exited_cleanly_before_a_reset_is_not_started_again() {
     let e = env();
@@ -248,8 +232,6 @@ async fn a_program_that_exited_cleanly_before_a_reset_is_not_started_again() {
     assert_eq!(restart_counts(&e).await, []);
 }
 
-/// A cold boot that lands while the replay of the previous one has not run yet takes that replay
-/// over: one replay, one start, one event.
 #[tokio::test(start_paused = true)]
 async fn a_cold_boot_during_a_replay_replays_once() {
     let e = env();
@@ -265,9 +247,6 @@ async fn a_cold_boot_during_a_replay_replays_once() {
     );
 }
 
-/// After a runtime crash the reconcile fails the VMs whose VMM died; one with recorded programs is
-/// booted again at once, so its programs come back without waiting for someone to use it. One
-/// without stays FAILED until its next use.
 #[tokio::test(start_paused = true)]
 async fn a_vm_lost_in_a_crash_with_recorded_programs_boots_and_replays_them() {
     let e = env();
@@ -298,7 +277,6 @@ async fn a_vm_lost_in_a_crash_with_recorded_programs_boots_and_replays_them() {
     assert_eq!(state(&bare.id), computer_runtime::machine::VmState::Failed);
 }
 
-/// Has `name` of the shared VM end `secs` of (paused) time from now, as a program that dies would.
 fn exit_after(e: &Env<Fixture>, secs: u64, name: &'static str, status: i32, result: &'static str) {
     let desktops = Arc::clone(&e.desktops);
     let vm_id = e.f.store.rows()[0].id.clone();
@@ -308,8 +286,6 @@ fn exit_after(e: &Env<Fixture>, secs: u64, name: &'static str, status: i32, resu
     });
 }
 
-/// A replayed program that exits within the settle window is not restored: it is reported failed
-/// with how it ended and its start counts against the cap; a program still running stays restored.
 #[tokio::test(start_paused = true)]
 async fn a_replayed_program_that_exits_at_once_is_reported_failed_not_restored() {
     let e = env();
@@ -326,7 +302,6 @@ async fn a_replayed_program_that_exits_at_once_is_reported_failed_not_restored()
     assert_eq!(counts, [("api".to_string(), 1), ("web".to_string(), 1)]);
 }
 
-/// A replayed program that exited at once gets no keep-awake time back.
 #[tokio::test(start_paused = true)]
 async fn a_replayed_program_that_exits_at_once_gets_no_keep_awake_time() {
     let (e, rows) = keep_awake_env();
@@ -342,7 +317,6 @@ async fn a_replayed_program_that_exits_at_once_gets_no_keep_awake_time() {
     assert_eq!(names, ["api"]);
 }
 
-/// A program that exits only after the settle window is restored: the replay did not wait for it.
 #[tokio::test(start_paused = true)]
 async fn a_replayed_program_still_running_after_the_window_stays_restored() {
     let e = env();
@@ -354,9 +328,6 @@ async fn a_replayed_program_still_running_after_the_window_stays_restored() {
     assert_eq!(payload["failed"], json!([]));
 }
 
-/// A replayed program that exits 0 with result success within the window finished its job: its
-/// record is forgotten (and logged as a clean exit) and it is neither restored nor failed; one that
-/// fails in the same window keeps being reported failed.
 #[tokio::test(start_paused = true)]
 async fn a_replayed_program_that_exits_cleanly_at_once_is_forgotten_not_failed() {
     let e = env();
@@ -381,7 +352,6 @@ async fn a_replayed_program_that_exits_cleanly_at_once_is_forgotten_not_failed()
     assert_eq!(logs.deletes(&want).len(), 1, "no delete line with {want:?}");
 }
 
-/// A replayed program that exits cleanly at once gets no keep-awake time back.
 #[tokio::test(start_paused = true)]
 async fn a_replayed_program_that_exits_cleanly_at_once_gets_no_keep_awake_time() {
     let (e, rows) = keep_awake_env();

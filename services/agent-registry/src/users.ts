@@ -15,11 +15,6 @@ import { makeListAccountDecisions } from './users-decisions.js';
 
 export { parseAdminEmails, isAdminActor, sanitizeUsername };
 
-/**
- * Register the UserDirectory service on a Connect router.
- * @param router - router to register on.
- * @param pool - pg pool backing the handlers.
- */
 export function registerUsers(router: ConnectRouter, pool: pg.Pool): void {
   router.service(UserDirectory, {
     ensureUser: makeEnsureUser(pool),

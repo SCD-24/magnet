@@ -1,4 +1,3 @@
-//! `Computer.OpenStream` over a real mTLS gRPC channel, against the fake desktop driver.
 mod common;
 
 use std::sync::Arc;
@@ -145,7 +144,6 @@ async fn a_sleeping_or_missing_vm_cannot_be_streamed() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::FailedPrecondition);
-    // Only the sleep's filesystem sync reached the daemon.
     let ops: Vec<_> = env.desktops.calls().iter().map(|c| c.op).collect();
     assert_eq!(ops, ["sync_filesystems"]);
 }

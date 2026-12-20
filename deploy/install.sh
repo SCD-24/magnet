@@ -71,22 +71,17 @@ ENV_FILE="$ROOT/.env"
 REALM_SRC="$ROOT/infra/keycloak/magnet-realm.json"
 REALM_DIR="$ROOT/deploy/rendered/realm"
 REALM_OUT="$REALM_DIR/magnet-realm.json"
-MIN_DISK_GIB="${MAGNET_MIN_DISK_GIB:-40}" # not measured yet (open item of #1020); a conservative guess
-MIN_MEM_MIB="${MAGNET_MIN_MEM_MIB:-7000}" # not measured yet; about 8 GiB of RAM
-COMPOSE_SERVICES_FILE="$ROOT/deploy/compose/services.generated.yml" # where the Magnet image names are read from
+MIN_DISK_GIB="${MAGNET_MIN_DISK_GIB:-40}"
+MIN_MEM_MIB="${MAGNET_MIN_MEM_MIB:-7000}"
+COMPOSE_SERVICES_FILE="$ROOT/deploy/compose/services.generated.yml"
 IMAGE_REGISTRY_PREFIX="ghcr.io/scd-24/magnet-"
 
-# The systems this installer is meant for (decision 4 of #1020): ID and VERSION_ID of /etc/os-release, x86-64
-# only. Add a release here only after the install has run on it. --render-only skips the preflight, so it
-# also skips this check.
-SUPPORTED_OS="debian:12 debian:13 ubuntu:22.04 ubuntu:24.04" # compared one entry at a time, whole string against whole string
-OS_RELEASE_FILE="${MAGNET_OS_RELEASE_FILE:-/etc/os-release}" # a test hook; leave it unset on a real host
+SUPPORTED_OS="debian:12 debian:13 ubuntu:22.04 ubuntu:24.04"
+OS_RELEASE_FILE="${MAGNET_OS_RELEASE_FILE:-/etc/os-release}"
 
 die() { echo "install: $*" >&2; exit 1; }
 say() { echo "install: $*"; }
 
-# A plain DNS name: lowercase letters, digits and hyphens in labels, at least two labels, no scheme, port,
-# path, wildcard, underscore, trailing dot or IP address (the last label must contain a letter).
 validate_domain() {
   local d="$1"
   [ -n "$d" ] || die "--domain is required (for example --domain magnet.example.com)"
@@ -98,8 +93,6 @@ validate_domain() {
 rand_hex() { od -An -tx1 -N"$1" /dev/urandom | tr -d ' \n'; }
 rand_b64() { head -c "$1" /dev/urandom | base64 | tr -d '\n'; }
 
-# The .env of a domain install. Every value derived from the domain, and every generated secret, comes from
-# deploy/env-gen.sh (one catalogue of keys for the domain and the local install, S4 finding 3).
 render_env() {
   local d="$1" kvm="$2" tag="${3:-}"
   local -a args=(--file "$ENV_FILE" --mode domain --domain "$d")
@@ -109,15 +102,12 @@ render_env() {
   bash "$ROOT/deploy/env-gen.sh" "${args[@]}" >/dev/null || die "deploy/env-gen.sh failed (message above); no .env was written"
 }
 
-# Replace exactly one occurrence of a line of the realm template, or fail: a template that changed shape
-# must not be installed half rendered.
-sub_once() { # file, fixed old line fragment, new text
+sub_once() {
   local n
   n="$(grep -cF -- "$2" "$1" || true)"
   [ "$n" = 1 ] || die "realm template $REALM_SRC changed: expected one '$2', found $n; not rendering"
   local old="$2" new="$3" line
   line="$(grep -F -- "$old" "$1")"
-  # bash string replacement: no regex or sed metacharacters to worry about.
   local out="${line/"$old"/"$new"}"
   local tmp
   tmp="$(mktemp "$1.XXXXXX")"
@@ -137,23 +127,17 @@ render_realm() {
   sub_once "$REALM_OUT" '"webOrigins": ["http://localhost:5173"],' "\"webOrigins\": [\"https://$d\"],"
   sub_once "$REALM_OUT" '"attributes": { "pkce.code.challenge.method": "S256" },' \
     "\"attributes\": { \"pkce.code.challenge.method\": \"S256\", \"post.logout.redirect.uris\": \"https://$d\" },"
-  # Keycloak's container user reads these; the realm holds no secret. (umask 077 made them private.)
   chmod 755 "$ROOT/deploy/rendered" "$REALM_DIR"
   chmod 644 "$REALM_OUT"
 }
 
-# A line sets a key the way env-gen.sh and Compose's dotenv read it: leading blanks, an optional `export `, blanks
-# around `=` or `:` (`KEY: value`). The pattern is env-gen's own key_line_re (sourced in a subshell, so env-gen's die/say and its
-# set -euo/umask never reach this script): a second copy here would let `export KEY=1` pass --verify unseen.
 key_line_re() ( . "$ROOT/deploy/env-gen.sh" && key_line_re "$1" )
-# A missing key is an empty value, not a failure: under set -e a bare grep miss would end the script with no message.
 env_value() {
   local re
   re="$(key_line_re "$1")" || die "cannot read key_line_re from deploy/env-gen.sh"
   { grep -E "$re" "$ENV_FILE" || true; } | tail -n 1 | sed -E "s/$re[[:space:]]*//"
 }
 
-# The gate. Everything S4 requires of the files, checked on disk. Exit non-zero on the first problem.
 verify_install() {
   local want="${1:-}" d auth mode
   [ -f "$ENV_FILE" ] || die "verify: no $ENV_FILE"
@@ -174,14 +158,11 @@ verify_install() {
     v="$(env_value "${k%%=*}")"
     if [ "$v" != "${k#*=}" ]; then
       if [ "${k%%=*}" = MAGNET_REALM_DIR ] && [ -z "$v" ]; then
-        # A .env from before #1042 (a restored backup of an older install) has no such line.
         die "verify: .env MAGNET_REALM_DIR is '', expected './deploy/rendered/realm'. An .env written before the install script lacks it: add the line (echo 'MAGNET_REALM_DIR=./deploy/rendered/realm' >> .env) and run this again (deploy/backup/README.md, Restore)."
       fi
       die "verify: .env ${k%%=*} is '$v', expected '${k#*=}' (everything derives from MAGNET_DOMAIN)"
     fi
   done
-  # Each value is read into a variable first: a failing env_value then stops the script (set -e), where inside
-  # `[ -z "$(env_value K)" ]` its failure would read as an empty value and the check would pass.
   v="$(env_value OIDC_ALLOW_INSECURE_HTTP)"
   [ -z "$v" ] || die "verify: OIDC_ALLOW_INSECURE_HTTP must be empty on an internet-facing install"
   v="$(env_value MAGNET_BIND_ADDR)"
@@ -194,7 +175,6 @@ verify_install() {
   [ -f "$REALM_OUT" ] || die "verify: no rendered realm at $REALM_OUT; the proxy is not started without it"
   grep -qF '"registrationAllowed": false,' "$REALM_OUT" || die "verify: the realm allows sign-up; the proxy is not started"
   ! grep -qF '"registrationAllowed": true' "$REALM_OUT" || die "verify: the realm allows sign-up; the proxy is not started"
-  # Same checks as deploy/proxy/proxy-guard.sh: no \u escapes (they can spell a key name), each key exactly once.
   ! grep -qF '\u' "$REALM_OUT" || die "verify: the realm contains a backslash-u escape; write key names and URLs in plain text"
   local key
   for key in '"redirectUris"' '"webOrigins"' 'post\.logout\.redirect\.uris'; do
@@ -210,7 +190,6 @@ verify_install() {
   say "verify: ok for $d"
 }
 
-# Addresses a name resolves to, sorted, one line.
 resolve_ips() { getent ahostsv4 "$1" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' | sed 's/ $//'; }
 
 check_dns() {
@@ -243,7 +222,6 @@ check_ports() {
   done
 }
 
-# One value of /etc/os-release, read as plain text (the file is never sourced, so nothing in it runs).
 os_value() { { grep -E "^$1=" "$OS_RELEASE_FILE" 2>/dev/null || true; } | tail -n 1 | cut -d= -f2- | tr -d "\"'"; }
 
 check_os() {
@@ -253,7 +231,7 @@ check_os() {
   ver="$(os_value VERSION_ID)"
   arch="$(uname -m)"
   local entry ok=0
-  for entry in $SUPPORTED_OS; do [ "$entry" = "$id:$ver" ] && ok=1; done # exact match: a value with spaces never matches a part of the list
+  for entry in $SUPPORTED_OS; do [ "$entry" = "$id:$ver" ] && ok=1; done
   [ "$ok" = 1 ] || die "this system is '${id:-unknown} ${ver:-unknown}', which is not supported. Supported: Debian 12 or 13 and Ubuntu 22.04 or 24.04, on x86-64 (deploy/proxy/README.md, 'Supported systems')."
   [ "$arch" = x86_64 ] || die "this machine is '$arch'; only x86-64 (x86_64) is supported (deploy/proxy/README.md, 'Supported systems')."
 }
@@ -276,8 +254,6 @@ check_prereqs() {
   check_no_old_volumes
 }
 
-# The Compose project of this checkout, as Compose names it: COMPOSE_PROJECT_NAME (environment, else .env), else the
-# directory name lowercased with the characters Compose drops removed (the same rule as uninstall.sh and backup.sh).
 compose_project() {
   local p="${COMPOSE_PROJECT_NAME:-}"
   [ -n "$p" ] || { [ ! -f "$ENV_FILE" ] || p="$(env_value COMPOSE_PROJECT_NAME)"; }
@@ -285,9 +261,6 @@ compose_project() {
   printf '%s' "$p" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-'
 }
 
-# A COMPOSE_PROJECT_NAME that is set (environment, else .env) must be one Compose accepts: lowercase letters, digits,
-# '-' and '_', starting with a letter or digit. Checked before anything is written; never lowercased silently, since
-# Compose itself refuses the name and the volumes would then not be the ones this script looked at.
 validate_compose_project_name() {
   local p="${COMPOSE_PROJECT_NAME:-}" from="the environment"
   if [ -z "$p" ] && [ -f "$ENV_FILE" ]; then p="$(env_value COMPOSE_PROJECT_NAME)"; from="$ENV_FILE"; fi
@@ -298,7 +271,6 @@ validate_compose_project_name() {
   die "COMPOSE_PROJECT_NAME '$p' (from $from) is not a valid Compose project name: Docker Compose requires lowercase letters, digits, '-' and '_', starting with a letter or digit.$hint Nothing was written."
 }
 
-# Has this checkout's Compose project ever run? Its Postgres volume is there. Docker unreachable counts as no.
 has_project_data() {
   local vols
   vols="$(docker volume ls -q 2>/dev/null || true)"

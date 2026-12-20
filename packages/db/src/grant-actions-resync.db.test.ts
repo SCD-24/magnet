@@ -67,8 +67,6 @@ describe.skipIf(!dbUrl)('grant actions resync migration 0223 (integration, #830)
     await c.query('BEGIN');
     try {
       await lockMigrationDdl(c);
-      // The state 0222_web_reach_tools leaves after 0222_grant_actions: the allowlist has
-      // read_page and the new tools, the grants still carry the older lists (or NULL).
       const agent = await seedAgent([
         { tool_id: 'computer', version: 1, actions: ['exec', 'screenshot', 'read_page'] },
         { tool_id: 'resolve_link', version: 1, actions: ['resolve'] },
@@ -88,7 +86,6 @@ describe.skipIf(!dbUrl)('grant actions resync migration 0223 (integration, #830)
         files: ['list', 'read'],
         gone: null,
       });
-      // idempotent
       await reapplyMigrationSql(c, MIGRATION);
       expect((await actionsOf(agent)).computer).toEqual(['exec', 'read_page', 'screenshot']);
       const forced = await c.query(FORCED_SQL);
@@ -131,7 +128,6 @@ describe.skipIf(!dbUrl)('grant actions resync migration 0223 (integration, #830)
         [agent, A],
       );
       await grant(agent, 'files', null);
-      // An agent whose active_definition_version points at no definition row.
       const orphan = randomUlid();
       await c.query(
         "INSERT INTO registry.agent (id, owner_id, status, active_definition_version) VALUES ($1, $2, 'active', 7)",

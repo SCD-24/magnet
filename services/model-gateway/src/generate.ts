@@ -47,17 +47,10 @@ import type {
 export type { GenerateDeps } from './deps.js';
 export { BACKOFF_BASE_MS, MAX_RETRIES } from './call-provider.js';
 
-/** max_tokens used when the request leaves it 0 and the model's own limit is unknown. */
 export const DEFAULT_MAX_TOKENS = 8192;
 
-/**
- * Upper bound on a defaulted max_tokens. Providers are called with streaming, so the Anthropic
- * SDK's non-streaming refusal does not apply; the bound comes from the agent step's 30-minute
- * start-to-close.
- */
 export const MAX_TOKENS_CEILING = 65536;
 
-/** Max tools accepted per request (raised from 64: the Developer setup alone needs 70 actions, #1374). */
 export const MAX_TOOLS = MODEL_CALL_TOOLS_MAX;
 const TOOL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 
@@ -92,7 +85,6 @@ function toParamBlock(b: ContentBlock): ParamBlock {
   }
   if (v.case === 'toolResult') {
     const { toolUseId, content, isError, parts } = v.value;
-    // Structured parts take precedence over the plain string content.
     const body = parts !== undefined && parts.length > 0 ? parts.map(toResultPart) : content;
     return { type: 'tool_result', tool_use_id: toolUseId, content: body, is_error: isError };
   }
@@ -103,7 +95,6 @@ function toParamBlock(b: ContentBlock): ParamBlock {
   throw invalidArgument('content block must be text, tool_use, tool_result or reasoning');
 }
 
-/** Reasoning state is only ever sent back to the provider that produced it. */
 function sendableTo(provider: Provider) {
   return (b: ContentBlock): boolean =>
     b.block.case !== 'reasoning' || b.block.value.provider === provider;
@@ -118,12 +109,6 @@ function toMessage(m: ChatMessage, provider: Provider): NeutralMessage {
   return { role, content: blocks.length > 0 ? blocks.map(toParamBlock) : m.text };
 }
 
-/**
- * Validate the requested effort.
- * @param raw - GenerateRequest.effort ('' = the model's default).
- * @returns the effort, or undefined when unset.
- * @throws InvalidArgument for a value other than low, medium or high.
- */
 function parseEffort(raw: string | undefined): Effort | undefined {
   if (raw === undefined || raw === '') return undefined;
   const effort = EFFORTS.find((e) => e === raw);
@@ -131,7 +116,6 @@ function parseEffort(raw: string | undefined): Effort | undefined {
   return effort;
 }
 
-/** The effort to send to a candidate: only when requested and the catalogue says it is honoured. */
 function effortFor(
   deps: GenerateDeps,
   connected: Connected,
@@ -162,19 +146,11 @@ function toTools(req: GenerateRequest): NeutralTool[] {
   });
 }
 
-/**
- * Resolve max_tokens: an explicit request is honoured up to the model limit; otherwise the model
- * limit (or the default) capped at the ceiling.
- * @param requested - the request's max_tokens (0 = unset).
- * @param modelMax - the model's known output limit, if any.
- * @returns the max_tokens to send.
- */
 export function resolveMaxTokens(requested: number, modelMax: number | undefined): number {
   if (requested > 0) return Math.min(requested, modelMax ?? requested);
   return Math.min(modelMax ?? DEFAULT_MAX_TOKENS, MAX_TOKENS_CEILING);
 }
 
-/** Cache-only model output limit for a candidate, using the user's credential. */
 function modelMaxOf(deps: GenerateDeps, connected: Connected, ref: ModelRef): number | undefined {
   const cred = connected.get(ref.provider);
   return cred === undefined ? undefined : deps.catalog?.maxOutputOf(ref.provider, cred, ref.model);
@@ -218,7 +194,6 @@ function toOutBlocks(
   });
 }
 
-/** Log completion metadata only: never system, context, messages or keys. */
 function logComplete(
   deps: GenerateDeps,
   req: GenerateRequest,
@@ -263,13 +238,6 @@ function toResponse(deps: GenerateDeps, req: GenerateRequest, a: Attempt) {
   };
 }
 
-/**
- * Build the Generate RPC implementation. The user id is validated before any Vault access
- * and only that user's credentials are ever used. The RPC's `ctx.signal` (the caller cancelled
- * or went away) aborts the provider call, also mid-stream, and ends it as `Canceled`.
- * @param deps - store, adapters, oauth, defaults, allowlist, sleep and logger.
- * @returns an async handler from request (and the RPC context) to response.
- */
 export function createGenerate(deps: GenerateDeps) {
   return async (req: GenerateRequest, ctx?: Pick<HandlerContext, 'signal'>) => {
     const signal = ctx?.signal;
@@ -291,7 +259,6 @@ export function createGenerate(deps: GenerateDeps) {
   };
 }
 
-/** Wrap a handler so the caller allowlist is checked before validation or any Vault access. */
 function callerGuarded<R, T>(
   allowed: readonly string[],
   run: (req: R, ctx: HandlerContext) => Promise<T>,
@@ -302,13 +269,6 @@ function callerGuarded<R, T>(
   };
 }
 
-/**
- * Register the ModelGateway, ProviderConnections and UserSecrets services on a Connect router. Each RPC is
- * limited to its allowed caller SPIFFE IDs (see MODEL_GATEWAY_CALLERS; overridable via
- * `deps.callers`).
- * @param router - the router.
- * @param deps - gateway dependencies.
- */
 export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps): void {
   const allowed = { ...MODEL_GATEWAY_CALLERS, ...deps.callers };
   router.service(ModelGateway, {

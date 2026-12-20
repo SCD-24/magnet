@@ -25,10 +25,8 @@ function base() {
     openPanelTab: jest.fn(),
     openSettings: jest.fn(),
     notify: jest.fn<void, [NoticeCard]>(),
-    /** True while the user is in this chat; tests return false to be away. */
     isOpen: jest.fn(() => true),
     withdraw: jest.fn<void, [NoticeCard]>(),
-    /** Files in the composer; tests set a count to see a refusal. */
     attachedFiles: jest.fn(() => 0),
     setComposerText: jest.fn(),
     openFilePicker: jest.fn(),
@@ -59,7 +57,6 @@ export function roomContext(pendingTaskIds: string[] = []) {
   return { ...ctx, members: [dev, ops], onRoomChange: jest.fn() } satisfies RoomCommandContext;
 }
 
-/** Runs the named command of a list with the typed arguments. */
 export async function run(
   commands: readonly SlashCommand[],
   name: string,

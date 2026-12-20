@@ -1,18 +1,9 @@
-//! Conditional removal.
-
 use std::io;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 
 use super::{check, cstr, fstatat, hash_at, open_parent, open_root, split};
 
-/// Removes the regular file `rel` under `root` only when its content has the SHA-256
-/// `expect_sha` (lowercase hex). The path is walked without following symlinks and the name is
-/// unlinked through its parent fd, and only while it still names the inode that was hashed.
-/// `Ok(false)` when it is missing, not a regular file (a symlink included) or different.
-///
-/// # Errors
-/// As [`super::open_read`] for the parent directories, plus any read or unlink error.
 pub fn remove_file_if(root: &Path, rel: &str, expect_sha: &str) -> io::Result<bool> {
     let comps = split(rel)?;
     let root_fd = open_root(root)?;

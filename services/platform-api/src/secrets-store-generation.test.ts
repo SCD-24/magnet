@@ -23,7 +23,6 @@ describe('hostGeneration', () => {
     expect(query).toHaveBeenCalledTimes(1);
     const sql = String(query.mock.calls[0]?.[0]);
     expect(sql).toContain("nextval('runtime.user_secret_generation_seq')");
-    // Not a column of a row the transaction writes: that would roll back with it.
     expect(sql).not.toContain('user_secret_host_generation');
   });
 

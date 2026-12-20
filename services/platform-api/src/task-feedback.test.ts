@@ -18,14 +18,12 @@ const AGENT = ulid();
 const NONE = { rows: [], rowCount: 0 };
 
 interface FakeDb {
-  /** Owner of the task.created event, or null when the task does not exist. */
   owner: string | null;
   finished: boolean;
   stored: string | null;
   inserts: unknown[][];
 }
 
-/** A pool whose clients answer the task-feedback SQL from `db`, scoped by the user param. */
 function fakePool(db: FakeDb): pg.Pool {
   const query = vi.fn((sql: string, p: unknown[] = []) => {
     if (sql.includes("type = 'task.created'")) {

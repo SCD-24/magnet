@@ -1,8 +1,3 @@
-/**
- * BrainAdmin over real Postgres RLS: handlers run as brain_writer in withUserContext. Needs a
- * migrated Postgres (`DATABASE_URL`, a non-superuser login so RLS applies); the DB suite is
- * skipped cleanly without it. The caller check needs no database.
- */
 import { Code, ConnectError, createContextValues } from '@connectrpc/connect';
 import type { HandlerContext } from '@connectrpc/connect';
 import { createPool, withUserContext } from '@magnet/db';
@@ -235,7 +230,6 @@ describe.skipIf(databaseUrl === undefined)('BrainAdmin (requires DATABASE_URL)',
     const browser = await seedLesson(user, { tool: 'browser', program: null });
     const group = { userId: user, kind: GroupKind.PROGRAM, name: 'git' };
     const curl = { userId: user, kind: GroupKind.TOOL, name: 'curl' };
-    // A group is listed as name, lesson count, worked, failed and its own paused flag.
     const groups = async (by: GroupKind) =>
       (await list(user, by)).groups.map((g) =>
         [g.group.name, g.lessonCount, g.worked, g.failed, g.paused].join(' '),
@@ -249,8 +243,6 @@ describe.skipIf(databaseUrl === undefined)('BrainAdmin (requires DATABASE_URL)',
       [browser, false, 'active', 1],
       [git, true, 'active', 1],
     ]);
-    // The shell tool group holds a lesson of the paused git program but is not paused itself;
-    // the paused curl tool has no lessons and is still listed, by tool only.
     await h.pauseGroup(curl, platform);
     expect(await groups(GroupKind.TOOL)).toEqual([
       'browser 1 0 0 false',

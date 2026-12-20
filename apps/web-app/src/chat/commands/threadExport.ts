@@ -5,7 +5,6 @@ import { formatHandle } from '../handle';
 import { belongsToThread } from '../messageThread';
 import { TYPE_MESSAGE_RECEIVED } from '../userTurns';
 
-/** The largest page GET /v1/threads/:id/events serves. */
 export const EXPORT_PAGE_SIZE = 200;
 
 const TYPE_AGENT_REPLY = 'agent.reply';
@@ -13,13 +12,6 @@ const UNKNOWN_AGENT = 'Agent';
 
 type Names = (agentId: unknown) => string;
 
-/**
- * Reads every item of a thread, following `nextAfter` to the last page.
- * @param api - backend client.
- * @param threadId - the thread.
- * @returns the items in the order served.
- * @throws the fetch error, or an Error when the server returns the cursor it was asked with.
- */
 export async function readWholeThread(api: Api, threadId: string): Promise<ThreadItem[]> {
   const all: ThreadItem[] = [];
   let after: string | undefined;
@@ -68,14 +60,6 @@ function eventSection(event: ApiEvent, threadId: string, names: Names): string |
   return section(mine ? 'You' : names(payload.agentId), at, [text, files]);
 }
 
-/**
- * A thread as Markdown: the user's messages, agent replies and agent-to-agent messages; task and
- * system events are left out.
- * @param items - the thread's items, oldest first.
- * @param threadId - the thread.
- * @param agents - to name the agents.
- * @returns the document, or undefined when the thread has no message.
- */
 export function threadMarkdown(
   items: readonly ThreadItem[],
   threadId: string,

@@ -11,14 +11,11 @@ const ROOT_WARNING =
 const STEP_UP = "Confirm it's you to turn root on.";
 const VERIFIED = 'Verified. Turn on Allow root and save again.';
 
-/** The confirmation only edits the draft, so it cannot fail or be unauthorized. */
 const NO_SIGN_OUT = (): void => undefined;
 
-/** How turning root on goes through a step-up: the trigger, and whether one just returned. */
 export interface RootStepUp {
   agentId: string;
   stepUp: (state: StepUpState) => Promise<void>;
-  /** Back from the step-up this switch asked for; the draft was lost, so the user turns it on again. */
   resumed: boolean;
 }
 
@@ -52,11 +49,6 @@ function RootSwitch({ checked, disabled, onChange }: RootSwitchProps) {
   );
 }
 
-/**
- * Rendered in the document body, not inside the settings form: a form cannot nest in a form, and
- * the dialog's submit must not reach the settings form's own submit (a React event bubbles
- * through a portal to its parents).
- */
 function RootConfirm(props: { onConfirm: () => void; onClose: () => void }) {
   const stop = (event: FormEvent): void => event.stopPropagation();
   return createPortal(
@@ -76,7 +68,6 @@ function RootConfirm(props: { onConfirm: () => void; onClose: () => void }) {
   );
 }
 
-/** The step-up sentence and Verify after a refused save, or the verified sentence once back. */
 function RootStepUpNote(props: { needed: boolean; shown: boolean; root?: RootStepUp | undefined }) {
   const { needed, shown, root } = props;
   if (!(needed || shown)) return null;
@@ -98,20 +89,11 @@ function RootStepUpNote(props: { needed: boolean; shown: boolean; root?: RootSte
   );
 }
 
-/** Props of ComputerRootOption. */
 export interface ComputerRootOptionProps {
   settings: ComputerSettingsControl;
-  /** Without it a step-up refusal shows its sentence but no Verify. */
   root?: RootStepUp | undefined;
 }
 
-/**
- * The Allow root switch. Turning it on asks first and only then changes the draft; turning it off
- * does not ask. Like the other settings it is saved with Save; a save the backend refuses for a
- * missing step-up offers Verify, and back from it the user turns root on and saves again.
- * @param props - the computer settings control and the step-up trigger.
- * @returns the switch, the step-up note and, while asking, the confirmation.
- */
 export function ComputerRootOption({ settings, root }: ComputerRootOptionProps) {
   const [asking, setAsking] = useState(false);
   const [verified, setVerified] = useState(root?.resumed === true);

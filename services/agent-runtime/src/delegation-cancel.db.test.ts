@@ -8,12 +8,6 @@ const DATABASE_URL = process.env['DATABASE_URL'];
 const TIMEOUT_MS = 30_000;
 const PLAIN = '@worker could not complete the task (failed)';
 
-/**
- * #1428 P5: a cancelled delegate's reason is read from its owner's own task.cancelled event,
- * as runtime_service. Since migration 0307 that role may read every tenant's task.cancelled rows, so
- * row-level security does not bound this read: the `user_id` filter in the query does, and only this
- * test proves it (the unit tests use a fake pool).
- */
 describe.skipIf(!DATABASE_URL)('cancelled delegation reason (postgres)', () => {
   const admin = new pg.Pool({ connectionString: DATABASE_URL });
   const runtime = new pg.Pool({ connectionString: DATABASE_URL });
@@ -46,7 +40,6 @@ describe.skipIf(!DATABASE_URL)('cancelled delegation reason (postgres)', () => {
     await admin.end();
   });
 
-  /** A task.cancelled event of `owner` for `taskId`. */
   const cancelledEvent = (owner: string, taskId: string, reason: string) =>
     withUserContext(admin, owner, (c) =>
       c.query(

@@ -23,7 +23,6 @@ function setup(
   store: ResultStore = memoryResultStore(),
 ) {
   const details = { value: undefined as unknown };
-  // One store and one set of heartbeat details behind every attempt, like a retried activity.
   const h = harness(responses, outcomes, undefined, {
     resultStore: store,
     checkpoint: (key) => memoryCheckpoint(key, { details, store }),
@@ -35,7 +34,6 @@ function recorded(h: ReturnType<typeof harness>): Record<string, unknown>[] {
   return h.queries
     .filter((q) => q.sql.includes('INSERT INTO event_log.event') && q.params[3] !== 'tool.started')
     .flatMap((q) => {
-      // A failed attempt inserts the payload at 4, the committed reply at 7.
       const at = q.params[3] === 'step.model_call' ? 4 : 7;
       return [JSON.parse(q.params[at] as string) as Record<string, unknown>];
     });
@@ -54,7 +52,6 @@ describe('runAgentStep round checkpoints', () => {
     const res = await h.acts.runAgentStep(base);
     expect(res.kind).toBe('replied');
     expect(h.requests).toHaveLength(4);
-    // The retried call sees the whole conversation of the two checkpointed rounds.
     expect(h.requests[3]?.messages).toEqual(h.requests[2]?.messages);
   });
 
@@ -86,7 +83,6 @@ describe('runAgentStep round checkpoints', () => {
     await expect(h.acts.runAgentStep(base)).rejects.toBeDefined();
     const other = { ...base, taskId: '01ARZ3NDEKTSV4RRFFQ69G5FAW' };
     await h.acts.runAgentStep(other);
-    // The other step started over: it asked for its own first round.
     expect(h.requests).toHaveLength(4);
     expect(h.proposed).toHaveLength(2);
   });
@@ -105,14 +101,12 @@ describe('runAgentStep reply ids', () => {
   });
 
   it('sorts the reply after the user turn even when both are made in one millisecond', async () => {
-    // Freeze the clock so every id of every step is made within the same millisecond.
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-01-01T00:00:00Z'));
     for (let i = 0; i < 50; i++) {
       const h = harness([textRes('done')], [allow('ok')]);
       await h.acts.runAgentStep(base);
       const turn = h.queries.find((q) => q.sql.includes('INSERT INTO history.interaction_turn'));
-      // The turn insert takes the user turn id first and the reply id seventh.
       const ids = turn!.params as string[];
       expect(ids[6]! > ids[0]!).toBe(true);
     }
@@ -120,7 +114,6 @@ describe('runAgentStep reply ids', () => {
 });
 
 describe('runAgentStep round intents', () => {
-  // The Guard dispatched the action, then the worker died before the round was checkpointed.
   const died = new Error('worker lost');
 
   it('re-proposes the frozen tool uses on a retry without calling the model again', async () => {
@@ -131,10 +124,8 @@ describe('runAgentStep round intents', () => {
     expect(res.kind).toBe('replied');
     expect(h.requests).toHaveLength(2);
     expect(h.proposed).toHaveLength(2);
-    // Same tool, same arguments; request ids are not deterministic yet.
     const sameAction = (i: number) => ({ ...h.proposed[i], requestId: undefined });
     expect(sameAction(1)).toEqual(sameAction(0));
-    // The retried call sees the frozen round, as the first attempt would have.
     expect(h.requests[1]?.messages.length).toBe(h.requests[0]!.messages.length + 2);
   });
 
@@ -166,7 +157,6 @@ describe('runAgentStep round intents', () => {
     const h = setup([priced(useRes('echo')), priced(textRes('done'))], base, [allow('ok')], store);
     await expect(h.acts.runAgentStep(base)).rejects.toThrow('s3 down');
     expect(h.proposed).toHaveLength(0);
-    // Nothing carries the call on to a retry, so this attempt records it.
     expect(recorded(h)).toHaveLength(1);
   });
 });
@@ -175,7 +165,6 @@ describe('runAgentStep silent room turns', () => {
   const member = { handle: 'coord', title: 'Coordinator', description: 'Leads' };
   const room: RunAgentStepInput = { ...base, context: { ...base.context, roomMembers: [member] } };
 
-  /** A pool that inserts only a user turn and finds the silent step.model_call once written. */
   function roomSetup(responses: GenerateResult[]) {
     let silent = false;
     const db = sharedFakePool({
@@ -198,7 +187,6 @@ describe('runAgentStep silent room turns', () => {
   it('posts nothing for the no-reply sentinel but records its spend once, flagged', async () => {
     const h = roomSetup([priced(textRes(` ${NO_REPLY_SENTINEL}\n`))]);
     expect(await h.acts.runAgentStep(room)).toEqual({ kind: 'silent' });
-    // Only the user turn is written.
     expect(h.turns().map((q) => q.sql.includes("'agent'"))).toEqual([false]);
     expect(replies(h)).toHaveLength(0);
     expect(recorded(h)).toEqual([expect.objectContaining({ silent: true, costUsdMicros: 100 })]);
@@ -227,7 +215,6 @@ describe('runAgentStep side questions', () => {
   const member = { handle: 'coord', title: 'Coordinator', description: 'Leads' };
   const room: RunAgentStepInput = { ...side, context: { ...base.context, roomMembers: [member] } };
 
-  /** A pool that finds the flagged side step.model_call, and the reply it names, once written. */
   function sideSetup(responses: GenerateResult[]) {
     let found: { reply: string | null } | undefined;
     const db = sharedFakePool({
@@ -245,7 +232,6 @@ describe('runAgentStep side questions', () => {
     const h = harness(responses, [allow('ok')], undefined, { pool: db.pool });
     const turns = () => db.calls.filter((q) => q.sql.includes('history.interaction_turn'));
     const replies = () => db.calls.filter((q) => q.params.includes('agent.reply'));
-    /** The write holds the task's side-end lock, then reads what an earlier attempt committed. */
     const lockedBeforeWrite = () => {
       const lock = db.calls.findIndex((q) => q.sql.includes('side-end') && q.params[0] === ID);
       const at = (s: string) => db.calls.findIndex((q, i) => i > lock && q.sql.includes(s));
@@ -304,7 +290,6 @@ describe('runAgentStep routine delivery', () => {
     },
   };
 
-  /** A pool whose run reply inserts once, as ON CONFLICT does, and whose retry check finds none. */
   function deliverySetup(responses: GenerateResult[]) {
     let inserted = false;
     const db = sharedFakePool({
@@ -340,7 +325,6 @@ describe('runAgentStep routine delivery', () => {
     const run = h.runTurn().params;
     const [turn, event] = [h.copyTurns()[0]!.params, h.copyEvents()[0]!.params];
     const content = 'Routine: Digest\n\nnews';
-    // Taint, origin and the taint_complete flag equal the run reply's (its turn params 11 to 13).
     expect(turn).toEqual([event[0], base.userId, to, base.agentId, content, ...run.slice(10, 13)]);
     expect(run[10]).toEqual(['web']);
     expect(event.slice(1, 4)).toEqual([base.agentId, base.taskId, 'agent.reply']);

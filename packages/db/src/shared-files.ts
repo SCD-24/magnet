@@ -44,23 +44,13 @@ const MOVE_SQL = `UPDATE computer.shared_file
   SET path = $2, version = version + 1, updated_by = $3, updated_at = now()
   WHERE id = $1 RETURNING ${COLUMNS}`;
 
-/** Input of {@link putSharedFile}. */
 export interface PutSharedFileInput {
   userId: string;
   path: string;
   body: Uint8Array;
   contentType?: string;
   actor: SharedFileActor;
-  /**
-   * Optimistic concurrency: 0 creates only (fails if the path exists), n replaces only version n.
-   * Omit to write unconditionally.
-   */
   expectedVersion?: number;
-  /**
-   * Most bytes the tenant may store in total, this file included. Checked inside the write
-   * transaction under a per-tenant lock, so concurrent writes (users and agents alike) can never
-   * add up to more. Omit for no limit.
-   */
   quotaBytes?: number;
 }
 
@@ -99,12 +89,10 @@ async function writeRow(
     if (!row) throw new Error('shared files: write returned no row');
     return row;
   } catch (error) {
-    // A concurrent create of the same path won the unique index.
     return rethrowUnique(error, plan.path);
   }
 }
 
-/** Refuse a write that would exceed the quota; the caller holds the tenant lock. */
 async function enforceQuota(
   client: pg.PoolClient,
   plan: PutPlan,
@@ -121,10 +109,8 @@ async function enforceQuota(
   }
 }
 
-/** Outcome of {@link putSharedFileDetailed}. */
 export interface PutSharedFileResult {
   file: SharedFile;
-  /** True when this write inserted the row; false when it replaced an existing file. */
   created: boolean;
 }
 
@@ -169,17 +155,6 @@ function buildPlan(input: PutSharedFileInput): PutPlan {
   };
 }
 
-/**
- * Create or replace the file at `path`. The bytes are written under a fresh object key before the
- * transaction opens, so a failed transaction never damages the current version and the tenant lock
- * is never held across an upload. On failure the new object is removed; after commit the superseded
- * object is removed only when it is not content-addressed and no other row references it.
- * @param deps - pool and object store.
- * @param input - what to write and who writes it.
- * @returns the stored file and whether this write created it.
- * @throws SharedPathError, SharedFileTooLargeError, SharedFileConflictError,
- * SharedFileQuotaExceededError.
- */
 export async function putSharedFileDetailed(
   deps: SharedFilesDeps,
   input: PutSharedFileInput,
@@ -200,12 +175,6 @@ export async function putSharedFileDetailed(
   }
 }
 
-/**
- * {@link putSharedFileDetailed}, returning only the stored file.
- * @param deps - pool and object store.
- * @param input - what to write and who writes it.
- * @returns the stored file.
- */
 export async function putSharedFile(
   deps: SharedFilesDeps,
   input: PutSharedFileInput,
@@ -213,13 +182,11 @@ export async function putSharedFile(
   return (await putSharedFileDetailed(deps, input)).file;
 }
 
-/** Input of {@link moveSharedFile}. */
 export interface MoveSharedFileInput {
   userId: string;
   from: string;
   to: string;
   actor: SharedFileActor;
-  /** Version the source must still have; omit to skip the check. */
   expectedVersion?: number;
 }
 
@@ -249,14 +216,6 @@ async function moveInTx(
   return moved;
 }
 
-/**
- * Rename a file. Metadata only: the object key is unchanged and the version increments.
- * @param deps - pool and object store.
- * @param input - source, destination and actor.
- * @returns the moved file.
- * @throws SharedPathError, SharedFileNotFoundError, SharedFileConflictError (stale version, or
- * the destination exists).
- */
 export async function moveSharedFile(
   deps: SharedFilesDeps,
   input: MoveSharedFileInput,
@@ -267,12 +226,10 @@ export async function moveSharedFile(
   return withUserContext(deps.pool, input.userId, (client) => moveInTx(client, input, from, to));
 }
 
-/** Input of {@link deleteSharedFile}. */
 export interface DeleteSharedFileInput {
   userId: string;
   path: string;
   actor: SharedFileActor;
-  /** Version the file must still have; omit to skip the check. */
   expectedVersion?: number;
 }
 
@@ -297,14 +254,6 @@ async function deleteInTx(
   return { deleted: current, discardable };
 }
 
-/**
- * Delete a file: the row goes in the transaction, the object right after it commits unless it is
- * content-addressed or another row still references it.
- * @param deps - pool and object store.
- * @param input - path and actor.
- * @returns the deleted file.
- * @throws SharedPathError, SharedFileNotFoundError, SharedFileConflictError (stale version).
- */
 export async function deleteSharedFile(
   deps: SharedFilesDeps,
   input: DeleteSharedFileInput,
@@ -318,13 +267,9 @@ export async function deleteSharedFile(
   return deleted;
 }
 
-/** Options of {@link listSharedFiles}. */
 export interface ListSharedFilesOptions {
-  /** Only files under this folder (no trailing slash). */
   folder?: string;
-  /** Return paths strictly after this one (keyset pagination). */
   after?: string;
-  /** Page size, 1..{@link MAX_SHARED_LIST_LIMIT}; defaults to 100. */
   limit?: number;
 }
 
@@ -351,14 +296,6 @@ function listQuery(
   return { sql, params };
 }
 
-/**
- * List a tenant's files ordered by path (byte order, so pages are stable).
- * @param pool - database pool.
- * @param userId - tenant.
- * @param options - folder filter, keyset cursor and page size.
- * @returns the page of files.
- * @throws SharedPathError for a malformed `folder`.
- */
 export async function listSharedFiles(
   pool: pg.Pool,
   userId: string,

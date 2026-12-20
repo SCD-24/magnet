@@ -12,24 +12,20 @@ const COUNT_TASK_MESSAGES =
 const COUNT_USER_MESSAGES = `SELECT count(*)::int AS n FROM runtime.agent_message
   WHERE user_id = $1 AND created_at > now() - interval '1 hour'`;
 
-/** A cap a send ran into, with the limit that was configured. */
 export interface Cap {
   reason: AgentMessageDroppedPayload['reason'];
   limit: number;
 }
 
-/** The sender-task lineage a send's hop is derived from. */
 export interface HopScope {
   hop: number;
   correlationId: string | null;
 }
 
-/** Hop of the message a send from this task would create. */
 export function nextHop(scope: HopScope): number {
   return scope.correlationId === null ? 0 : scope.hop + 1;
 }
 
-/** The rejected result a model sees for a capped send. */
 export function capRefusal(cap: Cap): SendAgentMessageResult {
   return {
     status: 'rejected',
@@ -37,7 +33,6 @@ export function capRefusal(cap: Cap): SendAgentMessageResult {
   };
 }
 
-/** The agent.message.dropped payload for a send refused at a cap (ids and counts only). */
 export function droppedPayload(
   w: { input: SendAgentMessageInput; recipientId: string; threadId?: string | undefined },
   scope: HopScope,
@@ -57,10 +52,6 @@ async function countOf(client: pg.PoolClient, sql: string, id: string): Promise<
   return res.rows[0]?.n ?? 0;
 }
 
-/**
- * The fan-out or hourly rate cap this send would exceed; undefined when it fits. A send of
- * `count` messages (a room message counts once per recipient) fits only if all of them do.
- */
 export async function exceededCap(
   client: pg.PoolClient,
   input: SendAgentMessageInput,

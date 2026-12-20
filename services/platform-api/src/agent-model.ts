@@ -9,20 +9,14 @@ import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
-/** Path of the agent model endpoint; capture 1 is the agent id. */
 export const AGENT_MODEL_PATH = /^\/v1\/agents\/([^/]+)\/model$/;
 
-/** Dependencies of the agent model endpoint. */
 export interface AgentModelDeps {
-  /** Registry Agents client, used to read the agent back after a save. */
   agents: Client<typeof Agents>;
-  /** Registry AgentAdmin client; absent in production without REGISTRY_MTLS_URL (route 503s). */
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
-  /** ModelGateway client used to validate the model; validation is skipped when absent. */
   models?: Client<typeof ModelGateway> | undefined;
 }
 
-/** Agent fields as the registry returns them. */
 export interface AgentLike {
   id: string;
   handle: string;
@@ -34,11 +28,9 @@ export interface AgentLike {
   definitionVersion: string;
   modelProvider: string;
   modelId: string;
-  /** spec.effort of the active definition; empty when unset. */
   effort?: string;
 }
 
-/** Public JSON shape of an agent; the contract's Agent type. */
 export type AgentJson = Agent;
 
 const HTTP_OK = 200;
@@ -50,26 +42,19 @@ const HTTP_UNPROCESSABLE = 422;
 const HTTP_BAD_GATEWAY = 502;
 const HTTP_UNAVAILABLE = 503;
 const READ_BACK_MESSAGE = 'model saved; re-read the agent with GET /v1/agents/:id';
-/** 502 message when a profile save committed but the agent could not be read back. */
 export const PROFILE_READ_BACK_MESSAGE = 'profile saved; re-read the agent with GET /v1/agents/:id';
 const MAX_BODY_BYTES = 4096;
 const MAX_INT32 = 2_147_483_647;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-/** Providers the registry's agent-definition schema accepts. */
 export const PROVIDERS = ['anthropic', 'openai', 'openrouter', 'gemini'];
 const MODEL_NOT_AVAILABLE =
   'That model is not available for your connected providers. Pick one from the list.';
 const PRECONDITIONS = ['no_active_definition'];
 
-/** Contract request fields (model length, version >= 1); this service adds only the int32 cap. */
 const modelBody = SetAgentModelFields.extend({
   expected_version: SetAgentModelFields.shape.expected_version.max(MAX_INT32),
 }).strict();
 
-/**
- * Serialize a registry agent to the public snake_case JSON shape.
- * @param a - registry agent.
- */
 export function toAgentJson(a: AgentLike): AgentJson {
   return {
     id: a.id,
@@ -86,13 +71,11 @@ export function toAgentJson(a: AgentLike): AgentJson {
   };
 }
 
-/** `effort` of an agent that has a known level; omitted otherwise (the model's default). */
 function effortField(raw: string | undefined): Pick<AgentJson, 'effort'> {
   const parsed = AgentEffort.safeParse(raw);
   return parsed.success ? { effort: parsed.data } : {};
 }
 
-/** Deadline for the ResolveModel call behind GET /v1/agents/:id, in milliseconds. */
 export const EFFECTIVE_MODEL_TIMEOUT_MS = 1500;
 
 const SOURCES: Partial<Record<ModelSource, EffectiveModel['source']>> = {
@@ -107,15 +90,6 @@ const STATUSES: Partial<Record<ModelResolveStatus, EffectiveModel['status']>> = 
   [ModelResolveStatus.MODEL_NOT_ALLOWED]: 'model_not_allowed',
 };
 
-/**
- * Ask the model gateway which model the agent would run on. Never throws: a missing client, an
- * unreachable or slow gateway, or an unrecognised reply yields null so the agent read still
- * succeeds. The gateway only sees the authenticated caller's id.
- * @param deps - gateway client; absent means null.
- * @param userId - authenticated caller (the agent's owner, as the registry already verified).
- * @param a - the registry agent.
- * @returns the effective model, or null when it could not be determined.
- */
 export async function resolveEffectiveModel(
   deps: Pick<AgentModelDeps, 'models'>,
   userId: string,
@@ -140,11 +114,6 @@ export async function resolveEffectiveModel(
   }
 }
 
-/**
- * Serialize a registry agent for the single-agent read: {@link toAgentJson} plus effective_model.
- * @param a - registry agent.
- * @param effectiveModel - result of {@link resolveEffectiveModel}.
- */
 export function toAgentDetailJson(
   a: AgentLike,
   effectiveModel: EffectiveModel | null,
@@ -152,7 +121,6 @@ export function toAgentDetailJson(
   return { ...toAgentJson(a), effective_model: effectiveModel };
 }
 
-/** What {@link failRegistry} needs to answer a failed registry call. */
 export interface FailCtx {
   deps: AgentModelDeps;
   userId: string;
@@ -192,13 +160,6 @@ const REGISTRY_ERRORS: Partial<Record<Code, (c: FailCtx) => Promise<void>>> = {
   [Code.FailedPrecondition]: precondition,
 };
 
-/**
- * Answer a failed AgentAdmin write: InvalidArgument 400, PermissionDenied 403, NotFound 404,
- * Aborted 409 `version_conflict` carrying the current agent, FailedPrecondition 422, anything
- * else 502, or 503 with Retry-After when the registry is unreachable.
- * @param c - deps, caller, agent id and response.
- * @param err - what the registry call threw.
- */
 export async function failRegistry(c: Omit<FailCtx, 'err'>, err: unknown): Promise<void> {
   const handler = err instanceof ConnectError ? REGISTRY_ERRORS[err.code] : undefined;
   if (handler !== undefined && err instanceof ConnectError) return handler({ ...c, err });
@@ -220,14 +181,6 @@ function validate(res: ServerResponse, raw: unknown): ModelInput | undefined {
   return { provider, model, v, acknowledge };
 }
 
-/**
- * Check that provider and model are both set or both empty, and that the provider is known.
- * Answers 400 `model_incomplete` or `unknown_provider` itself when not.
- * @param res - response.
- * @param provider - requested provider; empty means unset.
- * @param model - requested model; empty means unset.
- * @returns true when the pair is well formed.
- */
 export function checkModelPair(res: ServerResponse, provider: string, model: string): boolean {
   if ((provider === '') !== (model === '')) {
     sendError(res, HTTP_BAD_REQUEST, 'model_incomplete', 'model_provider and model_id go together');
@@ -241,14 +194,6 @@ export function checkModelPair(res: ServerResponse, provider: string, model: str
   return true;
 }
 
-/**
- * Handle PUT /v1/agents/:id/model.
- * @param deps - registry clients.
- * @param userId - authenticated caller.
- * @param agentId - agent id from the path.
- * @param req - request.
- * @param res - response.
- */
 export async function putAgentModel(
   deps: AgentModelDeps,
   userId: string,
@@ -271,16 +216,6 @@ export async function putAgentModel(
   await save(deps, admin, { userId, agentId, res }, input);
 }
 
-/**
- * Check the model against the caller's catalogue; answers the error itself when it is not usable.
- * @param deps - registry and gateway clients; validation is skipped without a gateway client.
- * @param userId - authenticated caller.
- * @param input - provider and model to check; both empty means unset (always usable).
- * @param input.provider - requested provider.
- * @param input.model - requested model.
- * @param res - response.
- * @returns true when the save may proceed.
- */
 export async function modelAvailable(
   deps: Pick<AgentModelDeps, 'models'>,
   userId: string,
@@ -293,7 +228,6 @@ export async function modelAvailable(
     const r = await deps.models.listModels({ userId });
     if (r.models.some((m) => m.provider === provider && m.model === model)) return true;
     if (r.degraded) {
-      // The catalogue could not be read: the model is not known to be unavailable, so retry later.
       sendGatewayError(res, new ConnectError('catalogue degraded', Code.Unavailable));
     } else {
       sendError(res, HTTP_BAD_REQUEST, 'model_not_available', MODEL_NOT_AVAILABLE);
@@ -304,11 +238,6 @@ export async function modelAvailable(
   return false;
 }
 
-/**
- * Answer a model gateway failure: 503 `unavailable` for Unavailable, else 502 `bad_gateway`.
- * @param res - response.
- * @param err - error thrown by the ModelGateway client.
- */
 export function sendGatewayError(res: ServerResponse, err: unknown): void {
   if (err instanceof ConnectError && err.code === Code.Unavailable) {
     sendError(res, HTTP_UNAVAILABLE, 'unavailable', 'model gateway unavailable');
@@ -331,7 +260,6 @@ async function save(
   } catch (err) {
     return failRegistry({ deps, userId, agentId, res }, err);
   }
-  // The save is committed: a read-back failure must not be reported as a failed save.
   try {
     sendJson(res, HTTP_OK, toAgentJson(await deps.agents.getAgent({ userId, agentId })));
   } catch {

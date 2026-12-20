@@ -26,7 +26,6 @@ const generated = (
   }
 ).services;
 
-/** The gRPC servers that serve mTLS only in Compose, as `host:port` from their manifest ports. */
 const SERVERS = ['agent-registry', 'model-gateway', 'memory-engine', 'connector-runner'];
 const manifestOf = (name: string): ManifestService => {
   const svc = manifest.find((s) => s.name === name);
@@ -35,7 +34,6 @@ const manifestOf = (name: string): ManifestService => {
 };
 const targets = SERVERS.map((name) => `${name}:${manifestOf(name).ports.grpc}`);
 
-/** The setting names of policy-guard's grpc_peers (services/policy-guard/src/main.rs). */
 function guardPeerSettings(): string[] {
   const text = read('../services/policy-guard/src/main.rs');
   const start = text.indexOf('fn grpc_peers');
@@ -46,13 +44,11 @@ function guardPeerSettings(): string[] {
 const envOf = (svc: ComposeService | undefined): Record<string, string> =>
   Object.fromEntries(Object.entries(svc?.environment ?? {}).map(([k, v]) => [k, String(v)]));
 
-/** policy-guard peer settings that are not https:// in the generated env (unset counts too). */
 function guardPlaintextPeers(services: Generated, settings: string[]): string[] {
   const env = envOf(services['policy-guard']);
   return settings.filter((key) => !(env[key] ?? '').startsWith('https://'));
 }
 
-/** `service.KEY` of every env value that names one of `peers` without an https:// scheme. */
 function plaintextPeerValues(services: Generated, peers: string[]): string[] {
   return Object.entries(services).flatMap(([name, svc]) =>
     Object.entries(envOf(svc))

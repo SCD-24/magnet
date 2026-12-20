@@ -1,5 +1,3 @@
-//! Tests of the registries namespace set-up; the bind is replaced, since the real one needs root.
-
 use std::io;
 use std::path::Path;
 
@@ -10,7 +8,6 @@ const ID: &str = "01arz3ndektsv4rrffq69g5faw";
 const NAME: &str = "magnet-reg-01arz3ndektsv4rrffq69g5faw";
 const PATH: &str = "/run/netns/magnet-reg-01arz3ndektsv4rrffq69g5faw";
 
-/// A bind that needs no namespace: any free loopback port.
 fn loopback_bind(_netns: &Path) -> io::Result<std::net::TcpListener> {
     let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;

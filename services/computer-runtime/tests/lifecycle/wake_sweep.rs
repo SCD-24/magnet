@@ -1,10 +1,3 @@
-//! The idle loop's wakes: a timer fires at its deadline by the host clock even on a frozen VM and
-//! never holds it; a program wake holds its VM and fires when the program exits or its deadline
-//! passes; a queued or running task (or a failed lookup of it) defers a fire, and each held due
-//! wake is logged once per scan; a cold boot only marks program wakes, which a later scan fires as
-//! `vm_restarted` under the same deferral; a Stop or the agent leaving drops wakes without an
-//! event; a wake fires exactly once.
-
 use std::cell::RefCell;
 use std::io;
 use std::sync::{Arc, Mutex, Once};
@@ -27,14 +20,11 @@ const TIMERS: IdleTimers = IdleTimers {
     hibernate_after: 7_200,
     archive_after: 2_592_000,
 };
-/// The minutes of every wake here: long after the idle timer runs out.
 const MINUTES: i64 = 30;
 const SECS_PER_MINUTE: i64 = 60;
 const HOLDING_TASK: &str = "holding-task";
 const HELD_MESSAGE: &str = "due wake held by a task";
-/// A note no log line may carry.
 const SECRET_NOTE: &str = "secret-note-text";
-/// How far past its deadline the held wakes of the log test are first scanned.
 const OVERDUE_SECS: i64 = 7;
 
 async fn tick(e: &Env<Fixture>) -> usize {
@@ -49,7 +39,6 @@ fn state_of(e: &Env<Fixture>) -> VmState {
     e.f.store.rows()[0].state
 }
 
-/// Registers a wake of [`MINUTES`] (on `program` when given); its id and deadline.
 async fn registered(e: &Env<Fixture>, program: Option<&str>) -> (String, i64) {
     let mut args = json!({ "note": "n", "timeout_minutes": MINUTES });
     if let Some(p) = program {
@@ -59,13 +48,11 @@ async fn registered(e: &Env<Fixture>, program: Option<&str>) -> (String, i64) {
     (register(e, args).await, deadline)
 }
 
-/// `(wake id, reason, fired_at)` of every fired wake.
 fn fired(wakes: &MemWakes) -> Vec<(String, FiredReason, i64)> {
     let events = wakes.events().into_iter();
     events.map(|f| (f.wake.id, f.reason, f.fired_at)).collect()
 }
 
-/// An env with web running and a program wake on it.
 async fn program_wake() -> (Env<Fixture>, Arc<MemWakes>, String, i64) {
     let (e, wakes) = wake_env();
     start_web(&e).await;
@@ -116,7 +103,6 @@ async fn a_program_wake_times_out_at_its_deadline_and_holds_no_longer() {
     assert_eq!(state_of(&e), VmState::Paused);
 }
 
-/// Makes a task in `status` hold the agent's due wakes.
 fn hold(e: &Env<Fixture>, status: &str) {
     let task = HoldingTask {
         task_id: HOLDING_TASK.into(),
@@ -125,9 +111,6 @@ fn hold(e: &Env<Fixture>, status: &str) {
     e.programs.set_holding_task(AGENT, Some(task));
 }
 
-/// An unfinished task awaiting approval, control or delegations holds no wake. The in-memory store
-/// cannot express statuses (that SQL is covered by `tests/pg/programs.rs`): here such a task is
-/// "unfinished, with no holding task".
 #[tokio::test]
 async fn an_unfinished_agent_with_no_holding_task_gets_its_due_wake() {
     let (e, wakes) = wake_env();
@@ -176,16 +159,13 @@ async fn a_failed_holding_task_lookup_defers_the_fire_until_it_recovers() {
     assert_eq!(fired(&wakes), [(id, FiredReason::Condition, deadline)]);
 }
 
-/// Collects what the test subscriber writes on the thread that holds a capture.
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
 
 thread_local! {
-    /// The capture open on this thread, if any.
     static CURRENT: RefCell<Option<Captured>> = const { RefCell::new(None) };
 }
 
-/// Writes into this thread's open capture, and drops everything when none is open.
 struct ThreadLines;
 
 impl io::Write for ThreadLines {
@@ -203,7 +183,6 @@ impl io::Write for ThreadLines {
     }
 }
 
-/// Ends the capture of its thread when dropped.
 struct CaptureGuard;
 
 impl Drop for CaptureGuard {
@@ -212,11 +191,6 @@ impl Drop for CaptureGuard {
     }
 }
 
-/// Installs the one process-wide test subscriber, once. A per-test `set_default` is not
-/// parallel-safe: tests on other threads race on the callsite interest cache and a log line of
-/// this test can be dropped (`tests/shared/agent_delete.rs` has the same fix). The global
-/// subscriber is the same for every thread, and each thread keeps its own lines in [`CURRENT`] (a
-/// `#[tokio::test]` runs on its own thread).
 fn install_subscriber() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
@@ -230,7 +204,6 @@ fn install_subscriber() {
 }
 
 impl Captured {
-    /// Starts capturing what this thread logs, until the returned guard is dropped.
     fn capture(&self) -> CaptureGuard {
         install_subscriber();
         CURRENT.with(|c| *c.borrow_mut() = Some(self.clone()));
@@ -245,8 +218,6 @@ impl Captured {
     }
 }
 
-/// Asserts `logs` holds exactly `count` held-wake lines for wake `id`, all at info and ending in
-/// exactly these fields.
 fn assert_held_lines(logs: &Captured, id: &str, overdue_secs: i64, count: usize) {
     let want = format!(
         "{HELD_MESSAGE} wake_id={id} agent_id={AGENT} overdue_secs={overdue_secs} \
@@ -294,7 +265,6 @@ async fn a_held_wake_marked_by_a_cold_boot_is_logged_as_not_overdue() {
     assert_held_lines(&logs, &id, 0, 1);
 }
 
-/// Cold-boots the VM by a reset.
 async fn cold_boot(e: &Env<Fixture>) {
     e.lifecycle.reset(&shared(USER)).await.unwrap();
 }
@@ -425,7 +395,6 @@ async fn an_unreadable_wake_store_holds_a_running_vm() {
     assert_eq!(state_of(&e), VmState::Running);
 }
 
-/// A task id whose ULID time is `secs` (epoch seconds), as `HoldingTask::created_at` reads it.
 fn task_born_at(secs: i64) -> String {
     let ms = u64::try_from(secs).unwrap() * 1000;
     ulid::Ulid::from_parts(ms, 7).to_string()

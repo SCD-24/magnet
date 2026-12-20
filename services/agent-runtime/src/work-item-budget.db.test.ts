@@ -30,7 +30,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
   runtime.on('connect', (c) => void c.query('SET ROLE runtime_service'));
   const userId = ulid();
   const owner = ulid();
-  // The recipient count spans items, so each test that counts uses agents of its own.
   let alice = ulid();
   let bob = ulid();
   beforeEach(() => {
@@ -58,11 +57,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
     await admin.end();
   });
 
-  /**
-   * Run `fn` in a transaction that is always rolled back, in the user's context. The budget tests
-   * insert work_item.transitioned events, and that type is read across tenants by another test, so
-   * none of them may be committed.
-   */
   async function inTx(fn: (c: pg.PoolClient) => Promise<void>): Promise<void> {
     const c = await admin.connect();
     try {
@@ -75,7 +69,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
     }
   }
 
-  /** Run `fn` as runtime_service, the role of the subscriber. */
   async function asRuntime<T>(c: pg.PoolClient, fn: () => Promise<T>): Promise<T> {
     await c.query('SET LOCAL ROLE runtime_service');
     try {
@@ -85,7 +78,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
     }
   }
 
-  /** A work_item.transitioned event and one wake task per recipient; returns the event id. */
   async function wake(
     c: pg.PoolClient,
     item: string,
@@ -100,7 +92,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
     return eventId;
   }
 
-  /** The task that created the item: bound to it, woken by a chat message. */
   async function creatorTask(c: pg.PoolClient, item: string, agent = owner): Promise<void> {
     const message = ulid();
     await c.query(INSERT_EVENT, [message, agent, 'message.received', '{}', userId]);
@@ -142,7 +133,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
       await creatorTask(c, item, alice);
       expect(await counts(c, item, owner)).toEqual({ item: 0, recipient: 0 });
       expect((await check(c, item, owner)).allowed).toBe(true);
-      // The first real wake is counted, next to the creator task that is not.
       await wake(c, item, [owner]);
       expect(await counts(c, item, owner)).toEqual({ item: 1, recipient: 1 });
     });
@@ -155,7 +145,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
       await wake(c, item, [alice]);
       await wake(c, item, [alice, bob]);
       await wake(c, other, [alice]);
-      // Alice: 3 wakes across two items; the item has 3 wake tasks (2 for Alice, 1 for Bob).
       expect(await counts(c, item, alice)).toEqual({ item: 3, recipient: 3 });
       expect(await counts(c, item, bob)).toEqual({ item: 3, recipient: 1 });
       expect(await counts(c, other, bob)).toEqual({ item: 1, recipient: 1 });
@@ -173,7 +162,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
       await wake(c, item, [bob]);
       await wake(c, item, [bob]);
       expect(await check(c, item, ulid())).toMatchObject({ allowed: false, scope: 'item' });
-      // Another item has its own count; Alice's cap still holds there, a new agent has room.
       expect((await check(c, ulid(), ulid())).allowed).toBe(true);
       expect(await check(c, ulid(), alice)).toMatchObject({ allowed: false, scope: 'recipient' });
     });
@@ -188,7 +176,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
         checkWorkItemWakeBudget(c, request(item, alice), off),
       );
       expect(decision).toEqual({ allowed: true, counts: { item: 0, recipient: 0 } });
-      // The same state is refused once a cap is set again.
       expect(await check(c, item, alice)).toMatchObject({ allowed: false, scope: 'item' });
     });
   });
@@ -223,15 +210,12 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
   it('never counts a replay against itself', async () => {
     await inTx(async (c) => {
       const item = ulid();
-      // Alice already has her task for the first event; two more wakes went to Bob.
       const first = await wake(c, item, [alice]);
       const second = await wake(c, item, [bob]);
       await wake(c, item, [bob]);
       const replay = await check(c, item, alice, first);
       expect(replay).toMatchObject({ allowed: true, counts: { item: 2, recipient: 0 } });
-      // The same event decided again gives the same answer.
       expect(await check(c, item, alice, first)).toEqual(replay);
-      // A different event for Alice is a new wake and counts her earlier one.
       expect((await check(c, item, alice, second)).counts).toEqual({ item: 3, recipient: 1 });
     });
   });
@@ -242,7 +226,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
       for (let i = 0; i < LIMITS.maxWakesPerItem - 1; i += 1) await wake(c, item, [ulid()]);
       const lastOwner = ulid();
       const last = await wake(c, item, [lastOwner]);
-      // The item holds its 4 wakes: a new event is stopped, the last event's replay is not.
       expect(await check(c, item, ulid())).toMatchObject({ allowed: false, scope: 'item' });
       expect(await check(c, item, lastOwner, last)).toMatchObject({
         allowed: true,
@@ -343,7 +326,6 @@ describe.skipIf(!DATABASE_URL)('work-item wake budget and notice against postgre
       );
       expect(threads.map((t) => t.thread_id)).toEqual([fresh?.threadId]);
 
-      // With a chat thread already there, the notice joins it.
       const chat = ulid();
       await withUserContext(admin, userId, (c) =>
         c.query(INSERT_EVENT, [

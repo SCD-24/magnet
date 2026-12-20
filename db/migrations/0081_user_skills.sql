@@ -1,10 +1,3 @@
--- Owning component: operational-store (per-user skills; additive, idempotent).
--- The built-in skills (keys and default texts) ship in @magnet/api-contract (skills). A
--- builtin=true row in runtime.user_skills replaces one built-in skill's texts for one user;
--- resetting it deletes the row. A builtin=false row is one of the user's custom skills (key derived
--- from its name). Every skill is available to all of the user's agents unless a row in
--- runtime.agent_skill_optouts switches it off for one agent. Platform API writes the rows; the
--- agent runtime (runtime_service) and the agent worker (agent_worker_skills) read them.
 DO $$
 DECLARE
   r text;
@@ -66,7 +59,6 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON runtime.user_skills, runtime.agent_skill
 GRANT SELECT ON runtime.user_skills, runtime.agent_skill_optouts
   TO runtime_service, agent_worker_skills;
 
--- Dev service roles inherit the NOLOGIN roles, only where they exist.
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'magnet_platform_api') THEN

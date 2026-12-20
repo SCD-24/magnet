@@ -1,25 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { loadRecents, saveRecents, withRecent } from './quickSwitcherRecents';
 
-/** Marker attribute of the quick switcher's own dialog. */
 export const QUICK_SWITCHER_DIALOG_SELECTOR = '[data-quick-switcher]';
 
 const OTHER_MODAL = `[aria-modal='true']:not(${QUICK_SWITCHER_DIALOG_SELECTOR})`;
 const COMPOSER = "textarea[aria-label='Message']";
 
-/**
- * Whether the platform uses Cmd rather than Ctrl.
- * @returns true on Apple platforms.
- */
 export function isMac(): boolean {
   const nav = window.navigator;
   return /mac|iphone|ipad|ipod/i.test(nav.platform || nav.userAgent || '');
 }
 
-/**
- * Label of the shortcut for this platform.
- * @returns '⌘K' on mac, 'Ctrl+K' elsewhere.
- */
 export function shortcutLabel(): string {
   return isMac() ? '⌘K' : 'Ctrl+K';
 }
@@ -35,17 +26,10 @@ function isBlocked(): boolean {
   return Boolean(document.activeElement?.closest('[data-interactive="true"]'));
 }
 
-/** Options of {@link useQuickSwitcher}. */
 export interface HideOptions {
-  /** Focus the composer instead of the previously focused element. */
   focusComposer?: boolean;
 }
 
-/**
- * Open state, Cmd/Ctrl+K shortcut, recents and focus restore of the quick switcher.
- * @param options - scope is the username recents are stored under.
- * @returns the state and its controls.
- */
 export function useQuickSwitcher({ scope }: { scope: string }) {
   const { recents, pushRecent } = useRecents(scope);
   const { open, show, hide, toggle } = useOpenState();

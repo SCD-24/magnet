@@ -1,10 +1,3 @@
-/**
- * The resync loop of migration 0337 over real Postgres (#45 W8): the queue is read oldest first, a
- * written host leaves it, and a host that keeps failing goes to the back so it cannot starve the
- * hosts behind it.
- *
- * Needs a migrated Postgres (`DATABASE_URL`, a `_test` database); skipped cleanly without it.
- */
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { createPool, migrate, withUserContext } from '@magnet/db';
@@ -27,7 +20,6 @@ describe.skipIf(databaseUrl === undefined)('secrets resync loop (requires DATABA
   const logger = createLogger('test', 'silent');
   let pool: pg.Pool;
 
-  /** Queue `hosts` for the user, the first one the oldest. */
   const enqueue = (hosts: string[]): Promise<unknown> =>
     withUserContext(pool, user, async (c) => {
       await c.query('SET LOCAL ROLE runtime_owner');
@@ -86,8 +78,6 @@ describe.skipIf(databaseUrl === undefined)('secrets resync loop (requires DATABA
         ? Promise.reject(new ConnectError('down', Code.Unavailable))
         : Promise.resolve({}),
     );
-    // The failing host is the oldest and the pass reads only BATCH hosts: without a move to the
-    // back it would take a slot of every pass and the last hosts would never be reached.
     await enqueue([BAD, ...GOOD]);
     const passes = Math.ceil(GOOD.length / (BATCH - 1));
     for (let i = 0; i < passes; i += 1) await resyncTick(pool, grpc, logger, BATCH);

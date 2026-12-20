@@ -34,7 +34,6 @@ const REVIEW_INDEX = 24;
 
 const SEARCH_REF: ToolRef = { toolId: 'web_search', version: 1, actions: ['search'] };
 const PLAN_REF: ToolRef = { toolId: 'plan', version: 1, actions: ['show', 'record_review'] };
-/** The review joined with its plan, as the review read returns it. */
 const REVIEW_ROW = {
   ...{ plan_id: PLAN, status: 'requested', commit_sha: 'b'.repeat(40), base_sha: 'a'.repeat(40) },
   ...{ context: 'look', review_tainted: false, agent_id: AGENT, repo_label: 'repo' },
@@ -48,7 +47,6 @@ const request = (input: unknown): PrepareSubAgentInput => ({
   ...{ requestId: REQUEST, input, threadId: THREAD },
 });
 
-/** A lead task of an agent with sub-agents switched off, with the pool and Guard its spawn reaches. */
 function world() {
   const inserts: unknown[][] = [];
   const query = vi.fn((sql: string, params: unknown[] = []) => {

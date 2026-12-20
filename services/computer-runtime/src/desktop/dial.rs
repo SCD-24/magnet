@@ -1,6 +1,3 @@
-//! How the runtime reaches a VM's daemon: at a URL made from a template, or through the VM's
-//! vsock device. Either way the channel carries mTLS and the daemon's server name is checked.
-
 use std::future::Future;
 use std::io;
 use std::sync::Arc;
@@ -20,36 +17,20 @@ use crate::config::DEFAULT_VM_READY_TIMEOUT_SECS;
 use crate::driver::transport::{GuestTransport, DAEMON_PORT};
 use crate::driver::{DriverError, VmSpec};
 
-/// How long connecting to a VM daemon may take.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
-/// Placeholder in the daemon URL template that is replaced by the VM id.
 pub const VM_ID_PLACEHOLDER: &str = "{vm_id}";
-/// Endpoint of a vsock-dialed daemon. Only its `https` scheme matters: the bytes go through
-/// the vsock connector, and the server name comes from the TLS domain.
 const VSOCK_ENDPOINT: &str = "https://vm-daemon";
-/// Pause between readiness probes of a daemon that did not answer yet.
 const READY_RETRY: Duration = Duration::from_millis(250);
-/// gRPC method the readiness probe calls. No daemon serves it, so the call has no effect on
-/// the guest; the daemon's `UNIMPLEMENTED` answer proves the mTLS handshake finished.
 const PROBE_PATH: &str = "/magnet.computer_runtime.v1.ReadyProbe/Probe";
-/// Why a channel's second connect fails ([`once`]).
 const RECONNECT_REFUSED: &str = "vm-daemon channel lost its connection: dial a new one";
-/// Port of an `https` daemon URL that names none.
 const HTTPS_PORT: u16 = 443;
-/// Port of an `http` daemon URL that names none.
 const HTTP_PORT: u16 = 80;
 
-/// Opens an mTLS gRPC channel to the daemon of a VM.
 #[async_trait]
 pub trait DaemonDialer: Send + Sync {
-    /// Connects to the daemon of `vm`.
     async fn connect(&self, vm: &VmSpec) -> Result<Channel, DriverError>;
 }
 
-/// A `vm-daemon: <cause>` driver error. The cause is `e` followed by its source chain, joined
-/// with `: `: tonic's transport error only says "transport error" and keeps the TLS reason
-/// (a name mismatch, an untrusted issuer) in its source. A source that repeats the text of
-/// the error above it (hyper's connect error does) is written once.
 fn fail(e: &dyn std::error::Error) -> DriverError {
     let mut cause = e.to_string();
     let mut last = cause.clone();
@@ -66,9 +47,6 @@ fn fail(e: &dyn std::error::Error) -> DriverError {
     DriverError::new(format!("vm-daemon: {cause}"))
 }
 
-/// One readiness probe of the daemon of `vm`: a dial, then one call to [`PROBE_PATH`]. Any
-/// status the daemon answers counts as ready; a transport failure (tonic gives it a source,
-/// a status the daemon sent has none) does not.
 async fn probe(dialer: &dyn DaemonDialer, vm: &VmSpec) -> Result<(), DriverError> {
     let mut grpc = tonic::client::Grpc::new(dialer.connect(vm).await?);
     grpc.ready().await.map_err(|e| fail(&e))?;
@@ -80,17 +58,13 @@ async fn probe(dialer: &dyn DaemonDialer, vm: &VmSpec) -> Result<(), DriverError
     }
 }
 
-/// How long readiness probing may take and how often it probes.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct ReadyWait {
-    /// The longest `wait_ready` waits.
     pub(super) cap: Duration,
-    /// The pause between probes of a daemon that did not answer yet.
     pub(super) retry: Duration,
 }
 
 impl Default for ReadyWait {
-    /// Up to [`DEFAULT_VM_READY_TIMEOUT_SECS`], probing every [`READY_RETRY`].
     fn default() -> Self {
         Self {
             cap: Duration::from_secs(DEFAULT_VM_READY_TIMEOUT_SECS.unsigned_abs()),
@@ -99,8 +73,6 @@ impl Default for ReadyWait {
     }
 }
 
-/// Probes the daemon of `vm` every `wait.retry` until a probe succeeds, for at most
-/// `wait.cap`. A probe in flight at the cap is dropped, so this never outlasts the cap.
 pub(super) async fn wait_ready(
     dialer: &dyn DaemonDialer,
     vm: &VmSpec,
@@ -126,7 +98,6 @@ pub(super) async fn wait_ready(
     Err(not_ready(vm, cap))
 }
 
-/// The error of a daemon that did not answer within `cap`.
 fn not_ready(vm: &VmSpec, cap: Duration) -> DriverError {
     let cap_ms = cap.as_millis();
     DriverError::new(format!(
@@ -135,7 +106,6 @@ fn not_ready(vm: &VmSpec, cap: Duration) -> DriverError {
     ))
 }
 
-/// Dials the daemon at a URL made from a template, `{vm_id}` standing for the VM id.
 pub struct UrlDialer {
     tls: MtlsConfig,
     url_template: String,
@@ -143,8 +113,6 @@ pub struct UrlDialer {
 }
 
 impl UrlDialer {
-    /// `url_template` is the daemon's gRPC URL with `{vm_id}` standing for the VM id;
-    /// `tls_domain` is the server name its certificate must carry.
     #[must_use]
     pub fn new(tls: MtlsConfig, url_template: String, tls_domain: String) -> Self {
         Self {
@@ -154,7 +122,6 @@ impl UrlDialer {
         }
     }
 
-    /// The daemon URL of `vm`.
     #[must_use]
     pub fn url(&self, vm: &VmSpec) -> String {
         self.url_template.replace(VM_ID_PLACEHOLDER, &vm.id)
@@ -175,8 +142,6 @@ impl DaemonDialer for UrlDialer {
     }
 }
 
-/// Opens a TCP connection to the host and port of `uri` (the port its scheme implies when it
-/// names none), with Nagle's algorithm off as tonic's own connector has it.
 async fn tcp_connect(uri: Uri) -> io::Result<TokioIo<TcpStream>> {
     let host = uri.host().unwrap_or_default();
     let host = host.trim_start_matches('[').trim_end_matches(']');
@@ -189,11 +154,6 @@ async fn tcp_connect(uri: Uri) -> io::Result<TokioIo<TcpStream>> {
     Ok(TokioIo::new(stream))
 }
 
-/// A connector that runs `connect` for its first connect only. A tonic channel runs its
-/// connector again once its connection is lost, and the runtime keeps channels open across calls:
-/// such a reconnect could reach a guest that replaced the one the channel was dialed to, and would
-/// skip the checks a dial makes first. So a second connect fails ([`RECONNECT_REFUSED`]), the call
-/// that needed it fails in transport, and its caller drops the channel and dials a new one.
 fn once<T, F, Fut>(
     mut connect: F,
 ) -> impl Service<
@@ -223,12 +183,6 @@ where
     })
 }
 
-/// Dials the daemon through the VM's guest transport: guest port [`DAEMON_PORT`] of the VM, with
-/// mTLS on top. The guest has no network interface, so this is the only way in.
-///
-/// The transport checks what the host keeps for the VM before every dial
-/// ([`GuestTransport::preflight`]); for Firecracker that is "the vsock socket must be a
-/// socket, never a symlink", see [`crate::driver::firecracker::transport`].
 pub struct TransportDialer<T: GuestTransport> {
     tls: MtlsConfig,
     tls_domain: String,
@@ -236,8 +190,6 @@ pub struct TransportDialer<T: GuestTransport> {
 }
 
 impl<T: GuestTransport> TransportDialer<T> {
-    /// `transport` reaches each VM's guest; `tls_domain` is the server name the daemon's
-    /// certificate must carry.
     #[must_use]
     pub fn with_transport(tls: MtlsConfig, tls_domain: String, transport: T) -> Self {
         Self {
@@ -262,8 +214,6 @@ impl<T: GuestTransport> DaemonDialer for TransportDialer<T> {
     }
 }
 
-/// A connector that ignores the endpoint's URI and opens guest port [`DAEMON_PORT`] of `vm_id`
-/// through `transport`, for the channel's first connect only ([`once`]).
 fn guest_connector<T: GuestTransport>(
     transport: Arc<T>,
     vm_id: String,
@@ -289,7 +239,6 @@ fn guest_connector<T: GuestTransport>(
 #[path = "dial_tests.rs"]
 mod tests;
 
-/// Tests kept in this file: the socket check before a vsock dial and the text of [`fail`].
 #[cfg(test)]
 mod inline_tests {
     use std::error::Error;
@@ -303,12 +252,9 @@ mod inline_tests {
     use crate::driver::firecracker::transport::VsockDialer;
     use crate::machine::VmKind;
 
-    /// The VM under test.
     const VM_ID: &str = "01J9ZK3Q4R5S6T7V8W9XYZABCD";
-    /// The runtime's own identity.
     const RUNTIME_URI: &str = "spiffe://magnet.local/computer-runtime";
 
-    /// An error with a fixed text and an optional source, standing in for tonic's and hyper's.
     #[derive(Debug)]
     struct Layer(&'static str, Option<Box<dyn Error + Send + Sync>>);
 
@@ -324,7 +270,6 @@ mod inline_tests {
         }
     }
 
-    /// tonic says "transport error"; hyper repeats the io error's text and keeps it as source.
     #[test]
     fn a_dial_error_names_every_cause_in_its_chain_once() {
         let reason = io::Error::new(io::ErrorKind::InvalidData, "certificate not valid for name");
@@ -336,8 +281,6 @@ mod inline_tests {
         );
     }
 
-    /// A symlink at `vsock.sock` pointing at a live socket: refused, and the socket behind it
-    /// is never connected to.
     #[tokio::test]
     async fn a_symlink_at_the_vsock_socket_is_refused_and_never_connected() {
         let dir = tempfile::tempdir().unwrap();

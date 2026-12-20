@@ -1,26 +1,3 @@
-//! Kernel event sources for `/shared`.
-//!
-//! - [`FanotifySource`] (preferred): one fanotify group on the filesystem holding `/shared`,
-//!   created with `FAN_REPORT_FID | FAN_REPORT_DFID_NAME`, listening for `FAN_CLOSE_WRITE`,
-//!   `FAN_MOVED_FROM`, `FAN_MOVED_TO` and `FAN_DELETE`. The writer is the event's pid, mapped to
-//!   its real uid through `/proc/<pid>/status`, so a file several agents touch is attributed to
-//!   whoever wrote it last. Needs `CAP_SYS_ADMIN` and `CAP_DAC_READ_SEARCH` (the daemon runs as
-//!   root) and a kernel of 5.9 or newer. In disk mode `/shared` is a bind of the shared disk's files
-//!   directory, and that disk holds only the shared files and the sync's state, so a filesystem
-//!   mark sees nothing else.
-//! - [`InotifySource`] (fallback when fanotify is refused): recursive inotify watches. inotify
-//!   reports no writer, so the event is attributed to the **owner of the file** (the agent that
-//!   created it); deletions have no owner left and are attributed to the daemon's default agent.
-//!   A root or non-agent owner, or a deletion, inside `agents/<id>/` is credited to agent `<id>`
-//!   instead when it has a user on this VM (see the syncer's attribution).
-//!
-//! Events caused by the daemon itself (its pid) are dropped by the fanotify source; the inotify
-//! source cannot tell, and relies on the syncer ignoring content it already knows.
-//!
-//! Whenever a source may have missed events (a queue overflow, a watch it could not add, a
-//! reopened source) it yields [`FsChange::Rescan`]. [`open`] wraps the source in [`Reopening`],
-//! so the stream only ends with the daemon.
-
 #![allow(clippy::single_match_else)]
 
 use std::io;
@@ -60,7 +37,6 @@ fn rd_u64(b: &[u8], off: usize) -> u64 {
     u64::from_ne_bytes(a)
 }
 
-/// Real uid of a process, from `/proc/<pid>/status`.
 fn uid_of_pid(pid: i32) -> Option<u32> {
     let status = std::fs::read_to_string(format!("/proc/{pid}/status")).ok()?;
     status
@@ -70,7 +46,6 @@ fn uid_of_pid(pid: i32) -> Option<u32> {
         .and_then(|u| u.parse().ok())
 }
 
-/// Owner uid of `rel` under `root`, looked up without following a symlink.
 fn owner_of(root: &Path, rel: &str) -> Option<u32> {
     safe_fs::open_read(root, rel).ok().flatten().map(|o| o.uid)
 }
@@ -107,15 +82,12 @@ fn read_fd(fd: RawFd, buf: &mut [u8]) -> io::Result<usize> {
     usize::try_from(n).map_err(|_| last_os_error())
 }
 
-/// Opens the best available source for `root`, reopened whenever it ends (see [`Reopening`]).
-/// While it is down, `health` says so.
 pub fn open(root: &Path, health: SyncHealth) -> io::Result<Box<dyn EventSource>> {
     let root = root.to_path_buf();
     let source = Reopening::new(Box::new(move || open_once(&root)))?;
     Ok(Box::new(source.with_health(health)))
 }
 
-/// Opens the best available source for `root`: fanotify, else inotify (with a warning).
 fn open_once(root: &Path) -> io::Result<Box<dyn EventSource>> {
     match FanotifySource::new(root) {
         Ok(source) => Ok(Box::new(source)),
@@ -129,13 +101,8 @@ fn open_once(root: &Path) -> io::Result<Box<dyn EventSource>> {
 const REOPEN_FIRST: Duration = Duration::from_secs(1);
 const REOPEN_MAX: Duration = Duration::from_secs(60);
 
-/// Makes a fresh event source.
 pub type Opener = Box<dyn FnMut() -> io::Result<Box<dyn EventSource>> + Send>;
 
-/// An [`EventSource`] that does not end: when the inner source ends (a read error), it is
-/// reopened after 1 s, doubling up to 60 s while opening fails or the new source ends before
-/// yielding anything, and a [`FsChange::Rescan`] comes before the new source's events, since
-/// whatever happened in between was missed. Cancel-safe: the retry time is kept across calls.
 pub struct Reopening {
     open: Opener,
     inner: Option<Box<dyn EventSource>>,
@@ -145,10 +112,6 @@ pub struct Reopening {
 }
 
 impl Reopening {
-    /// Opens the first source with `open`.
-    ///
-    /// # Errors
-    /// The first open's error.
     pub fn new(mut open: Opener) -> io::Result<Self> {
         let inner = open()?;
         Ok(Self {
@@ -160,7 +123,6 @@ impl Reopening {
         })
     }
 
-    /// This source telling `health` while it is down (ended and not yet reopened).
     #[must_use]
     pub fn with_health(mut self, health: SyncHealth) -> Self {
         self.health = health;
@@ -223,7 +185,6 @@ mod tests {
         FsEvent { change, uid: None }
     }
 
-    /// A source that yields `events` and then ends.
     fn ending(events: &[FsEvent]) -> Box<dyn EventSource> {
         let (tx, rx) = mpsc::channel(8);
         for ev in events {
@@ -232,7 +193,6 @@ mod tests {
         Box::new(rx)
     }
 
-    /// An opener that hands out `results` in order, then fails.
     fn opener(results: Vec<io::Result<Box<dyn EventSource>>>) -> Opener {
         let mut results = VecDeque::from(results);
         Box::new(move || {
@@ -299,7 +259,6 @@ mod tests {
         let mut source = Reopening::new(opener(opened))
             .unwrap()
             .with_health(health.clone());
-        // Every reopen fails from here on, so `next` never returns: look in while it waits.
         let waited =
             tokio::time::timeout(WATCHER_DOWN_AFTER + Duration::from_secs(1), source.next());
         assert!(waited.await.is_err());

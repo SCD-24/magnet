@@ -1,4 +1,3 @@
-//! Desktop reporting: `computer.desktop` rows follow the desktops the VM daemon runs.
 mod common;
 
 use std::sync::Arc;
@@ -12,7 +11,6 @@ use tonic::Code;
 
 const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
 
-/// A fixture whose lifecycle uses a recording desktop driver.
 fn with_desktops() -> (Fixture, Arc<FakeDesktopDriver>) {
     let mut f = Fixture::new();
     f.store.add_agent(USER, OTHER_AGENT);
@@ -30,8 +28,6 @@ fn with_desktops() -> (Fixture, Arc<FakeDesktopDriver>) {
     (f, desktops)
 }
 
-/// Desktops brought up on one RUNNING VM keep its guest's daemon channel; a pause and the wake
-/// after it each forget the guest before the next desktop is brought up.
 #[tokio::test]
 async fn desktops_on_a_running_vm_forget_nothing_until_it_sleeps() {
     let (f, desktops) = with_desktops();
@@ -76,14 +72,12 @@ async fn an_isolated_desktop_mounts_shared_only_while_the_setting_is_on() {
             .collect::<Vec<_>>()
     };
 
-    // No settings row: off, and the VM row stays untouched.
     f.lifecycle.ensure_running(&key).await.unwrap();
     let v0 = f.store.rows()[0].version;
     f.lifecycle.ensure_desktop(&key, AGENT).await.unwrap();
     assert_eq!(mounts(), vec![false]);
     assert_eq!(f.store.rows()[0].version, v0);
 
-    // Turned on while running: the next ensure_desktop mounts it and bumps vm.version.
     save_shared(&f, true, 0).await;
     f.lifecycle.ensure_desktop(&key, AGENT).await.unwrap();
     assert_eq!(mounts(), vec![false, true]);
@@ -91,7 +85,6 @@ async fn an_isolated_desktop_mounts_shared_only_while_the_setting_is_on() {
     assert!(row.shared_enabled);
     assert_eq!(row.version, v0 + 1);
 
-    // Turned off again, without any EnsureRunning.
     save_shared(&f, false, 1).await;
     f.lifecycle.ensure_desktop(&key, AGENT).await.unwrap();
     assert_eq!(mounts(), vec![false, true, false]);
@@ -163,7 +156,6 @@ async fn displays_are_distinct_per_vm_and_stable_per_agent() {
         .unwrap()
         .0;
     assert_eq!((a.display, b.display), (1, 2));
-    // Stopping and ensuring again keeps the agent's display and reuses the row.
     f.lifecycle
         .stop_desktop(&shared(USER), AGENT)
         .await
@@ -262,7 +254,6 @@ async fn desktops_need_a_running_vm_and_the_right_agent() {
         .ensure_running(&isolated(USER, AGENT))
         .await
         .unwrap();
-    // An isolated VM only hosts its own agent.
     let err = f
         .lifecycle
         .ensure_desktop(&isolated(USER, AGENT), OTHER_AGENT)
@@ -277,7 +268,6 @@ async fn desktops_need_a_running_vm_and_the_right_agent() {
         .await
         .unwrap_err();
     assert_eq!(err.code(), Code::FailedPrecondition);
-    // Only the pause's filesystem sync reached the daemon.
     let ops: Vec<_> = desktops.calls().iter().map(|c| c.op).collect();
     assert_eq!(ops, ["sync_filesystems"]);
 }

@@ -5,15 +5,12 @@ import { ActivityLog } from './ActivityLog';
 import { FeedbackList } from './FeedbackList';
 import { PendingSignups } from './PendingSignups';
 
-/** Props of AdminPage. */
 export interface AdminPageProps {
   api: AdminApi;
-  /** False for non-admins: the page then shows the 403 notice without calling the API. */
   isAdmin: boolean;
   onUnauthorized: () => void;
 }
 
-/** The 403 page shown to non-admins and after a 403 from the API. */
 function ForbiddenPage() {
   return (
     <SettingsPage
@@ -26,11 +23,6 @@ function ForbiddenPage() {
   );
 }
 
-/**
- * Full-page Admin view; non-admins (or a 403 from the API) get a 403 page.
- * @param props - the admin client, admin flag and handlers.
- * @returns the page.
- */
 export function AdminPage({ api, isAdmin, onUnauthorized }: AdminPageProps) {
   const [forbidden, setForbidden] = useState(false);
   const onForbidden = useCallback(() => setForbidden(true), []);

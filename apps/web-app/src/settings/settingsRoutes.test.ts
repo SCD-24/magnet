@@ -12,7 +12,6 @@ describe('legacyRedirect', () => {
     ['/brain', 'lessons'],
   ])('sends %s to %s', (from, page) => {
     expect(legacyRedirect(from, '')).toBe(`/settings/${page}`);
-    // The caller keeps the query string and hash it already has.
     expect(legacyRedirect(from, '#x')).toBe(`/settings/${page}`);
   });
 

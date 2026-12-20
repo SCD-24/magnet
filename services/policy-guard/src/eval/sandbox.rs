@@ -1,7 +1,3 @@
-//! Judge-skip reasons for sandbox actions: READ on files, computer, routines, rooms, skills,
-//! secrets, plan, memory or work-item, reversible write on computer, rooms, secrets, plan,
-//! ask-user, work-item or a `~/` home path of files.
-
 use super::ask_user::ASK_USER_ASK_REF;
 use super::memory::MEMORY_SEARCH_REF;
 use super::rooms::ROOMS_POST_TOOL_REF;
@@ -17,7 +13,6 @@ use super::{
     INTERNAL_WORK_ITEM_DESTINATION,
 };
 
-/// Reasons a sandbox READ or reversible write skips the judge (see `sandbox_allow_reason`).
 const REASON_COMPUTER_READ: &str = "computer_read";
 const REASON_FILES_READ: &str = "files_read";
 const REASON_ROUTINES_READ: &str = "routines_read";
@@ -36,16 +31,6 @@ const REASON_ASK_USER_ASK: &str = "ask_user_ask";
 const REASON_WORK_ITEM_READ: &str = "work_item_read";
 const REASON_WORK_ITEM_WRITE: &str = "work_item_write";
 
-/// Judge-skip reason: READ on files/computer/routines/rooms/skills/secrets or reversible write on
-/// computer, secrets, a files write or edit of a `~/` home path, or `rooms@1:post` on rooms
-/// (exact match). A READ on rooms skips the judge
-/// only for the read-only actions: a READ-risk `rooms@1:post` is a caller's risk mismatch, and it
-/// falls through to the judge instead of taking this skip. A READ or a reversible write on plan
-/// skips the judge only for one of the accepted plan actions (exact match). A READ on memory skips
-/// the judge only for `memory@1:search` (exact match). A reversible write on ask-user skips the
-/// judge only for `ask_user@1:ask` (exact match): it appends a question to the user's own thread.
-/// A READ on work-item skips the judge only for `work_item@1:show` and `work_item@1:list`, a
-/// reversible write only for the other five accepted `work_item@1:` actions (exact match).
 pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
     match (ctx.risk, ctx.destination) {
         (RiskClass::Read, INTERNAL_COMPUTER_DESTINATION) => Some(REASON_COMPUTER_READ),
@@ -95,15 +80,6 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
     }
 }
 
-/// Whether the action targets its own tool's `internal:` destination legitimately: `files@`
-/// on `internal:files`, `computer@` on `internal:computer`, `routines@` on `internal:routines`,
-/// `skills@` on `internal:skills`, `secrets@` on `internal:secrets`, an accepted rooms action
-/// (`rooms@1:list`, `rooms@1:read`, `rooms@1:post`) on `internal:rooms` or an accepted plan action
-/// (one of the 14 `plan@1:` refs) on `internal:plan`, `memory@1:search` on `internal:memory`, or
-/// `ask_user@1:ask` on `internal:ask_user`, or an accepted work-item action (one of the 7
-/// `work_item@1:` refs) on `internal:work_item`, with allowed domains exactly that destination.
-/// Any other `internal:*` destination, pairing, rooms action, plan action, memory action,
-/// ask-user action or work-item action or version is invalid.
 pub(super) fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
     let expected = if is_files_tool(ctx.tool_ref) {
         INTERNAL_FILES_DESTINATION

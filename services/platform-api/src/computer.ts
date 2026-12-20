@@ -20,45 +20,27 @@ import { COMPUTER_RPC_TIMEOUT_MS, awaitRunning } from './computer-wake.js';
 import type { WakeClock } from './computer-wake.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-/** Path of an agent's computer status (GET); capture 1 is the agent id. */
 export const AGENT_COMPUTER_PATH = /^\/v1\/agents\/([^/]+)\/computer$/;
-/** Path of an agent's own computer (DELETE); capture 1 is the agent id. */
 export const OWN_COMPUTER_PATH = /^\/v1\/agents\/([^/]+)\/computer\/own$/;
-/** Path that issues a stream ticket (POST); capture 1 is the agent id. */
 export const VIEW_TICKET_PATH = /^\/v1\/agents\/([^/]+)\/computer\/view-ticket$/;
 
-/** Dependencies of the computer routes. */
 export interface ComputerDeps {
   agents: Client<typeof Agents>;
-  /** Computer Runtime client; absent when COMPUTER_URL is unset (routes answer 503). */
   computer?: Client<typeof Computer> | undefined;
-  /** HMAC key of view tickets; absent when COMPUTER_TICKET_SECRET is unset (routes answer 503). */
   computerTicketSecret?: string | undefined;
-  /** False when no real VM driver is deployed; undefined counts as available (tests). */
   computerVmsAvailable?: boolean | undefined;
-  /** Clock in epoch milliseconds (tests). */
   now?: (() => number) | undefined;
-  /** Pause while the VM wakes (tests). */
   sleep?: ((ms: number) => Promise<void>) | undefined;
-  /** Shared live-view state, where a take_over records the viewer that holds input. */
   liveView?: LiveViewStore | undefined;
-  /** Receives warnings the routes cannot answer with (e.g. a failed rollback). */
   logger?: Logger | undefined;
 }
 
-/** What a view ticket binds: the user, the agent and its VM, a nonce and an expiry. */
 export interface TicketClaims {
-  /** User id. */
   u: string;
-  /** Agent id. */
   a: string;
-  /** VM id the ticket was issued for. */
   vm: string;
-  /** Single-use nonce, recorded in Postgres when the ticket is redeemed. */
   n: string;
-  /** Expiry, epoch seconds. */
   exp: number;
-  /** Id of the viewer (tab) the ticket opens; becomes its `computer.view_session` id. */
   s?: string;
 }
 
@@ -72,11 +54,6 @@ const MS_PER_SECOND = 1000;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
-/**
- * Whether a request is one of the computer routes.
- * @param method - HTTP method.
- * @param path - request path.
- */
 export function isComputerRoute(method: string | undefined, path: string): boolean {
   if (AGENT_COMPUTER_PATH.test(path)) return method === 'GET';
   if (OWN_COMPUTER_PATH.test(path)) return method === 'DELETE';
@@ -86,17 +63,11 @@ export function isComputerRoute(method: string | undefined, path: string): boole
 const sign = (secret: string, body: string): Buffer =>
   createHmac('sha256', secret).update(body).digest();
 
-/**
- * Issue a signed, self-contained view ticket.
- * @param secret - HMAC key.
- * @param claims - what the ticket binds.
- */
 export function signTicket(secret: string, claims: TicketClaims): string {
   const body = Buffer.from(JSON.stringify(claims)).toString('base64url');
   return `${body}.${sign(secret, body).toString('base64url')}`;
 }
 
-/** Why a ticket was rejected. */
 export type TicketFailure = 'invalid' | 'expired';
 
 function isClaims(v: unknown): v is TicketClaims {
@@ -113,14 +84,6 @@ function isClaims(v: unknown): v is TicketClaims {
   );
 }
 
-/**
- * Verify a ticket's signature and expiry. Single use is enforced by the stream gateway through the
- * shared `computer.view_ticket_redemption` table, so it holds across Platform API replicas.
- * @param secret - HMAC key.
- * @param ticket - the ticket string.
- * @param nowSeconds - current time, epoch seconds.
- * @returns the claims, or why the ticket is rejected.
- */
 export function verifyTicket(
   secret: string,
   ticket: string,
@@ -141,13 +104,11 @@ export function verifyTicket(
   return claims.exp <= nowSeconds ? 'expired' : claims;
 }
 
-/** The runtime's view of a desktop that the status mapping needs. */
 export interface RuntimeStatus {
   state: VmState;
   lock: ControlLock;
   lockVersion: number;
   etaSeconds: number;
-  /** The agent's own VM, when the runtime reports one next to a shared placement. */
   ownComputer?: { state: VmState; lastActiveAt: bigint } | undefined;
 }
 
@@ -170,10 +131,6 @@ const baseStatus = (s: RuntimeStatus) => ({
   lock_version: Math.max(0, s.lockVersion),
 });
 
-/**
- * Map the Computer Runtime's VM state and lock to what the viewer sees.
- * @param s - runtime status.
- */
 export function toViewStatus(s: RuntimeStatus): ComputerStatus {
   const base = baseStatus(s);
   switch (s.state) {
@@ -197,21 +154,10 @@ export function toViewStatus(s: RuntimeStatus): ComputerStatus {
   }
 }
 
-/** A desktop's VM and input lock, as the runtime reports them; `vmId` is empty without a VM. */
 export interface DesktopStatus extends RuntimeStatus {
   vmId: string;
 }
 
-/**
- * Read the VM that hosts an agent's desktop together with the agent's own input lock. The Computer
- * Runtime resolves which VM that is from the agent's settings; the caller never names one. A shared
- * VM's status carries no per-agent lock, so that comes from GetControl.
- * @param computer - Computer Runtime client.
- * @param userId - owner.
- * @param agentId - agent.
- * @param allowNoVm - answer a VM that was never started (reported only next to an own VM) with an
- *   empty `vmId`; otherwise it throws ConnectError NotFound, as when there is no own VM.
- */
 export async function getDesktopStatus(
   computer: Client<typeof Computer>,
   userId: string,
@@ -228,24 +174,15 @@ export async function getDesktopStatus(
   return { vmId, state, etaSeconds, lock, lockVersion, ownComputer };
 }
 
-/** Status of a desktop whose VM was never started: asleep, to be woken by the first view. */
 const NEVER_STARTED: ComputerStatus = { state: 'asleep', eta_seconds: 0, lock_version: 0 };
-/** Status of a deployment without a real VM driver: no agent computer can run. */
 export const NOT_AVAILABLE: ComputerStatus = {
   state: 'offline',
   eta_seconds: 0,
   lock_version: 0,
   available: false,
 };
-/** Status shown when the Computer Runtime cannot be reached. */
 const UNREACHABLE: ComputerStatus = { state: 'offline', eta_seconds: 0, lock_version: 0 };
 
-/**
- * Read an agent's computer status from the runtime; never throws.
- * @param computer - Computer Runtime client.
- * @param userId - owner.
- * @param agentId - agent.
- */
 export async function readStatus(
   computer: Client<typeof Computer>,
   userId: string,
@@ -259,15 +196,8 @@ export async function readStatus(
   }
 }
 
-/** Result of an ownership check. */
 export type Ownership = 'owned' | 'not_found' | { unavailable: unknown };
 
-/**
- * Whether `userId` owns `agentId`: the registry answers NOT_FOUND for another user's agent.
- * @param agents - registry Agents client.
- * @param userId - caller.
- * @param agentId - agent.
- */
 export async function checkOwnership(
   agents: Client<typeof Agents>,
   userId: string,
@@ -283,13 +213,6 @@ export async function checkOwnership(
   }
 }
 
-/**
- * Send the error for a caller who does not own the agent: 404 when the registry says so, else
- * 503 (unavailable, with Retry-After) or 502 `registry_unavailable`.
- * @param owned - result of {@link checkOwnership}.
- * @param res - response.
- * @returns true when the caller owns the agent and nothing was sent.
- */
 export function answerOwnership(owned: Ownership, res: ServerResponse): boolean {
   if (owned === 'owned') return true;
   if (owned === 'not_found') sendError(res, HTTP_NOT_FOUND, 'not_found', 'agent not found');
@@ -331,7 +254,6 @@ async function issueTicket(
   }
 }
 
-/** Send the error for a caller who does not own the agent; true when it did. Exported for the own-computer route. */
 export async function refuseNonOwner(
   deps: ComputerDeps,
   userId: string,
@@ -341,15 +263,6 @@ export async function refuseNonOwner(
   return !answerOwnership(await checkOwnership(deps.agents, userId, agentId), res);
 }
 
-/**
- * Answer a computer route on a deployment without a real VM driver: non-owners get the usual
- * 404, ticket requests a 503 `computer_unavailable`, and status reads `offline` + `available: false`.
- * @param deps - registry client (for the owner check).
- * @param userId - authenticated caller.
- * @param agentId - agent from the path.
- * @param method - HTTP method.
- * @param res - response.
- */
 async function answerNoVms(
   deps: ComputerDeps,
   userId: string,
@@ -364,16 +277,6 @@ async function answerNoVms(
   sendJson(res, HTTP_OK, NOT_AVAILABLE);
 }
 
-/**
- * Handle `GET /v1/agents/:id/computer` (status) and `POST /v1/agents/:id/computer/view-ticket`
- * (wake the computer if needed and issue a 60 s single-use stream ticket). Only the agent's
- * owner is served; anyone else gets the same 404 as for a missing agent.
- * @param deps - registry and Computer Runtime clients and the ticket secret.
- * @param userId - authenticated caller.
- * @param path - request path.
- * @param method - HTTP method.
- * @param res - response.
- */
 export async function handleComputer(
   deps: ComputerDeps,
   userId: string,

@@ -4,10 +4,6 @@ import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
 import { parseEnv } from '../scripts/dev-all-env.mjs';
 
-/**
- * PQC-5c: the Compose Postgres serves TLS and every Magnet client verifies it. These tests pin the
- * lock-out safeguards: each risky setting has an `.env` switch, and production.env cannot override it.
- */
 const read = (rel: string): string =>
   readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
 
@@ -52,14 +48,13 @@ describe('Compose database TLS (PQC-5c)', () => {
     for (const [name, url] of urls) {
       expect(url, name).toContain(SSLMODE);
       expect(url, name).toContain('sslrootcert=/var/run/magnet/tls/bundle.pem');
-      expect(url, name).toContain('@postgres:5432/'); // verify-full checks the host name `postgres`
+      expect(url, name).toContain('@postgres:5432/');
     }
   });
 
   it('mounts a file at the CA path in every service that has a DATABASE_URL', () => {
     const all = { ...generated, 'seed-agent': services['seed-agent'] as Service };
     for (const [name, url] of databaseUrls()) {
-      // The directory mount (services) or the single-file mount (migrate) that holds bundle.pem.
       const mounted = (all[name]?.volumes ?? []).some((v) =>
         /:\/var\/run\/magnet\/tls(\/bundle\.pem)?:ro$/.test(v),
       );

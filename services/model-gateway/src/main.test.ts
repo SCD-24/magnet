@@ -32,10 +32,6 @@ const request: ProviderRequest = {
   taskId: 't',
 };
 
-/**
- * Local stub that records requests. GETs are answered with `body` as JSON;
- * POSTs (generate, which streams) with `sse` as a server-sent event stream.
- */
 async function stub(body: unknown, sse = ''): Promise<{ base: string; seen: Seen[] }> {
   const seen: Seen[] = [];
   const server = createServer((req, res) => {
@@ -56,7 +52,6 @@ async function stub(body: unknown, sse = ''): Promise<{ base: string; seen: Seen
   return { base: listening.url, seen };
 }
 
-/** Encodes `[event, data]` pairs as an SSE body (event name omitted when empty). */
 function sseBody(events: [string, unknown][]): string {
   return events
     .map(([event, data]) => {
@@ -227,7 +222,7 @@ describe('model-gateway', () => {
   });
 
   it('builds deps and starts gRPC when Vault is configured (no operator keys)', async () => {
-    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1'); // plaintext gRPC (no TLS)
+    vi.stubEnv('MAGNET_INSECURE_DEV_AUTH', '1');
     const config = configSchema.parse({
       PORT: '0',
       GRPC_PORT: '0',

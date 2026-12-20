@@ -18,7 +18,6 @@ import {
   setAgentNotificationPrefs,
 } from './agent-notifications-harness.js';
 
-/** Contract test: every agent-notifications fixture against the live GET and PUT routes. */
 installHarness();
 
 type ResponseName = {
@@ -33,15 +32,12 @@ const FIXTURE_URL = new URL(
   import.meta.url,
 );
 
-/** Reads a fixture file as raw JSON, bypassing schema parsing (so stripped keys stay visible). */
 function rawFixture(name: AgentNotificationsFixtureName): unknown {
   return JSON.parse(readFileSync(new URL(name, FIXTURE_URL), 'utf8'));
 }
 
-/** The fixtures' agent id, as the routes see it in the path. */
 const agentId = (): string => loadAgentNotificationsFixture('get.200.json').agent_id;
 
-/** Registry-shaped prefs that serialize to the fixture's settings. */
 function registryFrom(name: 'get.200.json' | 'get.200-defaults.json' | 'put.200.json'): object {
   const n = loadAgentNotificationsFixture(name);
   return {
@@ -55,7 +51,6 @@ function registryFrom(name: 'get.200.json' | 'get.200-defaults.json' | 'put.200.
 
 const putReq = (): object => loadAgentNotificationsFixture('put.request.json');
 
-/** Arms a registry failure on save; a stale-save read-back returns the 409 fixture's settings. */
 function registryError(code: Code, message: string): void {
   setAgentNotificationPrefs.mockImplementationOnce(() => reject(code, message));
   const current = loadAgentNotificationsFixture('put.409.json').notifications;
@@ -70,7 +65,6 @@ function registryError(code: Code, message: string): void {
   });
 }
 
-/** One driver per response fixture: arms the stubs and performs the real HTTP call. */
 const DRIVERS: Record<ResponseName, Driver> = {
   'get.200.json': () => {
     getAgentNotificationPrefs.mockResolvedValue({ prefs: registryFrom('get.200.json') });

@@ -26,7 +26,6 @@ const PREFS_ROW_SQL =
 async function seedTwoTenants(c: pg.Client): Promise<{ agentA: string; agentB: string }> {
   const agentA = fixture('1');
   const agentB = fixture('2');
-  // RLS on registry rows reads app.user_id, so seed each tenant under its own id.
   await asTenant(c, B);
   await c.query(USER_SQL, [B, 'prefs-b']);
   await c.query(AGENT_SQL, [agentB, B]);

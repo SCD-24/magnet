@@ -31,57 +31,35 @@ import { RailBottom } from './RailBottom';
 import { RailBrand } from './Wordmark';
 import { WorkingDot, type WorkingStatus } from './WorkingStatus';
 
-/** Section label above the agent rows. */
 export const RAIL_LABEL = 'TEAMMATES';
-/** Section label above the archived agent rows. */
 export const ARCHIVED_LABEL = 'ARCHIVED';
 
-/** Props of AgentRail. */
 export interface AgentRailProps extends RailMenuHandlers, SectionMenuHandlers {
   agents: Agent[];
-  /** Archived agents, listed under an ARCHIVED label below the rooms; none, no group. */
   archivedAgents?: Agent[];
-  /** Agents hidden from the sidebar, listed in a collapsed 'Hidden (N)' group; none, no group. */
   hiddenAgents?: Agent[];
-  /** Ids of every hidden agent, a selected hidden one shows in the Hidden group. */
   hiddenIds?: ReadonlySet<string>;
-  /** The user's first agent: it cannot be archived or deleted. */
   defaultAgentId?: string;
   selectedId: string;
   onSelect: (id: string) => void;
-  /** Ids of agents with unread replies; their rows show a dot. */
   unreadIds?: ReadonlySet<string>;
-  /** Agents working for another agent, by id; their rows show a dot and the status text. */
   working?: Readonly<Record<string, WorkingStatus>>;
-  /** What each busy agent is doing, by id; their avatars move. Idle agents are absent. */
   activity?: Readonly<Record<string, AgentMarkState>>;
-  /** Pinned to the bottom of the rail. */
   footer?: ReactNode;
-  /** Shows the '+ New agent' button at the top of the rail. */
   onNewAgent?: () => void;
-  /** Shows a 'Shared files' item above the footer. */
   onSharedFiles?: () => void;
-  /** Shows the rooms group under the agent rows. */
   rooms?: RoomRailGroupProps;
-  /** User-made sections, drawn above TEAMMATES; `agents` then holds only agents in no section. */
   sections?: RailSectionView[];
-  /** Opens or closes a section. */
   onToggleSection?: (id: string, open: boolean) => void;
-  /** Shows the 'Jump to…' field that opens the quick switcher. */
   onJumpTo?: () => void;
-  /** Whether the quick switcher is open (aria-expanded of the field). */
   jumpOpen?: boolean;
 }
 
 interface ListProps extends AgentRailProps {
-  /** Present when the section headers and the TEAMMATES label have a menu. */
   sectionMenu?: SectionMenuBinding;
-  /** Present when the rows have a context menu. */
   rowProps?: (agentId: string) => RowMenuProps;
   tooltip: RailTooltipControl;
-  /** Rows to draw; defaults to the active agents. */
   rows?: Agent[];
-  /** Class and accessible name of the list; defaults to the active agents' list. */
   listClass?: string;
   listLabel?: string;
 }
@@ -97,7 +75,6 @@ interface ItemProps {
   tipProps: RailTipHandlers;
 }
 
-/** Second line of a row: the model badge, or the working-for status while the agent works. */
 function RailSecondLine({ agent, working }: { agent: Agent; working?: WorkingStatus }) {
   if (agent.status === 'archived') return <span className="rail-item-archived">Archived</span>;
   if (working) {
@@ -115,15 +92,10 @@ function RailSecondLine({ agent, working }: { agent: Agent; working?: WorkingSta
   );
 }
 
-/** The model badge describes an active, idle row; archived and working rows have none. */
 function describedBy(agent: Agent, working?: WorkingStatus): string | undefined {
   return working || agent.status === 'archived' ? undefined : `rail-model-${agent.id}`;
 }
 
-/**
- * The handle, the state in words for screen readers (', waiting for you'), so states otherwise
- * shown by motion are readable without it, and the second line of a row.
- */
 function RailItemText({ agent, working, state }: Pick<ItemProps, 'agent' | 'working' | 'state'>) {
   const text = markStateText(state);
   return (
@@ -196,7 +168,6 @@ interface JumpFieldProps {
   tooltip: RailTooltipControl;
 }
 
-/** The 'Jump to…' field; on the icon rail it is a search icon with a tooltip. */
 function JumpField({ onJump, open, tooltip }: JumpFieldProps) {
   const hint = shortcutLabel();
   return (
@@ -214,7 +185,6 @@ function JumpField({ onJump, open, tooltip }: JumpFieldProps) {
       <span className="rail-jump-text" aria-hidden="true">
         Jump to…
       </span>
-      {/* The hint is drawn by CSS so the visible text stays equal to the accessible name. */}
       <kbd className="rail-jump-kbd" aria-hidden="true" data-hint={hint} />
     </button>
   );
@@ -227,7 +197,6 @@ interface HeadingProps {
   tooltip: RailTooltipControl;
 }
 
-/** The wordmark, the New agent button and the Jump to field above the rows. */
 function RailHeading({ onNewAgent, onJumpTo, jumpOpen, tooltip }: HeadingProps) {
   return (
     <>
@@ -253,7 +222,6 @@ function unreadOf(props: AgentRailProps, agentId: string): boolean {
   return props.unreadIds?.has(agentId) ?? false;
 }
 
-/** The archived rows, under their own label; nothing when no agent is archived. */
 function ArchivedGroup(props: ListProps) {
   const archived = props.archivedAgents;
   if (!archived || archived.length === 0) return null;
@@ -297,7 +265,6 @@ function useRailMenuState(props: AgentRailProps) {
   return { nav, target, rowProps, close, restoreFocus, enabled: hasMenu(props) };
 }
 
-/** Whether an agent is hidden, read from hiddenIds rather than the hiddenAgents list. */
 function isHidden(rail: AgentRailProps, id: string): boolean {
   return rail.hiddenIds?.has(id) ?? rail.hiddenAgents?.some((a) => a.id === id) ?? false;
 }
@@ -325,7 +292,6 @@ function RailMenu(args: {
   );
 }
 
-/** The one polite live region of the rail; it announces Show in sidebar, Archive and Delete section results. */
 function RailLiveRegion({ message }: { message: string }) {
   return (
     <div className="visually-hidden" role="status" aria-live="polite">
@@ -334,7 +300,6 @@ function RailLiveRegion({ message }: { message: string }) {
   );
 }
 
-/** Sections, TEAMMATES, rooms, Hidden and ARCHIVED, in that order. */
 function RailLists(props: ListProps & { restoreFocus: RestoreFocus }) {
   return (
     <>
@@ -353,13 +318,6 @@ function RailLists(props: ListProps & { restoreFocus: RestoreFocus }) {
   );
 }
 
-/**
- * Agent list: a nav rail on wide screens, an icon rail on tablets and the content of the agent
- * drawer on phones (see ChatView). When row actions are given, each row has a context menu
- * (right-click, Shift+F10, ContextMenu key, long-press).
- * @param props - agents, selection, change callback and the optional row actions.
- * @returns the rail.
- */
 export function AgentRail(rail: AgentRailProps) {
   const [message, setMessage] = useState('');
   const wired = withAnnouncements(rail, setMessage);

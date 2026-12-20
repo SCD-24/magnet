@@ -7,12 +7,10 @@ import {
   SETTINGS_PAGE,
 } from './support/webSearch';
 
-/** Widest viewport that is still one column, and the first with two. */
 const ONE_COLUMN = { width: 1439, height: 900 };
 const TWO_COLUMNS = { width: 1440, height: 900 };
 const WIDE = { width: 1920, height: 1080 };
 const PHONE = { width: 390, height: 844 };
-/** Sub-pixel slack when comparing layout positions. */
 const PIXEL_SLACK = 1;
 const CARD_CAP = 720;
 const MIN_COLUMN_CARD = 600;
@@ -30,7 +28,6 @@ const BLANK = {
   authMode: null,
   subscriptionAvailable: false,
 };
-/** Anthropic by subscription, OpenAI not connected, OpenRouter by key, Gemini not connected. */
 const PROVIDERS = [
   {
     ...BLANK,
@@ -55,7 +52,6 @@ const PROVIDERS = [
 
 resetWebSearchMock();
 
-/** Serves the four rows above on top of the mock's listing (which has no providers). */
 async function serveProviders(page: Page): Promise<void> {
   await page.route('**/v1/model-providers', async (route) => {
     if (route.request().method() !== 'GET') return route.fallback();
@@ -144,7 +140,6 @@ test('closed key rows without a note are one line and no key field is in the pag
 }) => {
   await configureWebSearch(request, { available: true });
   const settings = await openAccount(page, WIDE);
-  // The key rows hold no field while closed (the Secrets form has its own masked input).
   expect(await settings.locator('.account-row input').count()).toBe(0);
   for (const row of await settings.locator('.account-row:not(:has(.account-row-detail))').all()) {
     expect((await box(row)).height).toBeLessThanOrEqual(MAX_CLOSED_ROW);

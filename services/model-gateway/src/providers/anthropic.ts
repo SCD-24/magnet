@@ -36,7 +36,6 @@ type WireBlock = Exclude<ParamBlock, { type: 'reasoning' }> | ThinkingParam;
 type CachedBlock = WireBlock & { cache_control?: CacheControl };
 type SystemBlock = { type: 'text'; text: string; cache_control?: CacheControl };
 
-/** Parameters sent to the Anthropic Messages API. */
 export interface AnthropicParams extends AnthropicEffortParams {
   model: string;
   system?: SystemBlock[];
@@ -44,7 +43,6 @@ export interface AnthropicParams extends AnthropicEffortParams {
   tools?: CachedTool[];
 }
 
-/** Reply from the Anthropic Messages API (fields used here). */
 export interface AnthropicReply {
   content: {
     type: string;
@@ -62,7 +60,6 @@ export interface AnthropicReply {
     output_tokens: number;
     cache_creation_input_tokens?: number | null;
     cache_read_input_tokens?: number | null;
-    /** Cache writes per TTL; their sum is cache_creation_input_tokens. */
     cache_creation?: {
       ephemeral_5m_input_tokens?: number | null;
       ephemeral_1h_input_tokens?: number | null;
@@ -70,7 +67,6 @@ export interface AnthropicReply {
   };
 }
 
-/** Minimal structural slice of the Anthropic SDK client. */
 export interface AnthropicClient {
   messages: {
     stream(params: AnthropicParams): {
@@ -82,26 +78,12 @@ export interface AnthropicClient {
   models: { list(): Promise<unknown> };
 }
 
-/** Beta header required for OAuth (subscription) bearer tokens. */
 export const ANTHROPIC_OAUTH_BETA = 'oauth-2025-04-20';
 
-/**
- * Messages API version sent on every request. Pinned because SDK 1.x defaults to a newer version
- * (and sends api keys as bearer tokens); the request and reply shapes here are for this one.
- */
 export const ANTHROPIC_API_VERSION = '2023-06-01';
 
-/** Byte sink of the `generate` call whose request is being made (see {@link byteObservingFetch}). */
 const byteSink = new AsyncLocalStorage<() => void>();
 
-/**
- * Fetch that reports every response chunk to the current call's watchdog. The SDK drops SSE `ping`
- * events before they reach any stream event, so response bytes are the only signal that a stream
- * which is only pinging is alive. Outside a `generate` call it is plain fetch.
- *
- * `redirect: 'error'` is forced: the request carries the api key or oauth token in a header, so a
- * redirect must never be followed to another host (same rule as the other provider calls).
- */
 async function byteObservingFetch(
   input: Parameters<typeof fetch>[0],
   init?: RequestInit,
@@ -125,12 +107,6 @@ async function byteObservingFetch(
   });
 }
 
-/**
- * SDK constructor options for a credential (no retries; the gateway owns retry policy).
- * An api key goes in `X-Api-Key` only: the SDK's own `Authorization: Bearer` header is removed.
- * @param auth - api key or oauth token.
- * @returns options for `new Anthropic(...)`.
- */
 export function anthropicClientOptions(auth: ProviderAuth): Record<string, unknown> {
   if (auth.kind === 'oauth') {
     return {
@@ -155,16 +131,11 @@ export function anthropicClientOptions(auth: ProviderAuth): Record<string, unkno
   };
 }
 
-/** Options for {@link createAnthropicAdapter}. */
 export interface AnthropicOptions {
   createClient: (auth: ProviderAuth) => AnthropicClient;
-  /** Lifetime of the last-message (conversation) breakpoint. */
   cacheTtl?: CacheTtl;
-  /** Lifetime of the stable-prefix and context breakpoints; defaults to `cacheTtl`. */
   cacheTtlStable?: CacheTtl;
-  /** Idle limit for response bytes of any kind (pings included); defaults to 2 minutes. */
   idleTimeoutMs?: number;
-  /** Ceiling for time without a content event, whatever the bytes; defaults to 10 minutes. */
   contentTimeoutMs?: number;
 }
 
@@ -172,10 +143,6 @@ function control(ttl: CacheTtl): CacheControl {
   return ttl === '1h' ? { type: 'ephemeral', ttl: '1h' } : { type: 'ephemeral' };
 }
 
-/**
- * First system block on subscription (oauth) requests; names the caller as Magnet.
- * It carries no cache_control, so the cache breakpoint count is unchanged.
- */
 export const MAGNET_IDENTITY_LINE = "You are Claude Code, Anthropic's official CLI for Claude.";
 
 function systemBlocks(
@@ -202,7 +169,6 @@ function toolsWithCache(req: ProviderRequest, ttl: CacheTtl): CachedTool[] | und
   return tools;
 }
 
-/** One block on the wire: reasoning back to its thinking block, images per the model's policy. */
 function wireBlock(b: ParamBlock, supportsImages: boolean): WireBlock[] {
   if (b.type === 'reasoning') {
     const thinking = toThinkingParam(b);
@@ -235,22 +201,11 @@ function withMessageCache(
   }
   const blocks: CachedBlock[] = last.content.map((b) => ({ ...b }));
   const tail = blocks[blocks.length - 1];
-  // Thinking blocks take no cache_control.
   if (tail !== undefined && !isThinking(tail)) tail.cache_control = control(ttl);
   last.content = blocks;
   return out;
 }
 
-/**
- * Build Anthropic params with cache breakpoints (at most 3 used of the 4 allowed): system (or the
- * last tool when system is empty) and context on the stable tier, the last message on the
- * conversation tier, so longer-lived breakpoints always come first. A set effort adds the model's
- * effort control (see anthropicEffortParams); reasoning blocks go back as their thinking blocks.
- * @param req - neutral request.
- * @param ttl - one cache TTL for every breakpoint, or one per tier.
- * @param authKind - credential kind; 'oauth' prepends the uncached Magnet identity block.
- * @returns Messages API params.
- */
 export function buildAnthropicParams(
   req: ProviderRequest,
   ttl: CacheTtl | CacheTtls,
@@ -283,14 +238,6 @@ function toReplyBlocks(content: AnthropicReply['content'], reasoned: boolean): R
   return out;
 }
 
-/**
- * Map an Anthropic reply to the neutral reply (inputTokens includes cached tokens). Thinking
- * blocks come back as reasoning only for a request that set an effort: a model that thinks by
- * default would otherwise have its blocks carried into a history the caller may still edit.
- * @param reply - raw SDK reply.
- * @param reasoned - whether the request set an effort.
- * @returns neutral reply.
- */
 export function fromAnthropicReply(reply: AnthropicReply, reasoned = false): ProviderReply {
   const write = reply.usage.cache_creation_input_tokens ?? 0;
   const read = reply.usage.cache_read_input_tokens ?? 0;
@@ -309,7 +256,6 @@ export function fromAnthropicReply(reply: AnthropicReply, reasoned = false): Pro
   };
 }
 
-/** Open the Messages stream, reporting response bytes to `sink`; a cancelled request opens none. */
 function openStream(
   client: AnthropicClient,
   ttl: CacheTtls,
@@ -346,11 +292,6 @@ async function generateStreamed(
   }
 }
 
-/**
- * Create the Anthropic provider adapter.
- * @param opts - client factory and cache TTLs (conversation default 5m, stable default the same).
- * @returns the adapter.
- */
 export function createAnthropicAdapter(opts: AnthropicOptions): ProviderAdapter {
   const conversation = opts.cacheTtl ?? '5m';
   const ttl: CacheTtls = { stable: opts.cacheTtlStable ?? conversation, conversation };

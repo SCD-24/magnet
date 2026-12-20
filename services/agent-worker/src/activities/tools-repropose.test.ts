@@ -18,7 +18,6 @@ const use = {
   input: { a: 1 },
 } as ToolUseBlock;
 
-/** The first proposal is an ALLOW whose execution the runtime rejects as expired; re-proposals run `later`. */
 function setup(later: () => Promise<never>): ToolContext {
   let proposals = 0;
   const guard = {

@@ -1,6 +1,3 @@
-//! The enforcing gate through the VM listener, with a fake Guard backend. No test here runs the
-//! proxy against a real Policy Guard.
-
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -64,7 +61,6 @@ async fn echoes(s: &mut TcpStream) {
     assert_eq!(&back, b"ping");
 }
 
-/// Waits for the peer to close and returns when it did.
 async fn closed_after(s: &mut TcpStream, started: Instant) -> Duration {
     let mut rest = Vec::new();
     let _ = s.read_to_end(&mut rest).await;
