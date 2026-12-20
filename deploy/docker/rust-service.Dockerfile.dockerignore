@@ -1,7 +1,3 @@
-# Replaces the root .dockerignore for deploy/docker/rust-service.Dockerfile only (BuildKit picks
-# <Dockerfile>.dockerignore first). Allowlist: the Rust build needs only the workspace manifests,
-# crates, proto and the Cargo workspace member services.
-# Keep in sync with Cargo.toml [workspace] members: every service member must be listed here.
 *
 !Cargo.toml
 !Cargo.lock

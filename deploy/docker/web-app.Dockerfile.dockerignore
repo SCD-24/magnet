@@ -1,5 +1,3 @@
-# Replaces the root .dockerignore for deploy/docker/web-app.Dockerfile only.
-# Root entries, plus everything the web build never reads (Rust, docs, CI, deploy, infra).
 node_modules
 **/node_modules
 target

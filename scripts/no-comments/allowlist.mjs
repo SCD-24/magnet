@@ -78,9 +78,16 @@ const DIRECTIVES = {
   rust: [],
   sql: [],
   shell: SHELL_DIRECTIVES,
+  dockerfile: [],
+  dockerignore: [],
 };
 
+const DOCKERFILE_NAME = /(^|\/)([^/]+\.)?Dockerfile$/;
+const DOCKERIGNORE_NAME = /(^|\/)([^/]*\.)?dockerignore$/;
+
 export function languageOf(path) {
+  if (DOCKERFILE_NAME.test(path)) return 'dockerfile';
+  if (DOCKERIGNORE_NAME.test(path)) return 'dockerignore';
   const dot = path.lastIndexOf('.');
   return dot === -1 ? null : (LANGUAGES[path.slice(dot)] ?? null);
 }

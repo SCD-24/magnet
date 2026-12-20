@@ -271,6 +271,32 @@ test('go: only the 3-line attribution block of infra/temporal-server/main.go is 
   kept('other/main.go', `${header}\n// Keep in step.\n${bodyStripped}`);
 });
 
+test('dockerfile: comment lines are removed, parser directives and heredoc bodies stay', () => {
+  removed(
+    'Dockerfile',
+    '# syntax=docker/dockerfile:1\n# note\nFROM a\n',
+    '# syntax=docker/dockerfile:1\nFROM a\n',
+  );
+  removed('x/node.Dockerfile', 'FROM a\n  # note\nRUN b\n', 'FROM a\nRUN b\n');
+  removed('Dockerfile', 'FROM a\nRUN b \\\n  # inner\n  && c\n', 'FROM a\nRUN b \\\n  && c\n');
+  kept('Dockerfile', '# escape=`\n# check=skip=all\nFROM a\nRUN b `\n  && c\n');
+  kept('Dockerfile', 'FROM a\nRUN echo hi # shell part\n');
+  kept('Dockerfile', "FROM a\nCOPY <<'EOF' /f\n# data\nEOF\nRUN b\n");
+  kept('Dockerfile', "FROM a\nCOPY --chmod=0755 <<-'E' /f\n\t# data\n\tE\nRUN b\n");
+  removed(
+    'Dockerfile',
+    "FROM a\nCOPY <<'EOF' /f\n# data\nEOF\n# gone\nRUN b\n",
+    "FROM a\nCOPY <<'EOF' /f\n# data\nEOF\nRUN b\n",
+  );
+  removed('Dockerfile', 'FROM a\n# late\n# syntax=docker/dockerfile:1\n', 'FROM a\n');
+});
+
+test('dockerignore: comment lines are removed, patterns stay', () => {
+  removed('.dockerignore', '# note\nnode_modules\n#x\ntarget\n', 'node_modules\ntarget\n');
+  removed('deploy/docker/a.Dockerfile.dockerignore', '# why\n**\n!src\n', '**\n!src\n');
+  kept('a.dockerignore', '\\#literal\n*.log\n');
+});
+
 test('unknown extensions and excluded paths are not scanned', () => {
   assert.deepEqual(violations('a.yaml', '# comment\na: 1\n'), []);
   assert.deepEqual(violations('a.md', '<!-- c -->\n'), []);

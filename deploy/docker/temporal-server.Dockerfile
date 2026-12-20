@@ -1,13 +1,3 @@
-# Magnet Temporal server (#946): stock temporalio/server with the Magnet authorizer and claim mapper.
-# Build context: the repository root (docker build -f deploy/docker/temporal-server.Dockerfile .); the per-Dockerfile
-# ignore file lets only infra/temporal-server into the context. CI builds it (deploy.yml matrix, kind smoke bake) and
-# the Helm overlays run it as the Temporal server image (temporal.server.image).
-#
-# The final stage is the stock image of the same Temporal version, so its entrypoint, config template and
-# admin tools layout stay as the Helm subchart and docker-compose expect; only the server binary is replaced.
-# Keep TEMPORAL_VERSION in step with go.mod (go.temporal.io/server), docker-compose.yml and the subchart's
-# server.image.tag. Both base images are pinned by digest (multi-arch index digests; golang resolved 2026-11-26, temporalio/server 2026-12-11);
-# bump the tag and the digest together.
 ARG GO_VERSION=1.26.11
 ARG TEMPORAL_VERSION=1.32.3
 

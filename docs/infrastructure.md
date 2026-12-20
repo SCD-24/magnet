@@ -74,3 +74,12 @@ The `Deploy manifest drift` step in `.github/workflows/ci.yml` fails when genera
 
 `.github/workflows/deploy.yml` runs on `main` only. It pushes images to ghcr by digest and applies
 staging, then production, when configured, behind environment approval.
+
+## Pinned versions to change together
+
+Tests do not check these pairs, so change both sides in one pull request.
+
+- Temporal: `ARG TEMPORAL_VERSION` in `deploy/docker/temporal-server.Dockerfile` must match the Helm subchart's `server.image.tag`. Each base image tag is pinned with a digest and changes together with it.
+- tls-init: the base image tag in `infra/tls-init/Dockerfile` must match `TLS_INIT_IMAGE` in `scripts/gen-deploy.mjs`.
+- Node in the agent image: `NODE_MAJOR` in `deploy/docker/agent-vm.Dockerfile` follows the current Node LTS line. A new major goes LTS each October, so check it then.
+- NodeSource key: the build checks the key's fingerprint against `NODESOURCE_KEY_FPR` in `deploy/docker/agent-vm.Dockerfile`. When NodeSource rotates its signing key, update the fingerprint from the key at `https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key`.

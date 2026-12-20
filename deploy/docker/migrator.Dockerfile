@@ -1,7 +1,4 @@
 # syntax=docker/dockerfile:1
-# Migrator / db-bootstrap image: runs db/migrations and the idempotent role/db
-# bootstrap script. Base image is digest-pinned; refresh the digest via
-# `docker buildx imagetools inspect node:24-bookworm-slim`.
 ARG NODE_IMAGE=node:24-bookworm-slim@sha256:dc26ae92c9fb15cf6b1d63e20f0944b2efe0f115b20e00be48fb23fceb061c54
 
 FROM ${NODE_IMAGE} AS deps
@@ -11,7 +8,6 @@ WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY packages/db/package.json packages/db/package.json
 COPY packages/service-kit/package.json packages/service-kit/package.json
-# `--filter .` pulls the root project so tsx (a root devDependency) is installed.
 RUN pnpm install --frozen-lockfile --filter '@magnet/db...' --filter .
 
 FROM ${NODE_IMAGE}

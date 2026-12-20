@@ -1,7 +1,3 @@
-# Replaces the root .dockerignore for deploy/docker/agent-vm.Dockerfile only. Allowlist: the
-# image needs the vm-daemon build inputs (workspace manifests, crates, proto and every Cargo
-# workspace member, since cargo resolves the whole workspace) and the agent-vm/ assets.
-# Keep in sync with Cargo.toml [workspace] members.
 *
 !Cargo.toml
 !Cargo.lock

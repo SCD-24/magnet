@@ -1,5 +1,3 @@
-# Replaces the root .dockerignore for deploy/docker/node-service.Dockerfile only.
-# Root entries, plus everything the Node build never reads (Rust, docs, CI, deploy, infra).
 node_modules
 **/node_modules
 target
