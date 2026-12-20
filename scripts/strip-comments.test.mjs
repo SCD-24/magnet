@@ -98,6 +98,34 @@ test('rust: only a SAFETY comment directly above unsafe is kept', () => {
   removed('a.rs', '// SAFETY: fine\nfn f() {}\n', 'fn f() {}\n');
 });
 
+test('rust: a SAFETY comment is kept when rustfmt wraps the statement that holds the unsafe block', () => {
+  kept(
+    'a.rs',
+    'fn f() {\n    // SAFETY: the pointer and length describe the tail.\n    let n =\n        unsafe { g(p, len) };\n}\n',
+  );
+  kept(
+    'a.rs',
+    'fn f() {\n    // SAFETY: `path` is a valid NUL-terminated string.\n    let fd =\n        owned(unsafe { g(p) })?;\n}\n',
+  );
+  removed(
+    'a.rs',
+    'fn f() {\n    // SAFETY: stale.\n    let a = 1;\n    let b = unsafe { g() };\n}\n',
+    'fn f() {\n    let a = 1;\n    let b = unsafe { g() };\n}\n',
+  );
+  removed(
+    'a.rs',
+    'fn f() {\n    // SAFETY: stale.\n    if x {\n        unsafe { g() };\n    }\n}\n',
+    'fn f() {\n    if x {\n        unsafe { g() };\n    }\n}\n',
+  );
+});
+
+test('ts: MIT-MAGIC-COOKIE-1 is not a license, a real MIT mention still is', () => {
+  removed('a.sh', '#!/bin/sh\n# Uses MIT-MAGIC-COOKIE-1 for X auth.\nx=1\n', '#!/bin/sh\nx=1\n');
+  removed('a.ts', '// Xauth MIT-MAGIC-COOKIE-1\nconst a = 1;\n', 'const a = 1;\n');
+  kept('a.ts', '// Licensed MIT\nconst a = 1;\n');
+  kept('a.ts', '// SPDX-License-Identifier: MIT\nconst a = 1;\n');
+});
+
 test('rust: a plain comment above a SAFETY comment is removed, the SAFETY comment stays', () => {
   removed(
     'a.rs',

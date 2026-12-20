@@ -60,7 +60,7 @@ const SHELL_DIRECTIVES = [
 ];
 
 const PROVENANCE =
-  /Copyright|SPDX-License-Identifier|Licensed under|\b(MIT|Apache-2\.0|BSD-[23]-Clause)\b/;
+  /Copyright|SPDX-License-Identifier|Licensed under|(?<![\w-])(MIT|Apache-2\.0|BSD-[23]-Clause)(?![\w-])/;
 
 const HELP_SED = /sed -n '2,\/(\^[^/]+)\/p' "\$\{BASH_SOURCE\[0\]\}"/g;
 
@@ -102,5 +102,5 @@ export function helpHeaderEnd(text) {
 export function isSafetyGroup(language, groupText, textAfterGroup) {
   if (language !== 'rust') return false;
   if (!/^\/\/\s*SAFETY:/.test(groupText)) return false;
-  return /^[^\n]*\bunsafe\b/.test(textAfterGroup.replace(/^\s*(#\[[^\]]*\]\s*)*/, ''));
+  return /^[^;{}]*\bunsafe\b/.test(textAfterGroup.replace(/^\s*(#\[[^\]]*\]\s*)*/, ''));
 }
