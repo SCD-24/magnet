@@ -1,6 +1,6 @@
 import { lockTaskEnd, withUserContext } from '@magnet/db';
 import { EVENT_TYPES } from '@magnet/runtime-contracts';
-import type { TaskCancelledPayload } from '@magnet/runtime-contracts';
+import type { ParsedTaskFailedPayload, TaskCancelledPayload } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { closeOpenQuestions } from './question-expiry.js';
@@ -10,6 +10,12 @@ const EVENT_SOURCE = 'agent-runtime';
 const EVENT_TRUST = 'system';
 
 const CLOSE_TASK = `UPDATE runtime.task SET status = 'cancelled'
+  WHERE id = $1 AND status IN (${UNFINISHED_LIST}) RETURNING id`;
+
+const CLOSE_LOST_FAILED = `UPDATE runtime.task SET status = 'failed'
+  WHERE id = $1 AND status IN (${UNFINISHED_LIST}) RETURNING id`;
+
+const CLOSE_LOST_DONE = `UPDATE runtime.task SET status = 'done'
   WHERE id = $1 AND status IN (${UNFINISHED_LIST}) RETURNING id`;
 
 const STEP_END = `SELECT e.id, e.type FROM event_log.event e
@@ -63,6 +69,51 @@ export function closeCancelledTask(
     await c.query(INSERT_CANCELLED, [...params, EVENT_SOURCE, EVENT_TRUST]);
     await closeOpenQuestions(c, newId, { userId, taskId });
     return { kind: 'cancelled' };
+  });
+}
+
+export interface LostTaskRecord {
+  userId: string;
+  taskId: string;
+  agentId: string;
+  threadId?: string;
+}
+
+export type LostTaskOutcome = 'failed' | 'done' | 'finished';
+
+async function recordLostFailed(
+  c: pg.PoolClient,
+  newId: () => string,
+  { userId, taskId, agentId, threadId }: LostTaskRecord,
+): Promise<LostTaskOutcome> {
+  const res = await c.query(CLOSE_LOST_FAILED, [taskId]);
+  if (res.rows.length === 0) return 'finished';
+  const payload: ParsedTaskFailedPayload = {
+    taskId,
+    agentId,
+    threadId: threadId ?? '',
+    error: 'workflow no longer exists in Temporal',
+    code: 'unknown',
+  };
+  const params = [newId(), taskId, EVENT_TYPES.taskFailed, JSON.stringify(payload), userId];
+  await c.query(INSERT_CANCELLED, [...params, EVENT_SOURCE, EVENT_TRUST]);
+  await closeOpenQuestions(c, newId, { userId, taskId });
+  return 'failed';
+}
+
+export function closeLostTask(
+  pool: pg.Pool,
+  newId: () => string,
+  record: LostTaskRecord,
+): Promise<LostTaskOutcome> {
+  return withUserContext(pool, record.userId, async (c) => {
+    await lockTaskEnd(c, record.taskId);
+    const ended = await committedEnd(c, record.taskId);
+    if (ended !== undefined) {
+      const done = await c.query(CLOSE_LOST_DONE, [record.taskId]);
+      return done.rows.length > 0 ? 'done' : 'finished';
+    }
+    return recordLostFailed(c, newId, record);
   });
 }
 

@@ -406,6 +406,10 @@ services:
       WEB_APP_URL: http://localhost:5173
       # Agent-message hop limit (code default 3; direct messages, reply returns, room cap min(max(this, agents), 8)).
       AGENT_MESSAGE_MAX_HOPS: '6'
+      AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION: '40'
+      ROOM_MAX_WAKES_PER_MESSAGE: '6'
+      TASK_RECONCILE_MODE: 'close'
+      TASK_RECONCILE_NOT_FOUND_MIN_AGE_HOURS: '48'
       # Work-item wakes (ADR 0003): the subscriber that wakes the agents a work_item.transitioned
       # event names. Default on; set false (or 0) to stop item wakes.
       WORK_ITEM_WAKES_ENABLED: 'true'
@@ -480,6 +484,10 @@ services:
         # off.
         NATIVE_DEVELOPMENT: '${NATIVE_DEVELOPMENT:-true}'
         AGENT_MESSAGE_MAX_HOPS: '${AGENT_MESSAGE_MAX_HOPS:-6}'
+        AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION: '${AGENT_MESSAGE_MAX_WAKES_PER_CORRELATION:-40}'
+        ROOM_MAX_WAKES_PER_MESSAGE: '${ROOM_MAX_WAKES_PER_MESSAGE:-6}'
+        TASK_RECONCILE_MODE: '${TASK_RECONCILE_MODE:-close}'
+        TASK_RECONCILE_NOT_FOUND_MIN_AGE_HOURS: '${TASK_RECONCILE_NOT_FOUND_MIN_AGE_HOURS:-48}'
         # Work-item wakes (ADR 0003); default on; set false (or 0) to stop item wakes (WORK_ITEM_WAKES_ENABLED in .env).
         WORK_ITEM_WAKES_ENABLED: '${WORK_ITEM_WAKES_ENABLED:-true}'
         WORK_ITEM_MAX_WAKES_PER_ITEM: '${WORK_ITEM_MAX_WAKES_PER_ITEM:-0}'
