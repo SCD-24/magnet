@@ -212,10 +212,10 @@ are listed here so they are not lost.
   (`erasure-guard`) while erasures are pending. The guard stops inbound users only: every other service does not wait
   for it (for example `task-scheduler`, `agent-runtime`, `agent-worker`, `channel-gateway`, `connector-runner`,
   `computer-runtime`, which wakes hibernated VMs with recorded programs, and `oauth-broker`, which refreshes restored
-  tokens), so the operator must re-erase by hand in each store with only the data stores running (after
+  tokens), so the operator must re-erase each store with `deploy/backup/reapply-erasures.sh` (one `--store` at a time) with only the data stores running (after
   `install.sh --render-realm`; the erasure worker runs in `agent-runtime`/`agent-worker`, which stay stopped), before
   starting the stack. Open follow-up: hold back every service except the data stores. The
-  per-store re-erase is not built (`deploy/backup/README.md`, "Erasures and restore").
+  per-store scripts exist for every store; the Postgres one only re-opens the erasure request and the Postgres row deletes are not built (`deploy/backup/README.md`, "Erasures and restore").
 - **Not read:** other writers under `users/` in Go or Python services (a grep of TS, Rust, SQL and shell
   found none), the `channel_*` columns beyond the migration, and the Vault init script beyond the policy
   wiring.
