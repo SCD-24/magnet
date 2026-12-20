@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import type { SecretSummary } from '@magnet/api-contract/secrets';
 import { ApiError } from '../api';
 import { secretErrorText } from '../secretsApi';
@@ -110,6 +110,50 @@ describe('SecretAllowUnattended', () => {
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'true');
     reload({ ...ROW });
     expect(screen.getByRole('switch')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('warns about a missing path limit while the switch is off, naming the host', () => {
+    setup(ROW);
+    const warning = screen.getByText(/no path limit/i);
+    expect(warning).toHaveTextContent('Warning: no path limit.');
+    expect(warning).toHaveTextContent('every request to api.github.com');
+    expect(warning).toHaveTextContent('Add a path in "Edit routing" to limit it.');
+  });
+
+  it('keeps the warning while the switch is on', () => {
+    setup(ON);
+    expect(screen.getByText(/no path limit/i)).toBeInTheDocument();
+  });
+
+  it('shows no warning when the secret has a path prefix', () => {
+    setup({ ...ROW, pathPrefixes: ['/repos/acme/app'] });
+    expect(screen.queryByText(/no path limit/i)).toBeNull();
+  });
+
+  it('shows only the ask-each-time text, not the warning, while that is on', () => {
+    setup({ ...ROW, askEachTime: true });
+    expect(screen.queryByText(/no path limit/i)).toBeNull();
+    expect(screen.getByText(/Turn off "Ask me each time" first/)).toBeInTheDocument();
+  });
+
+  it('points the switch at the warning first, then the help, only when the warning shows', () => {
+    setup(ROW);
+    const warningId = screen.getByText(/no path limit/i).id;
+    const helpId = screen.getByText(/Lets an agent run commands/).id;
+    expect(screen.getByRole('switch')).toHaveAttribute(
+      'aria-describedby',
+      `${warningId} ${helpId}`,
+    );
+    cleanup();
+    setup({ ...ROW, pathPrefixes: ['/repos/acme/app'] });
+    expect(screen.getByRole('switch').getAttribute('aria-describedby')).toBe(helpId);
+  });
+
+  it('falls back to generic host wording when the host is empty', () => {
+    setup({ ...ROW, host: '' });
+    expect(screen.getByText(/no path limit/i)).toHaveTextContent(
+      "every request to this secret's host",
+    );
   });
 
   it('offers no switch on a revoked secret', () => {
