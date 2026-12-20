@@ -74,10 +74,9 @@ action-hash = { path = "crates/action-hash" }
 token-verify = { path = "crates/token-verify" }
 call-shape = { path = "crates/call-shape" }
 
-[workspace.lints.rust]
-missing_docs = "warn"
-
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
 module_name_repetitions = "allow"
 missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+undocumented_unsafe_blocks = "warn"

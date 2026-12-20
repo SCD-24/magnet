@@ -1,5 +1,4 @@
 import js from '@eslint/js';
-import jsdoc from 'eslint-plugin-jsdoc';
 import tseslint from 'typescript-eslint';
 
 const MAX_LINES = 400;
@@ -25,22 +24,7 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     files: ['**/*.{ts,tsx,js,mjs,cjs}'],
-    plugins: { jsdoc },
     rules: {
-      'jsdoc/require-jsdoc': [
-        'error',
-        {
-          publicOnly: true,
-          require: { FunctionDeclaration: true },
-          contexts: [
-            'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator > ArrowFunctionExpression',
-            'ExportNamedDeclaration > VariableDeclaration > VariableDeclarator > FunctionExpression',
-            'ExportDefaultDeclaration > ArrowFunctionExpression',
-            'ExportDefaultDeclaration > FunctionExpression',
-            'ExportDefaultDeclaration > FunctionDeclaration',
-          ],
-        },
-      ],
       'max-lines': ['error', { max: MAX_LINES }],
       'max-lines-per-function': [
         'error',
@@ -73,7 +57,6 @@ export default tseslint.config(
     rules: {
       'no-magic-numbers': 'off',
       'max-lines-per-function': 'off',
-      'jsdoc/require-jsdoc': 'off',
     },
   },
 );

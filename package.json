@@ -32,7 +32,6 @@
     "@vitest/coverage-v8": "^5.1.0",
     "ajv": "^8.17.1",
     "eslint": "^10.14.0",
-    "eslint-plugin-jsdoc": "^65.4.5",
     "pnpm": "12.18.0",
     "prettier": "^3.10.1",
     "tsx": "^4.19.2",
