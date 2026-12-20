@@ -6,7 +6,11 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { migrate, migrationsDir, MIGRATION_LOCK_KEY } from './migrate.js';
 import { dbUrl } from './__fixtures__/db.js';
 
-const MIGRATION_FILES = ['0289_tool_descriptions_884.sql', '0319_files_tool_description.sql'];
+const MIGRATION_FILES = [
+  '0289_tool_descriptions_884.sql',
+  '0319_files_tool_description.sql',
+  '0349_shared_files_lifecycle_and_actions.sql',
+];
 const SYSTEM_USER = '00000000000000000000000000';
 const STALE = 'stale';
 const ROWS = `SELECT tool_id, description, schema, risk_classes FROM tools.tool_version
