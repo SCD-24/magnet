@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Restore: re-open pending erasures in the restored Postgres (#179, third store)
+
+**Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
+
+- New `deploy/backup/reapply-erasures.sh --store postgres [--apply]`, after `--store uids --apply`: for each user id in `deploy/rendered/erasure-uids` it makes the user's `registry.erasure_request` `running` with its grace period over (a new row, or a `pending` one moved on; a `running` one stays), in one transaction, reads it back in a second read-only session and notes `<hash> postgres-reopened <time>` in `erasure-reapplied`. A second run changes nothing. The account is then blocked (`erasure_pending`: no sign-in, API or routine, no new VM, every tool action refused by policy-guard). A wake or task seed in agent-runtime still creates a task and starts a model run for it; whether the model's final text reply is delivered is not verified (#179 N-b, agent-runtime does not read the account status yet).
+- **It deletes no row.** The erasure worker removes the rows once its row stages exist (#1430, slice 3); until then they stay in the restored database, blocked. The marker and `erasure-uids` stay and the proxy stays held back. Vault, MinIO and computer-runtime-state are still by hand.
+- It re-checks `erasure-uids` first (regular file, owner, no group/other write, line format, hashes in the marker) and refuses one hash that maps to several user ids, or one user id on several lines (exit 1, counts only, no override).
+- Tested with a fake `docker` and a fake `psql`. The SQL was verified against a migrated PostgreSQL 17 (single-user backend, all migrations applied); not run on a Docker host.
+
 ## Audit event when the owner flips "allow in routines" on a secret (#198)
 
 **Who:** operators. **Migration only (0348): no worker restart, no VM image change.**
@@ -15,7 +24,7 @@ There are no tagged releases yet, so entries are keyed by the change that introd
 **Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
 
 - New `deploy/backup/reapply-erasures.sh --store uids [--apply]`: with only `postgres` running, it reads the restored `registry."user"` in a read-only session, hashes each `oidc_subject` (sha256, as for Keycloak) and, with `--apply`, writes `<hash> <user id>` for the users whose hash is in `deploy/rendered/erasure-pending` to `deploy/rendered/erasure-uids` (mode 600). The Postgres rows, Vault, MinIO and the computer state volume are all keyed by that id, so this list is what a per-store re-erase starts from.
-- It deletes nothing, notes no store as re-erased, and never removes the marker: the proxy stays held back. `restore.sh` removes `erasure-uids` when it writes a new marker. Delete it together with the marker.
+- It deletes nothing, notes no store as re-erased, and never removes the marker: the proxy stays held back. `restore.sh` removes `erasure-reapplied` and `erasure-uids` on every restore that reaches the marker step, whether or not the ledger has entries. Delete `erasure-uids` together with the marker. `--apply` refuses (exit 1, nothing written) when the restored registry has no user with an OIDC subject, and warns when fewer users resolve than the marker has entries.
 - Tested with a fake `docker` and a fake `psql`; not run against a real Postgres or on a Docker host. The Postgres, Vault, MinIO and computer-state deletes are still by hand.
 
 ## Restore: re-apply pending erasures to Keycloak (#179, first store)
