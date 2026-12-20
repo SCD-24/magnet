@@ -44,9 +44,11 @@ function listImages(...flags: string[]): unknown {
   return JSON.parse(result.stdout);
 }
 
-function markedBlock(script: string, name: string): string {
-  const match = new RegExp(`^# ${name}:begin\\n[\\s\\S]*?^# ${name}:end$`, 'm').exec(script);
-  expect(match, `desktop-session.sh has no ${name} block`).not.toBeNull();
+function desktopBlock(script: string): string {
+  const match = /^stop_window_manager\(\) \{\n[\s\S]*?^start_desktop\(\) \{\n[\s\S]*?^\}$/m.exec(
+    script,
+  );
+  expect(match, 'desktop-session.sh has no desktop start functions').not.toBeNull();
   return match?.[0] ?? '';
 }
 
@@ -65,7 +67,7 @@ class DesktopStart {
     for (const name of failing) {
       standIn(name, `echo "${name} NO_AT_BRIDGE=\${NO_AT_BRIDGE:-}" >> "$T/started.log"; exit 1`);
     }
-    const driver = `set -eu; exec 2>"$T/stderr"; pids=""\n${markedBlock(script, 'xfce-desktop')}\nstart_desktop\necho "$pids" > "$T/pids"`;
+    const driver = `set -eu; exec 2>"$T/stderr"; pids=""\n${desktopBlock(script)}\nstart_desktop\necho "$pids" > "$T/pids"`;
     this.status = spawnSync('/bin/sh', ['-c', driver], {
       env: { PATH: bin, T: this.dir },
       stdio: 'ignore',
@@ -249,7 +251,7 @@ describe('agent-vm.Dockerfile isolation properties', () => {
   });
 
   it('starts the XFCE parts directly, the panel and desktop off the AT-SPI bus', () => {
-    const block = markedBlock(session, 'xfce-desktop');
+    const block = desktopBlock(session);
     expect(block).toMatch(/^\s*xfwm4 --compositor=off &$/m);
     expect(block).toMatch(/^\s*openbox &$/m);
     expect(block).toMatch(/^\s*NO_AT_BRIDGE=1 xfce4-panel &$/m);
