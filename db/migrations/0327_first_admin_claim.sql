@@ -24,7 +24,6 @@ BEGIN
   IF p_user IS NULL THEN
     RETURN false;
   END IF;
-  -- Once the claim exists nothing can change it: answer without the lock (every later sign-in takes this path).
   IF EXISTS (SELECT 1 FROM registry.first_admin_claim) THEN
     RETURN EXISTS (SELECT 1 FROM registry.first_admin_claim c WHERE c.user_id = p_user);
   END IF;

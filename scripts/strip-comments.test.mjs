@@ -157,6 +157,62 @@ test('sql: dashes inside strings and dollar quotes are data', () => {
   removed('a.sql', 'SELECT $$ -- kept $$; -- gone\n', 'SELECT $$ -- kept $$;\n');
 });
 
+test('sql: comments inside plpgsql and sql dollar bodies are removed', () => {
+  removed(
+    'a.sql',
+    'CREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$\nBEGIN\n  -- note\n  RETURN 1; -- tail\nEND\n$$;\n',
+    'CREATE FUNCTION f() RETURNS int LANGUAGE plpgsql AS $$\nBEGIN\n  RETURN 1;\nEND\n$$;\n',
+  );
+  removed(
+    'a.sql',
+    'CREATE FUNCTION f() RETURNS int AS $fn$\nBEGIN\n  /* a /* b */ c */\n  RETURN 1;\nEND\n$fn$ LANGUAGE plpgsql;\n',
+    'CREATE FUNCTION f() RETURNS int AS $fn$\nBEGIN\n  RETURN 1;\nEND\n$fn$ LANGUAGE plpgsql;\n',
+  );
+  removed(
+    'a.sql',
+    'CREATE FUNCTION f() RETURNS int AS $$\n  SELECT 1 -- one\n$$ LANGUAGE sql;\n',
+    'CREATE FUNCTION f() RETURNS int AS $$\n  SELECT 1\n$$ LANGUAGE sql;\n',
+  );
+  removed(
+    'a.sql',
+    'DO $$ BEGIN\n  -- note\n  PERFORM 1;\nEND $$;\n',
+    'DO $$ BEGIN\n  PERFORM 1;\nEND $$;\n',
+  );
+  removed(
+    'a.sql',
+    'DO LANGUAGE plpgsql $x$ BEGIN\n  PERFORM 1; -- n\nEND $x$;\n',
+    'DO LANGUAGE plpgsql $x$ BEGIN\n  PERFORM 1;\nEND $x$;\n',
+  );
+  removed(
+    'a.sql',
+    'CREATE FUNCTION f() RETURNS int LANGUAGE PLPGSQL AS $$ BEGIN\n  RETURN 1; -- n\nEND $$; -- after\n',
+    'CREATE FUNCTION f() RETURNS int LANGUAGE PLPGSQL AS $$ BEGIN\n  RETURN 1;\nEND $$;\n',
+  );
+});
+
+test('sql: dashes in strings and nested dollar quotes inside a body are data', () => {
+  kept(
+    'a.sql',
+    "DO $$ BEGIN\n  RAISE NOTICE 'a -- b';\n  RAISE NOTICE E'it\\'s -- c';\n  RAISE NOTICE 'it''s -- d';\nEND $$;\n",
+  );
+  kept('a.sql', 'DO $$ BEGIN\n  EXECUTE $q$ SELECT 1 -- sql text $q$;\nEND $$;\n');
+  kept('a.sql', 'DO $$ BEGIN\n  PERFORM "col--name";\nEND $$;\n');
+  removed(
+    'a.sql',
+    "DO $$ BEGIN\n  EXECUTE $q$ SELECT '--' $q$; -- gone\nEND $$;\n",
+    "DO $$ BEGIN\n  EXECUTE $q$ SELECT '--' $q$;\nEND $$;\n",
+  );
+});
+
+test('sql: dollar quotes that are not plpgsql or sql code are data', () => {
+  kept('a.sql', 'CREATE FUNCTION f() RETURNS int AS $$ -- c $$ LANGUAGE c;\n');
+  kept('a.sql', 'CREATE FUNCTION f() RETURNS int AS $$ -- x $$;\n');
+  kept('a.sql', 'UPDATE t SET d = $d$a -- b$d$;\n');
+  kept('a.sql', 'UPDATE t SET j = $json$ {"a": "-- b"} $json$ WHERE x = \'AS\';\n');
+  kept('a.sql', 'SELECT $$ -- text $$ AS x;\n');
+  kept('a.sql', 'CREATE FUNCTION f() RETURNS int LANGUAGE c AS $$ -- x $$;\n');
+});
+
 test('shell: comments are removed, shebang and directives stay', () => {
   removed('a.sh', '#!/bin/sh\n# note\necho hi # tail\n', '#!/bin/sh\necho hi\n');
   kept('a.sh', '#!/usr/bin/env bash\n# shellcheck disable=SC2034\nA=1\n');

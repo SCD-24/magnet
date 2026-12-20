@@ -11,7 +11,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'agent_worker_routines') THEN
     CREATE ROLE agent_worker_routines NOLOGIN;
   END IF;
-  -- Keep SET (tests SET ROLE into it) but drop INHERIT, as for the other service roles.
   IF pg_has_role(current_user, 'agent_worker_routines', 'USAGE')
      AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     GRANT agent_worker_routines TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;

@@ -115,7 +115,29 @@ export function scanGo(text) {
 
 const DOLLAR_TAG = /^\$([A-Za-z_\u0080-\uffff][A-Za-z0-9_\u0080-\uffff]*)?\$/;
 
-function sqlLiteralEnd(text, i) {
+const CODE_BODY_OPENER = /(?:\bAS|\bDO(?:\s+LANGUAGE\s+[A-Za-z_]\w*)?)\s*$/i;
+const CODE_LANGUAGES = new Set(['plpgsql', 'sql']);
+const LANGUAGE_BEFORE = /\bLANGUAGE\s+([A-Za-z_]\w*)(?![\s\S]*\bLANGUAGE\b)/i;
+const LANGUAGE_AFTER = /^\s*LANGUAGE\s+([A-Za-z_]\w*)/i;
+
+function bodyLanguage(text, tagStart, bodyEnd) {
+  const before = text.slice(Math.max(0, tagStart - 400), tagStart);
+  const statement = before.slice(before.lastIndexOf(';') + 1);
+  const opener = before.match(/\bDO\s+LANGUAGE\s+([A-Za-z_]\w*)\s*$/i);
+  if (opener) return opener[1].toLowerCase();
+  if (/\bDO\s*$/i.test(before)) return 'plpgsql';
+  const named =
+    LANGUAGE_BEFORE.exec(statement) ?? LANGUAGE_AFTER.exec(text.slice(bodyEnd, bodyEnd + 80));
+  return named ? named[1].toLowerCase() : null;
+}
+
+function isCodeBody(text, tagStart, bodyEnd) {
+  const before = text.slice(Math.max(0, tagStart - 80), tagStart);
+  if (!CODE_BODY_OPENER.test(before)) return false;
+  return CODE_LANGUAGES.has(bodyLanguage(text, tagStart, bodyEnd));
+}
+
+function sqlLiteralEnd(text, i, bodies) {
   const c = text[i];
   if (c === "'") {
     const prev = text[i - 1] ?? ' ';
@@ -126,8 +148,11 @@ function sqlLiteralEnd(text, i) {
   if (c === '$' && !IDENT.test(text[i - 1] ?? ' ')) {
     const tag = DOLLAR_TAG.exec(text.slice(i, i + 80));
     if (!tag) return -1;
-    const close = text.indexOf(tag[0], i + tag[0].length);
-    return close === -1 ? text.length : close + tag[0].length;
+    const bodyStart = i + tag[0].length;
+    const close = text.indexOf(tag[0], bodyStart);
+    if (close === -1) return text.length;
+    if (isCodeBody(text, i, close + tag[0].length)) bodies.push({ start: bodyStart, end: close });
+    return close + tag[0].length;
   }
   return -1;
 }
@@ -159,7 +184,17 @@ export function scanSql(text) {
       i = end;
     } else {
       if (firstCode === -1 && !WS.test(text[i])) firstCode = i;
-      const end = sqlLiteralEnd(text, i);
+      const bodies = [];
+      const end = sqlLiteralEnd(text, i, bodies);
+      for (const body of bodies) {
+        for (const inner of scanSql(text.slice(body.start, body.end)).comments) {
+          comments.push({
+            ...inner,
+            start: inner.start + body.start,
+            end: inner.end + body.start,
+          });
+        }
+      }
       i = end === -1 ? i + 1 : end;
     }
   }

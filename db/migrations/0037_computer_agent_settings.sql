@@ -3,8 +3,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_computer') THEN
     CREATE ROLE platform_api_computer NOLOGIN;
   END IF;
-  -- Keep SET (tests SET ROLE into it) but drop INHERIT, as for the other service roles, so the
-  -- RESTRICTIVE insert policy below does not bind the migrator.
   IF pg_has_role(current_user, 'platform_api_computer', 'USAGE')
      AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     GRANT platform_api_computer TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;

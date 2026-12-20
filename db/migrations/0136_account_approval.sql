@@ -56,7 +56,6 @@ BEGIN
   IF p_id IS NULL OR p_issuer IS NULL OR p_subject IS NULL OR p_username IS NULL THEN
     RAISE EXCEPTION 'ensure_user requires id, issuer, subject and username';
   END IF;
-  -- An unverified email is stored for display only and never matches anything.
   IF p_email IS NOT NULL AND btrim(p_email) <> '' THEN
     v_email := lower(btrim(p_email));
     IF coalesce(p_email_verified, false) THEN

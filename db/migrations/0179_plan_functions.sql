@@ -12,7 +12,6 @@ LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
   crockford constant text := '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   v_ms bigint := floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint;
-  -- Bytes 0-5 of a v4 uuid are fully random; two uuids give the 80 random bits of a ULID.
   v_rand bytea := substring(uuid_send(gen_random_uuid()) FROM 1 FOR 5)
     || substring(uuid_send(gen_random_uuid()) FROM 1 FOR 5);
   v_half bigint;
@@ -124,7 +123,7 @@ BEGIN
 END $$;
 CREATE OR REPLACE FUNCTION runtime.plan_limit(a runtime.plan_caller, p_map_key text) RETURNS void
 LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
-DECLARE -- PLAN_MAX_OPEN_PLANS and PLAN_MAX_REPO_MAPS of the plan contract.
+DECLARE
   max_open_plans constant integer := 20; max_repo_maps constant integer := 50;
 BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended('plans:' || a.user_id || ':' || a.agent_id, 0));

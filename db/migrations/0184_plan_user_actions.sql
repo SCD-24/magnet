@@ -3,7 +3,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_plans') THEN
     CREATE ROLE platform_api_plans NOLOGIN;
   END IF;
-  -- Keep SET (tests SET ROLE into it) but drop INHERIT, as for the other service roles.
   IF pg_has_role(current_user, 'platform_api_plans', 'USAGE')
      AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     GRANT platform_api_plans TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;
@@ -186,7 +185,6 @@ BEGIN
       tainted = tainted OR a.tainted, updated_at = now()
     WHERE id = v_plan.id AND user_id = a.user_id;
   EXCEPTION WHEN unique_violation THEN
-    -- A reopen met the one-open-plan index: the repo key has another plan that is not closed.
     RAISE EXCEPTION 'plan_open_exists';
   END;
   RETURN jsonb_build_object('plan', runtime.plan_summary(v_plan.id));

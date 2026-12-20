@@ -3,7 +3,6 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'platform_api_usage_report') THEN
     CREATE ROLE platform_api_usage_report NOLOGIN;
   END IF;
-  -- Keep SET (tests SET ROLE into it) but drop INHERIT, as for the other service roles.
   IF pg_has_role(current_user, 'platform_api_usage_report', 'USAGE')
      AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) THEN
     GRANT platform_api_usage_report TO CURRENT_USER WITH INHERIT FALSE, SET TRUE;

@@ -25,7 +25,6 @@ BEGIN
   PERFORM runtime.plan_update_risk(v_plan, p_args->'risk');
   PERFORM runtime.plan_update_tasks(v_plan, p_args, a.tainted);
   IF p_args ? 'repo_standards' THEN
-    -- The repo key as it is now: `remote` above may have re-keyed a local plan.
     SELECT p.repo_key INTO v_key FROM runtime.plan p
     WHERE p.id = v_plan.id AND p.user_id = v_plan.user_id;
     v_standards := runtime.repo_standard_put(a.user_id, v_plan.agent_id, v_key,
@@ -98,7 +97,6 @@ BEGIN
     'affected_tests', runtime.dev_setting_bool(u, g, NULL, 'affected_tests')),
     'tainted', v_repo);
   IF NOT v_any THEN RETURN v_out; END IF;
-  -- The pending repo values stay with the user: the agent sees only how many there are.
   IF jsonb_typeof(v_std->'repo') = 'object' THEN
     v_std := jsonb_set(v_std, '{repo,loosens}',
       to_jsonb(coalesce(jsonb_array_length(v_std #> '{repo,loosens}'), 0)));
@@ -148,7 +146,6 @@ BEGIN
     SET approved_sha256 = p_sha256, approved_loosens = v_list, rejected = s.rejected - p_sha256
     WHERE s.user_id = v_user AND s.repo_key = v_key AND s.doc_sha256 = p_sha256;
   ELSE
-    -- The hash is appended once, after the other rejected hashes; the oldest beyond 20 drop.
     UPDATE runtime.repo_standard s
     SET rejected = (SELECT coalesce(jsonb_agg(x.e ORDER BY x.n), '[]')
         FROM jsonb_array_elements((s.rejected - p_sha256) || to_jsonb(p_sha256))

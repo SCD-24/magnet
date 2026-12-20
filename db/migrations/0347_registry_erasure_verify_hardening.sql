@@ -61,8 +61,6 @@ BEGIN
      AND e.grace_until <= clock_timestamp()
      FOR UPDATE;
   IF NOT FOUND THEN
-    -- 42501 (no detail) matches the erasure gate/proof convention (0312, 0341): unknown,
-    -- non-running, and in-grace requests fail uniformly with no existence or state oracle.
     RAISE EXCEPTION 'erasure request not verifiable' USING ERRCODE = 'insufficient_privilege';
   END IF;
 

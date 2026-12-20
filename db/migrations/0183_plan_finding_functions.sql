@@ -1,7 +1,7 @@
 CREATE OR REPLACE FUNCTION runtime.plan_finding_lock(p_plan runtime.plan, p_ids jsonb)
 RETURNS boolean LANGUAGE plpgsql SET search_path = pg_catalog, runtime, public AS $$
 DECLARE
-  max_ids constant integer := 40; -- PLAN_MAX_IDS of the plan contract.
+  max_ids constant integer := 40;
   v_ids text[];
   v_found integer;
   v_open integer;

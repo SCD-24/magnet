@@ -8,7 +8,6 @@ CREATE OR REPLACE FUNCTION scheduling.plan_follow_up_ensure(
 RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, runtime, public, pg_temp AS $$
 DECLARE
-  -- MAX_ROUTINES_PER_USER of packages/db/src/routines-store-core.ts.
   max_routines constant integer := 20;
   crockford constant text := '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
   v_user text := current_setting('app.user_id', true);
@@ -23,8 +22,6 @@ BEGIN
      OR coalesce(p_days NOT BETWEEN 1 AND 30, true) THEN
     RAISE EXCEPTION 'plan_invalid' USING ERRCODE = 'P0001';
   END IF;
-  -- The per-user lock of createRoutine, so the cap holds against its creates. The caller holds the
-  -- plan row first; safe, because createRoutine never locks a plan row.
   PERFORM pg_advisory_xact_lock(hashtextextended(v_user, 0));
   SELECT r.* INTO v_routine FROM scheduling.routine r
   WHERE r.plan_id = p_plan_id AND r.user_id = v_user FOR UPDATE;
@@ -41,8 +38,6 @@ BEGIN
                     WHERE g.id = p_agent_id AND g.owner_id = v_user) THEN
     RETURN false;
   END IF;
-  -- A fresh ULID, as runtime.plan_new_id (0179): 10 characters of millisecond time, then 16 of
-  -- randomness, so routines list by creation as those of createRoutine do.
   v_ms := floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint;
   v_rand := substring(uuid_send(gen_random_uuid()) FROM 1 FOR 5)
     || substring(uuid_send(gen_random_uuid()) FROM 1 FOR 5);
@@ -136,7 +131,6 @@ BEGIN
     IF coalesce(v_setting.follow_up, true) THEN
       UPDATE runtime.plan SET pr_state = 'open'
       WHERE id = p_plan.id AND user_id = p_plan.user_id;
-      -- false (the routine cap) is no error: the ship stands.
       PERFORM scheduling.plan_follow_up_ensure(p_plan.id, p_plan.agent_id, p_plan.repo_label,
         coalesce(v_setting.follow_up_days, 7));
     END IF;
