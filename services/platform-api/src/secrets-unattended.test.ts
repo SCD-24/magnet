@@ -10,7 +10,9 @@ import {
   USER,
   call,
   db,
+  HTTP_UNAUTHORIZED,
   putHostRoutes,
+  queries,
   seed,
   useSecretsHarness,
 } from './secrets-harness.js';
@@ -20,6 +22,27 @@ useSecretsHarness();
 const HOST = 'api.github.com';
 const patch = (id: string, body: unknown) => call('PATCH', `/v1/secrets/${id}/routing`, body);
 const errorOf = async (res: Response) => (await res.json()) as { code: string; message: string };
+
+describe('PATCH routing authentication (#198)', () => {
+  const body = { allowUnattended: true };
+  const refused = async (token: string | null) => {
+    const mine = seed(USER, { host: HOST, status: 'set' });
+    const res = await call('PATCH', `/v1/secrets/${mine.id}/routing`, body, token);
+    expect(res.status).toBe(HTTP_UNAUTHORIZED);
+    expect(queries).toEqual([]);
+    expect(db.rows[0]).toMatchObject({ allow_unattended: false });
+    expect(putHostRoutes).not.toHaveBeenCalled();
+  };
+
+  it('refuses a request with no Authorization header: 401, no query, no gateway call', () =>
+    refused(null));
+
+  it('refuses a token the verifier rejects, even with a step-up suffix: 401', () =>
+    refused('bad-a-stepup'));
+
+  it('refuses a token whose user is the system user, even with a step-up: 401', () =>
+    refused('good-sys-stepup'));
+});
 
 describe('allowUnattended (#198)', () => {
   const STEP_UP = 'good-a-stepup';
