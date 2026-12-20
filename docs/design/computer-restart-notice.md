@@ -33,6 +33,12 @@ Rules for these lines:
   If the computer then fails to come up, the existing failure turn and computer status say so.
 - **"Files are kept" (fallback line) and "Files in your home folder are kept" (routine line) are claims about the home disk and shared files.** The cold boot keeps the
   home disk (WP-1a). Do not shorten it to "Nothing was lost", which is false.
+- **The lines describe the restart, not what happens after it.** After a cold boot `computer-runtime`
+  may start recorded programs again (`lifecycle/replay.rs`), so a window can open after the line.
+  That is accepted: "Open windows were closed" is past tense and stays true, and the programs-restored
+  wake tells the agent what came back. Do not change the sentence to "No windows are open" or add "Programs are
+  restarted"; the first is false after a replay and the second is a promise (next rule). If testing
+  shows users read a reopened window as a contradiction, the fix is in the agent's next turn, not here.
 - **Do not promise that agents restart programs.** Agents get a `vm_restarted` wake and may or may
   not restart anything. The line says what was lost, not what comes next.
 - The line is plain text, built from the two constants below. No user, agent or event data is
@@ -91,7 +97,7 @@ dropped messages, compaction and cancellation (`role: 'note'`, `NoteTurn` in `Th
 | Position | in event order, indented like other notes (`--turn-indent`), 8px (`--space-2`) above and below the neighbouring turns, as `.turn-note` already does |
 | Fill, border, icon | none. The sentence carries the meaning; no colour or icon is needed to read it. A warning colour would make a harmless-to-the-files event look like an error |
 | Interactive | no. Not focusable, no button, no "Dismiss". It stays in the history like any note |
-| Width | wraps to the thread column (`--thread-max`: 760px minimum, 90% of the pane, 1200px cap) less `--turn-indent` (44px). At 390px wide the fallback line is two lines and the routine line is three (static render, Inter 13px, 298px of text width); on a 1280px window each is one line. No truncation, no ellipsis |
+| Width | wraps to the thread column (`--thread-max`: 760px minimum, 90% of the pane, 1200px cap) less `--turn-indent` (44px). At 390px wide the fallback line is two lines and the routine line is three (measured in the e2e render, Inter 13px, 298px of text width; the routine line is 722px long on one line, the fallback line 568px); on a 1280px window each is one line (842px of text width). No truncation, no ellipsis |
 
 I chose the quiet inline note over a banner or a divider with rules for these reasons. A banner
 needs dismissal state and is wrong once the user has read it. The compaction divider (rules on both
