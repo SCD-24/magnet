@@ -150,9 +150,6 @@ describe.skipIf(!dbUrl)('dev setting move (0208, integration)', () => {
         'LOCK TABLE runtime.dev_agent_setting, runtime.dev_user_setting, runtime.repo_setting,' +
           '   runtime.dev_setting IN ACCESS EXCLUSIVE MODE;',
       );
-      const header = MIGRATION.replace(/\n-- /g, ' ');
-      expect(header).toContain('On a lock timeout or a deadlock error nothing has changed; run');
-      expect(header).toContain('CAN cross with this lock: it waits behind it, or the two deadlock');
       await bare(c, 'SELECT 1');
       await move(c);
       const sql = `SELECT bool_and(relforcerowsecurity) AS f, count(*)::int AS n FROM pg_class

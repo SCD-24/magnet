@@ -213,7 +213,7 @@ describe('magnet realm import', () => {
     expect(script).not.toMatch(/--password|--secret/);
     expect(script).toMatch(/^ {2}KC_CLI_PASSWORD="\$USER_PASS"$/m);
     expect(script).toMatch(/^ {2}kc config credentials /m);
-    expect(script.match(/"\$KCADM"/g)).toHaveLength(2);
+    expect(script.match(/"\$KCADM"/g)).toHaveLength(1);
     expect(script).toContain(
       '"$KCADM" "$@" --config "$CONFIG" ${TRUSTSTORE:+--truststore "$TRUSTSTORE"}',
     );

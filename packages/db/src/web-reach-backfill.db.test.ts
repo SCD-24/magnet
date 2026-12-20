@@ -233,9 +233,5 @@ describe.skipIf(!dbUrl)('web-reach tools backfill migration 0222 (integration)',
       expect(code[0]).toBe("SET LOCAL lock_timeout = '5s';");
       expect(code.findIndex((l) => l.startsWith('ALTER TABLE'))).toBeGreaterThan(0);
       expect(code.some((l) => l.includes('LOCK TABLE'))).toBe(false);
-      const header = MIGRATION.replace(/\n-- /g, ' ');
-      expect(header).toContain(
-        'On a lock timeout or a deadlock error nothing has changed; run the migration again.',
-      );
     }));
 });

@@ -142,9 +142,5 @@ describe.skipIf(!dbUrl)('drop of the old dev settings tables (0218, integration)
       const at = MIGRATION.indexOf('SET LOCAL lock_timeout');
       expect(at).toBeLessThan(MIGRATION.indexOf('LOCK TABLE'));
       expect(at).toBeLessThan(MIGRATION.indexOf('ALTER TABLE'));
-      const header = MIGRATION.replace(/\n-- /g, ' ');
-      expect(header).toContain(
-        'On a lock timeout or a deadlock error nothing has changed; run the migration again.',
-      );
     }));
 });

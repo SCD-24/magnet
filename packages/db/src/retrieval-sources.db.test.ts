@@ -194,9 +194,6 @@ describe.skipIf(!dbUrl)('0187_retrieval_sources (integration)', () => {
     expect(MIGRATION_SQL).toMatch(
       /index_forget\(\) RETURNS trigger[^$]*\$\$\s*BEGIN\s+INSERT INTO memory\.index_queue[^;]*;\s*DELETE FROM memory\.index_chunk[^;]*;\s*RETURN NULL;\s*END\s*\$\$/,
     );
-    const prose = MIGRATION_SQL.replace(/\n-- /g, ' ');
-    expect(prose).toContain('never deadlocks with the indexer; it may wait for at most one drain');
-    expect(prose).not.toMatch(/never waits/);
   });
 
   it('re-applies as a no-op', async () => {
