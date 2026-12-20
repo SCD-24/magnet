@@ -189,6 +189,31 @@ test('go: line and block comments are removed, directives and strings stay', () 
   kept('a.go', '//go:build linux\n\npackage main\n');
 });
 
+test('go: only the 3-line attribution block of infra/temporal-server/main.go is kept', () => {
+  const header = [
+    '// Magnet Temporal server: the start-up of go.temporal.io/server v1.32.3 cmd/server/main.go (MIT, Copyright (c)',
+    "// 2025 Temporal Technologies Inc.) with one change: the frontend authorizer and claim mapper are Magnet's",
+    '// (package authz, #946) instead of the ones chosen by the `global.authorization` config block.',
+  ].join('\n');
+  const path = 'infra/temporal-server/main.go';
+  const body = 'package main\n\nimport (\n\t_ "a/mysql" // needed to load mysql plugin\n)\n';
+  const bodyStripped = 'package main\n\nimport (\n\t_ "a/mysql"\n)\n';
+  kept(path, `${header}\n${bodyStripped}`);
+  removed(
+    path,
+    `${header}\n// Keep in step with the pinned version.\n${body}`,
+    `${header}\n${bodyStripped}`,
+  );
+  removed(
+    path,
+    `${header}\n${body}\n// Magnet (#946): note\nfunc f() {}\n`,
+    `${header}\n${bodyStripped}\nfunc f() {}\n`,
+  );
+  removed(path, `${header} extra\n${bodyStripped}`, `${bodyStripped}`);
+  removed(path, `// stale header (MIT, Copyright (c) X)\n${bodyStripped}`, bodyStripped);
+  kept('other/main.go', `${header}\n// Keep in step.\n${bodyStripped}`);
+});
+
 test('unknown extensions and excluded paths are not scanned', () => {
   assert.deepEqual(violations('a.yaml', '# comment\na: 1\n'), []);
   assert.deepEqual(violations('a.md', '<!-- c -->\n'), []);

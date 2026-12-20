@@ -1,9 +1,11 @@
 import {
   helpHeaderEnd,
   isDirective,
+  hasPinnedHeader,
   isProvenance,
   isSafetyGroup,
   languageOf,
+  pinnedHeaderEnd,
 } from './allowlist.mjs';
 import { scanGo, scanRust, scanShell, scanSql, scanTs } from './scanners.mjs';
 
@@ -55,6 +57,7 @@ function keepGroup(ctx, group) {
   const first = group[0];
   const joined = groupText(group);
   if (first.start < ctx.helpEnd) return true;
+  if (ctx.pinned) return false;
   if (first.start < ctx.firstCode && isProvenance(joined)) return true;
   const after = ctx.text.slice(group.at(-1).end).replace(/^\s*\n/, '');
   return isSafetyGroup(ctx.language, joined, after) && ownLine(ctx.text, first);
@@ -66,11 +69,14 @@ export function analyse(path, text) {
   const ext = path.slice(path.lastIndexOf('.'));
   const { comments, firstCode } = scan(language, text, ext);
   const helpEnd = language === 'shell' ? helpHeaderEnd(text) : -1;
-  const ctx = { text, language, firstCode, helpEnd };
+  const pinnedEnd = pinnedHeaderEnd(path, text);
+  const ctx = { text, language, firstCode, helpEnd, pinned: hasPinnedHeader(path) };
   const stripped = [];
   for (const group of groupComments(text, comments, language)) {
     const keepAll = keepGroup(ctx, group);
-    const doomed = group.filter((c) => !keepAll && !isDirective(language, c.text));
+    const doomed = group.filter(
+      (c) => !keepAll && c.end > pinnedEnd && !isDirective(language, c.text),
+    );
     stripped.push(...doomed);
   }
   return { language, comments, stripped };
@@ -91,7 +97,7 @@ export function violations(path, text) {
 function removalRange(text, comment) {
   const start = comment.jsxBraces?.start ?? comment.start;
   const end = comment.jsxBraces?.end ?? comment.end;
-  return { start, end };
+  return { start, end, jsx: Boolean(comment.jsxBraces) };
 }
 
 function mergeRanges(ranges) {
@@ -99,7 +105,10 @@ function mergeRanges(ranges) {
   const merged = [];
   for (const r of sorted) {
     const last = merged.at(-1);
-    if (last && r.start <= last.end) last.end = Math.max(last.end, r.end);
+    if (last && r.start <= last.end) {
+      last.end = Math.max(last.end, r.end);
+      last.jsx = last.jsx && r.jsx;
+    }
     else merged.push({ ...r });
   }
   return merged;
@@ -146,7 +155,7 @@ function cutRange(text, range, breaksStatements) {
   const spaceBefore = /\s/.test(text[from - 1] ?? ' ');
   if (spaceBefore) while (/[ \t]/.test(text[to] ?? '')) to++;
   const emptyBraces = text[from - 1] === '{' && text[to] === '}';
-  const needsSpace = !spaceBefore && !emptyBraces && !/\s/.test(text[to] ?? ' ');
+  const needsSpace = !spaceBefore && !emptyBraces && !range.jsx && !/\s/.test(text[to] ?? ' ');
   return { from, to, insert: needsSpace ? ' ' : '' };
 }
 
@@ -156,7 +165,9 @@ export function strip(path, text) {
   const blocked = protectedJsx(result.comments, result.stripped);
   const ranges = result.stripped.map((c) => {
     const r = removalRange(text, c);
-    return c.jsxBraces && blocked.has(c.jsxBraces.start) ? { start: c.start, end: c.end } : r;
+    return c.jsxBraces && blocked.has(c.jsxBraces.start)
+      ? { start: c.start, end: c.end, jsx: false }
+      : r;
   });
   const breaksStatements = result.language === 'ts' || result.language === 'go';
   let out = text;

@@ -62,6 +62,14 @@ const SHELL_DIRECTIVES = [
 const PROVENANCE =
   /Copyright|SPDX-License-Identifier|Licensed under|(?<![\w-])(MIT|Apache-2\.0|BSD-[23]-Clause)(?![\w-])/;
 
+const PINNED_HEADERS = {
+  'infra/temporal-server/main.go': [
+    '// Magnet Temporal server: the start-up of go.temporal.io/server v1.32.3 cmd/server/main.go (MIT, Copyright (c)',
+    "// 2025 Temporal Technologies Inc.) with one change: the frontend authorizer and claim mapper are Magnet's",
+    '// (package authz, #946) instead of the ones chosen by the `global.authorization` config block.',
+  ].join('\n'),
+};
+
 const HELP_SED = /sed -n '2,\/(\^[^/]+)\/p' "\$\{BASH_SOURCE\[0\]\}"/g;
 
 const DIRECTIVES = {
@@ -84,6 +92,16 @@ export function isExcluded(path) {
 
 export function isDirective(language, commentText) {
   return DIRECTIVES[language].some((re) => re.test(commentText));
+}
+
+export function hasPinnedHeader(path) {
+  return Object.hasOwn(PINNED_HEADERS, path);
+}
+
+export function pinnedHeaderEnd(path, text) {
+  if (!hasPinnedHeader(path)) return -1;
+  const header = PINNED_HEADERS[path];
+  return text.startsWith(`${header}\n`) ? header.length : -1;
 }
 
 export function isProvenance(groupText) {
