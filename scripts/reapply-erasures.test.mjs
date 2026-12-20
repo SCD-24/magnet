@@ -294,8 +294,8 @@ describe('deploy/backup/reapply-erasures.sh --store keycloak', () => {
     }
   });
 
-  test('usage: an unbuilt store, no store and an unknown option exit 2 and call nothing', () => {
-    for (const args of [['--store', 'computer'], [], ['--store', 'keycloak', '--force']]) {
+  test('usage: an unknown store, no store and an unknown option exit 2 and call nothing', () => {
+    for (const args of [['--store', 'cold-tier'], [], ['--store', 'keycloak', '--force']]) {
       const inst = makeInstall({ erased: [uuid(2)], users: [uuid(2)] });
       const r = run(inst, args);
       assert.equal(r.status, 2, r.stderr);
@@ -558,10 +558,10 @@ describe('deploy/backup/reapply-erasures.sh --store uids', () => {
     }
   });
 
-  test('KC_REALM does not matter for uids; computer stays unbuilt (exit 2)', () => {
+  test('KC_REALM does not matter for uids; an unknown store exits 2', () => {
     const inst = makeInstall({ erased: ['sub-b'], subjects: ['sub-b'] });
     assert.equal(run(inst, ['--store', 'uids'], { KC_REALM: '..' }).status, 0);
-    for (const store of ['computer']) {
+    for (const store of ['cold-tier']) {
       const r = run(inst, ['--store', store]);
       assert.equal(r.status, 2, r.stderr);
     }
@@ -1098,7 +1098,7 @@ describe('deploy/backup/reapply-erasures.sh --store minio', () => {
     ]);
     assert.match(r.stderr, /holds 4 object\(s\) under the prefixes of the 2 user id\(s\)/);
     assert.match(r.stderr, /MinIO is clean for 2 entries \(4 object\(s\) deleted\)/);
-    assert.match(r.stderr, /Still to re-erase by hand: computer-runtime-state/);
+    assert.match(r.stderr, /Postgres rows are only re-opened/);
     const lines = readFileSync(note(inst), 'utf8').split('\n').filter(Boolean);
     assert.deepEqual(
       lines.map((l) => l.split(' ').slice(0, 2).join(' ')).sort(),

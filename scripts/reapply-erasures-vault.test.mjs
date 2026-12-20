@@ -407,11 +407,11 @@ describe('deploy/backup/reapply-erasures.sh --store vault', () => {
     noCalls(gone, 'missing');
   });
 
-  test('--store computer is still unbuilt (exit 2) and calls nothing', () => {
+  test('an unknown store exits 2 and calls nothing', () => {
     const inst = makeInstall({ marker: ['sub-a'] });
-    const r = run(inst, ['--store', 'computer']);
+    const r = run(inst, ['--store', 'cold-tier']);
     assert.equal(r.status, 2, r.stderr);
-    noCalls(inst, 'computer');
+    noCalls(inst, 'cold-tier');
   });
 });
 

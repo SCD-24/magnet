@@ -352,7 +352,7 @@ made. `restore.sh` does not let that reach users silently:
      issuer, so a subject that exists under two issuers resolves to both users. `--apply` refuses (exit 1, nothing written) when
      the registry has no user with an OIDC subject at all (a wrong or half-done restore), and prints a warning when fewer
      entries resolve than the marker has (an erased user who never signed in to Magnet has no row). Delete `erasure-uids` together with the
-     marker. The computer state volume is still erased by hand from this list.
+     marker. The computer state volume has a script (`--store computer`, below).
      **Postgres** (third store of #179, **re-opens, deletes no row**): with only `postgres` running and `erasure-uids` written,
      `deploy/backup/reapply-erasures.sh --store postgres` is a dry run (counts only, read-only session); `--apply` makes
      every listed user's erasure request `running` with its grace period over, in one transaction as the container's
@@ -400,6 +400,18 @@ made. `restore.sh` does not let that reach users silently:
      user id with no objects is clean. "MinIO is clean" covers only the two prefixes above: it does not cover legacy keys outside the user's
      own folder, or `step-checkpoints/` (tool results of running steps, which expire after 7 days). It re-checks `erasure-uids` exactly like `--store postgres`. Run `--store uids
 --apply` first; it does not need `--store postgres`.
+     **Computer state** (`computer-runtime-state`, **deletes VM directories**): with `computer-runtime` stopped (it is not a data store:
+     it would wake VMs with recorded programs, so this step does not use it), `deploy/backup/reapply-erasures.sh --store computer`
+     is a dry run (counts only); `--apply` deletes, for each user id in `erasure-uids`, every VM directory under
+     `<state>/firecracker/<vm id>/` whose `root/owner` file holds that id. It runs one throwaway container from the same pinned
+     image as `restore.sh` (`MAGNET_BACKUP_IMAGE`) with no network, a read-only root and only the volume
+     `<project>_computer-runtime-state` mounted; the ids reach it on stdin. It refuses to start while `computer-runtime` runs. It counts again
+     after the delete and fails unless none of the listed users' directories is left. A directory whose owner file is missing,
+     empty, not an id or a link is never deleted: it is counted as "no readable owner" and stops the run before anything is
+     noted (the listed users' directories are already gone by then), so you check `computer.vm` and delete it by hand. Only then it
+     notes `<hash> computer-state <time>` in `erasure-reapplied`. It deletes no database row (the VM rows stay, blocked, until the erasure
+     worker removes them) and never touches `computer-runtime-cold-tier`, which is not in any backup (a host that kept an old cold-tier
+     volume must empty it by hand or restore with `--force`). It never removes the marker or `erasure-uids`.
   4. Delete `deploy/rendered/erasure-pending` once **every** store is done.
   5. Run the installer's start command.
 
@@ -408,10 +420,10 @@ made. `restore.sh` does not let that reach users silently:
 
 **What this does not do yet.** It holds the proxy back (and only the proxy); it does not erase for you. The ledger is written by the erasure
 worker's last stage, which is not built (#1430, E2 slice 3), and no restore step deletes rows, Vault keys, objects or VM
-state by hash yet. Only the Keycloak, Vault and MinIO steps (`reapply-erasures.sh --store keycloak`, `--store vault` and `--store minio`, above) delete, and it works only if the
+state by hash yet. Only the Keycloak, Vault, MinIO and computer-state steps (`reapply-erasures.sh --store keycloak`, `--store vault`, `--store minio` and `--store computer`, above) delete, and it works only if the
 ledger holds `sha256(Keycloak user id)`. `--store uids` only resolves the Magnet user ids the other stores need; the
-Postgres step only re-opens the erasure request (`--store postgres`, above) and deletes no row; the Postgres row deletes and the
-computer-state deletes are not built (they need the erasure worker's stage functions and a one-shot mode of computer-runtime).
+Postgres step only re-opens the erasure request (`--store postgres`, above) and deletes no row; the Postgres row deletes
+are not built (they need the erasure worker's stage functions).
 Until the worker writes the ledger, the operator appends the line by hand after each erasure. A Compose install that
 does not use the bundled proxy has no guard: it must check for the marker itself. Helm installs are not covered.
 
