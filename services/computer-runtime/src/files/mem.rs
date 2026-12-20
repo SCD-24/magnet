@@ -12,7 +12,8 @@ use async_trait::async_trait;
 use serde_json::{json, Value};
 
 use super::{
-    FileStore, FileWrite, PinnedRef, Removed, Written, EVENT_CREATED, EVENT_DELETED, EVENT_UPDATED,
+    FileMove, FileStore, FileWrite, FolderRemoved, PinnedRef, Removed, Written, EVENT_CREATED,
+    EVENT_DELETED, EVENT_FOLDER_DELETED, EVENT_MOVED, EVENT_UPDATED,
 };
 use crate::shared::{check_version, Caller, ObjectStore, SharedError, SharedFile};
 
@@ -260,6 +261,128 @@ impl FileStore for MemFiles {
             .any(|(u, f)| u == user && f.object_key == file.object_key))
         .then(|| file.object_key.clone());
         reply(&mut g, Removed { file, discard })
+    }
+
+    async fn move_file(&self, agent: &Caller, mv: &FileMove) -> Result<SharedFile, SharedError> {
+        let mut g = self.0.lock().unwrap();
+        let user = agent.user_id.as_str();
+        let at = g
+            .files
+            .iter()
+            .position(|(u, f)| u == user && f.path == mv.from)
+            .ok_or(SharedError::NotFound)?;
+        check_version(mv.expected_version, Some(g.files[at].1.version))?;
+        if mv.from == mv.to {
+            let row = g.files[at].1.clone();
+            return reply(&mut g, row);
+        }
+        if g.files.iter().any(|(u, f)| u == user && f.path == mv.to) {
+            return Err(SharedError::Exists);
+        }
+        let size_bytes = g.files[at].1.size_bytes;
+        if !mv.to_folder.is_empty() && !mv.from.starts_with(&mv.to_folder) {
+            let in_folder: i64 = g
+                .files
+                .iter()
+                .filter(|(u, f)| u == user && f.path.starts_with(&mv.to_folder))
+                .map(|(_, f)| f.size_bytes)
+                .sum();
+            if in_folder + size_bytes > mv.folder_quota {
+                return Err(SharedError::QuotaExceeded);
+            }
+        }
+        g.clock += 1;
+        let micros = g.clock * 1_000_000;
+        let old_version = g.files[at].1.version;
+        let deleted_target = g.deleted.remove(&(user.to_string(), mv.to.clone()));
+        g.deleted
+            .insert((user.to_string(), mv.from.clone()), old_version);
+        let f = &mut g.files[at].1;
+        f.path.clone_from(&mv.to);
+        f.version = deleted_target.map_or(f.version + 1, |v| (f.version + 1).max(v + 1));
+        f.updated_by = agent.actor();
+        f.updated_at_micros = micros;
+        let row = f.clone();
+        g.events.push(MemFileEvent {
+            user_id: agent.user_id.clone(),
+            event_type: EVENT_MOVED,
+            source: agent.actor(),
+            trust: "untrusted",
+            payload: json!({
+                "from": mv.from,
+                "to": mv.to,
+                "sha256": row.sha256,
+                "version": row.version,
+            }),
+        });
+        reply(&mut g, row)
+    }
+
+    async fn remove_prefix(
+        &self,
+        agent: &Caller,
+        prefix: &str,
+        limit: i64,
+    ) -> Result<FolderRemoved, SharedError> {
+        let mut g = self.0.lock().unwrap();
+        let user = agent.user_id.as_str();
+        let cap = usize::try_from(limit.max(1)).unwrap_or(usize::MAX);
+        let mut matched: Vec<String> = g
+            .files
+            .iter()
+            .filter(|(u, f)| u == user && f.path.starts_with(prefix))
+            .map(|(_, f)| f.path.clone())
+            .collect();
+        matched.sort();
+        let has_more = matched.len() > cap;
+        matched.truncate(cap);
+        if matched.is_empty() {
+            return reply(
+                &mut g,
+                FolderRemoved {
+                    deleted_count: 0,
+                    has_more: false,
+                    discard: Vec::new(),
+                },
+            );
+        }
+        let mut released_keys = std::collections::BTreeSet::new();
+        let mut kept = Vec::with_capacity(g.files.len());
+        let mut deleted_count = 0usize;
+        for (u, f) in std::mem::take(&mut g.files) {
+            if u == user && matched.binary_search(&f.path).is_ok() {
+                g.deleted.insert((user.to_string(), f.path), f.version);
+                g.released.push((user.to_string(), f.object_key.clone()));
+                released_keys.insert(f.object_key);
+                deleted_count += 1;
+            } else {
+                kept.push((u, f));
+            }
+        }
+        g.files = kept;
+        let discard: Vec<String> = released_keys
+            .into_iter()
+            .filter(|k| !g.files.iter().any(|(u, f)| u == user && &f.object_key == k))
+            .collect();
+        g.events.push(MemFileEvent {
+            user_id: agent.user_id.clone(),
+            event_type: EVENT_FOLDER_DELETED,
+            source: agent.actor(),
+            trust: "untrusted",
+            payload: json!({
+                "prefix": prefix,
+                "deleted_count": deleted_count,
+                "has_more": has_more,
+            }),
+        });
+        reply(
+            &mut g,
+            FolderRemoved {
+                deleted_count,
+                has_more,
+                discard,
+            },
+        )
     }
 }
 

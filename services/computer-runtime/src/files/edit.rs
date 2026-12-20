@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use super::fail::{backend, Fail};
 use super::parse::Edit;
 use super::text::text_of;
-use super::write_scope::scope_refused;
+use super::write_scope::scope_refused_for;
 use super::{FileActions, MAX_WRITE_BYTES};
 use crate::shared::{Caller, ObjectStore, SharedError, SharedFile};
 
@@ -181,7 +181,7 @@ impl FileActions {
         edit: &Edit,
     ) -> Result<Value, Fail> {
         let Some((full, shared)) = self.guard_write(caller, &edit.path).await? else {
-            return Ok(scope_refused(&caller.agent_id));
+            return Ok(scope_refused_for(&caller.agent_id, &edit.path));
         };
         let (file, text) = self.editable(objects, caller, &full).await?;
         if edit.expected_version.is_some_and(|v| v != file.version) {

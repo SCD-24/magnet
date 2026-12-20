@@ -8,6 +8,12 @@ pub struct AgentRef {
     pub agent_id: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RoomRef {
+    pub user_id: String,
+    pub room_id: String,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct FolderBatch {
     pub files: usize,
@@ -58,4 +64,33 @@ pub trait AgentRows: Send + Sync {
         after: Option<&AgentRef>,
         limit: i64,
     ) -> Result<Vec<AgentRef>, StoreError>;
+
+    async fn room_exists(&self, user_id: &str, room_id: &str) -> Result<bool, StoreError>;
+
+    async fn rooms_with_folders(
+        &self,
+        after: Option<&RoomRef>,
+        limit: i64,
+    ) -> Result<Vec<RoomRef>, StoreError>;
+
+    async fn release_room_folder_batch(
+        &self,
+        user_id: &str,
+        room_id: &str,
+        limit: i64,
+    ) -> Result<FolderBatch, StoreError>;
+
+    async fn users_with_expired_tmp(
+        &self,
+        cutoff_secs: i64,
+        after_user: Option<&str>,
+        limit: i64,
+    ) -> Result<Vec<String>, StoreError>;
+
+    async fn expire_tmp_batch(
+        &self,
+        user_id: &str,
+        cutoff_secs: i64,
+        limit: i64,
+    ) -> Result<FolderBatch, StoreError>;
 }

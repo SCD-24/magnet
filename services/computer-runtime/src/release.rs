@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use crate::lifecycle::Lifecycle;
 use crate::machine::{VmKind, VmState};
-use crate::store::{AgentRef, DesktopRow, VmRow};
+use crate::store::{AgentRef, DesktopRow, RoomRef, VmRow};
 
 pub const DESKTOP_STOP_DEADLINE: Duration = Duration::from_secs(10);
 pub const ORPHAN_SCAN_INTERVAL: Duration = Duration::from_hours(1);
@@ -104,7 +104,74 @@ impl Lifecycle {
 
     pub async fn reconcile_orphans(&self) -> usize {
         let released = self.reconcile_desktops().await;
-        released + self.reconcile_folders().await
+        released + self.reconcile_folders().await + self.reconcile_room_folders().await
+    }
+
+    pub async fn reconcile_expired_tmp(&self, ttl_secs: i64) -> usize {
+        if ttl_secs <= 0 {
+            return 0;
+        }
+        let cutoff = self.clock.now_secs().saturating_sub(ttl_secs);
+        let mut after: Option<String> = None;
+        let mut expired = 0;
+        loop {
+            let page = match self
+                .store
+                .users_with_expired_tmp(cutoff, after.as_deref(), BATCH)
+                .await
+            {
+                Ok(page) => page,
+                Err(e) => {
+                    tracing::error!(error = %e, "expired tmp scan failed");
+                    return expired;
+                }
+            };
+            for user_id in &page {
+                if let Ok(done) = self.expire_user_tmp(user_id, cutoff).await {
+                    expired += done.files;
+                }
+            }
+            if page.len() < usize::try_from(BATCH).unwrap_or(usize::MAX) {
+                return expired;
+            }
+            after = page.last().cloned();
+        }
+    }
+
+    async fn reconcile_room_folders(&self) -> usize {
+        let mut after: Option<RoomRef> = None;
+        let mut released = 0;
+        loop {
+            let page = match self.store.rooms_with_folders(after.as_ref(), BATCH).await {
+                Ok(page) => page,
+                Err(e) => {
+                    tracing::error!(error = %e, "orphan room folder scan failed");
+                    return released;
+                }
+            };
+            for room in &page {
+                released += self.release_room_folder_if_gone(room).await;
+            }
+            if page.len() < usize::try_from(BATCH).unwrap_or(usize::MAX) {
+                return released;
+            }
+            after = page.last().cloned();
+        }
+    }
+
+    async fn release_room_folder_if_gone(&self, room: &RoomRef) -> usize {
+        let (user_id, room_id) = (room.user_id.as_str(), room.room_id.as_str());
+        match self.store.room_exists(user_id, room_id).await {
+            Ok(false) => match self.release_room_folder(user_id, room_id).await {
+                Ok(done) => done.files,
+                Err(_) => 0,
+            },
+            Ok(true) => 0,
+            Err(e) => {
+                tracing::warn!(error = %e, "room existence not checked");
+                0
+            }
+        }
     }
 
     async fn reconcile_folders(&self) -> usize {
@@ -177,14 +244,18 @@ impl Lifecycle {
     }
 }
 
-pub async fn run_orphan_loop(lifecycle: Arc<Lifecycle>, interval: Duration) {
+pub async fn run_orphan_loop(lifecycle: Arc<Lifecycle>, interval: Duration, tmp_ttl_secs: i64) {
     let mut ticker = tokio::time::interval(interval);
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         ticker.tick().await;
         let released = lifecycle.reconcile_orphans().await;
         if released > 0 {
-            tracing::info!(released, "released rows of deleted agents");
+            tracing::info!(released, "released rows of deleted agents and rooms");
+        }
+        let expired = lifecycle.reconcile_expired_tmp(tmp_ttl_secs).await;
+        if expired > 0 {
+            tracing::info!(expired, "expired shared tmp files");
         }
     }
 }

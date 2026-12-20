@@ -2,6 +2,7 @@ mod access;
 mod attachment;
 mod decisions;
 mod edit;
+mod move_and_folder;
 mod parse;
 mod read;
 mod search;

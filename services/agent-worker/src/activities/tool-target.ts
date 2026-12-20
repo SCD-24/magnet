@@ -41,6 +41,13 @@ function textTarget(
 const pathTarget = (field: string): Summarizer =>
   textTarget('path', field, (path) => cutTo(path, PATH_MAX_CHARS));
 
+const movePathTarget: Summarizer = (input) => {
+  const from = textArg(input.from);
+  const to = textArg(input.to);
+  if (from === undefined || to === undefined) return undefined;
+  return { kind: 'path', value: cutTo(`${from} -> ${to}`, PATH_MAX_CHARS) };
+};
+
 const searchTarget: Summarizer = (input) => {
   const pattern = textArg(input.pattern);
   if (pattern === undefined) return undefined;
@@ -100,6 +107,8 @@ const SUMMARIZERS: Partial<Record<FirstPartyToolId, Readonly<Record<string, Summ
     write: pathTarget('path'),
     edit: pathTarget('path'),
     delete: pathTarget('path'),
+    delete_folder: pathTarget('path'),
+    move: movePathTarget,
     create: pathTarget('path'),
     list: pathTarget('prefix'),
     grep: searchTarget,

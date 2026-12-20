@@ -74,6 +74,70 @@ impl Lifecycle {
         Ok(total)
     }
 
+    pub async fn release_room_folder(
+        &self,
+        user_id: &str,
+        room_id: &str,
+    ) -> Result<FolderBatch, Status> {
+        let mut total = FolderBatch::default();
+        loop {
+            let done = self
+                .store
+                .release_room_folder_batch(user_id, room_id, FOLDER_BATCH)
+                .await;
+            let batch = done.map_err(|e| {
+                tracing::warn!(error = %e, files_released = total.files,
+                    "room folder not fully released");
+                Status::unavailable("room_folder_release_failed")
+            })?;
+            if batch.files == 0 {
+                break;
+            }
+            total = total.plus(batch);
+        }
+        if total.files > 0 {
+            tracing::info!(
+                files = total.files,
+                keys = total.keys,
+                skipped = total.skipped,
+                "deleted room's folder released"
+            );
+        }
+        Ok(total)
+    }
+
+    pub async fn expire_user_tmp(
+        &self,
+        user_id: &str,
+        cutoff_secs: i64,
+    ) -> Result<FolderBatch, Status> {
+        let mut total = FolderBatch::default();
+        loop {
+            let done = self
+                .store
+                .expire_tmp_batch(user_id, cutoff_secs, FOLDER_BATCH)
+                .await;
+            let batch = done.map_err(|e| {
+                tracing::warn!(error = %e, files_expired = total.files,
+                    "expired tmp files not fully cleaned");
+                Status::unavailable("tmp_expiry_failed")
+            })?;
+            if batch.files == 0 {
+                break;
+            }
+            total = total.plus(batch);
+        }
+        if total.files > 0 {
+            tracing::info!(
+                files = total.files,
+                keys = total.keys,
+                skipped = total.skipped,
+                "expired shared tmp files removed"
+            );
+        }
+        Ok(total)
+    }
+
     async fn remove_own_vm(
         &self,
         user_id: &str,

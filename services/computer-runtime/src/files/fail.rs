@@ -10,6 +10,7 @@ impl From<SharedError> for Fail {
     fn from(e: SharedError) -> Self {
         match e {
             SharedError::NotFound => Self::Expected("not_found"),
+            SharedError::Exists => Self::Expected("already_exists"),
             SharedError::VersionConflict => Self::Expected("version_conflict"),
             SharedError::QuotaExceeded => Self::Expected("quota_exceeded"),
             SharedError::ObjectMissing => Self::Consumed(SharedError::ObjectMissing),

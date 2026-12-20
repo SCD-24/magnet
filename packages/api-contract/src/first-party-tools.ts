@@ -84,7 +84,18 @@ export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
   {
     tool_id: 'files',
     version: 1,
-    actions: ['read', 'view', 'write', 'list', 'delete', 'grep', 'glob', 'edit'],
+    actions: [
+      'read',
+      'view',
+      'write',
+      'list',
+      'delete',
+      'grep',
+      'glob',
+      'edit',
+      'move',
+      'delete_folder',
+    ],
   },
   {
     tool_id: 'computer',
@@ -230,7 +241,7 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     name: 'files',
     kind: 'builtin',
     description:
-      "Read and list files in the agent's own folder or, for paths starting with '/', the user's shared root (e.g. '/report.pdf'). View opens a file the user attached to a message. Write, edit and delete accept a path starting with '/' only under '/rooms/<roomId>/' of rooms you belong to. A path starting with '~/' is a file in your computer's home folder (for example a repository checkout); view does not take '~/' paths. For repository work (builds, tests, git, many files) use the computer tool's exec action; files is for single files.",
+      "Read and list files in the agent's own folder or, for paths starting with '/', the user's shared root (e.g. '/report.pdf'). View opens a file the user attached to a message. Write, edit, move, delete and delete_folder accept a path starting with '/' only under '/rooms/<roomId>/' of rooms you belong to. A path starting with '~/' is a file in your computer's home folder (for example a repository checkout); view, move and delete_folder do not take '~/' paths. For repository work (builds, tests, git, many files) use the computer tool's exec action; files is for single files and shared folder cleanup.",
     schema: FILES_SCHEMA,
     riskClasses: {
       read: 'read',
@@ -241,6 +252,8 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
       grep: 'read',
       glob: 'read',
       edit: 'write-reversible',
+      move: 'write-reversible',
+      delete_folder: 'write-irreversible',
     },
   },
   {

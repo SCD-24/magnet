@@ -37,16 +37,19 @@ use fail::{backend, persisted, Fail};
 pub use mem::{MemFileEvent, MemFiles, MemObjects, MemRooms};
 pub use parse::{action_of, folder_of, Action, Edit, Search};
 use parse::{scope_list, scope_read, shown};
-pub use store::{FileLimits, FileStore, FileWrite, Removed, Written};
+pub use store::{FileLimits, FileMove, FileStore, FileWrite, FolderRemoved, Removed, Written};
+use write_scope::{has_shared_prefix, SHARED_PREFIX_HINT};
 
 pub const TOOL_PREFIX: &str = "files@1:";
 pub const MAX_WRITE_BYTES: usize = 256 * 1024;
 pub const MAX_FETCH_BYTES: usize = 1024 * 1024;
 pub const MAX_READ_CHARS: usize = 24_000;
 pub const LIST_PAGE: usize = 100;
+pub const FOLDER_DELETE_CAP: i64 = 500;
 pub const EVENT_CREATED: &str = "shared_file.created";
 pub const EVENT_UPDATED: &str = "shared_file.updated";
-pub use crate::shared::EVENT_DELETED;
+pub const EVENT_FOLDER_DELETED: &str = "shared_file.folder_deleted";
+pub use crate::shared::{EVENT_DELETED, EVENT_MOVED};
 pub const PATH_OUTSIDE: &str = "path_outside_agent_folder";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -84,6 +87,8 @@ fn file_summary(action: &Action, done: &Result<Value, Status>, duration_ms: u64)
         Action::List { .. } => "list",
         Action::Write { .. } => "write",
         Action::Delete { .. } => "delete",
+        Action::Move { .. } => "move",
+        Action::DeleteFolder { .. } => "delete_folder",
         Action::Edit(_) => "edit",
         Action::Grep(_) => "grep",
         Action::Glob(_) => "glob",
@@ -254,6 +259,14 @@ impl FileActions {
                 self.delete_action(objects, &caller, path, *expected_version)
                     .await
             }
+            Action::Move {
+                from,
+                to,
+                expected_version,
+            } => self.move_action(&caller, from, to, *expected_version).await,
+            Action::DeleteFolder { path } => {
+                self.delete_folder_action(objects, &caller, path).await
+            }
         }
     }
 
@@ -270,11 +283,12 @@ impl FileActions {
         if is_upload(&full) {
             return Err(PATH_OUTSIDE.into());
         }
-        let file = self
-            .files
-            .get(&caller.user_id, &full)
-            .await?
-            .ok_or("not_found")?;
+        let Some(file) = self.files.get(&caller.user_id, &full).await? else {
+            if has_shared_prefix(path) {
+                return Ok(json!({ "error": "not_found", "hint": SHARED_PREFIX_HINT }));
+            }
+            return Err("not_found".into());
+        };
         let limit = pdf_limit(&file)?;
         let bytes = objects
             .get_object(&file.object_key, limit, self.clock.now_secs())

@@ -230,5 +230,44 @@ export const FILES_SCHEMA: Record<string, unknown> = {
         additionalProperties: false,
       },
     },
+    move: {
+      description: `Move or rename a shared file within the agent's own folder (paths without a leading '/') or a room folder ('/rooms/<roomId>/'). Fails with 'already_exists' if the destination already exists. Does not take '~/' paths.`,
+      destination: FILES_DESTINATION,
+      input_schema: {
+        type: 'object',
+        properties: {
+          from: {
+            type: 'string',
+            description: `Current shared path (relative to the agent's folder, or '/rooms/<roomId>/...').`,
+          },
+          to: {
+            type: 'string',
+            description: `Destination shared path (relative to the agent's folder, or '/rooms/<roomId>/...').`,
+          },
+          expected_version: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Version the source file must currently have.',
+          },
+        },
+        required: ['from', 'to'],
+        additionalProperties: false,
+      },
+    },
+    delete_folder: {
+      description: `Delete all files under a subfolder inside the agent's own folder (e.g. 'tmp/pr-12') or inside a member room ('/rooms/<roomId>/tmp/pr-12'), up to 500 files per call. Refuses the root of your own folder or a room folder. Does not take '~/' paths.`,
+      destination: FILES_DESTINATION,
+      input_schema: {
+        type: 'object',
+        properties: {
+          path: {
+            type: 'string',
+            description: `Subfolder path relative to the agent's folder (e.g. 'tmp/pr-12') or under '/rooms/<roomId>/' (e.g. '/rooms/<roomId>/tmp/pr-12').`,
+          },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      },
+    },
   },
 };

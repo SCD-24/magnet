@@ -13,6 +13,7 @@ const READ_PAGE_MIGRATION_FILE = '0168_files_read_page.sql';
 const HOME_PATHS_MIGRATION_FILE = '0173_files_home_paths.sql';
 const DESCRIPTIONS_MIGRATION_FILE = '0289_tool_descriptions_884.sql';
 const ROOMS_WRITE_MIGRATION_FILE = '0319_files_tool_description.sql';
+const LIFECYCLE_ACTIONS_MIGRATION_FILE = '0349_shared_files_lifecycle_and_actions.sql';
 const MIGRATION_LOCK_KEY = 7_421_001;
 const SYSTEM_USER = '00000000000000000000000000';
 const STALE = 'stale';
@@ -57,6 +58,7 @@ describe.skipIf(!dbUrl)('files pdf descriptions migration 0092 (integration)', (
       HOME_PATHS_MIGRATION_FILE,
       DESCRIPTIONS_MIGRATION_FILE,
       ROOMS_WRITE_MIGRATION_FILE,
+      LIFECYCLE_ACTIONS_MIGRATION_FILE,
     ]) {
       await c.query(readFileSync(resolve(migrationsDir, file), 'utf8'));
     }

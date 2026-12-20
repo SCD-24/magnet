@@ -18,6 +18,8 @@ export const FIRST_PARTY_ACTIONS_EVER: FirstPartyActionsEver = {
     grep: 'read',
     glob: 'read',
     edit: 'write-reversible',
+    move: 'write-reversible',
+    delete_folder: 'write-irreversible',
   },
   computer: {
     move: 'write-reversible',

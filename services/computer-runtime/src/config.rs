@@ -40,6 +40,8 @@ pub const DEFAULT_SHUTDOWN_HIBERNATE_DEADLINE_SECS: u64 = 120;
 const SHUTDOWN_HIBERNATE_DEADLINE_KEY: &str = "SHUTDOWN_HIBERNATE_DEADLINE_SECS";
 const SHARED_SYNC_WRITE_SCOPE_KEY: &str = "SHARED_SYNC_WRITE_SCOPE";
 const SHARED_RELEASE_SWEEP_KEY: &str = "SHARED_RELEASE_SWEEP";
+const SHARED_TMP_TTL_SECS_KEY: &str = "SHARED_TMP_TTL_SECS";
+pub const DEFAULT_SHARED_TMP_TTL_SECS: i64 = 7 * 24 * 60 * 60;
 
 pub const VM_WORKLOAD_PREFIX: &str = "/vm/";
 pub const DEFAULT_SHARED_BUCKET: &str = "magnet-shared";
@@ -100,6 +102,7 @@ pub struct Config {
     pub files_agent_quota_bytes: i64,
     pub shared_sync_write_scope: SyncWriteScope,
     pub shared_release_sweep: ReleaseSweepMode,
+    pub shared_tmp_ttl_secs: i64,
     pub claim_timeout: i64,
     pub vm_ready_timeout: Duration,
     pub keep_awake: KeepAwakeLimits,
@@ -117,6 +120,17 @@ fn shutdown_hibernate_deadline(
             .map_err(|_| ConfigError(SHUTDOWN_HIBERNATE_DEADLINE_KEY.into()))?,
     };
     Ok(Duration::from_secs(secs))
+}
+
+fn shared_tmp_ttl_secs(get: &impl Fn(&str) -> Option<String>) -> Result<i64, ConfigError> {
+    match get(SHARED_TMP_TTL_SECS_KEY).filter(|v| !v.is_empty()) {
+        None => Ok(DEFAULT_SHARED_TMP_TTL_SECS),
+        Some(v) => v
+            .parse::<i64>()
+            .ok()
+            .filter(|&n| n >= 0)
+            .ok_or_else(|| ConfigError(SHARED_TMP_TTL_SECS_KEY.into())),
+    }
 }
 
 fn shared_sync_write_scope(
@@ -236,6 +250,7 @@ impl Config {
             )?,
             shared_sync_write_scope: shared_sync_write_scope(&get)?,
             shared_release_sweep: shared_release_sweep(&get)?,
+            shared_tmp_ttl_secs: shared_tmp_ttl_secs(&get)?,
             claim_timeout,
             vm_ready_timeout,
             keep_awake: KeepAwakeLimits::from_lookup(&get)?,

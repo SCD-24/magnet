@@ -20,13 +20,29 @@ fn scratch_names_are_recognised() {
     for n in [
         ".~lock.a#",
         "a.swp",
+        "a.swo",
         "a.crdownload",
         "d/.~x/y",
         "x.crdownload/y",
+        "repo/.git/HEAD",
+        "app/node_modules/pkg/index.js",
+        "src/__pycache__/mod.cpython-312.pyc",
+        "env/.venv/bin/python",
+        ".pytest_cache/v/cache/stepwise",
+        ".DS_Store",
+        "draft.tmp",
+        "download.part",
     ] {
         assert!(is_ignored(n), "{n}");
     }
-    for n in ["a.txt", "swp", "d/crdownload", "~backup"] {
+    for n in [
+        "a.txt",
+        "swp",
+        "d/crdownload",
+        "~backup",
+        "rooms/r1/tmp/note.md",
+        "agents/a1/tmp/draft.md",
+    ] {
         assert!(!is_ignored(n), "{n}");
     }
 }

@@ -1,7 +1,13 @@
+use std::collections::BTreeSet;
+
 use async_trait::async_trait;
 use serde_json::json;
+use sqlx::Row;
 
-use crate::files::{FileStore, FileWrite, Removed, Written, EVENT_CREATED, EVENT_UPDATED};
+use crate::files::{
+    FileMove, FileStore, FileWrite, FolderRemoved, Removed, Written, EVENT_CREATED,
+    EVENT_FOLDER_DELETED, EVENT_MOVED, EVENT_UPDATED,
+};
 use crate::presign::is_content_addressed;
 use crate::shared::{
     check_version, Caller, RoomMembership, SharedError, SharedFile, EVENT_DELETED,
@@ -161,6 +167,146 @@ async fn remove_locked(
     })
 }
 
+async fn move_locked(
+    tx: &mut Tx,
+    agent: &Caller,
+    mv: &FileMove,
+) -> Result<SharedFile, SharedError> {
+    let user = agent.user_id.as_str();
+    lock_user(tx, user).await.map_err(|e| shared_err(&e))?;
+    refuse_stopped_agent(tx, &agent.agent_id).await?;
+    let source = file_at(tx, user, &mv.from)
+        .await
+        .map_err(|e| shared_err(&e))?
+        .ok_or(SharedError::NotFound)?;
+    check_version(mv.expected_version, Some(source.version))?;
+    if mv.from == mv.to {
+        return Ok(source);
+    }
+    if file_at(tx, user, &mv.to)
+        .await
+        .map_err(|e| shared_err(&e))?
+        .is_some()
+    {
+        return Err(SharedError::Exists);
+    }
+    if !mv.to_folder.is_empty() && !mv.from.starts_with(&mv.to_folder) {
+        let in_folder: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(SUM(size_bytes), 0)::bigint FROM computer.shared_file \
+             WHERE user_id = $1::text AND starts_with(path COLLATE \"C\", $2::text COLLATE \"C\")",
+        )
+        .bind(user)
+        .bind(&mv.to_folder)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|e| shared_err(&e))?;
+        check_quota(in_folder, 0, source.size_bytes, mv.folder_quota)?;
+    }
+    let sql = format!(
+        "UPDATE computer.shared_file SET path = $3, version = version + 1, updated_by = $4, \
+             updated_at = clock_timestamp() WHERE user_id = $1::text AND path = $2 \
+             RETURNING {FILE_COLUMNS}"
+    );
+    let row = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(user)
+        .bind(&mv.from)
+        .bind(&mv.to)
+        .bind(agent.actor())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(|e| {
+            if code_of(&e).as_deref() == Some(UNIQUE_VIOLATION) {
+                SharedError::Exists
+            } else {
+                shared_err(&e)
+            }
+        })?;
+    let file = file_of(&row).map_err(|e| shared_err(&e))?;
+    let payload = json!({
+        "from": mv.from,
+        "to": mv.to,
+        "sha256": file.sha256,
+        "version": file.version,
+    });
+    insert_shared_event(tx, agent, EVENT_MOVED, payload)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    Ok(file)
+}
+
+async fn remove_prefix_locked(
+    tx: &mut Tx,
+    agent: &Caller,
+    prefix: &str,
+    limit: i64,
+) -> Result<FolderRemoved, SharedError> {
+    let user = agent.user_id.as_str();
+    let cap = limit.clamp(1, 1_000);
+    lock_user(tx, user).await.map_err(|e| shared_err(&e))?;
+    refuse_stopped_agent(tx, &agent.agent_id).await?;
+    let mut rows = sqlx::query(
+        "SELECT id::text AS id, object_key FROM computer.shared_file \
+         WHERE user_id = $1::text AND starts_with(path COLLATE \"C\", $2::text COLLATE \"C\") \
+         ORDER BY path COLLATE \"C\" LIMIT $3::bigint FOR UPDATE",
+    )
+    .bind(user)
+    .bind(prefix)
+    .bind(cap + 1)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(|e| shared_err(&e))?;
+    let cap_usize = usize::try_from(cap).unwrap_or(usize::MAX);
+    let has_more = rows.len() > cap_usize;
+    rows.truncate(cap_usize);
+    if rows.is_empty() {
+        return Ok(FolderRemoved {
+            deleted_count: 0,
+            has_more: false,
+            discard: Vec::new(),
+        });
+    }
+    let ids: Vec<String> = rows
+        .iter()
+        .map(|r| r.try_get::<String, _>("id"))
+        .collect::<Result<_, _>>()
+        .map_err(|e| shared_err(&e))?;
+    let keys: BTreeSet<String> = rows
+        .iter()
+        .map(|r| r.try_get::<String, _>("object_key"))
+        .collect::<Result<_, _>>()
+        .map_err(|e| shared_err(&e))?;
+    sqlx::query(
+        "DELETE FROM computer.shared_file \
+         WHERE user_id = $1::text AND id::text = ANY($2::text[])",
+    )
+    .bind(user)
+    .bind(&ids)
+    .execute(&mut **tx)
+    .await
+    .map_err(|e| shared_err(&e))?;
+    let mut discard = Vec::new();
+    for key in &keys {
+        record_release(tx, user, key).await?;
+        if let Some(unused) = discard_of(tx, user, key).await? {
+            discard.push(unused);
+        }
+    }
+    let deleted_count = ids.len();
+    let payload = json!({
+        "prefix": prefix,
+        "deleted_count": deleted_count,
+        "has_more": has_more,
+    });
+    insert_shared_event(tx, agent, EVENT_FOLDER_DELETED, payload)
+        .await
+        .map_err(|e| shared_err(&e))?;
+    Ok(FolderRemoved {
+        deleted_count,
+        has_more,
+        discard,
+    })
+}
+
 #[async_trait]
 impl FileStore for PgStore {
     async fn get(&self, user_id: &str, path: &str) -> Result<Option<SharedFile>, SharedError> {
@@ -217,6 +363,25 @@ impl FileStore for PgStore {
         let user = agent.user_id.as_str();
         let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
         let done = remove_locked(&mut tx, agent, path, expected_version).await;
+        end_tx(tx, done).await
+    }
+
+    async fn move_file(&self, agent: &Caller, mv: &FileMove) -> Result<SharedFile, SharedError> {
+        let user = agent.user_id.as_str();
+        let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
+        let done = move_locked(&mut tx, agent, mv).await;
+        end_tx(tx, done).await
+    }
+
+    async fn remove_prefix(
+        &self,
+        agent: &Caller,
+        prefix: &str,
+        limit: i64,
+    ) -> Result<FolderRemoved, SharedError> {
+        let user = agent.user_id.as_str();
+        let mut tx = self.begin(user).await.map_err(|e| shared_err(&e))?;
+        let done = remove_prefix_locked(&mut tx, agent, prefix, limit).await;
         end_tx(tx, done).await
     }
 }

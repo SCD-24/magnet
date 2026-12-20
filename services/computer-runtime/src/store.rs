@@ -10,7 +10,7 @@ mod error;
 mod fresh_root;
 mod scratch;
 
-pub use agent_rows::{AgentRef, AgentRows, FolderBatch};
+pub use agent_rows::{AgentRef, AgentRows, FolderBatch, RoomRef};
 pub use deleted::VmDeleted;
 pub use error::StoreError;
 pub(crate) use fresh_root::{clears_root_taint, fresh_root_after, starts_cold};
