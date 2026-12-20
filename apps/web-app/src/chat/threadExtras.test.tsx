@@ -3,7 +3,7 @@ import type { Agent } from '../api';
 import type { Turn } from './chatTypes';
 import { FORK_HERE_LABEL, ForkActionProvider } from './forkAction';
 import { forkedHeaderText } from './forkedHistory';
-import { COMPACTED_REASON, COMPACTED_TEXT } from './sideTurns';
+import { COMPACTED_REASON, COMPACTED_TAINTED_TEXT, COMPACTED_TEXT } from './sideTurns';
 import { Thread } from './Thread';
 import { ArchivedChatNotice, GoalChip } from './ThreadMetaBar';
 
@@ -43,6 +43,17 @@ describe('thread extras', () => {
     expect(screen.getByText('old question').closest('li')).toHaveClass('turn-inherited');
     expect(screen.getByText('old answer').closest('li')).toHaveClass('turn-inherited');
     expect(screen.getByText(COMPACTED_TEXT)).toHaveAttribute('data-reason', COMPACTED_REASON);
+  });
+
+  it('marks a compaction whose summary is based on web content', () => {
+    const turns: Turn[] = [
+      { id: 'w', role: 'note', reason: COMPACTED_REASON, text: COMPACTED_TAINTED_TEXT },
+    ];
+    render(<Thread turns={turns} agents={[DEV]} />);
+    expect(screen.getByText(COMPACTED_TAINTED_TEXT)).toHaveAttribute(
+      'data-reason',
+      COMPACTED_REASON,
+    );
   });
 
   it("offers 'Fork from here' on the chat's own replies only, saying what it keeps", () => {

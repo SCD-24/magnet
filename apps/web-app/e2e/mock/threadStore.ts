@@ -131,6 +131,6 @@ export function compactedEvent(threadId: string): StoredEvent {
     id: fixtureId('cmpact', 1),
     type: 'thread.compacted',
     occurred_at: FIXED_TIME,
-    payload: { threadId, summaryUntil: before(1), turnCount: COMPACTED_TURNS },
+    payload: { threadId, summaryUntil: before(1), turnCount: COMPACTED_TURNS, tainted: false },
   };
 }

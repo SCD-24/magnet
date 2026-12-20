@@ -83,7 +83,13 @@ async function recordSummary(
     ? await roomStands(c, userId, threadId)
     : await agentStands(c, { userId, threadId, agentId });
   if (!stands) return false;
-  const payload = threadCompactedPayloadSchema.parse({ threadId, summaryUntil, turnCount });
+  const tainted = input.taint === undefined || input.taint.length > 0;
+  const payload = threadCompactedPayloadSchema.parse({
+    threadId,
+    summaryUntil,
+    turnCount,
+    tainted,
+  });
   const stateAgent = input.room ? null : agentId;
   const params = [threadId, userId, stateAgent, input.summary, summaryUntil, input.taint ?? null];
   const written = await c.query(UPSERT_SUMMARY, params);
