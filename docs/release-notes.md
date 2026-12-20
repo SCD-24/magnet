@@ -3,6 +3,14 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 There are no tagged releases yet, so entries are keyed by the change that introduced them.
 
+## Restore: delete a pending erasure's Vault keys (#179, fourth store)
+
+**Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
+
+- New `deploy/backup/reapply-erasures.sh --store vault [--apply]`, after `--store uids --apply`, with only `vault` running and unsealed: for each user id in `deploy/rendered/erasure-uids` it lists everything under `secret/users/<id>/`, and with `--apply` deletes every key (all versions), lists again, and only if nothing is left notes `<hash> vault <time>` in `erasure-reapplied`. A second run deletes nothing.
+- It makes a short-lived root token inside the `vault` container from the unseal key (as `infra/vault/init.sh` does), uses it only to create a 5-minute child token with the `magnet-services` policy, and revokes the root token on every exit path. It prints counts only. The marker and `erasure-uids` stay and the proxy stays held back; MinIO and computer-runtime-state are still re-erased by hand.
+- Tested with a fake `docker` and a fake `vault`; not run against a real Vault or on a Docker host.
+
 ## Restore: re-open pending erasures in the restored Postgres (#179, third store)
 
 **Who:** operators who restore with `/var/lib/magnet/erasure-ledger` entries. **Nothing to do otherwise.**
