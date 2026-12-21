@@ -10,6 +10,8 @@ use guard_proto::guard::v1::{
 use policy_guard::api::{
     check_egress_proxy, close_secret_windows, list_open_secret_windows, propose_action,
 };
+use policy_guard::config::GateMode;
+use policy_guard::eval::routine_grant::{spec_hash, REASON_COMMAND_NOT_GRANTED, REASON_MISSING};
 use policy_guard::eval::secrets_exec::{
     REASON_BUSY, REASON_EXEC_ENDED, REASON_INVALID, REASON_NOT_SUPPORTED, REASON_NO_COMPUTER,
     REASON_ROUTINE, REASON_SUB_AGENT,
@@ -1556,6 +1558,121 @@ async fn i198_an_ask_each_time_secret_stays_blocked_unattended_and_the_table_for
         REASON_ROUTINE,
     );
     assert_eq!(window_rows(&seed).await.len(), 0);
+}
+
+async fn grant_exec(seed: &Seed, routine: &str, with_secret: Option<&str>) {
+    let mut entry = json!({
+        "action": "exec",
+        "command": "curl https://api.example.com/v1",
+        "mode": "none",
+        "ports": [],
+    });
+    if let Some(name) = with_secret {
+        entry["with_secret"] = json!(name);
+    }
+    let mut tx = seed.tx().await;
+    sqlx::query(
+        "INSERT INTO scheduling.routine_grant \
+         (id, user_id, routine_id, spec_hash, created_at, expires_at, commands, hosts, limits) \
+         VALUES ($1::text, $2::text, $3::text, $4, \
+           floor(extract(epoch FROM now()))::bigint - 60, \
+           floor(extract(epoch FROM now()))::bigint + 3600, $5, '[]'::jsonb, $6)",
+    )
+    .bind(new_id())
+    .bind(&seed.user)
+    .bind(routine)
+    .bind(spec_hash(&seed.agent, "schedule", None, "p"))
+    .bind(json!([entry]))
+    .bind(json!({"wall_clock_s":3600,"cpu_s":3600,"memory_mib":512,"processes":32}))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn no_window_opened(seed: &Seed) {
+    assert_eq!(window_rows(seed).await.len(), 0);
+    assert_eq!(
+        seed.task_events("policy.secret_unattended_window")
+            .await
+            .len(),
+        0
+    );
+}
+
+async fn one_window_opened(seed: &Seed) {
+    assert_eq!(window_rows(seed).await.len(), 1);
+    assert_eq!(
+        seed.task_events("policy.secret_unattended_window")
+            .await
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn i198_flag_on_does_not_widen_routine_grant() {
+    let Some((mut h, seed, _)) = ticked().await else {
+        return;
+    };
+    h.deps.routine_grant_mode = GateMode::Enforce;
+    make_routine_task(&seed).await;
+    allow_unattended(&seed, NAME, true).await;
+    blocked(&run(&h, &seed, exec_req(&seed, NAME)).await, REASON_MISSING);
+    no_window_opened(&seed).await;
+}
+
+#[tokio::test]
+async fn i198_enforce_needs_the_entry_to_name_the_secret() {
+    let Some((mut h, seed, _)) = ticked().await else {
+        return;
+    };
+    h.deps.routine_grant_mode = GateMode::Enforce;
+    let (routine, _) = make_routine_task(&seed).await;
+    allow_unattended(&seed, NAME, true).await;
+    grant_exec(&seed, &routine, None).await;
+    blocked(
+        &run(&h, &seed, exec_req(&seed, NAME)).await,
+        REASON_COMMAND_NOT_GRANTED,
+    );
+    no_window_opened(&seed).await;
+}
+
+#[tokio::test]
+async fn i198_enforce_allows_an_entry_that_names_the_secret() {
+    let Some((mut h, seed, _)) = ticked().await else {
+        return;
+    };
+    h.deps.routine_grant_mode = GateMode::Enforce;
+    let (routine, _) = make_routine_task(&seed).await;
+    allow_unattended(&seed, NAME, true).await;
+    grant_exec(&seed, &routine, Some(NAME)).await;
+    allowed(&run(&h, &seed, exec_req(&seed, NAME)).await);
+    one_window_opened(&seed).await;
+}
+
+#[tokio::test]
+async fn i198_a_grant_never_stands_in_for_the_flag() {
+    let Some((mut h, seed, _)) = ticked().await else {
+        return;
+    };
+    h.deps.routine_grant_mode = GateMode::Enforce;
+    let (routine, _) = make_routine_task(&seed).await;
+    grant_exec(&seed, &routine, Some(NAME)).await;
+    blocked(&run(&h, &seed, exec_req(&seed, NAME)).await, REASON_ROUTINE);
+    no_window_opened(&seed).await;
+}
+
+#[tokio::test]
+async fn i198_shadow_decides_as_off() {
+    let Some((mut h, seed, _)) = ticked().await else {
+        return;
+    };
+    h.deps.routine_grant_mode = GateMode::Shadow;
+    make_routine_task(&seed).await;
+    allow_unattended(&seed, NAME, true).await;
+    allowed(&run(&h, &seed, exec_req(&seed, NAME)).await);
+    one_window_opened(&seed).await;
 }
 
 #[tokio::test]
