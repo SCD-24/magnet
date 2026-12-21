@@ -126,10 +126,14 @@ else
 fi
 
 compose_project() {
-  local p=${COMPOSE_PROJECT_NAME:-} f=$1
-  if [ -z "$p" ] && [ -f "$f" ]; then
-    p=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$f" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
+  local p=${COMPOSE_PROJECT_NAME:-} f=$1 q=""
+  if [ -f "$f" ]; then
+    q=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$f" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
   fi
+  if [ -n "$p" ] && [ -n "$q" ] && [ "$p" != "$q" ]; then
+    die "COMPOSE_PROJECT_NAME is '$p' in the environment but '$q' in the .env of this $2, and Compose would use the environment value, so this could act on the volumes of another install. Run 'unset COMPOSE_PROJECT_NAME' or make both the same. Nothing was changed."
+  fi
+  [ -n "$p" ] || p=$q
   [ -n "$p" ] || p=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
   printf '%s' "$p"
 }
@@ -139,7 +143,8 @@ check_stopped() {
   running=$(cd "$root" && docker compose -p "$name" ps --status running -q)
   [ -z "$running" ] || die "the stack is running; stop it first (docker compose -p $name stop)"
 }
-check_stopped "$(compose_project "$root/.env")"
+project=$(compose_project "$root/.env" checkout)
+check_stopped "$project"
 
 tmp=$(mktemp -d "${MAGNET_RESTORE_TMPDIR:-$(dirname "$file")}/.magnet-restore.XXXXXX")
 envtmp=
@@ -214,7 +219,7 @@ fi
 envtmp=$(mktemp "$root/.env.restore.XXXXXX")
 age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/repo/.env > "$envtmp"
 [ -s "$envtmp" ] || die "the .env in the archive is empty or not a file. Nothing was changed."
-project=$(compose_project "$envtmp")
+project=$(compose_project "$envtmp" archive)
 check_stopped "$project"
 
 # The TLS directory (#1020, R2). Compose reads MAGNET_TLS_DIR from .env, so the TLS files must land where the

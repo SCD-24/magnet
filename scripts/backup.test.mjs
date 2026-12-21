@@ -1477,18 +1477,28 @@ suite('backup.sh and restore.sh', () => {
     assert.ok(calls(inst).includes('volume inspect zed_vault-data'));
   });
 
-  test('backup.sh: the environment value wins over .env', () => {
+  test('backup.sh accepts an environment value equal to the one in .env', () => {
+    const inst = makeInstall(base, 'proj-same-backup');
+    seed(inst);
+    renameProject(inst, 'zed');
+    envProject(inst, 'zed');
+    inst.env.COMPOSE_PROJECT_NAME = 'zed';
+    const r = sh(inst, 'backup.sh', ['--out', join(inst.dir, 'out'), '--recipient', pub]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(calls(inst).includes('volume inspect zed_vault-data'));
+  });
+
+  test('backup.sh refuses an environment value that differs from .env before docker runs', () => {
     const inst = makeInstall(base, 'proj-win-backup');
     seed(inst);
     envProject(inst, 'zed');
     inst.env.COMPOSE_PROJECT_NAME = 'p';
     const r = sh(inst, 'backup.sh', ['--out', join(inst.dir, 'out'), '--recipient', pub]);
-    assert.equal(r.status, 0, r.stderr);
-    assert.ok(calls(inst).includes('volume inspect p_vault-data'));
-    assert.equal(
-      calls(inst).some((c) => c.includes('zed_')),
-      false,
-    );
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /'p' in the environment but 'zed'/);
+    assert.match(r.stderr, /unset COMPOSE_PROJECT_NAME/);
+    assert.equal(existsSync(join(inst.state, 'calls.log')), false);
+    assert.equal(existsSync(join(inst.dir, 'out')), false);
   });
 
   const projectsSeen = (inst) =>
@@ -1536,10 +1546,9 @@ suite('backup.sh and restore.sh', () => {
   const archiveWithProject = (name, project) => {
     const src = makeInstall(base, name);
     seed(src);
-    writeFileSync(
-      join(src.repo, '.env'),
-      [ENV_SECRET, `COMPOSE_PROJECT_NAME=` + project, ''].join('\n'),
-    );
+    renameProject(src, project);
+    renameProject(src, project);
+    envProject(src, project);
     const out = join(src.dir, 'out');
     assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
     return backupIn(out);
@@ -1588,17 +1597,35 @@ suite('backup.sh and restore.sh', () => {
     assert.deepEqual(createdVolumes(dst), []);
   });
 
-  test('restore.sh: the environment value wins over the .env in the archive', () => {
+  test('restore.sh accepts an environment value equal to the one in the archive .env', () => {
+    const archive = archiveWithProject('proj-same-src', 'zed');
+    const dst = makeInstall(base, 'proj-same-dst');
+    dst.env.COMPOSE_PROJECT_NAME = 'zed';
+    const r = restoreArchive(dst, archive);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(calls(dst).includes('volume create zed_vault-data'));
+  });
+
+  test('restore.sh refuses an environment value that differs from the archive .env before any volume is created', () => {
     const archive = archiveWithProject('proj-win-src', 'zed');
     const dst = makeInstall(base, 'proj-win-dst');
     dst.env.COMPOSE_PROJECT_NAME = 'q';
     const r = restoreArchive(dst, archive);
-    assert.equal(r.status, 0, r.stderr);
-    assert.ok(calls(dst).includes('volume create q_vault-data'));
-    assert.equal(
-      calls(dst).some((c) => c.includes('zed_')),
-      false,
-    );
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /'q' in the environment but 'zed' in the \.env of this archive/);
+    assert.deepEqual(createdVolumes(dst), []);
+  });
+
+  test('restore.sh refuses an environment value that differs from the .env in the checkout before anything else', () => {
+    const archive = archiveWithProject('proj-co-src', 'zed');
+    const dst = makeInstall(base, 'proj-co-dst');
+    envProject(dst, 'old');
+    dst.env.COMPOSE_PROJECT_NAME = 'zed';
+    const r = restoreArchive(dst, archive);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /'zed' in the environment but 'old' in the \.env of this checkout/);
+    assert.equal(existsSync(join(dst.state, 'calls.log')), false);
+    assert.deepEqual(projectsSeen(dst), []);
   });
 
   test('a missing volume stops the backup before the stack is touched', () => {
