@@ -1488,6 +1488,26 @@ suite('backup.sh and restore.sh', () => {
     assert.ok(calls(inst).includes('volume inspect zed_vault-data'));
   });
 
+  test('backup.sh warns when the environment names a project and .env names none', () => {
+    const inst = makeInstall(base, 'proj-warn-backup');
+    seed(inst);
+    renameProject(inst, 'zed');
+    inst.env.COMPOSE_PROJECT_NAME = 'zed';
+    const r = sh(inst, 'backup.sh', ['--out', join(inst.dir, 'out'), '--recipient', pub]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /backup: warning: COMPOSE_PROJECT_NAME is 'zed' in the environment/);
+    assert.match(r.stderr, /directory-name default 'p'/);
+    assert.ok(calls(inst).includes('volume inspect zed_vault-data'));
+  });
+
+  test('backup.sh does not warn when the environment value is the directory name and .env names none', () => {
+    const inst = makeInstall(base, 'proj-nowarn-backup');
+    seed(inst);
+    const r = sh(inst, 'backup.sh', ['--out', join(inst.dir, 'out'), '--recipient', pub]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /warning: COMPOSE_PROJECT_NAME/);
+  });
+
   test('backup.sh refuses an environment value that differs from .env before docker runs', () => {
     const inst = makeInstall(base, 'proj-win-backup');
     seed(inst);
@@ -1547,7 +1567,6 @@ suite('backup.sh and restore.sh', () => {
     const src = makeInstall(base, name);
     seed(src);
     renameProject(src, project);
-    renameProject(src, project);
     envProject(src, project);
     const out = join(src.dir, 'out');
     assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
@@ -1604,6 +1623,25 @@ suite('backup.sh and restore.sh', () => {
     const r = restoreArchive(dst, archive);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(calls(dst).includes('volume create zed_vault-data'));
+  });
+
+  test('restore.sh warns when the environment names a project and the archive .env names none', () => {
+    const bare = makeInstall(base, 'proj-warn-bare-src');
+    seed(bare);
+    const out = join(bare.dir, 'out');
+    assert.equal(sh(bare, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+    const dst = makeInstall(base, 'proj-warn-dst');
+    dst.env.COMPOSE_PROJECT_NAME = 'q';
+    const r = restoreArchive(dst, backupIn(out));
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(
+      r.stderr,
+      /restore: warning: COMPOSE_PROJECT_NAME is 'q' in the environment and the \.env of this checkout sets none/,
+    );
+    assert.match(
+      r.stderr,
+      /restore: warning: COMPOSE_PROJECT_NAME is 'q' in the environment and the \.env of this archive sets none/,
+    );
   });
 
   test('restore.sh refuses an environment value that differs from the archive .env before any volume is created', () => {

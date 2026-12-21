@@ -126,12 +126,16 @@ else
 fi
 
 compose_project() {
-  local p=${COMPOSE_PROJECT_NAME:-} f=$1 q=""
+  local p=${COMPOSE_PROJECT_NAME:-} f=$1 q="" d
   if [ -f "$f" ]; then
     q=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$f" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
   fi
   if [ -n "$p" ] && [ -n "$q" ] && [ "$p" != "$q" ]; then
     die "COMPOSE_PROJECT_NAME is '$p' in the environment but '$q' in the .env of this $2, and Compose would use the environment value, so this could act on the volumes of another install. Run 'unset COMPOSE_PROJECT_NAME' or make both the same. Nothing was changed."
+  fi
+  if [ -n "$p" ] && [ -z "$q" ]; then
+    d=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+    [ "$p" = "$d" ] || echo "restore: warning: COMPOSE_PROJECT_NAME is '$p' in the environment and the .env of this $2 sets none, so Compose uses '$p' and not the directory-name default '$d'. If '$p' is left over from another install, this acts on the volumes of that install: run 'unset COMPOSE_PROJECT_NAME' to use '$d'." >&2
   fi
   [ -n "$p" ] || p=$q
   [ -n "$p" ] || p=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')

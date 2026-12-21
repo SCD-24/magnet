@@ -214,6 +214,22 @@ suite('deploy/uninstall.sh', () => {
       assert.equal(run(inst, ['--uninstall']).status, 0);
       assert.deepEqual(projectsSeen(inst), ['project zed']);
     });
+    test('an environment value with no project in .env is used and warned about unless it is the directory name', () => {
+      const inst = makeInstall();
+      inst.env.COMPOSE_PROJECT_NAME = 'shell';
+      const r = run(inst, ['--uninstall']);
+      assert.equal(r.status, 0, r.stderr);
+      assert.match(
+        r.stderr,
+        /uninstall: warning: COMPOSE_PROJECT_NAME is 'shell' in the environment/,
+      );
+      assert.match(r.stderr, /directory-name default 'p'/);
+      assert.deepEqual(projectsSeen(inst), ['project shell']);
+      const same = makeInstall();
+      const rs = run(same, ['--uninstall']);
+      assert.equal(rs.status, 0, rs.stderr);
+      assert.doesNotMatch(rs.stderr, /warning: COMPOSE_PROJECT_NAME/);
+    });
     test('an environment value that differs from .env is refused before docker compose runs', () => {
       const inst = makeInstall();
       envProject(inst, 'zed');
