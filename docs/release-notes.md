@@ -1257,7 +1257,7 @@ that way. All are additive and idempotent; none drops a column or table.
   records the whole name, so a shared number is no error. A migration run that reports 13 applied
   files from a `0a9c2169` database is the expected result (the Helm hook log and `applied N migration(s)` in
   the Compose `migrate` log).
-- **Locks on `event_log.event`:** `0233`, `0236`, `0237` and `0241_runtime_appends_question_expired` build or rebuild partial indexes with
+- **Locks on `event_log.event`:** `0233`, `0236`, `0237`, `0241_runtime_appends_question_expired` and `0351` build or rebuild partial indexes with
   `CREATE INDEX` (not `CONCURRENTLY`: the migrator runs a file in a transaction). That takes a SHARE lock, so
   appends to the event log wait while an index builds, and the build reads the whole table once. `0236` also
   drops two indexes first (ACCESS EXCLUSIVE), so reads of the table wait too until the rebuild ends. The

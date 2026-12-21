@@ -20,7 +20,7 @@ export function whenText(at: string, now: Date = new Date()): string {
 
 function primary(row: SecretActivityRow): string {
   if (row.kind === 'changed')
-    return `Routines ${row.to ? 'allowed' : 'blocked'} by ${row.byYou ? 'you' : 'another account'}`;
+    return `Routines ${row.to ? 'allowed' : 'blocked'}${row.byYou ? ' by you' : ''}`;
   if (row.routineName !== null) return `Used by "${row.routineName}" on ${row.host}`;
   if (row.routineGone) return `Used by a routine that was deleted on ${row.host}`;
   return `Used by a routine on ${row.host}`;
@@ -200,6 +200,6 @@ function Panel({ name, a }: { name: string; a: Activity }) {
 
 export function SecretUnattendedLog(props: Props) {
   const a = useActivity(props);
-  if (props.row.status !== 'set' || props.secrets.unattendedActivity === undefined) return null;
+  if (props.row.status === 'pending' || props.secrets.unattendedActivity === undefined) return null;
   return <Panel name={props.row.name} a={a} />;
 }

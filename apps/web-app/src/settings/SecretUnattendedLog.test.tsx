@@ -98,8 +98,10 @@ describe('SecretUnattendedLog', () => {
     expect(text[2]).not.toContain('Command');
     expect(text[3]).toContain('Routines allowed by you');
     expect(text[4]).toContain('Routines blocked by you');
-    expect(text[5]).toContain('Routines allowed by another account');
-    expect(text[6]).toContain('Routines blocked by another account');
+    expect(text[5]).toContain('Routines allowed');
+    expect(text[5]).not.toContain(' by ');
+    expect(text[6]).toContain('Routines blocked');
+    expect(text[6]).not.toContain(' by ');
   });
 
   it('puts the time in a <time> element with the full date for a screen reader', async () => {
@@ -231,13 +233,16 @@ describe('SecretUnattendedLog', () => {
     expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
-  it('is not shown for a pending or revoked secret, or without the api method', () => {
-    for (const status of ['pending', 'revoked'] as const) {
-      const { unattendedActivity } = setup({ ...ROW, status }, []);
-      expect(screen.queryByRole('button', { name: /^Activity/ })).toBeNull();
-      expect(unattendedActivity).not.toHaveBeenCalled();
-      cleanup();
-    }
+  it('is shown for a revoked secret', () => {
+    setup({ ...ROW, status: 'revoked' }, []);
+    expect(screen.getByRole('button', { name: /^Activity/ })).toBeInTheDocument();
+  });
+
+  it('is not shown for a pending secret, or without the api method', () => {
+    const { unattendedActivity } = setup({ ...ROW, status: 'pending' }, []);
+    expect(screen.queryByRole('button', { name: /^Activity/ })).toBeNull();
+    expect(unattendedActivity).not.toHaveBeenCalled();
+    cleanup();
     render(<SecretUnattendedLog row={ROW} secrets={{} as RowProps['secrets']} />);
     expect(screen.queryByRole('button', { name: /^Activity/ })).toBeNull();
   });
