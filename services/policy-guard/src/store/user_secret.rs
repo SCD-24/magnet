@@ -3,11 +3,12 @@ use sqlx::Row;
 use super::Store;
 
 const USER_SECRET_SQL: &str =
-    "SELECT host, status, path_prefixes, agent_ids, ask_each_time, allow_unattended \
+    "SELECT id::text AS id, host, status, path_prefixes, agent_ids, ask_each_time, allow_unattended \
      FROM runtime.user_secret WHERE user_id = $1::text AND name = $2";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserSecret {
+    pub id: String,
     pub host: String,
     pub status: String,
     pub path_prefixes: Vec<String>,
@@ -31,6 +32,7 @@ impl Store {
         tx.rollback().await?;
         row.map(|r| {
             Ok(UserSecret {
+                id: r.try_get("id")?,
                 host: r.try_get("host")?,
                 status: r.try_get("status")?,
                 path_prefixes: r.try_get("path_prefixes")?,

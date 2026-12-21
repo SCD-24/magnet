@@ -75,7 +75,7 @@ export async function readActivity(
   query: ActivityQuery,
 ): Promise<SecretActivityPage> {
   const found = await secretUnattendedActivity(client, {
-    ...{ name: secret.name, host: secret.host, since: secret.created_at },
+    ...{ secretId: secret.id, name: secret.name, host: secret.host, since: secret.created_at },
     ...{ before: query.before, limit: query.limit + 1 },
   });
   const page = found.slice(0, query.limit);

@@ -1346,6 +1346,17 @@ async fn w3_x_a_routine_task_never_runs_a_command_with_a_secret_the_owner_did_no
     );
 }
 
+async fn secret_id(seed: &Seed, name: &str) -> String {
+    let mut tx = seed.tx().await;
+    let id: String = sqlx::query_scalar("SELECT id::text FROM runtime.user_secret WHERE name = $1")
+        .bind(name)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    id
+}
+
 async fn allow_unattended(seed: &Seed, name: &str, on: bool) {
     let mut tx = seed.tx().await;
     sqlx::query("UPDATE runtime.user_secret SET allow_unattended = $2 WHERE name = $1")
@@ -1377,7 +1388,8 @@ async fn i198_a_routine_task_may_run_a_command_with_a_secret_the_owner_allowed()
     let events = seed.task_events("policy.secret_unattended_window").await;
     assert_eq!(events.len(), 1, "{events:?}");
     let want = json!({
-        "secret": NAME, "routine_id": routine, "request_id": req.request_id,
+        "secret": NAME, "secret_id": secret_id(&seed, NAME).await,
+        "routine_id": routine, "request_id": req.request_id,
         "host": "example-key.example.com", "tool_ref": "computer@1:exec",
         "action_hash": hex::encode(decision_hash(&seed, &out.decision_id).await),
     });

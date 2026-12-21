@@ -23,6 +23,7 @@ fn call<'a>(url: &'a str, cred: &'a str) -> Call<'a> {
 
 fn secret(host: &str, prefixes: &[&str], agents: &[&str]) -> UserSecret {
     UserSecret {
+        id: "01HZX0000000000000000000SS".into(),
         host: host.into(),
         status: "set".into(),
         path_prefixes: prefixes.iter().map(ToString::to_string).collect(),

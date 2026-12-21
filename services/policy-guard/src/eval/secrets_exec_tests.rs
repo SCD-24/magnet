@@ -8,6 +8,7 @@ const OTHER: &str = "01HZX0000000000000000000BB";
 
 fn secret(status: &str, agents: &[&str], ask: bool) -> UserSecret {
     UserSecret {
+        id: "01HZX0000000000000000000SS".into(),
         host: "api.example.com".into(),
         status: status.into(),
         path_prefixes: Vec::new(),

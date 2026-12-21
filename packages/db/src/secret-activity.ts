@@ -12,6 +12,7 @@ export interface SecretActivityRow {
 }
 
 export interface SecretActivityQuery {
+  secretId: string;
   name: string;
   host: string;
   since: Date;
@@ -31,14 +32,21 @@ interface Raw {
 }
 
 const ACTIVITY_SQL = `SELECT id, kind, occurred_at, host, routine_id, command_hash, turned_on, changed_by
-  FROM event_log.secret_unattended_activity($1, $2, $3, $4, $5)`;
+  FROM event_log.secret_unattended_activity($1, $2, $3, $4, $5, $6)`;
 const ROUTINE_NAMES_SQL = 'SELECT id, name FROM scheduling.routine_names($1::text[])';
 
 export async function secretUnattendedActivity(
   client: pg.PoolClient | pg.Client,
   q: SecretActivityQuery,
 ): Promise<SecretActivityRow[]> {
-  const res = await client.query<Raw>(ACTIVITY_SQL, [q.name, q.host, q.since, q.before, q.limit]);
+  const res = await client.query<Raw>(ACTIVITY_SQL, [
+    q.secretId,
+    q.name,
+    q.host,
+    q.since,
+    q.before,
+    q.limit,
+  ]);
   return res.rows.map((r) => ({
     id: r.id,
     kind: r.kind,

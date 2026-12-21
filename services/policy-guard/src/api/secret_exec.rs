@@ -16,6 +16,7 @@ const EVENT_UNATTENDED_WINDOW: &str = "policy.secret_unattended_window";
 
 pub(super) struct UnattendedUse {
     routine_id: String,
+    secret_id: String,
     host: String,
 }
 
@@ -89,10 +90,16 @@ impl Call<'_> {
             Some(_) if !exec::unattended_allowed(agent, found.as_ref()) => {
                 return Ok(ExecSecret::Block(exec::routine()));
             }
-            Some(routine_id) => Some(UnattendedUse {
-                routine_id,
-                host: found.as_ref().map_or_else(String::new, |f| f.host.clone()),
-            }),
+            Some(routine_id) => {
+                let Some(f) = found.as_ref() else {
+                    return Ok(ExecSecret::Block(exec::routine()));
+                };
+                Some(UnattendedUse {
+                    routine_id,
+                    secret_id: f.id.clone(),
+                    host: f.host.clone(),
+                })
+            }
         };
         let need = match exec::check_secret(agent, found.as_ref()) {
             Ok(need) => need,
@@ -175,7 +182,8 @@ impl Call<'_> {
         };
         let payload = json!({
             "request_id": self.req.request_id, "tool_ref": self.req.tool_ref,
-            "secret": pending.secret, "host": window_use.host, "routine_id": window_use.routine_id,
+            "secret": pending.secret, "secret_id": window_use.secret_id, "host": window_use.host,
+            "routine_id": window_use.routine_id,
             "action_hash": hex::encode(self.hash),
         });
         let (user, agent, task) = (&self.tp.user_id, &self.req.agent_id, &self.req.task_id);
