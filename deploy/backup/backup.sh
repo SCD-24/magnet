@@ -218,7 +218,7 @@ final="$out/magnet-backup-$stamp.tar.age"
 partial="$final.partial"
 [ ! -e "$final" ] || die "$final already exists"
 
-compose() { (cd "$root" && docker compose "$@"); }
+compose() { (cd "$root" && docker compose -p "$project" "$@"); }
 was_running=
 if [ "$keep_running" -eq 0 ]; then
   was_running=$(compose ps --status running -q)

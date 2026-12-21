@@ -501,12 +501,12 @@ suite('deploy/update.sh', () => {
           /-f docker-compose\.yml -f deploy\/compose\/proxy\.yml -f deploy\/compose\/light\.yml /,
           c,
         );
-      const viaEnv = compose.filter((c) => / compose (ps|stop|start)\b/.test(c));
+      const viaEnv = compose.filter((c) => / compose (-p \S+ )?(ps|stop|start)\b/.test(c));
       assert.ok(viaEnv.length >= 2, compose.join('\n'));
       for (const c of viaEnv)
         assert.match(c, /^COMPOSE_FILE=\S*docker-compose\.yml:\S*proxy\.yml:\S*light\.yml /, c);
       assert.ok(
-        compose.some((c) => / compose stop\b/.test(c)),
+        compose.some((c) => / compose (-p \S+ )?stop\b/.test(c)),
         'the backup stopped the stack',
       );
     });

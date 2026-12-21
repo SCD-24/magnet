@@ -19,7 +19,7 @@
 #                    without a backup every provider key stored in Vault is gone.
 #                 3. `docker compose down` (no -v) must succeed.
 #               Then it deletes by exact name the volumes `docker compose config --volumes` lists for this project
-#               (<project>_<name>; project = COMPOSE_PROJECT_NAME or the directory name, as backup.sh does), and
+#               (<project>_<name>; project = COMPOSE_PROJECT_NAME, else COMPOSE_PROJECT_NAME in .env, else the directory name, as install.sh and backup.sh do; it is passed to docker compose with -p), and
 #               only those that `docker volume ls` shows with exactly that name. No prune, no pattern. Then it
 #               removes .env, the TLS directory (CA and signing keys), deploy/rendered, .agent-vm-image and any
 #               .env.restore.* and .magnet-restore.* left over. It never touches the backups in --out and never
@@ -40,7 +40,7 @@
 #   --confirm-delete-identity   the second confirmation, for a run with no terminal.
 #   MAGNET_TLS_DIR              TLS directory. Read from .env, as Compose does (a different value in the shell is
 #                               refused); default infra/tls/dev under the repository. --purge stops when it cannot tell.
-#   COMPOSE_PROJECT_NAME        Compose project; default is the repository directory name.
+#   COMPOSE_PROJECT_NAME        Compose project; default is COMPOSE_PROJECT_NAME in .env, then the repository directory name.
 set -euo pipefail
 umask 077
 
@@ -58,7 +58,20 @@ say() { echo "uninstall: $*"; }
 compose() { (cd "$ROOT" && "${COMPOSE[@]}" "$@"); }
 sha_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 
-project=${COMPOSE_PROJECT_NAME:-$(basename "$ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
+project=""
+compose_project() {
+  local p=${COMPOSE_PROJECT_NAME:-}
+  if [ -z "$p" ] && [ -f "$ROOT/.env" ]; then
+    p=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$ROOT/.env" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
+  fi
+  [ -n "$p" ] || p=$(basename "$ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+  printf '%s' "$p"
+}
+resolve_project() {
+  project=$(compose_project)
+  [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "the Compose project name '$project' (COMPOSE_PROJECT_NAME or the .env of this install) is not a plain name (lowercase letters, digits, - and _). Nothing was changed."
+  COMPOSE+=(-p "$project")
+}
 tls_dir=""
 tls_err=""
 
@@ -162,6 +175,7 @@ check_recent_backup() {
 do_uninstall() {
   [ -f "$ROOT/.env" ] || die "no $ROOT/.env: this is not an install made by deploy/install.sh"
   command -v docker >/dev/null || die "docker is not installed"
+  resolve_project
   say "stopping the stack (docker compose down, without -v)"
   compose down
   resolve_tls_dir || tls_dir="(not determined: $tls_err)"
@@ -200,6 +214,7 @@ do_purge() {
   local domain
   domain="$(grep -E '^MAGNET_DOMAIN=' "$ROOT/.env" | tail -n 1 | cut -d= -f2- || true)"
   [[ "$domain" =~ $DOMAIN_RE ]] || die "MAGNET_DOMAIN in .env is empty or not a plain domain; nothing was changed"
+  resolve_project
   resolve_tls_dir || die "$tls_err. Nothing was changed."
   safe_to_delete_dir "$tls_dir" || die "MAGNET_TLS_DIR ($tls_dir) is the root, the home directory or the checkout (or contains it): refusing to delete it. Nothing was changed."
   [ ! -L "$tls_dir" ] || die "MAGNET_TLS_DIR ($tls_dir) is a symbolic link: deleting it would leave the CA and signing keys it points to on disk. Point MAGNET_TLS_DIR in .env at the real directory, or remove the keys yourself. Nothing was changed."
