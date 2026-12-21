@@ -460,6 +460,26 @@ describe('deploy/backup/reapply-erasures.sh --store computer', () => {
     assert.deepEqual(projectsSeen(inst), ['project fromenv']);
   });
 
+  test('an environment value with no project in .env is used and warned about unless it is the directory name', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    const r = runWith(inst, {
+      ...inst.env,
+      COMPOSE_PROJECT_NAME: 'shell',
+      FAKE_VOLUME: 'shell_computer-runtime-state',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(
+      r.stderr,
+      /reapply-erasures: warning: COMPOSE_PROJECT_NAME is 'shell' in the environment/,
+    );
+    assert.deepEqual(projectsSeen(inst), ['project shell']);
+    const same = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    const rs = runWith(same, { ...same.env, FAKE_VOLUME: 'p_computer-runtime-state' });
+    assert.equal(rs.status, 0, rs.stderr);
+    assert.doesNotMatch(rs.stderr, /warning: COMPOSE_PROJECT_NAME/);
+  });
+
   test('an environment value that differs from .env is refused before any helper runs', () => {
     const a = uidOf('sub-a');
     const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });

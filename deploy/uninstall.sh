@@ -60,19 +60,26 @@ sha_of() { if command -v sha256sum >/dev/null; then sha256sum "$1" | cut -d' ' -
 
 project=""
 compose_project() {
-  local p=${COMPOSE_PROJECT_NAME:-} q=""
+  local p=${COMPOSE_PROJECT_NAME:-} q="" d
   if [ -f "$ROOT/.env" ]; then
     q=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$ROOT/.env" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
   fi
   if [ -n "$p" ] && [ -n "$q" ] && [ "$p" != "$q" ]; then
     die "COMPOSE_PROJECT_NAME is '$p' in the environment but '$q' in $ROOT/.env, and Compose would use the environment value, so this could act on the volumes of another install. Run 'unset COMPOSE_PROJECT_NAME' or make both the same. Nothing was changed."
   fi
+  if [ -n "$p" ] && [ -z "$q" ]; then
+    d=$(basename "$ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+    if [ "$p" != "$d" ] && [ "${1:-}" = purge ]; then
+      die "COMPOSE_PROJECT_NAME is '$p' in the environment and $ROOT/.env sets none, so --purge would delete the volumes of project '$p', not of the directory-name default '$d'. Run 'unset COMPOSE_PROJECT_NAME' to purge '$d', or write COMPOSE_PROJECT_NAME=$p to $ROOT/.env if this install is '$p'. Nothing was changed."
+    fi
+    [ "$p" = "$d" ] || echo "uninstall: warning: COMPOSE_PROJECT_NAME is '$p' in the environment and $ROOT/.env sets none, so Compose uses '$p' and not the directory-name default '$d'. If '$p' is left over from another install, this acts on the volumes of that install: run 'unset COMPOSE_PROJECT_NAME' to use '$d'." >&2
+  fi
   [ -n "$p" ] || p=$q
   [ -n "$p" ] || p=$(basename "$ROOT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
   printf '%s' "$p"
 }
 resolve_project() {
-  project=$(compose_project)
+  project=$(compose_project "${1:-}")
   [[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "the Compose project name '$project' (COMPOSE_PROJECT_NAME or the .env of this install) is not a plain name (lowercase letters, digits, - and _). Nothing was changed."
   COMPOSE+=(-p "$project")
 }
@@ -218,7 +225,7 @@ do_purge() {
   local domain
   domain="$(grep -E '^MAGNET_DOMAIN=' "$ROOT/.env" | tail -n 1 | cut -d= -f2- || true)"
   [[ "$domain" =~ $DOMAIN_RE ]] || die "MAGNET_DOMAIN in .env is empty or not a plain domain; nothing was changed"
-  resolve_project
+  resolve_project purge
   resolve_tls_dir || die "$tls_err. Nothing was changed."
   safe_to_delete_dir "$tls_dir" || die "MAGNET_TLS_DIR ($tls_dir) is the root, the home directory or the checkout (or contains it): refusing to delete it. Nothing was changed."
   [ ! -L "$tls_dir" ] || die "MAGNET_TLS_DIR ($tls_dir) is a symbolic link: deleting it would leave the CA and signing keys it points to on disk. Point MAGNET_TLS_DIR in .env at the real directory, or remove the keys yourself. Nothing was changed."

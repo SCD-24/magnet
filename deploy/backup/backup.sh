@@ -156,12 +156,16 @@ for r in "${recipients[@]}"; do age_args+=(-r "$r"); done
 for f in "${recipient_files[@]}"; do age_args+=(-R "$f"); done
 
 compose_project() {
-  local p=${COMPOSE_PROJECT_NAME:-} q=""
+  local p=${COMPOSE_PROJECT_NAME:-} q="" d
   if [ -f "$root/.env" ]; then
     q=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$root/.env" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
   fi
   if [ -n "$p" ] && [ -n "$q" ] && [ "$p" != "$q" ]; then
     die "COMPOSE_PROJECT_NAME is '$p' in the environment but '$q' in $root/.env, and Compose would use the environment value, so this could act on the volumes of another install. Run 'unset COMPOSE_PROJECT_NAME' or make both the same. Nothing was changed."
+  fi
+  if [ -n "$p" ] && [ -z "$q" ]; then
+    d=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+    [ "$p" = "$d" ] || echo "backup: warning: COMPOSE_PROJECT_NAME is '$p' in the environment and $root/.env sets none, so Compose uses '$p' and not the directory-name default '$d'. If '$p' is left over from another install, this acts on the volumes of that install: run 'unset COMPOSE_PROJECT_NAME' to use '$d'." >&2
   fi
   [ -n "$p" ] || p=$q
   [ -n "$p" ] || p=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
