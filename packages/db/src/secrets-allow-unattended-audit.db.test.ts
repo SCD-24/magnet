@@ -75,6 +75,7 @@ describe.skipIf(!dbUrl)('allow_unattended audit event, migration 0348 (integrati
         source: 'operational-store',
         trust: 'system',
         payload: {
+          secret_id: row.id,
           name: REQUEST.name,
           host: REQUEST.host,
           from: false,
@@ -109,18 +110,23 @@ describe.skipIf(!dbUrl)('allow_unattended audit event, migration 0348 (integrati
       await insertSecretRequest(c, { userId: A, ...REQUEST });
       expect(await auditEvents(A)).toHaveLength(0);
       await c.query('SET LOCAL ROLE platform_api_secrets');
-      await c.query(
+      const made = await c.query<{ id: string }>(
         `INSERT INTO runtime.user_secret (user_id, name, host, scheme, allow_unattended)
-         VALUES ($1, 'direct', 'direct.example.com', 'bearer', true)`,
+         VALUES ($1, 'direct', 'direct.example.com', 'bearer', true) RETURNING id`,
         [A],
       );
       const events = await auditEvents(A);
       expect(events).toHaveLength(1);
-      expect(events[0]?.payload).toMatchObject({ name: 'direct', from: false, to: true });
+      expect(events[0]?.payload).toMatchObject({
+        secret_id: made.rows[0]?.id,
+        name: 'direct',
+        from: false,
+        to: true,
+      });
     });
   });
 
-  it('records no secret value, token or header, only the five keys', async () => {
+  it('records no secret value, token or header, only the six keys', async () => {
     await asRole('platform_api_secrets', A, async () => {
       const row = await insertSecretRequest(c, {
         ...{ userId: A, ...REQUEST },
@@ -129,7 +135,7 @@ describe.skipIf(!dbUrl)('allow_unattended audit event, migration 0348 (integrati
       await updateSecretRouting(c, { userId: A, secretId: row.id, allowUnattended: true });
       const [event] = await auditEvents(A);
       expect(Object.keys(event?.payload ?? {}).sort()).toEqual(
-        ['changed_by', 'from', 'host', 'name', 'to'].sort(),
+        ['changed_by', 'from', 'host', 'name', 'secret_id', 'to'].sort(),
       );
     });
   });

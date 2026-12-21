@@ -65,11 +65,11 @@ describe('GET /v1/secrets/:id/unattended-activity (#230)', () => {
     ]);
   });
 
-  it('asks the database for this secret by name, host and creation time, one row past the limit', async () => {
+  it('asks the database for this secret by id, name, host and creation time, one row past the limit', async () => {
     const mine = seed(USER, { name: 'gh', host: 'api.github.com', status: 'set' });
     await get(mine.id, '?limit=5&before=01ARZ3NDEKTSV4RRFFQ69G5F03');
     expect(activityCalls).toEqual([
-      ['gh', 'api.github.com', mine.created_at, '01ARZ3NDEKTSV4RRFFQ69G5F03', 6],
+      [mine.id, 'gh', 'api.github.com', mine.created_at, '01ARZ3NDEKTSV4RRFFQ69G5F03', 6],
     ]);
   });
 

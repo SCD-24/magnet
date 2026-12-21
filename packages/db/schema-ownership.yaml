@@ -276,10 +276,10 @@ schemas:
         owner: event_log_owner
         execute: [agent_worker_writer, event_log_owner]
         reason: "The expiresAt of the caller's question.asked event with the given id (null when none), so a retried ask_user call keeps the original expiry; returns one text value, no rows (0242, #972)."
-      'event_log.secret_unattended_activity(text,text,timestamp with time zone,text,integer)':
+      'event_log.secret_unattended_activity(text,text,text,timestamp with time zone,text,integer)':
         owner: event_log_owner
         execute: [event_log_owner, platform_api_secrets]
-        reason: "The Settings -> Secrets activity list (#230): the caller's (app.user_id) policy.secret_unattended_window and policy.secret_allow_unattended_changed events of one secret, matched by name and host and bounded by the secret's creation time, newest first, at most 51 rows. Returns host, routine id, the first 8 hex of the action hash, the switch direction and the changing user id; never request_id, tool_ref, task_id, the full hash or any value. platform_api_secrets has no grant on event_log.event (0351)."
+        reason: "The Settings -> Secrets activity list (#230): the caller's (app.user_id) policy.secret_unattended_window and policy.secret_allow_unattended_changed events of one secret, matched by the secret_id the events carry (events written before 0352 have none and are matched by name and host and bounded by the secret's creation time), newest first, at most 51 rows. Returns host, routine id, the first 8 hex of the action hash, the switch direction and the changing user id; never request_id, tool_ref, task_id, the full hash or any value. platform_api_secrets has no grant on event_log.event (0351, 0352)."
       'event_log.thread_event_ids(text,text,integer)':
         owner: event_log_thread_lookup
         execute: [event_log_thread_lookup, platform_api_reader]
