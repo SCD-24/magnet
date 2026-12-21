@@ -41,6 +41,12 @@ describe('buildOaiParams gemini', () => {
     }
   });
 
+  it.each(['low', 'medium', 'high'] as const)('sends reasoning_effort %s as set', (effort) => {
+    const p = buildOaiParams('gemini', req({ effort }));
+    expect(p).toMatchObject({ reasoning_effort: effort });
+    expect(p).not.toHaveProperty('reasoning');
+  });
+
   it('sends no effort when none is set', () => {
     expect(buildOaiParams('gemini', req())).not.toHaveProperty('reasoning_effort');
   });

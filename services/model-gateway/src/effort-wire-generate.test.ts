@@ -44,26 +44,41 @@ const OPENAI_MODELS: [string, boolean][] = [
   ['gpt-5-pro', false],
   ['gpt-4.1', false],
 ];
+const GEMINI_MODELS = [
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite',
+  'gemini-3-pro-preview',
+  'gemini-2.5-pro',
+  'gemini-2.0-flash',
+];
 const ALLOWLIST = [
   ...ANTHROPIC_MODELS.map(([m]) => `anthropic:${m}`),
   ...OPENAI_MODELS.map(([m]) => `openai:${m}`),
+  ...GEMINI_MODELS.map((m) => `gemini:${m}`),
 ];
 
 function generateAgainstFake(
   creds: Record<string, Stored>,
-  opts: { openaiBaseUrl?: string; subscriptions?: Provider[] } = {},
+  opts: {
+    openaiBaseUrl?: string;
+    subscriptions?: Provider[];
+    geminiApi?: 'interactions' | 'openai_compat';
+  } = {},
 ) {
+  const geminiApi = opts.geminiApi ?? 'interactions';
   const catalog = createProviderCatalog({
     fetch,
     now: () => NOW,
     openrouterBaseUrl: wire.url(),
     anthropicBaseUrl: wire.url(),
     openaiBaseUrl: opts.openaiBaseUrl ?? 'https://api.openai.com',
+    geminiBaseUrl: wire.url(),
+    ...(geminiApi === 'interactions' ? { geminiInteractionsBaseUrl: wire.url() } : {}),
     logger: { warn: vi.fn() },
   });
   const deps: GenerateDeps = {
     store: fakeStore(creds) as unknown as CredentialStore,
-    adapters: buildAdapters(wire.config(), silent),
+    adapters: buildAdapters({ ...wire.config(), GEMINI_API: geminiApi }, silent),
     oauth: { start: vi.fn(), complete: vi.fn(), refresh: vi.fn() },
     subscriptionProviders: opts.subscriptions ?? [],
     defaults: {
@@ -165,6 +180,74 @@ describe('effort through generate(): openrouter, the catalogue entry decides', (
     const { body } = sent();
     expect(body).not.toHaveProperty('reasoning');
     expect(body).not.toHaveProperty('reasoning_effort');
+  });
+});
+
+describe('effort through generate(): gemini', () => {
+  const keys = { [`${ID}/gemini`]: apiKey('AIza-key') };
+  const thinkingLevel = () => {
+    const { path, body } = sent();
+    const config = body['generation_config'] as Record<string, unknown>;
+    return { path, level: config['thinking_level'] };
+  };
+
+  describe('Interactions API: the catalogue lists thinking levels per model', () => {
+    const LEVEL_OF: Record<string, Record<'low' | 'medium' | 'high', string>> = {
+      'gemini-4-hydrogen': { low: 'low', medium: 'medium', high: 'high' },
+      'gemini-3.5-flash-lite': { low: 'low', medium: 'medium', high: 'high' },
+      'gemini-3-pro-preview': { low: 'low', medium: 'high', high: 'high' },
+    };
+
+    describe.each(Object.keys(LEVEL_OF))('%s', (model) => {
+      it.each(EFFORTS)('%s', async (effort) => {
+        await generateAgainstFake(keys)('gemini', model, effort);
+        expect(thinkingLevel()).toEqual({
+          path: '/v1beta/interactions',
+          level: LEVEL_OF[model]![effort],
+        });
+      });
+
+      it('sends no thinking_level when the effort is unset', async () => {
+        await generateAgainstFake(keys)('gemini', model, undefined);
+        expect(thinkingLevel().level).toBeUndefined();
+      });
+    });
+
+    it.each(['gemini-2.5-pro', 'gemini-2.0-flash'])(
+      '%s has no thinking level, so no effort is sent',
+      async (model) => {
+        for (const effort of EFFORTS) await generateAgainstFake(keys)('gemini', model, effort);
+        expect(wire.requests().filter((r) => r.method === 'POST')).toHaveLength(EFFORTS.length);
+        for (const r of wire.requests().filter((x) => x.method === 'POST')) {
+          expect(r.path).toBe('/v1beta/interactions');
+          expect(r.body!['generation_config']).not.toHaveProperty('thinking_level');
+        }
+      },
+    );
+  });
+
+  describe('OpenAI-compatible mode: reasoning_effort for 2.5 and later only', () => {
+    const generate = () => generateAgainstFake(keys, { geminiApi: 'openai_compat' });
+
+    it.each(EFFORTS)('gemini-2.5-pro sends reasoning_effort %s', async (effort) => {
+      await generate()('gemini', 'gemini-2.5-pro', effort);
+      const { path, body } = sent();
+      expect(path).toBe('/chat/completions');
+      expect(body['reasoning_effort']).toBe(effort);
+      expect(body).not.toHaveProperty('reasoning');
+    });
+
+    it.each(EFFORTS)('gemini-2.0-flash drops effort %s', async (effort) => {
+      await generate()('gemini', 'gemini-2.0-flash', effort);
+      const { body } = sent();
+      expect(body).not.toHaveProperty('reasoning_effort');
+      expect(body).not.toHaveProperty('reasoning');
+    });
+
+    it('sends no reasoning_effort when the effort is unset', async () => {
+      await generate()('gemini', 'gemini-2.5-pro', undefined);
+      expect(sent().body).not.toHaveProperty('reasoning_effort');
+    });
   });
 });
 
