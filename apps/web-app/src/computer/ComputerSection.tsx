@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import type { StepUpState } from '../auth';
 import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
@@ -10,7 +10,7 @@ import { ComputerPlacement } from './ComputerPlacement';
 import { ComputerStatusLine } from './ComputerStatusLine';
 import { ComputerViewer, computerCaption } from './ComputerViewer';
 import { ControlBanner, type BannerKind } from './ControlBanner';
-import { LiveView } from './LiveView';
+import { EmptyViewHint, LiveView } from './LiveView';
 import { CONTROL_ERRORS, type ControlNotice, type ControlState } from './useControl';
 import { useComputerSession, type ComputerSession } from './useComputerSession';
 import type { LiveEnd, LivePhase } from './useLiveView';
@@ -206,8 +206,10 @@ interface OwnerProps {
 
 function Frame({ session, handle, owner }: MessagesProps & OwnerProps) {
   const { live, control, expanded } = session;
+  const hintId = useId();
   const showFrame = live.phase === 'live' || live.phase === 'connecting';
   if (!showFrame || expanded) return null;
+  const hint = live.phase === 'live' && !control.driving;
   return (
     <>
       <p className="settings-help">{computerCaption(control.driving, owner)}</p>
@@ -217,7 +219,9 @@ function Frame({ session, handle, owner }: MessagesProps & OwnerProps) {
         {...(owner ? { owner } : {})}
         interactive={control.driving}
         connecting={live.phase === 'connecting'}
+        {...(hint ? { describedBy: hintId } : {})}
       />
+      {hint && <EmptyViewHint owner={owner} id={hintId} />}
     </>
   );
 }

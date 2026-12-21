@@ -570,6 +570,11 @@
   flex: none;
 }
 
+.computer-viewer .computer-black-hint {
+  flex: none;
+  margin: 0;
+}
+
 .computer-viewer .control-banner-region {
   margin: 0;
 }

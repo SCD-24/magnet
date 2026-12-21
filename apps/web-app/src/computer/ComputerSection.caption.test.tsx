@@ -186,3 +186,48 @@ describe('ComputerSection caption', () => {
     expect(screen.getByText("Connecting to the agent's computer…")).toBeInTheDocument();
   });
 });
+
+describe('ComputerSection empty-view hint (#20 tier 1)', () => {
+  const hint = (owner: string) => `A black view means ${owner} has no window open yet.`;
+
+  it('explains a black view below the live frame, naming the agent, and describes the frame', async () => {
+    await startWatching(setup('agent'), 'glenn-research');
+    const line = screen.getByText(hint('@glenn-research'));
+    expect(line).toHaveClass('settings-help', 'computer-black-hint');
+    const frame = document.querySelector('.computer-frame');
+    expect(frame?.nextElementSibling).toBe(line);
+    expect(frame).toHaveAttribute('aria-describedby', line.id);
+    expect(line.id).not.toBe('');
+    expect(screen.getByRole('img', { description: hint('@glenn-research') })).toBe(frame);
+  });
+
+  it('says the agent when no handle is known', async () => {
+    await startWatching(setup('agent'));
+    expect(screen.getByText(hint('the agent'))).toBeInTheDocument();
+  });
+
+  it('is not shown while connecting', async () => {
+    await startWatching(setup('agent'), 'glenn-research', false);
+    expect(screen.queryByText(/A black view means/)).not.toBeInTheDocument();
+    expect(document.querySelector('.computer-frame')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('is not shown while asleep or waking', async () => {
+    render(
+      <ComputerSection access={setup('asleep')} agentId="a1" active onUnauthorized={jest.fn()} />,
+    );
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Wake and watch' }));
+    expect(screen.queryByText(/A black view means/)).not.toBeInTheDocument();
+  });
+
+  it('is shown once, below the frame, in the expanded viewer', async () => {
+    await startWatching(setup('agent'), 'glenn-research');
+    fireEvent.click(screen.getByRole('button', { name: 'Expand' }));
+    const dialog = screen.getByRole('dialog', { name: 'Computer view' });
+    const lines = screen.getAllByText(hint('@glenn-research'));
+    expect(lines).toHaveLength(1);
+    expect(dialog).toContainElement(lines[0] ?? null);
+    expect(dialog.querySelector('.computer-frame')?.nextElementSibling).toBe(lines[0]);
+  });
+});
