@@ -123,6 +123,22 @@ describe.skipIf(!dbUrl)('secret unattended activity, migration 0351 (integration
     });
   });
 
+  it('hides what happened to a deleted secret from one made again with the same name and host', async () => {
+    await inTx(async (c) => {
+      const add = `INSERT INTO runtime.user_secret (user_id, name, host, scheme, status, created_at)
+        VALUES ($1, 'gh', 'api.github.com', 'bearer', $2, $3) RETURNING created_at`;
+      await asTenant(c, A);
+      await c.query(add, [A, 'revoked', '2026-03-01T00:00:00Z']);
+      await used(c, fixture('R1'), A, {}, '2026-04-01T10:00:00Z');
+      await c.query('DELETE FROM runtime.user_secret WHERE user_id = $1', [A]);
+      const again = await c.query<{ created_at: Date }>(add, [A, 'set', '2026-05-01T00:00:00Z']);
+      const since = again.rows[0]?.created_at ?? SINCE;
+      await used(c, fixture('R2'), A, {}, '2026-06-01T10:00:00Z');
+      const rows = await read(c, A, ['gh', 'api.github.com', since, null, LIMIT]);
+      expect(rows.map((r) => r['id'])).toEqual([fixture('R2')]);
+    });
+  });
+
   it('names only the caller own routines', async () => {
     await inTx(async (c) => {
       await asTenant(c, A);
