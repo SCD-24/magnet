@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { SecretActivityPage, SecretActivityRow } from '@magnet/api-contract/secrets';
 import { dayOf } from '../chat/dayDivider';
 import { timeOf } from '../chat/turnTime';
@@ -8,8 +8,8 @@ type Props = Pick<RowProps, 'row' | 'secrets'>;
 type Phase = 'closed' | 'loading' | 'ready' | 'failed';
 
 const LOAD_ERROR = 'Could not load activity.';
-const EMPTY = 'No uses in the log.';
-const HASH_HELP = 'A command is shown by a short code.';
+const EMPTY = 'No activity yet. Routines have not used this secret.';
+const HASH_HELP = 'Each code stands for one command. The command text is not stored here.';
 
 export function whenText(at: string, now: Date = new Date()): string {
   const day = dayOf(at, now);
@@ -20,17 +20,31 @@ export function whenText(at: string, now: Date = new Date()): string {
 
 function primary(row: SecretActivityRow): string {
   if (row.kind === 'changed')
-    return `Turned ${row.to ? 'on' : 'off'} by ${row.byYou ? 'you' : 'another account'}`;
+    return `Routines ${row.to ? 'allowed' : 'blocked'} by ${row.byYou ? 'you' : 'another account'}`;
   if (row.routineName !== null) return `Used by "${row.routineName}" on ${row.host}`;
   if (row.routineGone) return `Used by a routine that was deleted on ${row.host}`;
   return `Used by a routine on ${row.host}`;
 }
 
+function RowTime({ at }: { at: string }) {
+  const time = timeOf(at);
+  if (!time) return null;
+  return (
+    <time
+      className="secret-activity-time"
+      dateTime={time.iso}
+      aria-label={new Date(at).toLocaleString()}
+    >
+      {whenText(at)}
+    </time>
+  );
+}
+
 function Row({ row, focus }: { row: SecretActivityRow; focus: boolean }) {
-  const time = timeOf(row.at);
-  const ref = (el: HTMLLIElement | null) => {
-    if (el && focus) el.focus();
-  };
+  const ref = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (focus) ref.current?.focus();
+  }, [focus]);
   return (
     <li ref={ref} tabIndex={-1} className="secret-activity-row">
       <span className="secret-activity-text">
@@ -39,15 +53,7 @@ function Row({ row, focus }: { row: SecretActivityRow; focus: boolean }) {
           <span className="secret-activity-hash">Command {row.commandHash}</span>
         )}
       </span>
-      {time && (
-        <time
-          className="secret-activity-time"
-          dateTime={time.iso}
-          aria-label={new Date(row.at).toLocaleString()}
-        >
-          {whenText(row.at)}
-        </time>
-      )}
+      <RowTime at={row.at} />
     </li>
   );
 }
@@ -66,26 +72,56 @@ function addPage(old: Pages, page: SecretActivityPage, first: boolean): Pages {
   return { rows, next: page.next, fresh: first ? null : (page.rows[0]?.id ?? null) };
 }
 
-function useActivity({ row, secrets }: Props) {
+function useActivityState() {
   const [phase, setPhase] = useState<Phase>('closed');
   const [pages, setPages] = useState<Pages>(NO_PAGES);
   const [pageFailed, setPageFailed] = useState(false);
+  return { phase, setPhase, pages, setPages, pageFailed, setPageFailed };
+}
+
+type State = ReturnType<typeof useActivityState>;
+
+async function fetchPage(
+  st: State,
+  get: () => Promise<SecretActivityPage>,
+  first: boolean,
+  current: () => boolean,
+): Promise<void> {
+  try {
+    const page = await get();
+    if (!current()) return;
+    st.setPages((old) => addPage(old, page, first));
+    st.setPhase('ready');
+  } catch {
+    if (!current()) return;
+    if (first) st.setPhase('failed');
+    else st.setPageFailed(true);
+  }
+}
+
+function useActivity({ row, secrets }: Props) {
+  const st = useActivityState();
+  const latest = useRef(0);
   const load = async (before: string | null): Promise<void> => {
-    if (secrets.unattendedActivity === undefined) return;
+    const get = secrets.unattendedActivity;
+    if (get === undefined) return;
     const first = before === null;
-    if (first) setPhase('loading');
-    setPageFailed(false);
-    try {
-      const page = await secrets.unattendedActivity(row.id, first ? {} : { before });
-      setPages((old) => addPage(old, page, first));
-      setPhase('ready');
-    } catch {
-      if (first) setPhase('failed');
-      else setPageFailed(true);
-    }
+    const mine = ++latest.current;
+    st.setPageFailed(false);
+    if (first) st.setPhase('loading');
+    await fetchPage(
+      st,
+      () => get(row.id, first ? {} : { before }),
+      first,
+      () => mine === latest.current,
+    );
   };
-  const toggle = (): void => (phase === 'closed' ? void load(null) : setPhase('closed'));
-  return { phase, ...pages, pageFailed, load, toggle };
+  const close = (): void => {
+    latest.current += 1;
+    st.setPhase('closed');
+  };
+  const toggle = (): void => (st.phase === 'closed' ? void load(null) : close());
+  return { phase: st.phase, ...st.pages, pageFailed: st.pageFailed, load, toggle };
 }
 
 function Failed({ a }: { a: Activity }) {
@@ -128,7 +164,7 @@ function Body({ a, name }: { a: Activity; name: string }) {
   if (a.phase === 'loading')
     return (
       <p role="status" className="settings-help">
-        Loading activity...
+        Loading activity…
       </p>
     );
   if (a.phase === 'failed') return <Failed a={a} />;
@@ -148,7 +184,7 @@ function Panel({ name, a }: { name: string; a: Activity }) {
     <div className="secret-activity">
       <button
         type="button"
-        className="button button-sm"
+        className="button"
         aria-expanded={a.phase !== 'closed'}
         aria-controls={panel}
         onClick={a.toggle}

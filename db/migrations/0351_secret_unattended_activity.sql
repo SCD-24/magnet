@@ -27,6 +27,8 @@ AS $$
     FROM event_log.event e
    WHERE e.user_id = NULLIF(current_setting('app.user_id', true), '')
      AND e.type IN ('policy.secret_unattended_window', 'policy.secret_allow_unattended_changed')
+     AND e.trust = 'system'
+     AND e.source IN ('policy-guard', 'operational-store')
      AND COALESCE(e.payload->>'secret', e.payload->>'name') = p_name
      AND e.payload->>'host' = p_host
      AND e.occurred_at >= p_since

@@ -96,10 +96,10 @@ describe('SecretUnattendedLog', () => {
     expect(text[1]).toContain('Used by a routine that was deleted on api.github.com');
     expect(text[2]).toContain('Used by a routine on api.github.com');
     expect(text[2]).not.toContain('Command');
-    expect(text[3]).toContain('Turned on by you');
-    expect(text[4]).toContain('Turned off by you');
-    expect(text[5]).toContain('Turned on by another account');
-    expect(text[6]).toContain('Turned off by another account');
+    expect(text[3]).toContain('Routines allowed by you');
+    expect(text[4]).toContain('Routines blocked by you');
+    expect(text[5]).toContain('Routines allowed by another account');
+    expect(text[6]).toContain('Routines blocked by another account');
   });
 
   it('puts the time in a <time> element with the full date for a screen reader', async () => {
@@ -122,7 +122,50 @@ describe('SecretUnattendedLog', () => {
   it('says so when nothing was logged', async () => {
     setup(ROW, [{ rows: [], next: null }]);
     await open();
-    expect(screen.getByText('No uses in the log.')).toBeInTheDocument();
+    expect(
+      screen.getByText('No activity yet. Routines have not used this secret.'),
+    ).toBeInTheDocument();
+  });
+
+  it('does not open the panel again when the answer arrives after it was closed', async () => {
+    let resolve: (page: SecretActivityPage) => void = () => undefined;
+    const unattendedActivity = jest.fn(
+      () => new Promise<SecretActivityPage>((done) => void (resolve = done)),
+    );
+    render(
+      <SecretUnattendedLog
+        row={ROW}
+        secrets={{ unattendedActivity } as unknown as RowProps['secrets']}
+      />,
+    );
+    await open();
+    expect(button()).toHaveAttribute('aria-expanded', 'true');
+    await open();
+    expect(button()).toHaveAttribute('aria-expanded', 'false');
+    await act(async () => resolve({ rows: [used('A1')], next: null }));
+    expect(button()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText(/Used by "Nightly push"/)).toBeNull();
+  });
+
+  it('opens again with fresh rows after a closed request was ignored', async () => {
+    const pending: ((page: SecretActivityPage) => void)[] = [];
+    const unattendedActivity = jest.fn(
+      () => new Promise<SecretActivityPage>((done) => void pending.push(done)),
+    );
+    render(
+      <SecretUnattendedLog
+        row={ROW}
+        secrets={{ unattendedActivity } as unknown as RowProps['secrets']}
+      />,
+    );
+    await open();
+    await open();
+    await open();
+    await act(async () => pending[0]?.({ rows: [used('OLD')], next: null }));
+    expect(screen.getByRole('status')).toHaveTextContent('Loading activity…');
+    await act(async () => pending[1]?.({ rows: [used('NEW')], next: null }));
+    expect(button()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getAllByRole('listitem')).toHaveLength(1);
   });
 
   it('shows the error and retries', async () => {
@@ -150,6 +193,33 @@ describe('SecretUnattendedLog', () => {
     expect(items).toHaveLength(2);
     await waitFor(() => expect(items[1]).toHaveFocus());
     expect(screen.queryByRole('button', { name: 'Show more' })).toBeNull();
+  });
+
+  it('moves focus to the first new row once, not again when the parent renders again', async () => {
+    const answers = [
+      { rows: [used('A1')], next: 'A1' },
+      { rows: [changed('A0', true, true)], next: null },
+    ];
+    const queue = [...answers];
+    const secrets = {
+      unattendedActivity: jest.fn(async () => queue.shift() ?? { rows: [], next: null }),
+    } as unknown as RowProps['secrets'];
+    const view = (extra: string) => (
+      <>
+        <SecretUnattendedLog row={ROW} secrets={secrets} />
+        <button type="button">{extra}</button>
+      </>
+    );
+    const { rerender } = render(view('other'));
+    await open();
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Show more' })));
+    const items = screen.getAllByRole('listitem');
+    await waitFor(() => expect(items[1]).toHaveFocus());
+    const other = screen.getByRole('button', { name: 'other' });
+    other.focus();
+    rerender(view('other'));
+    rerender(view('other'));
+    expect(other).toHaveFocus();
   });
 
   it('keeps the loaded rows when the next page fails and offers Try again', async () => {

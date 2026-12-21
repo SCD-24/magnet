@@ -32,12 +32,13 @@ async function event(
   type: string,
   payload: object,
   at = '2026-06-01T10:00:00Z',
+  origin: { source: string; trust: string } = { source: 'policy-guard', trust: 'system' },
 ): Promise<void> {
   await asTenant(c, user);
   await c.query(
     `INSERT INTO event_log.event (id, user_id, type, payload, occurred_at, source, trust)
-     VALUES ($1, $2, $3, $4::jsonb, $5, 'test', 'system')`,
-    [id, user, type, JSON.stringify(payload), at],
+     VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7)`,
+    [id, user, type, JSON.stringify(payload), at, origin.source, origin.trust],
   );
 }
 
@@ -96,6 +97,24 @@ describe.skipIf(!dbUrl)('secret unattended activity, migration 0351 (integration
       await used(c, fixture('S7'), A, {}, '2025-01-01T00:00:00Z');
       expect(await read(c, A, ['gh', 'api.github.com', SINCE, null, LIMIT])).toEqual([]);
       expect(await read(c, '', ['gh', 'api.github.com', SINCE, null, LIMIT])).toEqual([]);
+    });
+  });
+
+  it('hides events that do not come from the guard or the store as system', async () => {
+    await inTx(async (c) => {
+      const payload = { secret: 'gh', host: 'api.github.com', routine_id: ROUTINE };
+      const forged = [
+        { source: 'policy-guard', trust: 'untrusted' },
+        { source: 'agent', trust: 'system' },
+      ];
+      for (const [i, origin] of forged.entries())
+        await event(c, fixture(`F${i}`), A, WINDOW, payload, undefined, origin);
+      await event(c, fixture('F9'), A, WINDOW, payload, undefined, {
+        source: 'operational-store',
+        trust: 'system',
+      });
+      const rows = await read(c, A, ['gh', 'api.github.com', SINCE, null, LIMIT]);
+      expect(rows.map((r) => r['id'])).toEqual([fixture('F9')]);
     });
   });
 

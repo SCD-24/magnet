@@ -84,9 +84,17 @@ describe('GET /v1/secrets/:id/unattended-activity (#230)', () => {
     expect(last.next).toBeNull();
   });
 
-  it('cuts a routine name at 60 characters', async () => {
+  it('cuts a routine name at 60 characters and marks the cut with an ellipsis', async () => {
     const mine = seed(USER, { status: 'set' });
     db.routines = { [ROUTINE]: 'x'.repeat(100) };
+    db.activity = [used('01ARZ3NDEKTSV4RRFFQ69G5F03', ROUTINE)];
+    const page = SecretActivityPage.parse(await (await get(mine.id)).json());
+    expect(page.rows[0]).toMatchObject({ routineName: `${'x'.repeat(60)}\u2026` });
+  });
+
+  it('keeps a routine name of exactly 60 characters whole', async () => {
+    const mine = seed(USER, { status: 'set' });
+    db.routines = { [ROUTINE]: 'x'.repeat(60) };
     db.activity = [used('01ARZ3NDEKTSV4RRFFQ69G5F03', ROUTINE)];
     const page = SecretActivityPage.parse(await (await get(mine.id)).json());
     expect(page.rows[0]).toMatchObject({ routineName: 'x'.repeat(60) });

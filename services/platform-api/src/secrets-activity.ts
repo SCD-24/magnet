@@ -36,6 +36,13 @@ export function refuseActivityQuery(res: ServerResponse): void {
 }
 
 const SHORT_HASH = 8;
+const ELLIPSIS = '\u2026';
+
+function cut(name: string): string {
+  return name.length > SECRET_ACTIVITY_ROUTINE_NAME_MAX
+    ? `${name.slice(0, SECRET_ACTIVITY_ROUTINE_NAME_MAX)}${ELLIPSIS}`
+    : name;
+}
 
 function usedRow(r: StoredRow, names: Map<string, string>): SecretActivityRow {
   const id = r.routineId !== null && ROUTINE_ID.test(r.routineId) ? r.routineId : null;
@@ -45,7 +52,7 @@ function usedRow(r: StoredRow, names: Map<string, string>): SecretActivityRow {
     at: r.occurredAt.toISOString(),
     kind: 'used',
     host: r.host,
-    routineName: name === undefined ? null : name.slice(0, SECRET_ACTIVITY_ROUTINE_NAME_MAX),
+    routineName: name === undefined ? null : cut(name),
     routineGone: id !== null && name === undefined,
     commandHash: r.commandHash === null ? null : r.commandHash.slice(0, SHORT_HASH),
   };

@@ -932,6 +932,7 @@
 .secret-activity {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: var(--space-2);
 }
 
@@ -977,9 +978,5 @@
 
   .secret-activity-time {
     white-space: normal;
-  }
-
-  .secret-activity > .button {
-    min-height: 44px;
   }
 }
