@@ -411,7 +411,7 @@ made. `restore.sh` does not let that reach users silently:
      **Computer state** (`computer-runtime-state`, **deletes VM directories**): with `computer-runtime` stopped (it is not a data store:
      it would wake VMs with recorded programs, so this step does not use it), `deploy/backup/reapply-erasures.sh --store computer`
      is a dry run (counts only); `--apply` deletes, for each user id in `erasure-uids`, every VM directory under
-     `<state>/firecracker/<vm id>/` whose `root/owner` file holds that id. It runs one throwaway container from the same pinned
+     `<state>/firecracker/<vm id>/` whose `root/owner` file holds that id (nothing outside `firecracker/` is looked at). It runs one throwaway container from the same pinned
      image as `restore.sh` (`MAGNET_BACKUP_IMAGE`) with no network, a read-only root and only the volume
      `<project>_computer-runtime-state` mounted; the ids reach it on stdin. It refuses to start while `computer-runtime` runs. It counts again
      after the delete and fails unless none of the listed users' directories is left. A directory whose owner file is missing,
@@ -555,7 +555,7 @@ output, `docker volume rm` of volumes in use, root-owned files in the TLS direct
 
 ## Limits
 
-- The project name is taken from the repository directory like Compose does; set `COMPOSE_PROJECT_NAME` if you use
+- The project name is taken from `COMPOSE_PROJECT_NAME` in the environment, then in `.env`, then the repository directory name, like `install.sh` does (`backup.sh`, `restore.sh` and `reapply-erasures.sh --store computer` share one rule; `restore.sh` reads the `.env` inside the archive, the one it installs, never the one already in the checkout); set `COMPOSE_PROJECT_NAME` if you use
   another one. A missing volume stops the backup before anything is stopped.
 - A restore into a different `MAGNET_TLS_DIR` path works; the paths inside the volumes do not depend on it. Set the path in the restored `.env`; an exported value that differs from it is refused (see Restore).
 - `signup-guard` checks the live `magnet` and `master` realms for open sign-up, and the `magnet-web` client of the `magnet`

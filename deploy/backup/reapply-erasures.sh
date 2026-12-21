@@ -103,6 +103,14 @@ sha256_of() {
   printf '%s\n' "$h"
 }
 [ "$(sha256_of abc || true)" = ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad ] || die "no working sha256 tool (sha256sum or shasum): nothing was deleted or recorded"
+compose_project() {
+  local p=${COMPOSE_PROJECT_NAME:-}
+  if [ -z "$p" ] && [ -f "$root/.env" ]; then
+    p=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$root/.env" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
+  fi
+  [ -n "$p" ] || p=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+  printf '%s' "$p"
+}
 compose_cmd() { (cd "$root" && docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml "$@"); }
 
 if [ "$store" = uids ]; then
@@ -577,7 +585,7 @@ fi
 
 if [ "$store" = computer ]; then
   load_erasure_uids
-  project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
+  project=$(compose_project)
   vol=${project}_computer-runtime-state
   [[ "$vol" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "the computer state volume name '$vol' is not a plain volume name"
   image=${MAGNET_BACKUP_IMAGE:-alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf}
@@ -606,7 +614,7 @@ ids="$ids
 matched=0
 unattributed=0
 rc=0
-for d in "$STATE"/*/*/; do
+for d in "$STATE"/firecracker/*/; do
   [ -e "$d" ] || continue
   d="${d%/}"
   name="${d##*/}"
@@ -654,7 +662,7 @@ EOS
   }
 
   docker volume inspect "$vol" > /dev/null 2>&1 || die "the volume $vol does not exist (a light-stack install, a backup without computer-runtime-state, or another COMPOSE_PROJECT_NAME); nothing was deleted or recorded"
-  running=$(compose_cmd ps -q computer-runtime 2> /dev/null) || die "cannot ask docker compose whether computer-runtime runs; nothing was deleted or recorded"
+  running=$(compose_cmd -p "$project" ps -q computer-runtime 2> /dev/null) || die "cannot ask docker compose whether computer-runtime runs; nothing was deleted or recorded"
   [ -z "$running" ] || die "computer-runtime is running; stop it first (docker compose stop computer-runtime): it must not hold or recreate VM directories while they are deleted"
   nentries=$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u | wc -l | tr -d ' ')
   counts=$(vm_count count)
