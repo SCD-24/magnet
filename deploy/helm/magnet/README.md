@@ -469,8 +469,9 @@ the pod range comes from for the clusters of `infra/tofu`, read from the code an
 | `gcp`                             | the cluster's pod range, which `ip_allocation_policy {}` lets GKE choose: read it with `gcloud container clusters describe`                    |
 | `hetzner` (k3s)                   | the k3s default cluster CIDR `10.42.0.0/16`, unless the install line sets `--cluster-cidr`                                                     |
 
-Pass it at deploy time, for example `--set-string keycloak.proxyTrustedAddresses=10.20.0.0/16` on the `helm upgrade`
-of `.github/workflows/deploy.yml`, which does not set it today.
+Pass it at deploy time, for example `--set-string 'keycloak.proxyTrustedAddresses=10.20.0.0/20\,10.20.16.0/20'` on the `helm upgrade`
+of `.github/workflows/deploy.yml`, which does not set it today. The comma between the two ranges is escaped with `\`
+because Helm splits `--set` values on commas.
 
 While it is empty Keycloak trusts the headers from any peer that can reach it, which the Keycloak
 NetworkPolicy limits to the ingress controller. The render fails on an entry that is not an IP address or CIDR
