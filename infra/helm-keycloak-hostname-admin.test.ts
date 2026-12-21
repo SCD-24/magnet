@@ -144,9 +144,15 @@ describe('static wiring (no helm needed)', () => {
 });
 
 describe.skipIf(!helmAvailable && !helmRequired)('rendered chart (needs helm)', () => {
-  it('renders nothing for the hostname settings by default (SaaS, self-host, no values)', () => {
-    for (const args of [SAAS, SELFHOST]) {
-      expect(hostnameMap(docs(args))).toBeUndefined();
+  it('renders only the public KC_HOSTNAME by default on SaaS and self-host with an ingress host', () => {
+    for (const [args, url] of [
+      [SAAS, 'https://app.magnet.example/auth'],
+      [SELFHOST, 'https://app.example.com/auth'],
+    ] as const) {
+      expect(hostnameMap(docs(args))?.data).toEqual({
+        KC_HOSTNAME: url,
+        KC_HOSTNAME_BACKCHANNEL_DYNAMIC: 'true',
+      });
     }
   });
 

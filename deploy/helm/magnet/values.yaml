@@ -158,6 +158,7 @@ keycloak:
   enabled: true
   externalUrl: ''
   hostnameAdmin: ''
+  proxyTrustedAddresses: ''
   fullnameOverride: 'keycloak'
   image:
     tag: '26.8.2'
