@@ -230,6 +230,36 @@ suite('deploy/uninstall.sh', () => {
       assert.equal(rs.status, 0, rs.stderr);
       assert.doesNotMatch(rs.stderr, /warning: COMPOSE_PROJECT_NAME/);
     });
+    test('--purge refuses an environment project that .env does not name, before docker runs', () => {
+      const inst = makeInstall();
+      inst.env.COMPOSE_PROJECT_NAME = 'shell';
+      const r = run(inst, ['--purge', '--no-backup', '--confirm-domain', DOMAIN]);
+      assert.equal(r.status, 1, r.stdout + r.stderr);
+      assert.match(r.stderr, /--purge would delete the volumes of project 'shell'/);
+      assert.match(r.stderr, /unset COMPOSE_PROJECT_NAME/);
+      assert.equal(calls(inst).length, 0);
+      assertIntact(inst);
+      assert.ok(existsSync(join(inst.repo, '.env')));
+    });
+    test('--purge accepts the environment project when .env names the same one', () => {
+      const inst = makeInstall();
+      const dir = join(inst.state, 'volumes');
+      for (const v of readdirSync(dir)) {
+        if (v.startsWith('p_') && PROJECT_VOLUMES.includes(v.slice(2)))
+          renameSync(join(dir, v), join(dir, v.replace(/^p_/, 'zed_')));
+      }
+      envProject(inst, 'zed');
+      inst.env.COMPOSE_PROJECT_NAME = 'zed';
+      const r = run(inst, ['--purge', '--no-backup', '--confirm-domain', DOMAIN]);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.deepEqual(
+        calls(inst)
+          .filter((c) => /^volume rm/.test(c))
+          .sort(),
+        PROJECT_VOLUMES.map((v) => `volume rm -- zed_${v}`).sort(),
+      );
+      assert.deepEqual(volumes(inst), [...OTHERS].sort());
+    });
     test('an environment value that differs from .env is refused before docker compose runs', () => {
       const inst = makeInstall();
       envProject(inst, 'zed');
