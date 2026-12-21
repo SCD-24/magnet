@@ -53,6 +53,8 @@ export interface FakeDb {
       }
     | undefined;
   raise?: Error | undefined;
+  activity?: Record<string, unknown>[] | undefined;
+  routines?: Record<string, string> | undefined;
 }
 
 export function row(userId: string, over: Partial<UserSecretRow>): UserSecretRow {
@@ -157,6 +159,18 @@ export function fakePool(db: FakeDb): pg.Pool {
       if (sql.includes('computer.secrets_placement'))
         return answer(db.placement ? [db.placement] : []);
       if (sql.includes('runtime.user_secret_generation_seq')) return nextGeneration();
+      if (sql.includes('event_log.secret_unattended_activity')) {
+        activityCalls.push(p);
+        return answer(db.activity ?? []);
+      }
+      if (sql.includes('scheduling.routine_names')) {
+        const ids = p[0] as string[];
+        return answer(
+          ids
+            .filter((id) => db.routines?.[id] !== undefined)
+            .map((id) => ({ id, name: db.routines?.[id] })),
+        );
+      }
       if (!sql.includes('runtime.user_secret')) return Promise.resolve(NONE);
       if (sql.startsWith('INSERT')) return insertRow(db, p);
       if (sql.startsWith('UPDATE')) return updateRow(db, sql, p);
@@ -175,6 +189,7 @@ export function fakePool(db: FakeDb): pg.Pool {
 
 export const db: FakeDb = { rows: [] };
 export const queries: string[] = [];
+export const activityCalls: unknown[][] = [];
 type GatewayRequest = { routes: unknown[] } & Record<string, unknown>;
 type GatewayStub = Mock<(req: GatewayRequest, opts?: { timeoutMs?: number }) => Promise<unknown>>;
 export const putSecret: GatewayStub = vi.fn();
@@ -256,6 +271,9 @@ export function useSecretsHarness(): void {
     getPublicValues.mockReset().mockResolvedValue({ values: [] });
     db.raise = undefined;
     db.placement = undefined;
+    db.activity = undefined;
+    db.routines = undefined;
+    activityCalls.length = 0;
     getAgent.mockReset().mockResolvedValue({});
     listAgents
       .mockReset()

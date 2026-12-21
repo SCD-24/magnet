@@ -276,6 +276,10 @@ schemas:
         owner: event_log_owner
         execute: [agent_worker_writer, event_log_owner]
         reason: "The expiresAt of the caller's question.asked event with the given id (null when none), so a retried ask_user call keeps the original expiry; returns one text value, no rows (0242, #972)."
+      'event_log.secret_unattended_activity(text,text,timestamp with time zone,text,integer)':
+        owner: event_log_owner
+        execute: [event_log_owner, platform_api_secrets]
+        reason: "The Settings -> Secrets activity list (#230): the caller's (app.user_id) policy.secret_unattended_window and policy.secret_allow_unattended_changed events of one secret, matched by name and host and bounded by the secret's creation time, newest first, at most 51 rows. Returns host, routine id, the first 8 hex of the action hash, the switch direction and the changing user id; never request_id, tool_ref, task_id, the full hash or any value. platform_api_secrets has no grant on event_log.event (0351)."
       'event_log.thread_event_ids(text,text,integer)':
         owner: event_log_thread_lookup
         execute: [event_log_thread_lookup, platform_api_reader]
@@ -988,6 +992,10 @@ schemas:
           suspended_skip: [INSERT]
           trigger: [INSERT, UPDATE, DELETE]
     securityDefiner:
+      'scheduling.routine_names(text[])':
+        owner: scheduling_owner
+        execute: [platform_api_secrets, scheduling_owner]
+        reason: "The Settings -> Secrets activity list (#230) shows the name of the routine that used a secret: id and name of at most 51 of the caller's (app.user_id) own routines, and nothing else of them. platform_api_secrets has no grant on scheduling.routine (0351)."
       'scheduling.plan_follow_up_ensure(ulid,ulid,text,integer)':
         owner: scheduling_owner
         execute: [runtime_owner, scheduling_owner]

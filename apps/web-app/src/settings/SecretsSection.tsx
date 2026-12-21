@@ -14,6 +14,7 @@ import { SecretAddForm } from './SecretAddForm';
 import { RevokeButton, SecretDeleteButton } from './SecretDeleteButton';
 import { SecretAllowUnattended } from './SecretAllowUnattended';
 import { SecretAskEachTime } from './SecretAskEachTime';
+import { SecretUnattendedLog } from './SecretUnattendedLog';
 import { SecretRoutingEdit } from './SecretRoutingEdit';
 import { SecretHeaderValues } from './SecretHeaderValues';
 import { RoutingFacts, activeAgentIds } from './SecretRoutingFields';
@@ -239,9 +240,26 @@ function SecretFacts({ row, control }: Pick<RowProps, 'row' | 'control'>) {
   );
 }
 
+function CardActions(props: RowProps) {
+  const Actions = props.row.status === 'revoked' ? SecretDeleteButton : RowActions;
+  return (
+    <div className="settings-actions secret-card-actions">
+      <Actions {...props} />
+    </div>
+  );
+}
+
+function UnattendedControls(props: RowProps) {
+  return (
+    <>
+      <SecretAllowUnattended {...props} />
+      <SecretUnattendedLog {...props} />
+    </>
+  );
+}
+
 function SecretCard(props: RowProps) {
   const { row, control } = props;
-  const revoked = row.status === 'revoked';
   return (
     <li className="secret-card" data-status={row.status}>
       <div className="secret-card-head">
@@ -253,14 +271,12 @@ function SecretCard(props: RowProps) {
         where={control.where.phase === 'ready' ? control.where.map[row.id] : undefined}
       />
       <p className="secret-card-host">{row.host}</p>
-      {row.scheme === 'headers' && !revoked && <SecretHeaderValues {...props} />}
+      {row.scheme === 'headers' && row.status !== 'revoked' && <SecretHeaderValues {...props} />}
       <SecretFacts row={row} control={control} />
       <WhereBlock {...props} />
       <SecretAskEachTime {...props} />
-      <SecretAllowUnattended {...props} />
-      <div className="settings-actions secret-card-actions">
-        {revoked ? <SecretDeleteButton {...props} /> : <RowActions {...props} />}
-      </div>
+      <UnattendedControls {...props} />
+      <CardActions {...props} />
     </li>
   );
 }

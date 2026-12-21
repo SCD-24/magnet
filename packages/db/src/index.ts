@@ -1,4 +1,6 @@
 export { migrate, migrationsDir } from './migrate.js';
+export { routineNamesOf, secretUnattendedActivity } from './secret-activity.js';
+export type { SecretActivityQuery, SecretActivityRow } from './secret-activity.js';
 export { createPool, STATEMENT_TIMEOUT_MS } from './pool.js';
 export {
   CURSOR_LOOKBACK_MS,

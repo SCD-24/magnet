@@ -302,3 +302,37 @@ export const SecretSummary = z.object({
   injections: z.array(SecretInjectionSummary),
 });
 export type SecretSummary = z.infer<typeof SecretSummary>;
+
+export const SECRET_ACTIVITY_PAGE = 20;
+export const SECRET_ACTIVITY_MAX_PAGE = 50;
+export const SECRET_ACTIVITY_ROUTINE_NAME_MAX = 60;
+
+const ActivityBase = { id: z.string(), at: z.string() };
+
+export const SecretActivityUsed = z.object({
+  ...ActivityBase,
+  kind: z.literal('used'),
+  host: z.string(),
+  routineName: z.string().nullable(),
+  routineGone: z.boolean(),
+  commandHash: z.string().nullable(),
+});
+
+export const SecretActivityChanged = z.object({
+  ...ActivityBase,
+  kind: z.literal('changed'),
+  to: z.boolean(),
+  byYou: z.boolean(),
+});
+
+export const SecretActivityRow = z.discriminatedUnion('kind', [
+  SecretActivityUsed,
+  SecretActivityChanged,
+]);
+export type SecretActivityRow = z.infer<typeof SecretActivityRow>;
+
+export const SecretActivityPage = z.object({
+  rows: z.array(SecretActivityRow),
+  next: z.string().nullable(),
+});
+export type SecretActivityPage = z.infer<typeof SecretActivityPage>;
