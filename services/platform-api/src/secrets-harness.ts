@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Client } from '@connectrpc/connect';
+import { SYSTEM_USER_ID } from '@magnet/db';
 import type { UserSecretRow } from '@magnet/db';
 import type { Agents, UserSecrets } from '@magnet/guard-proto';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
@@ -16,6 +17,7 @@ export const HTTP_OK = 200;
 export const HTTP_CREATED = 201;
 export const HTTP_NO_CONTENT = 204;
 export const HTTP_BAD_REQUEST = 400;
+export const HTTP_UNAUTHORIZED = 401;
 export const HTTP_FORBIDDEN = 403;
 export const HTTP_NOT_FOUND = 404;
 export const HTTP_CONFLICT = 409;
@@ -149,6 +151,7 @@ export function fakePool(db: FakeDb): pg.Pool {
   const connect = () => {
     let snapshot: UserSecretRow[] = [];
     const query = vi.fn((sql: string, p: unknown[] = []) => {
+      queries.push(sql);
       if (sql === 'BEGIN') snapshot = db.rows.map((r) => ({ ...r }));
       if (sql === 'ROLLBACK') db.rows = snapshot;
       if (sql.includes('computer.secrets_placement'))
@@ -171,6 +174,7 @@ export function fakePool(db: FakeDb): pg.Pool {
 }
 
 export const db: FakeDb = { rows: [] };
+export const queries: string[] = [];
 type GatewayRequest = { routes: unknown[] } & Record<string, unknown>;
 type GatewayStub = Mock<(req: GatewayRequest, opts?: { timeoutMs?: number }) => Promise<unknown>>;
 export const putSecret: GatewayStub = vi.fn();
@@ -198,7 +202,7 @@ export function start(secrets: Client<typeof UserSecrets> | undefined): Promise<
     logger,
     handler: createRoutes({
       verifier,
-      userDirectory: stubDirectory({ a: USER, b: OTHER }, USER),
+      userDirectory: stubDirectory({ a: USER, b: OTHER, sys: SYSTEM_USER_ID }, USER),
       agents,
       pool: fakePool(db),
       userSecrets: secrets,
@@ -220,11 +224,14 @@ export const call = (
   method: string,
   path: string,
   body?: unknown,
-  token = 'good-a',
+  token: string | null = 'good-a',
 ): Promise<Response> =>
   fetch(`${base}${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    headers: {
+      ...(token === null ? {} : { authorization: `Bearer ${token}` }),
+      'content-type': 'application/json',
+    },
     ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
   });
 export const seed = (userId: string, over: Partial<UserSecretRow> = {}): UserSecretRow => {
@@ -241,6 +248,7 @@ export function useSecretsHarness(): void {
   afterAll(() => server.close());
   beforeEach(() => {
     db.rows = [];
+    queries.length = 0;
     logLines.length = 0;
     putSecret.mockReset().mockResolvedValue({});
     deleteSecret.mockReset().mockResolvedValue({});
