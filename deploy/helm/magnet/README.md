@@ -459,7 +459,20 @@ section above).
 `keycloak.proxyTrustedAddresses` (default empty) is a comma-separated list of IPv4 or IPv6 addresses or CIDRs, for
 example `10.42.0.0/16`. Keycloak then honours `X-Forwarded-*` only from those peers. Set it to the pod range of your
 ingress controller: the chart does not know it (it depends on the cluster's CNI), so `values-saas.yaml` leaves it
-empty. While it is empty Keycloak trusts the headers from any peer that can reach it, which the Keycloak
+empty on purpose: that file is provider-neutral and is applied to a cluster whose pod range it cannot read, and a
+wrong range makes Keycloak ignore the `X-Forwarded-*` headers of the real ingress controller. Where
+the pod range comes from for the clusters of `infra/tofu`, read from the code and not checked on a running cluster:
+
+| Provider (`infra/tofu/providers`) | Pods of the Traefik ingress controller get an address from                                                                                     |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `aws` (staging and prod)          | the private subnets of the VPC (VPC CNI): `cidrsubnet(vpc_cidr, 4, i)`, by default `10.20.0.0/20` and `10.20.16.0/20`, or the whole `vpc_cidr` |
+| `gcp`                             | the cluster's pod range, which `ip_allocation_policy {}` lets GKE choose: read it with `gcloud container clusters describe`                    |
+| `hetzner` (k3s)                   | the k3s default cluster CIDR `10.42.0.0/16`, unless the install line sets `--cluster-cidr`                                                     |
+
+Pass it at deploy time, for example `--set-string keycloak.proxyTrustedAddresses=10.20.0.0/16` on the `helm upgrade`
+of `.github/workflows/deploy.yml`, which does not set it today.
+
+While it is empty Keycloak trusts the headers from any peer that can reach it, which the Keycloak
 NetworkPolicy limits to the ingress controller. The render fails on an entry that is not an IP address or CIDR
 (`*`, a host name, a range over 32 or 128 bits, an empty entry). Whether Keycloak 26 honours the variable was read
 in its documentation, not run against a cluster here.
