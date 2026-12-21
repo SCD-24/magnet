@@ -207,12 +207,28 @@ suite('deploy/uninstall.sh', () => {
       assert.equal(run(inst, ['--uninstall']).status, 0);
       assert.deepEqual(projectsSeen(inst), ['project zed']);
     });
-    test('the environment value wins over .env', () => {
+    test('an environment value equal to the one in .env is accepted', () => {
+      const inst = makeInstall();
+      envProject(inst, 'zed');
+      inst.env.COMPOSE_PROJECT_NAME = 'zed';
+      assert.equal(run(inst, ['--uninstall']).status, 0);
+      assert.deepEqual(projectsSeen(inst), ['project zed']);
+    });
+    test('an environment value that differs from .env is refused before docker compose runs', () => {
       const inst = makeInstall();
       envProject(inst, 'zed');
       inst.env.COMPOSE_PROJECT_NAME = 'shell';
-      assert.equal(run(inst, ['--uninstall']).status, 0);
-      assert.deepEqual(projectsSeen(inst), ['project shell']);
+      for (const mode of [
+        ['--uninstall'],
+        ['--purge', '--no-backup', '--confirm-domain', DOMAIN],
+      ]) {
+        const r = run(inst, mode);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /'shell' in the environment but 'zed'/);
+        assert.match(r.stderr, /unset COMPOSE_PROJECT_NAME/);
+      }
+      assert.equal(calls(inst).length, 0);
+      assertIntact(inst);
     });
     test('a bad project name is refused before docker compose runs', () => {
       const inst = makeInstall();

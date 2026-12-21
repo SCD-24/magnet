@@ -447,7 +447,20 @@ describe('deploy/backup/reapply-erasures.sh --store computer', () => {
     assert.deepEqual(projectsSeen(inst), ['project quoted_x']);
   });
 
-  test('the environment value wins over .env', () => {
+  test('an environment value equal to the one in .env is accepted', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    writeFileSync(join(inst.repo, '.env'), 'COMPOSE_PROJECT_NAME=fromenv\n');
+    const r = runWith(inst, {
+      ...inst.env,
+      COMPOSE_PROJECT_NAME: 'fromenv',
+      FAKE_VOLUME: 'fromenv_computer-runtime-state',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(projectsSeen(inst), ['project fromenv']);
+  });
+
+  test('an environment value that differs from .env is refused before any helper runs', () => {
     const a = uidOf('sub-a');
     const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
     writeFileSync(join(inst.repo, '.env'), 'COMPOSE_PROJECT_NAME=fromenv\n');
@@ -456,9 +469,11 @@ describe('deploy/backup/reapply-erasures.sh --store computer', () => {
       COMPOSE_PROJECT_NAME: 'shell',
       FAKE_VOLUME: 'shell_computer-runtime-state',
     });
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(projectsSeen(inst), ['project shell']);
-    assert.doesNotMatch(readFileSync(join(inst.state, 'calls.log'), 'utf8'), /fromenv/);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /'shell' in the environment but 'fromenv'/);
+    assert.match(r.stderr, /unset COMPOSE_PROJECT_NAME/);
+    noHelper(inst, 'project mismatch');
+    assert.deepEqual(vms(inst), [vmId(1)]);
   });
 
   test('with neither, the lowercased directory name is used', () => {
