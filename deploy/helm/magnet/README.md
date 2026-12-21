@@ -440,16 +440,29 @@ is yours to restrict.
 
 ## Keycloak admin console URL (`--hostname-admin`, #933)
 
-Opt-in: `keycloak.hostnameAdmin` (default empty, nothing changes). Set it to a non-public URL, normally
-`http://localhost:8080/auth` (the `kubectl -n <ns> port-forward svc/keycloak-http 8080:80` of the section above). The
-chart then renders `ConfigMap/magnet-keycloak-hostname` (`templates/keycloak-hostname-configmap.yaml`) that the
-Keycloak subchart reads through `extraEnvFrom` (optional reference):
+The chart renders `ConfigMap/magnet-keycloak-hostname` (`templates/keycloak-hostname-configmap.yaml`) that the
+Keycloak subchart reads through `extraEnvFrom` (optional reference). It renders whenever Keycloak is enabled and a
+public URL is known (`keycloak.externalUrl`, else the ingress host), so Keycloak builds its issuer and e-mail links
+from that URL only, not from the `Host` header (#231). With no public URL, no `keycloak.hostnameAdmin` and no
+`keycloak.proxyTrustedAddresses` nothing is rendered and Keycloak resolves the host dynamically as before (for example
+a self-host install without an ingress). `keycloak.hostnameAdmin` is opt-in (default empty): set it to a non-public
+URL, normally `http://localhost:8080/auth` (the `kubectl -n <ns> port-forward svc/keycloak-http 8080:80` of the
+section above).
 
 | Variable                          | Value                                                                                       |
 | --------------------------------- | ------------------------------------------------------------------------------------------- |
 | `KC_HOSTNAME`                     | the public URL incl. `/auth`: `keycloak.externalUrl`, else `<scheme>://<ingress.host>/auth` |
-| `KC_HOSTNAME_ADMIN`               | `keycloak.hostnameAdmin`                                                                    |
+| `KC_HOSTNAME_ADMIN`               | `keycloak.hostnameAdmin`, only when set                                                     |
 | `KC_HOSTNAME_BACKCHANNEL_DYNAMIC` | `true`, so the services keep calling `http://keycloak-http/auth` in the cluster             |
+| `KC_PROXY_TRUSTED_ADDRESSES`      | `keycloak.proxyTrustedAddresses`, only when set                                             |
+
+`keycloak.proxyTrustedAddresses` (default empty) is a comma-separated list of IPv4 or IPv6 addresses or CIDRs, for
+example `10.42.0.0/16`. Keycloak then honours `X-Forwarded-*` only from those peers. Set it to the pod range of your
+ingress controller: the chart does not know it (it depends on the cluster's CNI), so `values-saas.yaml` leaves it
+empty. While it is empty Keycloak trusts the headers from any peer that can reach it, which the Keycloak
+NetworkPolicy limits to the ingress controller. The render fails on an entry that is not an IP address or CIDR
+(`*`, a host name, a range over 32 or 128 bits, an empty entry). Whether Keycloak 26 honours the variable was read
+in its documentation, not run against a cluster here.
 
 Keycloak 26 (hostname v2) then advertises the admin console and Admin REST API (`adminBaseUrl`, the console's
 redirect and logout URLs) on the admin URL, and the public URL for everything else. The render fails when the admin

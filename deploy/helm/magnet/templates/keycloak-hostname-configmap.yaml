@@ -1,14 +1,18 @@
 {{- /*
-Keycloak hostname settings (#933): serve the admin console on a separate, non-public URL. Opt-in:
-keycloak.hostnameAdmin (default empty = nothing rendered, Keycloak keeps its dynamic hostname).
+Keycloak hostname and proxy settings (#933, #231). Rendered whenever Keycloak is enabled and a public URL is known
+(keycloak.externalUrl, else the ingress host), or keycloak.hostnameAdmin or keycloak.proxyTrustedAddresses is set.
+With none of them nothing is rendered and Keycloak keeps its dynamic hostname. keycloak.hostnameAdmin (default empty)
+serves the admin console on a separate, non-public URL.
 
 Keycloak 26 (hostname v2) accepts KC_HOSTNAME_ADMIN only together with a full-URL KC_HOSTNAME. The public URL is
 known here (keycloak.externalUrl, else the ingress host), not in the keycloakx subchart's values, so the settings
 live in this ConfigMap and the subchart reads it through extraEnvFrom (values.base.yaml; optional).
 
   KC_HOSTNAME                      the public Keycloak URL, including /auth
-  KC_HOSTNAME_ADMIN                keycloak.hostnameAdmin, e.g. http://localhost:8080/auth (the port-forward)
+  KC_HOSTNAME_ADMIN                keycloak.hostnameAdmin, e.g. http://localhost:8080/auth (the port-forward); only when set
   KC_HOSTNAME_BACKCHANNEL_DYNAMIC  true: in-cluster callers keep using http://keycloak-http/auth
+  KC_PROXY_TRUSTED_ADDRESSES       keycloak.proxyTrustedAddresses: X-Forwarded-* is honoured only from these IPs/CIDRs;
+                                   only when set
 
 This is NOT an access control: Keycloak still answers /auth/admin on the public URL if a request reaches it (the
 Keycloak docs say so). The ingress allow-list (#930) and the NetworkPolicy (#933) keep it off the internet.
@@ -17,7 +21,8 @@ see the README. Pods read this ConfigMap at start: restart the Keycloak Stateful
 */ -}}
 {{- $kc := default dict .Values.keycloak }}
 {{- $admin := trimSuffix "/" (default "" $kc.hostnameAdmin) }}
-{{- if and $kc.enabled $admin }}
+{{- $trusted := trim (default "" $kc.proxyTrustedAddresses) }}
+{{- if $kc.enabled }}
 {{- $ingress := default dict .Values.ingress }}
 {{- $tls := default dict $ingress.tls }}
 {{- $public := "" }}
@@ -26,15 +31,16 @@ see the README. Pods read this ConfigMap at start: restart the Keycloak Stateful
 {{- else if and $ingress.enabled $ingress.host }}
 {{- $public = printf "%s://%s/auth" (ternary "https" "http" (default false $tls.enabled)) $ingress.host }}
 {{- end }}
+{{- $urlRe := "^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[^?#\\s@]*)?$" }}
+{{- if and $public (not (regexMatch $urlRe (lower $public))) }}
+{{- fail (printf "the public Keycloak URL %q (keycloak.externalUrl) must be a full http(s) URL with a DNS name or IPv4 host, no credentials, query or fragment, because it becomes KC_HOSTNAME (#933)." $public) }}
+{{- end }}
+{{- if $admin }}
 {{- if not $public }}
 {{- fail "keycloak.hostnameAdmin needs a full public URL for KC_HOSTNAME: set keycloak.externalUrl, or enable the ingress with a host (#933)." }}
 {{- end }}
-{{- $urlRe := "^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[^?#\\s@]*)?$" }}
 {{- if not (regexMatch $urlRe (lower $admin)) }}
 {{- fail (printf "keycloak.hostnameAdmin must be a full http(s) URL with a DNS name or IPv4 host, no credentials, query or fragment (for example http://localhost:8080/auth), got %q (#933)." $admin) }}
-{{- end }}
-{{- if not (regexMatch $urlRe (lower $public)) }}
-{{- fail (printf "the public Keycloak URL %q (keycloak.externalUrl) must be a full http(s) URL with a DNS name or IPv4 host, no credentials, query or fragment, because it becomes KC_HOSTNAME (#933)." $public) }}
 {{- end }}
 {{- $relPath := trimSuffix "/" (default "" (dig "http" "relativePath" "" $kc)) }}
 {{- $adminPath := trimSuffix "/" (regexReplaceAll "^https?://[^/]+" (lower $admin) "") }}
@@ -57,6 +63,19 @@ see the README. Pods read this ConfigMap at start: restart the Keycloak Stateful
 {{- fail (printf "keycloak.hostnameAdmin host %q is also a public host of this release (ingress host or keycloak.externalUrl): the admin console would be served on a public hostname (#933)." $adminHost) }}
 {{- end }}
 {{- end }}
+{{- end }}
+{{- if $trusted }}
+{{- $v4 := "(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])" }}
+{{- $v4Re := printf "^(%s\\.){3}%s(/(3[0-2]|[12]?[0-9]))?$" $v4 $v4 }}
+{{- $v6Re := "^[0-9a-fA-F:.]*:[0-9a-fA-F:.]*:[0-9a-fA-F:.]*(/(12[0-8]|1[01][0-9]|[1-9]?[0-9]))?$" }}
+{{- range $entry := splitList "," $trusted }}
+{{- $e := trim $entry }}
+{{- if not (or (regexMatch $v4Re $e) (regexMatch $v6Re $e)) }}
+{{- fail (printf "keycloak.proxyTrustedAddresses must be a comma-separated list of IPv4 or IPv6 addresses or CIDRs (for example 10.42.0.0/16), got the entry %q (#231)." $e) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if or $public $admin $trusted }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -64,7 +83,15 @@ metadata:
   labels:
     {{- include "magnet.labels" . | nindent 4 }}
 data:
+  {{- if $public }}
   KC_HOSTNAME: {{ $public | quote }}
-  KC_HOSTNAME_ADMIN: {{ $admin | quote }}
   KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+  {{- end }}
+  {{- if $admin }}
+  KC_HOSTNAME_ADMIN: {{ $admin | quote }}
+  {{- end }}
+  {{- if $trusted }}
+  KC_PROXY_TRUSTED_ADDRESSES: {{ $trusted | quote }}
+  {{- end }}
+{{- end }}
 {{- end }}
