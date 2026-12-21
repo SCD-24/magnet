@@ -928,3 +928,55 @@
 .where-lines[hidden] {
   display: none;
 }
+
+.secret-activity {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.secret-activity-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.secret-activity-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--color-border-subtle);
+  font-size: var(--font-size-label);
+}
+
+.secret-activity-text {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.secret-activity-hash {
+  color: var(--color-text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.secret-activity-time {
+  flex: none;
+  color: var(--color-text-2);
+  white-space: nowrap;
+}
+
+@media (max-width: 639px) {
+  .secret-activity-row {
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+
+  .secret-activity-time {
+    white-space: normal;
+  }
+}

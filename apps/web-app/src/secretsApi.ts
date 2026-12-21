@@ -1,5 +1,6 @@
 import type {
   CreateSecretRequest,
+  SecretActivityPage,
   SecretScheme,
   SecretStatus,
   SecretSummary,
@@ -33,6 +34,11 @@ export interface SecretsQuery {
   taskId?: string;
 }
 
+export interface SecretActivityQuery {
+  before?: string;
+  limit?: number;
+}
+
 export const MIN_SECRET_HEADERS = 2;
 export const MAX_SECRET_HEADERS = 4;
 export const MIN_SECRET_VALUE_LENGTH = 8;
@@ -51,6 +57,7 @@ export interface SecretsApi {
   updateRouting(id: string, body: UpdateSecretRoutingRequest): Promise<SecretSummary>;
   setValue(id: string, value: SecretEntry): Promise<SecretSummary>;
   publicValues(id: string): Promise<PublicSecretValue[]>;
+  unattendedActivity?(id: string, query?: SecretActivityQuery): Promise<SecretActivityPage>;
   revoke(id: string): Promise<void>;
   deleteRecord(id: string): Promise<void>;
 }
@@ -71,6 +78,8 @@ export function secretsApi(config: ApiConfig): SecretsApi {
       send<{ values: PublicSecretValue[] }>(config, `${one(id)}/public-values`).then(
         (answer) => answer.values,
       ),
+    unattendedActivity: (id, query = {}) =>
+      send<SecretActivityPage>(config, withQuery(`${one(id)}/unattended-activity`, query)),
     revoke: (id) => send<void>(config, one(id), undefined, 'DELETE'),
     deleteRecord: (id) => send<void>(config, `${one(id)}/record`, undefined, 'DELETE'),
   };

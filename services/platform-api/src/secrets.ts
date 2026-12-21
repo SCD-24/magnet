@@ -25,6 +25,12 @@ import {
 import type { Refusal } from './secrets-gateway.js';
 import { holdsBoth, turnsAskOff, turnsUnattendedOn } from './secrets-patch-rules.js';
 import { putSecretOrClean, replaceValue } from './secrets-value.js';
+import {
+  parseActivityQuery,
+  readActivity,
+  refuseActivityQuery,
+  sendActivity,
+} from './secrets-activity.js';
 import { readWhere, sendWhere } from './secrets-where.js';
 import {
   canonicalPrefixes,
@@ -47,6 +53,7 @@ export const SECRET_PUBLIC_VALUES_PATH = /^\/v1\/secrets\/([^/]+)\/public-values
 export const SECRET_PATH = /^\/v1\/secrets\/([^/]+)$/;
 export const SECRET_ROUTING_PATH = /^\/v1\/secrets\/([^/]+)\/routing$/;
 export const SECRET_RECORD_PATH = /^\/v1\/secrets\/([^/]+)\/record$/;
+export const SECRET_ACTIVITY_PATH = /^\/v1\/secrets\/([^/]+)\/unattended-activity$/;
 
 export interface SecretsDeps {
   pool: pg.Pool;
@@ -83,7 +90,9 @@ export function isSecretsRoute(method: string | undefined, path: string): boolea
   if (path === SECRETS_WHERE_PATH) return method === 'GET';
   if (SECRET_VALUE_PATH.test(path)) return method === 'PUT';
   if (SECRET_ROUTING_PATH.test(path)) return method === 'PATCH';
-  if (SECRET_PUBLIC_VALUES_PATH.test(path)) return method === 'GET';
+  if (SECRET_PUBLIC_VALUES_PATH.test(path) || SECRET_ACTIVITY_PATH.test(path)) {
+    return method === 'GET';
+  }
   return (SECRET_PATH.test(path) || SECRET_RECORD_PATH.test(path)) && method === 'DELETE';
 }
 
@@ -231,6 +240,19 @@ async function getValues(c: Ctx, id: string): Promise<void> {
   }
 }
 
+async function getActivity(c: Ctx, id: string): Promise<void> {
+  if (!UUID.test(id)) return refuse(c.res, 'unknown');
+  const query = parseActivityQuery(new URL(c.req.url ?? '/', BASE).searchParams);
+  if (query === undefined) return refuseActivityQuery(c.res);
+  const read = async (client: pg.PoolClient) => {
+    const row = await getUserSecret(client, c.userId, id);
+    return row === null ? null : readActivity(client, row, query);
+  };
+  const page = await inUser(c, read);
+  if (page === null) return refuse(c.res, 'unknown');
+  sendActivity(c.res, page);
+}
+
 async function patchRow(
   client: pg.PoolClient,
   grpc: Client<typeof UserSecrets>,
@@ -313,6 +335,18 @@ async function deleteRecord(c: Ctx, id: string): Promise<void> {
   c.res.writeHead(HTTP_NO_CONTENT).end();
 }
 
+function dispatchReads(c: Ctx, path: string): Promise<void> | null {
+  const activityId = SECRET_ACTIVITY_PATH.exec(path)?.[1];
+  if (activityId !== undefined) return getActivity(c, activityId);
+  const publicId = SECRET_PUBLIC_VALUES_PATH.exec(path)?.[1];
+  return publicId === undefined ? null : getValues(c, publicId);
+}
+
+function getWhere(c: Ctx): Promise<void> {
+  const read = () => inUser(c, (cl) => readWhere(cl, c.userId));
+  return sendWhere(c.res, read, c.deps.agents, c.userId);
+}
+
 export function dispatchSecrets(
   deps: SecretsDeps,
   userId: string,
@@ -324,16 +358,14 @@ export function dispatchSecrets(
   if (!isSecretsRoute(req.method, path)) return null;
   const c = { deps, userId, req, res };
   if (path === SECRETS_PATH) return req.method === 'GET' ? listSecrets(c) : createSecret(c);
-  if (path === SECRETS_WHERE_PATH) {
-    return sendWhere(res, () => inUser(c, (cl) => readWhere(cl, userId)), deps.agents, userId);
-  }
+  if (path === SECRETS_WHERE_PATH) return getWhere(c);
   const recordId = SECRET_RECORD_PATH.exec(path)?.[1];
   if (recordId !== undefined) return deleteRecord(c, recordId);
   const routingId = SECRET_ROUTING_PATH.exec(path)?.[1];
   if (routingId !== undefined) return patchRouting(c, routingId, stepUp);
   const valueId = SECRET_VALUE_PATH.exec(path)?.[1];
   if (valueId !== undefined) return putValue(c, valueId);
-  const publicId = SECRET_PUBLIC_VALUES_PATH.exec(path)?.[1];
-  if (publicId !== undefined) return getValues(c, publicId);
+  const readOnly = dispatchReads(c, path);
+  if (readOnly !== null) return readOnly;
   return revokeSecret(c, SECRET_PATH.exec(path)?.[1] ?? '');
 }
