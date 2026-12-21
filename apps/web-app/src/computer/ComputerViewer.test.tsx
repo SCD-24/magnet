@@ -74,3 +74,42 @@ describe('ComputerViewer title', () => {
     expect(screen.getByText("Computer · You're in control")).toBeInTheDocument();
   });
 });
+
+describe('ComputerViewer empty-view hint', () => {
+  const host = document.createElement('div');
+  const viewer = (driving: boolean, handle?: string) => (
+    <ComputerViewer
+      host={host}
+      onClose={jest.fn()}
+      driving={driving}
+      {...(handle ? { handle } : {})}
+    />
+  );
+
+  it('names the agent below the frame when view only, and describes the frame', () => {
+    render(viewer(false, '@glenn-research'));
+    const line = screen.getByText('A black view means @glenn-research has no window open yet.');
+    const frame = document.querySelector('.computer-frame');
+    expect(frame?.nextElementSibling).toBe(line);
+    expect(frame).toHaveAttribute('aria-describedby', line.id);
+    expect(line).toHaveClass('settings-help', 'computer-black-hint');
+    expect(
+      screen.getByRole('img', {
+        description: 'A black view means @glenn-research has no window open yet.',
+      }),
+    ).toBe(frame);
+  });
+
+  it('says the agent without a handle', () => {
+    render(viewer(false));
+    expect(
+      screen.getByText('A black view means the agent has no window open yet.'),
+    ).toBeInTheDocument();
+  });
+
+  it('is hidden while the user drives', () => {
+    render(viewer(true, '@glenn-research'));
+    expect(screen.queryByText(/A black view means/)).not.toBeInTheDocument();
+    expect(document.querySelector('.computer-frame')).not.toHaveAttribute('aria-describedby');
+  });
+});

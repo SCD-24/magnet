@@ -7,6 +7,7 @@ export interface LiveViewProps {
   owner?: string;
   interactive?: boolean;
   connecting?: boolean;
+  describedBy?: string;
 }
 
 function useAdopt(host: HTMLElement) {
@@ -69,6 +70,7 @@ export function LiveView(props: LiveViewProps) {
       data-interactive={interactive ? 'true' : 'false'}
       role={interactive ? 'application' : 'img'}
       aria-label={frameLabel({ ...props, interactive })}
+      aria-describedby={props.describedBy}
       tabIndex={interactive ? 0 : undefined}
     >
       <div className="computer-frame-mount" ref={mount} />
@@ -77,5 +79,13 @@ export function LiveView(props: LiveViewProps) {
         <ChipText owner={props.owner} interactive={interactive} connecting={connecting} />
       </span>
     </div>
+  );
+}
+
+export function EmptyViewHint({ owner, id }: { owner: string | undefined; id: string }) {
+  return (
+    <p className="settings-help computer-black-hint" id={id}>
+      {`A black view means ${owner ?? 'the agent'} has no window open yet.`}
+    </p>
   );
 }

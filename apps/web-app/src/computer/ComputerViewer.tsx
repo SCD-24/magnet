@@ -1,6 +1,6 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { trapTab } from '../a11y/focusTrap';
-import { LiveView } from './LiveView';
+import { EmptyViewHint, LiveView } from './LiveView';
 import { focusHandBack } from './useComputerSession';
 
 export interface ComputerViewerProps {
@@ -80,9 +80,10 @@ interface FrameProps {
   host: HTMLElement;
   handle: string | undefined;
   driving: boolean;
+  hintId: string;
 }
 
-function ExpandedFrame({ host, handle, driving }: FrameProps) {
+function ExpandedFrame({ host, handle, driving, hintId }: FrameProps) {
   return (
     <LiveView
       host={host}
@@ -90,6 +91,7 @@ function ExpandedFrame({ host, handle, driving }: FrameProps) {
       handle={handle ?? 'The agent'}
       {...(handle ? { owner: handle } : {})}
       interactive={driving}
+      {...(driving ? {} : { describedBy: hintId })}
     />
   );
 }
@@ -98,6 +100,7 @@ export function ComputerViewer(props: ComputerViewerProps) {
   const { host, onClose, handle, driving = false, banner } = props;
   const dialog = useRef<HTMLDivElement>(null);
   const close = useRef<HTMLButtonElement>(null);
+  const hintId = useId();
   useViewerKeys({ dialog, close, onClose, driving, keepsEscape: () => keeps(driving, host) });
   return (
     <div className="computer-viewer-backdrop">
@@ -110,7 +113,8 @@ export function ComputerViewer(props: ComputerViewerProps) {
       >
         <ViewerHead title={computerCaption(driving, handle)} close={close} onClose={onClose} />
         {banner}
-        <ExpandedFrame host={host} handle={handle} driving={driving} />
+        <ExpandedFrame host={host} handle={handle} driving={driving} hintId={hintId} />
+        {!driving && <EmptyViewHint owner={handle} id={hintId} />}
       </div>
     </div>
   );
