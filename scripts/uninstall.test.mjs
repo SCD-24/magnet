@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   symlinkSync,
   utimesSync,
@@ -186,6 +187,59 @@ suite('deploy/uninstall.sh', () => {
       assert.match(r.stdout, /\.env/);
       assert.match(r.stdout, /TLS directory/);
       assert.match(r.stdout, /deploy\/rendered and \.agent-vm-image/);
+    });
+    const projectsSeen = (inst) =>
+      existsSync(join(inst.state, 'projects.log'))
+        ? readFileSync(join(inst.state, 'projects.log'), 'utf8').split('\n').filter(Boolean)
+        : [];
+    const envProject = (inst, name) => {
+      appendFileSync(join(inst.repo, '.env'), `COMPOSE_PROJECT_NAME=${name}\n`);
+      delete inst.env.COMPOSE_PROJECT_NAME;
+    };
+    test('passes the Compose project to docker compose with -p', () => {
+      const inst = makeInstall();
+      assert.equal(run(inst, ['--uninstall']).status, 0);
+      assert.deepEqual(projectsSeen(inst), ['project p']);
+    });
+    test('takes the Compose project from .env when the environment has none', () => {
+      const inst = makeInstall();
+      envProject(inst, 'zed');
+      assert.equal(run(inst, ['--uninstall']).status, 0);
+      assert.deepEqual(projectsSeen(inst), ['project zed']);
+    });
+    test('the environment value wins over .env', () => {
+      const inst = makeInstall();
+      envProject(inst, 'zed');
+      inst.env.COMPOSE_PROJECT_NAME = 'shell';
+      assert.equal(run(inst, ['--uninstall']).status, 0);
+      assert.deepEqual(projectsSeen(inst), ['project shell']);
+    });
+    test('a bad project name is refused before docker compose runs', () => {
+      const inst = makeInstall();
+      envProject(inst, 'Bad Name');
+      for (const mode of [
+        ['--uninstall'],
+        ['--purge', '--no-backup', '--confirm-domain', DOMAIN],
+      ]) {
+        const r = run(inst, mode);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /not a plain name/);
+      }
+      assert.equal(calls(inst).length, 0);
+      assertIntact(inst);
+    });
+    test('--purge deletes the volumes of the project named in .env', () => {
+      const inst = makeInstall();
+      const dir = join(inst.state, 'volumes');
+      for (const v of readdirSync(dir)) {
+        if (v.startsWith('p_') && PROJECT_VOLUMES.includes(v.slice(2)))
+          renameSync(join(dir, v), join(dir, v.replace(/^p_/, 'zed_')));
+      }
+      envProject(inst, 'zed');
+      const r = run(inst, ['--purge', '--no-backup', '--confirm-domain', DOMAIN]);
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.deepEqual(volumes(inst), [...OTHERS].sort());
+      assert.deepEqual(projectsSeen(inst), ['project zed', 'project zed']);
     });
     test('refuses purge options, and an install with no .env', () => {
       const inst = makeInstall();

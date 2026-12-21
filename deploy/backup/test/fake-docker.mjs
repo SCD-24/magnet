@@ -14,6 +14,12 @@ import { dirname, join } from 'node:path';
 
 const state = process.env.FAKE_DOCKER_STATE;
 const args = process.argv.slice(2);
+if (args[0] === 'compose') {
+  while (['--env-file', '-f', '-p'].includes(args[1])) {
+    if (args[1] === '-p') appendFileSync(join(state, 'projects.log'), `project ${args[2]}\n`);
+    args.splice(1, 2);
+  }
+}
 appendFileSync(join(state, 'calls.log'), `${args.join(' ')}\n`);
 
 if (args[0] === 'volume' && args[1] === 'ls') {

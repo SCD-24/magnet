@@ -1491,6 +1491,48 @@ suite('backup.sh and restore.sh', () => {
     );
   });
 
+  const projectsSeen = (inst) =>
+    existsSync(join(inst.state, 'projects.log'))
+      ? readFileSync(join(inst.state, 'projects.log'), 'utf8').split('\n').filter(Boolean)
+      : [];
+
+  test('backup.sh passes its Compose project to every docker compose call', () => {
+    const inst = makeInstall(base, 'proj-p-backup');
+    seed(inst);
+    renameProject(inst, 'zed');
+    envProject(inst, 'zed');
+    inst.env.FAKE_DOCKER_RUNNING = '1';
+    const r = sh(inst, 'backup.sh', ['--out', join(inst.dir, 'out'), '--recipient', pub]);
+    assert.equal(r.status, 0, r.stderr);
+    const compose = calls(inst).filter((c) => c.startsWith('compose '));
+    assert.deepEqual(
+      compose.map((c) => c.split(' ')[1]),
+      ['ps', 'stop', 'start'],
+    );
+    assert.deepEqual(projectsSeen(inst), ['project zed', 'project zed', 'project zed']);
+  });
+
+  test('restore.sh checks that the stack is stopped in the project of the .env in the checkout', () => {
+    const archive = archiveWithProject('proj-run-src', 'zed');
+    const dst = makeInstall(base, 'proj-run-dst');
+    envProject(dst, 'old');
+    const r = restoreArchive(dst, archive);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(projectsSeen(dst).slice(0, 1), ['project old']);
+    assert.deepEqual(projectsSeen(dst).slice(-1), ['project zed']);
+  });
+
+  test('restore.sh refuses while the stack of the project in .env is running', () => {
+    const archive = archiveWithProject('proj-run2-src', 'zed');
+    const dst = makeInstall(base, 'proj-run2-dst');
+    envProject(dst, 'old');
+    dst.env.FAKE_DOCKER_RUNNING = '1';
+    const r = restoreArchive(dst, archive);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /stack is running; stop it first \(docker compose -p old stop\)/);
+    assert.deepEqual(createdVolumes(dst), []);
+  });
+
   const archiveWithProject = (name, project) => {
     const src = makeInstall(base, name);
     seed(src);

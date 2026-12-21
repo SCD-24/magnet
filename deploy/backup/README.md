@@ -555,7 +555,7 @@ output, `docker volume rm` of volumes in use, root-owned files in the TLS direct
 
 ## Limits
 
-- The project name is taken from `COMPOSE_PROJECT_NAME` in the environment, then in `.env`, then the repository directory name, like `install.sh` does (`backup.sh`, `restore.sh` and `reapply-erasures.sh --store computer` share one rule; `restore.sh` reads the `.env` inside the archive, the one it installs, never the one already in the checkout); set `COMPOSE_PROJECT_NAME` if you use
+- The project name is taken from `COMPOSE_PROJECT_NAME` in the environment, then in `.env`, then the repository directory name, like `install.sh` does (`backup.sh`, `restore.sh`, `reapply-erasures.sh --store computer` and `uninstall.sh` share one rule, and each passes the project to `docker compose` with `-p`; `restore.sh` reads the `.env` inside the archive, the one it installs, never the one already in the checkout, and checks that no stack is running in the project of the `.env` already in the checkout and again in the project of the archive); set `COMPOSE_PROJECT_NAME` if you use
   another one. A missing volume stops the backup before anything is stopped.
 - A restore into a different `MAGNET_TLS_DIR` path works; the paths inside the volumes do not depend on it. Set the path in the restored `.env`; an exported value that differs from it is refused (see Restore).
 - `signup-guard` checks the live `magnet` and `master` realms for open sign-up, and the `magnet-web` client of the `magnet`
