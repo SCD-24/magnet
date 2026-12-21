@@ -22,6 +22,8 @@ interface ChainRow {
   cutoff: Date | null;
   summary: string | null;
   summary_until: Date | null;
+  summary_taint: string[] | null;
+  summary_taint_until: Date | null;
 }
 
 interface Window {
@@ -39,7 +41,7 @@ const SELECT_CHAIN = `WITH RECURSIVE chain (depth, thread_id, cutoff, path) AS (
     WHERE s.agent_id = $2 AND s.parent_cutoff_at IS NOT NULL AND c.depth < $3
       AND s.parent_thread_id::text <> ALL (c.path)
   )
-  SELECT c.thread_id, c.cutoff, s.summary, s.summary_until
+  SELECT c.thread_id, c.cutoff, s.summary, s.summary_until, s.summary_taint, s.summary_taint_until
   FROM chain c LEFT JOIN runtime.thread_state s ON s.thread_id = c.thread_id
   WHERE c.depth = 0 OR s.thread_id IS NULL OR s.agent_id = $2
   ORDER BY c.depth`;
@@ -62,6 +64,12 @@ function frameSummary(summary: string): string {
   return `<${SUMMARY_TAG}>\n${lines}\n</${SUMMARY_TAG}>`;
 }
 
+function summaryLabels(row: ChainRow): string[] {
+  const { summary_taint: labels, summary_until: until, summary_taint_until: labelsUntil } = row;
+  if (!Array.isArray(labels) || !until || !labelsUntil) return [SUMMARY_TAINT];
+  return labelsUntil.getTime() === until.getTime() ? [...labels] : [SUMMARY_TAINT];
+}
+
 function summaryTurn(row: ChainRow, floor: Date | null): TurnRow | undefined {
   const { summary, summary_until: until, cutoff } = row;
   if (!summary || until === null) return undefined;
@@ -72,7 +80,7 @@ function summaryTurn(row: ChainRow, floor: Date | null): TurnRow | undefined {
     role: 'user',
     content,
     created_at: until,
-    taint: [SUMMARY_TAINT],
+    taint: summaryLabels(row),
     taint_complete: false,
     origin: [],
   };

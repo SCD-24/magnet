@@ -19,6 +19,8 @@ interface State {
   agent?: string | null;
   summary?: string;
   until?: Date;
+  labels?: string[];
+  labelsUntil?: Date;
   parent?: string;
   cutoff?: Date;
 }
@@ -64,11 +66,13 @@ describe.skipIf(!hasDb)('selectTurns with thread state (requires DATABASE_URL)',
   async function state(c: pg.PoolClient, thread: string, s: State, owner = user): Promise<void> {
     await c.query(
       `INSERT INTO runtime.thread_state
-         (thread_id, user_id, agent_id, summary, summary_until, parent_thread_id, parent_cutoff_at)
-       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+         (thread_id, user_id, agent_id, summary, summary_until, parent_thread_id, parent_cutoff_at,
+          summary_taint, summary_taint_until)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
       [
         ...[thread, owner, s.agent === undefined ? agent : s.agent],
         ...[s.summary ?? null, s.until ?? null, s.parent ?? null, s.cutoff ?? null],
+        ...[s.labels ?? null, s.labelsUntil ?? null],
       ],
     );
   }
@@ -96,6 +100,20 @@ describe.skipIf(!hasDb)('selectTurns with thread state (requires DATABASE_URL)',
         origin: [],
       });
     }));
+
+  it.each([
+    ['no stored labels', {}, ['web']],
+    ['empty labels for the same summary', { labels: [], labelsUntil: at(2) }, []],
+  ])('serves the summary with %s', (_name, stored, expected) =>
+    scenario(async (c) => {
+      const thread = unique();
+      await turn(c, thread, 1, 'old');
+      await state(c, thread, { summary: 'recap', until: at(2), ...stored });
+      const [first] = await selectTurns(c, agent, thread, 50);
+      expect(first?.taint).toEqual(expected);
+      expect(first?.taint_complete).toBe(false);
+    }),
+  );
 
   it('serves each turn with its taint_complete: true only for a stored true', () =>
     scenario(async (c) => {
