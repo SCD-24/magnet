@@ -51,7 +51,7 @@
 # db/migrations and the backup format number. restore.sh uses it to refuse a restore into a checkout
 # that is older than the database in the backup (migrations only go forward). Not secret.
 #
-#   COMPOSE_PROJECT_NAME    Compose project; default is the repository directory name, as Compose does.
+#   COMPOSE_PROJECT_NAME    Compose project; default is COMPOSE_PROJECT_NAME in .env, then the repository directory name, as install.sh does.
 #   MAGNET_TLS_DIR          TLS directory; default infra/tls/dev under the repository.
 #   MAGNET_BACKUP_IMAGE     image that runs tar (default alpine:3.24, pinned by digest).
 #   Standard Compose variables (COMPOSE_FILE, COMPOSE_ENV_FILES) apply to the stop and start.
@@ -155,7 +155,15 @@ age_args=()
 for r in "${recipients[@]}"; do age_args+=(-r "$r"); done
 for f in "${recipient_files[@]}"; do age_args+=(-R "$f"); done
 
-project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
+compose_project() {
+  local p=${COMPOSE_PROJECT_NAME:-}
+  if [ -z "$p" ] && [ -f "$root/.env" ]; then
+    p=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$root/.env" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
+  fi
+  [ -n "$p" ] || p=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+  printf '%s' "$p"
+}
+project=$(compose_project)
 tls_dir=${MAGNET_TLS_DIR:-infra/tls/dev}
 case "$tls_dir" in /*) ;; *) tls_dir=$root/$tls_dir ;; esac
 

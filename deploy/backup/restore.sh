@@ -125,8 +125,6 @@ else
   echo "restore: WARNING: no erasure ledger at $ledger, so erasures completed after this backup cannot be re-applied. If any account was erased since, erase it again before the service takes traffic (deploy/backup/README.md, \"Erasures and restore\")." >&2
 fi
 
-project=${COMPOSE_PROJECT_NAME:-$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')}
-
 running=$(cd "$root" && docker compose ps --status running -q)
 [ -z "$running" ] || die "the stack is running; stop it first (docker compose stop)"
 
@@ -203,6 +201,16 @@ fi
 envtmp=$(mktemp "$root/.env.restore.XXXXXX")
 age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/repo/.env > "$envtmp"
 [ -s "$envtmp" ] || die "the .env in the archive is empty or not a file. Nothing was changed."
+compose_project() {
+  local p=${COMPOSE_PROJECT_NAME:-} f=$1
+  if [ -z "$p" ] && [ -f "$f" ]; then
+    p=$({ grep -E '^[[:space:]]*(export[[:space:]]+)?COMPOSE_PROJECT_NAME[[:space:]]*[=:]' "$f" || true; } | tail -n 1 | sed -E 's/^[^=:]*[=:][[:space:]]*//; s/[[:space:]]*(#.*)?$//; s/^"(.*)"$/\1/; s/^'"'"'(.*)'"'"'$/\1/')
+  fi
+  [ -n "$p" ] || p=$(basename "$root" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z0-9_-')
+  printf '%s' "$p"
+}
+project=$(compose_project "$envtmp")
+[[ "$project" =~ ^[a-z0-9][a-z0-9_-]*$ ]] || die "the Compose project name '$project' (COMPOSE_PROJECT_NAME or the .env in the archive) is not a plain name (lowercase letters, digits, - and _). Nothing was changed."
 
 # The TLS directory (#1020, R2). Compose reads MAGNET_TLS_DIR from .env, so the TLS files must land where the
 # restored .env points, not where this shell happens to point. An exported MAGNET_TLS_DIR is accepted only when

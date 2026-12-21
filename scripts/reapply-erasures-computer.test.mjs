@@ -43,7 +43,10 @@ case "$1" in
     exec env STATE_ROOT="$FAKE_STATE/state" sh -c "$3" sh "$5" ;;
   compose)
     shift
-    while [ "$1" = --env-file ] || [ "$1" = -f ]; do shift 2; done
+    while [ "$1" = --env-file ] || [ "$1" = -f ] || [ "$1" = -p ]; do
+      [ "$1" != -p ] || echo "project $2" >> "$FAKE_STATE/projects.log"
+      shift 2
+    done
     [ "$1" = ps ] || exit 98
     [ -z "\${FAKE_RUNTIME_UP:-}" ] || echo rt123
     [ -z "\${FAKE_COMPOSE_FAIL:-}" ] || exit 1
@@ -283,13 +286,14 @@ describe('deploy/backup/reapply-erasures.sh --store computer', () => {
     assert.equal(existsSync(note(inst)), false);
   });
 
-  test('a symlinked first-level entry of the state volume is never followed (infosec L1)', () => {
+  test('a symlinked firecracker directory is never followed (infosec L1)', () => {
     const a = uidOf('sub-a');
     const inst = makeInstall({ marker: ['sub-a'] });
     const outside = join(inst.dir, 'outside');
     mkdirSync(join(outside, vmId(1), 'root'), { recursive: true });
     writeFileSync(join(outside, vmId(1), 'root/owner'), a);
-    symlinkSync(outside, join(inst.state, 'state/lp'));
+    rmSync(join(inst.state, 'state/firecracker'), { recursive: true });
+    symlinkSync(outside, join(inst.state, 'state/firecracker'));
     const r = apply(inst);
     assert.equal(r.status, 1, r.stderr);
     assert.match(
@@ -396,6 +400,99 @@ describe('deploy/backup/reapply-erasures.sh --store computer', () => {
     assert.equal(rb.status, 1, rb.stderr);
     noHelper(bad, 'bad project');
     assert.deepEqual(vms(bad), [vmId(1)]);
+  });
+
+  const withoutProject = (inst, extra = {}) => {
+    const env = { ...inst.env, ...extra };
+    delete env.COMPOSE_PROJECT_NAME;
+    return env;
+  };
+  const runWith = (inst, env) =>
+    spawnSync(
+      'bash',
+      [join(inst.repo, 'deploy/backup/reapply-erasures.sh'), '--store', 'computer', '--apply'],
+      { env, encoding: 'utf8' },
+    );
+  const projectsSeen = (inst) =>
+    existsSync(join(inst.state, 'projects.log'))
+      ? readFileSync(join(inst.state, 'projects.log'), 'utf8').trim().split('\n')
+      : [];
+
+  test('with no COMPOSE_PROJECT_NAME in the environment, the one in .env names the volume and the ps check', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    writeFileSync(join(inst.repo, '.env'), 'OTHER=1\nCOMPOSE_PROJECT_NAME=fromenv\n');
+    const r = runWith(
+      inst,
+      withoutProject(inst, { FAKE_VOLUME: 'fromenv_computer-runtime-state' }),
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(vms(inst), []);
+    assert.deepEqual(projectsSeen(inst), ['project fromenv']);
+    assert.match(
+      readFileSync(join(inst.state, 'calls.log'), 'utf8'),
+      /volume inspect fromenv_computer-runtime-state/,
+    );
+  });
+
+  test('a quoted .env value is read without its quotes', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    writeFileSync(join(inst.repo, '.env'), 'COMPOSE_PROJECT_NAME="quoted_x"  # note\n');
+    const r = runWith(
+      inst,
+      withoutProject(inst, { FAKE_VOLUME: 'quoted_x_computer-runtime-state' }),
+    );
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(projectsSeen(inst), ['project quoted_x']);
+  });
+
+  test('the environment value wins over .env', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    writeFileSync(join(inst.repo, '.env'), 'COMPOSE_PROJECT_NAME=fromenv\n');
+    const r = runWith(inst, {
+      ...inst.env,
+      COMPOSE_PROJECT_NAME: 'shell',
+      FAKE_VOLUME: 'shell_computer-runtime-state',
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(projectsSeen(inst), ['project shell']);
+    assert.doesNotMatch(readFileSync(join(inst.state, 'calls.log'), 'utf8'), /fromenv/);
+  });
+
+  test('with neither, the lowercased directory name is used', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    const r = runWith(inst, withoutProject(inst, { FAKE_VOLUME: 'p_computer-runtime-state' }));
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(projectsSeen(inst), ['project p']);
+  });
+
+  test('a bad project name in .env is refused before any helper runs', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    writeFileSync(join(inst.repo, '.env'), 'COMPOSE_PROJECT_NAME=-v /:/x\n');
+    const r = runWith(inst, withoutProject(inst));
+    assert.equal(r.status, 1, r.stderr);
+    noHelper(inst, 'bad .env project');
+    assert.deepEqual(vms(inst), [vmId(1)]);
+  });
+
+  test('a VM-shaped directory outside firecracker/ is neither deleted nor counted', () => {
+    const a = uidOf('sub-a');
+    const inst = makeInstall({ marker: ['sub-a'], vms: [{ id: vmId(1), owner: a }] });
+    const other = join(inst.state, 'state/other', vmId(2), 'root');
+    mkdirSync(other, { recursive: true });
+    writeFileSync(join(other, 'owner'), a);
+    const dry = run(inst, ['--store', 'computer']);
+    assert.equal(dry.status, 0, dry.stderr);
+    assert.match(dry.stderr, /holds 1 VM directory owned/);
+    assert.match(dry.stderr, /and 0 directories with no readable owner/);
+    const r = apply(inst);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(vms(inst), []);
+    assert.ok(existsSync(join(other, 'owner')));
   });
 
   test('no id or hash is printed or put on a command line; ids reach the helper on stdin only', () => {

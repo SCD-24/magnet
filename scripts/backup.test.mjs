@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  renameSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -1452,6 +1453,111 @@ suite('backup.sh and restore.sh', () => {
       );
     },
   );
+
+  const renameProject = (inst, to) => {
+    const dir = join(inst.state, 'volumes');
+    for (const v of readdirSync(dir))
+      renameSync(join(dir, v), join(dir, v.replace(/^p_/, to + '_')));
+  };
+  const envProject = (inst, name) => {
+    writeFileSync(
+      join(inst.repo, '.env'),
+      [ENV_SECRET, `COMPOSE_PROJECT_NAME=` + name, ''].join('\n'),
+    );
+    delete inst.env.COMPOSE_PROJECT_NAME;
+  };
+
+  test('backup.sh takes the Compose project from .env when the environment has none', () => {
+    const inst = makeInstall(base, 'proj-env-backup');
+    seed(inst);
+    renameProject(inst, 'zed');
+    envProject(inst, 'zed');
+    const r = sh(inst, 'backup.sh', ['--out', join(inst.dir, 'out'), '--recipient', pub]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(calls(inst).includes('volume inspect zed_vault-data'));
+  });
+
+  test('backup.sh: the environment value wins over .env', () => {
+    const inst = makeInstall(base, 'proj-win-backup');
+    seed(inst);
+    envProject(inst, 'zed');
+    inst.env.COMPOSE_PROJECT_NAME = 'p';
+    const r = sh(inst, 'backup.sh', ['--out', join(inst.dir, 'out'), '--recipient', pub]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(calls(inst).includes('volume inspect p_vault-data'));
+    assert.equal(
+      calls(inst).some((c) => c.includes('zed_')),
+      false,
+    );
+  });
+
+  const archiveWithProject = (name, project) => {
+    const src = makeInstall(base, name);
+    seed(src);
+    writeFileSync(
+      join(src.repo, '.env'),
+      [ENV_SECRET, `COMPOSE_PROJECT_NAME=` + project, ''].join('\n'),
+    );
+    const out = join(src.dir, 'out');
+    assert.equal(sh(src, 'backup.sh', ['--out', out, '--recipient', pub]).status, 0);
+    return backupIn(out);
+  };
+  const restoreArchive = (dst, archive) =>
+    sh(dst, 'restore.sh', ['--identity', identity, '--skip-checksum', '--force', archive]);
+  const createdVolumes = (inst) =>
+    calls(inst)
+      .filter((c) => c.startsWith('volume create '))
+      .map((c) => c.slice('volume create '.length));
+
+  test('restore.sh takes the Compose project from the .env in the archive when the environment has none', () => {
+    const archive = archiveWithProject('proj-arch-src', 'zed');
+    const dst = makeInstall(base, 'proj-arch-dst');
+    delete dst.env.COMPOSE_PROJECT_NAME;
+    const r = restoreArchive(dst, archive);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(calls(dst).includes('volume create zed_vault-data'));
+    assert.deepEqual(
+      createdVolumes(dst).filter((v) => !v.startsWith('zed_')),
+      [],
+    );
+  });
+
+  test('restore.sh: the .env in the archive wins over the .env already in the checkout', () => {
+    const archive = archiveWithProject('proj-old-src', 'zed');
+    const dst = makeInstall(base, 'proj-old-dst');
+    envProject(dst, 'old');
+    const r = restoreArchive(dst, archive);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(calls(dst).includes('volume create zed_vault-data'));
+    assert.deepEqual(
+      createdVolumes(dst).filter((v) => !v.startsWith('zed_')),
+      [],
+    );
+    assert.match(readFileSync(join(dst.repo, '.env'), 'utf8'), /COMPOSE_PROJECT_NAME=zed/);
+  });
+
+  test('restore.sh refuses a bad Compose project name in the archive before any volume is created', () => {
+    const archive = archiveWithProject('proj-bad-src', 'Bad Name');
+    const dst = makeInstall(base, 'proj-bad-dst');
+    delete dst.env.COMPOSE_PROJECT_NAME;
+    const r = restoreArchive(dst, archive);
+    assert.notEqual(r.status, 0);
+    assert.match(r.stderr, /not a plain name/);
+    assert.deepEqual(createdVolumes(dst), []);
+  });
+
+  test('restore.sh: the environment value wins over the .env in the archive', () => {
+    const archive = archiveWithProject('proj-win-src', 'zed');
+    const dst = makeInstall(base, 'proj-win-dst');
+    dst.env.COMPOSE_PROJECT_NAME = 'q';
+    const r = restoreArchive(dst, archive);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(calls(dst).includes('volume create q_vault-data'));
+    assert.equal(
+      calls(dst).some((c) => c.includes('zed_')),
+      false,
+    );
+  });
 
   test('a missing volume stops the backup before the stack is touched', () => {
     const inst = makeInstall(base, 'novolume');
