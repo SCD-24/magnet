@@ -112,6 +112,19 @@ export async function roundProvenance(
   };
 }
 
+export function storedTaint(
+  messages: readonly { blocks: readonly ModelBlock[] }[],
+  ctx: { tools: readonly AgentTool[] },
+  input: Pick<RunAgentStepInput, 'taint' | 'context'>,
+): string[] {
+  const { turns, pinned } = input.context;
+  const pinTaint = (pinned ?? []).some((p) => p.tainted) ? [PIN_TAINT] : [];
+  const turnTaint = turns.flatMap((t) => t.taint ?? []);
+  return [
+    ...new Set([...mergedTaint(messages, ctx.tools, input.taint), ...turnTaint, ...pinTaint]),
+  ];
+}
+
 function hostOf(destination: string): string | undefined {
   let host = '';
   try {

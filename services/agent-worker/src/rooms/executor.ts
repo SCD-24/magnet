@@ -114,6 +114,7 @@ export interface RoomsStep extends RoomsScope {
   agentId: string;
   taskId: string;
   taint?: readonly string[];
+  storedTaint?: readonly string[];
   taintComplete?: boolean;
   executed?: boolean;
   logger?: { warn(obj: object, msg: string): void } | undefined;
@@ -129,10 +130,11 @@ export interface RoomsUse {
 
 function postScope(step: RoomsStep, use: RoomsUse): { post?: RoomPostScope } {
   if (step.threadId === undefined) return {};
-  const { taskId, threadId, taint = [], origin = [], taintComplete = false } = step;
+  const { taskId, threadId, origin = [], taintComplete = false } = step;
+  const storedTaint = [...new Set([...(step.storedTaint ?? []), ...(step.taint ?? [])])];
   const maxPerTask = step.roomPostMaxPerTask ?? DEFAULT_ROOM_POST_MAX_PER_TASK;
   const { requestId } = use;
-  return { post: { taskId, threadId, requestId, taint, taintComplete, origin, maxPerTask } };
+  return { post: { taskId, threadId, requestId, storedTaint, taintComplete, origin, maxPerTask } };
 }
 
 export async function runRoomsCall(

@@ -30,7 +30,7 @@ export interface RoomPostScope {
   taskId: string;
   threadId: string;
   requestId: string;
-  taint: readonly string[];
+  storedTaint: readonly string[];
   origin?: readonly OriginEntry[];
   taintComplete?: boolean;
   maxPerTask: number;
@@ -72,7 +72,7 @@ async function write(
 ): Promise<void> {
   const { id, roomId, text } = post;
   const { userId, agentId } = call;
-  const { taskId, taint, origin = [], taintComplete = false } = scope;
+  const { taskId, storedTaint: taint, origin = [], taintComplete = false } = scope;
   const payload: AgentReplyPayload = {
     ...{ taskId, threadId: roomId, agentId, text, via: AGENT_REPLY_VIA_ROOM_POST },
     ...(taint.length === 0 ? {} : { taint: [...taint] }),
