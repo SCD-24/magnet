@@ -37,7 +37,8 @@ import { priorResult, startTaskAlive, trackModelCalls, type AliveState } from '.
 import { isLegacyResume, promptSizeOf, taskMessages, type PromptSize } from './prompt-parts.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
-import { roundProvenance, setStoredLabels, storedTaint, type Provenance } from './taint.js';
+import { roundProvenance, storedTaint, type Provenance } from './taint.js';
+import { setStoredLabels } from './stored-labels.js';
 import { keepRecentImagesInBatches } from './detach-images.js';
 import { assistantMessage, type ReasoningBlock } from './reasoning.js';
 import { HISTORY_MAX_CHARS, trimHistory } from './history-trim.js';

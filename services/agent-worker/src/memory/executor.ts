@@ -28,7 +28,7 @@ export interface MemoryStep {
   userId: string;
   taskId: string;
   threadId?: string;
-  labels?: { incomplete: boolean } | undefined;
+  labels?: { incomplete: boolean; unreadable?: boolean } | undefined;
   retrievalClient?: RetrievalClient | undefined;
   skillKeys?: readonly string[] | undefined;
   logger?: { warn(obj: object, msg: string): void } | undefined;
@@ -103,6 +103,7 @@ export async function runMemoryCall(
   const taint = searchTaint(parsed.data.sources, res.hits);
   if (step.labels !== undefined && res.hits.some((h) => h.source === TURN_SOURCE)) {
     step.labels.incomplete = true;
+    step.labels.unreadable = true;
   }
   return { result: { ...block, content, isError: false, ...(taint.length > 0 && { taint }) } };
 }

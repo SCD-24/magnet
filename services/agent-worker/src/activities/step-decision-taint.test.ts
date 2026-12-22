@@ -24,9 +24,33 @@ const webFetch: AgentTool = {
   destinationArg: 'url',
 };
 
+const reader: AgentTool = {
+  ...tool,
+  modelName: 'linkedin_jobs__read',
+  toolRef: 'linkedin_jobs@1:read',
+  toolId: 'linkedin_jobs',
+  action: 'read',
+  destination: 'https://www.linkedin.com',
+  credentialHandle: '',
+  risk: 'read',
+};
+const mcpRead: AgentTool = {
+  ...tool,
+  modelName: 'srv__lookup',
+  toolRef: 'mcp_SRV_lookup@1:run',
+  toolId: 'mcp_SRV_lookup',
+  destination: 'https://mcp.example/x',
+  credentialHandle: '',
+  risk: 'read',
+};
+
 const MODES: GateMode[] = ['off', 'shadow', 'enforce'];
 const TAINT_PARAM = 5;
-const human: RunAgentStepInput = { ...base, tools: [recorder, webFetch], taintComplete: true };
+const human: RunAgentStepInput = {
+  ...base,
+  tools: [recorder, webFetch, reader, mcpRead],
+  taintComplete: true,
+};
 
 const call = (id: string, name: string, args: object) => ({
   block: { case: 'toolUse' as const, value: { id, name, inputJson: JSON.stringify(args) } },
@@ -104,6 +128,51 @@ describe('labels stored on a decision record, by gate mode', () => {
       ],
       [decided('page'), allow('ok')],
     );
+    expect(out.taint).toEqual(['web']);
+  });
+
+  it.each(MODES)(
+    'a context turn with empty labels and no completeness stores web (%s)',
+    async (mode) => {
+      const unknown = turn({ taint: [], taintComplete: false });
+      expect((await recorded(mode, withTurns([unknown]))).taint).toEqual(['web']);
+    },
+  );
+
+  it.each(MODES)('a context turn with empty labels and no flag stores web (%s)', async (mode) => {
+    const unknown = { ...turn({ taint: [] }), taintComplete: undefined };
+    expect((await recorded(mode, withTurns([unknown]))).taint).toEqual(['web']);
+  });
+
+  it.each(MODES)('a waking turn not known complete stores web (%s)', async (mode) => {
+    const wake = withTurns([turn({ taint: [] })]);
+    const waking = { ...wake, taintComplete: undefined };
+    expect((await recorded(mode, waking)).taint).toEqual(['web']);
+  });
+
+  it.each(MODES)('a waking turn known incomplete stores web (%s)', async (mode) => {
+    const waking = { ...human, taintComplete: false };
+    expect((await recorded(mode, waking)).taint).toEqual(['web']);
+  });
+
+  it.each(MODES)('a connector read result earlier in the round stores web (%s)', async (mode) => {
+    for (const name of ['linkedin_jobs__read', 'srv__lookup']) {
+      const out = await recorded(
+        mode,
+        human,
+        [round(call('r1', name, {})), round(record()), textRes('x')],
+        [decided('posting'), allow('ok')],
+      );
+      expect(out.taint).toEqual(['web']);
+    }
+  });
+
+  it.each(MODES)('a resume from a state of unknown labels stores web (%s)', async (mode) => {
+    const resumed = {
+      ...human,
+      resume: { messages: [{ role: 'user' as const, blocks: [] }], pending: [] },
+    };
+    const out = await recorded(mode, resumed, [round(record()), textRes('done')]);
     expect(out.taint).toEqual(['web']);
   });
 

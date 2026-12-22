@@ -181,7 +181,7 @@ describe('runMemoryCall and the step labels', () => {
     const labels = { incomplete: false };
     const { client } = fakeClient({ hits: [turnHit()] });
     await runMemoryCall({ ...step(client), labels }, use(query));
-    expect(labels.incomplete).toBe(true);
+    expect(labels).toEqual({ incomplete: true, unreadable: true });
   });
 
   it('a hit from a memory item does not', async () => {

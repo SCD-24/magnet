@@ -33,7 +33,9 @@ export interface DecisionStep {
   threadId?: string | undefined;
   taint?: readonly string[] | undefined;
   storedTaint?: readonly string[] | undefined;
+  storedReadTaint?: readonly string[] | undefined;
   storedLabelsMissing?: boolean | undefined;
+  labels?: { unreadable?: boolean | undefined } | undefined;
   executed?: boolean;
   logger?: { warn(obj: object, msg: string): void } | undefined;
 }
@@ -122,7 +124,9 @@ export async function executeDecision(
 ): Promise<DecisionOutcome> {
   const refused = refusal(step, use.action, input);
   if (refused !== undefined) return { ok: false, text: refused };
-  const taint = decisionTaint(step.storedTaint, step.taint, step.storedLabelsMissing === true);
+  const missing = step.storedLabelsMissing === true || step.labels?.unreadable === true;
+  const roundTaint = [...(step.taint ?? []), ...(step.storedReadTaint ?? [])];
+  const taint = decisionTaint(step.storedTaint, roundTaint, missing);
   if (!storable(taint)) return { ok: false, text: DECISION_TAINT_INVALID_TEXT };
   const row = { threadId: step.threadId as string, text: textOf(input) as string, taint };
   const id = ULID.test(use.requestId) ? use.requestId : use.newId();

@@ -17,7 +17,6 @@ const schemaOf = (toolId: string, action: string): unknown => {
 const PLAN_ID = '01J00000000000000000000000';
 const SHA = 'a'.repeat(40);
 const CHECK = { command: 'make test', exit_code: 0 };
-
 const allActions = FIRST_PARTY_TOOL_SEEDS.flatMap((seed) =>
   Object.entries(seed.schema.actions as Record<string, ActionSchema>).map(
     ([action, a]) => [seed.id, action, a.input_schema] as const,

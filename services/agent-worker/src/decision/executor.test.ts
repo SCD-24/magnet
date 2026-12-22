@@ -112,6 +112,18 @@ describe('decision executor', () => {
     expect(inserts()[0]?.[1]?.[5]).toEqual(['web']);
   });
 
+  it('stores web when the step read labels it cannot tell', async () => {
+    answer();
+    await runDecisionCall(step({ labels: { unreadable: true } }), use({ text: 'x' }));
+    expect(inserts()[0]?.[1]?.[5]).toEqual(['web']);
+  });
+
+  it('stores the labels of connector reads made in this round', async () => {
+    answer();
+    await runDecisionCall(step({ storedReadTaint: ['web'] }), use({ text: 'x' }));
+    expect(inserts()[0]?.[1]?.[5]).toEqual(['web']);
+  });
+
   it('refuses rather than truncates a label set the table would reject', async () => {
     const many = Array.from({ length: 9 }, (_, i) => `l${String(i)}`);
     const out = await runDecisionCall(step({ storedTaint: many }), use({ text: 'x' }));
