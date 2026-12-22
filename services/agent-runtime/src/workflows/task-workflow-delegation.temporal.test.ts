@@ -112,12 +112,13 @@ describe.skipIf(!temporalEnabled)('taskWorkflow delegations', () => {
           })),
         ],
       });
-      expect(h.prepare.inputs[0]).toMatchObject({
+      const firstPrepared = h.prepare.inputs.find((i) => i.requestId === 'RQ1');
+      expect(firstPrepared).toMatchObject({
         taskId: 'T',
         senderAgentId: 'A',
         threadId: 'TH',
       });
-      expect(h.prepare.inputs[0]).toMatchObject({
+      expect(firstPrepared).toMatchObject({
         ...{ definitionVersion: '7', requestId: 'RQ1' },
         origin: ORIGIN,
       });
