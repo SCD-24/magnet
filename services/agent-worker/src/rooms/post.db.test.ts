@@ -83,12 +83,12 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
       over: Partial<{
         requestId: string;
         threadId: string;
-        taint: string[];
+        storedTaint: string[];
         taintComplete: boolean;
         origin: { host: string; firstSeen: string; via: string }[];
       }> = {},
     ) => ({
-      ...{ taskId, threadId: soloThread, requestId: ulid(), taint: [] as string[] },
+      ...{ taskId, threadId: soloThread, requestId: ulid(), storedTaint: [] as string[] },
       maxPerTask: CAP,
       ...over,
     });
@@ -109,7 +109,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
     const origin = [
       { host: 'a.example', firstSeen: '2026-01-01T00:00:00.000Z', via: 'web__fetch' },
     ];
-    const res = await s.post(room, { taint: ['web'], origin, taintComplete: true });
+    const res = await s.post(room, { storedTaint: ['web'], origin, taintComplete: true });
     if (!res.ok) throw new Error(res.text);
     expect((await s.events())[0]?.payload).toMatchObject({ taint: ['web'], origin });
     const stored = await s.inTenant(
@@ -127,7 +127,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
   it('writes a normal agent.reply and a turn without a task id, and the room shows the post', async () => {
     const s = await seed();
     const room = await s.room([s.a, s.b]);
-    const res = await s.post(room, { taint: ['web'] });
+    const res = await s.post(room, { storedTaint: ['web'] });
     if (!res.ok) throw new Error(res.text);
     const { message_id: id } = res.result as { message_id: string };
     expect(await s.events()).toEqual([
@@ -198,7 +198,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
           taskId: s.taskId,
           threadId: s.soloThread,
           requestId: ulid(),
-          taint: [],
+          storedTaint: [],
           maxPerTask: CAP,
         },
       });
@@ -229,7 +229,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
         taskId: ulid(),
         threadId: s.soloThread,
         requestId: ulid(),
-        taint: [],
+        storedTaint: [],
         maxPerTask: CAP,
       },
     });
@@ -239,7 +239,7 @@ describe.skipIf(!process.env['DATABASE_URL'])('rooms post (integration)', () => 
   it('caps tainted posts per task too: the post cap does not depend on the Guard lifting the hold', async () => {
     const s = await seed();
     const room = await s.room([s.a]);
-    const tainted = { taint: ['web'] };
+    const tainted = { storedTaint: ['web'] };
     for (let i = 0; i < CAP; i += 1)
       expect(await s.post(room, tainted)).toMatchObject({ ok: true });
     expect(await s.post(room, tainted)).toEqual({

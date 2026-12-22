@@ -104,13 +104,13 @@ describe.each(NOT_ENFORCED)('a Guard in %s keeps today taint', (mode) => {
     expect(replyTaint).toBeUndefined();
   });
 
-  it('(b) reading a tainted history turn does not mark the reader', async () => {
+  it('(b) reading a tainted history turn does not mark the reader, but the stored reply carries web', async () => {
     set();
     const turns = [{ role: 'agent', text: 'old', createdAt: 't', taint: ['web'] }];
     const step = { ...input, context: { ...input.context, turns } };
     const { taint, replyTaint } = await taintAfter(useRes('echo'), step);
     expect(taint).toEqual([]);
-    expect(replyTaint).toBeUndefined();
+    expect(replyTaint).toEqual(['web']);
   });
 
   it('(c) reading a tainted room turn does not mark the reader', async () => {
@@ -320,12 +320,12 @@ describe('origin is recorded in every mode', () => {
     expect(reply(h)).not.toHaveProperty('origin');
   });
 
-  it('a history turn origin reaches the reader in off, with no taint', async () => {
+  it('a history turn origin reaches the reader in off, and its taint the stored reply', async () => {
     const turns = [{ role: 'agent', text: 'old', createdAt: 't', taint: ['web'], origin: [seen] }];
     const h = harness([textRes('done')], []);
     await h.acts.runAgentStep({ ...input, context: { ...input.context, turns } });
     expect(reply(h).origin).toEqual([seen]);
-    expect(reply(h)).not.toHaveProperty('taint');
+    expect(reply(h).taint).toEqual(['web']);
   });
 });
 

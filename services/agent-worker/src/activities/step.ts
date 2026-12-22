@@ -37,7 +37,7 @@ import { priorResult, startTaskAlive, trackModelCalls, type AliveState } from '.
 import { promptSizeOf, taskMessages, type PromptSize } from './prompt-parts.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
-import { roundProvenance, type Provenance } from './taint.js';
+import { roundProvenance, storedTaint, type Provenance } from './taint.js';
 import { keepRecentImagesInBatches } from './detach-images.js';
 import { assistantMessage, type ReasoningBlock } from './reasoning.js';
 import { HISTORY_MAX_CHARS, trimHistory } from './history-trim.js';
@@ -109,6 +109,7 @@ async function startMessages(
   markResumedLabels(ctx, input.resume);
   ctx.round = messages.length;
   Object.assign(ctx, await roundProvenance(messages, ctx, input));
+  ctx.storedTaint = storedTaint(messages, ctx, input);
   const { pending, controlWait, completed = [] } = input.resume;
   const settled = await resumePending(ctx, pending, controlWait, parked, spawns, questions);
   const results = [...settled, ...completed];
@@ -241,7 +242,8 @@ async function finalLoop(
   sized: Sized,
 ) {
   const provenance = await roundProvenance(s.messages, ctx, input);
-  return { kind: 'final' as const, result: { ...s.total, text, ...sized }, ...provenance };
+  const taint = storedTaint(s.messages, ctx, input);
+  return { kind: 'final' as const, result: { ...s.total, text, ...sized }, ...provenance, taint };
 }
 
 type Parked = { parked: PendingToolUse[] };
@@ -287,6 +289,7 @@ async function rounds(
     const before = messages.length;
     ctx.round = before;
     Object.assign(ctx, await roundProvenance(messages, ctx, input));
+    ctx.storedTaint = storedTaint(messages, ctx, input);
     const waiting = await toolRound(ctx, messages, turn, state.budget, outOfTime);
     if (waiting !== undefined) return suspendedLoop(ctx, waiting, total);
     await checkpointRound(ctx, deps, state, endRound(messages, before, round, toolRoundCap(deps)));

@@ -94,38 +94,47 @@ async function stored(
 
 describe('labels stored on the turns of a step, by gate mode', () => {
   it.each([
-    ['off', [], false],
-    ['shadow', [], false],
-    ['enforce', ['web'], true],
+    ['off', false],
+    ['shadow', false],
+    ['enforce', true],
   ] as const)(
-    'a context turn labelled web reaches the stored reply only in enforce (%s)',
-    async (mode, agent, complete) => {
+    'a context turn labelled web reaches the stored reply in every mode, complete only in enforce (%s)',
+    async (mode, complete) => {
       const out = await stored(mode, withTurns([webTurn()]));
-      expect(out).toMatchObject({ user: [], agent, userComplete: true, agentComplete: complete });
+      expect(out).toMatchObject({
+        ...{ user: [], agent: ['web'], userComplete: true, agentComplete: complete },
+        event: { taint: ['web'] },
+      });
     },
   );
 
   it.each([
-    ['off', [], false],
-    ['shadow', [], false],
-    ['enforce', ['web'], false],
+    ['off', false],
+    ['shadow', false],
+    ['enforce', false],
   ] as const)(
-    'a summary turn as memory-engine sends it (web, incomplete) stores %s',
-    async (mode, agent, complete) => {
+    'a summary turn as memory-engine sends it (web, incomplete) stores web in every mode (%s)',
+    async (mode, complete) => {
       const out = await stored(mode, withTurns([webTurn({ role: 'user', taintComplete: false })]));
-      expect(out).toMatchObject({ user: [], agent, userComplete: true, agentComplete: complete });
+      expect(out).toMatchObject({
+        ...{ user: [], agent: ['web'], userComplete: true, agentComplete: complete },
+        event: { taint: ['web'] },
+      });
     },
   );
 
   it.each([
-    ['off', [], false],
-    ['shadow', [], false],
-    ['enforce', ['web'], true],
+    ['off', false],
+    ['shadow', false],
+    ['enforce', true],
   ] as const)(
-    'one tainted pin among clean ones reaches the stored reply only in enforce (%s)',
-    async (mode, agent, complete) => {
+    'one tainted pin among clean ones reaches the stored reply in every mode (%s)',
+    async (mode, complete) => {
       const out = await stored(mode, withPins([false, true]));
-      expect(out).toMatchObject({ user: [], agent, userComplete: true, agentComplete: complete });
+      expect(out).toMatchObject({
+        ...{ user: [], agent: ['web'], userComplete: true, agentComplete: complete },
+        event: { taint: ['web'] },
+      });
     },
   );
 
@@ -201,16 +210,13 @@ describe('labels stored on the turns of a step, by gate mode', () => {
     expect(out).toMatchObject({ agent: [], agentComplete: false });
   });
 
-  it.each(MODES)(
-    'a labelled turn and a tool result are both stored when enforce reads them in %s',
-    async (mode) => {
-      const out = await stored(mode, withTurns([webTurn({ taint: ['mcp'] })]), {
-        responses: [use('web__fetch', { url: 'https://a.example/p' }), textRes('done')],
-        outcomes: [decided('page')],
-      });
-      expect(out.agent).toEqual(mode === 'enforce' ? ['web', 'mcp'] : ['web']);
-    },
-  );
+  it.each(MODES)('a labelled turn and a tool result are both stored in %s', async (mode) => {
+    const out = await stored(mode, withTurns([webTurn({ taint: ['mcp'] })]), {
+      responses: [use('web__fetch', { url: 'https://a.example/p' }), textRes('done')],
+      outcomes: [decided('page')],
+    });
+    expect(out.agent).toEqual(['web', 'mcp']);
+  });
 });
 
 describe('the routine delivery copy stores what the reply stores', () => {
@@ -226,23 +232,18 @@ describe('the routine delivery copy stores what the reply stores', () => {
   });
 
   it.each([
-    ['off', [], false],
-    ['shadow', [], false],
-    ['enforce', ['web'], true],
-  ] as const)(
-    'a context web turn reaches the copy only in enforce (%s)',
-    async (mode, taint, complete) => {
-      const h = harness([textRes('report')], [allow('ok')], undefined, {
-        gateMode: () => Promise.resolve(mode),
-      });
-      await h.acts.runAgentStep(routine());
-      const copy = h.queries.filter((q) =>
-        q.sql.includes('INSERT INTO history.interaction_turn'),
-      )[1];
-      expect(copy?.params[DELIVERY_TAINT]).toEqual(taint);
-      expect(copy?.params[DELIVERY_COMPLETE]).toBe(complete);
-    },
-  );
+    ['off', false],
+    ['shadow', false],
+    ['enforce', true],
+  ] as const)('a context web turn reaches the copy in every mode (%s)', async (mode, complete) => {
+    const h = harness([textRes('report')], [allow('ok')], undefined, {
+      gateMode: () => Promise.resolve(mode),
+    });
+    await h.acts.runAgentStep(routine());
+    const copy = h.queries.filter((q) => q.sql.includes('INSERT INTO history.interaction_turn'))[1];
+    expect(copy?.params[DELIVERY_TAINT]).toEqual(['web']);
+    expect(copy?.params[DELIVERY_COMPLETE]).toBe(complete);
+  });
 });
 
 describe('a room post written mid-step stores the labels of the round that made it', () => {
@@ -278,15 +279,57 @@ describe('a room post written mid-step stores the labels of the round that made 
   }
 
   it.each([
-    ['off', [], false],
-    ['shadow', [], false],
-    ['enforce', ['web'], true],
+    ['off', false],
+    ['shadow', false],
+    ['enforce', true],
   ] as const)(
-    'a context web turn reaches the posted turn only in enforce (%s)',
-    async (mode, taint, complete) => {
+    'a context web turn reaches the posted turn in every mode (%s)',
+    async (mode, complete) => {
       const row = await posted(mode, withTurns([webTurn()]));
-      expect(row?.params[POST_TAINT]).toEqual(taint);
+      expect(row?.params[POST_TAINT]).toEqual(['web']);
       expect(row?.params[POST_COMPLETE]).toBe(complete);
     },
   );
+
+  it.each(MODES)('a tainted pin reaches the posted turn in %s', async (mode) => {
+    const row = await posted(mode, withPins([true]));
+    expect(row?.params[POST_TAINT]).toEqual(['web']);
+  });
+
+  it.each(MODES)('a clean context posts no label in %s', async (mode) => {
+    const row = await posted(mode, withTurns([webTurn({ taint: [] })]));
+    expect(row?.params[POST_TAINT]).toEqual([]);
+  });
+});
+
+describe('the labels the Guard is asked about do not follow what is stored', () => {
+  const asked = async (mode: GateMode, step: RunAgentStepInput) => {
+    const h = harness([use('echo', {}), textRes('done')], [decided('r')], undefined, {
+      gateMode: () => Promise.resolve(mode),
+    });
+    await h.acts.runAgentStep(step);
+    return h.proposed.at(-1)?.taint;
+  };
+  const cases = [
+    ['a context turn labelled web', withTurns([webTurn()])],
+    ['a summary turn', withTurns([webTurn({ role: 'user', taintComplete: false })])],
+    ['a tainted pin', withPins([true])],
+  ] as const;
+
+  it.each(
+    cases.flatMap(([name, step]) => [
+      ['off', name, step] as const,
+      ['shadow', name, step] as const,
+    ]),
+  )(
+    'in %s the proposal after %s carries no label, though the reply stores web',
+    async (mode, _name, step) => {
+      expect(await asked(mode, step)).toEqual([]);
+      expect((await stored(mode, step)).agent).toEqual(['web']);
+    },
+  );
+
+  it.each(cases)('in enforce the proposal after %s carries web', async (_name, step) => {
+    expect(await asked('enforce', step)).toEqual(['web']);
+  });
 });
