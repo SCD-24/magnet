@@ -63,6 +63,9 @@ const SELECT_ITEM_THREAD = `SELECT e.payload->>'threadId' AS thread_id
     AND e.payload->>'threadId' IS NOT NULL
     AND s.archived_at IS NULL
     AND r.id IS NULL
+    AND NOT EXISTS (SELECT 1 FROM event_log.event d
+      WHERE d.user_id = t.user_id AND d.type = 'room.deleted'
+        AND d.payload->>'room_id' = e.payload->>'threadId')
   ORDER BY t.id DESC LIMIT 1`;
 
 export type WorkItemBudgetVerdict = 'allowed' | 'dropped';
