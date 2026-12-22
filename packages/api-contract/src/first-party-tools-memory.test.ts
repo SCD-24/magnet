@@ -100,8 +100,8 @@ describe('memory tool seed', () => {
   });
 
   it('is a first-party tool and a new-agent default, not setup-only', () => {
-    expect(FIRST_PARTY_TOOL_IDS.at(-5)).toBe('memory');
-    expect(FIRST_PARTY_TOOL_SEEDS.at(-5)?.id).toBe('memory');
+    expect(FIRST_PARTY_TOOL_IDS.at(-6)).toBe('memory');
+    expect(FIRST_PARTY_TOOL_SEEDS.at(-6)?.id).toBe('memory');
     expect(DEFAULT_AGENT_TOOLS.find((t) => t.tool_id === 'memory')).toEqual({
       tool_id: 'memory',
       version: 1,

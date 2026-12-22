@@ -210,8 +210,8 @@ describe('ask_user tool seed', () => {
   });
 
   it('is an opt-in first-party tool: not setup-only, not a new-agent default (#958)', () => {
-    expect(FIRST_PARTY_TOOL_IDS.at(-2)).toBe('ask_user');
-    expect(FIRST_PARTY_TOOL_SEEDS.at(-2)?.id).toBe('ask_user');
+    expect(FIRST_PARTY_TOOL_IDS.at(-3)).toBe('ask_user');
+    expect(FIRST_PARTY_TOOL_SEEDS.at(-3)?.id).toBe('ask_user');
     expect(DEFAULT_AGENT_TOOLS.map((t) => t.tool_id)).not.toContain('ask_user');
     expect(SETUP_ONLY_TOOL_IDS).not.toContain('ask_user');
     expect(isSetupOnlyTool('ask_user')).toBe(false);

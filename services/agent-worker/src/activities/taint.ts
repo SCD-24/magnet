@@ -125,6 +125,24 @@ export function storedTaint(
   ];
 }
 
+export function setStoredLabels(
+  messages: readonly { blocks: readonly ModelBlock[] }[],
+  ctx: { tools: readonly AgentTool[]; storedTaint?: string[]; storedLabelsMissing?: boolean },
+  input: Pick<RunAgentStepInput, 'taint' | 'context'>,
+): void {
+  ctx.storedTaint = storedTaint(messages, ctx, input);
+  ctx.storedLabelsMissing = input.context.turns.some((t) => t.taint === undefined);
+}
+
+export function decisionTaint(
+  stored: readonly string[] | undefined,
+  roundTaint: readonly string[] | undefined,
+  labelsMissing: boolean,
+): string[] {
+  const unknown = stored === undefined || labelsMissing ? [PIN_TAINT] : [];
+  return [...new Set([...unknown, ...(stored ?? []), ...(roundTaint ?? [])])];
+}
+
 function hostOf(destination: string): string | undefined {
   let host = '';
   try {

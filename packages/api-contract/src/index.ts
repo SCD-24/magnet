@@ -23,6 +23,11 @@ export * from './agent-connections.js';
 export * from './agent-tools.js';
 export * from './agent-tool-permissions.js';
 export * from './first-party-tools.js';
+export {
+  DECISION_DESTINATION,
+  DECISION_TEXT_MAX,
+  DECISION_THREAD_MAX,
+} from './first-party-tools-decision.js';
 export * from './first-party-action-renames.js';
 export * from './first-party-actions-ever.js';
 export * from './agent-messages.js';

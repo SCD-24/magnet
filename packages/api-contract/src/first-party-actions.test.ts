@@ -8,7 +8,7 @@ import {
 const NOT_IN_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
   computer: ['run_job'],
 };
-const SETUP_ONLY = ['plan', 'ask_user'];
+const SETUP_ONLY = ['plan', 'ask_user', 'decision'];
 
 const seedActions = (id: string): string[] =>
   Object.keys(

@@ -10,6 +10,7 @@ import { isPlanTool, runPlanCall } from '../plan/executor.js';
 import { executeRoutines, isRoutinesTool } from '../routines/executor.js';
 import { isSecretsTool, runSecretsCall } from '../secrets/executor.js';
 import { isSkillsTool, runSkillsCall } from '../skills/executor.js';
+import { isDecisionTool, runDecisionCall } from '../decision/executor.js';
 import { isWorkItemTool, runWorkItemCall } from '../work-item/executor.js';
 import { isAskUserTool, QUESTION_ASKED_TEXT, runAskUserCall } from '../questions/tool.js';
 import type { QuestionCall } from '../questions/tool.js';
@@ -164,6 +165,12 @@ function runWorkerCall(ctx: ToolContext, a: ComputerAllow): Promise<Settled> | S
   if (isAskUserTool(a.tool.toolRef)) return runAskUserCall(ctx, a);
   if (isWorkItemTool(a.tool.toolRef)) {
     return runWorkItemCall(ctx, { ...a.call, action: a.tool.action });
+  }
+  if (isDecisionTool(a.tool.toolRef)) {
+    return runDecisionCall(ctx, {
+      ...a.call,
+      ...{ action: a.tool.action, requestId: a.requestId, newId: ctx.newRequestId },
+    });
   }
   return runRooms(ctx, a);
 }
