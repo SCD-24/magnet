@@ -20,8 +20,9 @@ const INSERT_PAUSE = `${INSERT_DROPPED}
 const SELECT_DROPPED = `SELECT 1 FROM event_log.event
   WHERE type = $1 AND payload->>'messageId' = $2
     AND ($3::text IS NULL OR payload->>'recipientAgentId' = $3)
-    AND payload->>'reason' = $4
-    AND ($5::text IS NULL OR payload->>'approvalId' = $5) LIMIT 1`;
+    AND (payload->>'reason' <> 'taint_held'
+      OR ($4::text = 'taint_held' AND ($5::text IS NULL OR payload->>'approvalId' = $5)))
+  LIMIT 1`;
 
 const HELD_REASONS: ReadonlySet<string> = new Set([
   'taint_held',

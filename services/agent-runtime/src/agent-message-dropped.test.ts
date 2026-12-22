@@ -27,8 +27,8 @@ function fakeClient() {
         (p) =>
           p['messageId'] === messageId &&
           (recipient === null || p['recipientAgentId'] === recipient) &&
-          p['reason'] === reason &&
-          (approvalId === null || p['approvalId'] === approvalId),
+          (p['reason'] !== 'taint_held' ||
+            (reason === 'taint_held' && (approvalId === null || p['approvalId'] === approvalId))),
       );
       return Promise.resolve({ rows: hit ? [{}] : [] });
     }
@@ -73,12 +73,13 @@ describe('recordDropped once-per-message', () => {
     const second = payload('taint_held', B, { approvalId: '01ARZ3NDEKTSV4RRFFQ69G5FB9' });
     expect(await recordDropped(client, () => ID, first)).toBe(true);
     expect(await recordDropped(client, () => ID, first)).toBe(false);
-    expect(await recordDropped(client, () => ID, payload('wake_coalesced', B))).toBe(true);
     expect(await recordDropped(client, () => ID, second)).toBe(true);
+    expect(await recordDropped(client, () => ID, payload('wake_coalesced', B))).toBe(true);
+    expect(await recordDropped(client, () => ID, payload('guard_unavailable', B))).toBe(false);
     expect(stored.map((p) => [p['reason'], p['approvalId']])).toEqual([
       ['taint_held', '01ARZ3NDEKTSV4RRFFQ69G5FB8'],
-      ['wake_coalesced', undefined],
       ['taint_held', '01ARZ3NDEKTSV4RRFFQ69G5FB9'],
+      ['wake_coalesced', undefined],
     ]);
   });
 
