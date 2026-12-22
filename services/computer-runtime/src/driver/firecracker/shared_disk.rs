@@ -9,6 +9,7 @@ use super::grow;
 use super::layout::VmLayout;
 use crate::config::ConfigError;
 use crate::driver::host_tools::{CheckRun, HostTools};
+#[cfg(test)]
 use crate::driver::launcher::OpGuard;
 use crate::driver::DriverError;
 
@@ -62,11 +63,21 @@ fn size_bytes(cfg: &FirecrackerConfig) -> u64 {
     u64::from(cfg.shared_gib) << grow::GIB_SHIFT
 }
 
+#[cfg(test)]
 pub(super) async fn prepare(
     tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
     guard: &mut OpGuard,
+) -> Result<(), DriverError> {
+    guard.track_temp(layout.shared_disk().with_extension(STAGED_EXTENSION));
+    prepare_tracked(tools, cfg, layout).await
+}
+
+pub(super) async fn prepare_tracked(
+    tools: &dyn HostTools,
+    cfg: &FirecrackerConfig,
+    layout: &VmLayout,
 ) -> Result<(), DriverError> {
     let (disk, vm_id) = (layout.shared_disk(), layout.vm_id());
     if disk.exists() && fails_check(tools, vm_id, &disk).await {
@@ -77,7 +88,7 @@ pub(super) async fn prepare(
         );
     }
     if !disk.exists() {
-        create(tools, cfg, layout, guard).await?;
+        create(tools, cfg, layout).await?;
     }
     if grow::grow_volume(tools, &disk, size_bytes(cfg), cfg.grow_timeout())
         .await
@@ -95,12 +106,10 @@ async fn create(
     tools: &dyn HostTools,
     cfg: &FirecrackerConfig,
     layout: &VmLayout,
-    guard: &mut OpGuard,
 ) -> Result<(), DriverError> {
     let disk = layout.shared_disk();
     let tmp = disk.with_extension(STAGED_EXTENSION);
     files::remove(&tmp).await?;
-    guard.track_temp(tmp.clone());
     files::create_labelled_volume(tools, &tmp, size_bytes(cfg), LABEL).await?;
     files::sync(vec![tmp.clone()]).await?;
     files::rename(&tmp, &disk)?;

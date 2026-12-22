@@ -367,3 +367,24 @@ async fn a_hung_driver_call_does_not_stop_the_idle_scan() {
     assert_eq!(lifecycle.idle_tick(&TIMERS).await, 1);
     assert_eq!(row(&other.id).state, VmState::Hibernated);
 }
+
+#[tokio::test(start_paused = true)]
+async fn idle_stages_advance_multiple_vms_concurrently_up_to_the_cap() {
+    let f = Fixture::new();
+    let step = Duration::from_secs(10);
+    let total = computer_runtime::idle::IDLE_STEP_CONCURRENCY + 2;
+    for _ in 0..total {
+        let agent = ulid::Ulid::generate().to_string();
+        f.store.add_agent(USER, &agent);
+        f.lifecycle
+            .ensure_running(&isolated(USER, &agent))
+            .await
+            .unwrap();
+    }
+    f.driver.set_delay(step);
+    f.clock.advance(TIMERS.pause_after);
+
+    let began = tokio::time::Instant::now();
+    assert_eq!(f.lifecycle.idle_stages_tick(&TIMERS).await, total);
+    assert_eq!(began.elapsed(), step * 2);
+}

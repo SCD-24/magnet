@@ -15,6 +15,9 @@ impl ImageDriver {
     }
 
     pub(super) async fn reconcile(&self, layout: &VmLayout) -> Result<(), DriverError> {
+        if self.prune_dead(layout.vm_id()) {
+            return self.release(layout).await;
+        }
         if self.registry().contains_key(layout.vm_id()) {
             return Ok(());
         }

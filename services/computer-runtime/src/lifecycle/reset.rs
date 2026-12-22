@@ -6,7 +6,7 @@ use crate::machine::{next, Transition, VmState};
 use crate::store::{VmKey, VmRow};
 
 use super::ready::BringUp;
-use super::{conflict, vm_busy, Lifecycle, MAX_ATTEMPTS};
+use super::{conflict, shutting_down, vm_busy, Lifecycle, MAX_ATTEMPTS};
 
 const RESET_BACKOFF: Duration = Duration::from_millis(200);
 
@@ -60,6 +60,9 @@ impl Lifecycle {
         key: &VmKey,
         version: Option<i32>,
     ) -> Result<(ResetClaim, bool), Status> {
+        if self.is_shutting_down() {
+            return Err(shutting_down());
+        }
         let wants_shared = self.wants_shared(key).await?;
         let mut busy = false;
         for attempt in 0..MAX_ATTEMPTS {

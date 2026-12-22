@@ -400,3 +400,29 @@ async fn a_missing_cold_tier_marker_fails_without_touching_volumes_or_archives()
     );
     assert!(d.observe(&spec(fresh)).await.is_err());
 }
+
+#[tokio::test]
+async fn an_exited_registered_vmm_is_reaped_on_liveness_check_and_destroy_prunes_its_lock() {
+    let env = env();
+    let d = driver(&env).await;
+    let l = layout(&env);
+    let pid = register_stand_in(&d, &l, VmmState::Running);
+    assert!(d.has_vmm(&spec(ID)).await.unwrap());
+
+    let pid_t = libc::pid_t::try_from(pid).unwrap();
+    // SAFETY: kill(2) takes plain integers and touches no memory of this process.
+    assert_eq!(unsafe { libc::kill(pid_t, libc::SIGKILL) }, 0);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while d.has_vmm(&spec(ID)).await.unwrap() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "dead vmm stayed registered"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(!process::alive(pid), "zombie was not reaped");
+    assert_eq!(d.observe(&spec(ID)).await.unwrap().vmm, VmmState::None);
+
+    d.destroy(&spec(ID)).await.unwrap();
+    assert!(!d.locks.lock().unwrap().contains_key(ID));
+}

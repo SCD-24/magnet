@@ -124,6 +124,43 @@ impl ImageDriver {
             .insert(vm_id.to_string(), Registered { vmm, state });
     }
 
+    pub(super) fn prune_dead(&self, vm_id: &str) -> bool {
+        let dead = {
+            let mut vms = self.registry();
+            let exited = vms.get_mut(vm_id).is_some_and(|reg| !reg.vmm.is_alive());
+            if exited {
+                vms.remove(vm_id)
+            } else {
+                None
+            }
+        };
+        if let Some(dead) = dead {
+            tracing::warn!(
+                vm_id,
+                pid = dead.vmm.pid(),
+                state = ?dead.state,
+                "registered vmm exited; removed dead handle"
+            );
+            drop(dead);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn prune_lock(&self, vm_id: &str) {
+        let mut locks = self
+            .locks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if locks
+            .get(vm_id)
+            .is_some_and(|lock| Arc::strong_count(lock) == 1)
+        {
+            locks.remove(vm_id);
+        }
+    }
+
     async fn lock(&self, vm_id: &str) -> OwnedMutexGuard<()> {
         let lock = self
             .locks
@@ -202,7 +239,11 @@ impl VmDriver for ImageDriver {
             .await
     }
     async fn destroy(&self, vm: &VmSpec) -> Result<(), DriverError> {
-        self.run("destroy", vm, self.destroy_locked(vm)).await
+        let res = self.run("destroy", vm, self.destroy_locked(vm)).await;
+        if res.is_ok() {
+            self.prune_lock(&vm.id);
+        }
+        res
     }
     async fn renewal_due(&self, vm: &VmSpec) -> Result<Option<&'static str>, DriverError> {
         let due = renewal::due(&self.layout(vm)?, SystemTime::now())?;
@@ -212,6 +253,7 @@ impl VmDriver for ImageDriver {
         bringup::image_digest(&self.cfg, &vm.image_version)
     }
     async fn has_vmm(&self, vm: &VmSpec) -> Result<bool, DriverError> {
+        self.prune_dead(&vm.id);
         let registered = self
             .registry()
             .get(&vm.id)
@@ -244,6 +286,7 @@ impl VmDriver for ImageDriver {
 impl Observe for ImageDriver {
     async fn observe(&self, vm: &VmSpec) -> Result<Observed, DriverError> {
         let layout = self.layout(vm)?;
+        self.prune_dead(&vm.id);
         let registered = self.registry().get(&vm.id).map(|r| r.state);
         let vmm = registered.unwrap_or_else(|| {
             if self.launcher.in_flight(&layout) {

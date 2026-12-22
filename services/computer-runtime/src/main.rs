@@ -9,7 +9,7 @@ use computer_runtime::desktop::{DesktopDriver, FakeDesktopDriver, GrpcDesktopDri
 use computer_runtime::driver::firecracker::host;
 use computer_runtime::driver::{build, DriverError, VmDriver};
 use computer_runtime::files::{FileActions, FileLimits};
-use computer_runtime::idle::run_idle_loop;
+use computer_runtime::idle::{run_idle_loop, run_sweep_loop};
 use computer_runtime::lifecycle::{log_image_versions, Lifecycle};
 use computer_runtime::pg::PgStore;
 use computer_runtime::release::{run_orphan_loop, ORPHAN_SCAN_INTERVAL};
@@ -166,6 +166,7 @@ fn spawn_loops(
         cfg.idle,
         cfg.idle_scan_interval,
     ));
+    let sweep_loop = tokio::spawn(run_sweep_loop(lifecycle.clone(), cfg.idle_scan_interval));
     let control_loop = tokio::spawn(run_control_loop(
         lifecycle.control.clone(),
         CONTROL_SCAN_INTERVAL,
@@ -175,7 +176,7 @@ fn spawn_loops(
         ORPHAN_SCAN_INTERVAL,
         cfg.shared_tmp_ttl_secs,
     ));
-    let mut loops = vec![idle_loop, control_loop, orphan_loop];
+    let mut loops = vec![idle_loop, sweep_loop, control_loop, orphan_loop];
     if cfg.shared_release_sweep != ReleaseSweepMode::Off {
         tracing::info!(mode = ?cfg.shared_release_sweep, "shared release sweep loop started");
         loops.push(tokio::spawn(run_release_sweep_loop(

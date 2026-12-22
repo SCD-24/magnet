@@ -132,3 +132,23 @@ async fn loops_stop_then_vms_hibernate_then_servers_are_released() {
     };
     assert_eq!(witness.seen.lock().unwrap().take(), Some(expected));
 }
+
+#[tokio::test]
+async fn begin_shutdown_refuses_new_starts_and_resets_while_hibernating_running_vms() {
+    let f = Fixture::new();
+    let up = f.lifecycle.ensure_running(&shared(USER)).await.unwrap();
+    f.lifecycle.begin_shutdown();
+
+    let start_err = f.lifecycle.ensure_running(&shared(USER)).await.unwrap_err();
+    assert_eq!(start_err.code(), tonic::Code::Unavailable);
+    assert_eq!(start_err.message(), "shutting_down");
+
+    let reset_err = f.lifecycle.reset(&shared(USER)).await.unwrap_err();
+    assert_eq!(reset_err.code(), tonic::Code::Unavailable);
+    assert_eq!(reset_err.message(), "shutting_down");
+
+    let report = f.lifecycle.hibernate_held(AMPLE).await;
+    assert_eq!(report.hibernated, 1);
+    let row = f.store.rows().into_iter().find(|r| r.id == up.id).unwrap();
+    assert_eq!(row.state, VmState::Hibernated);
+}

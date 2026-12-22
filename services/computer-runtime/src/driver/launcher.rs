@@ -27,6 +27,8 @@ pub trait Probe: Send + Sync + 'static {
 pub trait VmHandle: Send + Sync + Debug + 'static {
     fn pid(&self) -> Option<u32>;
 
+    fn is_alive(&mut self) -> bool;
+
     fn relays(&self) -> &Relays;
 
     fn kill(&mut self);

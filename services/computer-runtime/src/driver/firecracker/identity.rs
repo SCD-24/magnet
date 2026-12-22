@@ -105,10 +105,19 @@ pub async fn write_config_drive(
     vm: &VmSpec,
     guard: &mut OpGuard,
 ) -> Result<(), DriverError> {
+    guard.track_temp(layout.config_staging());
+    guard.track_temp(layout.config_drive().with_extension("ext4.tmp"));
+    write_config_drive_tracked(tools, cfg, layout, vm).await
+}
+
+pub(super) async fn write_config_drive_tracked(
+    tools: &dyn HostTools,
+    cfg: &FirecrackerConfig,
+    layout: &VmLayout,
+    vm: &VmSpec,
+) -> Result<(), DriverError> {
     let (staging, drive) = (layout.config_staging(), layout.config_drive());
     let tmp = drive.with_extension("ext4.tmp");
-    guard.track_temp(staging.clone());
-    guard.track_temp(tmp.clone());
     files::remove(&tmp).await?;
     let now = SystemTime::now();
     let built = match stage(cfg, vm, &staging, now).await {

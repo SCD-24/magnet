@@ -21,6 +21,7 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 pub const VM_ID_PLACEHOLDER: &str = "{vm_id}";
 const VSOCK_ENDPOINT: &str = "https://vm-daemon";
 const READY_RETRY: Duration = Duration::from_millis(250);
+const INITIAL_READY_RETRY: Duration = Duration::from_millis(25);
 const PROBE_PATH: &str = "/magnet.computer_runtime.v1.ReadyProbe/Probe";
 const RECONNECT_REFUSED: &str = "vm-daemon channel lost its connection: dial a new one";
 const HTTPS_PORT: u16 = 443;
@@ -47,14 +48,15 @@ fn fail(e: &dyn std::error::Error) -> DriverError {
     DriverError::new(format!("vm-daemon: {cause}"))
 }
 
-async fn probe(dialer: &dyn DaemonDialer, vm: &VmSpec) -> Result<(), DriverError> {
-    let mut grpc = tonic::client::Grpc::new(dialer.connect(vm).await?);
+async fn probe(dialer: &dyn DaemonDialer, vm: &VmSpec) -> Result<Channel, DriverError> {
+    let channel = dialer.connect(vm).await?;
+    let mut grpc = tonic::client::Grpc::new(channel.clone());
     grpc.ready().await.map_err(|e| fail(&e))?;
     let path = PathAndQuery::from_static(PROBE_PATH);
     let codec = ProstCodec::<(), ()>::default();
     match grpc.unary(tonic::Request::new(()), path, codec).await {
         Err(s) if std::error::Error::source(&s).is_some() => Err(fail(&s)),
-        _ => Ok(()),
+        _ => Ok(channel),
     }
 }
 
@@ -77,21 +79,28 @@ pub(super) async fn wait_ready(
     dialer: &dyn DaemonDialer,
     vm: &VmSpec,
     wait: ReadyWait,
-) -> Result<(), DriverError> {
+) -> Result<Channel, DriverError> {
     let ReadyWait { cap, retry } = wait;
     let started = Instant::now();
     let mut last = None;
+    let mut delay = retry.min(INITIAL_READY_RETRY);
     let attempts = async {
-        while let Err(e) = probe(dialer, vm).await {
-            last = Some(e);
-            tokio::time::sleep(retry).await;
+        loop {
+            match probe(dialer, vm).await {
+                Ok(channel) => break channel,
+                Err(e) => {
+                    last = Some(e);
+                    tokio::time::sleep(delay).await;
+                    delay = delay.saturating_mul(2).min(retry);
+                }
+            }
         }
     };
-    let reached = tokio::time::timeout(cap, attempts).await.is_ok();
+    let reached = tokio::time::timeout(cap, attempts).await;
     let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    if reached {
+    if let Ok(channel) = reached {
         tracing::info!(vm_id = %vm.id, elapsed_ms, "vm-daemon ready");
-        return Ok(());
+        return Ok(channel);
     }
     let error = last.map_or_default(|e| e.to_string());
     tracing::warn!(vm_id = %vm.id, elapsed_ms, error, "vm-daemon not ready by the cap");
