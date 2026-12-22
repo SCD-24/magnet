@@ -265,6 +265,10 @@ schemas:
         owner: event_log_owner
         execute: [event_log_owner, runtime_owner]
         reason: "The threadId of one event of the caller's tenant (app.user_id), as one text value and no rows, so a work-item function reads the thread of the creating task's source event without a table grant on event_log.event for runtime_owner beyond INSERT (0261)."
+      'event_log.room_purged(text)':
+        owner: event_log_owner
+        execute: [agent_worker_decision, event_log_owner, runtime_owner]
+        reason: "Whether a room.deleted event of the caller's tenant (app.user_id) names the room id, as one boolean, so the decision record trigger refuses a record for a purged room without a grant on event_log.event (0353)."
       'event_log.room_post_count(text)':
         owner: event_log_owner
         execute: [agent_worker_rooms, event_log_owner]

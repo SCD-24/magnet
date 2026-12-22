@@ -65,6 +65,22 @@ CREATE POLICY worker_agent_source ON runtime.decision_record AS RESTRICTIVE FOR 
   TO agent_worker_decision
   WITH CHECK (source = 'agent' AND agent_id IS NOT NULL);
 
+CREATE OR REPLACE FUNCTION event_log.room_purged(p_room_id text)
+RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, event_log, public
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM event_log.event e
+    WHERE e.user_id = current_setting('app.user_id', true)
+      AND e.type LIKE 'room.%' AND e.type = 'room.deleted'
+      AND e.payload->>'room_id' = p_room_id)
+$$;
+ALTER FUNCTION event_log.room_purged(text) OWNER TO event_log_owner;
+REVOKE ALL ON FUNCTION event_log.room_purged(text) FROM PUBLIC;
+GRANT USAGE ON SCHEMA event_log TO agent_worker_decision, runtime_owner;
+GRANT EXECUTE ON FUNCTION event_log.room_purged(text) TO agent_worker_decision, runtime_owner;
+
 CREATE OR REPLACE FUNCTION runtime.decision_record_cap()
 RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER
@@ -72,7 +88,36 @@ SET search_path = pg_catalog, runtime, public, pg_temp
 AS $$
 DECLARE
   v_live integer;
+  v_status text;
+  v_agent_archived timestamptz;
+  v_room_archived timestamptz;
+  v_room boolean;
 BEGIN
+  PERFORM pg_advisory_xact_lock_shared(
+    hashtextextended('thread-state:' || NEW.user_id || ':' || NEW.thread_id, 0));
+  IF NEW.agent_id IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock_shared(
+      hashtextextended('thread-state-agent:' || NEW.user_id || ':' || NEW.agent_id, 0));
+    SELECT a.status, a.archived_at INTO v_status, v_agent_archived
+    FROM registry.agent a WHERE a.id = NEW.agent_id AND a.owner_id = NEW.user_id;
+    IF NOT FOUND THEN
+      RAISE EXCEPTION 'decision record: the agent does not exist'
+        USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF v_status IS NOT DISTINCT FROM 'archived' OR v_agent_archived IS NOT NULL THEN
+      RAISE EXCEPTION 'decision record: the agent is archived'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'decision_record_agent_live',
+          TABLE = 'decision_record', SCHEMA = 'runtime';
+    END IF;
+  END IF;
+  SELECT true, r.archived_at INTO v_room, v_room_archived
+  FROM runtime.room r WHERE r.id = NEW.thread_id AND r.user_id = NEW.user_id;
+  IF (v_room AND v_room_archived IS NOT NULL) OR (NOT coalesce(v_room, false)
+      AND event_log.room_purged(NEW.thread_id)) THEN
+    RAISE EXCEPTION 'decision record: the room is archived or deleted'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'decision_record_room_live',
+        TABLE = 'decision_record', SCHEMA = 'runtime';
+  END IF;
   PERFORM pg_advisory_xact_lock(
     hashtextextended('decision-record:' || NEW.user_id || ':' || NEW.thread_id, 0));
   SELECT count(*) INTO v_live FROM runtime.decision_record r
@@ -94,7 +139,8 @@ CREATE TRIGGER decision_record_cap BEFORE INSERT ON runtime.decision_record
 
 REVOKE ALL ON runtime.decision_record FROM PUBLIC;
 GRANT USAGE ON SCHEMA runtime, registry TO agent_worker_decision;
-GRANT SELECT (id, owner_id) ON registry.agent TO agent_worker_decision;
+GRANT SELECT (id, owner_id, status, archived_at) ON registry.agent TO agent_worker_decision;
+GRANT SELECT (id, user_id, archived_at) ON runtime.room TO agent_worker_decision;
 GRANT SELECT ON runtime.decision_record TO agent_worker_decision;
 GRANT INSERT (id, user_id, thread_id, agent_id, text, taint)
   ON runtime.decision_record TO agent_worker_decision;

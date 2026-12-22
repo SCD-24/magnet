@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   A,
   B,
+  PG_CHECK_VIOLATION,
   asTenant,
   dbUrl,
   inTx,
@@ -17,6 +18,8 @@ import {
   USER_SQL,
   STATE_SQL,
   ROOM_SQL,
+  ARCHIVE_AGENT_SQL,
+  ARCHIVE_ROOM_SQL,
   PURGE_AGENT_SQL,
   PURGE_ROOM_SQL,
   DELETE_USER_SQL,
@@ -29,8 +32,11 @@ import {
   room,
   roomKept,
   evt,
+  INSERT_SQL,
+  recordId,
   asRole,
   seed,
+  archive,
   put,
   count,
   snapshot,
@@ -50,8 +56,7 @@ describe.skipIf(!dbUrl)('runtime.decision_record purges (0353, integration)', ()
       await put(c, A, threadA2, agentA2, 'another agent, other thread');
       await put(c, A, room, agentA2, 'another agent, same room');
       await put(c, B, threadA, agentB, 'other user, same thread id');
-      await c.query('RESET ROLE');
-      await asTenant(c, A);
+      await archive(c, A, ARCHIVE_AGENT_SQL, agentA);
       await c.query('SET LOCAL ROLE registry_service');
       const out = await c.query<{ outcome: string }>(PURGE_AGENT_SQL, [agentA, evt(1)]);
       expect(out.rows[0]?.outcome).toBe('deleted');
@@ -78,18 +83,71 @@ describe.skipIf(!dbUrl)('runtime.decision_record purges (0353, integration)', ()
       await seed(c);
       await asTenant(c, A);
       for (const id of [room, roomKept]) await c.query(ROOM_SQL, [id, A, agentA2]);
-      await c.query('UPDATE runtime.room SET archived_at = NULL WHERE id = $1', [roomKept]);
       await put(c, A, room, agentA2, 'in the room');
       await put(c, A, room, null, 'user, in the room');
       await put(c, A, roomKept, agentA2, 'in the active room');
       await put(c, A, threadA2, agentA2, 'in a chat');
       await put(c, B, room, agentB, 'other user, same id');
+      await archive(c, A, ARCHIVE_ROOM_SQL, room);
       await asRole(c, 'platform_api_rooms', A);
       const out = await c.query<{ outcome: string }>(PURGE_ROOM_SQL, [room, evt(3)]);
       expect(out.rows[0]?.outcome).toBe('deleted');
       expect(await count(c, A, [room])).toBe(0);
       expect(await count(c, A, [roomKept, threadA2])).toBe(2);
       expect(await count(c, B, [room])).toBe(1);
+    });
+  });
+
+  it('refuses a record for an archived agent and keeps one for an active agent', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await archive(c, A, ARCHIVE_AGENT_SQL, agentA);
+      await asRole(c, 'agent_worker_decision', A);
+      await c.query('SAVEPOINT archived');
+      await expect(
+        c.query(INSERT_SQL, [recordId(), A, threadA, agentA, 'x', []]),
+      ).rejects.toMatchObject({
+        code: PG_CHECK_VIOLATION,
+        constraint: 'decision_record_agent_live',
+      });
+      await c.query('ROLLBACK TO archived');
+      await c.query(INSERT_SQL, [recordId(), A, threadA, agentA2, 'ok', []]);
+      expect(await count(c, A, [threadA])).toBe(1);
+    });
+  });
+
+  it('refuses a record for an archived room, and for a room that was purged', async () => {
+    await inTx(async (c) => {
+      await seed(c);
+      await asTenant(c, A);
+      for (const id of [room, roomKept]) await c.query(ROOM_SQL, [id, A, agentA2]);
+      await put(c, A, room, agentA2, 'while the room stood');
+      await archive(c, A, ARCHIVE_ROOM_SQL, room);
+      await asRole(c, 'agent_worker_decision', A);
+      await c.query('SAVEPOINT archived');
+      await expect(
+        c.query(INSERT_SQL, [recordId(), A, room, agentA2, 'x', []]),
+      ).rejects.toMatchObject({
+        code: PG_CHECK_VIOLATION,
+        constraint: 'decision_record_room_live',
+      });
+      await c.query('ROLLBACK TO archived');
+      await asRole(c, 'platform_api_rooms', A);
+      const out = await c.query<{ outcome: string }>(PURGE_ROOM_SQL, [room, evt(8)]);
+      expect(out.rows[0]?.outcome).toBe('deleted');
+      await asRole(c, 'agent_worker_decision', A);
+      await c.query('SAVEPOINT purged');
+      await expect(
+        c.query(INSERT_SQL, [recordId(), A, room, agentA2, 'x', []]),
+      ).rejects.toMatchObject({
+        code: PG_CHECK_VIOLATION,
+        constraint: 'decision_record_room_live',
+      });
+      await c.query('ROLLBACK TO purged');
+      await c.query(INSERT_SQL, [recordId(), A, roomKept, agentA2, 'an active room', []]);
+      await c.query(INSERT_SQL, [recordId(), A, threadA2, agentA2, 'a chat', []]);
+      expect(await count(c, A, [room])).toBe(0);
+      expect(await count(c, A, [roomKept, threadA2])).toBe(2);
     });
   });
 

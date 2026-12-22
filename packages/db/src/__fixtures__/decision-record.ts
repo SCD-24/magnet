@@ -11,7 +11,10 @@ export const AGENT_SQL = 'INSERT INTO registry.agent (id, owner_id, status) VALU
 export const STATE_SQL = `INSERT INTO runtime.thread_state (thread_id, user_id, agent_id, title)
   VALUES ($1, $2, $3, 't')`;
 export const ROOM_SQL = `INSERT INTO runtime.room (id, user_id, title, lead_agent_id, archived_at)
-  VALUES ($1, $2, 'r', $3, now())`;
+  VALUES ($1, $2, 'r', $3, NULL)`;
+export const ARCHIVE_AGENT_SQL = `UPDATE registry.agent SET status = 'archived', archived_at = now()
+  WHERE id = $1`;
+export const ARCHIVE_ROOM_SQL = 'UPDATE runtime.room SET archived_at = now() WHERE id = $1';
 export const INSERT_SQL = `INSERT INTO runtime.decision_record (id, user_id, thread_id, agent_id, text, taint)
   VALUES ($1, $2, $3, $4, $5, $6)`;
 export const OWNER_INSERT_SQL = `INSERT INTO runtime.decision_record
@@ -41,6 +44,12 @@ export async function asRole(c: pg.Client, role: string, user: string): Promise<
   await c.query(`SET LOCAL ROLE ${role}`);
 }
 
+export async function archive(c: pg.Client, user: string, sql: string, id: string): Promise<void> {
+  await c.query('RESET ROLE');
+  await asTenant(c, user);
+  await c.query(sql, [id]);
+}
+
 export async function seed(c: pg.Client): Promise<void> {
   await c.query('GRANT USAGE ON SCHEMA registry TO runtime_owner');
   await c.query('GRANT SELECT (id, owner_id) ON registry.agent TO runtime_owner');
@@ -48,7 +57,7 @@ export async function seed(c: pg.Client): Promise<void> {
     [
       A,
       [
-        [agentA, 'archived'],
+        [agentA, 'active'],
         [agentA2, 'active'],
       ],
     ],
