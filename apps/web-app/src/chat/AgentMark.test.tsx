@@ -29,6 +29,7 @@ const attrs = (n: Element, ...names: string[]) => names.map((a) => n.getAttribut
 
 function step(): void {
   clock += FRAME_MS;
+  act(() => void jest.advanceTimersByTime(FRAME_MS));
   const callbacks = [...frames.values()];
   frames.clear();
   act(() => callbacks.forEach((callback) => callback(clock)));
@@ -40,6 +41,9 @@ const transforms = (container: HTMLElement) =>
   );
 
 beforeEach(() => {
+  jest.useFakeTimers({
+    doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  });
   frames = new Map();
   clock = performance.now();
   observers = 0;
@@ -61,6 +65,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete (window as { IntersectionObserver?: unknown }).IntersectionObserver;
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 

@@ -88,22 +88,25 @@ function useWakeReader({ api, agentId, onUnauthorized }: PendingWakesProps) {
   const [wakes, setWakes] = useState<PendingWake[]>([]);
   const [now, setNow] = useState(Date.now);
   const latest = useRef(0);
+  const hasWakes = useRef(false);
   const signOut = useRef(onUnauthorized);
-  useEffect(() => {
-    signOut.current = onUnauthorized;
-  }, [onUnauthorized]);
+  signOut.current = onUnauthorized;
   const reload = useCallback(async () => {
     const read = ++latest.current;
     try {
       const next = await api.listWakes(agentId);
       if (read !== latest.current) return;
+      const had = hasWakes.current;
+      hasWakes.current = next.length > 0;
+      if (!had && next.length === 0) return;
       setWakes(next);
       setNow(Date.now());
     } catch (error) {
       if (isUnauthorized(error)) signOut.current();
     }
   }, [api, agentId]);
-  return { wakes, now, setNow, reload };
+  const tickNow = useCallback((at: number) => hasWakes.current && setNow(at), []);
+  return { wakes, now, tickNow, reload };
 }
 
 function useAutoRefresh(reread: () => void, tick: (now: number) => void): void {
@@ -123,14 +126,14 @@ function useAutoRefresh(reread: () => void, tick: (now: number) => void): void {
 }
 
 function usePendingWakes(props: PendingWakesProps) {
-  const { wakes, now, setNow, reload } = useWakeReader(props);
+  const { wakes, now, tickNow, reload } = useWakeReader(props);
   const reread = useCallback(() => {
     if (document.visibilityState !== 'hidden') void reload();
   }, [reload]);
   useEffect(() => {
     reread();
   }, [reread, props.refreshKey]);
-  useAutoRefresh(reread, setNow);
+  useAutoRefresh(reread, tickNow);
   return { wakes, now, reload };
 }
 

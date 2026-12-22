@@ -171,6 +171,21 @@ describe('Thread room placeholders: delegates and last activity', () => {
     expect(clearInterval).toHaveBeenCalledWith(setInterval.mock.results[0].value);
   });
 
+  it('pauses the shared age timer while the document is hidden and catches up on return', () => {
+    let hidden = false;
+    jest.spyOn(document, 'hidden', 'get').mockImplementation(() => hidden);
+    const view = renderRoom({ agentPending: [waiting] });
+    expect(screen.getByText('5 s')).toBeInTheDocument();
+    hidden = true;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    act(() => jest.advanceTimersByTime(5000));
+    expect(screen.getByText('5 s')).toBeInTheDocument();
+    hidden = false;
+    act(() => void document.dispatchEvent(new Event('visibilitychange')));
+    expect(screen.getByText('10 s')).toBeInTheDocument();
+    view.unmount();
+  });
+
   it('shows no age for a member that waits on the user or has no event yet', () => {
     const asking = { ...placeholder('T1', ATLAS, 'waiting'), facts: { lastAt, tools: [] } };
     renderRoom({ agentPending: [asking, placeholder('T2', BEA)] });

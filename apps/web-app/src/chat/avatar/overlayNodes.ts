@@ -1,7 +1,34 @@
 import { eyeShapeFrame } from './eyes';
-import { marksFrame, type MarkFrame } from './marks';
+import { bangMarkFrame, dotsMarkFrame, type MarkFrame } from './marks';
 import type { Pose } from './pose';
 import type { EyeFrame } from './slab';
+
+const attrCache = new WeakMap<Element, Map<string, string | null>>();
+
+function cacheOf(node: Element): Map<string, string | null> {
+  let map = attrCache.get(node);
+  if (!map) {
+    map = new Map();
+    attrCache.set(node, map);
+  }
+  return map;
+}
+
+export function setAttr(node: Element | null | undefined, name: string, value: string): void {
+  if (!node) return;
+  const cache = cacheOf(node);
+  if (cache.get(name) === value) return;
+  cache.set(name, value);
+  node.setAttribute(name, value);
+}
+
+export function removeAttr(node: Element | null | undefined, name: string): void {
+  if (!node) return;
+  const cache = cacheOf(node);
+  if (cache.has(name) && cache.get(name) === null) return;
+  cache.set(name, null);
+  node.removeAttribute(name);
+}
 
 interface EyeNodes {
   pill: Element | null;
@@ -29,8 +56,8 @@ export function collectOverlays(svg: SVGSVGElement): OverlayNodes {
 }
 
 function setOpacity(node: Element | null, opacity: number): void {
-  if (opacity === 1) node?.removeAttribute('opacity');
-  else node?.setAttribute('opacity', String(opacity));
+  if (opacity === 1) removeAttr(node, 'opacity');
+  else setAttr(node, 'opacity', String(opacity));
 }
 
 function writeEye(nodes: EyeNodes, pose: Pose, eye: EyeFrame): void {
@@ -38,15 +65,18 @@ function writeEye(nodes: EyeNodes, pose: Pose, eye: EyeFrame): void {
   setOpacity(nodes.pill, frame.pill);
   setOpacity(nodes.arc, frame.arc);
   setOpacity(nodes.slit, frame.slit);
-  nodes.slit?.setAttribute('y', String(frame.slitY));
-  nodes.slit?.setAttribute('height', String(frame.slitHeight));
+  if (frame.slit === 0) return;
+  setAttr(nodes.slit, 'y', String(frame.slitY));
+  setAttr(nodes.slit, 'height', String(frame.slitHeight));
 }
 
-function writeMark(group: Element | null, frame: MarkFrame): void {
+function writeMark(group: Element | null, weight: number, build: () => MarkFrame): void {
   if (!group) return;
+  if (weight === 0 && cacheOf(group).get('opacity') === '0') return;
+  const frame = build();
   setOpacity(group, frame.opacity);
-  group.setAttribute('transform', frame.transform);
-  frame.parts.forEach((part, i) => group.children[i]?.setAttribute('transform', part));
+  setAttr(group, 'transform', frame.transform);
+  frame.parts.forEach((part, i) => setAttr(group.children[i], 'transform', part));
 }
 
 export interface MarkClock {
@@ -64,7 +94,10 @@ export function writeOverlays(
     const shapes = nodes.eyes[i];
     if (shapes) writeEye(shapes, pose, eye);
   });
-  const marks = marksFrame(pose.marks, clock.time, clock.still);
-  writeMark(nodes.dots, marks.dots);
-  writeMark(nodes.bang, marks.bang);
+  writeMark(nodes.dots, pose.marks.dots, () =>
+    dotsMarkFrame(pose.marks.dots, clock.time, clock.still),
+  );
+  writeMark(nodes.bang, pose.marks.bang, () =>
+    bangMarkFrame(pose.marks.bang, clock.time, clock.still),
+  );
 }

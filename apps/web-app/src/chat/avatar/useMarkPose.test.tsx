@@ -11,13 +11,25 @@ let clock: number;
 
 function step(): void {
   clock += FRAME_MS;
+  act(() => void jest.advanceTimersByTime(FRAME_MS));
   const callbacks = [...frames.values()];
   frames.clear();
   act(() => callbacks.forEach((callback) => callback(clock)));
 }
 
+function isParkedOnNap(): boolean {
+  if (frames.size !== 0) return false;
+  if (jest.getTimerCount() === 0) return true;
+  if (jest.getTimerCount() !== 1) return false;
+  act(() => void jest.advanceTimersByTime(FRAME_MS));
+  return frames.size === 0;
+}
+
 function stepUntilParked(limit = FRAMES_PER_PERIOD): boolean {
-  for (let i = 0; i < limit && frames.size > 0; i++) step();
+  for (let i = 0; i < limit; i++) {
+    step();
+    if (isParkedOnNap()) return true;
+  }
   return frames.size === 0;
 }
 
@@ -89,11 +101,10 @@ describe('a blocked mark between alarms', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('is not parked for good: other states keep drawing every frame', () => {
+  it('is not parked for good: other states keep drawing across frames', () => {
     render(<AgentMark variant="dev" state="working" seedKey="a" />);
     for (let i = 0; i < FRAMES_PER_PERIOD; i++) step();
-    expect(frames.size).toBe(1);
-    expect(jest.getTimerCount()).toBe(0);
+    expect(frames.size + jest.getTimerCount()).toBe(1);
   });
 
   it('sets no timer under reduced motion, where the mark draws once and parks', () => {

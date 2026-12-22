@@ -213,6 +213,7 @@ export function useComputerSession(options: SessionOptions): ComputerSession {
   const { control, polled } = merged;
   const live = useSessionLive(options, merged, setExpanded, viewer);
   useInputSync(live, control);
+  useEffect(() => live.setExpanded(expanded), [live, expanded]);
   useRewatchOnWake(live, control.status?.state, options.active);
   const actions = useActions({ control, live, expanded, setExpanded });
   return {

@@ -99,21 +99,29 @@ export function alarmRestS(time: number): number {
   return p < ALARM.share ? 0 : (1 - p) * ALARM.period;
 }
 
+export function dotsMarkFrame(weight: number, time: number, still: boolean): MarkFrame {
+  return {
+    opacity: round(weight),
+    transform: grow(DOTS.y, weight),
+    parts: DOTS.x.map((x, i) => dotPart(x, i, time, still)),
+  };
+}
+
+export function bangMarkFrame(weight: number, time: number, still: boolean): MarkFrame {
+  return {
+    opacity: round(weight),
+    transform: grow(BANG.y, weight),
+    parts: bangParts(time, still),
+  };
+}
+
 export function marksFrame(
   marks: PoseMarks,
   time: number,
   still: boolean,
 ): { dots: MarkFrame; bang: MarkFrame } {
   return {
-    dots: {
-      opacity: round(marks.dots),
-      transform: grow(DOTS.y, marks.dots),
-      parts: DOTS.x.map((x, i) => dotPart(x, i, time, still)),
-    },
-    bang: {
-      opacity: round(marks.bang),
-      transform: grow(BANG.y, marks.bang),
-      parts: bangParts(time, still),
-    },
+    dots: dotsMarkFrame(marks.dots, time, still),
+    bang: bangMarkFrame(marks.bang, time, still),
   };
 }

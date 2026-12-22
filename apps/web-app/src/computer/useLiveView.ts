@@ -19,6 +19,7 @@ export interface LiveViewControl {
   watch: () => void;
   stop: () => void;
   setInteractive: (on: boolean) => void;
+  setExpanded: (on: boolean) => void;
   focusCanvas: () => void;
 }
 
@@ -88,6 +89,7 @@ export function useLiveView(options: LiveViewOptions): LiveViewControl {
     watch: live.watch,
     stop: live.stop,
     setInteractive: live.setInteractive,
+    setExpanded: live.setExpanded,
     focusCanvas: live.focusCanvas,
   };
 }

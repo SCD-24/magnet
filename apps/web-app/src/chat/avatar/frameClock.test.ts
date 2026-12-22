@@ -16,6 +16,7 @@ let raf: jest.SpyInstance;
 
 function step(ms = FRAME_MS): void {
   now += ms;
+  jest.advanceTimersByTime(ms);
   const callbacks = [...queue.values()];
   queue.clear();
   callbacks.forEach((callback) => callback(now));
@@ -34,6 +35,9 @@ function join(draw: FrameSubscriber['draw'] = () => true, measure?: () => void) 
 }
 
 beforeEach(() => {
+  jest.useFakeTimers({
+    doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
+  });
   queue = new Map();
   handles = [];
   now = performance.now();
@@ -49,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   handles.forEach((handle) => handle.unsubscribe());
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -120,15 +125,27 @@ describe('frameClock', () => {
     expect(self.draw).toHaveBeenCalledTimes(2);
   });
 
-  it('neither measures nor draws while a returned delay runs', () => {
+  it('sleeps without rAF while a returned delay runs, and wakes once due', () => {
     const slow = join(() => 0.1);
     step();
+    expect(queue.size).toBe(0);
     slow.request();
     step(50);
     expect(slow.draw).toHaveBeenCalledTimes(1);
     expect(slow.measure).toHaveBeenCalledTimes(1);
-    step(50);
+    step(60);
     expect(slow.draw).toHaveBeenCalledTimes(2);
+  });
+
+  it('phase-aligns staggered delayed subscribers onto one shared frame', () => {
+    const first = join(() => 0.1);
+    step(10);
+    const second = join(() => 0.1);
+    step(20);
+    const drawsBefore = [first.draw.mock.calls.length, second.draw.mock.calls.length];
+    step(100);
+    expect(first.draw.mock.calls.length).toBe(drawsBefore[0]! + 1);
+    expect(second.draw.mock.calls.length).toBe(drawsBefore[1]! + 1);
   });
 
   it('stops while the document is hidden and resumes without un-parking', () => {
