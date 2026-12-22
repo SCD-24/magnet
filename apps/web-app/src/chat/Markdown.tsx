@@ -1,4 +1,4 @@
-import type { MouseEvent, ReactNode } from 'react';
+import { memo, type MouseEvent, type ReactNode } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { parseAgentHref } from '../agentOpener';
@@ -180,11 +180,13 @@ const components: Components = {
   },
 };
 
-export function Markdown({ text }: MarkdownProps) {
+const REMARK_PLUGINS = [remarkGfm, remarkHtmlAsText];
+
+export const Markdown = memo(function Markdown({ text }: MarkdownProps) {
   return (
     <div className="md">
       <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkHtmlAsText]}
+        remarkPlugins={REMARK_PLUGINS}
         components={components}
         urlTransform={urlTransform}
         skipHtml
@@ -193,4 +195,4 @@ export function Markdown({ text }: MarkdownProps) {
       </ReactMarkdown>
     </div>
   );
-}
+});

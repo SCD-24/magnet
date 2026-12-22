@@ -1,5 +1,5 @@
 import type { TaskStatusResponse } from '@magnet/api-contract';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AliveStatus } from '@magnet/runtime-contracts';
 import type { Agent } from '../api';
 import type { AgentChatLink } from './AgentMessageCard';
@@ -75,33 +75,73 @@ export function withDelegates(
 const TICK_MS = 1000;
 const ticking = new Set<(now: number) => void>();
 let ticker: number | undefined;
+let visibilityBound = false;
+
+function broadcast(): void {
+  const now = Date.now();
+  ticking.forEach((each) => each(now));
+}
+
+function stopTicker(): void {
+  if (ticker === undefined) return;
+  window.clearInterval(ticker);
+  ticker = undefined;
+}
+
+function startTicker(): void {
+  if (ticker !== undefined || ticking.size === 0 || document.hidden) return;
+  ticker = window.setInterval(broadcast, TICK_MS);
+}
+
+function onVisibility(): void {
+  if (document.hidden) stopTicker();
+  else {
+    broadcast();
+    startTicker();
+  }
+}
 
 function onTick(listener: (now: number) => void): () => void {
+  if (!visibilityBound) {
+    visibilityBound = true;
+    document.addEventListener('visibilitychange', onVisibility);
+  }
   ticking.add(listener);
-  ticker ??= window.setInterval(() => {
-    const now = Date.now();
-    ticking.forEach((each) => each(now));
-  }, TICK_MS);
+  startTicker();
   return () => {
     ticking.delete(listener);
-    if (ticking.size > 0) return;
-    window.clearInterval(ticker);
-    ticker = undefined;
+    if (ticking.size === 0) stopTicker();
   };
 }
 
-function useNow(): number {
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => onTick(setNow), []);
-  return now;
+function writeTime(el: HTMLTimeElement | null, text: string): void {
+  if (!el) return;
+  if (el.firstChild?.nodeType === Node.TEXT_NODE) el.firstChild.nodeValue = text;
+  else el.textContent = text;
 }
 
 function LastActivity({ lastAt }: { lastAt?: string }) {
-  const age = since(lastAt, useNow());
-  if (age === undefined) return null;
+  const timeRef = useRef<HTMLTimeElement>(null);
+  const initial = since(lastAt, Date.now());
+  const shown = useRef(initial);
+  shown.current = initial;
+  useEffect(() => {
+    if (initial === undefined) return undefined;
+    return onTick((now) => {
+      const next = since(lastAt, now);
+      if (next === undefined || next === shown.current) return;
+      shown.current = next;
+      writeTime(timeRef.current, next);
+    });
+  }, [lastAt, initial]);
+  if (initial === undefined) return null;
   return (
     <span className="pending-age">
-      Last activity <time dateTime={lastAt}>{age}</time> ago.
+      Last activity{' '}
+      <time ref={timeRef} dateTime={lastAt}>
+        {initial}
+      </time>{' '}
+      ago.
     </span>
   );
 }

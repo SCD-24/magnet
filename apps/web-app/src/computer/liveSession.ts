@@ -7,10 +7,14 @@ import { ApiError } from '../api';
 import type { RenewResult } from '../auth';
 import { computerStreamTarget, type ComputerAccess } from '../computerApi';
 import { loadRfb, type RfbClient } from './rfbLoader';
+import { createVncPacer, type VncPacer } from './vncPacer';
 
 export const HIDDEN_DISCONNECT_MS = 60_000;
 export const WAKE_TIMEOUT_MS = 120_000;
 export const CONNECT_TIMEOUT_MS = 90_000;
+
+const INLINE_QUALITY = 4;
+const FULL_QUALITY = 6;
 
 const HTTP_UNAUTHORIZED = 401;
 const HTTP_NOT_FOUND = 404;
@@ -63,13 +67,14 @@ const END_BY_CLOSE_CODE: Record<number, LiveEnd> = {
 interface Session {
   ws: WebSocket | null;
   rfb: RfbClient | null;
+  pacer: VncPacer | null;
   timer: ReturnType<typeof setTimeout> | undefined;
   retried: boolean;
   renewing: boolean;
 }
 
 function newSession(retried = false): Session {
-  return { ws: null, rfb: null, timer: undefined, retried, renewing: false };
+  return { ws: null, rfb: null, pacer: null, timer: undefined, retried, renewing: false };
 }
 
 function isRunning(state: ComputerViewState | undefined): boolean {
@@ -87,6 +92,7 @@ function endOf(error: unknown): LiveEnd {
 export class LiveSession {
   private session: Session | null = null;
   private interactive = false;
+  private expanded = false;
 
   constructor(
     readonly host: HTMLElement,
@@ -116,17 +122,32 @@ export class LiveSession {
     this.interactive = on;
     const rfb = this.session?.rfb;
     if (rfb) this.applyInteractive(rfb);
+    this.session?.pacer?.update();
     if (on) rfb?.focus();
+  };
+
+  readonly setExpanded = (on: boolean): void => {
+    this.expanded = on;
+    const rfb = this.session?.rfb;
+    if (rfb) this.applyQuality(rfb);
+    this.session?.pacer?.update();
   };
 
   readonly focusCanvas = (): void => {
     this.session?.rfb?.focus();
   };
 
+  private applyQuality(rfb: RfbClient): void {
+    if ('qualityLevel' in rfb) {
+      rfb.qualityLevel = this.interactive || this.expanded ? FULL_QUALITY : INLINE_QUALITY;
+    }
+  }
+
   private applyInteractive(rfb: RfbClient): void {
     rfb.viewOnly = !this.interactive;
     rfb.focusOnClick = this.interactive;
     rfb.showDotCursor = this.interactive;
+    this.applyQuality(rfb);
   }
 
   readonly teardown = (): void => {
@@ -135,6 +156,7 @@ export class LiveSession {
     if (current) {
       this.options().onViewer?.(undefined);
       clearTimeout(current.timer);
+      current.pacer?.stop();
       current.rfb?.disconnect();
       current.ws?.close();
     }
@@ -200,6 +222,7 @@ export class LiveSession {
       const target = computerStreamTarget(access.streamUrl, agentId, ticket.ticket, token);
       const ws = new WebSocket(target.url, target.protocols);
       s.ws = ws;
+      s.pacer = createVncPacer(ws, this.host, () => this.interactive || this.expanded);
       this.options().onViewer?.(ticket.viewer_id);
       ws.addEventListener('close', (event) => this.onClose(s, event.code));
       this.view(s, new Rfb(this.host, ws, { shared: true }));

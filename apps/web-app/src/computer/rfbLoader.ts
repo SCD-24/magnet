@@ -3,6 +3,7 @@ export interface RfbClient {
   scaleViewport: boolean;
   focusOnClick: boolean;
   showDotCursor: boolean;
+  qualityLevel?: number;
   focus(): void;
   addEventListener(type: 'connect' | 'disconnect', listener: (event: Event) => void): void;
   disconnect(): void;

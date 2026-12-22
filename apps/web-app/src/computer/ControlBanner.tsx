@@ -20,13 +20,34 @@ function secondsUntil(until: number): number {
   return Math.max(0, Math.ceil((until - Date.now()) / MS_PER_SECOND));
 }
 
+function subscribeCountdown(until: number, onTick: (left: number) => void): () => void {
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stop = (): void => {
+    clearInterval(timer);
+    timer = undefined;
+  };
+  const update = (): void => {
+    const left = secondsUntil(until);
+    onTick(left);
+    if (left <= 0) stop();
+  };
+  const sync = (): void => {
+    stop();
+    if (document.hidden) return;
+    update();
+    if (secondsUntil(until) > 0) timer = setInterval(update, MS_PER_SECOND);
+  };
+  sync();
+  document.addEventListener('visibilitychange', sync);
+  return () => {
+    stop();
+    document.removeEventListener('visibilitychange', sync);
+  };
+}
+
 function useSecondsLeft(until: number): number {
   const [seconds, setSeconds] = useState(() => secondsUntil(until));
-  useEffect(() => {
-    setSeconds(secondsUntil(until));
-    const timer = setInterval(() => setSeconds(secondsUntil(until)), MS_PER_SECOND);
-    return () => clearInterval(timer);
-  }, [until]);
+  useEffect(() => subscribeCountdown(until, setSeconds), [until]);
   return seconds;
 }
 

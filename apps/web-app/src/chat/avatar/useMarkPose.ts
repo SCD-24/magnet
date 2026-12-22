@@ -2,17 +2,28 @@
 import { useEffect, useMemo, useRef, type RefObject } from 'react';
 import type { AgentMarkState } from '../AgentMark';
 import { MOOD_MS, changeMotion, motionPose, startMotion, type AvatarMotion } from './animator';
-import { subscribeFrames, type FrameHandle } from './frameClock';
+import { isWindowFocused, subscribeFrames, type FrameHandle } from './frameClock';
 import { alarmRestS } from './marks';
-import { collectOverlays, writeOverlays, type MarkClock, type OverlayNodes } from './overlayNodes';
+import {
+  collectOverlays,
+  setAttr,
+  writeOverlays,
+  type MarkClock,
+  type OverlayNodes,
+} from './overlayNodes';
 import { basePose, type Pose } from './pose';
-import { noise } from './poseStates';
+import { DONE_TURN_S, noise } from './poseStates';
 import { prefersReducedMotion, subscribeReducedMotion } from './reducedMotion';
 import { RING_STATES, ringPath } from './ring';
 import { slabFrame, type EyeFrame } from './slab';
 
 const SMALL_SIZE = 128;
-const SMALL_FPS = 30;
+const SMALL_FPS = 12;
+const TRANSITION_FPS = 20;
+const LARGE_FPS = 30;
+const WAITING_FPS = 4;
+const BLURRED_FPS = 2;
+const RING_DECIMALS = 3;
 const VIEW_MARGIN = 100;
 const MS_PER_S = 1000;
 const MARK_PHASE = { sample: 9, spreadS: 10 };
@@ -35,6 +46,7 @@ interface MarkNodes {
   eyeRects: Element[];
   overlays: OverlayNodes;
   ring: Element | null;
+  ringKey: string;
 }
 
 function collectNodes(svg: SVGSVGElement): MarkNodes | null {
@@ -45,34 +57,43 @@ function collectNodes(svg: SVGSVGElement): MarkNodes | null {
   const eyes = all('eye');
   const eyeRects = eyes.map((eye) => eye.firstElementChild).filter((e): e is Element => !!e);
   const overlays = collectOverlays(svg);
-  return { root, face, raised: all('raised'), eyes, eyeRects, overlays, ring: null };
+  return { root, face, raised: all('raised'), eyes, eyeRects, overlays, ring: null, ringKey: '' };
 }
 
 const setAll = (nodes: Element[], values: string[]) =>
-  nodes.forEach((node, i) => node.setAttribute('transform', values[i] ?? ''));
+  nodes.forEach((node, i) => setAttr(node, 'transform', values[i] ?? ''));
 
 function setEye(rect: Element | undefined, eye: EyeFrame): void {
-  rect?.setAttribute('y', String(eye.y));
-  rect?.setAttribute('height', String(eye.height));
+  setAttr(rect, 'y', String(eye.y));
+  setAttr(rect, 'height', String(eye.height));
+}
+
+function ringKeyOf(pose: Pose): string {
+  const f = (n: number) => n.toFixed(RING_DECIMALS);
+  return `${f(pose.yaw)},${f(pose.pitch)},${f(pose.roll)},${f(pose.sx)},${f(pose.sy)},${f(pose.lift)}`;
 }
 
 function writeRing(nodes: MarkNodes, pose: Pose): void {
-  if (!nodes.ring?.isConnected) nodes.ring = nodes.root.querySelector('.agent-mark-ring');
-  nodes.ring?.setAttribute('d', ringPath(pose));
+  if (!nodes.ring?.isConnected) {
+    nodes.ring = nodes.root.querySelector('.agent-mark-ring');
+    nodes.ringKey = '';
+  }
+  if (!nodes.ring) return;
+  const key = ringKeyOf(pose);
+  if (key === nodes.ringKey) return;
+  nodes.ringKey = key;
+  setAttr(nodes.ring, 'd', ringPath(pose));
 }
 
 function writePose(nodes: MarkNodes, pose: Pose, clock: MarkClock, ring = false): void {
   const frame = slabFrame(pose);
-  nodes.root.setAttribute('transform', frame.root);
+  setAttr(nodes.root, 'transform', frame.root);
   if (ring) writeRing(nodes, pose);
   setAll(nodes.raised, frame.raised);
   setAll(nodes.eyes, frame.eyes);
   frame.eyeRects.forEach((eye, i) => setEye(nodes.eyeRects[i], eye));
   writeOverlays(nodes.overlays, pose, frame.eyeRects, clock);
-  const visibility = frame.front ? 'visible' : 'hidden';
-  if (nodes.face.getAttribute('visibility') !== visibility) {
-    nodes.face.setAttribute('visibility', visibility);
-  }
+  setAttr(nodes.face, 'visibility', frame.front ? 'visible' : 'hidden');
 }
 
 interface Loop {
@@ -88,6 +109,21 @@ function napFor(state: AgentMarkState, motion: AvatarMotion, now: number, clock:
   if (state !== 'blocked' || clock.still || now - motion.changed < MOOD_MS) return 0;
   const rest = alarmRestS(clock.time);
   return rest >= MIN_NAP_S ? rest : 0;
+}
+
+function frameCadence(
+  loop: Loop,
+  state: AgentMarkState,
+  motion: AvatarMotion,
+  now: number,
+): number | false {
+  const blending = now - motion.changed < MOOD_MS;
+  if (state === 'done' && !blending && now - motion.began >= DONE_TURN_S * MS_PER_S) return false;
+  if (!isWindowFocused() && !blending) return 1 / BLURRED_FPS;
+  if (state === 'waiting' && !blending) return 1 / WAITING_FPS;
+  const large = loop.size >= SMALL_SIZE;
+  if (large) return 1 / LARGE_FPS;
+  return 1 / (blending ? TRANSITION_FPS : SMALL_FPS);
 }
 
 function drawFrame(
@@ -112,7 +148,7 @@ function drawFrame(
   if (!loop.visible || loop.reduced) return false;
   loop.napS = napFor(state, loop.motion, now, clock);
   if (loop.napS > 0) return false;
-  return loop.size > 0 && loop.size < SMALL_SIZE ? 1 / SMALL_FPS : true;
+  return frameCadence(loop, state, loop.motion, now);
 }
 
 function observeView(el: Element, loop: Loop, frames: FrameHandle): IntersectionObserver | null {
@@ -184,7 +220,7 @@ function startLoop(svg: SVGSVGElement, state: RefObject<AgentMarkState | undefin
   const poke = () => {
     nap.clear();
     loop.dirty = true;
-    frames.request();
+    frames.request(true);
   };
   const observer = observeView(svg, loop, frames);
   const unwatch = subscribeReducedMotion((reduced) => {

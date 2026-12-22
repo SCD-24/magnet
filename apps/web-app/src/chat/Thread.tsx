@@ -1,5 +1,5 @@
 import type { TaskStatusResponse } from '@magnet/api-contract';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useMemo, useState, type ReactNode } from 'react';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { agentMessageDomId, AgentMessageCard, type AgentChatLink } from './AgentMessageCard';
@@ -259,8 +259,8 @@ function DayDivider({ day }: { day: DayLabel }) {
 }
 
 function ThreadList(props: ThreadView) {
-  const entries = groupTurns(props.turns);
-  const days = dayBreaks(entries.map(stampOf));
+  const entries = useMemo(() => groupTurns(props.turns), [props.turns]);
+  const days = useMemo(() => dayBreaks(entries.map(stampOf)), [entries]);
   return (
     <ol className="thread-list" aria-label="Conversation">
       {entries.map((entry, index) => {
