@@ -1,6 +1,6 @@
 # 0004: Decision records and thread compaction
 
-Status: Accepted, when the Architect merges the change that flips this line. This record changes no code, schema or configuration. It writes down what thread compaction does on `origin/main` 3b87328a (read in the files named below), and then, in a section marked as a proposal, sets out a per-summary taint rule, a minimal decision-record design and a work-package split for the Architect to accept or reject. It answers issue #17 (the ADR of #15 phase 3). Anything the code did not show is marked **UNVERIFIED** or **UNKNOWN**.
+Status: Accepted on 2026-12-17 by the user (#17 comment), with one amendment: unlabelled turns count as `web` until labels are verified in every gate mode. This record changes no code, schema or configuration. It writes down what thread compaction does on `origin/main` 3b87328a (read in the files named below), and then, in a section marked as a proposal, sets out a per-summary taint rule, a minimal decision-record design and a work-package split for the Architect to accept or reject. It answers issue #17 (the ADR of #15 phase 3). Anything the code did not show is marked **UNVERIFIED** or **UNKNOWN**.
 
 The number 0003 is taken by [0003-work-items](0003-work-items.md), so this record is 0004.
 
@@ -96,7 +96,7 @@ Nothing. There is no tool, table or event for an agent's or user's decision reco
 
 ## Proposed design (for acceptance)
 
-**This section is a proposal.** Nothing in it is built or decided. The Architect accepts or rejects each part (A, B, C) separately; Infosec should review A and B.
+**Part A is built (#225, #239, #233). Part B is accepted, not built.**
 
 ### A. Per-summary taint: the union of the summarised turns' labels, with `web` as the floor until stored
 
