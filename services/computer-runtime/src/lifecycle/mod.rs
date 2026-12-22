@@ -1,5 +1,6 @@
 #![allow(clippy::result_large_err)]
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tonic::Status;
@@ -104,6 +105,7 @@ pub struct Lifecycle {
     replays: replay_gate::ReplayGate,
     scratch: scratch_clear::ScratchClears,
     pub(crate) metrics: Arc<Metrics>,
+    shutting_down: Arc<AtomicBool>,
 }
 
 fn driver_status(e: &DriverError) -> Status {
@@ -121,6 +123,10 @@ fn vm_busy() -> Status {
 
 fn vm_not_ready() -> Status {
     Status::unavailable("vm_not_ready")
+}
+
+fn shutting_down() -> Status {
+    Status::unavailable("shutting_down")
 }
 
 impl Lifecycle {
@@ -162,7 +168,17 @@ impl Lifecycle {
             replays: replay_gate::ReplayGate::default(),
             scratch: scratch_clear::ScratchClears::default(),
             metrics: crate::metrics::global().clone(),
+            shutting_down: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    pub fn begin_shutdown(&self) {
+        self.shutting_down.store(true, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn is_shutting_down(&self) -> bool {
+        self.shutting_down.load(Ordering::SeqCst)
     }
 
     #[must_use]

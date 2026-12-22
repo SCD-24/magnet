@@ -63,6 +63,10 @@ impl VmHandle for Vmm {
         Vmm::pid(self)
     }
 
+    fn is_alive(&mut self) -> bool {
+        Vmm::is_alive(self)
+    }
+
     fn relays(&self) -> &Relays {
         Vmm::relays(self)
     }

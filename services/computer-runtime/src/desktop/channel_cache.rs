@@ -74,6 +74,10 @@ impl ChannelCache {
         self.slots.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(super) fn epoch(&self) -> u64 {
+        self.slots().epoch
+    }
+
     pub(super) fn forget(&self, vm_id: &str) {
         let mut slots = self.slots();
         slots.entries.remove(vm_id);
@@ -95,7 +99,7 @@ impl ChannelCache {
         Some(entry.channel.clone())
     }
 
-    fn put(&self, vm_id: &str, epoch: u64, channel: Channel) {
+    pub(super) fn put(&self, vm_id: &str, epoch: u64, channel: Channel) {
         let mut slots = self.slots();
         if slots.epoch != epoch {
             return;

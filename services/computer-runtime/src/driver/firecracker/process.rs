@@ -94,7 +94,9 @@ pub async fn wait_for_api(
     let mut tick = tokio::time::interval(API_SOCKET_POLL);
     loop {
         tick.tick().await;
-        let ready = std::fs::metadata(socket).is_ok_and(|m| m.file_type().is_socket());
+        let ready = tokio::fs::metadata(socket)
+            .await
+            .is_ok_and(|m| m.file_type().is_socket());
         if ready {
             return Ok(());
         }
@@ -194,6 +196,13 @@ impl Vmm {
         match &self.process {
             Process::Child(c) => c.id(),
             Process::Adopted(owner) => Some(owner.pid()),
+        }
+    }
+
+    pub fn is_alive(&mut self) -> bool {
+        match &mut self.process {
+            Process::Child(c) => matches!(c.try_wait(), Ok(None)),
+            Process::Adopted(owner) => !owner.gone(),
         }
     }
 

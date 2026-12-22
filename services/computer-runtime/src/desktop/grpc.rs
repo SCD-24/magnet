@@ -153,7 +153,10 @@ async fn pump_to_daemon(
 #[async_trait]
 impl DesktopDriver for GrpcDesktopDriver {
     async fn ready(&self, vm: &VmSpec) -> Result<(), DriverError> {
-        dial::wait_ready(self.dialer.as_ref(), vm, self.ready_wait).await
+        let epoch = self.channels.epoch();
+        let channel = dial::wait_ready(self.dialer.as_ref(), vm, self.ready_wait).await?;
+        self.channels.put(&vm.id, epoch, channel);
+        Ok(())
     }
 
     fn forget(&self, vm_id: &str) {
@@ -198,14 +201,17 @@ impl DesktopDriver for GrpcDesktopDriver {
     }
 
     async fn sync_filesystems(&self, vm: &VmSpec) -> Result<(), DriverError> {
-        let call = async {
-            let mut client = self.client(vm).await?;
-            let answer = client.sync_filesystems(SyncFilesystemsRequest {}).await;
-            answer.map_err(|s| daemon_error(&s))
-        };
+        let call = self
+            .channels
+            .idempotent(self.dialer.as_ref(), vm, |channel| async move {
+                desktop_client(channel)
+                    .sync_filesystems(SyncFilesystemsRequest {})
+                    .await
+            });
         tokio::time::timeout(SYNC_FILESYSTEMS_DEADLINE, call)
             .await
-            .map_err(|_| DriverError::new("vm-daemon: sync_filesystems deadline exceeded"))??;
+            .map_err(|_| DriverError::new("vm-daemon: sync_filesystems deadline exceeded"))??
+            .map_err(|s| daemon_error(&s))?;
         Ok(())
     }
 

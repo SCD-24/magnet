@@ -23,10 +23,21 @@ impl ImageDriver {
             archive::fetch(&*self.tools, &self.cfg, layout, m, false, guard).await?;
         }
         files::remove(&layout.snapshot_dir()).await?;
-        self.ensure_volume(guard, layout, vm).await?;
-        self.size_volume(layout, vm).await?;
-        shared_disk::prepare(&*self.tools, &self.cfg, layout, guard).await?;
-        self.copy_image(layout, vm).await?;
+        guard.track_temp(layout.workspace().with_extension("ext4.tmp"));
+        guard.track_temp(layout.shared_disk().with_extension("ext4.tmp"));
+        guard.track_temp(layout.config_staging());
+        guard.track_temp(layout.config_drive().with_extension("ext4.tmp"));
+        let workspace = async {
+            self.ensure_volume(layout, vm).await?;
+            self.size_volume(layout, vm).await
+        };
+        let shared = shared_disk::prepare_tracked(&*self.tools, &self.cfg, layout);
+        let image = self.copy_image(layout, vm);
+        let config = async {
+            identity::write_config_drive_tracked(&*self.tools, &self.cfg, layout, vm).await?;
+            record_owner(layout, &vm.user_id).await
+        };
+        tokio::try_join!(workspace, shared, image, config)?;
         for path in [
             layout.kernel(),
             layout.rootfs(),
@@ -35,8 +46,6 @@ impl ImageDriver {
         ] {
             self.launcher.own(&path)?;
         }
-        identity::write_config_drive(&*self.tools, &self.cfg, layout, vm, guard).await?;
-        record_owner(layout, &vm.user_id).await?;
         launcher::launch(&*self.launcher, guard, layout).await?;
         self.configure(guard, layout, vm).await
     }
@@ -73,17 +82,11 @@ impl ImageDriver {
         }
     }
 
-    async fn ensure_volume(
-        &self,
-        guard: &mut OpGuard,
-        layout: &VmLayout,
-        vm: &VmSpec,
-    ) -> Result<(), DriverError> {
+    async fn ensure_volume(&self, layout: &VmLayout, vm: &VmSpec) -> Result<(), DriverError> {
         let volume = layout.workspace();
         if !volume.exists() {
             let tmp: PathBuf = volume.with_extension("ext4.tmp");
             files::remove(&tmp).await?;
-            guard.track_temp(tmp.clone());
             files::create_volume(&*self.tools, &tmp, self.cfg.volume_bytes(vm)).await?;
             files::sync(vec![tmp.clone()]).await?;
             files::rename(&tmp, &volume)?;

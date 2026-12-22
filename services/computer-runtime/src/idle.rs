@@ -1,21 +1,34 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
+
+use futures_util::stream::{self, StreamExt};
 
 use crate::config::IdleTimers;
 use crate::lifecycle::{
     ImageMove, Lifecycle, IMAGE_MOVES_PER_TICK, IMAGE_MOVE_QUIET_SECS, REASON_TIMEOUT,
+    SHUTDOWN_HIBERNATE_CONCURRENCY,
 };
 use crate::machine::{next, Transition, VmState};
 use crate::store::{IdleVm, VmRow};
 
 const BATCH: i64 = 100;
+pub const IDLE_STEP_CONCURRENCY: usize = SHUTDOWN_HIBERNATE_CONCURRENCY;
 
 impl Lifecycle {
-    pub async fn idle_tick(&self, timers: &IdleTimers) -> usize {
-        let failed = self.fail_stale_claims().await;
+    pub async fn sweep_tick(&self) {
         self.sweep_programs().await;
         self.sweep_wakes().await;
-        let mut steps = failed.len();
+    }
+
+    pub async fn idle_tick(&self, timers: &IdleTimers) -> usize {
+        self.sweep_tick().await;
+        self.idle_stages_tick(timers).await
+    }
+
+    pub async fn idle_stages_tick(&self, timers: &IdleTimers) -> usize {
+        let failed = self.fail_stale_claims().await;
+        let steps = AtomicUsize::new(failed.len());
         let stages = [
             (VmState::Failed, timers.archive_after, Transition::Retire),
             (
@@ -39,17 +52,22 @@ impl Lifecycle {
                     continue;
                 }
             };
-            for vm in idle {
-                if failed.contains(&vm.id) {
-                    continue;
-                }
-                let Some(row) = self.reread_idle(&vm, state, cutoff).await else {
-                    continue;
-                };
-                steps += usize::from(self.step_row(&row, state, t).await);
-            }
+            stream::iter(idle)
+                .filter(|vm| std::future::ready(!failed.contains(&vm.id)))
+                .for_each_concurrent(IDLE_STEP_CONCURRENCY, |vm| {
+                    let steps = &steps;
+                    async move {
+                        let Some(row) = self.reread_idle(&vm, state, cutoff).await else {
+                            return;
+                        };
+                        if self.step_row(&row, state, t).await {
+                            steps.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                })
+                .await;
         }
-        steps + self.move_quiet_onto_target().await
+        steps.into_inner() + self.move_quiet_onto_target().await
     }
 
     async fn move_quiet_onto_target(&self) -> usize {
@@ -197,9 +215,18 @@ pub async fn run_idle_loop(lifecycle: Arc<Lifecycle>, timers: IdleTimers, interv
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         ticker.tick().await;
-        let steps = lifecycle.idle_tick(&timers).await;
+        let steps = lifecycle.idle_stages_tick(&timers).await;
         if steps > 0 {
             tracing::info!(steps, "idle scan advanced vms");
         }
+    }
+}
+
+pub async fn run_sweep_loop(lifecycle: Arc<Lifecycle>, interval: Duration) {
+    let mut ticker = tokio::time::interval(interval);
+    ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    loop {
+        ticker.tick().await;
+        lifecycle.sweep_tick().await;
     }
 }

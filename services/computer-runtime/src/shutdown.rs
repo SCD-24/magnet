@@ -43,6 +43,7 @@ pub async fn shutdown_on(
     release: watch::Sender<bool>,
 ) -> ShutdownReport {
     signal.await;
+    lifecycle.begin_shutdown();
     for handle in &loops {
         handle.abort();
     }

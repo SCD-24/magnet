@@ -7,10 +7,15 @@ use super::erase::erasure_running;
 use super::fence::Settle;
 use super::lease::{Fault, Leased};
 use super::ready::BringUp;
-use super::{conflict, driver_status, vm_busy, Lifecycle, MAX_ATTEMPTS, REASON_TIMEOUT};
+use super::{
+    conflict, driver_status, shutting_down, vm_busy, Lifecycle, MAX_ATTEMPTS, REASON_TIMEOUT,
+};
 
 impl Lifecycle {
     pub async fn ensure_running(&self, key: &VmKey) -> Result<VmRow, Status> {
+        if self.is_shutting_down() {
+            return Err(shutting_down());
+        }
         let wants_shared = self.wants_shared(key).await?;
         for _ in 0..MAX_ATTEMPTS {
             let now = self.clock.now_secs();

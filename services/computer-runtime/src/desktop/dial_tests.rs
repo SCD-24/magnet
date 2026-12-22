@@ -582,6 +582,18 @@ async fn sync_filesystems_is_answered_by_the_daemon() {
     rig.stop().await;
 }
 
+#[tokio::test]
+async fn ready_caches_its_probed_channel_for_the_next_rpc() {
+    let rig = Rig::start().await;
+    let driver = ready_driver(&rig, mtls(&rig.ca, RUNTIME_URI), LONG_READY_CAP);
+
+    driver.ready(&vm()).await.unwrap();
+    driver.sync_filesystems(&vm()).await.unwrap();
+
+    assert_eq!(rig.seen.lock().unwrap().as_slice(), ["CONNECT 4231\n"]);
+    rig.stop().await;
+}
+
 #[path = "dial_conn_tests.rs"]
 mod conn;
 #[path = "dial_merge_tests.rs"]
