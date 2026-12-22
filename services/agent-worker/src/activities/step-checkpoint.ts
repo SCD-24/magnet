@@ -60,6 +60,7 @@ export interface Progress {
   checkpoint: StepProgress;
   carried: StepUsage | undefined;
   startExecuted: boolean;
+  canThaw?: boolean;
 }
 
 export interface RoundState {
@@ -183,25 +184,50 @@ async function removeAll(store: ResultStore, keys: string[]): Promise<void> {
   await Promise.all(refs.map((ref) => store.remove(ref).catch(() => undefined)));
 }
 
+async function writeIntent(
+  store: ResultStore,
+  key: string,
+  intent: RoundIntent,
+  mark: (n: number) => void,
+): Promise<boolean> {
+  const k = intentKeyOf(key, intent.roundIndex);
+  if (store.refOf(k) === undefined) return false;
+  mark(intent.roundIndex);
+  await store.put(k, JSON.stringify(intent));
+  return true;
+}
+
+async function readIntent(
+  store: ResultStore,
+  key: string,
+  roundIndex: number,
+  mark: (n: number) => void,
+): Promise<RoundIntent | undefined> {
+  const ref = store.refOf(intentKeyOf(key, roundIndex));
+  const raw = ref === undefined ? undefined : await store.get(ref);
+  if (raw === undefined) return undefined;
+  mark(roundIndex);
+  return parseIntent(raw, roundIndex);
+}
+
 export function withIntents(base: StepCheckpoint, store: ResultStore, key: string): StepProgress {
   let highest = -1;
+  const mark = (n: number) => {
+    highest = Math.max(highest, n);
+  };
   return {
     ...base,
-    async saveIntent(intent) {
-      if (store.refOf(intentKeyOf(key, intent.roundIndex)) === undefined) return false;
-      highest = Math.max(highest, intent.roundIndex);
-      await store.put(intentKeyOf(key, intent.roundIndex), JSON.stringify(intent));
-      return true;
+    async load() {
+      const saved = await base.load();
+      if (saved !== undefined && saved.rounds.length > 0) mark(saved.rounds.length);
+      return saved;
     },
-    async loadIntent(roundIndex) {
-      highest = Math.max(highest, roundIndex);
-      const ref = store.refOf(intentKeyOf(key, roundIndex));
-      return ref === undefined ? undefined : parseIntent(await store.get(ref), roundIndex);
-    },
+    saveIntent: (intent) => writeIntent(store, key, intent, mark),
+    loadIntent: (roundIndex) => readIntent(store, key, roundIndex, mark),
     async discard() {
       const keys = Array.from({ length: highest + 1 }, (_, i) => intentKeyOf(key, i));
       highest = -1;
-      await Promise.all([base.discard(), removeAll(store, keys)]);
+      await Promise.all([base.discard(), keys.length === 0 ? undefined : removeAll(store, keys)]);
     },
   };
 }
@@ -225,8 +251,9 @@ async function freezeIntent(
 
 async function thawIntent(state: RoundState, roundIndex: number): Promise<Turn | undefined> {
   const { progress } = state;
-  const intent = await progress?.checkpoint.loadIntent(roundIndex);
-  if (progress === undefined || intent?.round !== state.messages.length) return undefined;
+  if (progress === undefined || progress.canThaw === false) return undefined;
+  const intent = await progress.checkpoint.loadIntent(roundIndex);
+  if (intent?.round !== state.messages.length) return undefined;
   const carried = fromStepUsage(progress.carried);
   addStepUsage(carried, intent.usage);
   progress.carried = toStepUsage(carried);

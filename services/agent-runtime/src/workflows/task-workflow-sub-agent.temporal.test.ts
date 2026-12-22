@@ -111,7 +111,10 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
     async () => {
       h.step.impl = parent(spawns(RQ1, RQ2));
       expect(await (await h.start()).result()).toEqual({ replyEventId: 'T' });
-      expect(h.prepareSub.inputs).toEqual(
+      const prepared = [...h.prepareSub.inputs].sort((a, b) =>
+        a.requestId.localeCompare(b.requestId),
+      );
+      expect(prepared).toEqual(
         [RQ1, RQ2].map((requestId) => ({
           ...{ ...PARENT, threadId: 'TH', parentAgentId: 'A', definitionVersion: '7' },
           ...{ requestId, input: spawnCall(requestId).input },
@@ -245,7 +248,7 @@ describe.skipIf(!temporalEnabled)('taskWorkflow sub-agents', () => {
       h.prepareSub.impl = boom;
       h.step.impl = parent(spawns(RQ1, RQ2));
       await expect((await h.start()).result()).rejects.toThrow();
-      expect(h.prepareSub.inputs.map((i) => i.requestId)).toEqual([RQ1]);
+      expect(h.prepareSub.inputs.map((i) => i.requestId).sort()).toEqual([RQ1, RQ2].sort());
       expect(childTasks()).toEqual([]);
       expect(h.endSub.inputs).toEqual([PARENT]);
     },

@@ -126,12 +126,23 @@ type TurnGates = {
   workspaces?: boolean;
 };
 
+function canOfferSpawn(deps: RuntimeActivityDeps, gates: TurnGates, sub?: SubAgentTurn): boolean {
+  const limits = deps.subAgentLimits;
+  return (
+    gates.spawn &&
+    sub?.reviewer !== true &&
+    limits !== undefined &&
+    (sub?.depth ?? 0) < limits.maxDepth
+  );
+}
+
 export async function turnSetup(
   deps: RuntimeActivityDeps,
   req: { userId: string; agentId: string; threadId: string },
   agent: TurnAgent,
   gates: TurnGates,
   sub?: SubAgentTurn,
+  page?: readonly { id: string; handle: string }[],
 ) {
   const offered = offeredRefs(agent.tools ?? [], gates.solo);
   const remembered = withoutDisabledMemory(offered, gates.retrieval === true);
@@ -140,14 +151,10 @@ export async function turnSetup(
   const turnMessaging = sub === undefined && gates.messaging;
   const found = await contextTools(deps, req, refs, turnMessaging);
   const delegateTo = sub === undefined ? gates.delegateTo : [];
-  const base = await delegationOffer(deps.agents, delegateTo, { userId: req.userId, found });
-  const limits = deps.subAgentLimits;
-  const spawn =
-    gates.spawn &&
-    sub?.reviewer !== true &&
-    limits !== undefined &&
-    (sub?.depth ?? 0) < limits.maxDepth;
-  const spawned = spawn ? [...base.tools, spawnTool(gates.workspaces === true)] : undefined;
+  const base = await delegationOffer(deps.agents, delegateTo, { userId: req.userId, found, page });
+  const spawned = canOfferSpawn(deps, gates, sub)
+    ? [...base.tools, spawnTool(gates.workspaces === true)]
+    : undefined;
   const offer = spawned === undefined ? base : { ...base, tools: spawned };
   return { found, offer, flags: turnFlags(deps, turnMessaging, found, offer.handles) };
 }

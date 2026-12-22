@@ -235,14 +235,26 @@ async function standingFields(
   deps: RuntimeActivityDeps,
   { userId, agentId, threadId, taskId }: ThreadReq & { taskId: string | undefined },
   routineId: string | undefined,
-  own: { own: boolean; tools: AgentTool[] },
+  own: { own: boolean; tools: AgentTool[]; page: RosterRow[] | undefined },
 ) {
-  const delivery =
-    routineId === undefined ? {} : await routineDelivery(deps, { userId, agentId }, routineId);
-  const goal = await threadGoalField(deps, userId, threadId);
-  const surface = own.own ? await replySurface(deps.pool, { userId, taskId }) : {};
-  const items = own.own ? await workItemsChanged(deps, { userId, agentId, taskId }, own.tools) : {};
-  return { ...delivery, ...goal, ...surface, ...items };
+  if (!own.own) return {};
+  const goalRead = threadGoalField(deps, userId, threadId);
+  const surfaceRead = replySurface(deps.pool, { userId, taskId });
+  if (routineId !== undefined) {
+    const [delivery, goal, surface] = await allInOrder([
+      routineDelivery(deps, { userId, agentId }, routineId),
+      goalRead,
+      surfaceRead,
+    ]);
+    const items = await workItemsChanged(deps, { userId, agentId, taskId }, own.tools, own.page);
+    return { ...delivery, ...goal, ...surface, ...items };
+  }
+  const [goal, surface, items] = await allInOrder([
+    goalRead,
+    surfaceRead,
+    workItemsChanged(deps, { userId, agentId, taskId }, own.tools, own.page),
+  ]);
+  return { ...goal, ...surface, ...items };
 }
 
 async function laterReads(
@@ -258,7 +270,7 @@ async function laterReads(
   const allowed = agent.spawnDisabled === true ? { ...open, spawn: false } : open;
   const gates = { ...allowed, retrieval: thread.retrievalEnabled };
   const [setup, view] = await allInOrder([
-    turnSetup(deps, req, agent, gates, sub),
+    turnSetup(deps, req, agent, gates, sub, page),
     sub === undefined ? turnsView(deps, req, thread, { page, agent }) : { turns: [] },
   ]);
   const { found, flags } = setup;
@@ -283,7 +295,7 @@ export function buildContextActivity(
     const { offer, view, flags, rooms, environment } = later;
     const own = sub === undefined;
     const ask = { userId, agentId, threadId, taskId };
-    const standing = await standingFields(deps, ask, routineId, { own, tools: offer.tools });
+    const standing = await standingFields(deps, ask, routineId, { own, tools: offer.tools, page });
     const roster = rosterOf(page, agentId, agent, own && thread.room === undefined);
     return {
       context: {

@@ -72,7 +72,7 @@ describe('Compose database TLS (PQC-5c)', () => {
     expect(command).toContain('ssl_cert_file=/var/run/magnet/pg-tls/tls.crt');
     expect(command).toContain('ssl_key_file=/var/run/magnet/pg-tls/tls.key');
     expect(command).toContain('ssl_min_protocol_version=TLSv1.2');
-    expect(command).toContain('max_connections=200');
+    expect(command).toContain('max_connections=300');
   });
 
   it('copies the key into the container with the postgres owner and mode 0600 before the image entrypoint', () => {

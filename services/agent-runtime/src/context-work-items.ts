@@ -109,11 +109,16 @@ function plainHandle(handle: string | undefined): string | undefined {
   return bare.length > 0 && bare.length <= HANDLE_MAX && SAFE_HANDLE.test(bare) ? bare : undefined;
 }
 
+type RosterHandle = { id: string; handle: string };
+
 async function handleOf(
   deps: WorkItemsChangedDeps,
   req: { userId: string },
   agentId: string,
+  page?: readonly RosterHandle[],
 ): Promise<string | undefined> {
+  const cached = page?.find((a) => a.id === agentId);
+  if (cached !== undefined) return plainHandle(cached.handle);
   try {
     const agent = await deps.agents.getAgent({ userId: req.userId, agentId });
     return plainHandle(agent.handle);
@@ -126,10 +131,11 @@ async function withHandles(
   deps: WorkItemsChangedDeps,
   req: { userId: string },
   changes: readonly WorkItemChange[],
+  page?: readonly RosterHandle[],
 ): Promise<WorkItemChange[]> {
   const actors = [...new Set(changes.map((c) => c.actorId))];
   const found = await Promise.all(
-    actors.map(async (id) => [id, await handleOf(deps, req, id)] as const),
+    actors.map(async (id) => [id, await handleOf(deps, req, id, page)] as const),
   );
   const handles = new Map(found);
   return changes.map((c) => {
@@ -157,6 +163,7 @@ export async function workItemsChanged(
   deps: WorkItemsChangedDeps,
   req: { userId: string; agentId: string; taskId: string | undefined },
   tools: readonly AgentTool[],
+  page?: readonly RosterHandle[],
 ): Promise<Pick<RunContext, 'workItemsChanged'>> {
   const { taskId } = req;
   if (taskId === undefined || !offersShow(tools)) return {};
@@ -165,7 +172,7 @@ export async function workItemsChanged(
       watchedChanges(c, { ...req, taskId }),
     );
     if (found.length === 0) return {};
-    return { workItemsChanged: await withHandles(deps, req, found) };
+    return { workItemsChanged: await withHandles(deps, req, found, page) };
   } catch (err) {
     logLookupFailure(deps.logger, req.agentId, err);
     return {};

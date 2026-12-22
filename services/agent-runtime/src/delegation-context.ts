@@ -37,7 +37,10 @@ async function handleOfTarget(
   getAgent: DelegationSources['getAgent'],
   userId: string,
   agentId: string,
+  page?: readonly { id: string; handle: string }[],
 ): Promise<string | undefined> {
+  const fromPage = page?.find((a) => a.id === agentId)?.handle;
+  if (fromPage !== undefined && fromPage !== '') return fromPage;
   try {
     const handle = (await getAgent({ userId, agentId })).handle;
     return handle === undefined || handle === '' ? undefined : handle;
@@ -49,10 +52,14 @@ async function handleOfTarget(
 export async function delegationOffer(
   sources: Pick<DelegationSources, 'getAgent'>,
   ids: string[],
-  turn: { userId: string; found: { tools: AgentTool[] } },
+  turn: {
+    userId: string;
+    found: { tools: AgentTool[] };
+    page?: readonly { id: string; handle: string }[];
+  },
 ): Promise<{ tools: AgentTool[]; handles: string[] | undefined }> {
   const found = await Promise.all(
-    ids.map((id) => handleOfTarget(sources.getAgent, turn.userId, id)),
+    ids.map((id) => handleOfTarget(sources.getAgent, turn.userId, id, turn.page)),
   );
   const handles = found.filter((h): h is string => h !== undefined);
   if (handles.length === 0) return { tools: turn.found.tools, handles: undefined };
