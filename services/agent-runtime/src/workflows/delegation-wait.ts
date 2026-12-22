@@ -4,6 +4,7 @@ import {
   TemporalFailure,
   WorkflowIdReusePolicy,
   isCancellation,
+  patched,
   startChild,
 } from '@temporalio/workflow';
 import {
@@ -30,7 +31,9 @@ import { cancelDelegates, childScope, fanBeside } from './delegation-parent-canc
 import { runPlanRuns, splitPlanRuns } from './delegation-plan-run.js';
 import { awaitRuns } from './delegation-runs.js';
 import type { ChildRun } from './delegation-runs.js';
-import { mergeRound, readyChild } from './delegation-workspace.js';
+import { mergeRound, readyBatch, readyChild } from './delegation-workspace.js';
+
+export const PARALLEL_PREPARE_PATCH = 'delegation-parallel-prepare-v1';
 
 export const APPROVAL_NOT_GRANTED_TEXT =
   'approval not granted in time; nothing ran. Do not repeat the call: tell the user what is waiting and continue with what you can do.';
@@ -140,6 +143,50 @@ function settleCall(
   } else out.completed.push(refusal(entry.call, res));
 }
 
+async function allSettledOrThrow<T>(promises: Promise<T>[]): Promise<T[]> {
+  const settled = await Promise.allSettled(promises);
+  const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  const first = rejected.find((r) => isCancellation(r.reason)) ?? rejected[0];
+  if (first !== undefined) throw first.reason;
+  return settled.map((r) => (r as PromiseFulfilledResult<T>).value);
+}
+
+async function prepareBatch(
+  input: TaskWorkflowInput,
+  base: RunAgentStepInput,
+  entries: readonly AnyCall[],
+  acts: DelegationActivities,
+  parallel: boolean,
+): Promise<PrepareResult[]> {
+  if (!parallel || entries.length <= 1) {
+    const out: PrepareResult[] = [];
+    for (const entry of entries) out.push(await prepareReady(input, base, entry, acts));
+    return out;
+  }
+  const initial = await allSettledOrThrow(
+    entries.map((entry) => prepareOne(input, base, entry, acts)),
+  );
+  return readyBatch(
+    input,
+    entries.map((entry, i) => ({ entry, res: initial[i] as PrepareResult })),
+    acts,
+  );
+}
+
+function collectAsked(
+  entries: readonly AnyCall[],
+  results: readonly PrepareResult[],
+  out: { started: Prepared[]; completed: ToolResultModelBlock[] },
+): { entry: AnyCall; approvalId: string }[] {
+  const asked: { entry: AnyCall; approvalId: string }[] = [];
+  entries.forEach((entry, i) => {
+    const res = results[i] as PrepareResult;
+    if (res.status === 'awaiting_approval') asked.push({ entry, approvalId: res.approvalId });
+    else settleCall(out, entry, res);
+  });
+  return asked;
+}
+
 async function prepareAll(
   input: TaskWorkflowInput,
   base: RunAgentStepInput,
@@ -147,20 +194,18 @@ async function prepareAll(
   deps: DelegationDeps,
   completed: ToolResultModelBlock[],
 ): Promise<Prepared[]> {
-  const started: Prepared[] = [];
-  const asked: { entry: AnyCall; approvalId: string }[] = [];
-  const settle = (entry: AnyCall, res: PrepareResult): void =>
-    settleCall({ started, completed }, entry, res);
+  const out = { started: [] as Prepared[], completed };
   const entries = callsOf(step);
   if (entries.some((e) => e.kind === 'spawn')) deps.onSpawn?.();
-  for (const entry of entries) {
-    const res = await prepareReady(input, base, entry, deps.acts);
-    if (res.status === 'awaiting_approval') asked.push({ entry, approvalId: res.approvalId });
-    else settle(entry, res);
-  }
-  if (asked.length > 0) await deps.waitApprovals(asked.map((a) => a.approvalId));
-  for (const { entry } of asked) settle(entry, await prepareReady(input, base, entry, deps.acts));
-  return started;
+  const parallel = entries.length > 1 && patched(PARALLEL_PREPARE_PATCH);
+  const first = await prepareBatch(input, base, entries, deps.acts, parallel);
+  const asked = collectAsked(entries, first, out);
+  if (asked.length === 0) return out.started;
+  await deps.waitApprovals(asked.map((a) => a.approvalId));
+  const retryEntries = asked.map((a) => a.entry);
+  const retried = await prepareBatch(input, base, retryEntries, deps.acts, parallel);
+  asked.forEach(({ entry }, i) => settleCall(out, entry, retried[i] as PrepareResult));
+  return out.started;
 }
 
 async function childOutcome(

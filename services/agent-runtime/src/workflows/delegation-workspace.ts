@@ -73,6 +73,59 @@ async function endFailed(
   }
 }
 
+function repoKeyOf(call: SpawnCall): string | undefined {
+  const repo = (call.input as { repo?: unknown } | undefined)?.repo;
+  return typeof repo === 'string' && repo !== '' ? repo : undefined;
+}
+
+function queueByRepo<R>(
+  queues: Map<string, Promise<unknown>>,
+  repo: string | undefined,
+  run: () => Promise<R>,
+): Promise<R> {
+  if (repo === undefined) return run();
+  const prev = queues.get(repo) ?? Promise.resolve();
+  const next = prev.then(run, (error: unknown) => {
+    if (isCancellation(error)) throw error;
+    return run();
+  });
+  queues.set(repo, next);
+  return next;
+}
+
+function readyItem<E extends { kind: 'spawn'; call: SpawnCall } | { kind: 'delegate' }, R>(
+  input: TaskWorkflowInput,
+  item: { entry: E; res: R },
+  acts: DelegationActivities,
+  queues: Map<string, Promise<unknown>>,
+): Promise<R> {
+  const { entry, res } = item;
+  const started = res as Partial<Started>;
+  if (entry.kind !== 'spawn' || started.status !== 'started' || started.workspace === undefined) {
+    return Promise.resolve(res);
+  }
+  const run = () => readyChild(input, entry.call, started as Started, acts) as Promise<R>;
+  return queueByRepo(queues, repoKeyOf(entry.call), run);
+}
+
+export async function readyBatch<
+  E extends { kind: 'spawn'; call: SpawnCall } | { kind: 'delegate' },
+  R,
+>(
+  input: TaskWorkflowInput,
+  items: readonly { entry: E; res: R }[],
+  acts: DelegationActivities,
+): Promise<R[]> {
+  const queues = new Map<string, Promise<unknown>>();
+  const settled = await Promise.allSettled(
+    items.map((item) => readyItem(input, item, acts, queues)),
+  );
+  const rejected = settled.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+  const first = rejected.find((r) => isCancellation(r.reason)) ?? rejected[0];
+  if (first !== undefined) throw first.reason;
+  return settled.map((r) => (r as PromiseFulfilledResult<R>).value);
+}
+
 export async function readyChild(
   input: TaskWorkflowInput,
   call: SpawnCall,

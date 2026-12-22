@@ -37,7 +37,7 @@ function carriesTaskContext(m: ModelMessage): boolean {
   );
 }
 
-function isLegacyResume(input: RunAgentStepInput): boolean {
+export function isLegacyResume(input: RunAgentStepInput): boolean {
   return input.resume !== undefined && !input.resume.messages.some(carriesTaskContext);
 }
 

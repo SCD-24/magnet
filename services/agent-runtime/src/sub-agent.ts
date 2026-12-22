@@ -311,14 +311,29 @@ async function markReviewRefused(
   });
 }
 
+function memoizedAgents(agents: SubAgentDeps['agents']): SubAgentDeps['agents'] {
+  const reads = new Map<string, ReturnType<SubAgentDeps['agents']['getAgent']>>();
+  return {
+    getAgent(req) {
+      const key = `${req.userId}/${req.agentId}`;
+      const hit = reads.get(key);
+      if (hit !== undefined) return hit;
+      const read = agents.getAgent(req);
+      reads.set(key, read);
+      return read;
+    },
+  };
+}
+
 async function prepared(
-  deps: SubAgentDeps,
+  rawDeps: SubAgentDeps,
   input: PrepareSubAgentInput,
 ): Promise<PrepareSubAgentResult> {
-  const checked = await checks(deps, input);
+  const checked = await checks(rawDeps, input);
   if ('status' in checked) return checked;
-  const refused = await askGuard(deps, input, checked.call);
+  const refused = await askGuard(rawDeps, input, checked.call);
   if (refused !== undefined) return refused;
+  const deps: SubAgentDeps = { ...rawDeps, agents: memoizedAgents(rawDeps.agents) };
   const version = await parentVersionOf(deps, input);
   if (typeof version !== 'number') return version;
   const model = await chooseModel(deps, input, checked);

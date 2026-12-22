@@ -307,6 +307,8 @@ function subscriberDeps(p: Parameters<typeof allActivities>[0]) {
   };
 }
 
+const RUNTIME_POOL_MAX = 20;
+
 export async function startRuntime(
   config: RuntimeConfig,
   logger: Logger,
@@ -316,7 +318,7 @@ export async function startRuntime(
   const wakesWarning = workItemWakesWarning(config);
   if (wakesWarning !== undefined)
     logger.warn({ event: 'config.work_item_wakes_invalid' }, wakesWarning);
-  const pool = createPool(config.DATABASE_URL);
+  const pool = createPool(config.DATABASE_URL, { max: RUNTIME_POOL_MAX });
   const { clientConn, temporal } = await connectClient(config, logger);
   const limits = agentMessageLimits(config);
   const parts = { config, clients, pool, logger, limits, temporal };

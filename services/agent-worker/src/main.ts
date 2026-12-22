@@ -190,6 +190,8 @@ async function createWorker(
   });
 }
 
+const WORKER_POOL_MAX = 16;
+
 async function startWorker(
   config: Config,
   url: string,
@@ -197,7 +199,7 @@ async function startWorker(
   onFatal: FatalHandler,
 ): Promise<() => Promise<void>> {
   const logger = createLogger(SERVICE_NAME, config.LOG_LEVEL);
-  const pool = createPool(url);
+  const pool = createPool(url, { max: WORKER_POOL_MAX });
   let guard = noGuard;
   let connection: NativeConnection | undefined;
   let worker: Worker;

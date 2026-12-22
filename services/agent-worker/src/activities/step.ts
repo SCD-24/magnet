@@ -34,7 +34,7 @@ import {
 } from './step-checkpoint.js';
 import type { RoundState, StepProgress } from './step-checkpoint.js';
 import { priorResult, startTaskAlive, trackModelCalls, type AliveState } from './step-events.js';
-import { promptSizeOf, taskMessages, type PromptSize } from './prompt-parts.js';
+import { isLegacyResume, promptSizeOf, taskMessages, type PromptSize } from './prompt-parts.js';
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, storedTaint, type Provenance } from './taint.js';
@@ -173,15 +173,23 @@ async function startState(
   if ((saved?.rounds.length ?? 0) > 0) markIncomplete(ctx);
   const total = fromStepUsage(input.resume?.usage);
   addStepUsage(total, saved?.usage);
+  const canThaw = stepAttempt(deps) !== 1;
   const progress =
     checkpoint === undefined
       ? {}
-      : { progress: { checkpoint, carried: saved?.usage, startExecuted } };
+      : { progress: { checkpoint, carried: saved?.usage, startExecuted, canThaw } };
   return {
     ...{ messages, total, own: emptyUsage(), unsaved: emptyUsage(), ...held },
     ...{ budget: createStepBudget(deps, input), firstRound: saved?.rounds.length ?? 0 },
     ...progress,
   };
+}
+
+function routinesForStep(deps: ActivityDeps, input: RunAgentStepInput) {
+  if (input.resume !== undefined && !isLegacyResume(input)) return Promise.resolve(undefined);
+  const { pool, logger } = deps;
+  const { userId, agentId, tools } = input;
+  return loadAgentRoutines({ pool, userId, agentId, tools, logger });
 }
 
 async function loop(
@@ -190,9 +198,7 @@ async function loop(
   input: RunAgentStepInput,
   { checkpoint, outOfTime }: { checkpoint: StepProgress | undefined; outOfTime: OutOfTime },
 ): Promise<Loop> {
-  const { pool, logger } = deps;
-  const { userId, agentId, tools } = input;
-  const routines = await loadAgentRoutines({ pool, userId, agentId, tools, logger });
+  const routines = await routinesForStep(deps, input);
   const state = await startState(ctx, deps, input, checkpoint, routines);
   const stopKeepAlive = checkpoint?.keepAlive();
   const alive: AliveState = { retry: retryingStatus(stepAttempt(deps), checkpoint) };
