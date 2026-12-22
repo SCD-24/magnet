@@ -23,13 +23,22 @@ type Ev = { type: string; taskId: string; payload: Record<string, unknown> };
 async function insertTask(
   c: PoolClient,
   userId: string,
-  task: { id: string; agent: string; status: string },
+  task: { id: string; agent: string; status: string; requestedBy?: string; mode?: string },
 ): Promise<void> {
   await c.query(
     `INSERT INTO runtime.task (id, owner_agent_id, goal, status, workflow_id, user_id, mode,
        delegation_depth, requested_by)
-     VALUES ($1, $2, $3, $4, $5, $6, 'normal', 0, 'user')`,
-    [task.id, task.agent, SECRET, task.status, `wf-${task.id}`, userId],
+     VALUES ($1, $2, $3, $4, $5, $6, $7, 0, $8)`,
+    [
+      task.id,
+      task.agent,
+      SECRET,
+      task.status,
+      `wf-${task.id}`,
+      userId,
+      task.mode ?? 'normal',
+      task.requestedBy ?? 'user',
+    ],
   );
 }
 
@@ -170,6 +179,32 @@ describe.skipIf(databaseUrl === undefined)(
       });
       resetStatusLimiter();
       expect(await (await get(third)).json()).toMatchObject({ state: 'running' });
+    });
+
+    it('describes an earlier agent-woken task ahead and ignores proactive tasks', async () => {
+      const [first, second, proactive, thread, agent] = [
+        newId(),
+        newId(),
+        newId(),
+        newId(),
+        newId(),
+      ];
+      await seed(USER_A, { id: first, agent, status: 'running', requestedBy: `agent:${newId()}` }, [
+        created(first, thread),
+      ]);
+      await seed(USER_A, { id: second, agent, status: 'queued' }, [created(second, thread)]);
+      await seed(USER_A, { id: proactive, agent, status: 'queued', mode: 'proactive' }, [
+        created(proactive, thread),
+      ]);
+      expect(await (await get(second)).json()).toMatchObject({
+        state: 'queued',
+        subject: { relation: 'ahead', visible: true },
+      });
+      resetStatusLimiter();
+      expect(await (await get(proactive)).json()).toMatchObject({
+        state: 'running',
+        subject: { relation: 'own', visible: true },
+      });
     });
 
     it('says finished once the task has ended', async () => {

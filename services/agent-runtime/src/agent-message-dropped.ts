@@ -19,7 +19,9 @@ const INSERT_PAUSE = `${INSERT_DROPPED}
 
 const SELECT_DROPPED = `SELECT 1 FROM event_log.event
   WHERE type = $1 AND payload->>'messageId' = $2
-    AND ($3::text IS NULL OR payload->>'recipientAgentId' = $3) LIMIT 1`;
+    AND ($3::text IS NULL OR payload->>'recipientAgentId' = $3)
+    AND payload->>'reason' = $4
+    AND ($5::text IS NULL OR payload->>'approvalId' = $5) LIMIT 1`;
 
 const HELD_REASONS: ReadonlySet<string> = new Set([
   'taint_held',
@@ -36,6 +38,23 @@ export interface CapLogger {
   warn(obj: object, msg: string): void;
 }
 
+async function seenDropped(
+  client: pg.PoolClient,
+  type: string,
+  body: AgentMessageDroppedPayload,
+): Promise<boolean> {
+  const recipient = HELD_REASONS.has(body.reason) ? (body.recipientAgentId ?? null) : null;
+  const approvalId = body.reason === 'taint_held' ? (body.approvalId ?? null) : null;
+  const seen = await client.query(SELECT_DROPPED, [
+    type,
+    body.messageId,
+    recipient,
+    body.reason,
+    approvalId,
+  ]);
+  return seen.rows.length > 0;
+}
+
 export async function recordDropped(
   client: pg.PoolClient,
   newId: () => string,
@@ -44,11 +63,8 @@ export async function recordDropped(
   const body = agentMessageDroppedPayloadSchema.parse(payload);
   const type = EVENT_TYPES.agentMessageDropped;
   const pause = PAUSE_REASONS.has(body.reason) && body.correlationId !== undefined;
-  if (!pause && body.messageId !== undefined) {
-    const held = HELD_REASONS.has(body.reason);
-    const recipient = held ? (body.recipientAgentId ?? null) : null;
-    const seen = await client.query(SELECT_DROPPED, [type, body.messageId, recipient]);
-    if (seen.rows.length > 0) return false;
+  if (!pause && body.messageId !== undefined && (await seenDropped(client, type, body))) {
+    return false;
   }
   const res = await client.query(pause ? INSERT_PAUSE : INSERT_DROPPED, [
     ...[newId(), body.senderAgentId, body.senderTaskId, type, JSON.stringify(body)],

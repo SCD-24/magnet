@@ -41,11 +41,13 @@ const WAKE_HELD_SQL = `SELECT DISTINCT payload->>'agentId' AS agent_id FROM even
   WHERE type = 'room.wake_held' AND user_id = $1 AND payload->>'pauseId' = $2
     AND payload->>'roomId' = $3
   ORDER BY agent_id`;
-const HELD_SQL = `SELECT payload->'heldAgentIds' AS held, payload->>'recipientAgentId' AS recipient
-  FROM event_log.event
-  WHERE type = 'agent.message.dropped' AND payload->>'reason' = 'hop_limit'
-    AND payload->>'threadId' = $1 AND payload->>'correlationId' = $2 AND user_id = $3
-  ORDER BY id`;
+const HELD_SQL = `SELECT d.payload->'heldAgentIds' AS held, d.payload->>'recipientAgentId' AS recipient
+  FROM event_log.event d
+  JOIN event_log.event r ON r.id = d.payload->>'messageId' AND r.user_id = d.user_id
+    AND r.type = 'agent.reply' AND r.trust = 'untrusted'
+  WHERE d.type = 'agent.message.dropped' AND d.payload->>'reason' IN ('hop_limit', 'wake_limit')
+    AND d.payload->>'threadId' = $1 AND d.payload->>'correlationId' = $2 AND d.user_id = $3
+  ORDER BY d.id`;
 const MEMBERS_SQL = 'SELECT agent_id FROM runtime.room_member WHERE room_id = $1';
 const INSERT_SQL = `INSERT INTO event_log.event
   (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)

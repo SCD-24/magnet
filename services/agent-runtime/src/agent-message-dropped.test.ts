@@ -22,11 +22,13 @@ function fakeClient() {
     params: unknown[] = [],
   ): Promise<{ rows: unknown[]; rowCount?: number }> => {
     if (sql.startsWith('SELECT 1 FROM event_log.event')) {
-      const recipient = params[2];
+      const [, messageId, recipient, reason, approvalId] = params;
       const hit = stored.some(
         (p) =>
-          p['messageId'] === params[1] &&
-          (recipient === null || p['recipientAgentId'] === recipient),
+          p['messageId'] === messageId &&
+          (recipient === null || p['recipientAgentId'] === recipient) &&
+          p['reason'] === reason &&
+          (approvalId === null || p['approvalId'] === approvalId),
       );
       return Promise.resolve({ rows: hit ? [{}] : [] });
     }
@@ -63,6 +65,21 @@ describe('recordDropped once-per-message', () => {
     expect(await recordDropped(client, () => ID, payload('guard_denied', B))).toBe(true);
     expect(await recordDropped(client, () => ID, payload('guard_denied', B))).toBe(false);
     expect(stored).toHaveLength(1);
+  });
+
+  it('records a secondary hold or a new taint_held approval after an earlier taint_held on the same message', async () => {
+    const { client, stored } = fakeClient();
+    const first = payload('taint_held', B, { approvalId: '01ARZ3NDEKTSV4RRFFQ69G5FB8' });
+    const second = payload('taint_held', B, { approvalId: '01ARZ3NDEKTSV4RRFFQ69G5FB9' });
+    expect(await recordDropped(client, () => ID, first)).toBe(true);
+    expect(await recordDropped(client, () => ID, first)).toBe(false);
+    expect(await recordDropped(client, () => ID, payload('wake_coalesced', B))).toBe(true);
+    expect(await recordDropped(client, () => ID, second)).toBe(true);
+    expect(stored.map((p) => [p['reason'], p['approvalId']])).toEqual([
+      ['taint_held', '01ARZ3NDEKTSV4RRFFQ69G5FB8'],
+      ['wake_coalesced', undefined],
+      ['taint_held', '01ARZ3NDEKTSV4RRFFQ69G5FB9'],
+    ]);
   });
 
   it('keeps non-pause reasons per message (fanout_limit) and per send when no message id', async () => {

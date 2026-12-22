@@ -18,7 +18,11 @@ function pauseId(item: ThreadItem, type: string, threadId: string): string | und
 function openPause(items: readonly ThreadItem[], threadId: string): string | undefined {
   const resumed = new Set(items.map((item) => pauseId(item, TYPE_RESUMED, threadId)));
   const paused = items
-    .filter((item) => 'payload' in item && item.payload['reason'] === 'hop_limit')
+    .filter(
+      (item) =>
+        'payload' in item &&
+        (item.payload['reason'] === 'hop_limit' || item.payload['reason'] === 'wake_limit'),
+    )
     .map((item) => pauseId(item, TYPE_DROPPED, threadId));
   return paused.reverse().find((id) => id !== undefined && !resumed.has(id));
 }

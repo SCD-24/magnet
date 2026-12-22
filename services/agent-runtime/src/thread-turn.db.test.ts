@@ -20,6 +20,7 @@ interface Seed {
   agentId: string;
   threadId: string;
   status?: string;
+  mode?: string;
   requestedBy?: string;
   routineId?: string;
   parentTaskId?: string;
@@ -38,7 +39,7 @@ describe.skipIf(!DATABASE_URL)('mustWaitForTurn against postgres', () => {
       await c.query(
         `INSERT INTO runtime.task (id, owner_agent_id, goal, status, workflow_id, user_id, mode,
            delegation_depth, source_event_id, requested_by, hop, correlation_id, routine_id, parent_task_id)
-         VALUES ($1, $2, 'g', $3, $4, $5, 'normal', 0, $6, $7, 0, $8, $9, $10)`,
+         VALUES ($1, $2, 'g', $3, $4, $5, $11, 0, $6, $7, 0, $8, $9, $10)`,
         [
           ...[id, seed.agentId, seed.status ?? 'running', `wf-${id}`, userId, ulid()],
           ...[
@@ -46,6 +47,7 @@ describe.skipIf(!DATABASE_URL)('mustWaitForTurn against postgres', () => {
             ulid(),
             seed.routineId ?? null,
             seed.parentTaskId ?? null,
+            seed.mode ?? 'normal',
           ],
         ],
       );
@@ -115,27 +117,42 @@ describe.skipIf(!DATABASE_URL)('mustWaitForTurn against postgres', () => {
   );
 
   it(
-    'says go when the earlier task is not user-started',
+    'serializes agent-woken root tasks with user and agent-woken tasks on the same thread',
     async () => {
-      expect(await waitsWith({ requestedBy: 'agent' })).toBe(false);
-      expect(await waitsWith({ routineId: ulid() })).toBe(false);
+      const sender = `agent:${ulid()}`;
+      const otherSender = `agent:${ulid()}`;
+      expect(await waitsWith({ requestedBy: sender }, { requestedBy: 'user' })).toBe(true);
+      expect(await waitsWith({ requestedBy: 'user' }, { requestedBy: sender })).toBe(true);
+      expect(await waitsWith({ requestedBy: sender }, { requestedBy: otherSender })).toBe(true);
     },
     TIMEOUT_MS,
   );
 
   it(
-    'neither holds back a later task nor waits when it is a side question',
+    'says go when the earlier task is a routine, system wake, or delegated child',
+    async () => {
+      expect(await waitsWith({ requestedBy: 'computer-runtime' })).toBe(false);
+      expect(await waitsWith({ routineId: ulid() })).toBe(false);
+      expect(await waitsWith({ requestedBy: `agent:${ulid()}`, parentTaskId: ulid() })).toBe(false);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'neither holds back a later task nor waits when it is a side question or proactive',
     async () => {
       expect(await waitsWith({ side: true })).toBe(false);
       expect(await waitsWith({}, { side: true })).toBe(false);
+      expect(await waitsWith({ mode: 'proactive' })).toBe(false);
+      expect(await waitsWith({}, { mode: 'proactive' })).toBe(false);
     },
     TIMEOUT_MS,
   );
 
   it(
-    'says go for a task that is not itself a user-started root task',
+    'says go for a task that is a routine, system wake, or child task',
     async () => {
-      expect(await waitsWith({}, { requestedBy: 'agent' })).toBe(false);
+      expect(await waitsWith({}, { requestedBy: 'computer-runtime' })).toBe(false);
       expect(await waitsWith({}, { routineId: ulid() })).toBe(false);
       expect(await waitsWith({}, { parentTaskId: ulid() })).toBe(false);
     },

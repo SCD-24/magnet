@@ -82,6 +82,7 @@ export interface FakeOpts {
   held?: readonly string[];
   taint?: string[];
   guard?: ReturnType<typeof guardOf>;
+  wakeCount?: number;
 }
 
 export type Row = { id: string; user_id: string; type: string; payload: unknown };
@@ -158,7 +159,7 @@ export function fakeDeps(events: Row[], opts: FakeOpts = {}): Fake {
     const paused = answer(sql, params);
     if (paused !== undefined) return Promise.resolve(paused);
     if (sql.includes('$1::text IS NULL')) return Promise.resolve({ rows: events });
-    if (sql.includes("d.payload->>'reason' = 'hop_limit'")) {
+    if (sql.includes("d.payload->>'reason' IN ('hop_limit', 'wake_limit')")) {
       const held = (opts.held ?? [A, B]).includes(String(params[3])) && params[2] === CORR;
       const reply = { id: REPLY, user_id: USER, payload: replyPayload };
       return Promise.resolve({ rows: held ? [reply] : [] });
@@ -207,7 +208,7 @@ export function fakeDeps(events: Row[], opts: FakeOpts = {}): Fake {
     if (sql.startsWith('INSERT INTO event_log.event') && params[3] === 'agent.message.dropped') {
       notes.push(JSON.parse(params[4] as string) as Note);
     }
-    if (sql.includes('count(*)')) return Promise.resolve({ rows: [{ n: 0 }] });
+    if (sql.includes('count(*)')) return Promise.resolve({ rows: [{ n: opts.wakeCount ?? 0 }] });
     if (sql.startsWith('INSERT INTO runtime.task')) {
       const key = `${String(params[5])}:${String(params[1])}`;
       if (tasks.has(key)) return Promise.resolve({ rows: [] });

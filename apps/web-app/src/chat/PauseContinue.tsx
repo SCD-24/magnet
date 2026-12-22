@@ -15,7 +15,7 @@ export interface PauseControl {
 }
 
 export function pauseNoteDomId(turn: Turn): string {
-  return `pause-note-${turn.correlationId ?? ''}`;
+  return `pause-note-${turn.correlationId ?? ''}-${turn.reason ?? ''}`;
 }
 
 function withResumes(turns: Turn[], entries: Record<string, ResumeEntry>): Turn[] {

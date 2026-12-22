@@ -43,7 +43,11 @@ export function activePauseOf(events: RoomEvent[]): RoomPause | null {
 
 function hopHeld(events: RoomEvent[], correlationId: string): string[] {
   return events
-    .filter((e) => e.type === 'agent.message.dropped' && e.payload.reason === 'hop_limit')
+    .filter(
+      (e) =>
+        e.type === 'agent.message.dropped' &&
+        (e.payload.reason === 'hop_limit' || e.payload.reason === 'wake_limit'),
+    )
     .filter((e) => e.payload.correlationId === correlationId)
     .flatMap((e) => [e.payload.recipientAgentId, ...((e.payload.heldAgentIds as unknown[]) ?? [])])
     .filter((id): id is string => typeof id === 'string' && id !== '');

@@ -22,12 +22,14 @@ const SELECT_MUST_WAIT = `SELECT EXISTS (
     JOIN event_log.event te ON te.task_id = t.id AND te.type = '${TASK_CREATED_EVENT}'
     JOIN runtime.task e ON e.owner_agent_id = t.owner_agent_id AND e.id < t.id
      AND e.status IN (${UNFINISHED_LIST})
-     AND e.requested_by = '${USER_REQUESTER}' AND e.routine_id IS NULL
+     AND (e.requested_by = '${USER_REQUESTER}' OR e.requested_by LIKE 'agent:%')
+     AND e.routine_id IS NULL AND e.parent_task_id IS NULL AND e.mode <> 'proactive'
     JOIN event_log.event ee ON ee.task_id = e.id AND ee.type = '${TASK_CREATED_EVENT}'
      AND ee.payload->>'threadId' = te.payload->>'threadId'
      AND ee.payload->>'side' IS DISTINCT FROM 'true'
    WHERE t.id = $1
-     AND t.requested_by = '${USER_REQUESTER}' AND t.routine_id IS NULL AND t.parent_task_id IS NULL
+     AND (t.requested_by = '${USER_REQUESTER}' OR t.requested_by LIKE 'agent:%')
+     AND t.routine_id IS NULL AND t.parent_task_id IS NULL AND t.mode <> 'proactive'
      AND te.payload->>'side' IS DISTINCT FROM 'true'
 ) AS must_wait`;
 

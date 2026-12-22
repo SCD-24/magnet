@@ -81,6 +81,7 @@ export interface RoutingDeps {
   alerts?: AlertRecorder;
   now?: () => number;
   workItemWakeLimits?: WorkItemWakeLimits;
+  workItemWakesEnabled?: boolean;
   onMissingVersion?: (row: EventRow, error: MissingActiveVersionError) => Promise<void>;
   replayHeld?: (row: EventRow, agentId: string) => boolean;
 }

@@ -2,6 +2,7 @@ import { withUserContext } from '@magnet/db';
 import { EVENT_TYPES } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 import { alreadyWoken, recordWakeHeld, wakeAgent } from './agent-wake.js';
+import type { AgentWake } from './agent-wake.js';
 import { forEachConcurrently } from './concurrently.js';
 import { guardErrorCode } from './guard-error.js';
 import {
@@ -32,7 +33,8 @@ const SELECT_MENTION = `SELECT r.id, r.user_id, r.payload FROM event_log.event d
   JOIN event_log.event r ON r.id = d.payload->>'messageId' AND r.user_id = d.user_id
     AND r.type = '${EVENT_TYPES.agentReply}' AND r.trust = 'untrusted'
   WHERE d.type = '${EVENT_TYPES.agentMessageDropped}' AND d.trust = 'system'
-    AND d.source = 'agent-runtime' AND d.user_id = $1 AND d.payload->>'reason' = 'hop_limit'
+    AND d.source = 'agent-runtime' AND d.user_id = $1
+    AND d.payload->>'reason' IN ('hop_limit', 'wake_limit')
     AND d.payload->>'threadId' = $2 AND d.payload->>'correlationId' = $3
     AND (d.payload->>'recipientAgentId' = $4 OR d.payload->'heldAgentIds' @> jsonb_build_array($4::text))
   ORDER BY d.id DESC LIMIT 1`;
@@ -77,6 +79,14 @@ function targetOf(row: EventRow, agentId: string): Target {
   return { agentId, hop: 0, correlationId: row.id };
 }
 
+function withReplyWakeCap(wake: AgentWake, replyId: string): AgentWake {
+  if (wake.wakeCap === undefined) return wake;
+  return {
+    ...wake,
+    wakeCap: { ...wake.wakeCap, dropped: { ...wake.wakeCap.dropped, messageId: replyId } },
+  };
+}
+
 async function resumeAgent(
   deps: RoutingDeps,
   row: EventRow,
@@ -91,7 +101,8 @@ async function resumeAgent(
   if (parent === undefined) return skip(deps, row, agentId, 'sender_task_gone');
   const target = targetOf(row, agentId);
   if (!(await clearedByGuard(deps, row, held.reply, target, parent.definitionVersion))) return;
-  await wakeAgent(deps, await wakeWithHandle(deps, row, held.reply, target));
+  const wake = await wakeWithHandle(deps, row, held.reply, target);
+  await wakeAgent(deps, withReplyWakeCap(wake, held.replyRow.id));
 }
 
 export async function resumeLoopGuard(deps: RoutingDeps, row: EventRow): Promise<void> {

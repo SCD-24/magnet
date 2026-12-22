@@ -270,13 +270,21 @@ function heldByPause(deps: RoutingDeps, w: Wake): Promise<boolean> {
   return heldBeforeAsking(deps, wake, (c) => ownerRoom(c, origin, w.recipientAgentId));
 }
 
-async function wakeRecipient(deps: WakeDeps, w: Wake): Promise<void> {
+async function wakeRecipient(
+  deps: WakeDeps,
+  w: Wake,
+  opts?: { skipSuperseded?: boolean },
+): Promise<void> {
   if (deps.replayHeld?.(w.row, w.recipientAgentId) === false) return;
   if (await alreadyWoken(deps, w.row, w.recipientAgentId)) return;
   const snapshot = await snapshotOf(deps, w);
   if (snapshot === undefined) return skip(deps, 'work_item_wake.no_snapshot', w.row);
-  const optedOut = await recipientOptedOut(deps, w.row.user_id, w.recipientAgentId);
-  if (optedOut) return holdWake(deps, w, { reason: 'recipient_opted_out' });
+  if (opts?.skipSuperseded === true && snapshot.rev > w.payload.rev) {
+    return skip(deps, 'work_item_wake.superseded', w.row, { currentRev: snapshot.rev });
+  }
+  if (await recipientOptedOut(deps, w.row.user_id, w.recipientAgentId)) {
+    return holdWake(deps, w, { reason: 'recipient_opted_out' });
+  }
   if (await hasOpenWake(deps, w)) return holdWake(deps, w, { reason: 'wake_coalesced' });
   if (await heldByPause(deps, w)) return;
   if (!(await budgetAllows(deps, w, snapshot))) return recordRuntimeFact(deps, w, 'wake_limit');
@@ -290,6 +298,21 @@ async function wakeRecipient(deps: WakeDeps, w: Wake): Promise<void> {
 
 export function recipientsOf(payload: WorkItemTransitionedPayload): string[] {
   return [...new Set(payload.recipientAgentIds)].filter((id) => id !== payload.actorAgentId);
+}
+
+export async function wakeApprovedWorkItem(
+  deps: WakeDeps,
+  row: EventRow,
+  recipientAgentId: string,
+): Promise<void> {
+  const parsed = workItemTransitionedPayloadSchema.safeParse(row.payload);
+  if (!parsed.success || parsed.data.userId !== row.user_id) return;
+  if (!recipientsOf(parsed.data).includes(recipientAgentId)) return;
+  await wakeRecipient(
+    deps,
+    { row, payload: parsed.data, recipientAgentId },
+    { skipSuperseded: true },
+  );
 }
 
 export async function handleWorkItemTransition(deps: WakeDeps, row: EventRow): Promise<boolean> {
