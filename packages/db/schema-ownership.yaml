@@ -5,6 +5,7 @@ logins:
     reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012).'
   magnet_agent_worker:
     memberOf:
+      - agent_worker_decision
       - agent_worker_plan
       - agent_worker_rooms
       - agent_worker_routines
@@ -12,7 +13,7 @@ logins:
       - agent_worker_skills
       - agent_worker_work_item
       - agent_worker_writer
-    reason: 'Agent Worker inherits its writer, routines, skills, secrets, rooms, plan and work-item roles (0012, 0071, 0081, 0086, 0088, 0177, 0260).'
+    reason: 'Agent Worker inherits its writer, routines, skills, secrets, rooms, plan, work-item and decision-record roles (0012, 0071, 0081, 0086, 0088, 0177, 0260, 0353).'
   magnet_computer_runtime:
     memberOf: [computer_service]
     reason: 'Computer Runtime connects as computer_service (0028).'
@@ -530,7 +531,7 @@ schemas:
       'registry.purge_agent(ulid,ulid)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
-        reason: "Permanent agent delete: 'deleted' | 'not_found' | 'not_archived' (0051, recreated through 0101); also deletes the agent's thread state rows under the exclusive per-agent state lock (0282) and its secret windows (0330)."
+        reason: "Permanent agent delete: 'deleted' | 'not_found' | 'not_archived' (0051, recreated through 0101); also deletes the agent's thread state rows under the exclusive per-agent state lock (0282) and its secret windows (0330) and its decision records, those it wrote and those in its threads (0353)."
       'registry.resolve_channel_identity(text,text)':
         owner: registry_owner
         execute: [registry_owner, registry_service]
@@ -558,6 +559,17 @@ schemas:
   runtime:
     owner: runtime_owner
     writers:
+      agent_worker_decision:
+        reason: 'The agent worker appends decision records: INSERT of id, user_id, thread_id, agent_id, text and taint only, so source is always the column default agent (a restrictive policy also requires it) and created_at is the database clock; no UPDATE and no DELETE, so a record is never edited or removed by an agent; the 50-per-thread cap is a trigger and the text and taint limits are CHECK constraints (0353).'
+        tables: {}
+        columns:
+          decision_record:
+            agent_id: [INSERT]
+            id: [INSERT]
+            taint: [INSERT]
+            text: [INSERT]
+            thread_id: [INSERT]
+            user_id: [INSERT]
       agent_worker_secrets:
         reason: 'agent_worker_secrets reads and creates pending secret requests (0086). Since 0345 it holds INSERT on the request columns only (the ones insertSecretRequest writes), so status, ask_each_time, allow_unattended and every later column keep their defaults: an agent can never create a row with the unattended switch on.'
         tables: {}
@@ -700,8 +712,9 @@ schemas:
             vm_id: [INSERT]
             closed_at: [UPDATE]
       registry_owner:
-        reason: "registry_owner (owner of registry.purge_agent) deletes a purged agent's thread state rows and secret windows; SELECT on user_id and agent_id is for the WHERE clause (0282, 0330)."
+        reason: "registry_owner (owner of registry.purge_agent) deletes a purged agent's thread state rows, decision records and secret windows; SELECT on user_id, agent_id and thread_id is for the WHERE clause (0282, 0330, 0353)."
         tables:
+          decision_record: [DELETE]
           secret_window: [DELETE]
           thread_state: [DELETE]
       runtime_service:
@@ -741,7 +754,7 @@ schemas:
       'runtime.purge_room(ulid,ulid)':
         owner: runtime_owner
         execute: [platform_api_rooms, runtime_owner]
-        reason: 'Permanent room delete with its members, agent messages, history turns, thread state and replayed-wake rows (0051, 0281).'
+        reason: 'Permanent room delete with its members, agent messages, history turns, decision records, thread state and replayed-wake rows (0051, 0281, 0353).'
       'runtime.purge_agent_plans(ulid)':
         owner: runtime_owner
         execute: [runtime_owner, runtime_service]
@@ -773,7 +786,7 @@ schemas:
       'runtime.purge_user_dev_settings()':
         owner: runtime_owner
         execute: [runtime_owner]
-        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, thread state, feedback reports, replayed-wake rows, secret windows, exec end markers, secret host generation counters and secret host resync rows, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282, 0330, 0331, 0337)."
+        reason: "User delete trigger: removes the deleted user's plans (with their children and gate), sub-agents, repository maps, checks, check proposals, repository standards, dev settings store, work items, decision records, thread state, feedback reports, replayed-wake rows, secret windows, exec end markers, secret host generation counters and secret host resync rows, which hold a user_id and do not cascade from the user (0198, 0203, 0207, 0216, 0218, 0260, 0282, 0330, 0331, 0337, 0353)."
       'runtime.work_item_create(ulid,jsonb,boolean)':
         owner: runtime_owner
         execute: [agent_worker_work_item, runtime_owner]
