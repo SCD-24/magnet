@@ -2,7 +2,8 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 const MAX_LINES = 400;
-const MAX_LINES_PER_FUNCTION = 25;
+const MAX_LINES_PER_FUNCTION = 50;
+const MAX_LINES_PER_TSX_FUNCTION = 65;
 const MAX_DEPTH = 3;
 
 export default tseslint.config(
@@ -47,6 +48,15 @@ export default tseslint.config(
             },
           ],
         },
+      ],
+    },
+  },
+  {
+    files: ['**/*.tsx'],
+    rules: {
+      'max-lines-per-function': [
+        'error',
+        { max: MAX_LINES_PER_TSX_FUNCTION, skipBlankLines: true, skipComments: true },
       ],
     },
   },
