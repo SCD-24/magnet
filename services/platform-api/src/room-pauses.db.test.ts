@@ -35,21 +35,34 @@ describe.skipIf(databaseUrl === undefined)('room pause resume (requires DATABASE
     const body = { title: 'Team', agent_ids: [h.agentA, h.agentA2] };
     return ((await (await h.call('POST', '/v1/rooms', 'a', body)).json()) as { id: string }).id;
   };
-  const pausedRoom = async (): Promise<{ roomId: string; correlationId: string }> => {
+  const pausedRoom = async (
+    reason: 'hop_limit' | 'wake_limit' = 'hop_limit',
+    withReply = true,
+  ): Promise<{ roomId: string; correlationId: string }> => {
     const roomId = await newRoom();
     const correlationId = ulid();
+    const messageId = ulid();
+    const senderTaskId = ulid();
     const payload = {
-      ...{ reason: 'hop_limit', stage: 'delivery', userId: h.userA, messageId: ulid() },
-      ...{ senderAgentId: h.agentA, recipientAgentId: h.agentA2, senderTaskId: ulid() },
+      ...{ reason, stage: 'delivery', userId: h.userA, messageId },
+      ...{ senderAgentId: h.agentA, recipientAgentId: h.agentA2, senderTaskId },
       ...{ threadId: roomId, correlationId, hop: 5, limit: 4, heldAgentIds: [h.agentA2] },
     };
-    await withUserContext(h.admin, h.userA, (c) =>
-      c.query(
+    const reply = { taskId: senderTaskId, threadId: roomId, agentId: h.agentA, text: 'hi @a2' };
+    await withUserContext(h.admin, h.userA, async (c) => {
+      if (withReply) {
+        await c.query(
+          `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
+           VALUES ($1, 'agent.reply', $2, now(), $3, 'agent-worker', 'untrusted')`,
+          [messageId, JSON.stringify(reply), h.userA],
+        );
+      }
+      await c.query(
         `INSERT INTO event_log.event (id, type, payload, occurred_at, user_id, source, trust)
          VALUES ($1, 'agent.message.dropped', $2, now(), $3, 'agent-runtime', 'system')`,
         [ulid(), JSON.stringify(payload), h.userA],
-      ),
-    );
+      );
+    });
     return { roomId, correlationId };
   };
   const resume = (
@@ -79,6 +92,25 @@ describe.skipIf(databaseUrl === undefined)('room pause resume (requires DATABASE
       alreadyResumed: false,
     });
     expect(await resumedEvents(roomId)).toBe(1);
+  });
+
+  it('resumes a wake_limit pause the same way as hop_limit', async () => {
+    const { roomId, correlationId } = await pausedRoom('wake_limit');
+    const res = await resume(roomId, correlationId);
+    expect(res.status).toBe(HTTP_OK);
+    expect(await res.json()).toEqual({
+      resumedAgentIds: [h.agentA2],
+      skippedAgentIds: [],
+      alreadyResumed: false,
+    });
+    expect(await resumedEvents(roomId)).toBe(1);
+  });
+
+  it('is 404 when a wake_limit drop does not reference a room agent.reply event', async () => {
+    const { roomId, correlationId } = await pausedRoom('wake_limit', false);
+    const res = await resume(roomId, correlationId);
+    expect(res.status).toBe(HTTP_NOT_FOUND);
+    expect(await resumedEvents(roomId)).toBe(0);
   });
 
   it('answers a second call alreadyResumed and inserts nothing', async () => {

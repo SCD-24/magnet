@@ -1,5 +1,10 @@
 import { withUserContext } from '@magnet/db';
-import { EVENT_TYPES, agentMessageDroppedPayloadSchema } from '@magnet/runtime-contracts';
+import {
+  DEFAULT_WORK_ITEM_WAKE_LIMITS,
+  EVENT_TYPES,
+  agentMessageDroppedPayloadSchema,
+  workItemTransitionedPayloadSchema,
+} from '@magnet/runtime-contracts';
 import type { AgentMessageDroppedPayload } from '@magnet/runtime-contracts';
 import { z } from 'zod';
 import { returnApprovedAnswer } from './agent-reply-return.js';
@@ -16,6 +21,9 @@ import { wakeApprovedMention } from './room-reply-subscriber.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { BATCH_SIZE, createEventSubscriberFromNow } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
+import { recordRuntimeFact } from './work-item-runtime-fact.js';
+import { wakeApprovedWorkItem } from './work-item-subscriber.js';
+import { createWorkItemWakeBudget } from './work-item-wake-budget.js';
 
 export const HELD_WAKE_APPROVAL_CURSOR_NAME = 'held-wake-approval-router';
 
@@ -37,7 +45,20 @@ const SELECT_HELD = `SELECT payload FROM event_log.event
 
 const SELECT_SOURCE = `SELECT id, user_id, payload, type FROM event_log.event
   WHERE id = $1 AND user_id = $2 AND ((type = '${EVENT_TYPES.agentReply}' AND trust = 'untrusted')
-    OR (type = '${EVENT_TYPES.roomPauseResumed}' AND trust = 'user' AND source = 'platform-api'))`;
+    OR (type = '${EVENT_TYPES.roomPauseResumed}' AND trust = 'user' AND source = 'platform-api')
+    OR (type = '${EVENT_TYPES.workItemTransitioned}' AND trust = 'system' AND source = 'agent-runtime'))`;
+
+function isWorkItemTransition(row: EventRow): boolean {
+  return (row as EventRow & { type?: unknown }).type === EVENT_TYPES.workItemTransitioned;
+}
+
+function workItemBudgetOf(deps: RoutingDeps) {
+  return createWorkItemWakeBudget({
+    limits: deps.workItemWakeLimits ?? DEFAULT_WORK_ITEM_WAKE_LIMITS,
+    newId: deps.newId,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  });
+}
 
 async function heldWakeOf(
   deps: RoutingDeps,
@@ -63,9 +84,30 @@ export async function handleApprovalDecided(deps: RoutingDeps, row: EventRow): P
     await wakeApprovedResume(deps, found.reply, found.held.recipientAgentId);
     return;
   }
+  if (isWorkItemTransition(found.reply)) {
+    if (deps.workItemWakesEnabled === false) return;
+    const wakeDeps = { ...deps, budget: workItemBudgetOf(deps) };
+    await wakeApprovedWorkItem(wakeDeps, found.reply, found.held.recipientAgentId);
+    return;
+  }
   if (await returnApprovedAnswer(deps, found.reply)) return;
   const skipping = skippingMissingVersion(deps, () => found.held.threadId);
   await wakeApprovedMention(skipping, found.reply, found.held);
+}
+
+async function recordAbandonedWorkItemFact(
+  deps: RoutingDeps,
+  reply: EventRow,
+  recipientAgentId: string,
+): Promise<void> {
+  if (!isWorkItemTransition(reply)) return;
+  const parsed = workItemTransitionedPayloadSchema.safeParse(reply.payload);
+  if (!parsed.success) return;
+  await recordRuntimeFact(
+    deps,
+    { row: reply, payload: parsed.data, recipientAgentId },
+    'guard_unavailable',
+  );
 }
 
 export async function abandonApprovalDecided(
@@ -87,6 +129,7 @@ export async function abandonApprovalDecided(
   delete dropped.messageId;
   delete dropped.approvalId;
   await recordWakeHeld(deps, dropped);
+  await recordAbandonedWorkItemFact(deps, found.reply, held.recipientAgentId);
 }
 
 async function handleEvent(deps: RoutingDeps, row: EventRow): Promise<boolean> {

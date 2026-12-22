@@ -99,7 +99,7 @@ function noteTurn(id: string, event: ApiEvent, held: string[]): Turn {
 }
 
 export function isContinuablePause(turn: Turn): boolean {
-  const resumable = turn.reason === 'hop_limit' || turn.reason === USER_PAUSE_REASON;
+  const resumable = isPauseReason(turn.reason) || turn.reason === USER_PAUSE_REASON;
   return turn.role === 'note' && resumable && Boolean(turn.correlationId);
 }
 

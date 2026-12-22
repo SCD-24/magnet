@@ -329,15 +329,15 @@ describe('/resume', () => {
   });
   const history = (...events: object[]) => ({ events, prevBefore: null, openTasks: [] });
 
-  it('resumes the newest open hop-limit pause and names skipped agents', async () => {
+  it('resumes the newest open hop-limit or wake-limit pause and names skipped agents', async () => {
     const { send, api, last } = setup();
     api.getLatestThreadEvents.mockResolvedValue(
       history(
         event('1', 'agent.message.dropped', 'K1'),
-        event('2', 'agent.message.dropped', 'K2'),
+        event('2', 'agent.message.dropped', 'K2', 'wake_limit'),
         event('3', 'agent.message.dropped', 'K3'),
         event('4', 'room.pause_resumed', 'K3'),
-        event('5', 'agent.message.dropped', 'K4', 'wake_limit'),
+        event('5', 'agent.message.dropped', 'K4', 'taint_held'),
       ),
     );
     api.resumeRoomPause.mockResolvedValue({

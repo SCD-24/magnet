@@ -54,7 +54,7 @@ const liveRegion = () => document.querySelector('[aria-live="polite"]');
 describe('PauseContinue', () => {
   const paused = reduce([hopDropped()]).turns;
 
-  it('shows Continue only on hop_limit pause notes with a chain, in an active room', () => {
+  it('shows Continue on hop_limit and wake_limit pause notes with a chain, in an active room', () => {
     const resume = jest.fn();
     const { rerender } = renderRoom(paused, resume);
     expect(continueButton()).toBeInTheDocument();
@@ -64,8 +64,11 @@ describe('PauseContinue', () => {
     rerender(<Thread turns={paused} agents={agents} agentPending={[]} />);
     expect(continueButton()).not.toBeInTheDocument();
     const wake = reduce([hopDropped({ reason: 'wake_limit' })]).turns;
+    rerender(<Thread turns={wake} agents={agents} agentPending={[]} onResumePause={resume} />);
+    expect(continueButton()).toBeInTheDocument();
+    const tainted = reduce([hopDropped({ reason: 'taint_held' })]).turns;
     const unchained = reduce([hopDropped({ correlationId: undefined })]).turns;
-    for (const turns of [wake, unchained]) {
+    for (const turns of [tainted, unchained]) {
       rerender(<Thread turns={turns} agents={agents} agentPending={[]} onResumePause={resume} />);
       expect(continueButton()).not.toBeInTheDocument();
     }

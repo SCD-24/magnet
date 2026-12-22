@@ -57,5 +57,6 @@ export function wakeSettings(config: RuntimeConfig, logger: Logger, pool: pg.Poo
     alerts: eventLogAlerts(pool, logger),
     wakeRetry: wakeRetryLimits(config),
     workItemWakeLimits: workItemWakeLimits(config),
+    workItemWakesEnabled: workItemWakesEnabled(config),
   };
 }

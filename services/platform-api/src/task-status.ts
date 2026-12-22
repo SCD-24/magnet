@@ -28,11 +28,16 @@ const AHEAD_SQL = `SELECT e.id AS ahead_id
   FROM runtime.task t
   JOIN event_log.event te ON te.task_id = t.id AND te.type = 'task.created'
   JOIN runtime.task e ON e.owner_agent_id = t.owner_agent_id AND e.id < t.id
-   AND e.status IN ${UNFINISHED} AND e.requested_by = 'user' AND e.routine_id IS NULL
+   AND e.status IN ${UNFINISHED}
+   AND (e.requested_by = 'user' OR e.requested_by LIKE 'agent:%')
+   AND e.routine_id IS NULL AND e.parent_task_id IS NULL AND e.mode <> 'proactive'
   JOIN event_log.event ee ON ee.task_id = e.id AND ee.type = 'task.created'
    AND ee.payload->>'threadId' = te.payload->>'threadId'
- WHERE t.id = $1 AND t.requested_by = 'user' AND t.routine_id IS NULL
-   AND t.parent_task_id IS NULL AND e.user_id = $2
+   AND ee.payload->>'side' IS DISTINCT FROM 'true'
+ WHERE t.id = $1
+   AND (t.requested_by = 'user' OR t.requested_by LIKE 'agent:%')
+   AND t.routine_id IS NULL AND t.parent_task_id IS NULL AND t.mode <> 'proactive'
+   AND te.payload->>'side' IS DISTINCT FROM 'true' AND e.user_id = $2
  ORDER BY e.id LIMIT 1`;
 
 const EVENTS_SQL = `SELECT type, occurred_at, payload->>'requestId' AS request_id,

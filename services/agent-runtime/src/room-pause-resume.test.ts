@@ -10,6 +10,7 @@ import {
   B,
   C,
   PAUSE,
+  REPLY,
   RESUME,
   RESUME_ROW,
   ROOM,
@@ -44,6 +45,21 @@ describe('resuming a room pause', () => {
     expect(r.proposals[0]).toMatchObject({ taskId: TASK, agentId: SENDER, taint: ['web'] });
     expect(r.inputs()[0]).toMatchObject({ sourceEventId: RESUME, taint: ['web'] });
     expect(r.inputs()[0]?.userText).toContain('<untrusted_agent_message');
+  });
+
+  it('records the original reply id if a resumed wake hits wake_limit so it stays resumable', async () => {
+    const r = await route([RESUME_ROW], { wakeCount: 100 });
+    expect(r.tasks.size).toBe(0);
+    expect(r.notes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          reason: 'wake_limit',
+          messageId: REPLY,
+          correlationId: RESUME,
+          recipientAgentId: A,
+        }),
+      ]),
+    );
   });
 
   it('a replayed event does not wake twice and asks the Guard once per agent', async () => {

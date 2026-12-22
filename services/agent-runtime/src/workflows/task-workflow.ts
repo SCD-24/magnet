@@ -259,7 +259,8 @@ async function runStep(
   hooks: Hooks,
 ): Promise<string | undefined> {
   const { taskId, userId, ownerAgentId, threadId } = input;
-  await waitForTurn({ userId, taskId });
+  const skipTurnWait = input.side === true || input.mode === 'proactive';
+  await waitForTurn({ userId, taskId, ...(skipTurnWait ? { skip: true } : {}) });
   await runtime.setTaskStatus({ userId, taskId, status: 'running' });
   const built = await runtime.buildContext({
     ...{ userId, agentId: ownerAgentId, threadId, taskId, query: input.userText },

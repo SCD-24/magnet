@@ -26,13 +26,15 @@ export async function fitHeartbeat(next: Stored, key: string, store: ResultStore
     for (const { round, at, r } of inlineResults(rounds)) {
       if (size <= HEARTBEAT_DETAILS_LIMIT_BYTES) break;
       const { content = '', ...rest } = r;
-      const ref = await store.put(`//`, content);
+      const ref = await store.put(`${key}/${String(round.roundIndex)}/${r.toolUseId}`, content);
       moved.push(ref);
       size += jsonBytes({ ref }) - jsonBytes({ content });
       round.results[at] = { ...rest, ref };
     }
     if (size > HEARTBEAT_DETAILS_LIMIT_BYTES) {
-      throw new Error(`step checkpoint: heartbeat details would exceed  bytes`);
+      throw new Error(
+        `step checkpoint: heartbeat details would exceed ${String(HEARTBEAT_DETAILS_LIMIT_BYTES)} bytes`,
+      );
     }
     return { ...next, rounds };
   } catch (error) {
