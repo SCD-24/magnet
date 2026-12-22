@@ -558,6 +558,53 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
   );
 
   it(
+    'gives a fresh thread to a wake after the room of the prior wake thread was purged',
+    async () => {
+      const room = ulid();
+      await withUserContext(admin, userId, async (c) => {
+        await c.query('INSERT INTO runtime.room (id, user_id, title) VALUES ($1, $2, $3)', [
+          room,
+          userId,
+          'Room',
+        ]);
+        for (const agent of [alice, bob]) {
+          await c.query(
+            'INSERT INTO runtime.room_member (room_id, user_id, agent_id) VALUES ($1, $2, $3)',
+            [room, userId, agent],
+          );
+        }
+      });
+      const first = await appendTransition({ threadId: room });
+      const h = harness();
+      await h.sub.drain();
+      expect(await tasksOf(first)).toHaveLength(1);
+      expect(h.inputs[0]?.threadId).toBe(room);
+      await complete(first);
+      await withUserContext(admin, userId, async (c) => {
+        await c.query('UPDATE runtime.room SET archived_at = now() WHERE id = $1', [room]);
+        const res = await c.query<{ r: string }>('SELECT runtime.purge_room($1, $2) AS r', [
+          room,
+          ulid(),
+        ]);
+        expect(res.rows[0]?.r).toBe('deleted');
+      });
+      const second = await appendTransition({ rev: 3, threadId: room });
+      await h.sub.drain();
+      expect(await tasksOf(second)).toHaveLength(1);
+      const reused = h.inputs[1]?.threadId;
+      expect(reused).toBeDefined();
+      expect(reused).not.toBe(room);
+      expect(h.inputs[1]?.userText).toContain(`created in another conversation (thread ${room})`);
+      await complete(second);
+      const third = await appendTransition({ rev: 4, threadId: room });
+      await h.sub.drain();
+      expect(await tasksOf(third)).toHaveLength(1);
+      expect(h.inputs[2]?.threadId).toBe(reused);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
     'queues a follow-up wake when a transition arrives while the existing wake is already running',
     async () => {
       const first = await appendTransition();
