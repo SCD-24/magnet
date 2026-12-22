@@ -2,6 +2,9 @@ mod ask_user;
 #[cfg(test)]
 mod ask_user_tests;
 pub mod builtin;
+mod decision;
+#[cfg(test)]
+mod decision_tests;
 mod delegate;
 mod dest;
 pub mod gate;
@@ -79,6 +82,10 @@ pub use ask_user::{
     ASK_USER_PREFIX,
 };
 use builtin::mode_check;
+pub use decision::{
+    is_decision_action, is_decision_tool, DECISION_DESTINATION as INTERNAL_DECISION_DESTINATION,
+    DECISION_PREFIX, DECISION_RECORD_REF,
+};
 pub use delegate::evaluate_delegate;
 pub use dest::{parse_agent_destination, parse_destination};
 pub(crate) use hard::has_wildcard;
@@ -158,6 +165,7 @@ pub fn is_worker_executed(tool_ref: &str) -> bool {
         || memory::is_worker_executed(tool_ref)
         || ask_user::is_worker_executed(tool_ref)
         || work_item::is_worker_executed(tool_ref)
+        || decision::is_worker_executed(tool_ref)
 }
 
 pub const INTERNAL_COMPUTER_DESTINATION: &str = "internal:computer";

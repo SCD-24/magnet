@@ -31,6 +31,7 @@ pub const NEVER_GRANTABLE_TO_SUB_AGENTS: &[&str] = &[
     "plan:state",
     "work_item:*",
     "ask_user:*",
+    "decision:*",
     DELEGATE_TOOL_REF,
     AGENT_MESSAGE_TOOL_REF,
 ];
