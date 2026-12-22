@@ -43,8 +43,15 @@ const INSERT_USER_TURN = `INSERT INTO history.interaction_turn
   VALUES ($1, $2, $3, $4, 'user', $5, $6, $7::text[], $8::jsonb, $9)
   ON CONFLICT DO NOTHING RETURNING role`;
 
+const INSERT_AGENT_TURN = `INSERT INTO history.interaction_turn
+  (id, user_id, thread_id, agent_id, role, content, task_id, taint, origin, taint_complete)
+  VALUES ($1, $2, $3, $4, 'agent', $5, $6, $7::text[], $8::jsonb, $9)
+  ON CONFLICT DO NOTHING RETURNING role`;
+
 const FIND_SILENT_CALL = `SELECT id FROM event_log.event
   WHERE task_id = $1 AND type = $2 AND payload->>'silent' = 'true' LIMIT 1`;
+
+const LOCK_SILENT_END = "SELECT pg_advisory_xact_lock(hashtextextended('silent-end:' || $1, 0))";
 
 const LOCK_SIDE_END = "SELECT pg_advisory_xact_lock(hashtextextended('side-end:' || $1, 0))";
 
@@ -66,7 +73,7 @@ export async function findAgentTurn(
   return prior.rows[0]?.id;
 }
 
-function isRoomTurn(input: RunAgentStepInput): boolean {
+export function isRoomTurn(input: RunAgentStepInput): boolean {
   return (input.context.roomMembers?.length ?? 0) > 0;
 }
 
@@ -131,6 +138,15 @@ async function persistSideSilent(
   return undefined;
 }
 
+async function insertUserTurn(client: pg.PoolClient, input: RunAgentStepInput, ids: Ids) {
+  const { userId, agentId, taskId, threadId } = input;
+  const content = withAttachmentMarker(input.userText, input.attachments);
+  await client.query(INSERT_USER_TURN, [
+    ...[ids.userTurnId, userId, threadId, agentId, content, taskId],
+    ...[input.taint ?? [], JSON.stringify(input.origin ?? []), input.taintComplete === true],
+  ]);
+}
+
 export async function persistSilent(
   client: pg.PoolClient,
   input: RunAgentStepInput,
@@ -138,19 +154,25 @@ export async function persistSilent(
   ids: Ids,
 ): Promise<string | undefined> {
   if (input.side === true) return persistSideSilent(client, input, result, ids);
-  const { userId, agentId, taskId, threadId } = input;
-  const content = withAttachmentMarker(input.userText, input.attachments);
-  const user = await client.query(INSERT_USER_TURN, [
-    ...[ids.userTurnId, userId, threadId, agentId, content, taskId],
-    ...[input.taint ?? [], JSON.stringify(input.origin ?? []), input.taintComplete === true],
-  ]);
-  if (user.rows.length === 0) return findAgentTurn(client, taskId);
+  const { taskId } = input;
+  await client.query(LOCK_SILENT_END, [taskId]);
+  const replied = await findAgentTurn(client, taskId);
+  if (replied !== undefined) return replied;
+  const silent = await client.query(FIND_SILENT_CALL, [taskId, EVENT_TYPES.stepModelCall]);
+  if (silent.rows.length > 0) return undefined;
+  if (input.omitUserTurn !== true) await insertUserTurn(client, input, ids);
   await insertModelCall(client, input, ids.callId, {
     ...modelCallPayload(input, result),
     silent: true,
   });
   return undefined;
 }
+
+const INSERT_BOTH_TURNS = `INSERT INTO history.interaction_turn
+    (id, user_id, thread_id, agent_id, role, content, task_id, taint, origin, taint_complete)
+  VALUES ($1, $2, $3, $4, 'user', $5, $6, $9::text[], $10::jsonb, $13),
+         ($7, $2, $3, $4, 'agent', $8, $6, $11::text[], $12::jsonb, $14)
+  ON CONFLICT DO NOTHING RETURNING role`;
 
 async function insertTurns(
   client: pg.PoolClient,
@@ -160,21 +182,20 @@ async function insertTurns(
   provenance: Provenance,
 ): Promise<boolean> {
   const { userId, agentId, taskId, threadId } = input;
+  if (input.omitUserTurn === true) {
+    const turns = await client.query<{ role: string }>(INSERT_AGENT_TURN, [
+      ...[ids.replyId, userId, threadId, agentId, result.text, taskId],
+      ...[provenance.taint, JSON.stringify(provenance.origin), provenance.taintComplete],
+    ]);
+    return turns.rows.some((r) => r.role === 'agent');
+  }
   const content = withAttachmentMarker(input.userText, input.attachments);
-  const turns = await client.query<{ role: string }>(
-    `INSERT INTO history.interaction_turn
-       (id, user_id, thread_id, agent_id, role, content, task_id, taint, origin, taint_complete)
-     VALUES ($1, $2, $3, $4, 'user', $5, $6, $9::text[], $10::jsonb, $13),
-            ($7, $2, $3, $4, 'agent', $8, $6, $11::text[], $12::jsonb, $14)
-     ON CONFLICT DO NOTHING RETURNING role`,
-    [
-      ...[ids.userTurnId, userId, threadId, agentId, content, taskId, ids.replyId],
-      result.text,
-      ...[input.taint ?? [], JSON.stringify(input.origin ?? [])],
-      ...[provenance.taint, JSON.stringify(provenance.origin)],
-      ...[input.taintComplete === true, provenance.taintComplete],
-    ],
-  );
+  const turns = await client.query<{ role: string }>(INSERT_BOTH_TURNS, [
+    ...[ids.userTurnId, userId, threadId, agentId, content, taskId, ids.replyId, result.text],
+    ...[input.taint ?? [], JSON.stringify(input.origin ?? [])],
+    ...[provenance.taint, JSON.stringify(provenance.origin)],
+    ...[input.taintComplete === true, provenance.taintComplete],
+  ]);
   return turns.rows.some((r) => r.role === 'agent');
 }
 

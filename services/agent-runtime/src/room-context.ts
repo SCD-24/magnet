@@ -6,6 +6,7 @@ import type { RuntimeActivityDeps } from './activities.js';
 import type { RoomInfo } from './room-routing.js';
 import { attributeTurns, markUntrusted, ROOM_TRANSCRIPT_TURNS } from './room-transcript.js';
 import type { AgentReplyRow, TranscriptTurn } from './room-transcript.js';
+import { UNFINISHED_LIST } from './thread-turn.js';
 
 type Deps = Pick<RuntimeActivityDeps, 'pool' | 'agents'>;
 
@@ -133,19 +134,83 @@ async function readRoomMembers(
   return entries.filter((e): e is RoomMemberEntry => e !== undefined);
 }
 
+const SELECT_ACTIVE_MEMBERS = `SELECT DISTINCT t.owner_agent_id AS agent_id, t.status
+  FROM runtime.task t
+  JOIN event_log.event e ON e.task_id = t.id AND e.user_id = t.user_id AND e.type = 'task.created'
+  WHERE t.user_id = $1 AND e.payload->>'threadId' = $2 AND t.owner_agent_id <> $3
+    AND t.status IN (${UNFINISHED_LIST}) AND t.parent_task_id IS NULL
+    AND e.payload->>'side' IS DISTINCT FROM 'true'`;
+
+const STATUS_RANK: readonly string[] = [
+  'running',
+  'awaiting_approval',
+  'awaiting_control',
+  'awaiting_delegations',
+  'queued',
+];
+
+function rankStatus(status: string): number {
+  const idx = STATUS_RANK.indexOf(status);
+  return idx === -1 ? STATUS_RANK.length : idx;
+}
+
+function foldActiveMembers(
+  rows: readonly { agent_id: string; status: string }[],
+): Map<string, string> {
+  const busy = new Map<string, string>();
+  for (const row of rows) {
+    if (typeof row.agent_id !== 'string' || typeof row.status !== 'string') continue;
+    const prev = busy.get(row.agent_id);
+    if (prev === undefined || rankStatus(row.status) < rankStatus(prev)) {
+      busy.set(row.agent_id, row.status);
+    }
+  }
+  return busy;
+}
+
+async function readActiveMembers(
+  deps: Deps,
+  req: { userId: string; agentId: string },
+  roomId: string,
+): Promise<Map<string, string>> {
+  try {
+    return await withUserContext(deps.pool, req.userId, async (c) => {
+      const res = await c.query<{ agent_id: string; status: string }>(SELECT_ACTIVE_MEMBERS, [
+        req.userId,
+        roomId,
+        req.agentId,
+      ]);
+      return foldActiveMembers(res.rows);
+    });
+  } catch {
+    return new Map();
+  }
+}
+
+function needsReplyLookup(turns: readonly TranscriptTurn[]): boolean {
+  return turns.some(
+    (t) => t.role === 'agent' && (t.authorAgentId === undefined || t.taintComplete !== true),
+  );
+}
+
 export async function roomView(
   deps: Deps,
   req: { userId: string; agentId: string; threadId: string },
   room: RoomInfo,
   ctx: { page: RosterRow[] | undefined; agent: Identity; turns: TranscriptTurn[] },
 ): Promise<Pick<RunContext, 'turns' | 'roomMembers'>> {
-  const [members, replies] = await Promise.all([
+  const [members, replies, busy] = await Promise.all([
     readRoomMembers(deps, req, room, ctx),
-    readRoomReplies(deps, req.userId, room.id),
+    needsReplyLookup(ctx.turns) ? readRoomReplies(deps, req.userId, room.id) : Promise.resolve([]),
+    readActiveMembers(deps, req, room.id),
   ]);
   const handles = new Map(members.map((m) => [m.id, m.view.handle]));
   const turns = attributeTurns(ctx.turns, replies, handles).map((t) =>
     markUntrusted(t, req.agentId),
   );
-  return { turns, roomMembers: members.map((m) => m.view) };
+  const roomMembers = members.map((m) => {
+    const status = busy.get(m.id);
+    return status === undefined ? m.view : { ...m.view, busy: status };
+  });
+  return { turns, roomMembers };
 }

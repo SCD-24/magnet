@@ -125,6 +125,7 @@ export interface AgentWake {
   wakeCap?: { limit: number; dropped: AgentMessageDroppedPayload };
   workItem?: { id: string; rev: number };
   skipIfArchived?: boolean;
+  omitUserTurn?: boolean;
   admit?: (c: pg.PoolClient) => Promise<boolean>;
 }
 
@@ -154,13 +155,23 @@ function framedUserText(w: AgentWake): string {
 
 const WAKE_KIND = { message: 'a message', mention: 'a mention', work_item: 'a work item change' };
 
+function wakeInput(w: AgentWake): Parameters<typeof createTaskFromSeed>[1]['input'] {
+  const omit = w.via === 'mention' || w.omitUserTurn === true;
+  return {
+    ...{ threadId: w.threadId, mode: 'normal', userText: framedUserText(w) },
+    ...(omit ? { omitUserTurn: true } : {}),
+    ...(w.taint.length === 0 ? {} : { taint: [...w.taint] }),
+    ...originField(w.origin),
+    ...attachmentsInput(w.attachments),
+  };
+}
+
 export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> {
   const { senderAgentId, hop } = w;
-  const what = WAKE_KIND[w.via];
   return createTaskFromSeed(deps, {
     row: w.row,
     agentId: w.recipientAgentId,
-    goal: `Respond to ${what} from agent ${senderAgentId}`,
+    goal: `Respond to ${WAKE_KIND[w.via]} from agent ${senderAgentId}`,
     requestedBy: `agent:${senderAgentId}`,
     hop,
     correlationId: w.correlationId,
@@ -169,14 +180,7 @@ export async function wakeAgent(deps: RoutingDeps, w: AgentWake): Promise<void> 
     ...(w.admit === undefined ? {} : { admit: w.admit }),
     ...(w.skipIfArchived === true ? { skipIfArchived: true } : {}),
     run: { parentTaskId: w.senderTaskId },
-    input: {
-      threadId: w.threadId,
-      mode: 'normal',
-      userText: framedUserText(w),
-      ...(w.taint.length === 0 ? {} : { taint: [...w.taint] }),
-      ...originField(w.origin),
-      ...attachmentsInput(w.attachments),
-    },
+    input: wakeInput(w),
   });
 }
 

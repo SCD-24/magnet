@@ -202,6 +202,7 @@ export interface TaskWorkflowInput {
   attachments?: AttachmentRef[];
   alsoNamed?: string[];
   side?: boolean;
+  omitUserTurn?: boolean;
 }
 
 export interface SendAgentMessageInput {
@@ -283,6 +284,8 @@ export interface RunAgentStepInput {
   alsoNamed?: string[];
   effort?: EffortLevel;
   side?: boolean;
+  sourceEventId?: string;
+  omitUserTurn?: boolean;
 }
 
 export interface SummariseThreadInput {

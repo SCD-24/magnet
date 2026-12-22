@@ -122,6 +122,12 @@ describe('buildContext read order', () => {
       if (sql.includes(REPLIES_SQL)) repliesRead.resolve();
     });
     const deps = baseDeps(pool, [ref('T1', 'send')]);
+    deps.memory = {
+      buildContext: vi.fn().mockResolvedValue({
+        turns: [{ role: 'agent', text: 'earlier', createdAt: 't1' }],
+        memoryItems: [],
+      }),
+    };
     const described = deferred<{ tools: DescribedTool[] }>();
     const describing = deferred<void>();
     deps.tools = {

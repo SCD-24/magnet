@@ -60,6 +60,17 @@ function usableQuery(query: string | undefined): string | undefined {
   return query === undefined || query.trim() === '' ? undefined : query;
 }
 
+function toTranscriptTurn(
+  turn: Awaited<ReturnType<RuntimeActivityDeps['memory']['buildContext']>>['turns'][number],
+) {
+  const { agentId, ...rest } = turn;
+  const author =
+    rest.role === 'agent' && agentId !== undefined && agentId !== ''
+      ? { authorAgentId: agentId }
+      : {};
+  return compactTurn({ ...rest, ...author });
+}
+
 async function readThread(deps: RuntimeActivityDeps, req: ThreadReq & TaskQuery) {
   const { userId, agentId, threadId, taskId, query } = req;
   const room = await loadRoom(deps, userId, threadId);
@@ -72,7 +83,7 @@ async function readThread(deps: RuntimeActivityDeps, req: ThreadReq & TaskQuery)
   const retrievalEnabled = ctx.retrievalEnabled === true;
   return {
     room,
-    turns: ctx.turns.map(compactTurn),
+    turns: ctx.turns.map(toTranscriptTurn),
     memoryItems: ctx.memoryItems,
     retrievalEnabled,
     pinned: (ctx.pinned ?? []).map(({ title, text, tainted }) => ({ title, text, tainted })),

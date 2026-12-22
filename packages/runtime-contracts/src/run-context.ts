@@ -69,6 +69,7 @@ export interface RoomMemberContext {
   description: string;
   self?: boolean;
   lead?: boolean;
+  busy?: string;
 }
 
 export type RoutineDeliveryContext =

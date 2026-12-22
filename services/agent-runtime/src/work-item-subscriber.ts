@@ -15,12 +15,12 @@ import {
   wakeAgent,
 } from './agent-wake.js';
 import type { WakeHoldReason, WakeVerdict } from './agent-wake.js';
+import { forEachConcurrently } from './concurrently.js';
 import { alertsOf } from './guard-error.js';
 import { heldBeforeAsking } from './room-pause-state.js';
 import type { EventRow, RoutingDeps } from './routing.js';
 import { createEventSubscriberFromNow, selectEventsSql } from './subscriber.js';
 import type { Subscriber, SubscriberDeps } from './subscriber.js';
-import { UNFINISHED_LIST } from './thread-turn.js';
 import { MissingActiveVersionError } from './routing-version.js';
 import { ownerRoom } from './work-item-notice.js';
 import { recipientOptedOut } from './work-item-opt-out.js';
@@ -48,9 +48,22 @@ const SELECT_ACTOR_VERSION = 'SELECT definition_version FROM runtime.task WHERE 
 const SELECT_OPEN_WAKE = `SELECT 1 FROM runtime.task t
   JOIN event_log.event e ON e.id = t.source_event_id AND e.user_id = t.user_id
   WHERE t.user_id = $1 AND t.owner_agent_id = $2 AND t.work_item_id = $3
-    AND t.status IN (${UNFINISHED_LIST}) AND e.type = '${EVENT_TYPES.workItemTransitioned}'
+    AND t.status = 'queued' AND e.type = '${EVENT_TYPES.workItemTransitioned}'
     AND t.source_event_id <> $4
   LIMIT 1`;
+
+const SELECT_ITEM_THREAD = `SELECT e.payload->>'threadId' AS thread_id
+  FROM runtime.task t
+  JOIN event_log.event se ON se.id = t.source_event_id AND se.user_id = t.user_id
+    AND se.type = '${EVENT_TYPES.workItemTransitioned}'
+  JOIN event_log.event e ON e.task_id = t.id AND e.user_id = t.user_id AND e.type = 'task.created'
+  LEFT JOIN runtime.thread_state s ON s.thread_id::text = e.payload->>'threadId' AND s.user_id = t.user_id
+  LEFT JOIN runtime.room r ON r.id::text = e.payload->>'threadId' AND r.user_id = t.user_id
+  WHERE t.user_id = $1 AND t.owner_agent_id = $2 AND t.work_item_id = $3
+    AND e.payload->>'threadId' IS NOT NULL
+    AND s.archived_at IS NULL
+    AND r.id IS NULL
+  ORDER BY t.id DESC LIMIT 1`;
 
 export type WorkItemBudgetVerdict = 'allowed' | 'dropped';
 
@@ -208,15 +221,32 @@ export async function abandonWorkItemTransition(deps: RoutingDeps, row: EventRow
   }
 }
 
-async function threadOf(deps: RoutingDeps, w: Wake): Promise<{ id: string; fresh: boolean }> {
+async function existingItemThread(deps: RoutingDeps, w: Wake): Promise<string | undefined> {
+  const res = await withUserContext(deps.pool, w.row.user_id, (c) =>
+    c.query<{ thread_id: string | null }>(SELECT_ITEM_THREAD, [
+      w.row.user_id,
+      w.recipientAgentId,
+      w.payload.itemId,
+    ]),
+  );
+  const id = res.rows[0]?.thread_id;
+  return typeof id === 'string' && id !== '' ? id : undefined;
+}
+
+async function threadOf(
+  deps: RoutingDeps,
+  w: Wake,
+): Promise<{ id: string; fresh: boolean; isRoom: boolean }> {
   const origin = w.payload.threadId;
   if (origin !== undefined) {
     const room = await withUserContext(deps.pool, w.row.user_id, (c) =>
       ownerRoom(c, origin, w.recipientAgentId),
     );
-    if (room !== null) return { id: room, fresh: false };
+    if (room !== null) return { id: room, fresh: false, isRoom: true };
   }
-  return { id: deps.newId(), fresh: true };
+  const existing = await existingItemThread(deps, w);
+  if (existing !== undefined) return { id: existing, fresh: false, isRoom: false };
+  return { id: deps.newId(), fresh: true, isRoom: false };
 }
 
 const originLine = (origin: string | undefined): string =>
@@ -259,6 +289,7 @@ async function wakeOne(deps: WakeDeps, w: Wake, snapshot: WorkItemSnapshot): Pro
     text: frameWorkItem(input) + (thread.fresh ? originLine(payload.threadId) : ''),
     taint,
     ...{ workItem: { id: snapshot.id, rev: snapshot.rev }, skipIfArchived: true },
+    ...(thread.isRoom ? { omitUserTurn: true } : {}),
     admit: admitted(deps, w, snapshot),
   });
 }
@@ -321,9 +352,9 @@ export async function handleWorkItemTransition(deps: WakeDeps, row: EventRow): P
     skip(deps, 'work_item_wake.invalid', row);
     return true;
   }
-  for (const recipientAgentId of recipientsOf(parsed.data)) {
-    await wakeRecipient(deps, { row, payload: parsed.data, recipientAgentId });
-  }
+  await forEachConcurrently(recipientsOf(parsed.data), (recipientAgentId) =>
+    wakeRecipient(deps, { row, payload: parsed.data, recipientAgentId }),
+  );
   return true;
 }
 
