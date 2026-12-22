@@ -14,6 +14,7 @@ import {
 import { migrationsDir } from './migrate.js';
 import {
   MIGRATION,
+  PURGE_MIGRATION,
   OWNER,
   USER_SQL,
   STATE_SQL,
@@ -172,10 +173,11 @@ describe.skipIf(!dbUrl)('runtime.decision_record purges (0353, integration)', ()
 
   it('applies twice and the second run changes nothing', async () => {
     await inTx(async (c) => {
-      const sql = readFileSync(resolve(migrationsDir, MIGRATION), 'utf8');
+      const sqls = [MIGRATION, PURGE_MIGRATION].map((f) =>
+        readFileSync(resolve(migrationsDir, f), 'utf8'),
+      );
       const before = await snapshot(c);
-      await reapplyMigrationSql(c, sql);
-      await reapplyMigrationSql(c, sql);
+      for (const sql of [...sqls, ...sqls]) await reapplyMigrationSql(c, sql);
       expect(await snapshot(c)).toEqual(before);
       expect(before.some((l) => l.startsWith('policy tenant_isolation'))).toBe(true);
       expect(before.some((l) => l.startsWith('trigger CREATE TRIGGER decision_record_cap'))).toBe(
