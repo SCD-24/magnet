@@ -16,7 +16,13 @@ import type {
   StepCheckpoint,
 } from './checkpoint.js';
 import type { CostedReply, StepBudget } from './budget.js';
-import { isSilentReply, persist, persistSilent, recordFailedUsage } from './step-events.js';
+import {
+  isRoomTurn,
+  isSilentReply,
+  persist,
+  persistSilent,
+  recordFailedUsage,
+} from './step-events.js';
 import type { ActivityDeps, GenerateRequest, GenerateResult, Loop } from './step.js';
 import { finalText } from './final-reply.js';
 import { gatewayFailure } from './gateway-failure.js';
@@ -271,6 +277,16 @@ export function checkpointFor(
 
 const newTurnId = monotonicFactory();
 
+const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+function userTurnIdOf(input: RunAgentStepInput, newId: () => string): string {
+  const shared = isRoomTurn(input) && input.omitUserTurn !== true;
+  if (shared && input.sourceEventId !== undefined && ULID_RE.test(input.sourceEventId)) {
+    return input.sourceEventId;
+  }
+  return newId();
+}
+
 async function persistFinal(
   deps: ActivityDeps,
   input: RunAgentStepInput,
@@ -278,7 +294,12 @@ async function persistFinal(
   checkpoint: StepCheckpoint | undefined,
 ): Promise<StepResult> {
   const newId = deps.newId ?? newTurnId;
-  const ids = { userTurnId: newId(), replyId: newId(), deliveryId: newId(), callId: ulid() };
+  const ids = {
+    userTurnId: userTurnIdOf(input, newId),
+    replyId: newId(),
+    deliveryId: newId(),
+    callId: ulid(),
+  };
   const dropped = async () => {
     await recordFailedUsage(deps, input, { ...emptyUsage(), ...out.result });
     await checkpoint?.discard();

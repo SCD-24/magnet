@@ -43,6 +43,15 @@ function withReplyProvenance(turn: TranscriptTurn, reply: AgentReplyRow): Transc
   return compactTurn({ ...turn, taint, origin: mergeOrigins(turn.origin, reply.origin) });
 }
 
+function takeReply(unused: AgentReplyRow[], turn: TranscriptTurn): AgentReplyRow | undefined {
+  const author = turn.authorAgentId;
+  const at =
+    author === undefined
+      ? unused.findIndex((r) => r.text === turn.text)
+      : unused.findIndex((r) => r.agentId === author && r.text === turn.text);
+  return at === -1 ? undefined : unused.splice(at, 1)[0];
+}
+
 export function attributeTurns(
   turns: TranscriptTurn[],
   replies: AgentReplyRow[],
@@ -53,15 +62,13 @@ export function attributeTurns(
   for (let i = out.length - 1; i >= 0; i -= 1) {
     const turn = out[i];
     if (turn === undefined || turn.role !== 'agent') continue;
-    const at = unused.findIndex((r) => r.text === turn.text);
-    const reply = at === -1 ? undefined : unused.splice(at, 1)[0];
-    if (reply === undefined) continue;
-    const handle = handles.get(reply.agentId);
-    out[i] = {
-      ...withReplyProvenance(turn, reply),
-      authorAgentId: reply.agentId,
-      ...(handle === undefined ? {} : { authorHandle: handle }),
-    };
+    const reply = unused.length === 0 ? undefined : takeReply(unused, turn);
+    const authorAgentId = turn.authorAgentId ?? reply?.agentId;
+    if (authorAgentId === undefined) continue;
+    const handle = handles.get(authorAgentId);
+    const needsProvenance = turn.authorAgentId === undefined || turn.taintComplete !== true;
+    const base = reply !== undefined && needsProvenance ? withReplyProvenance(turn, reply) : turn;
+    out[i] = { ...base, authorAgentId, ...(handle === undefined ? {} : { authorHandle: handle }) };
   }
   return out;
 }

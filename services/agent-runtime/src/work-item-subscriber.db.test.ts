@@ -509,6 +509,71 @@ describe.skipIf(!DATABASE_URL)('work-item wake subscriber against postgres', () 
       const third = await appendTransition({ rev: 4 });
       await h.sub.drain();
       expect(await tasksOf(third)).toHaveLength(1);
+      expect(h.inputs.at(-1)?.threadId).toBe(h.inputs[0]?.threadId);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'does not reuse a user 1:1 task stamped with work_item_id, but reuses a prior work-item wake thread',
+    async () => {
+      const userEventId = ulid();
+      const userTaskId = ulid();
+      await withUserContext(admin, userId, async (c) => {
+        await c.query(
+          `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+           VALUES ($1, NULL, NULL, 'message.received', $2, now(), $3, 'platform-api', 'user')`,
+          [userEventId, JSON.stringify({ threadId: originThread, text: 'hi' }), userId],
+        );
+        await c.query(
+          `INSERT INTO runtime.task (id, owner_agent_id, goal, status, user_id, mode, delegation_depth, source_event_id, requested_by, work_item_id, work_item_rev)
+           VALUES ($1, $2, 'g', 'done', $3, 'normal', 0, $4, 'user', $5, 1)`,
+          [userTaskId, bob, userId, userEventId, itemId],
+        );
+        await c.query(
+          `INSERT INTO event_log.event (id, agent_id, task_id, type, payload, occurred_at, user_id, source, trust)
+           VALUES ($1, NULL, $2, 'task.created', $3, now(), $4, 'agent-runtime', 'system')`,
+          [
+            ulid(),
+            userTaskId,
+            JSON.stringify({ taskId: userTaskId, ownerAgentId: bob, threadId: originThread }),
+            userId,
+          ],
+        );
+      });
+      const first = await appendTransition();
+      const h = harness();
+      await h.sub.drain();
+      expect(await tasksOf(first)).toHaveLength(1);
+      const wakeThread = h.inputs[0]?.threadId;
+      expect(wakeThread).toBeDefined();
+      expect(wakeThread).not.toBe(originThread);
+      await complete(first);
+      const second = await appendTransition({ rev: 3 });
+      await h.sub.drain();
+      expect(await tasksOf(second)).toHaveLength(1);
+      expect(h.inputs[1]?.threadId).toBe(wakeThread);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'queues a follow-up wake when a transition arrives while the existing wake is already running',
+    async () => {
+      const first = await appendTransition();
+      const h = harness();
+      await h.sub.drain();
+      expect(await tasksOf(first)).toHaveLength(1);
+      await withUserContext(admin, userId, (c) =>
+        c.query(`UPDATE runtime.task SET status = 'running' WHERE source_event_id = $1`, [first]),
+      );
+      const second = await appendTransition({ rev: 3 });
+      await h.sub.drain();
+      expect(await tasksOf(second)).toHaveLength(1);
+      const third = await appendTransition({ rev: 4 });
+      await h.sub.drain();
+      expect(await tasksOf(third)).toEqual([]);
+      expect((await droppedOf(third))[0]).toMatchObject({ reason: 'wake_coalesced' });
     },
     TIMEOUT_MS,
   );

@@ -61,7 +61,7 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
       query?: string;
       taskId?: string;
     }): Promise<{
-      turns: TranscriptTurn[];
+      turns: (TranscriptTurn & { agentId?: string })[];
       memoryItems: { kind: string; content: string; scope: string }[];
       retrievalEnabled?: boolean;
       pinned?: { title: string; text: string; tainted: boolean }[];

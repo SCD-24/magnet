@@ -32,6 +32,8 @@ message ContextTurn {
   // source (history.interaction_turn.taint_complete = true). False for a legacy row (NULL), an
   // unknown value and an old engine, so a reader that needs the full picture fails safe.
   bool taint_complete = 6;
+  // agent_id is history.interaction_turn.agent_id when present (used for direct room attribution).
+  string agent_id = 7;
 }
 
 // TurnOrigin is one host a turn read content from.

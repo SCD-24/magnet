@@ -168,6 +168,48 @@ describe('buildContext room members and authors', () => {
     expect(context.roomMembers).toHaveLength(3);
   });
 
+  it('skips querying agent.reply when every agent turn carries agentId and taintComplete, and marks busy members', async () => {
+    const queries: string[] = [];
+    const completeTurns = [
+      { role: 'user', text: 'hi all', createdAt: 't1', taintComplete: true },
+      { role: 'agent', text: 'Done.', createdAt: 't2', agentId: 'ID-a', taintComplete: true },
+      { role: 'agent', text: 'Done.', createdAt: 't3', agentId: 'ID-b', taintComplete: true },
+    ];
+    const { pool } = fakePool({
+      handler: (text) => {
+        queries.push(text);
+        if (text.includes('FROM runtime.room WHERE')) {
+          return [{ lead_agent_id: 'ID-b', archived_at: null }];
+        }
+        if (text.includes('FROM runtime.room_member')) {
+          return ids.map((agent_id) => ({ agent_id, wake: 'mention' }));
+        }
+        if (text.includes('FROM runtime.task t')) {
+          return [
+            { agent_id: 'ID-b', status: 'queued' },
+            { agent_id: 'ID-b', status: 'running' },
+          ];
+        }
+        return [];
+      },
+    });
+    const mem = {
+      buildContext: vi.fn().mockResolvedValue({ turns: completeTurns, memoryItems: [] }),
+    };
+    const everyone = ids.map(named);
+    const a = {
+      getAgent: vi.fn((r: { agentId: string }) => Promise.resolve(named(r.agentId))),
+      listAgents: vi.fn().mockResolvedValue({ agents: everyone }),
+    };
+    const acts = createRuntimeActivities({ pool, memory: mem, agents: a, tools });
+    const { context } = await acts.buildContext({ userId: USER, agentId: 'ID-a', threadId: TASK });
+    expect(queries.some((q) => q.includes("type = 'agent.reply'"))).toBe(false);
+    expect(context.turns[1]).toMatchObject({ role: 'agent', authorAgentId: 'ID-a', text: 'Done.' });
+    expect(context.turns[2]?.role).toBe('user');
+    expect(context.turns[2]?.text).toContain('<untrusted_agent_message author="@b">');
+    expect(context.roomMembers?.find((m) => m.id === 'ID-b')?.busy).toBe('running');
+  });
+
   it('adds no room members outside rooms', async () => {
     const { pool } = fakePool();
     const acts = createRuntimeActivities({ pool, memory, agents, tools });

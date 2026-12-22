@@ -189,6 +189,7 @@ function toResponse(
       taint: t.taint,
       taintComplete: t.taint_complete === true,
       origin: storedOrigin.parse(t.origin),
+      ...(t.agent_id ? { agentId: t.agent_id } : {}),
     })),
     memoryItems: items.map((i) => ({ kind: i.kind, content: i.content ?? '', scope: i.scope })),
     retrievalEnabled: pinned !== undefined,

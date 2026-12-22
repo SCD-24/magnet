@@ -15,6 +15,7 @@ export interface TurnRow {
   taint: string[];
   taint_complete?: boolean | null;
   origin: unknown;
+  agent_id?: string | null;
 }
 
 interface ChainRow {
@@ -46,7 +47,7 @@ const SELECT_CHAIN = `WITH RECURSIVE chain (depth, thread_id, cutoff, path) AS (
   WHERE c.depth = 0 OR s.thread_id IS NULL OR s.agent_id = $2
   ORDER BY c.depth`;
 
-const SELECT_TURNS = `SELECT t.role, t.content, t.created_at, t.taint, t.taint_complete, t.origin
+const SELECT_TURNS = `SELECT t.role, t.content, t.created_at, t.taint, t.taint_complete, t.origin, t.agent_id
   FROM unnest($1::text[], $2::timestamptz[], $3::timestamptz[]) AS w (thread_id, after_at, until_at)
   JOIN history.interaction_turn t ON t.thread_id = w.thread_id
   WHERE (w.after_at IS NULL OR date_trunc('milliseconds', t.created_at) > w.after_at)

@@ -100,6 +100,36 @@ describe('attributeTurns', () => {
     expect(out).not.toHaveProperty('origin');
   });
 
+  it('attributes directly from authorAgentId without matching reply text when taintComplete is true', () => {
+    const stored = [
+      { role: 'agent', text: 'Done.', createdAt: 't1', authorAgentId: 'A', taintComplete: true },
+      { role: 'agent', text: 'Done.', createdAt: 't2', authorAgentId: 'B', taintComplete: true },
+    ];
+    const map = new Map([
+      ['A', 'alpha'],
+      ['B', 'beta'],
+    ]);
+    const out = attributeTurns(stored, [], map);
+    expect(out.map((t) => [t.authorAgentId, t.authorHandle])).toEqual([
+      ['A', 'alpha'],
+      ['B', 'beta'],
+    ]);
+  });
+
+  it('keeps older incomplete turns aligned with their own reply when a newer complete turn shares text', () => {
+    const turns = [
+      { role: 'agent', text: 'Done.', createdAt: 't1', authorAgentId: 'A' },
+      { role: 'agent', text: 'Done.', createdAt: 't2', authorAgentId: 'A', taintComplete: true },
+    ];
+    const replies = [
+      { agentId: 'A', text: 'Done.' },
+      { agentId: 'A', text: 'Done.', taint: ['web'] },
+    ];
+    const out = attributeTurns(turns, replies, handles);
+    expect(out[0]?.taint).toEqual(['web']);
+    expect(out[1]).not.toHaveProperty('taint');
+  });
+
   it('leaves a turn without a reply unattributed', () => {
     const out = attributeTurns([turn('lost')], [], handles);
     expect(out[0]?.authorAgentId).toBeUndefined();
