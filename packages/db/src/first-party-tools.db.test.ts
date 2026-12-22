@@ -40,11 +40,12 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
       kind: string;
       name: string;
     }>(
-      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan','memory','resolve_link','linkedin_jobs','ask_user','work_item') ORDER BY id",
+      "SELECT id, owner_id, kind, name FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan','memory','resolve_link','linkedin_jobs','ask_user','work_item','decision') ORDER BY id",
     );
     expect(tools.rows.map((r) => r.id)).toEqual([
       'ask_user',
       'computer',
+      'decision',
       'files',
       'linkedin_jobs',
       'memory',
@@ -104,7 +105,7 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
   it('seeds exactly the ids in FIRST_PARTY_TOOL_SEEDS, computer, routines and skills included', () => {
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('computer');
     expect(FIRST_PARTY_TOOL_SEEDS.map((s) => s.id)).toContain('routines');
-    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(14);
+    expect(FIRST_PARTY_TOOL_SEEDS).toHaveLength(15);
   });
 
   it('applying migrations again changes nothing', async () => {
@@ -128,9 +129,9 @@ describe.skipIf(!dbUrl)('first-party tools migration 0056 (integration)', () => 
     try {
       await asRole('tool_registry_service', B);
       const r = await c.query(
-        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan','memory','resolve_link','linkedin_jobs','ask_user','work_item')",
+        "SELECT id FROM tools.tool WHERE id IN ('web_fetch','web_search','files','computer','routines','skills','secrets','rooms','plan','memory','resolve_link','linkedin_jobs','ask_user','work_item','decision')",
       );
-      expect(r.rows).toHaveLength(14);
+      expect(r.rows).toHaveLength(15);
     } finally {
       await c.query('ROLLBACK');
     }

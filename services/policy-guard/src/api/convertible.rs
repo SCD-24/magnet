@@ -65,8 +65,8 @@ mod tests {
     use super::*;
     use crate::config::{AGENT_MESSAGE_TOOL_REF, DELEGATE_TOOL_REF};
     use crate::eval::{
-        INTERNAL_ASK_USER_DESTINATION, INTERNAL_ROOMS_DESTINATION, INTERNAL_WORK_ITEM_DESTINATION,
-        WORK_ITEM_REFS,
+        INTERNAL_ASK_USER_DESTINATION, INTERNAL_DECISION_DESTINATION, INTERNAL_ROOMS_DESTINATION,
+        INTERNAL_WORK_ITEM_DESTINATION, WORK_ITEM_REFS,
     };
 
     fn action(tool_ref: &str, destination: &str) -> Value {
@@ -122,6 +122,13 @@ mod tests {
             assert_eq!(rule_conditions(&a), None, "{tool}");
             assert_eq!(not_convertible_reason(&a), Some(NOT_CONVERTIBLE), "{tool}");
         }
+    }
+
+    #[test]
+    fn decision_record_is_not_convertible() {
+        let a = action("decision@1:record", INTERNAL_DECISION_DESTINATION);
+        assert_eq!(rule_conditions(&a), None);
+        assert_eq!(not_convertible_reason(&a), Some(NOT_CONVERTIBLE));
     }
 
     #[test]

@@ -38,6 +38,12 @@ import {
 } from './first-party-tools-ask-user.js';
 
 import {
+  DECISION_DESCRIPTION,
+  DECISION_RISK_CLASSES,
+  DECISION_SCHEMA,
+} from './first-party-tools-decision.js';
+
+import {
   WORK_ITEM_DESCRIPTION,
   WORK_ITEM_RISK_CLASSES,
   WORK_ITEM_SCHEMA,
@@ -70,12 +76,14 @@ export const FIRST_PARTY_TOOL_IDS = [
   'linkedin_jobs',
   'ask_user',
   'work_item',
+  'decision',
 ] as const;
 
 export type FirstPartyToolId = (typeof FIRST_PARTY_TOOL_IDS)[number];
 
 export const OPT_IN_AGENT_TOOLS: readonly AgentToolGrant[] = [
   { tool_id: 'ask_user', version: 1, actions: ['ask'] },
+  { tool_id: 'decision', version: 1, actions: ['record'] },
 ];
 
 export const DEFAULT_AGENT_TOOLS: readonly AgentToolGrant[] = [
@@ -380,5 +388,13 @@ export const FIRST_PARTY_TOOL_SEEDS: readonly FirstPartyToolSeed[] = [
     description: WORK_ITEM_DESCRIPTION,
     schema: WORK_ITEM_SCHEMA,
     riskClasses: WORK_ITEM_RISK_CLASSES,
+  },
+  {
+    id: 'decision',
+    name: 'decision',
+    kind: 'builtin',
+    description: DECISION_DESCRIPTION,
+    schema: DECISION_SCHEMA,
+    riskClasses: DECISION_RISK_CLASSES,
   },
 ];

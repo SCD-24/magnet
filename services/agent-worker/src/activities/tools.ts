@@ -78,6 +78,8 @@ export interface ToolContext extends WorkerScope, LabelsScope, RoutinesScope, Be
   replySurface?: 'web' | 'channel';
   taint?: string[];
   storedTaint?: string[];
+  storedReadTaint?: string[];
+  storedLabelsMissing?: boolean;
   origin?: OriginEntry[];
   taintComplete?: boolean;
   spawnRefusal?: string;

@@ -38,6 +38,7 @@ import { isLegacyResume, promptSizeOf, taskMessages, type PromptSize } from './p
 import type { RoutinesSnapshot } from './environment-block.js';
 import { loadAgentRoutines, type RoutinesClient } from '../routines/executor.js';
 import { roundProvenance, storedTaint, type Provenance } from './taint.js';
+import { setStoredLabels } from './stored-labels.js';
 import { keepRecentImagesInBatches } from './detach-images.js';
 import { assistantMessage, type ReasoningBlock } from './reasoning.js';
 import { HISTORY_MAX_CHARS, trimHistory } from './history-trim.js';
@@ -109,7 +110,7 @@ async function startMessages(
   markResumedLabels(ctx, input.resume);
   ctx.round = messages.length;
   Object.assign(ctx, await roundProvenance(messages, ctx, input));
-  ctx.storedTaint = storedTaint(messages, ctx, input);
+  setStoredLabels(messages, ctx, input);
   const { pending, controlWait, completed = [] } = input.resume;
   const settled = await resumePending(ctx, pending, controlWait, parked, spawns, questions);
   const results = [...settled, ...completed];
@@ -295,7 +296,7 @@ async function rounds(
     const before = messages.length;
     ctx.round = before;
     Object.assign(ctx, await roundProvenance(messages, ctx, input));
-    ctx.storedTaint = storedTaint(messages, ctx, input);
+    setStoredLabels(messages, ctx, input);
     const waiting = await toolRound(ctx, messages, turn, state.budget, outOfTime);
     if (waiting !== undefined) return suspendedLoop(ctx, waiting, total);
     await checkpointRound(ctx, deps, state, endRound(messages, before, round, toolRoundCap(deps)));

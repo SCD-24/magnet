@@ -249,6 +249,10 @@ describe('neverGrantableToSubAgents', () => {
     expect(neverGrantableToSubAgents('ask_user', 'anything')).toBe(true);
   });
 
+  it('refuses decision: a record is written by the agent of the thread, not a sub-agent', () => {
+    expect(neverGrantableToSubAgents('decision', 'record')).toBe(true);
+  });
+
   it('refuses every work_item action: only the lead of a task works items', () => {
     for (const action of ['create', 'show', 'list', 'fact', 'state', 'handoff', 'update']) {
       expect(neverGrantableToSubAgents('work_item', action), action).toBe(true);

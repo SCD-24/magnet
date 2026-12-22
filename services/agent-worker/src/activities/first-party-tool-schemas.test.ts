@@ -17,7 +17,6 @@ const schemaOf = (toolId: string, action: string): unknown => {
 const PLAN_ID = '01J00000000000000000000000';
 const SHA = 'a'.repeat(40);
 const CHECK = { command: 'make test', exit_code: 0 };
-
 const allActions = FIRST_PARTY_TOOL_SEEDS.flatMap((seed) =>
   Object.entries(seed.schema.actions as Record<string, ActionSchema>).map(
     ([action, a]) => [seed.id, action, a.input_schema] as const,
@@ -118,6 +117,7 @@ describe('seeded first-party tool input schemas', () => {
     'plan.decision': { plan: PLAN_ID, kind: 'scope', text: 'd' },
     'memory.search': { query: 'trip notes', sources: ['memory', 'history'] },
     'ask_user.ask': { question: 'Which branch?', options: [{ id: 'a', label: 'main' }] },
+    'decision.record': { text: 'Use the queue.' },
     'work_item.create': { title: 'Fix the parser', ref: { kind: 'git_commit', value: SHA } },
     'work_item.show': { item: PLAN_ID },
     'work_item.list': {},

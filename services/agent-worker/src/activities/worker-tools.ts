@@ -1,5 +1,6 @@
 import { isMemoryTool } from '../memory/executor.js';
 import { isPlanTool } from '../plan/executor.js';
+import { isDecisionTool } from '../decision/executor.js';
 import { isWorkItemTool } from '../work-item/executor.js';
 import { isRoomsTool, runRoomsCall } from '../rooms/executor.js';
 import type { RoomsScope, RoomsStep } from '../rooms/executor.js';
@@ -32,6 +33,7 @@ export function isWorkerExecutedTool(toolRef: string): boolean {
     isPlanTool(toolRef) ||
     isMemoryTool(toolRef) ||
     isAskUserTool(toolRef) ||
-    isWorkItemTool(toolRef)
+    isWorkItemTool(toolRef) ||
+    isDecisionTool(toolRef)
   );
 }

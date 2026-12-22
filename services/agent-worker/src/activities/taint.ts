@@ -125,6 +125,15 @@ export function storedTaint(
   ];
 }
 
+export function decisionTaint(
+  stored: readonly string[] | undefined,
+  roundTaint: readonly string[] | undefined,
+  labelsMissing: boolean,
+): string[] {
+  const unknown = stored === undefined || labelsMissing ? [PIN_TAINT] : [];
+  return [...new Set([...unknown, ...(stored ?? []), ...(roundTaint ?? [])])];
+}
+
 function hostOf(destination: string): string | undefined {
   let host = '';
   try {

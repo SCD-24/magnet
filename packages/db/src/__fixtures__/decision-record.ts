@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { A, B, asTenant, fixture, randomUlid } from './db.js';
 
 export const MIGRATION = '0353_decision_record.sql';
+export const PURGE_MIGRATION = '0354_decision_tool.sql';
 export const WORKER = 'agent_worker_decision';
 export const OWNER = 'runtime_owner';
 export const CAP = 50;

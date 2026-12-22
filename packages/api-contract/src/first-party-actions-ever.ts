@@ -105,4 +105,7 @@ export const FIRST_PARTY_ACTIONS_EVER: FirstPartyActionsEver = {
     handoff: 'write-reversible',
     update: 'write-reversible',
   },
+  decision: {
+    record: 'write-reversible',
+  },
 };

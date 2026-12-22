@@ -3,6 +3,7 @@ import type { GateCache, GateScope } from '../guard/gate-mode.js';
 
 export interface LabelsSeen {
   incomplete: boolean;
+  unreadable?: boolean;
 }
 
 export interface LabelsScope extends GateScope {
@@ -10,7 +11,9 @@ export interface LabelsScope extends GateScope {
 }
 
 export function markIncomplete(ctx: { labels?: LabelsSeen }): void {
-  if (ctx.labels !== undefined) ctx.labels.incomplete = true;
+  if (ctx.labels === undefined) return;
+  ctx.labels.incomplete = true;
+  ctx.labels.unreadable = true;
 }
 
 export function markResumedLabels(ctx: { labels?: LabelsSeen }, resume: StepState): void {

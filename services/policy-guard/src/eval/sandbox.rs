@@ -1,16 +1,17 @@
 use super::ask_user::ASK_USER_ASK_REF;
+use super::decision::DECISION_RECORD_REF;
 use super::memory::MEMORY_SEARCH_REF;
 use super::rooms::ROOMS_POST_TOOL_REF;
 use super::vm_home::writes_vm_home;
 use super::work_item::{is_work_item_read, is_work_item_write};
 use super::{
-    is_ask_user_tool, is_computer_tool, is_files_tool, is_memory_tool, is_plan_action,
-    is_plan_tool, is_rooms_action, is_rooms_tool, is_routines_tool, is_secrets_tool,
-    is_skills_tool, is_work_item_action, is_work_item_tool, EvalCtx, RiskClass,
-    INTERNAL_ASK_USER_DESTINATION, INTERNAL_COMPUTER_DESTINATION, INTERNAL_FILES_DESTINATION,
-    INTERNAL_MEMORY_DESTINATION, INTERNAL_PLAN_DESTINATION, INTERNAL_ROOMS_DESTINATION,
-    INTERNAL_ROUTINES_DESTINATION, INTERNAL_SECRETS_DESTINATION, INTERNAL_SKILLS_DESTINATION,
-    INTERNAL_WORK_ITEM_DESTINATION,
+    is_ask_user_tool, is_computer_tool, is_decision_tool, is_files_tool, is_memory_tool,
+    is_plan_action, is_plan_tool, is_rooms_action, is_rooms_tool, is_routines_tool,
+    is_secrets_tool, is_skills_tool, is_work_item_action, is_work_item_tool, EvalCtx, RiskClass,
+    INTERNAL_ASK_USER_DESTINATION, INTERNAL_COMPUTER_DESTINATION, INTERNAL_DECISION_DESTINATION,
+    INTERNAL_FILES_DESTINATION, INTERNAL_MEMORY_DESTINATION, INTERNAL_PLAN_DESTINATION,
+    INTERNAL_ROOMS_DESTINATION, INTERNAL_ROUTINES_DESTINATION, INTERNAL_SECRETS_DESTINATION,
+    INTERNAL_SKILLS_DESTINATION, INTERNAL_WORK_ITEM_DESTINATION,
 };
 
 const REASON_COMPUTER_READ: &str = "computer_read";
@@ -28,6 +29,7 @@ const REASON_PLAN_READ: &str = "plan_read";
 const REASON_PLAN_WRITE: &str = "plan_write";
 const REASON_MEMORY_SEARCH: &str = "memory_search";
 const REASON_ASK_USER_ASK: &str = "ask_user_ask";
+const REASON_DECISION_RECORD: &str = "decision_record";
 const REASON_WORK_ITEM_READ: &str = "work_item_read";
 const REASON_WORK_ITEM_WRITE: &str = "work_item_write";
 
@@ -76,6 +78,11 @@ pub(super) fn sandbox_allow_reason(ctx: &EvalCtx<'_>) -> Option<&'static str> {
         {
             Some(REASON_WORK_ITEM_WRITE)
         }
+        (RiskClass::WriteReversible, INTERNAL_DECISION_DESTINATION)
+            if ctx.tool_ref == DECISION_RECORD_REF =>
+        {
+            Some(REASON_DECISION_RECORD)
+        }
         _ => None,
     }
 }
@@ -116,6 +123,11 @@ pub(super) fn is_internal_runtime(ctx: &EvalCtx<'_>) -> bool {
             return false;
         }
         INTERNAL_WORK_ITEM_DESTINATION
+    } else if is_decision_tool(ctx.tool_ref) {
+        if ctx.tool_ref != DECISION_RECORD_REF {
+            return false;
+        }
+        INTERNAL_DECISION_DESTINATION
     } else {
         return false;
     };

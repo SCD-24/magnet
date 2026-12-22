@@ -60,6 +60,7 @@ const CLASSIFIED: &[(&str, &str, bool)] = &[
     ("work_item", "state", false),
     ("work_item", "handoff", false),
     ("work_item", "update", false),
+    ("decision", "record", false),
 ];
 
 fn catalogue() -> Vec<(String, String)> {

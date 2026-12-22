@@ -30,6 +30,7 @@ export const TOOL_DISPLAY_NAMES: Readonly<Record<FirstPartyToolId, string>> = {
   linkedin_jobs: 'LinkedIn jobs',
   ask_user: 'Ask the user',
   work_item: 'Work items',
+  decision: 'Decisions',
 };
 
 export const ToolCatalogEntry = z.object({

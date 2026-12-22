@@ -5,7 +5,7 @@ import type { AgentTool } from '@magnet/runtime-contracts';
 export const COMPUTER_TOOL = 'computer';
 export const INSTALL_ACTION = 'install_packages';
 export const BUILTIN_TOOL = 'magnet';
-const OPT_IN_TOOLS: readonly string[] = ['ask_user'];
+const OPT_IN_TOOLS: readonly string[] = ['ask_user', 'decision'];
 
 export function escapeField(value: string): string {
   return value
