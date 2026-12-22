@@ -297,7 +297,7 @@ describe('a room post written mid-step stores the labels of the round that made 
   });
 
   it.each(MODES)('a clean context posts no label in %s', async (mode) => {
-    const row = await posted(mode, withTurns([webTurn({ taint: [] })]));
+    const row = await posted(mode, withTurns([{ ...webTurn(), taint: undefined }]));
     expect(row?.params[POST_TAINT]).toEqual([]);
   });
 });

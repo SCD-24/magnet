@@ -37,10 +37,7 @@ export function connectorReadTaint(messages: Messages, tools: readonly AgentTool
 
 function labelsUnknown(input: Pick<RunAgentStepInput, 'taintComplete' | 'context'>): boolean {
   const { turns } = input.context;
-  return (
-    input.taintComplete !== true ||
-    turns.some((t) => t.taint === undefined || t.taintComplete !== true)
-  );
+  return input.taintComplete !== true || turns.some((t) => t.taintComplete !== true);
 }
 
 export function setStoredLabels(

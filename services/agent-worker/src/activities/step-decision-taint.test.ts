@@ -108,13 +108,14 @@ describe('labels stored on a decision record, by gate mode', () => {
     expect((await recorded(mode, withPins([false, true]))).taint).toEqual(['web']);
   });
 
-  it.each(MODES)('a context turn with no labels stores web (%s)', async (mode) => {
-    const unlabelled = { ...turn(), taint: undefined };
+  it.each(MODES)('a context turn with no labels and no flag stores web (%s)', async (mode) => {
+    const unlabelled = { ...turn(), taint: undefined, taintComplete: undefined };
     expect((await recorded(mode, withTurns([unlabelled]))).taint).toEqual(['web']);
   });
 
   it.each(MODES)('a clean context and a clean round store no label (%s)', async (mode) => {
-    expect((await recorded(mode, withTurns([turn({ taint: [] })]))).taint).toEqual([]);
+    const clean = { ...turn(), taint: undefined };
+    expect((await recorded(mode, withTurns([clean]))).taint).toEqual([]);
   });
 
   it.each(MODES)('a web_fetch result earlier in the round stores web (%s)', async (mode) => {
