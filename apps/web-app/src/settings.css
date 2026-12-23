@@ -11,6 +11,8 @@
 
 .app-actions {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
 }
 
@@ -278,6 +280,7 @@
   .account-group-models {
     grid-template-areas:
       'providers decisions'
+      'websearch decisions'
       'search decisions';
   }
 }
@@ -288,12 +291,18 @@
   }
 
   .account-group-models {
-    grid-template-areas: 'providers decisions search';
+    grid-template-areas:
+      'providers decisions search'
+      'websearch decisions search';
   }
 }
 
 .account-group-models > #model-providers {
   grid-area: providers;
+}
+
+.account-group-models > #web-search {
+  grid-area: websearch;
 }
 
 .account-group-models > #decisions {
@@ -798,16 +807,16 @@
   max-height: 24rem;
   overflow: auto;
   border: 1px solid var(--color-border-subtle);
-  border-radius: 6px;
+  border-radius: var(--radius-control);
 }
 .activity-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 14px;
+  font-size: var(--font-size-label);
 }
 .activity-table th,
 .activity-table td {
-  padding: 10px 12px;
+  padding: var(--space-2) var(--space-3);
   text-align: left;
   border-bottom: 1px solid var(--color-border-subtle);
 }

@@ -3,6 +3,8 @@ import type { SharedComputerStatus } from '@magnet/api-contract';
 import { isUnauthorized } from '../api';
 import type { SharedComputerApi } from '../computerApi';
 
+const POLL_MS = 3000;
+
 export interface SharedComputerState {
   phase: 'loading' | 'ready' | 'error';
   status: SharedComputerStatus | null;
@@ -33,5 +35,11 @@ export function useSharedComputer(
     refresh();
   }, [refresh]);
   useEffect(retry, [retry]);
+  const waking = Boolean(status?.exists && status.state === 'STARTING');
+  useEffect(() => {
+    if (!waking) return undefined;
+    const id = window.setInterval(refresh, POLL_MS);
+    return () => window.clearInterval(id);
+  }, [waking, refresh]);
   return { phase, status, retry, refresh };
 }

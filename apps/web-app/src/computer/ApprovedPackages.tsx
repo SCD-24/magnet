@@ -1,10 +1,13 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import type { ApprovedPackage } from '@magnet/api-contract';
+import { SettingsFilterBar, type FilterOption } from '../settings/SettingsFilterBar';
 import { SkeletonRows } from '../states/Skeleton';
 import { PackageOffer } from './PackageOffer';
 import { usePackages, type PackagesControl, type PackagesTarget } from './usePackages';
 
 const SKELETON_ROWS = 2;
+const PACKAGE_SEARCH_THRESHOLD = 4;
+type PackageFilter = 'all' | 'repo' | 'local';
 const REMOVE_HELP =
   'Removing a package only stops it being reinstalled. It does not uninstall it. ' +
   'Apps installed from a downloaded file are reinstalled from that file; if the file is deleted or changed, the reinstall is reported as failed.';
@@ -29,25 +32,68 @@ interface ListProps {
 }
 
 function ApprovedList({ approved, busy, onRemove }: ListProps) {
+  const [query, setQuery] = useState('');
+  const [source, setSource] = useState<PackageFilter>('all');
+  const trimmed = query.trim().toLowerCase();
+  const hasLocal = approved.some((pkg) => pkg.source === 'local');
+  const visible = useMemo(
+    () =>
+      approved.filter((pkg) => {
+        if (source === 'local' && pkg.source !== 'local') return false;
+        if (source === 'repo' && pkg.source === 'local') return false;
+        return !trimmed || pkg.name.toLowerCase().includes(trimmed);
+      }),
+    [approved, source, trimmed],
+  );
   if (approved.length === 0) return <p className="settings-help">{EMPTY_TEXT}</p>;
+  const localCount = approved.filter((pkg) => pkg.source === 'local').length;
+  const filters: FilterOption<PackageFilter>[] | undefined = hasLocal
+    ? [
+        { id: 'all', label: 'All', count: approved.length },
+        { id: 'repo', label: 'Repository', count: approved.length - localCount },
+        { id: 'local', label: 'Local file', count: localCount },
+      ]
+    : undefined;
+  const filtered = trimmed !== '' || source !== 'all';
   return (
-    <ul className="package-list">
-      {approved.map(({ name, source }) => (
-        <li key={name} className="package-row">
-          <span className="package-name">{name}</span>
-          {source === 'local' && <span className="package-tag">local file</span>}
-          <button
-            type="button"
-            className="button button-sm"
-            aria-label={`Remove ${name}`}
-            disabled={busy}
-            onClick={() => onRemove(name)}
-          >
-            Remove
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      {approved.length >= PACKAGE_SEARCH_THRESHOLD && (
+        <SettingsFilterBar
+          searchLabel="Search approved packages"
+          searchPlaceholder="Search packages…"
+          query={query}
+          onQueryChange={setQuery}
+          filters={filters}
+          activeFilter={source}
+          onFilterChange={setSource}
+          filterGroupLabel="Filter packages by source"
+          summary={
+            filtered ? `Showing ${visible.length} of ${approved.length} packages` : undefined
+          }
+        />
+      )}
+      {visible.length === 0 ? (
+        <p className="settings-empty">No approved packages match your filter.</p>
+      ) : (
+        <ul className="package-list">
+          {visible.map(({ name, source: pkgSource }) => (
+            <li key={name} className="package-row">
+              <span className="package-name">{name}</span>
+              {pkgSource === 'local' && <span className="package-tag">local file</span>}
+              <button
+                type="button"
+                className="button button-sm"
+                aria-label={`Remove ${name}`}
+                disabled={busy}
+                onClick={() => onRemove(name)}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 

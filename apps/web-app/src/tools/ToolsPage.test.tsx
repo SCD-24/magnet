@@ -61,6 +61,16 @@ describe('ToolsPage', () => {
     expect(within(card).queryByRole('button', { name: 'Reset to default' })).toBeNull();
   });
 
+  it('searches tools by name or nested action and shows live action budget', async () => {
+    await renderPage();
+    expect(screen.getByText('3 / 120')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search tools' }), {
+      target: { value: 'send' },
+    });
+    expect(screen.queryByRole('region', { name: 'Web search' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Mail' })).toBeInTheDocument();
+  });
+
   it('gives tools sharing a model-facing name distinct headings', async () => {
     const fetchTool: ToolItem = { ...SEARCH, id: 'web_fetch', displayName: 'Web fetch' };
     await renderPage(makeTools([fetchTool, SEARCH]));

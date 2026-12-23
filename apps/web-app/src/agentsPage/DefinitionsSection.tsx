@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { SetupItem } from '../agents/setupsApi';
 import type { AgentTemplateItem, AgentTemplatesApi } from './agentTemplatesApi';
+import { SettingsFilterBar, type FilterOption } from '../settings/SettingsFilterBar';
 import { SettingsSection } from '../settings/SettingsPage';
 import { ConfirmDialog, type ConfirmDialogProps } from './ConfirmDialog';
 import { TemplateCard } from './TemplateCard';
@@ -153,28 +154,95 @@ interface CardsProps {
   onCreateFrom: (key: string) => void;
 }
 
+type TemplateFilter = 'all' | 'builtin' | 'custom' | 'customized';
+
+function templateMatches(t: AgentTemplateItem, query: string, filter: TemplateFilter): boolean {
+  if (filter === 'builtin' && !t.builtin) return false;
+  if (filter === 'custom' && t.builtin) return false;
+  if (filter === 'customized' && !t.customized) return false;
+  if (!query) return true;
+  const hay = `${t.title} ${t.description} ${t.cardDescription} ${t.instructions}`.toLowerCase();
+  return query
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((term) => hay.includes(term));
+}
+
+function templateFilters(list: AgentTemplateItem[]): FilterOption<TemplateFilter>[] {
+  const builtin = list.filter((t) => t.builtin).length;
+  const customized = list.filter((t) => t.customized).length;
+  return [
+    { id: 'all', label: 'All', count: list.length },
+    { id: 'builtin', label: 'Built-in', count: builtin },
+    { id: 'custom', label: 'Custom', count: list.length - builtin },
+    { id: 'customized', label: 'Customized', count: customized },
+  ];
+}
+
+const EMPTY_TEMPLATES: AgentTemplateItem[] = [];
+
 function Cards({ templates, state, onCreateFrom }: CardsProps) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<TemplateFilter>('all');
+  const trimmed = query.trim().toLowerCase();
+  const list = templates.phase === 'ready' ? templates.templates : EMPTY_TEMPLATES;
+  const visible = useMemo(
+    () => list.filter((template) => templateMatches(template, trimmed, filter)),
+    [list, trimmed, filter],
+  );
   if (templates.phase === 'loading') return <p role="status">Loading the agent definitions…</p>;
   if (templates.phase === 'error') return <LoadError retry={templates.retry} />;
+  const filtered = trimmed !== '' || filter !== 'all';
   return (
-    <ul className="agents-page-list">
-      {templates.templates.map((template) => (
-        <TemplateCard
-          key={template.key}
-          template={template}
-          onEdit={() => state.setEditing({ template })}
-          onRemove={() => state.setConfirming({ template })}
-          onCreateFrom={() => onCreateFrom(template.key)}
+    <>
+      {list.length > 0 && (
+        <SettingsFilterBar
+          searchLabel="Search definitions"
+          searchPlaceholder="Search by title, description or instructions…"
+          query={query}
+          onQueryChange={setQuery}
+          filters={templateFilters(list)}
+          activeFilter={filter}
+          onFilterChange={setFilter}
+          filterGroupLabel="Filter definitions"
+          summary={filtered ? `Showing ${visible.length} of ${list.length} definitions` : undefined}
         />
-      ))}
-    </ul>
+      )}
+      {visible.length === 0 ? (
+        <div className="empty-state">
+          <p className="settings-empty">No definitions match your filter.</p>
+          <button
+            type="button"
+            className="button button-sm"
+            onClick={() => {
+              setQuery('');
+              setFilter('all');
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
+      ) : (
+        <ul className="agents-page-list">
+          {visible.map((template) => (
+            <TemplateCard
+              key={template.key}
+              template={template}
+              onEdit={() => state.setEditing({ template })}
+              onRemove={() => state.setConfirming({ template })}
+              onCreateFrom={() => onCreateFrom(template.key)}
+            />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
 function Toolbar({ state }: { state: SectionState }) {
   return (
     <div className="app-actions">
-      <button type="button" className="button" onClick={() => state.setEditing({})}>
+      <button type="button" className="button button-primary" onClick={() => state.setEditing({})}>
         Add definition
       </button>
       <button type="button" className="button" onClick={() => state.setConfirming({ all: true })}>

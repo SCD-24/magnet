@@ -106,6 +106,12 @@
   --avatar-size-header: 28px;
   --z-drawer: 30;
   --z-tooltip: 40;
+  --swatch-light-bg: #f6f5fb;
+  --swatch-light-surface: #ffffff;
+  --swatch-light-border: #e2dff0;
+  --swatch-dark-bg: #0f0e1d;
+  --swatch-dark-surface: #1c1a33;
+  --swatch-dark-border: #34315a;
 }
 
 :root[data-theme='dark'] {

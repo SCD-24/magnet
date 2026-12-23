@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import type { StepUpState } from '../auth';
 import type { AllowEntry, Bundle, GateApi } from '../gateApi';
+import { SettingsFilterBar } from '../settings/SettingsFilterBar';
 import { VERIFIED_TEXT } from './gateErrors';
 import { useGateWrite } from './useGateWrite';
 import { WriteStatus } from './WriteStatus';
@@ -8,6 +9,7 @@ import { WriteStatus } from './WriteStatus';
 const BUNDLES_HELP =
   'A name for a list of sites. Turn one on to allow all its sites for all your agents.';
 const WEB_REACH = 'web-reach';
+const BUNDLE_SEARCH_THRESHOLD = 3;
 
 export interface BundlesSectionProps {
   gate: GateApi;
@@ -165,13 +167,33 @@ interface BundlesProps {
 }
 
 function Bundles({ bundles, entries, gate, run }: BundlesProps) {
+  const [query, setQuery] = useState('');
   if (bundles.length === 0) return <p className="settings-empty">No bundles yet.</p>;
+  const trimmed = query.trim().toLowerCase();
+  const visible = trimmed
+    ? bundles.filter((b) => `${b.name} ${b.hosts.join(' ')}`.toLowerCase().includes(trimmed))
+    : bundles;
   return (
-    <ul className="gate-list" aria-label="Site bundles">
-      {bundles.map((bundle) => (
-        <BundleRow key={bundle.id} {...{ bundle, entries, gate, run }} />
-      ))}
-    </ul>
+    <>
+      {bundles.length >= BUNDLE_SEARCH_THRESHOLD && (
+        <SettingsFilterBar
+          searchLabel="Search site bundles"
+          searchPlaceholder="Search by bundle name or site…"
+          query={query}
+          onQueryChange={setQuery}
+          summary={trimmed ? `Showing ${visible.length} of ${bundles.length} bundles` : undefined}
+        />
+      )}
+      {visible.length === 0 ? (
+        <p className="settings-empty">No bundles match your search.</p>
+      ) : (
+        <ul className="gate-list" aria-label="Site bundles">
+          {visible.map((bundle) => (
+            <BundleRow key={bundle.id} {...{ bundle, entries, gate, run }} />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 

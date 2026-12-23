@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChannelIdentity } from '../api';
 import { kindLabel } from './labels';
+import { SettingsFilterBar } from './SettingsFilterBar';
 import type { Identities } from './useIdentities';
+
+const CHANNEL_SEARCH_THRESHOLD = 4;
 
 function EmptyState() {
   return (
@@ -95,21 +98,45 @@ interface TableProps extends Omit<RowProps, 'identity'> {
 }
 
 function IdentitiesTable({ items, onDefault, onUnlink }: TableProps) {
+  const [query, setQuery] = useState('');
+  const trimmed = query.trim().toLowerCase();
+  const visible = trimmed
+    ? items.filter((identity) =>
+        `${kindLabel(identity.kind)} ${identity.display}`.toLowerCase().includes(trimmed),
+      )
+    : items;
   return (
-    <table className="settings-table">
-      <caption className="visually-hidden">Linked channels</caption>
-      <TableHead />
-      <tbody>
-        {items.map((identity) => (
-          <IdentityRow
-            key={identity.id}
-            identity={identity}
-            onDefault={onDefault}
-            onUnlink={onUnlink}
-          />
-        ))}
-      </tbody>
-    </table>
+    <>
+      {items.length >= CHANNEL_SEARCH_THRESHOLD && (
+        <SettingsFilterBar
+          searchLabel="Search linked channels"
+          searchPlaceholder="Search by channel or account…"
+          query={query}
+          onQueryChange={setQuery}
+          summary={trimmed ? `Showing ${visible.length} of ${items.length} channels` : undefined}
+        />
+      )}
+      {visible.length === 0 ? (
+        <p className="settings-empty">No linked channels match your search.</p>
+      ) : (
+        <div className="settings-table-scroll">
+          <table className="settings-table">
+            <caption className="visually-hidden">Linked channels</caption>
+            <TableHead />
+            <tbody>
+              {visible.map((identity) => (
+                <IdentityRow
+                  key={identity.id}
+                  identity={identity}
+                  onDefault={onDefault}
+                  onUnlink={onUnlink}
+                />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }
 

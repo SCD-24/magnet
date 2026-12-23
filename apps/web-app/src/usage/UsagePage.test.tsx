@@ -69,6 +69,20 @@ describe('UsagePage', () => {
     expect(screen.getByText('Input tokens (total)').nextElementSibling).toHaveTextContent('2,000');
   });
 
+  it('filters agents by search query and switches period range', async () => {
+    const { getAgentUsage } = setup({ A: usage('A', 500_000), B: usage('B', 2_500_000) });
+    await screen.findByRole('table');
+    await waitFor(() => expect(bodyRows()).toHaveLength(2));
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search agents' }), {
+      target: { value: 'ann' },
+    });
+    expect(bodyRows()).toHaveLength(1);
+    expect(bodyRows()[0]).toHaveTextContent('@ann');
+    fireEvent.click(screen.getByRole('button', { name: '7d' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Last 7 days' })).toBeInTheDocument();
+    await waitFor(() => expect(getAgentUsage).toHaveBeenCalledTimes(4));
+  });
+
   it('counts archived agents and marks them', async () => {
     setup(
       { A: usage('A', 1_000_000), Z: usage('Z', 1_000_000) },

@@ -229,7 +229,15 @@ function StatusLine({
   );
 }
 
-function Frame({ onAdd, children }: { onAdd?: () => void; children: ReactNode }) {
+function Frame({
+  onAdd,
+  onRefresh,
+  children,
+}: {
+  onAdd?: () => void;
+  onRefresh?: () => void;
+  children: ReactNode;
+}) {
   return (
     <SettingsPage
       width="list"
@@ -238,9 +246,16 @@ function Frame({ onAdd, children }: { onAdd?: () => void; children: ReactNode })
       learnMore={<p>{LEARN_MORE}</p>}
       actions={
         onAdd && (
-          <button type="button" className="button button-primary" onClick={onAdd}>
-            Add connector
-          </button>
+          <>
+            {onRefresh && (
+              <button type="button" className="button button-sm" onClick={onRefresh}>
+                Refresh
+              </button>
+            )}
+            <button type="button" className="button button-primary" onClick={onAdd}>
+              Add connector
+            </button>
+          </>
         )
       }
     >
@@ -267,7 +282,7 @@ export function ConnectionsPage(props: ConnectionsPageProps) {
   const open = (): void => setAdding(true);
   return (
     <>
-      <Frame onAdd={state.phase === 'ready' ? open : undefined}>
+      <Frame onAdd={state.phase === 'ready' ? open : undefined} onRefresh={reload}>
         <StatusLine failure={remove.failure} startError={listed.error} />
         <Body
           {...{ state, retry, ...actions }}

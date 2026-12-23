@@ -24,6 +24,7 @@ import type { StepUpState } from '../auth';
 import { ROUTE_ABSENT_TEXT } from './secretWhereCopy';
 import { InlineError } from '../states/InlineError';
 import type { SecretWhereMap } from '../secretWhere';
+import { SecretFilterView } from './SecretFilters';
 
 const STATUS_LABELS: Record<SecretStatus, string> = {
   pending: 'Waiting for a value',
@@ -286,13 +287,13 @@ function SecretCards({
   secrets,
   control,
 }: Omit<RowProps, 'row'> & { rows: SecretSummary[] }) {
-  if (rows.length === 0) return <p className="settings-empty">{EMPTY_TEXT}</p>;
   return (
-    <ul className="secret-cards" aria-label="Secrets">
-      {rows.map((row) => (
-        <SecretCard key={row.id} {...{ row, secrets, control }} />
-      ))}
-    </ul>
+    <SecretFilterView
+      rows={rows}
+      agents={control.agents}
+      emptyText={EMPTY_TEXT}
+      renderCard={(row) => <SecretCard key={row.id} {...{ row, secrets, control }} />}
+    />
   );
 }
 

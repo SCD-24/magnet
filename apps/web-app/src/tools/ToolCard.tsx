@@ -73,7 +73,9 @@ function ActionList({ actions }: { actions: ToolItem['actions'] }) {
       {actions.map((action) => (
         <li key={action.name}>
           <span className="tool-action-name">{action.name}</span>
-          <span className="tool-risk">{RISK_LABELS[action.risk]}</span>
+          <span className="tool-risk" data-risk={action.risk}>
+            {RISK_LABELS[action.risk]}
+          </span>
           <span className="system-description">{action.description}</span>
         </li>
       ))}
@@ -109,6 +111,8 @@ export function ToolCard(props: ToolCardProps) {
   const { tool } = props;
   const card = useCard(props);
   const headingId = `tool-${tool.id}`;
+  const changed = tool.includeInNewAgents !== tool.default;
+  const actionCount = tool.actions.length;
   return (
     <section ref={card.root} className="tool-row" aria-labelledby={headingId}>
       <SettingRow heading labelId={headingId} label={tool.displayName} help={tool.description}>
@@ -119,6 +123,12 @@ export function ToolCard(props: ToolCardProps) {
           onChange={(next) => void card.toggle(next)}
         />
       </SettingRow>
+      <div className="tool-meta">
+        <span className="tool-meta-count">
+          {`${actionCount} ${actionCount === 1 ? 'action' : 'actions'}`}
+        </span>
+        {changed && <span className="system-badge">Changed</span>}
+      </div>
       <MoreDetails tool={tool} busy={card.busy} onReset={() => void card.reset()} />
       <p className="system-status" role={card.notice?.failed ? 'alert' : 'status'}>
         {card.notice?.text}

@@ -7,8 +7,6 @@ import type { SkillItem } from './skillsApi';
 
 const DEFAULT_LABEL = 'On by default';
 const RESET_DEFAULT_LABEL = "Use the skill's own default";
-const DEFAULT_HELP =
-  'Applies to every agent that has no setting of its own for this skill, existing agents included.';
 
 export interface SkillDefaultContext {
   setDefault: (key: string, enabled: boolean) => Promise<void>;
@@ -69,18 +67,15 @@ function DefaultSwitch({ skill, defaults }: { skill: SkillItem; defaults: SkillD
   const on = skill.defaultEnabled ?? natural;
   const { toggle, reset } = useDefaultChanges(skill, defaults);
   return (
-    <>
-      <div className="app-actions">
-        <Switch checked={on} label={DEFAULT_LABEL} onChange={(next) => void toggle(next)} />
-        <span aria-hidden="true">{DEFAULT_LABEL}</span>
-        {on !== natural && (
-          <button type="button" className="button button-sm" onClick={() => void reset()}>
-            {RESET_DEFAULT_LABEL}
-          </button>
-        )}
-      </div>
-      <p className="settings-help">{DEFAULT_HELP}</p>
-    </>
+    <div className="app-actions">
+      <Switch checked={on} label={DEFAULT_LABEL} onChange={(next) => void toggle(next)} />
+      <span aria-hidden="true">{DEFAULT_LABEL}</span>
+      {on !== natural && (
+        <button type="button" className="button button-sm" onClick={() => void reset()}>
+          {RESET_DEFAULT_LABEL}
+        </button>
+      )}
+    </div>
   );
 }
 

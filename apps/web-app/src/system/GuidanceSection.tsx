@@ -5,6 +5,7 @@ import type { GuidanceItem } from './systemApi';
 type Mode = 'view' | 'edit' | 'confirm';
 
 const EDITOR_ROWS = 8;
+const PREVIEW_EXPAND_THRESHOLD = 220;
 
 export interface GuidanceSectionProps {
   section: GuidanceItem;
@@ -171,6 +172,12 @@ function Body({ section, card }: { section: GuidanceItem; card: Card }) {
       <>
         <p className="system-description">{section.description}</p>
         <Editor title={section.title} card={card} />
+        {section.customized && (
+          <details className="settings-disclosure">
+            <summary>View default text</summary>
+            <pre className="guidance-default-text">{section.defaultText}</pre>
+          </details>
+        )}
       </>
     );
   }
@@ -180,8 +187,10 @@ function Body({ section, card }: { section: GuidanceItem; card: Card }) {
 export function GuidanceSection(props: GuidanceSectionProps) {
   const { section } = props;
   const card = useCard(props);
+  const [expanded, setExpanded] = useState(false);
   const headingId = `guidance-${section.key}`;
   const role = card.notice?.failed ? 'alert' : 'status';
+  const longPreview = section.text.length > PREVIEW_EXPAND_THRESHOLD;
   return (
     <section className="system-card" aria-labelledby={headingId}>
       <div className="system-row-head">
@@ -190,7 +199,24 @@ export function GuidanceSection(props: GuidanceSectionProps) {
         </h3>
         <span className="system-badge">{section.customized ? 'Customized' : 'Default'}</span>
       </div>
-      {card.mode !== 'edit' && <p className="system-preview">{section.text}</p>}
+      {card.mode !== 'edit' && (
+        <>
+          <p className={expanded ? 'system-preview system-preview-expanded' : 'system-preview'}>
+            {section.text}
+          </p>
+          {longPreview && (
+            <div>
+              <button
+                type="button"
+                className="button button-sm"
+                onClick={() => setExpanded((open) => !open)}
+              >
+                {expanded ? 'Show less' : 'Show full text'}
+              </button>
+            </div>
+          )}
+        </>
+      )}
       <Body section={section} card={card} />
       <p className="system-status" role={role} aria-live="polite">
         {card.notice?.text}

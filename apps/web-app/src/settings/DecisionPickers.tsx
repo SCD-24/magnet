@@ -1,5 +1,5 @@
+import { useState, type FormEvent } from 'react';
 import type { DecisionSource, ModelTier, ModelTierStatus } from '@magnet/api-contract';
-import type { FormEvent } from 'react';
 import { deciderValue, draftOf, sameDraft, TIERS } from './routingDraft';
 import type { Decisions, DecisionsData } from './useDecisions';
 import { pinValue, type ModelCatalog, type ModelOptions } from './useModelPicker';
@@ -156,13 +156,35 @@ export interface RoutingFormProps {
   catalog: ModelCatalog;
 }
 
+const TIER_SEARCH_THRESHOLD = 8;
+
 function TierPickers({ d, data, catalog }: RoutingFormProps) {
-  const models = catalog.models ?? [];
+  const [query, setQuery] = useState('');
+  const all = catalog.models ?? [];
+  const trimmed = query.trim().toLowerCase();
+  const selected = new Set(TIERS.map((tier) => d.draft.tiers[tier] ?? ''));
+  const models = trimmed
+    ? all.filter(
+        (m) =>
+          selected.has(pinValue(m.provider, m.model)) ||
+          `${m.display_name} ${m.provider} ${m.model}`.toLowerCase().includes(trimmed),
+      )
+    : all;
   return (
     <fieldset className="settings-fieldset">
       <legend>Tier models</legend>
       <p className="settings-help">Only models from your connected providers are offered.</p>
       <CatalogNote catalog={catalog} />
+      {all.length >= TIER_SEARCH_THRESHOLD && (
+        <input
+          type="search"
+          className="input settings-filter-input"
+          aria-label="Filter tier models"
+          placeholder="Filter models…"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      )}
       {TIERS.map((tier) => (
         <TierPicker key={tier} {...{ d, data, models, tier }} />
       ))}

@@ -47,7 +47,10 @@ export function StatusCard({
   return (
     <Card title="Status">
       {status.exists ? (
-        <StateLine state={status.state} />
+        <div className="app-actions">
+          <StateLine state={status.state} />
+          {status.programs_running && <span className="system-badge">Programs running</span>}
+        </div>
       ) : (
         <p className="system-description">{NOT_CREATED_TEXT}</p>
       )}

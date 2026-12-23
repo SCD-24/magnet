@@ -48,7 +48,13 @@ export function AgentRow(props: AgentRowProps) {
   return (
     <li className="agent-row">
       <AgentAvatar agent={agent} />
-      <span className="agent-row-name">{name}</span>
+      <button
+        type="button"
+        className="agent-row-name agent-row-link"
+        onClick={() => onOpenAgent(agent.id)}
+      >
+        {name}
+      </button>
       <span className="agent-row-model">{modelLabel(agent)}</span>
       <span className="agent-row-status">{agent.status}</span>
       <OverflowMenu
@@ -64,7 +70,7 @@ export function AgentRow(props: AgentRowProps) {
 export function ArchivedRow({ agent, lifecycle }: Omit<AgentRowProps, 'onOpenAgent'>) {
   const error = lifecycle.errorFor(agent.id);
   return (
-    <li className="agent-row">
+    <li className="agent-row agent-row-archived">
       <AgentAvatar agent={agent} />
       <span className="agent-row-name">{formatHandle(agent.handle)}</span>
       <span className="agent-row-model">{modelLabel(agent)}</span>

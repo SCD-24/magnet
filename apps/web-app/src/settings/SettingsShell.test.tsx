@@ -73,6 +73,17 @@ describe('SettingsShell', () => {
     expect(onChat).toHaveBeenCalledTimes(1);
   });
 
+  it('searches across settings sections and jumps on Enter or click', () => {
+    const { onNavigate } = setup();
+    const input = screen.getByRole('searchbox', { name: 'Search settings' });
+    fireEvent.change(input, { target: { value: 'secrets' } });
+    const option = screen.getByRole('option', { name: /Secrets/ });
+    expect(option).toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(onNavigate).toHaveBeenCalledWith('account', 'secrets');
+    expect(input).toHaveValue('');
+  });
+
   describe('narrow-screen nav row', () => {
     const proto = HTMLElement.prototype as { scrollIntoView?: unknown };
     const original = proto.scrollIntoView;
