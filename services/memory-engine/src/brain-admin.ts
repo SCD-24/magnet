@@ -31,13 +31,17 @@ const GROUP_COLUMN = new Map<GroupKind, 'tool' | 'program'>([
 ]);
 const GROUP_KIND = { tool: GroupKind.TOOL, program: GroupKind.PROGRAM } as const;
 
-const LESSON_COLUMNS = `l.id, l.tool, l.program, l.subcommand, l.shape_key, l.error_class, l.kind,
+const LESSON_COLUMNS_BASE = `l.id, l.tool, l.program, l.subcommand, l.shape_key, l.error_class, l.kind,
   l.fix, l.state, l.pinned, l.user_text, l.tasks_seen, l.worked, l.failed, l.last_used,
   l.first_seen, l.last_seen, l.clean_evidence, l.version, EXISTS (SELECT 1 FROM brain.paused_group p
-    WHERE p.paused AND (p.kind, p.name) IN (('tool', l.tool), ('program', l.program))) AS paused,
+    WHERE p.paused AND (p.kind, p.name) IN (('tool', l.tool), ('program', l.program))) AS paused`;
+const LESSON_COLUMNS = `${LESSON_COLUMNS_BASE},
   (SELECT count(DISTINCT e.task_id) FROM brain.lesson_evidence e WHERE e.lesson_id = l.id)::int
     AS task_count`;
-const LIST_SQL = `SELECT ${LESSON_COLUMNS} FROM brain.lesson l
+const LIST_SQL = `SELECT ${LESSON_COLUMNS_BASE}, COALESCE(t.task_count, 0)::int AS task_count
+  FROM brain.lesson l
+  LEFT JOIN (SELECT lesson_id, count(DISTINCT task_id) AS task_count
+    FROM brain.lesson_evidence GROUP BY lesson_id) t ON t.lesson_id = l.id
   WHERE l.deleted_at IS NULL AND ($1::boolean OR l.state <> 'archived')
   ORDER BY l.last_seen DESC, l.id`;
 const GET_SQL = `SELECT ${LESSON_COLUMNS} FROM brain.lesson l
@@ -141,16 +145,20 @@ function groupColumn(req: GroupReq): 'tool' | 'program' {
   return column;
 }
 
+const programOf = (r: LessonRow): string | undefined =>
+  r.program === null || r.program === '' ? undefined : r.program;
+
 function groupOf(r: LessonRow, by: GroupKind) {
-  return by === GroupKind.PROGRAM && r.program !== null
-    ? { kind: GroupKind.PROGRAM, name: r.program }
+  const program = programOf(r);
+  return by === GroupKind.PROGRAM && program !== undefined
+    ? { kind: GroupKind.PROGRAM, name: program }
     : { kind: GroupKind.TOOL, name: r.tool };
 }
 
 function templateOf(r: LessonRow): string {
   if (r.user_text !== null) return r.user_text;
   const { kind, fix, tool } = r;
-  const call = { tool, program: r.program ?? undefined, subcommand: r.subcommand ?? undefined };
+  const call = { tool, program: programOf(r), subcommand: r.subcommand ?? undefined };
   return lessonText({ kind, fix, ...call, shapeKey: r.shape_key, errorClass: r.error_class });
 }
 

@@ -28,3 +28,17 @@ describe('payloadSchema durationMs and resultBytes', () => {
     }
   });
 });
+
+describe('payloadSchema program', () => {
+  const parsed = (program: unknown) =>
+    payloadSchema.parse({ ...payload({}), callShape: { tool: 'shell', program, names: [] } });
+
+  it('reads an empty program as absent so no lesson is stored with program ""', () => {
+    expect(parsed('').callShape.program).toBeUndefined();
+  });
+
+  it('keeps a real program and an absent one', () => {
+    expect(parsed('git').callShape.program).toBe('git');
+    expect(parsed(undefined).callShape.program).toBeUndefined();
+  });
+});
