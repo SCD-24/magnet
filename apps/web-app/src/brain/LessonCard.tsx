@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { ApiError } from '../api';
 
-const LESSON_TEXT_MAX = 1000;
+export const LESSON_TEXT_MAX = 1000;
 const EDIT_ROWS = 4;
 
 export const CONFLICT_TEXT = 'This lesson changed elsewhere. Reload to see the latest version.';
@@ -81,7 +81,7 @@ interface PinConfirmProps {
   onCancel: () => void;
 }
 
-function Provenance({ lesson }: { lesson: BrainLesson }) {
+export function Provenance({ lesson }: { lesson: BrainLesson }) {
   const { task_count: tasks, first_seen: first, last_seen: last } = lesson.provenance;
   return (
     <>
@@ -94,7 +94,7 @@ function Provenance({ lesson }: { lesson: BrainLesson }) {
   );
 }
 
-function PinConfirm({ lesson, busy, onConfirm, onCancel }: PinConfirmProps) {
+export function PinConfirm({ lesson, busy, onConfirm, onCancel }: PinConfirmProps) {
   const panel = useRef<HTMLDivElement>(null);
   useFocusOnMount(panel);
   const headingId = `lesson-pin-${lesson.id}`;
@@ -147,7 +147,7 @@ function TextField({ id, value, onChange }: TextFieldProps) {
   );
 }
 
-function EditForm({ lesson, busy, onSave, onCancel }: EditFormProps) {
+export function EditForm({ lesson, busy, onSave, onCancel }: EditFormProps) {
   const [text, setText] = useState(lesson.template);
   const blank = text.trim() === '';
   const submit = (event: FormEvent): void => {
@@ -179,7 +179,7 @@ function Facts({ lesson }: { lesson: BrainLesson }) {
   );
 }
 
-function ProblemNote({ problem, onReload }: { problem: Problem; onReload: () => void }) {
+export function ProblemNote({ problem, onReload }: { problem: Problem; onReload: () => void }) {
   return (
     <div role="alert" className="field-error">
       {problem === 'conflict' && (

@@ -94,11 +94,63 @@ function DeleteDialog({ target, ctx }: { target: BrainLesson | BrainLessonGroup;
   );
 }
 
+const BULK_DELETE_BATCH = 4;
+
+async function deleteLessonsBatched(
+  ids: string[],
+  remove: (id: string) => Promise<void>,
+): Promise<number> {
+  let deleted = 0;
+  for (let i = 0; i < ids.length; i += BULK_DELETE_BATCH) {
+    const chunk = ids.slice(i, i + BULK_DELETE_BATCH);
+    const settled = await Promise.allSettled(chunk.map((id) => remove(id)));
+    for (const outcome of settled) {
+      if (outcome.status === 'fulfilled') deleted += 1;
+    }
+  }
+  if (deleted === 0) throw new Error('bulk_delete_failed');
+  return deleted;
+}
+
+function BulkDeleteDialog({
+  ids,
+  onCleared,
+  ctx,
+}: {
+  ids: string[];
+  onCleared?: () => void;
+  ctx: Context;
+}) {
+  const { api, brain, page } = ctx;
+  const count = ids.length;
+  const noun = count === 1 ? 'lesson' : 'lessons';
+  return (
+    <ConfirmDialog
+      title={`Delete ${count} ${noun}`}
+      message={`Delete ${count} selected ${noun}? Your agents stop using them. This cannot be undone.`}
+      confirmLabel={`Delete ${count} ${noun}`}
+      confirm={() => brain.run(() => deleteLessonsBatched(ids, (id) => api.deleteLesson(id)))}
+      onDone={() => {
+        onCleared?.();
+        page.done(`Deleted ${count} ${noun}.`);
+      }}
+      failedText={ACTION_FAILED}
+      onUnauthorized={ctx.onUnauthorized}
+      onClose={() => page.setConfirming(null)}
+    />
+  );
+}
+
 export function Dialogs({ ctx }: { ctx: Context }) {
   const { confirming, setConfirming } = ctx.page;
   if (confirming === null) return null;
   if (confirming === 'startOver') {
     return <StartOverDialog ctx={ctx} onClose={() => setConfirming(null)} />;
+  }
+  if ('bulkDelete' in confirming) {
+    return (
+      <BulkDeleteDialog ids={confirming.bulkDelete} onCleared={confirming.onCleared} ctx={ctx} />
+    );
   }
   const target = 'lesson' in confirming ? confirming.lesson : confirming.group;
   return <DeleteDialog target={target} ctx={ctx} />;

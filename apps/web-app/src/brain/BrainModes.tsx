@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { BrainMode, BrainStats } from '@magnet/api-contract';
+import type { BrainMode } from '@magnet/api-contract';
 import type { Agent } from '../api';
 import { SettingsFilterBar } from '../settings/SettingsFilterBar';
 import { SettingsSection } from '../settings/SettingsPage';
@@ -13,28 +13,6 @@ const MODE_OPTIONS: ReadonlyArray<{ mode: BrainMode; label: string }> = [
   { mode: 'shadow', label: 'Shadow: lessons are recorded, not used' },
   { mode: 'on', label: 'On: lessons are recorded and used' },
 ];
-
-const LIVE_STATES = ['candidate', 'active', 'strong'] as const;
-
-export function StatsStrip({ stats }: { stats: BrainStats }) {
-  const byState = stats.lessons_by_state;
-  const live = LIVE_STATES.reduce((sum, state) => sum + byState[state], 0);
-  const items: ReadonlyArray<[string, number]> = [
-    ['Lessons', live],
-    ['Archived', byState.archived],
-    ['Would have been served in shadow mode', stats.shadow_would_have_served],
-  ];
-  return (
-    <dl className="brain-stats" aria-label="Lesson totals">
-      {items.map(([label, value]) => (
-        <div key={label} className="brain-stat">
-          <dd>{value}</dd>
-          <dt>{label}</dt>
-        </div>
-      ))}
-    </dl>
-  );
-}
 
 interface ModeSelectProps {
   label: string;
