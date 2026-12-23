@@ -3,6 +3,7 @@ import { AboutSection } from './AboutSection';
 import { AppearanceSection } from './AppearanceSection';
 import { ThemeProvider } from '../theme/ThemeProvider';
 import type { PreferencesApi } from '../theme/preferencesApi';
+import { resetSkewState, setSkew, setWebBuild } from '../version/skewState';
 
 function fakeApi(put: PreferencesApi['put']): PreferencesApi {
   return { get: jest.fn().mockResolvedValue('auto'), put };
@@ -71,5 +72,15 @@ describe('Appearance and About sections', () => {
     const steps = container.querySelector('section#about-update');
     expect(steps).toHaveTextContent('docker compose up -d --build');
     expect(steps).toHaveTextContent('Kubernetes');
+    expect(screen.getByRole('button', { name: 'Copy update command' })).toBeInTheDocument();
+  });
+
+  it('displays live build version and skew status', () => {
+    setWebBuild({ version: '2.4.0', builtAt: '2026-12-20T10:00:00.000Z' });
+    setSkew('web_older');
+    render(<AboutSection />);
+    expect(screen.getByText('2.4.0')).toBeInTheDocument();
+    expect(screen.getByText(/Update available/)).toBeInTheDocument();
+    resetSkewState();
   });
 });

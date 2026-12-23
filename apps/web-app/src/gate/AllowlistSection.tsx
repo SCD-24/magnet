@@ -3,6 +3,7 @@ import type { Agent } from '../api';
 import type { StepUpState } from '../auth';
 import { formatHandle } from '../chat/handle';
 import type { AllowEntry, GateApi } from '../gateApi';
+import { SettingsFilterBar } from '../settings/SettingsFilterBar';
 import { LIFT_DISCLOSURE } from './disclosure';
 import { useGate } from './GateContext';
 import { VERIFIED_TEXT } from './gateErrors';
@@ -10,6 +11,7 @@ import { useGateWrite } from './useGateWrite';
 import { WriteStatus } from './WriteStatus';
 
 const ALL_AGENTS = 'All agents';
+const ALLOW_SEARCH_THRESHOLD = 4;
 
 export interface AllowlistSectionProps {
   gate: GateApi;
@@ -91,24 +93,46 @@ interface EntriesProps {
 }
 
 function Entries({ entries, agents, gate, run }: EntriesProps) {
+  const [query, setQuery] = useState('');
   if (entries.length === 0) return <p className="settings-empty">No sites yet.</p>;
+  const trimmed = query.trim().toLowerCase();
+  const visible = trimmed
+    ? entries.filter((entry) =>
+        `${entry.host} ${scopeOf(entry, agents)}`.toLowerCase().includes(trimmed),
+      )
+    : entries;
   return (
-    <ul className="gate-list" aria-label="Allowed sites">
-      {entries.map(({ id, host, ...entry }) => (
-        <li key={id} className="gate-row">
-          <span className="gate-host">{host}</span>
-          <span className="settings-help">{scopeOf({ id, host, ...entry }, agents)}</span>
-          <button
-            type="button"
-            className="button"
-            aria-label={`Remove ${host}`}
-            onClick={() => void run(() => gate.removeAllow(id), `Removed ${host}.`)}
-          >
-            Remove
-          </button>
-        </li>
-      ))}
-    </ul>
+    <>
+      {entries.length >= ALLOW_SEARCH_THRESHOLD && (
+        <SettingsFilterBar
+          searchLabel="Search allowed sites"
+          searchPlaceholder="Search by site or agent…"
+          query={query}
+          onQueryChange={setQuery}
+          summary={trimmed ? `Showing ${visible.length} of ${entries.length} sites` : undefined}
+        />
+      )}
+      {visible.length === 0 ? (
+        <p className="settings-empty">No allowed sites match your search.</p>
+      ) : (
+        <ul className="gate-list" aria-label="Allowed sites">
+          {visible.map(({ id, host, ...entry }) => (
+            <li key={id} className="gate-row">
+              <span className="gate-host">{host}</span>
+              <span className="settings-help">{scopeOf({ id, host, ...entry }, agents)}</span>
+              <button
+                type="button"
+                className="button"
+                aria-label={`Remove ${host}`}
+                onClick={() => void run(() => gate.removeAllow(id), `Removed ${host}.`)}
+              >
+                Remove
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 

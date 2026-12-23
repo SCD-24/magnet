@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { SettingsFilterBar, type FilterOption } from '../settings/SettingsFilterBar';
 import type { AccountDecision, AdminApi } from './adminApi';
 import type { ActivityState } from './activityState';
 import { useActivity } from './useActivity';
@@ -6,6 +8,8 @@ export interface ActivityLogProps {
   api: AdminApi;
   onUnauthorized: () => void;
 }
+
+type DecisionFilter = 'all' | 'approved' | 'rejected';
 
 const DATE_FORMAT: Intl.DateTimeFormatOptions = {
   day: 'numeric',
@@ -33,7 +37,20 @@ function DecisionRow({ d }: { d: AccountDecision }) {
   );
 }
 
-function DecisionTable({ s }: { s: ActivityState }) {
+function filterDecisions(
+  rows: AccountDecision[],
+  query: string,
+  decision: DecisionFilter,
+): AccountDecision[] {
+  const trimmed = query.trim().toLowerCase();
+  return rows.filter((d) => {
+    if (decision !== 'all' && d.decision !== decision) return false;
+    if (!trimmed) return true;
+    return `${name(d.admin)} ${name(d.person)} ${d.decision}`.toLowerCase().includes(trimmed);
+  });
+}
+
+function DecisionTable({ s, rows }: { s: ActivityState; rows: AccountDecision[] }) {
   return (
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- keyboard users must be able to scroll the wide table
     <div className="activity-scroll" tabIndex={0} role="region" aria-label="Admin decisions list">
@@ -49,7 +66,7 @@ function DecisionTable({ s }: { s: ActivityState }) {
           </tr>
         </thead>
         <tbody>
-          {s.rows.map((d) => (
+          {rows.map((d) => (
             <DecisionRow key={d.id} d={d} />
           ))}
         </tbody>
@@ -76,8 +93,21 @@ function ActivityStatus({ s }: { s: ActivityState }) {
   );
 }
 
+function decisionFilters(rows: AccountDecision[]): FilterOption<DecisionFilter>[] {
+  const approved = rows.filter((r) => r.decision === 'approved').length;
+  return [
+    { id: 'all', label: 'All', count: rows.length },
+    { id: 'approved', label: 'Approved', count: approved },
+    { id: 'rejected', label: 'Rejected', count: rows.length - approved },
+  ];
+}
+
 export function ActivityLog({ api, onUnauthorized }: ActivityLogProps) {
   const s = useActivity(api, onUnauthorized);
+  const [query, setQuery] = useState('');
+  const [decision, setDecision] = useState<DecisionFilter>('all');
+  const visible = filterDecisions(s.rows, query, decision);
+  const filtered = query.trim() !== '' || decision !== 'all';
   return (
     <section
       aria-labelledby="activity-title"
@@ -86,7 +116,26 @@ export function ActivityLog({ api, onUnauthorized }: ActivityLogProps) {
     >
       <h2 id="activity-title">Activity</h2>
       <ActivityStatus s={s} />
-      {s.rows.length > 0 && <DecisionTable s={s} />}
+      {s.rows.length > 0 && (
+        <>
+          <SettingsFilterBar
+            searchLabel="Search activity"
+            searchPlaceholder="Search by admin or person…"
+            query={query}
+            onQueryChange={setQuery}
+            filters={decisionFilters(s.rows)}
+            activeFilter={decision}
+            onFilterChange={setDecision}
+            filterGroupLabel="Filter decisions"
+            summary={filtered ? `Showing ${visible.length} of ${s.rows.length}` : undefined}
+          />
+          {visible.length === 0 ? (
+            <p className="settings-empty">No decisions match your filter.</p>
+          ) : (
+            <DecisionTable s={s} rows={visible} />
+          )}
+        </>
+      )}
       {s.more && !s.loading && (
         <button type="button" className="button" onClick={s.showOlder}>
           Show older

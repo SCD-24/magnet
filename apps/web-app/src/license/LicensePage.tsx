@@ -31,8 +31,14 @@ function NotReported() {
 }
 
 export function LicensePage({ license, api, onChanged, onUnauthorized }: LicensePageProps) {
+  const actions =
+    onChanged && license !== null ? (
+      <button type="button" className="button button-sm" onClick={onChanged}>
+        Refresh status
+      </button>
+    ) : undefined;
   return (
-    <SettingsPage title={TITLE} description={DESCRIPTION}>
+    <SettingsPage title={TITLE} description={DESCRIPTION} actions={actions}>
       {license === null ? (
         <NotReported />
       ) : (

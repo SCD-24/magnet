@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { SECRET_MAX_PATH_PREFIXES, normalizePrefix } from '@magnet/api-contract';
 import type { Agent } from '../api';
 import { SecretErrorText } from '../chat/SecretRequestCard';
@@ -174,17 +174,36 @@ function CheckAll({ agents, value, onChange }: Omit<FieldsProps, 'id' | 'host'>)
   );
 }
 
+const AGENT_SEARCH_THRESHOLD = 6;
+
 function AgentPicker({ id, agents, value, onChange }: FieldsProps) {
+  const [query, setQuery] = useState('');
   const shown = agents.filter((a) => a.status !== 'archived' || value.agentIds.includes(a.id));
+  const trimmed = query.trim().toLowerCase();
+  const visible = trimmed
+    ? shown.filter((agent) => secretAgentName(agents, agent.id).toLowerCase().includes(trimmed))
+    : shown;
   return (
     <fieldset className="settings-fieldset" aria-describedby={`${id}-agents-help`}>
       <legend>Agents</legend>
       <p id={`${id}-agents-help`} className="settings-help">
         {AGENTS_HELP}
       </p>
-      <CheckAll {...{ agents, value, onChange }} />
+      <div className="settings-row">
+        <CheckAll {...{ agents, value, onChange }} />
+        {shown.length >= AGENT_SEARCH_THRESHOLD && (
+          <input
+            type="search"
+            className="input settings-filter-input"
+            aria-label="Filter agents"
+            placeholder="Filter agents…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        )}
+      </div>
       <div className="agent-options">
-        {shown.map((agent) => (
+        {visible.map((agent) => (
           <AgentOption
             key={agent.id}
             {...{ agent, agents }}

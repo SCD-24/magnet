@@ -204,7 +204,7 @@ export function SettingsView(props: ViewProps) {
       <SettingsShell
         pages={availableSettingsPages(props)}
         current={page}
-        onNavigate={(next) => settingsRoute.show(next)}
+        onNavigate={(next, row) => settingsRoute.show(next, row)}
         onChat={settingsRoute.hide}
       >
         {PAGES[page](props, rowInAddress())}

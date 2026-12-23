@@ -106,6 +106,28 @@ function DefaultsGroup({ api, stepUp, onUnauthorized, linkCode, identities }: Gr
   );
 }
 
+const ACCOUNT_JUMPS: ReadonlyArray<{ id: string; label: string }> = [
+  { id: 'account-models', label: 'Models and search' },
+  { id: 'account-secrets', label: 'Secrets and access' },
+  { id: 'account-defaults', label: 'Defaults and channels' },
+];
+
+function AccountJumpBar() {
+  const jumpTo = (id: string): void => {
+    const el = document.getElementById(id);
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' });
+  };
+  return (
+    <div className="settings-jump-bar" role="group" aria-label="Jump to section">
+      {ACCOUNT_JUMPS.map(({ id, label }) => (
+        <button key={id} type="button" className="button button-sm" onClick={() => jumpTo(id)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function AccountSettings(props: AccountSettingsProps) {
   const identities = useIdentities(props.api, props.onUnauthorized);
   const [providersRev, onChanged] = useProvidersRev(props.onProvidersChanged);
@@ -113,6 +135,7 @@ export function AccountSettings(props: AccountSettingsProps) {
   const group = { ...props, providersRev, identities };
   return (
     <SettingsPage width="wide" title={ACCOUNT_TITLE} description={ACCOUNT_DESCRIPTION}>
+      <AccountJumpBar />
       <ModelsGroup {...group} onChanged={onChanged} />
       <SecretsGroup {...props} />
       <DefaultsGroup {...group} />

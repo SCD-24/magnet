@@ -1,6 +1,15 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { SettingsFilterBar, type FilterOption } from '../settings/SettingsFilterBar';
 import type { ListStatus, PendingUser } from './adminApi';
 import type { Load, Verb } from './usePeople';
+
+type EmailFilter = 'all' | 'unverified';
+
+const DATE_FORMAT: Intl.DateTimeFormatOptions = {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+};
 
 interface DecideProps {
   verb: Verb;
@@ -31,33 +40,85 @@ interface RowProps {
   decide: (list: ListStatus, user: PendingUser, verb: Verb) => void;
 }
 
+function signedUpLabel(raw: string): string | null {
+  const date = new Date(raw);
+  return Number.isNaN(date.getTime()) ? null : date.toLocaleDateString(undefined, DATE_FORMAT);
+}
+
 function PersonRow({ list, user, busy, decide }: RowProps) {
   const onDecide = (verb: Verb): void => decide(list, user, verb);
+  const signedUp = signedUpLabel(user.signedUpAt);
   return (
-    <li className="settings-row">
-      <span>
-        {user.username} ({user.email}
-        {!user.emailVerified && ' unverified'})
-      </span>{' '}
-      <DecideButton verb="approveUser" user={user} busy={busy} onDecide={onDecide} />
-      {list === 'pending' && (
-        <>
-          {' '}
+    <li className="settings-row people-row">
+      <div className="people-row-info">
+        <span>
+          {user.username} ({user.email}
+          {!user.emailVerified && ' unverified'})
+        </span>
+        {signedUp && (
+          <time className="people-row-date" dateTime={user.signedUpAt}>
+            Requested {signedUp}
+          </time>
+        )}
+      </div>
+      <div className="app-actions">
+        <DecideButton verb="approveUser" user={user} busy={busy} onDecide={onDecide} />
+        {list === 'pending' && (
           <DecideButton verb="rejectUser" user={user} busy={busy} onDecide={onDecide} />
-        </>
-      )}
+        )}
+      </div>
     </li>
   );
 }
 
-function Rows(props: Omit<RowProps, 'user'> & { users: PendingUser[] }) {
-  const { users, ...rest } = props;
+function filterUsers(users: PendingUser[], query: string, filter: EmailFilter): PendingUser[] {
+  const trimmed = query.trim().toLowerCase();
+  return users.filter((user) => {
+    if (filter === 'unverified' && user.emailVerified) return false;
+    if (!trimmed) return true;
+    return `${user.username} ${user.email}`.toLowerCase().includes(trimmed);
+  });
+}
+
+function Rows(props: Omit<RowProps, 'user'> & { users: PendingUser[]; title: string }) {
+  const { users, title, ...rest } = props;
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<EmailFilter>('all');
+  const unverified = users.filter((u) => !u.emailVerified).length;
+  const visible = filterUsers(users, query, filter);
+  const filters: FilterOption<EmailFilter>[] | undefined =
+    unverified > 0
+      ? [
+          { id: 'all', label: 'All', count: users.length },
+          { id: 'unverified', label: 'Unverified email', count: unverified },
+        ]
+      : undefined;
+  const filtered = query.trim() !== '' || filter !== 'all';
   return (
-    <ul className="provider-list people-list">
-      {users.map((user) => (
-        <PersonRow key={user.id} user={user} {...rest} />
-      ))}
-    </ul>
+    <>
+      {users.length > 1 && (
+        <SettingsFilterBar
+          searchLabel={`Search ${title.toLowerCase()} sign-ups`}
+          searchPlaceholder="Search by username or email…"
+          query={query}
+          onQueryChange={setQuery}
+          filters={filters}
+          activeFilter={filter}
+          onFilterChange={setFilter}
+          filterGroupLabel={`Filter ${title.toLowerCase()} sign-ups`}
+          summary={filtered ? `Showing ${visible.length} of ${users.length}` : undefined}
+        />
+      )}
+      {visible.length === 0 ? (
+        <p className="settings-empty">No sign-ups match your filter.</p>
+      ) : (
+        <ul className="provider-list people-list">
+          {visible.map((user) => (
+            <PersonRow key={user.id} user={user} {...rest} />
+          ))}
+        </ul>
+      )}
+    </>
   );
 }
 
@@ -104,7 +165,7 @@ export function PeopleList({ list, title, state, empty, busy, decide }: PeopleLi
       )}
       {state.phase === 'ready' && state.users.length === 0 && empty}
       {state.phase === 'ready' && state.users.length > 0 && (
-        <Rows list={list} users={state.users} busy={busy} decide={decide} />
+        <Rows list={list} title={title} users={state.users} busy={busy} decide={decide} />
       )}
     </div>
   );
