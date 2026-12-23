@@ -120,7 +120,12 @@ export function useBrain(api: BrainClient, agents: Agent[], onUnauthorized: () =
 }
 
 export type Brain = ReturnType<typeof useBrain>;
-export type Confirming = { lesson: BrainLesson } | { group: BrainLessonGroup } | 'startOver' | null;
+export type Confirming =
+  | { lesson: BrainLesson }
+  | { group: BrainLessonGroup }
+  | { bulkDelete: string[]; onCleared?: () => void }
+  | 'startOver'
+  | null;
 
 function useTitleFocus() {
   const [request, setRequest] = useState(0);

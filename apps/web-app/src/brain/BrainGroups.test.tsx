@@ -85,35 +85,41 @@ function makeBrain() {
 
 async function renderPage(brain = makeBrain()) {
   render(<BrainPage api={brain} agents={[]} onUnauthorized={jest.fn()} />);
-  await screen.findByRole('region', { name: /^git( Paused)?$/ });
+  await screen.findByRole('complementary', { name: 'Lesson groups' });
   return brain;
 }
 
-const group = (name: string) =>
-  screen.getByRole('region', { name: new RegExp(`^${name}( Paused)?$`) });
+const sidebar = () => screen.getByRole('complementary', { name: 'Lesson groups' });
+const selectGroup = (name: string) =>
+  fireEvent.click(within(sidebar()).getByRole('button', { name: new RegExp(`^${name}`) }));
 const click = (el: HTMLElement) => act(async () => fireEvent.click(el));
 
 describe('Brain groups', () => {
-  it('shows tool groups before program groups, each with its totals', async () => {
+  it('switches between Tools and Programs in the sidebar and shows group totals', async () => {
     await renderPage();
-    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Tools', 'Programs']);
-    expect(within(group('git')).getByText('1 lesson, 1 worked, 0 failed')).toBeVisible();
-    expect(within(group('pytest')).getByRole('region', { name: /Text of L3/ })).toBeVisible();
+    selectGroup('git');
+    expect(screen.getByText('1 lesson, 1 worked, 0 failed, 100% success')).toBeVisible();
+    fireEvent.click(within(sidebar()).getByRole('button', { name: /^Programs/ }));
+    selectGroup('pytest');
+    expect(screen.getByRole('region', { name: /Text of L3/ })).toBeVisible();
   });
 
   it('marks a paused group and its lessons with the word Paused, and offers Resume', async () => {
     await renderPage();
-    const npm = group('npm');
-    expect(within(npm).getAllByText('Paused')).toHaveLength(2);
-    expect(within(npm).getByRole('button', { name: 'Resume group npm' })).toBeVisible();
-    expect(within(npm).queryByRole('button', { name: 'Pause group npm' })).toBeNull();
-    expect(within(group('git')).queryByText('Paused')).toBeNull();
+    selectGroup('npm');
+    expect(screen.getByRole('button', { name: 'Resume group npm' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Pause group npm' })).toBeNull();
+    expect(
+      within(screen.getByRole('region', { name: /Text of L2/ })).getByText('Paused'),
+    ).toBeVisible();
+    selectGroup('git');
+    expect(screen.getByRole('button', { name: 'Pause group git' })).toBeVisible();
   });
 
   it('pauses a running group at once and says so', async () => {
     const brain = await renderPage();
-    await click(within(group('git')).getByRole('button', { name: 'Pause group git' }));
+    selectGroup('git');
+    await click(screen.getByRole('button', { name: 'Pause group git' }));
     expect(brain.pauseGroup).toHaveBeenCalledWith(GIT);
     expect(screen.getByText('git was paused.')).toBeVisible();
   });
@@ -121,14 +127,16 @@ describe('Brain groups', () => {
   it('resumes a paused group with the same call and says so', async () => {
     const brain = await renderPage();
     brain.pauseGroup.mockResolvedValueOnce({ paused: false });
-    await click(within(group('npm')).getByRole('button', { name: 'Resume group npm' }));
+    selectGroup('npm');
+    await click(screen.getByRole('button', { name: 'Resume group npm' }));
     expect(brain.pauseGroup).toHaveBeenCalledWith(NPM);
     expect(screen.getByText('npm was resumed.')).toBeVisible();
   });
 
   it('asks before deleting a group', async () => {
     const brain = await renderPage();
-    fireEvent.click(within(group('git')).getByRole('button', { name: 'Delete group git' }));
+    selectGroup('git');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete group git' }));
     expect(brain.deleteGroup).not.toHaveBeenCalled();
     const confirm = screen.getByRole('dialog', { name: 'Delete group' });
     await click(within(confirm).getByRole('button', { name: 'Delete' }));
@@ -141,9 +149,9 @@ describe('Brain groups', () => {
     const list = { groups: [totals(GIT, 1)], lessons: [lesson('L1', { paused: true })] };
     brain.listLessons.mockResolvedValue(list);
     await renderPage(brain);
-    const git = group('git');
-    expect(within(git).getByRole('button', { name: 'Pause group git' })).toBeVisible();
-    expect(within(git).queryByRole('button', { name: 'Resume group git' })).toBeNull();
+    selectGroup('git');
+    expect(screen.getByRole('button', { name: 'Pause group git' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Resume group git' })).toBeNull();
   });
 
   it('lists a paused group that has no lessons and resumes it', async () => {
@@ -151,14 +159,16 @@ describe('Brain groups', () => {
     brain.listLessons.mockResolvedValue({ groups: [totals(GIT, 0, true)], lessons: [] });
     brain.pauseGroup.mockResolvedValueOnce({ paused: false });
     await renderPage(brain);
-    expect(within(group('git')).getByText('No lessons')).toBeVisible();
-    await click(within(group('git')).getByRole('button', { name: 'Resume group git' }));
+    selectGroup('git');
+    expect(screen.getByText('No lessons in this group.')).toBeVisible();
+    await click(screen.getByRole('button', { name: 'Resume group git' }));
     expect(brain.pauseGroup).toHaveBeenCalledWith(GIT);
   });
 
   it('sends one request for a double click on pause', async () => {
     const brain = await renderPage();
-    const button = within(group('git')).getByRole('button', { name: 'Pause group git' });
+    selectGroup('git');
+    const button = screen.getByRole('button', { name: 'Pause group git' });
     await act(async () => {
       fireEvent.click(button);
       fireEvent.click(button);
@@ -166,7 +176,7 @@ describe('Brain groups', () => {
     expect(brain.pauseGroup).toHaveBeenCalledTimes(1);
   });
 
-  it('gives groups whose names sanitize alike different heading ids', async () => {
+  it('keeps distinct group entries for names that sanitize alike', async () => {
     const brain = makeBrain();
     const dotted = { kind: 'tool', name: 'web.fetch' } as const;
     const dashed = { kind: 'tool', name: 'web-fetch' } as const;
@@ -174,10 +184,8 @@ describe('Brain groups', () => {
       groups: [totals(dotted, 0), totals(dashed, 0)],
       lessons: [],
     });
-    render(<BrainPage api={brain} agents={[]} onUnauthorized={jest.fn()} />);
-    const first = await screen.findByRole('region', { name: 'web.fetch' });
-    const second = screen.getByRole('region', { name: 'web-fetch' });
-    const ids = [first, second].map((r) => r.getAttribute('aria-labelledby'));
-    expect(ids[0]).not.toBe(ids[1]);
+    await renderPage(brain);
+    expect(within(sidebar()).getByRole('button', { name: /^web\.fetch/ })).toBeVisible();
+    expect(within(sidebar()).getByRole('button', { name: /^web-fetch/ })).toBeVisible();
   });
 });

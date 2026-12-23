@@ -41,6 +41,7 @@ import './chat/awayNotice.css';
 import './license/license.css';
 import './chat/commands/commandNotice.css';
 import './chat/threadExtras.css';
+import './brain/brain.css';
 import { App } from './App';
 import { ErrorBoundary } from './states/ErrorBoundary';
 import {

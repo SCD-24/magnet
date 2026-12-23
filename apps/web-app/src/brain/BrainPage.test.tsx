@@ -145,24 +145,66 @@ describe('BrainPage tabs', () => {
 });
 
 describe('BrainPage', () => {
-  it('lists lessons by tool then program with group totals, facts and stats', async () => {
+  it('shows all lessons by default, scopes when selecting tool or program groups, and displays stats', async () => {
     renderPage();
-    const git = await screen.findByRole('region', { name: 'git' });
-    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual(['Tools', 'Programs']);
+    expect(await screen.findByRole('heading', { name: 'All lessons', level: 2 })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Lessons', level: 1 })).toHaveFocus();
-    expect(within(git).getByText('2 lessons, 8 worked, 2 failed')).toBeVisible();
-    const l1 = within(git).getByRole('region', { name: /Text of L1/ });
+    const l1 = screen.getByRole('region', { name: /Text of L1/ });
     expect(within(l1).getByText('candidate')).toBeVisible();
-    expect(within(l1).getByText(/Worked 4, failed 1, seen in 5 tasks/)).toBeVisible();
-    expect(within(l1).getByText(/Last used: 2026-03-05/)).toBeVisible();
+    expect(within(l1).getByText(/Worked 4, failed 1/)).toBeVisible();
+    expect(within(l1).getByText(/Seen in 5 tasks · Last used: 2026-03-05/)).toBeVisible();
     expect(
-      within(within(git).getByRole('region', { name: /Text of L2/ })).getByText('Pinned'),
+      within(screen.getByRole('region', { name: /Text of L2/ })).getByText('Pinned'),
     ).toBeVisible();
-    expect(within(git).queryByRole('region', { name: /Text of L3/ })).toBeNull();
-    const pytest = screen.getByRole('region', { name: 'pytest' });
-    expect(within(pytest).getByRole('region', { name: /Text of L3/ })).toBeVisible();
     expect(within(screen.getByLabelText('Lesson totals')).getByText('9')).toBeVisible();
+
+    const sidebar = screen.getByRole('complementary', { name: 'Lesson groups' });
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^git/ }));
+    expect(screen.getByRole('heading', { name: 'git', level: 2 })).toBeVisible();
+    expect(screen.getByText('2 lessons, 8 worked, 2 failed, 80% success')).toBeVisible();
+    expect(screen.queryByRole('region', { name: /Text of L3/ })).toBeNull();
+
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^Programs/ }));
+    fireEvent.click(within(sidebar).getByRole('button', { name: /^pytest/ }));
+    expect(screen.getByRole('heading', { name: 'pytest', level: 2 })).toBeVisible();
+    expect(screen.getByRole('region', { name: /Text of L3/ })).toBeVisible();
+    expect(screen.queryByRole('region', { name: /Text of L1/ })).toBeNull();
+  });
+
+  it('supports bulk selection and batched deletion of selected lessons', async () => {
+    const { brain } = renderPage();
+    await card(/Text of L1/);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Select lesson: Text of L1/ }));
+    fireEvent.click(screen.getByRole('checkbox', { name: /Select lesson: Text of L2/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete selected (2)' }));
+    const confirm = dialog('Delete 2 lessons');
+    expect(brain.deleteLesson).not.toHaveBeenCalled();
+    await click(button(confirm, 'Delete 2 lessons'));
+    expect(brain.deleteLesson).toHaveBeenCalledWith('L1');
+    expect(brain.deleteLesson).toHaveBeenCalledWith('L2');
+    expect(screen.getByText('Deleted 2 lessons.')).toBeVisible();
+  });
+
+  it('paginates large lesson sets and navigates to deep-linked lessons on later pages', async () => {
+    const many = Array.from({ length: 30 }, (_, i) =>
+      lesson(`L${String(i + 1).padStart(2, '0')}`, { worked: 30 - i }),
+    );
+    const brain = makeBrain();
+    brain.listLessons.mockImplementation(async (q?: BrainLessonQuery) =>
+      q?.groupBy === 'program'
+        ? { groups: [], lessons: [] }
+        : {
+            groups: [{ group: GIT, lesson_count: 30, worked: 465, failed: 0, paused: false }],
+            lessons: many,
+          },
+    );
+    renderPage(brain);
+    await screen.findByText('Showing 1–25 of 30');
+    expect(screen.getByText('Page 1 of 2')).toBeVisible();
+    expect(screen.queryByRole('region', { name: /Text of L30/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByText('Showing 26–30 of 30')).toBeVisible();
+    expect(screen.getByRole('region', { name: /Text of L30/ })).toBeVisible();
   });
 
   it('fetches the lessons grouped by tool and by program', async () => {
@@ -191,7 +233,8 @@ describe('BrainPage', () => {
     const { brain } = renderPage();
     const l3 = await card(/Text of L3/);
     fireEvent.click(button(l3, 'Pin'));
-    expect(within(l3).getByText(/Taint only/)).toBeVisible();
+    const confirm = within(l3).getByRole('group', { name: /Check the evidence/ });
+    expect(within(confirm).getByText(/Taint only/)).toBeVisible();
     fireEvent.click(button(l3, 'Cancel'));
     expect(within(l3).queryByRole('group')).toBeNull();
     expect(button(l3, 'Pin')).toHaveFocus();
