@@ -192,7 +192,11 @@ export function GuidanceSection(props: GuidanceSectionProps) {
   const role = card.notice?.failed ? 'alert' : 'status';
   const longPreview = section.text.length > PREVIEW_EXPAND_THRESHOLD;
   return (
-    <section className="system-card" aria-labelledby={headingId}>
+    <section
+      className="system-card"
+      data-editing={card.mode === 'edit' ? 'true' : undefined}
+      aria-labelledby={headingId}
+    >
       <div className="system-row-head">
         <h3 id={headingId} className="system-card-title">
           {section.title}

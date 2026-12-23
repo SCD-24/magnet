@@ -61,9 +61,10 @@ function useAskSave({ row, secrets, control }: SecretAskEachTimeProps) {
 type AskForm = ReturnType<typeof useAskSave>;
 
 function AskSwitch({ row, form, id }: { row: RowProps['row']; form: AskForm; id: string }) {
+  const [showHelp, setShowHelp] = useState(false);
   return (
     <>
-      <div className="settings-row">
+      <div className="settings-row secret-toggle-row">
         <button
           type="button"
           role="switch"
@@ -76,9 +77,24 @@ function AskSwitch({ row, form, id }: { row: RowProps['row']; form: AskForm; id:
         >
           <span className="routine-switch-thumb" aria-hidden="true" />
         </button>
-        <span aria-hidden="true">Ask me each time</span>
+        <span aria-hidden="true" className="secret-toggle-label">
+          Ask me each time
+        </span>
+        <button
+          type="button"
+          className="secret-info-toggle"
+          aria-expanded={showHelp}
+          aria-controls={`${id}-help`}
+          aria-label={`About ask me each time for ${row.name}`}
+          onClick={() => setShowHelp((open) => !open)}
+        >
+          ?
+        </button>
       </div>
-      <p id={`${id}-help`} className="settings-help">
+      <p
+        id={`${id}-help`}
+        className={showHelp ? 'settings-help secret-toggle-help' : 'visually-hidden'}
+      >
         {HELP}
       </p>
     </>

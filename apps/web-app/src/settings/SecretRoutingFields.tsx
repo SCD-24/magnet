@@ -296,13 +296,40 @@ export function routingBody(value: RoutingValue): RoutingValue {
   return { ...value, pathPrefixes: filled(value.pathPrefixes).map((p) => p.trim()) };
 }
 
+const MAX_INLINE_AGENTS = 3;
+const COMPACT_AGENT_COUNT = 2;
+
+function AgentsFact({ row, agents }: { row: SecretSummary; agents: Agent[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (row.agentIds.length <= MAX_INLINE_AGENTS) {
+    return <>{secretAgentsText(row, agents)}</>;
+  }
+  const shown = expanded ? row.agentIds : row.agentIds.slice(0, COMPACT_AGENT_COUNT);
+  const rest = row.agentIds.length - shown.length;
+  return (
+    <>
+      {shown.map((id) => secretAgentName(agents, id)).join(', ')}{' '}
+      <button
+        type="button"
+        className="where-link"
+        aria-expanded={expanded}
+        onClick={() => setExpanded((open) => !open)}
+      >
+        {expanded ? 'Show less' : `+${rest} more`}
+      </button>
+    </>
+  );
+}
+
 export function RoutingFacts({ row, agents }: { row: SecretSummary; agents: Agent[] }) {
   return (
     <>
       <dt>Paths</dt>
       <dd>{secretPrefixesText(row)}</dd>
       <dt>Agents</dt>
-      <dd>{secretAgentsText(row, agents)}</dd>
+      <dd>
+        <AgentsFact row={row} agents={agents} />
+      </dd>
     </>
   );
 }

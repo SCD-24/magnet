@@ -24,7 +24,7 @@ import type { StepUpState } from '../auth';
 import { ROUTE_ABSENT_TEXT } from './secretWhereCopy';
 import { InlineError } from '../states/InlineError';
 import type { SecretWhereMap } from '../secretWhere';
-import { SecretFilterView } from './SecretFilters';
+import { SecretFilterView, SecretsHelp } from './SecretFilters';
 
 const STATUS_LABELS: Record<SecretStatus, string> = {
   pending: 'Waiting for a value',
@@ -261,22 +261,30 @@ function UnattendedControls(props: RowProps) {
 
 function SecretCard(props: RowProps) {
   const { row, control } = props;
+  const hasRules = row.status !== 'revoked';
   return (
     <li className="secret-card" data-status={row.status}>
-      <div className="secret-card-head">
-        <h4 className="secret-card-name">{row.name}</h4>
-        <StatusChip status={row.status} label={STATUS_LABELS[row.status]} />
+      <div className="secret-card-top">
+        <div className="secret-card-head">
+          <h4 className="secret-card-name">{row.name}</h4>
+          <StatusChip status={row.status} label={STATUS_LABELS[row.status]} />
+        </div>
+        <p className="secret-card-host">{row.host}</p>
+        <OffOnSharedLine
+          row={row}
+          where={control.where.phase === 'ready' ? control.where.map[row.id] : undefined}
+        />
       </div>
-      <OffOnSharedLine
-        row={row}
-        where={control.where.phase === 'ready' ? control.where.map[row.id] : undefined}
-      />
-      <p className="secret-card-host">{row.host}</p>
       {row.scheme === 'headers' && row.status !== 'revoked' && <SecretHeaderValues {...props} />}
       <SecretFacts row={row} control={control} />
       <WhereBlock {...props} />
-      <SecretAskEachTime {...props} />
-      <UnattendedControls {...props} />
+      {hasRules && (
+        <div className="secret-card-rules">
+          <SecretAskEachTime {...props} />
+          <UnattendedControls {...props} />
+        </div>
+      )}
+      {!hasRules && <UnattendedControls {...props} />}
       <CardActions {...props} />
     </li>
   );
@@ -345,6 +353,7 @@ function SecretsBody({
   return (
     <section id="secrets" className={SECTION_CLASS} aria-labelledby="secrets-heading">
       <h3 id="secrets-heading">Secrets</h3>
+      <SecretsHelp />
       {loadFailed && <LoadError retry={control.reload} />}
       {rows === null && !loadFailed && <p className="settings-help">Loading…</p>}
       {rows !== null && <WhereError where={control.where} />}

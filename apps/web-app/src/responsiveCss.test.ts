@@ -80,16 +80,24 @@ describe('responsive layout CSS', () => {
     expect(css.split('@media (max-width: 639px)')[0]).toMatch(/\.room-header-lead \{/);
   });
 
-  it('gives Lessons, Shared computer and Agent guidance the same form-width column', () => {
+  it('gives Lessons, Shared computer, Agent guidance, Usage and Development the fluid list width', () => {
     [
       'brain/BrainPage.tsx',
       'sharedComputer/SharedComputerPage.tsx',
       'system/SystemPage.tsx',
+      'usage/UsagePage.tsx',
+      'development/DevelopmentPage.tsx',
     ].forEach((name) => {
       const src = read(name);
       const page = src.slice(src.indexOf('<SettingsPage'), src.indexOf('</SettingsPage>'));
-      expect(page).toMatch(/\swidth="form"/);
+      expect(page).toMatch(/\swidth="list"/);
     });
+  });
+
+  it('prevents KPI cards from overflowing boundaries on long numbers', () => {
+    const css = read('settingsPage.css');
+    expect(css).toMatch(/\.settings-kpi-card \{[^}]*min-width: 0;[^}]*overflow: hidden;/);
+    expect(css).toMatch(/\.settings-kpi-card dd \{[^}]*overflow-wrap: anywhere;/);
   });
 
   it('draws the away-notice dismiss focus ring inside its box, where the scroll box cannot clip it', () => {

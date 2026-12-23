@@ -147,7 +147,7 @@ function Group({ heading, items, empty, state, history, reach, defaults }: Group
     <SettingsSection title={heading} headingId={id}>
       {items.length === 0 && <p className="system-description">{empty}</p>}
       {items.length > 0 && (
-        <ul className="agents-page-list">
+        <ul className="agents-page-list settings-card-grid">
           {items.map((skill) => (
             <SkillCard
               key={skill.key}

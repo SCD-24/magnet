@@ -95,7 +95,7 @@ function GuidanceList({
     );
   }
   return (
-    <>
+    <div className="settings-guidance-grid">
       {visible.map((section) => (
         <GuidanceSection
           key={section.key}
@@ -104,7 +104,7 @@ function GuidanceList({
           onReset={() => state.reset(section.key)}
         />
       ))}
-    </>
+    </div>
   );
 }
 
@@ -171,7 +171,7 @@ export function SystemPage({ api, onUnauthorized }: SystemPageProps) {
       title="Agent guidance"
       description={DESCRIPTION}
       learnMore={<p>{LEARN_MORE}</p>}
-      width="form"
+      width="list"
     >
       <Sections state={state} />
       <Facts />

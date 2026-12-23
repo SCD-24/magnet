@@ -56,11 +56,19 @@ function useAllowSave({ row, secrets, control }: SecretAllowUnattendedProps) {
 
 type Form = ReturnType<typeof useAllowSave>;
 
-type SwitchProps = { form: Form; row: RowProps['row']; asking: boolean; describedBy: string };
+type SwitchProps = {
+  form: Form;
+  row: RowProps['row'];
+  asking: boolean;
+  describedBy: string;
+  helpId: string;
+  showHelp: boolean;
+  onToggleHelp: () => void;
+};
 
-function Switch({ form, row, asking, describedBy }: SwitchProps) {
+function Switch({ form, row, asking, describedBy, helpId, showHelp, onToggleHelp }: SwitchProps) {
   return (
-    <div className="settings-row">
+    <div className="settings-row secret-toggle-row">
       <button
         type="button"
         role="switch"
@@ -73,14 +81,33 @@ function Switch({ form, row, asking, describedBy }: SwitchProps) {
       >
         <span className="routine-switch-thumb" aria-hidden="true" />
       </button>
-      <span aria-hidden="true">Allow routines to use this secret</span>
+      <span aria-hidden="true" className="secret-toggle-label">
+        Allow routines to use this secret
+      </span>
+      <button
+        type="button"
+        className="secret-info-toggle"
+        aria-expanded={showHelp}
+        aria-controls={helpId}
+        aria-label={`About routines access for ${row.name}`}
+        onClick={onToggleHelp}
+      >
+        ?
+      </button>
     </div>
   );
 }
 
-function PrefixWarning({ id, host }: { id: string; host: string }) {
+function PrefixWarning({ id, host, active }: { id: string; host: string; active: boolean }) {
   return (
-    <p id={id} className="secret-unattended-warning">
+    <p
+      id={id}
+      className={
+        active
+          ? 'secret-unattended-warning secret-unattended-warning-active'
+          : 'secret-unattended-warning'
+      }
+    >
       <strong>Warning:</strong> no path limit. A routine&apos;s command can send this secret on
       every request to {host === '' ? "this secret's host" : host}. Add a path in &quot;Edit
       routing&quot; to limit it.
@@ -110,18 +137,31 @@ function Feedback({ form, row, canVerify }: FeedbackProps) {
 
 export function SecretAllowUnattended(props: SecretAllowUnattendedProps) {
   const { row } = props;
+  const [showHelp, setShowHelp] = useState(false);
   const form = useAllowSave(props);
   if (row.status === 'revoked') return null;
   const id = `secret-${row.id}-unattended`;
+  const helpId = `${id}-help`;
   const asking = row.askEachTime && !form.on;
   const noLimit = row.pathPrefixes.length === 0 && !asking;
   const warningId = `${id}-prefix-warning`;
-  const describedBy = noLimit ? `${warningId} ${id}-help` : `${id}-help`;
+  const describedBy = noLimit ? `${warningId} ${helpId}` : helpId;
   return (
-    <div>
-      <Switch form={form} row={row} asking={asking} describedBy={describedBy} />
-      {noLimit && <PrefixWarning id={warningId} host={row.host} />}
-      <p id={`${id}-help`} className="settings-help">
+    <div className="secret-toggle-group">
+      <Switch
+        form={form}
+        row={row}
+        asking={asking}
+        describedBy={describedBy}
+        helpId={helpId}
+        showHelp={showHelp}
+        onToggleHelp={() => setShowHelp((open) => !open)}
+      />
+      {noLimit && <PrefixWarning id={warningId} host={row.host} active={form.on} />}
+      <p
+        id={helpId}
+        className={showHelp || asking ? 'settings-help secret-toggle-help' : 'visually-hidden'}
+      >
         {asking ? ASKING_HELP : HELP}
       </p>
       <Feedback form={form} row={row} canVerify={Boolean(props.control.stepUp)} />

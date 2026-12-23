@@ -1,8 +1,10 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
+import type { SecretSummary } from '@magnet/api-contract/secrets';
 import type { Agent } from '../api';
 import {
   NO_ROUTING,
+  RoutingFacts,
   SecretRoutingFields,
   routingInvalid,
   type RoutingValue,
@@ -129,5 +131,31 @@ describe('SecretRoutingFields switches', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('switch', { name: "Keep the tool's own login" }));
     expect(out().respectExistingAuth).toBe(true);
+  });
+});
+
+describe('RoutingFacts', () => {
+  it('compacts long agent lists behind an inline toggle', () => {
+    const manyAgents: Agent[] = [
+      { id: 'A1', handle: 'atlas', status: 'active' },
+      { id: 'A2', handle: 'borealis', status: 'active' },
+      { id: 'A3', handle: 'cygnus', status: 'active' },
+      { id: 'A4', handle: 'draco', status: 'active' },
+    ];
+    const row = {
+      pathPrefixes: [],
+      agentIds: ['A1', 'A2', 'A3', 'A4'],
+    } as unknown as SecretSummary;
+    const { container } = render(
+      <dl>
+        <RoutingFacts row={row} agents={manyAgents} />
+      </dl>,
+    );
+    expect(container).toHaveTextContent('@atlas, @borealis');
+    expect(container).not.toHaveTextContent('@draco');
+    fireEvent.click(screen.getByRole('button', { name: '+2 more' }));
+    expect(container).toHaveTextContent('@atlas, @borealis, @cygnus, @draco');
+    fireEvent.click(screen.getByRole('button', { name: 'Show less' }));
+    expect(container).not.toHaveTextContent('@draco');
   });
 });

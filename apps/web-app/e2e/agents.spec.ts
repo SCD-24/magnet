@@ -10,7 +10,8 @@ const RESET_TEXT =
 
 const WIDE_VIEWPORT = { width: 1600, height: 900 };
 const CLAMPED_WIDTH_PX = 768;
-const COLUMN_MAX_PX = 720;
+const FLUID_MIN_PX = 900;
+const FLUID_MAX_PX = 1680;
 const EDGE_TOLERANCE_PX = 2;
 
 const region = (page: Page, name: RegExp) => page.getByRole('region', { name });
@@ -20,23 +21,23 @@ async function expectLeftAlignedColumn(page: Page): Promise<number> {
   const layout = await page.locator('.system-view').evaluate((view: HTMLElement) => {
     const column = view.querySelector<HTMLElement>(':scope > .system-column');
     const left = view.getBoundingClientRect().left + view.clientLeft;
-    const right = left + view.clientWidth;
     const box = column?.getBoundingClientRect();
     return {
       viewWidth: view.clientWidth,
+      scrollWidth: view.scrollWidth,
       parentWidth: view.parentElement?.clientWidth ?? 0,
       paddingLeft: Number.parseFloat(getComputedStyle(view).paddingLeft),
       columnWidth: box?.width ?? 0,
       leftGap: (box?.left ?? 0) - left,
-      rightGap: right - (box?.right ?? 0),
       headingLeft: view.querySelector('h1')?.getBoundingClientRect().left ?? Number.NaN,
     };
   });
   expect(layout.viewWidth).toBeGreaterThan(CLAMPED_WIDTH_PX);
   expect(Math.abs(layout.viewWidth - layout.parentWidth)).toBeLessThanOrEqual(EDGE_TOLERANCE_PX);
-  expect(layout.columnWidth).toBeLessThanOrEqual(COLUMN_MAX_PX);
+  expect(layout.columnWidth).toBeGreaterThan(FLUID_MIN_PX);
+  expect(layout.columnWidth).toBeLessThanOrEqual(FLUID_MAX_PX);
+  expect(layout.scrollWidth).toBeLessThanOrEqual(layout.viewWidth + EDGE_TOLERANCE_PX);
   expect(Math.abs(layout.leftGap - layout.paddingLeft)).toBeLessThanOrEqual(EDGE_TOLERANCE_PX);
-  expect(layout.rightGap).toBeGreaterThan(layout.leftGap);
   return layout.headingLeft;
 }
 

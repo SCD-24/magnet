@@ -62,11 +62,14 @@ function PageHeader({
   );
 }
 
+const WIDTH_CLASS: Record<NonNullable<SettingsPageProps['width']>, string> = {
+  form: 'system-column settings-view',
+  list: 'system-column settings-view settings-view-list',
+  wide: 'system-column settings-view settings-view-wide',
+};
+
 export function SettingsPage(props: SettingsPageProps) {
-  const className =
-    props.width === 'wide'
-      ? 'system-column settings-view settings-view-wide'
-      : 'system-column settings-view';
+  const className = WIDTH_CLASS[props.width ?? 'form'];
   return (
     <div className="files-view system-view">
       <div className={className}>

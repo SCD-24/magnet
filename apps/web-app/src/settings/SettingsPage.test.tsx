@@ -43,7 +43,7 @@ describe('SettingsPage', () => {
     };
     expect(column()).toBe('system-column settings-view');
     expect(column('form')).toBe('system-column settings-view');
-    expect(column('list')).toBe('system-column settings-view');
+    expect(column('list')).toBe('system-column settings-view settings-view-list');
     expect(column('wide')).toBe('system-column settings-view settings-view-wide');
   });
 

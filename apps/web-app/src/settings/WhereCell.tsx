@@ -143,8 +143,10 @@ function Line(props: WhereCellProps & { line: WhereComputer }) {
   const fix = <LineFix {...props} view={view} />;
   return (
     <li className="where-line">
-      <span className="where-title">{view.title}</span>{' '}
-      <WhereChip text={view.chip} icon={view.icon} tone={view.tone} />
+      <div className="where-line-head">
+        <span className="where-title">{view.title}</span>
+        <WhereChip text={view.chip} icon={view.icon} tone={view.tone} />
+      </div>
       <ViewBody view={view} agents={agents} ids={view.agentIds} fix={view.canCheckAll && fix} />
       {!view.canCheckAll && fix}
     </li>

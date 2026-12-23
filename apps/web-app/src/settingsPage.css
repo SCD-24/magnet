@@ -6,6 +6,10 @@
   margin-inline: 0;
 }
 
+.system-column.settings-view.settings-view-list {
+  --settings-view-width: 1680px;
+}
+
 .system-column.settings-view.settings-view-wide {
   --settings-view-width: 1880px;
 }
@@ -374,7 +378,7 @@
 
 .settings-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13.5rem), 1fr));
   gap: var(--space-3);
   margin: 0 0 var(--space-3);
 }
@@ -383,24 +387,93 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--space-3);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-card);
   background: var(--color-surface);
+  overflow: hidden;
 }
 
 .settings-kpi-card dt {
   color: var(--color-text-2);
   font-size: var(--font-size-xs);
   font-weight: var(--weight-medium);
+  overflow-wrap: break-word;
 }
 
 .settings-kpi-card dd {
   margin: 0;
   color: var(--color-text);
-  font-size: var(--font-size-lg);
+  font-size: clamp(1rem, 1.35vw, var(--font-size-lg));
+  line-height: 1.25;
   font-weight: var(--weight-semibold);
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.settings-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 22rem), 1fr));
+  gap: var(--space-3);
+  align-items: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-card-grid > li {
+  display: flex;
+  min-width: 0;
+}
+
+.settings-card-grid > li > .system-card,
+.settings-card-grid > .system-card {
+  width: 100%;
+}
+
+.settings-card-grid .system-card > .app-actions:last-of-type {
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+
+.settings-guidance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 28rem), 1fr));
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.settings-guidance-grid > .system-card[data-editing='true'] {
+  grid-column: 1 / -1;
+}
+
+.shared-computer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.shared-computer-grid > .settings-view-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.dev-groups-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.dev-groups-grid > .settings-view-section {
+  margin-top: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
 }
 
 .theme-cards {

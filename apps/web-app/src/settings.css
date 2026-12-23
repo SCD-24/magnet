@@ -181,15 +181,22 @@
 }
 
 .secret-unattended-warning {
-  margin: var(--space-2) 0;
-  padding: var(--space-2) var(--space-3);
-  border-left: var(--space-1) solid var(--color-warning);
+  margin: var(--space-1) 0 0;
+  padding: var(--space-1) var(--space-2);
+  border-left: 2px solid var(--color-border-strong);
   border-radius: var(--radius-control);
-  background: var(--color-approval-bg);
-  color: var(--color-text);
-  font-size: var(--font-size-sm);
+  background: var(--color-surface-2);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
   max-width: 70ch;
   overflow-wrap: anywhere;
+}
+
+.secret-unattended-warning-active {
+  border-left: var(--space-1) solid var(--color-warning);
+  background: var(--color-approval-bg);
+  color: var(--color-text);
 }
 
 .settings-empty {
@@ -565,10 +572,24 @@
   font-weight: var(--weight-regular);
 }
 
+.secret-section-help {
+  margin: 0 0 var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.secret-section-help ul {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding-left: var(--space-4);
+}
+
 .secret-cards {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 30rem), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
   gap: var(--space-3);
+  align-items: stretch;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -582,7 +603,7 @@
   padding: var(--space-4);
   border: 1px solid var(--color-border-subtle);
   border-radius: var(--radius-card);
-  background: var(--color-surface-2);
+  background: var(--color-surface);
 }
 
 .secret-card[data-status='revoked'] {
@@ -590,16 +611,22 @@
   background: transparent;
 }
 
+.secret-card-top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
 .secret-card-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
 }
 
 .secret-card-name {
-  flex: 1 1 12rem;
+  flex: 1 1 10rem;
   min-width: 0;
   margin: 0;
   font-size: var(--font-size-md);
@@ -611,7 +638,7 @@
   margin: 0;
   color: var(--color-text-2);
   font-family: var(--font-mono);
-  font-size: var(--font-size-sm);
+  font-size: var(--font-size-xs);
   overflow-wrap: anywhere;
 }
 
@@ -620,7 +647,7 @@
   grid-template-columns: max-content minmax(0, 1fr);
   gap: var(--space-1) var(--space-3);
   margin: 0;
-  font-size: var(--font-size-label);
+  font-size: var(--font-size-sm);
 }
 
 .secret-card-facts dt {
@@ -633,8 +660,96 @@
   overflow-wrap: anywhere;
 }
 
+.secret-card-where {
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.secret-card-rules {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding-top: var(--space-2);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
+.secret-toggle-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.secret-toggle-row {
+  flex-wrap: nowrap;
+  gap: var(--space-2);
+}
+
+.secret-toggle-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+
+.secret-info-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--color-text-2);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.secret-info-toggle:hover,
+.secret-info-toggle[aria-expanded='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-strong);
+}
+
+.secret-info-toggle:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.secret-toggle-help {
+  margin: var(--space-1) 0 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.secret-card-actions {
+  margin-top: auto;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-border-subtle);
+}
+
 .secret-card .where-lines {
   min-width: 0;
+}
+
+.secret-card .where-short,
+.secret-card .where-agents,
+.secret-card .where-warning {
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+}
+
+.where-line-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
 }
 
 .secret-card-actions > form {

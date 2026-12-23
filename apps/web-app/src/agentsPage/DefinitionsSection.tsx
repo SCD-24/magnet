@@ -223,7 +223,7 @@ function Cards({ templates, state, onCreateFrom }: CardsProps) {
           </button>
         </div>
       ) : (
-        <ul className="agents-page-list">
+        <ul className="agents-page-list settings-card-grid">
           {visible.map((template) => (
             <TemplateCard
               key={template.key}

@@ -124,7 +124,7 @@ function GroupSection({ index, totals, lessons, ctx }: GroupProps) {
       </p>
       <GroupActions group={group} paused={paused} ctx={ctx} />
       {lessons.length === 0 && <p className="system-description">No lessons</p>}
-      <ul className="agents-page-list">
+      <ul className="agents-page-list settings-card-grid">
         {lessons.map((lesson) => (
           <LessonRow key={lesson.id} lesson={lesson} ctx={ctx} />
         ))}
