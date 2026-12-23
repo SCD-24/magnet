@@ -61,11 +61,16 @@ export class BudgetConflictError<T> extends Error {
   }
 }
 
+export interface AgentUsageRange {
+  from?: string;
+  to?: string;
+}
+
 export interface AgentsApi {
   createAgent(input: CreateAgentInput): Promise<Agent>;
   bootstrapAgent(): Promise<BootstrapResult>;
   getAgentDetail(agentId: string): Promise<AgentDetail>;
-  getAgentUsage(agentId: string): Promise<AgentUsage>;
+  getAgentUsage(agentId: string, range?: AgentUsageRange): Promise<AgentUsage>;
   getAgentTools(agentId: string): Promise<GetAgentToolsResponse>;
   putAgentTools(
     agentId: string,
@@ -276,8 +281,13 @@ export function agentsApi(config: ApiConfig): AgentsApi {
     getAgentDelegates: (agentId) => getDelegates(config, agentId),
     putAgentDelegates: (agentId, targetIds, version) =>
       putDelegates(config, agentId, targetIds, version),
-    getAgentUsage: async (agentId) =>
-      AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, '/usage'))),
+    getAgentUsage: async (agentId, range) => {
+      const params = new URLSearchParams();
+      if (range?.from) params.set('from', range.from);
+      if (range?.to) params.set('to', range.to);
+      const suffix = params.size > 0 ? `/usage?${params.toString()}` : '/usage';
+      return AgentUsage.parse(await send<unknown>(config, agentUrl(base, agentId, suffix)));
+    },
     archiveAgent: (agentId, expectedVersion) => archive(config, agentId, expectedVersion),
     unarchiveAgent: (agentId, expectedVersion) => unarchive(config, agentId, expectedVersion),
     setDefaultAgent: (agentId) => setDefault(config, agentId),

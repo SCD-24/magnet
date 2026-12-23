@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentUsage } from '@magnet/api-contract';
+import type { AgentUsageRange } from '../agentsApi';
 import { isUnauthorized, type Agent, type Api } from '../api';
 
 export const MAX_PARALLEL = 4;
@@ -9,11 +10,13 @@ type Outcomes = Record<string, AgentUsage | 'failed'>;
 export interface AllAgentUsage {
   outcomes: Outcomes;
   retryFailed: () => void;
+  reload: () => void;
 }
 
 interface Inputs {
   api: Pick<Api, 'getAgentUsage'>;
   onUnauthorized: () => void;
+  range?: AgentUsageRange;
 }
 
 async function pool(ids: string[], live: () => boolean, work: (id: string) => Promise<void>) {
@@ -26,15 +29,23 @@ async function pool(ids: string[], live: () => boolean, work: (id: string) => Pr
 
 const SEP = '\u0000';
 
-type Latest = { api: Inputs['api']; onUnauthorized: () => void; outcomes: Outcomes };
+type Latest = {
+  api: Inputs['api'];
+  onUnauthorized: () => void;
+  outcomes: Outcomes;
+  range?: AgentUsageRange;
+};
 
-function startLoading(key: string, latest: { current: Latest }, record: Record_): () => void {
+function startLoading(idsKey: string, latest: { current: Latest }, record: Record_): () => void {
   let live = true;
   const todo =
-    key === '' ? [] : key.split(SEP).filter((id) => latest.current.outcomes[id] === undefined);
+    idsKey === ''
+      ? []
+      : idsKey.split(SEP).filter((id) => latest.current.outcomes[id] === undefined);
   const load = async (id: string): Promise<void> => {
     try {
-      const usage = await latest.current.api.getAgentUsage(id);
+      const { api, range } = latest.current;
+      const usage = range ? await api.getAgentUsage(id, range) : await api.getAgentUsage(id);
       if (live) record(id, usage);
     } catch (error: unknown) {
       if (!live) return;
@@ -51,7 +62,9 @@ function startLoading(key: string, latest: { current: Latest }, record: Record_)
 type Record_ = (id: string, outcome: AgentUsage | 'failed') => void;
 
 export function useAllAgentUsage(inputs: Inputs, agents: Pick<Agent, 'id'>[]): AllAgentUsage {
-  const key = agents.map((agent) => agent.id).join(SEP);
+  const idsKey = agents.map((agent) => agent.id).join(SEP);
+  const rangeKey = inputs.range ? `${inputs.range.from ?? ''}|${inputs.range.to ?? ''}` : 'default';
+  const key = `${rangeKey}::${idsKey}`;
   const [state, setState] = useState<{ key: string; outcomes: Outcomes }>({ key, outcomes: {} });
   const [attempt, setAttempt] = useState(0);
   const outcomes = state.key === key ? state.outcomes : {};
@@ -63,8 +76,8 @@ export function useAllAgentUsage(inputs: Inputs, agents: Pick<Agent, 'id'>[]): A
         key,
         outcomes: { ...(cur.key === key ? cur.outcomes : {}), [id]: outcome },
       }));
-    return startLoading(key, latest, record);
-  }, [key, attempt]);
+    return startLoading(idsKey, latest, record);
+  }, [key, idsKey, attempt]);
   const retryFailed = useCallback(() => {
     const keep = ([, v]: [string, AgentUsage | 'failed']): boolean => v !== 'failed';
     setState((cur) => ({
@@ -73,5 +86,9 @@ export function useAllAgentUsage(inputs: Inputs, agents: Pick<Agent, 'id'>[]): A
     }));
     setAttempt((n) => n + 1);
   }, []);
-  return { outcomes, retryFailed };
+  const reload = useCallback(() => {
+    setState({ key, outcomes: {} });
+    setAttempt((n) => n + 1);
+  }, [key]);
+  return { outcomes, retryFailed, reload };
 }

@@ -1,10 +1,18 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import type { Agent, Api } from '../api';
 import { OverflowMenu } from '../settings/OverflowMenu';
+import { SettingsFilterBar } from '../settings/SettingsFilterBar';
 import { SettingsPage, SettingsSection } from '../settings/SettingsPage';
 import { settingsHref } from '../settings/useSettingsRoute';
 import { SkillCard, type SkillDefaultContext } from './SkillCard';
-import { matchesFilter, SkillFilters, type SkillFilter } from './SkillFilters';
+import {
+  matchesFilter,
+  matchesSkillQuery,
+  matchesStatus,
+  SkillFilters,
+  type SkillFilter,
+  type SkillStatusFilter,
+} from './SkillFilters';
 import { SkillHistory } from './SkillHistory';
 import type { SkillReachContext } from './SkillReach';
 import { Dialogs } from './SkillsPageDialogs';
@@ -19,6 +27,8 @@ import { LOAD_FAILED, useNoSkillsTool, useSkills, type SkillsState } from './use
 
 export const SKILLS_INTRO =
   'A skill reaches all your agents unless it is limited to one; switch a skill off for one agent in that agent settings.';
+const DEFAULT_HELP =
+  'Changing "On by default" applies to every agent that has no setting of its own for that skill, existing agents included.';
 export { RESET_DEFAULTS_TEXT } from './SkillsPageDialogs';
 
 export interface SkillsPageProps {
@@ -39,6 +49,8 @@ function usePageState() {
   const [historyKey, setHistoryKey] = useState<string | null>(null);
   const [focusRequest, setFocusRequest] = useState(0);
   const [filter, setFilter] = useState<SkillFilter>('all');
+  const [query, setQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<SkillStatusFilter>('all');
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (focusRequest > 0) title.current?.focus();
@@ -50,10 +62,16 @@ function usePageState() {
   };
   return {
     ...{ editing, setEditing, confirming, setConfirming, status, setStatus, title, done },
-    historyKey,
-    setHistoryKey,
-    filter,
-    setFilter,
+    ...{
+      historyKey,
+      setHistoryKey,
+      filter,
+      setFilter,
+      query,
+      setQuery,
+      statusFilter,
+      setStatusFilter,
+    },
   };
 }
 
@@ -128,19 +146,21 @@ function Group({ heading, items, empty, state, history, reach, defaults }: Group
   return (
     <SettingsSection title={heading} headingId={id}>
       {items.length === 0 && <p className="system-description">{empty}</p>}
-      <ul className="agents-page-list">
-        {items.map((skill) => (
-          <SkillCard
-            key={skill.key}
-            skill={skill}
-            onEdit={() => state.setEditing({ skill })}
-            onRemove={() => state.setConfirming({ skill })}
-            reach={reach}
-            defaults={defaults}
-            {...historyProps(skill, state, history)}
-          />
-        ))}
-      </ul>
+      {items.length > 0 && (
+        <ul className="agents-page-list">
+          {items.map((skill) => (
+            <SkillCard
+              key={skill.key}
+              skill={skill}
+              onEdit={() => state.setEditing({ skill })}
+              onRemove={() => state.setConfirming({ skill })}
+              reach={reach}
+              defaults={defaults}
+              {...historyProps(skill, state, history)}
+            />
+          ))}
+        </ul>
+      )}
     </SettingsSection>
   );
 }
@@ -153,28 +173,91 @@ interface ListsProps {
   defaults?: SkillDefaultContext;
 }
 
+function StatusSelect({
+  value,
+  onChange,
+}: {
+  value: SkillStatusFilter;
+  onChange: (next: SkillStatusFilter) => void;
+}) {
+  return (
+    <label className="agent-sort-label">
+      <span className="visually-hidden">Filter skills by state</span>
+      <select
+        className="input agent-sort-select"
+        aria-label="Filter skills by state"
+        value={value}
+        onChange={(event) => onChange(event.target.value as SkillStatusFilter)}
+      >
+        <option value="all">All states</option>
+        <option value="on">On by default</option>
+        <option value="off">Off by default</option>
+        <option value="customized">Customized</option>
+      </select>
+    </label>
+  );
+}
+
+function skillCounts(skills: SkillItem[]): Record<SkillFilter, number> {
+  return {
+    all: skills.length,
+    builtin: skills.filter((s) => s.builtin).length,
+    own: skills.filter((s) => !s.builtin).length,
+    scoped: skills.filter((s) => Boolean(s.scope_agent_id)).length,
+  };
+}
+
+const EMPTY_SKILLS: SkillItem[] = [];
+
 function Lists({ skills, state, history, reach, defaults }: ListsProps) {
+  const all = skills.phase === 'ready' ? skills.skills : EMPTY_SKILLS;
+  const shown = useMemo(
+    () =>
+      all.filter(
+        (skill) =>
+          matchesFilter(skill, state.filter) &&
+          matchesStatus(skill, state.statusFilter) &&
+          matchesSkillQuery(skill, state.query),
+      ),
+    [all, state.filter, state.statusFilter, state.query],
+  );
   if (skills.phase === 'loading') return <p role="status">Loading the skills…</p>;
   if (skills.phase === 'error') return <LoadError retry={skills.retry} />;
-  const shown = skills.skills.filter((skill) => matchesFilter(skill, state.filter));
   const builtin = shown.filter((skill) => skill.builtin);
   const own = shown.filter((skill) => !skill.builtin);
   const common = { state, history, reach, defaults };
+  const filtered =
+    state.query.trim() !== '' || state.filter !== 'all' || state.statusFilter !== 'all';
   return (
     <>
-      <SkillFilters active={state.filter} onChange={state.setFilter} />
+      <SettingsFilterBar
+        searchLabel="Search skills"
+        searchPlaceholder="Search by name, description, instructions or agent…"
+        query={state.query}
+        onQueryChange={state.setQuery}
+        extra={<StatusSelect value={state.statusFilter} onChange={state.setStatusFilter} />}
+        summary={filtered ? `Showing ${shown.length} of ${all.length} skills` : undefined}
+      />
+      <SkillFilters active={state.filter} onChange={state.setFilter} counts={skillCounts(all)} />
       {builtin.length > 0 && (
         <Group heading="Built-in skills" items={builtin} empty="" {...common} />
       )}
       {(own.length > 0 || state.filter !== 'builtin') && (
-        <Group heading="Your skills" items={own} empty={ownEmpty(state.filter)} {...common} />
+        <Group
+          heading="Your skills"
+          items={own}
+          empty={ownEmpty(state.filter, filtered)}
+          {...common}
+        />
       )}
     </>
   );
 }
 
-function ownEmpty(filter: SkillFilter): string {
-  return filter === 'all' ? 'You have no skills of your own yet.' : 'No skills match this filter.';
+function ownEmpty(filter: SkillFilter, filtered: boolean): string {
+  return filter === 'all' && !filtered
+    ? 'You have no skills of your own yet.'
+    : 'No skills match this filter.';
 }
 
 function PageActions({ state }: { state: PageState }) {
@@ -243,7 +326,12 @@ export function SkillsPage(props: SkillsPageProps) {
       title="Skills"
       titleRef={state.title}
       description="Instructions agents load when a task needs them."
-      learnMore={<p>{SKILLS_INTRO}</p>}
+      learnMore={
+        <>
+          <p>{SKILLS_INTRO}</p>
+          <p>{DEFAULT_HELP}</p>
+        </>
+      }
       actions={<PageActions state={state} />}
     >
       {noTool && <ToolNote onOpenTools={props.onOpenTools} />}

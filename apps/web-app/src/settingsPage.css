@@ -602,6 +602,29 @@
   font-size: var(--font-size-xs);
 }
 
+.usage-sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+}
+
+.usage-sort-button:hover {
+  color: var(--color-accent-strong);
+}
+
+.usage-sort-button:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: 2px;
+  border-radius: var(--radius-control);
+}
+
 @media (max-width: 639px) {
   .settings-shell-nav {
     --settings-nav-fade-start: 0px;
