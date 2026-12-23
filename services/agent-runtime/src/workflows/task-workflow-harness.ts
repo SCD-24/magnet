@@ -17,7 +17,7 @@ import { scratchHarnessActivities } from './task-scratch-harness.js';
 import type { ExpiryControl } from './question-expiry-harness.js';
 import type { TaskCancelActivities, TaskCancelOutcome } from '../task-cancel-record.js';
 import type { ThreadTurnActivities } from '../thread-turn.js';
-import { timeSkippingOptions } from '../__fixtures__/temporal.js';
+import { localServerOptions, timeSkippingOptions } from '../__fixtures__/temporal.js';
 import type { ControlHolder } from './control-wait.js';
 
 const TESTING_MODULE = '@temporalio/testing';
@@ -190,6 +190,7 @@ export interface HarnessOptions {
   withWorker?: boolean;
   turnWait?: boolean;
   payloadKey?: string;
+  server?: 'time-skipping' | 'local';
 }
 
 const TURN_WAIT_REQUEST = './turn-wait.js';
@@ -223,10 +224,18 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const keyConfig = { TEMPORAL_PAYLOAD_KEY: options.payloadKey };
   const clientConverter = temporalClientDataConverter(keyConfig);
   const workerConverter = temporalWorkerDataConverter(keyConfig);
-  const env = await testing.TestWorkflowEnvironment.createTimeSkipping({
-    ...timeSkippingOptions(),
-    ...(clientConverter === undefined ? {} : { client: { dataConverter: clientConverter } }),
-  });
+  const clientOptions =
+    clientConverter === undefined ? {} : { client: { dataConverter: clientConverter } };
+  const env =
+    options.server === 'local'
+      ? await testing.TestWorkflowEnvironment.createLocal({
+          ...localServerOptions(),
+          ...clientOptions,
+        })
+      : await testing.TestWorkflowEnvironment.createTimeSkipping({
+          ...timeSkippingOptions(),
+          ...clientOptions,
+        });
   const calls: string[] = [];
   const events: { type: string; payload: unknown }[] = [];
   let failStep = false;

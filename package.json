@@ -10,6 +10,7 @@
     "lint": "node scripts/lint.mjs",
     "test": "node scripts/run-tests.mjs",
     "test:integration": "node scripts/test-integration.mjs",
+    "test:local-temporal": "node scripts/test-local-temporal.mjs",
     "gate": "node scripts/gate.mjs",
     "gate:verify": "node scripts/gate-verify.mjs",
     "typecheck": "pnpm -r --if-present typecheck",

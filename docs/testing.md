@@ -16,6 +16,13 @@ They need the Rust toolchain. The first run downloads the Temporal test server. 
 `TEMPORAL_TEST_SERVER_DIR` to reuse a directory. The runner sets `REQUIRE_INTEGRATION_SERVICES=1`, so
 nothing skips silently.
 
+A test that must see real server timing (not the time-skipping test server) runs against a local
+Temporal dev server instead (no Docker). It lives in `<name>.local.test.ts`, which neither `pnpm test`
+nor `pnpm test:integration` collects. Run `TEMPORAL_CLI_PATH=/path/to/temporal pnpm test:local-temporal`;
+the script sets `VITEST_SUITE=local` and `TEMPORAL_LOCAL_SERVER=1`. Only `TEMPORAL_LOCAL_SERVER` decides
+whether such a test skips. Without `TEMPORAL_CLI_PATH` the test fixture downloads the CLI. Example:
+`turn-wait-cancel.local.test.ts`, with `TEMPORAL_LOCAL_RACE_RUNS` to set the number of races.
+
 ### The test database
 
 The test runners (`scripts/run-tests.mjs` and `scripts/test-integration.mjs`) never run against the

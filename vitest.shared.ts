@@ -25,16 +25,24 @@ export const INTEGRATION_TEST_GLOBS = [
   '**/agent-guard-e2e.test.ts',
 ];
 
+export const LOCAL_TEST_GLOBS = ['**/*.local.test.ts'];
+
 const TEST_DB_GUARD = fileURLToPath(new URL('./scripts/test-db-guard.mjs', import.meta.url));
 
 const suite = process.env['VITEST_SUITE'] ?? 'unit';
-if (suite !== 'unit' && suite !== 'integration') {
-  throw new Error(`VITEST_SUITE must be 'unit' or 'integration', got '${suite}'`);
+if (suite !== 'unit' && suite !== 'integration' && suite !== 'local') {
+  throw new Error(`VITEST_SUITE must be 'unit', 'integration' or 'local', got '${suite}'`);
 }
-const suiteOptions =
-  suite === 'integration'
-    ? { include: INTEGRATION_TEST_GLOBS, passWithNoTests: true, setupFiles: [TEST_DB_GUARD] }
-    : { exclude: [...configDefaults.exclude, ...INTEGRATION_TEST_GLOBS] };
+const suiteOptions = {
+  unit: { exclude: [...configDefaults.exclude, ...INTEGRATION_TEST_GLOBS, ...LOCAL_TEST_GLOBS] },
+  integration: {
+    include: INTEGRATION_TEST_GLOBS,
+    exclude: [...configDefaults.exclude, ...LOCAL_TEST_GLOBS],
+    passWithNoTests: true,
+    setupFiles: [TEST_DB_GUARD],
+  },
+  local: { include: LOCAL_TEST_GLOBS },
+}[suite];
 
 const reportDir = process.env['VITEST_REPORT_DIR'];
 const reportOptions = reportDir
