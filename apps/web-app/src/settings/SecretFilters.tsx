@@ -36,6 +36,28 @@ export interface SecretFilterViewProps {
   renderCard: (row: SecretSummary) => ReactNode;
 }
 
+export function SecretsHelp() {
+  return (
+    <details className="settings-view-learn-more secret-section-help">
+      <summary>How secret access and routines work</summary>
+      <ul>
+        <li>
+          On the shared computer, checked agents receive a secret only during a command that asks
+          for it (up to 10 minutes). Give an agent its own computer for isolated access.
+        </li>
+        <li>
+          <strong>Ask me each time</strong> requires your approval before every command that uses
+          the secret.
+        </li>
+        <li>
+          <strong>Allow routines</strong> lets unattended routines use the secret without prompting;
+          add path prefixes in Edit routing to restrict which endpoints a routine can reach.
+        </li>
+      </ul>
+    </details>
+  );
+}
+
 export function SecretFilterView({ rows, agents, emptyText, renderCard }: SecretFilterViewProps) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<SecretFilter>('all');

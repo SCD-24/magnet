@@ -6,6 +6,7 @@ import type { AgentUsageRow, ModelUsageRow } from './aggregate';
 export type SortKey = 'cost' | 'calls' | 'input' | 'output' | 'agent';
 
 const COUNT = new Intl.NumberFormat('en-US');
+const FULL_PERCENT = 100;
 
 const SORT_COLUMNS: ReadonlyArray<{ col: SortKey; label: string }> = [
   { col: 'agent', label: 'Agent' },
@@ -37,7 +38,32 @@ function AgentName({
   );
 }
 
-function RowCells({ row }: { row: AgentUsageRow }) {
+function CostCell({
+  costMicros,
+  complete,
+  maxCostMicros,
+}: {
+  costMicros: number;
+  complete: boolean;
+  maxCostMicros: number;
+}) {
+  const ratio =
+    maxCostMicros > 0 ? Math.min(FULL_PERCENT, (costMicros / maxCostMicros) * FULL_PERCENT) : 0;
+  return (
+    <td>
+      <div className="usage-cost-cell">
+        <span>{formatCost(costMicros, complete)}</span>
+        {maxCostMicros > 0 && (
+          <span className="usage-cost-bar" aria-hidden="true">
+            <span className="usage-cost-bar-fill" style={{ width: `${ratio}%` }} />
+          </span>
+        )}
+      </div>
+    </td>
+  );
+}
+
+function RowCells({ row, maxCostMicros }: { row: AgentUsageRow; maxCostMicros: number }) {
   if (row.usage === null) {
     return (
       <td colSpan={4} className="usage-failed">
@@ -51,19 +77,25 @@ function RowCells({ row }: { row: AgentUsageRow }) {
       <td>{COUNT.format(t.calls)}</td>
       <td>{COUNT.format(t.input_tokens)}</td>
       <td>{COUNT.format(t.output_tokens)}</td>
-      <td>{formatCost(t.cost_usd_micros, t.cost_complete)}</td>
+      <CostCell
+        costMicros={t.cost_usd_micros}
+        complete={t.cost_complete}
+        maxCostMicros={maxCostMicros}
+      />
     </>
   );
 }
 
 export function UsageTable({
   visible,
+  maxCostMicros = 0,
   sortKey,
   asc,
   onSort,
   onOpenAgent,
 }: {
   visible: AgentUsageRow[];
+  maxCostMicros?: number;
   sortKey: SortKey;
   asc: boolean;
   onSort: (col: SortKey) => void;
@@ -98,7 +130,7 @@ export function UsageTable({
               <th scope="row">
                 <AgentName row={row} onOpenAgent={onOpenAgent} />
               </th>
-              <RowCells row={row} />
+              <RowCells row={row} maxCostMicros={maxCostMicros} />
             </tr>
           ))}
         </tbody>

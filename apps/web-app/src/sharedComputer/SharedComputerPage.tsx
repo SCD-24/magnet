@@ -21,7 +21,7 @@ function Ready(props: SharedComputerPageProps & { state: SharedComputerState }) 
   if (!state.status) return null;
   const status = state.status;
   return (
-    <>
+    <div className="shared-computer-grid">
       <StatusCard status={status}>
         {status.exists && (
           <ComputerActions {...{ api, status, onUnauthorized }} onSettled={state.refresh} />
@@ -32,7 +32,7 @@ function Ready(props: SharedComputerPageProps & { state: SharedComputerState }) 
         <ApprovedPackages api={api} active headingLevel="h2" onUnauthorized={onUnauthorized} />
       </div>
       {props.onOpenSharedFiles && <SharedFilesCard onOpen={props.onOpenSharedFiles} />}
-    </>
+    </div>
   );
 }
 
@@ -66,7 +66,7 @@ export function SharedComputerPage(props: SharedComputerPageProps) {
           </button>
         ) : undefined
       }
-      width="form"
+      width="list"
     >
       <Sections {...props} state={state} />
     </SettingsPage>

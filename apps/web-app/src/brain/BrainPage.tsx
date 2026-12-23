@@ -200,7 +200,7 @@ export function BrainPage(props: BrainPageProps) {
   return (
     <FocusLessonContext.Provider value={focusLessonId}>
       <SettingsPage
-        width="form"
+        width="list"
         title="Lessons"
         titleRef={page.title}
         description={BRAIN_DESCRIPTION}

@@ -15,24 +15,30 @@ function Suffix({ name }: { name: string }) {
   return <span className="visually-hidden"> to use {name}</span>;
 }
 
-function Note({ agent }: { agent: string }) {
+function Note({ id, agent, visible }: { id: string; agent: string; visible: boolean }) {
   return (
-    <p className="settings-help where-note">
+    <p id={id} className={visible ? 'settings-help where-note' : 'visually-hidden'}>
       {CHOOSE} Takes effect the next time {agent}&apos;s computer wakes up.
     </p>
   );
 }
 
 function OneAgent({ secretName, agentIds, agents, onGive }: GiveOwnComputerProps) {
+  const noteId = `give-note-${useId()}`;
   const id = agentIds[0] ?? '';
   const who = secretAgentName(agents, id);
   return (
     <div className="where-give">
-      <button type="button" className="button button-sm" onClick={() => onGive(id)}>
+      <button
+        type="button"
+        className="button button-sm"
+        aria-describedby={noteId}
+        onClick={() => onGive(id)}
+      >
         Give {who} its own computer
         <Suffix name={secretName} />
       </button>
-      <Note agent={who} />
+      <Note id={noteId} agent={who} visible={false} />
     </div>
   );
 }
@@ -72,7 +78,9 @@ function AgentButtons({
 
 function SeveralAgents(props: GiveOwnComputerProps) {
   const [open, setOpen] = useState(false);
-  const listId = `give-${useId()}`;
+  const uid = useId();
+  const listId = `give-${uid}`;
+  const noteId = `give-note-${uid}`;
   const { button, onKeyDown } = useEscape(open, () => setOpen(false));
   const key = props.agentIds.join(',');
   useEffect(() => setOpen(false), [key]);
@@ -85,13 +93,14 @@ function SeveralAgents(props: GiveOwnComputerProps) {
         className="button button-sm"
         aria-expanded={open}
         aria-controls={listId}
+        aria-describedby={noteId}
         onClick={() => setOpen(!open)}
       >
         Give an agent its own computer
         <Suffix name={props.secretName} />
       </button>
       <AgentButtons {...props} id={listId} open={open} />
-      <Note agent="that agent" />
+      <Note id={noteId} agent="that agent" visible={open} />
     </div>
   );
 }

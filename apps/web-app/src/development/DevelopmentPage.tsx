@@ -243,25 +243,31 @@ function Groups({ groups, settings, stepUp, onOpenAccount }: GroupsProps) {
         filterGroupLabel="Filter development settings"
         summary={filtered ? `Showing ${matched} of ${total} settings` : undefined}
       />
-      {groups.map(({ group, specs }) => {
-        const visibleSpecs = filtered
-          ? specs.filter((spec) => specMatches(spec, values, trimmed, filter))
-          : specs;
-        return (
-          <SettingsSection key={group} title={GROUP_TITLES[group]} headingId={`dev-group-${group}`}>
-            {visibleSpecs.length === 0 ? (
-              <p className="settings-empty">No matching settings in this section.</p>
-            ) : (
-              visibleSpecs.map((spec) => (
-                <Setting key={spec.key} spec={spec} settings={settings} stepUp={stepUp} />
-              ))
-            )}
-            {group === 'after_pr' && specs.some((s) => ACCOUNT_KEYS.includes(s.key)) && (
-              <AccountLink onOpen={onOpenAccount} />
-            )}
-          </SettingsSection>
-        );
-      })}
+      <div className="dev-groups-grid">
+        {groups.map(({ group, specs }) => {
+          const visibleSpecs = filtered
+            ? specs.filter((spec) => specMatches(spec, values, trimmed, filter))
+            : specs;
+          return (
+            <SettingsSection
+              key={group}
+              title={GROUP_TITLES[group]}
+              headingId={`dev-group-${group}`}
+            >
+              {visibleSpecs.length === 0 ? (
+                <p className="settings-empty">No matching settings in this section.</p>
+              ) : (
+                visibleSpecs.map((spec) => (
+                  <Setting key={spec.key} spec={spec} settings={settings} stepUp={stepUp} />
+                ))
+              )}
+              {group === 'after_pr' && specs.some((s) => ACCOUNT_KEYS.includes(s.key)) && (
+                <AccountLink onOpen={onOpenAccount} />
+              )}
+            </SettingsSection>
+          );
+        })}
+      </div>
     </>
   );
 }
@@ -298,6 +304,7 @@ export function DevelopmentPage(props: DevelopmentPageProps) {
   const groups = groupsOf(catalogue);
   return (
     <SettingsPage
+      width="list"
       title="Development"
       description="How agents plan, review, check and ship code for you."
     >

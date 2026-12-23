@@ -133,6 +133,11 @@ function ByAgent(props: { rows: AgentUsageRow[]; onOpenAgent?: (id: string) => v
     () => sortRows(filterUsageRows(props.rows, query, filter), sortKey, asc),
     [props.rows, query, filter, sortKey, asc],
   );
+  const maxCost = useMemo(
+    () =>
+      props.rows.reduce((peak, row) => Math.max(peak, row.usage?.totals.cost_usd_micros ?? 0), 0),
+    [props.rows],
+  );
   const filtered = query.trim() !== '' || filter !== 'all';
   return (
     <>
@@ -153,6 +158,7 @@ function ByAgent(props: { rows: AgentUsageRow[]; onOpenAgent?: (id: string) => v
       )}
       <UsageTable
         visible={visible}
+        maxCostMicros={maxCost}
         sortKey={sortKey}
         asc={asc}
         onSort={toggleSort}
@@ -265,6 +271,7 @@ export function UsagePage(props: UsagePageProps) {
   const rows = rowsOf(props, outcomes);
   return (
     <SettingsPage
+      width="list"
       title="Usage"
       description="Model calls, tokens and cost across your agents."
       actions={
