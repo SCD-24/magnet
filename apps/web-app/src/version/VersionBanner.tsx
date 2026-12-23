@@ -1,5 +1,6 @@
 import { useState, useSyncExternalStore } from 'react';
 import { useSettingsOpener } from '../settingsOpener';
+import { reloadFresh } from './freshReload';
 import type { Skew } from './skew';
 import { getSkew, subscribeSkew } from './skewState';
 
@@ -26,11 +27,19 @@ function reloadPage(): void {
   window.location.reload();
 }
 
+function reloadFreshPage(reload: () => void): void {
+  reloadFresh(reload).catch(reload);
+}
+
 function UpdateAction({ skew, reload }: { skew: Skew; reload: () => void }) {
   const open = useSettingsOpener();
   if (skew === 'web_older') {
     return (
-      <button type="button" className="version-banner-action" onClick={reload}>
+      <button
+        type="button"
+        className="version-banner-action"
+        onClick={() => reloadFreshPage(reload)}
+      >
         Reload
       </button>
     );
