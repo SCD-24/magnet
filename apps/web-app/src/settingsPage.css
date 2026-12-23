@@ -33,7 +33,9 @@
 .settings-status:empty,
 .system-status:empty,
 .field-error:empty {
-  display: none;
+  margin: 0;
+  height: 0;
+  overflow: hidden;
 }
 
 .settings-view-header {
@@ -457,21 +459,23 @@
 }
 
 .theme-swatch-light {
-  background: var(--color-bg);
+  background: var(--swatch-light-bg);
+  border-color: var(--swatch-light-border);
 }
 
 .theme-swatch-light .theme-swatch-rail {
-  background: var(--color-surface);
-  border-right: 1px solid var(--color-border-subtle);
+  background: var(--swatch-light-surface);
+  border-right: 1px solid var(--swatch-light-border);
 }
 
 .theme-swatch-dark {
-  background: var(--color-text);
+  background: var(--swatch-dark-bg);
+  border-color: var(--swatch-dark-border);
 }
 
 .theme-swatch-dark .theme-swatch-rail {
-  background: var(--color-text-2);
-  opacity: 0.35;
+  background: var(--swatch-dark-surface);
+  border-right: 1px solid var(--swatch-dark-border);
 }
 
 .theme-swatch-auto {
@@ -479,12 +483,12 @@
 }
 
 .theme-swatch-auto .theme-swatch-rail {
-  background: var(--color-surface);
+  background: var(--swatch-light-surface);
   border-right: 1px solid var(--color-border-strong);
 }
 
 .theme-swatch-auto .theme-swatch-main {
-  background: var(--color-text);
+  background: var(--swatch-dark-bg);
 }
 
 .theme-swatch-main {
