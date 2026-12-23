@@ -42,6 +42,9 @@ const INSERT_EVIDENCE_SQL = `INSERT INTO brain.lesson_evidence
 
 export const nullable = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
 
+const blankToNull = (v: string | undefined): string | null =>
+  v === undefined || v === '' ? null : v;
+
 async function insertEvidence(
   c: pg.PoolClient,
   run: UserRun,
@@ -66,7 +69,7 @@ const derived = (l: Lesson): unknown[] => [
 ];
 
 async function insertLesson(c: pg.PoolClient, run: UserRun, l: Lesson): Promise<boolean> {
-  const head = [l.id, run.userId, l.tool, nullable(l.program), nullable(l.subcommand)];
+  const head = [l.id, run.userId, l.tool, blankToNull(l.program), nullable(l.subcommand)];
   const identity = [l.shapeKey, l.errorClass, l.kind, JSON.stringify(l.fix)];
   const res = await c.query(INSERT_LESSON_SQL, [...head, ...identity, ...derived(l)]);
   return (res.rowCount ?? 0) > 0;

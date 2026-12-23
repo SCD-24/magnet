@@ -56,7 +56,10 @@ export const payloadSchema = z.object({
   agentId: z.string().min(1),
   callShape: z.object({
     tool: z.string().min(1),
-    program: z.string().optional(),
+    program: z
+      .string()
+      .optional()
+      .transform((v) => (v === '' ? undefined : v)),
     subcommand: z.string().optional(),
     names: z.array(z.string()),
   }),
