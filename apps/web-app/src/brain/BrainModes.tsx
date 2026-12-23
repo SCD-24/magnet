@@ -1,8 +1,12 @@
+import { useState } from 'react';
 import type { BrainMode, BrainStats } from '@magnet/api-contract';
 import type { Agent } from '../api';
+import { SettingsFilterBar } from '../settings/SettingsFilterBar';
 import { SettingsSection } from '../settings/SettingsPage';
 import type { BrainData, Context } from './brainState';
 import { BrainTotals } from './BrainTotals';
+
+const AGENT_FILTER_THRESHOLD = 6;
 
 const MODE_OPTIONS: ReadonlyArray<{ mode: BrainMode; label: string }> = [
   { mode: 'off', label: 'Off: nothing is recorded or used' },
@@ -79,6 +83,11 @@ function JobOffNotice() {
 
 export function Modes({ data, agents, ctx }: { data: BrainData; agents: Agent[]; ctx: Context }) {
   const change = useModeChange(ctx);
+  const [query, setQuery] = useState('');
+  const trimmed = query.trim().toLowerCase();
+  const shownAgents = trimmed
+    ? agents.filter((agent) => agent.handle.toLowerCase().includes(trimmed))
+    : agents;
   return (
     <SettingsSection title="Brain mode" headingId="brain-modes">
       {data.stats.job_enabled === false && <JobOffNotice />}
@@ -87,7 +96,16 @@ export function Modes({ data, agents, ctx }: { data: BrainData; agents: Agent[];
         value={data.defaultMode}
         onChange={(mode) => change(null, mode)}
       />
-      {agents.map((agent) => (
+      {agents.length >= AGENT_FILTER_THRESHOLD && (
+        <SettingsFilterBar
+          searchLabel="Search agents"
+          searchPlaceholder="Filter agents by handle…"
+          query={query}
+          onQueryChange={setQuery}
+          summary={trimmed ? `Showing ${shownAgents.length} of ${agents.length} agents` : undefined}
+        />
+      )}
+      {shownAgents.map((agent) => (
         <ModeSelect
           key={agent.id}
           label={`Brain mode for ${agent.handle}`}

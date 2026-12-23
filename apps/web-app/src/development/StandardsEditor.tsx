@@ -1,19 +1,28 @@
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   DEV_STANDARDS,
-  DevStandardsDoc,
   STANDARDS_DOC_MAX_BYTES,
   STANDARD_GROUPS,
   STANDARD_NOTES_MAX,
   STANDARD_TEXT_MAX,
   type DevStandardSpec,
+  type DevStandardsDoc,
   type StandardGroup,
   type StandardValue,
 } from '@magnet/api-contract/dev-standards';
-import { ApiError, isUnauthorized } from '../api';
+import { SettingsFilterBar } from '../settings/SettingsFilterBar';
+import {
+  groupMatchesQuery,
+  invalidPaths,
+  messageOf,
+  normalize,
+  withExpiry,
+  withValue,
+} from './standardsModel';
+
+export { withExpiry };
 
 const LOAD_FAILED = 'The standards could not be read.';
-const SAVE_FAILED = 'That was not saved. Try again.';
 const NOT_SET = 'Not set';
 const NOTES_LABEL = 'Notes';
 const NOTES_HELP = 'Anything else agents should know about this group.';
@@ -25,56 +34,6 @@ export interface StandardsEditorProps {
   save: (doc: DevStandardsDoc) => Promise<DevStandardsDoc>;
   title: string;
   emptyHint: string;
-}
-
-type Group = Record<string, StandardValue>;
-
-function normalize(doc: DevStandardsDoc): DevStandardsDoc {
-  const out: Partial<Record<StandardGroup, Group>> = {};
-  for (const { id } of STANDARD_GROUPS) {
-    const group: Group = {};
-    for (const key of [...Object.keys(DEV_STANDARDS[id]), 'notes']) {
-      const value = doc[id]?.[key];
-      if (value !== undefined) group[key] = value;
-    }
-    if (Object.keys(group).length > 0) out[id] = group;
-  }
-  return out;
-}
-
-function withValue(
-  doc: DevStandardsDoc,
-  group: StandardGroup,
-  key: string,
-  value: StandardValue | undefined,
-): DevStandardsDoc {
-  const next: Group = { ...doc[group] };
-  if (value === undefined) delete next[key];
-  else next[key] = value;
-  return normalize({ ...doc, [group]: next });
-}
-
-function invalidPaths(doc: DevStandardsDoc): Set<string> {
-  const result = DevStandardsDoc.safeParse(doc);
-  if (result.success) return new Set();
-  return new Set(result.error.issues.map((issue) => issue.path.join('.')));
-}
-
-function messageOf(error: unknown): string {
-  if (!(error instanceof ApiError)) return SAVE_FAILED;
-  const body = error.body as { message?: unknown } | null;
-  return typeof body?.message === 'string' ? body.message : error.reason || SAVE_FAILED;
-}
-
-export function withExpiry<A extends unknown[], R>(
-  call: (...args: A) => Promise<R>,
-  onUnauthorized: () => void,
-): (...args: A) => Promise<R> {
-  return (...args) =>
-    call(...args).catch((error: unknown) => {
-      if (isUnauthorized(error)) onUnauthorized();
-      throw error;
-    });
 }
 
 interface FieldProps {
@@ -213,23 +172,33 @@ function GroupBody(props: GroupProps) {
   );
 }
 
-function GroupPart(props: GroupProps) {
-  const [open, setOpen] = useState(false);
+interface GroupPartProps extends GroupProps {
+  open: boolean;
+  onToggle: () => void;
+}
+
+function GroupPart(props: GroupPartProps) {
   const id = useId();
+  const setCount = Object.keys(props.doc[props.group.id] ?? {}).length;
   return (
     <section className="dev-standard-group" aria-labelledby={`${id}-heading`}>
       <h3 id={`${id}-heading`}>
         <button
           type="button"
           className="button button-sm"
-          aria-expanded={open}
+          aria-expanded={props.open}
           aria-controls={`${id}-body`}
-          onClick={() => setOpen((value) => !value)}
+          onClick={props.onToggle}
         >
           {props.group.label}
+          {setCount > 0 && (
+            <span className="settings-filter-count" aria-hidden="true">
+              {setCount}
+            </span>
+          )}
         </button>
       </h3>
-      <div id={`${id}-body`} hidden={!open}>
+      <div id={`${id}-body`} hidden={!props.open}>
         <GroupBody {...props} />
       </div>
     </section>
@@ -280,16 +249,20 @@ interface StandardsFormProps extends StandardsEditorProps {
 
 function useFormActions({ doc, state, save }: StandardsFormProps) {
   const [problem, setProblem] = useState('');
+  const [savedNote, setSavedNote] = useState('');
   const edit = (group: StandardGroup, key: string, value: StandardValue | undefined): void => {
     setProblem('');
+    setSavedNote('');
     state.setDoc(withValue(doc, group, key, value));
   };
   const submit = async (): Promise<void> => {
     setProblem('');
+    setSavedNote('');
     try {
       const stored = normalize(await save(doc));
       state.setDoc(stored);
       state.setSaved(JSON.stringify(stored));
+      setSavedNote('Standards saved.');
     } catch (error) {
       setProblem(messageOf(error));
     }
@@ -298,10 +271,18 @@ function useFormActions({ doc, state, save }: StandardsFormProps) {
     event.preventDefault();
     void submit();
   };
-  return { problem, edit, onSubmit };
+  return { problem, savedNote, edit, onSubmit };
 }
 
-function Problems({ invalid, problem }: { invalid: Set<string>; problem: string }) {
+function Problems({
+  invalid,
+  problem,
+  savedNote,
+}: {
+  invalid: Set<string>;
+  problem: string;
+  savedNote: string;
+}) {
   return (
     <>
       {invalid.size > 0 && (
@@ -314,21 +295,58 @@ function Problems({ invalid, problem }: { invalid: Set<string>; problem: string 
           {problem}
         </p>
       )}
+      {savedNote !== '' && (
+        <p role="status" className="settings-status">
+          {savedNote}
+        </p>
+      )}
     </>
   );
 }
 
 function StandardsForm(props: StandardsFormProps) {
   const { doc, state, title, emptyHint } = props;
-  const { problem, edit, onSubmit } = useFormActions(props);
+  const { problem, savedNote, edit, onSubmit } = useFormActions(props);
+  const [openMap, setOpenMap] = useState<Partial<Record<StandardGroup, boolean>>>({});
+  const [query, setQuery] = useState('');
   const invalid = invalidPaths(doc);
+  const trimmed = query.trim().toLowerCase();
+  const allOpen = STANDARD_GROUPS.every((g) => Boolean(openMap[g.id]));
+  const toggleAll = (): void => {
+    const next: Partial<Record<StandardGroup, boolean>> = {};
+    for (const g of STANDARD_GROUPS) next[g.id] = !allOpen;
+    setOpenMap(next);
+  };
   return (
     <form aria-label={title} className="dev-standards" onSubmit={onSubmit}>
       {Object.keys(doc).length === 0 && <p className="settings-help">{emptyHint}</p>}
-      {STANDARD_GROUPS.map((group) => (
-        <GroupPart key={group.id} group={group} doc={doc} invalid={invalid} onChange={edit} />
-      ))}
-      <Problems invalid={invalid} problem={problem} />
+      <SettingsFilterBar
+        searchLabel="Search standards"
+        searchPlaceholder="Search standards by name or group…"
+        query={query}
+        onQueryChange={setQuery}
+        extra={
+          <button type="button" className="button button-sm" onClick={toggleAll}>
+            {allOpen ? 'Collapse all' : 'Expand all'}
+          </button>
+        }
+      />
+      {STANDARD_GROUPS.map((group) => {
+        const matches = groupMatchesQuery(group, trimmed);
+        const open = trimmed ? matches : Boolean(openMap[group.id]);
+        return (
+          <GroupPart
+            key={group.id}
+            group={group}
+            doc={doc}
+            invalid={invalid}
+            open={open}
+            onToggle={() => setOpenMap((cur) => ({ ...cur, [group.id]: !cur[group.id] }))}
+            onChange={edit}
+          />
+        );
+      })}
+      <Problems invalid={invalid} problem={problem} savedNote={savedNote} />
       <button
         type="submit"
         className="button button-primary"

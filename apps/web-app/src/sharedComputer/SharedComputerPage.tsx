@@ -59,6 +59,13 @@ export function SharedComputerPage(props: SharedComputerPageProps) {
       title="Shared computer"
       description={DESCRIPTION}
       learnMore={<p>{INTRO}</p>}
+      actions={
+        state.phase === 'ready' ? (
+          <button type="button" className="button button-sm" onClick={state.refresh}>
+            Refresh
+          </button>
+        ) : undefined
+      }
       width="form"
     >
       <Sections {...props} state={state} />

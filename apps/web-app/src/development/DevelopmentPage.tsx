@@ -1,4 +1,4 @@
-import type { MouseEvent } from 'react';
+import { useMemo, useState, type MouseEvent } from 'react';
 import {
   DEV_SETTINGS,
   DEV_SETTING_GROUPS,
@@ -8,6 +8,7 @@ import {
   type DevSettingValue,
 } from '@magnet/api-contract/dev-settings';
 import type { StepUpState } from '../auth';
+import { SettingsFilterBar, type FilterOption } from '../settings/SettingsFilterBar';
 import { SettingsPage, SettingsSection } from '../settings/SettingsPage';
 import type { DevelopmentApi } from './developmentApi';
 import { SettingControl, formatSettingValue } from './SettingControl';
@@ -50,6 +51,8 @@ const LOOSENING: Partial<Record<DevSettingKey, string>> = {
 const LOOSENING_FALLBACK = 'This lowers a safeguard.';
 
 const ACCOUNT_KEYS: ReadonlyArray<string> = ['follow_up', 'follow_up_days'];
+
+type DevFilter = 'all' | 'changed';
 
 export interface DevelopmentPageProps {
   client: DevelopmentApi;
@@ -160,25 +163,105 @@ function LoadState({ settings }: { settings: DevelopmentSettings }) {
   return settings.values === undefined ? <p role="status">Loading the settings…</p> : null;
 }
 
+function specMatches(
+  spec: DevSettingSpec,
+  values: DevelopmentValues,
+  query: string,
+  filter: DevFilter,
+): boolean {
+  if (filter === 'changed' && effective(values, spec).source === 'default') return false;
+  if (!query) return true;
+  const hay = `${spec.label} ${spec.help} ${GROUP_TITLES[spec.group]}`.toLowerCase();
+  return query
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((term) => hay.includes(term));
+}
+
+function JumpBar({ groups }: { groups: ReturnType<typeof groupsOf> }) {
+  const jump = (id: string): void => {
+    const el = document.getElementById(id);
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' });
+  };
+  return (
+    <div className="settings-jump-bar" role="group" aria-label="Jump to development section">
+      {groups.map(({ group }) => (
+        <button
+          key={group}
+          type="button"
+          className="button button-sm"
+          onClick={() => jump(`dev-group-${group}`)}
+        >
+          {GROUP_TITLES[group]}
+        </button>
+      ))}
+      <button
+        type="button"
+        className="button button-sm"
+        onClick={() => jump('dev-standards-section')}
+      >
+        Standards
+      </button>
+    </div>
+  );
+}
+
 interface GroupsProps extends Omit<ProblemProps, 'spec'> {
   groups: ReturnType<typeof groupsOf>;
   onOpenAccount?: () => void;
 }
 
 function Groups({ groups, settings, stepUp, onOpenAccount }: GroupsProps) {
-  if (settings.values === undefined) return null;
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<DevFilter>('all');
+  const values = settings.values;
+  const trimmed = query.trim().toLowerCase();
+  const { total, changed, matched } = useMemo(() => {
+    const all = groups.flatMap((g) => g.specs);
+    if (!values) return { total: all.length, changed: 0, matched: all.length };
+    const chg = all.filter((s) => effective(values, s).source !== 'default').length;
+    const mat = all.filter((s) => specMatches(s, values, trimmed, filter)).length;
+    return { total: all.length, changed: chg, matched: mat };
+  }, [groups, values, trimmed, filter]);
+  if (values === undefined) return null;
+  const filtered = trimmed !== '' || filter !== 'all';
+  const filters: FilterOption<DevFilter>[] = [
+    { id: 'all', label: 'All', count: total },
+    { id: 'changed', label: 'Changed', count: changed },
+  ];
   return (
     <>
-      {groups.map(({ group, specs }) => (
-        <SettingsSection key={group} title={GROUP_TITLES[group]}>
-          {specs.map((spec) => (
-            <Setting key={spec.key} spec={spec} settings={settings} stepUp={stepUp} />
-          ))}
-          {group === 'after_pr' && specs.some((s) => ACCOUNT_KEYS.includes(s.key)) && (
-            <AccountLink onOpen={onOpenAccount} />
-          )}
-        </SettingsSection>
-      ))}
+      <JumpBar groups={groups} />
+      <SettingsFilterBar
+        searchLabel="Search development settings"
+        searchPlaceholder="Search settings by name or description…"
+        query={query}
+        onQueryChange={setQuery}
+        filters={filters}
+        activeFilter={filter}
+        onFilterChange={setFilter}
+        filterGroupLabel="Filter development settings"
+        summary={filtered ? `Showing ${matched} of ${total} settings` : undefined}
+      />
+      {groups.map(({ group, specs }) => {
+        const visibleSpecs = filtered
+          ? specs.filter((spec) => specMatches(spec, values, trimmed, filter))
+          : specs;
+        return (
+          <SettingsSection key={group} title={GROUP_TITLES[group]} headingId={`dev-group-${group}`}>
+            {visibleSpecs.length === 0 ? (
+              <p className="settings-empty">No matching settings in this section.</p>
+            ) : (
+              visibleSpecs.map((spec) => (
+                <Setting key={spec.key} spec={spec} settings={settings} stepUp={stepUp} />
+              ))
+            )}
+            {group === 'after_pr' && specs.some((s) => ACCOUNT_KEYS.includes(s.key)) && (
+              <AccountLink onOpen={onOpenAccount} />
+            )}
+          </SettingsSection>
+        );
+      })}
     </>
   );
 }
@@ -198,7 +281,7 @@ function Pointers() {
 function Standards(props: { client: DevelopmentApi; onUnauthorized: () => void }) {
   const { client, onUnauthorized } = props;
   return (
-    <SettingsSection title="Standards">
+    <SettingsSection title="Standards" headingId="dev-standards-section">
       <StandardsEditor
         title="Standards"
         emptyHint={STANDARDS_HINT}
