@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import {
   filterEmbeddingOptions,
   formatEmbeddingDetail,
@@ -10,6 +10,7 @@ import type { EmbeddingModelOption } from './knowledgeApi';
 export interface EmbeddingModelComboboxProps {
   id: string;
   provider: string;
+  unavailable?: boolean;
   value: string;
   models: EmbeddingModelOption[];
   loading: boolean;
@@ -34,19 +35,22 @@ interface NoteContext {
   value: string;
   degraded: boolean;
   usingFallback: boolean;
+  unavailable: boolean;
 }
 
+const DEGRADED_NOTE = 'Showing common models — live provider list unavailable.';
+
 function statusNote(c: NoteContext): string {
-  if (c.provider === '') return '';
+  if (c.provider === '' || c.unavailable) return '';
   if (c.loading) return 'Loading models…';
   if (c.open && c.shownCount === 0 && c.value.trim() !== '') {
     return 'Custom model ID — press Save to use it.';
   }
-  if (c.open && c.hidden > 0) return `${c.hidden} more — keep typing to narrow the list.`;
-  if (c.degraded || c.usingFallback) {
-    return 'Showing common models — live provider list unavailable.';
+  if (c.open && c.hidden > 0) {
+    const more = `${c.hidden} more – keep typing to narrow the list.`;
+    return c.degraded || c.usingFallback ? `${DEGRADED_NOTE} ${more}` : more;
   }
-  return '';
+  return c.degraded || c.usingFallback ? DEGRADED_NOTE : '';
 }
 
 interface OptionRowProps {
@@ -59,10 +63,18 @@ interface OptionRowProps {
 
 function EmbeddingOptionRow({ id, option, active, selected, onPick }: OptionRowProps) {
   const detail = formatEmbeddingDetail(option);
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = row.current;
+    if (active && el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ block: 'nearest' });
+    }
+  }, [active]);
   return (
     // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/interactive-supports-focus -- input handles keys via aria-activedescendant
     <div
       id={id}
+      ref={row}
       role="option"
       aria-selected={selected}
       className="model-option"
@@ -94,9 +106,10 @@ function handleComboKey(
     event.stopPropagation();
     return setNav(CLOSED);
   }
-  if (event.key === 'Enter' && nav.open && shown[nav.active]) {
+  if (event.key === 'Enter' && nav.open && shown.length > 0) {
     event.preventDefault();
-    return pick(shown[nav.active].model);
+    const chosen = shown[nav.active];
+    return chosen ? pick(chosen.model) : setNav(CLOSED);
   }
   if (!nav.open && event.key === 'ArrowDown') {
     event.preventDefault();
@@ -147,11 +160,14 @@ function EmbeddingListbox({
 }
 
 function useEmbeddingCombobox(props: EmbeddingModelComboboxProps) {
-  const { provider, value, models, loading, degraded, onChange } = props;
+  const { provider, unavailable = false, value, models, loading, degraded, onChange } = props;
   const [nav, setNav] = useState<Nav>(CLOSED);
   const { options, usingFallback } = useMemo(
-    () => optionsForProvider(models, provider, loading),
-    [models, provider, loading],
+    () =>
+      unavailable
+        ? { options: [], usingFallback: false }
+        : optionsForProvider(models, provider, loading),
+    [models, provider, loading, unavailable],
   );
   const { shown, hidden } = useMemo(
     () => filterEmbeddingOptions(options, nav.filtering ? value : ''),
@@ -167,19 +183,24 @@ function useEmbeddingCombobox(props: EmbeddingModelComboboxProps) {
     value,
     degraded,
     usingFallback,
+    unavailable,
   });
   const openList = (): void => {
     if (provider === '' || nav.open) return;
     const at = options.findIndex((o) => o.model === value);
-    setNav({ open: true, filtering: false, active: Math.max(at, 0) });
+    setNav({ open: true, filtering: false, active: at });
   };
   const pick = (model: string): void => {
     onChange(model);
     setNav(CLOSED);
   };
   const onInput = (event: ChangeEvent<HTMLInputElement>): void => {
-    onChange(event.target.value);
-    setNav({ open: true, filtering: true, active: 0 });
+    const typed = event.target.value;
+    onChange(typed);
+    const wanted = typed.trim().toLowerCase();
+    const { shown: matches } = filterEmbeddingOptions(options, typed);
+    const exact = matches.findIndex((o) => o.model.toLowerCase() === wanted);
+    setNav({ open: true, filtering: true, active: exact });
   };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void =>
     handleComboKey(event, nav, shown, openList, pick, setNav);
@@ -200,7 +221,7 @@ function useEmbeddingCombobox(props: EmbeddingModelComboboxProps) {
 }
 
 export function EmbeddingModelCombobox(props: EmbeddingModelComboboxProps) {
-  const { id, provider, value } = props;
+  const { id, unavailable = false, value } = props;
   const combo = useEmbeddingCombobox(props);
   const statusId = `${id}-status`;
   const activeId =
@@ -213,8 +234,8 @@ export function EmbeddingModelCombobox(props: EmbeddingModelComboboxProps) {
         type="text"
         role="combobox"
         autoComplete="off"
-        disabled={provider === ''}
-        placeholder={provider === '' ? 'Choose a provider first' : 'Search or enter a model…'}
+        disabled={unavailable}
+        placeholder="Search or enter a model…"
         aria-expanded={combo.open}
         aria-controls={`${id}-listbox`}
         aria-autocomplete="list"

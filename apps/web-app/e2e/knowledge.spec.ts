@@ -67,8 +67,8 @@ test.describe('Search and memory, and pinned knowledge', () => {
     const providerSelect = section.getByRole('combobox', { name: 'Provider' });
     await expect(providerSelect.locator('option')).toHaveText([
       'Choose a provider',
-      'openai',
-      'openrouter',
+      'OpenAI',
+      'OpenRouter',
     ]);
     await providerSelect.selectOption('openrouter');
     const modelInput = section.getByRole('combobox', { name: 'Model' });

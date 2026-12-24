@@ -1,7 +1,10 @@
-import type { FormEvent } from 'react';
+import { useEffect, useRef, type FormEvent, type MouseEvent } from 'react';
+import { EMBEDDING_PROVIDERS } from '@magnet/api-contract/retrieval';
 import type { Api, ModelProviderStatus } from '../api';
 import { usePatchState } from '../settings/usePatchState';
+import { providerLabel } from '../settings/ModelProvidersSection';
 import { useModelProviders } from '../settings/useModelProviders';
+import { settingsHref } from '../settings/useSettingsRoute';
 import { EmbeddingModelCombobox } from './EmbeddingModelCombobox';
 import { isEmbeddingProvider } from './embeddingModelsModel';
 import type { PutEmbeddingSetting, RetrievalStatus } from './knowledgeApi';
@@ -79,6 +82,7 @@ const NO_DEPLOYMENT_HINT =
 interface FormProps extends ApiProps {
   status: RetrievalStatus;
   retrieval: Retrieval;
+  providersRev: number;
 }
 
 interface DraftProps {
@@ -86,25 +90,89 @@ interface DraftProps {
   patch: PatchDraft;
 }
 
-function providerHint(rows: ModelProviderStatus[] | null, eligibleCount: number): string | null {
-  if (rows === null || eligibleCount > 0) return null;
-  const subOnly = rows.some(
-    (r) => r.connected && isEmbeddingProvider(r.provider) && r.authKind !== 'api_key',
-  );
-  if (subOnly) {
-    return 'Embeddings require an API key on OpenAI, OpenRouter, or Gemini. Switch to an API key or connect one in Connections.';
-  }
-  return 'Connect an OpenAI, OpenRouter, or Gemini API key in Connections to choose an embedding model.';
+interface Hint {
+  before: string;
+  after: string;
+  link: boolean;
 }
 
-function ProviderSelect({ api, onUnauthorized, draft, patch }: DraftProps & ApiProps) {
-  const providers = useModelProviders(api, onUnauthorized, noop);
-  const eligible = (providers.rows ?? [])
+interface ProviderChoices {
+  names: string[];
+  unusable: boolean;
+  pending: boolean;
+  hint: Hint | null;
+}
+
+const PROVIDERS_SECTION = 'model-providers';
+const PROVIDERS_HEADING = 'providers-heading';
+const LOAD_FAILED_HINT: Hint = {
+  before: 'Could not load your providers. Try again later.',
+  after: '',
+  link: false,
+};
+
+function joinNames(names: string[], type: 'conjunction' | 'disjunction'): string {
+  return new Intl.ListFormat('en-GB', { style: 'long', type }).format(names);
+}
+
+function noEligibleHint(rows: ModelProviderStatus[]): Hint {
+  const subscribed = rows
+    .filter((r) => r.connected && isEmbeddingProvider(r.provider) && r.authKind !== 'api_key')
+    .map((r) => providerLabel(r.provider));
+  if (subscribed.length === 0) {
+    const names = joinNames(EMBEDDING_PROVIDERS.map(providerLabel), 'disjunction');
+    return {
+      before: `No provider is ready. Add an API key for ${names} in`,
+      after: '.',
+      link: true,
+    };
+  }
+  const uses =
+    subscribed.length === 1 ? 'connection uses a subscription' : 'connections use subscriptions';
+  return {
+    before: `Embeddings need an API key. Your ${joinNames(subscribed, 'conjunction')} ${uses}. Add an API key in`,
+    after: '.',
+    link: true,
+  };
+}
+
+function providerChoices(
+  rows: ModelProviderStatus[] | null,
+  loadFailed: boolean,
+  selected: string,
+): ProviderChoices {
+  const eligible: string[] = (rows ?? [])
     .filter((r) => r.connected && r.authKind === 'api_key' && isEmbeddingProvider(r.provider))
     .map((r) => r.provider);
-  const names: string[] = [...eligible];
-  if (draft.provider !== '' && !names.includes(draft.provider)) names.push(draft.provider);
-  const hint = providerHint(providers.rows, eligible.length);
+  if (rows === null) {
+    const hint = loadFailed ? LOAD_FAILED_HINT : null;
+    return { names: selected !== '' ? [selected] : [], unusable: false, pending: true, hint };
+  }
+  const unusable = selected !== '' && !eligible.includes(selected);
+  const names = unusable ? [...eligible, selected] : eligible;
+  if (unusable) {
+    const before = `${providerLabel(selected)} is not connected with an API key. Add one in`;
+    return {
+      names,
+      unusable,
+      pending: false,
+      hint: { before, after: ', or choose another provider.', link: true },
+    };
+  }
+  const hint = eligible.length === 0 ? noEligibleHint(rows) : null;
+  return { names, unusable, pending: false, hint };
+}
+
+function jumpToProviders(event: MouseEvent<HTMLAnchorElement>): void {
+  const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+  if (event.defaultPrevented || event.button !== 0 || modified) return;
+  event.preventDefault();
+  document.getElementById(PROVIDERS_SECTION)?.scrollIntoView?.({ block: 'start' });
+  document.getElementById(PROVIDERS_HEADING)?.focus({ preventScroll: true });
+}
+
+function ProviderSelect({ draft, patch, choices }: DraftProps & { choices: ProviderChoices }) {
+  const { names, unusable, hint } = choices;
   const onChangeProvider = (next: string): void => {
     patch(next === draft.provider ? { provider: next } : { provider: next, model: '' });
   };
@@ -114,19 +182,29 @@ function ProviderSelect({ api, onUnauthorized, draft, patch }: DraftProps & ApiP
       <select
         id="search-memory-provider"
         value={draft.provider}
+        aria-invalid={unusable || undefined}
         aria-describedby={hint !== null ? 'search-memory-provider-hint' : undefined}
         onChange={(event) => onChangeProvider(event.target.value)}
       >
         <option value="">Choose a provider</option>
         {names.map((name) => (
           <option key={name} value={name}>
-            {name}
+            {providerLabel(name)}
           </option>
         ))}
       </select>
       {hint !== null && (
         <p id="search-memory-provider-hint" className="settings-help">
-          {hint}
+          {hint.before}
+          {hint.link && (
+            <>
+              {' '}
+              <a href={settingsHref('account', PROVIDERS_SECTION)} onClick={jumpToProviders}>
+                Model providers
+              </a>
+            </>
+          )}
+          {hint.after}
         </p>
       )}
     </div>
@@ -153,32 +231,51 @@ function ModeGroup({ draft, patch, deployment }: DraftProps & { deployment: stri
 
 interface SaveButtonProps {
   disabled: boolean;
-  incomplete: boolean;
+  hint: string | null;
 }
 
-function SaveButton({ disabled, incomplete }: SaveButtonProps) {
+function saveHint(isComplete: boolean, choices: ProviderChoices): string | null {
+  if (!isComplete) return 'Enter a provider and a model to save.';
+  if (choices.unusable) return 'Choose a connected provider to save.';
+  return choices.pending ? 'Save is available once your providers load.' : null;
+}
+
+function SaveButton({ disabled, hint }: SaveButtonProps) {
   return (
     <div className="settings-actions">
       <button
         type="submit"
         className="button button-primary"
         disabled={disabled}
-        aria-describedby={incomplete ? 'search-memory-save-hint' : undefined}
+        aria-describedby={hint !== null ? 'search-memory-save-hint' : undefined}
       >
         Save
       </button>
-      {incomplete && (
+      {hint !== null && (
         <p id="search-memory-save-hint" className="settings-help">
-          Enter a provider and a model to save.
+          {hint}
         </p>
       )}
     </div>
   );
 }
 
-function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
+function useRetryOnRev(rev: number, retry: () => void): void {
+  const seen = useRef(rev);
+  useEffect(() => {
+    if (seen.current === rev) return;
+    seen.current = rev;
+    retry();
+  }, [rev, retry]);
+}
+
+function Choices({ api, onUnauthorized, status, retrieval, providersRev }: FormProps) {
   const [draft, patch] = usePatchState<Draft>(draftOf(status));
   const catalog = useEmbeddingModels(api, onUnauthorized, draft.mode === 'custom');
+  const providers = useModelProviders(api, onUnauthorized, noop);
+  useRetryOnRev(providersRev, providers.retry);
+  const choices = providerChoices(providers.rows, providers.loadFailed, draft.provider);
+  const blocked = (choices.unusable || choices.pending) && draft.mode === 'custom';
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     void retrieval.save(settingOf(draft));
@@ -188,19 +285,25 @@ function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
       <ModeGroup {...{ draft, patch }} deployment={status.deploymentModel} />
       {draft.mode === 'custom' && (
         <>
-          <ProviderSelect {...{ api, onUnauthorized, draft, patch }} />
-          <EmbeddingModelCombobox
-            id="search-memory-model"
-            provider={draft.provider}
-            value={draft.model}
-            models={catalog.models}
-            loading={catalog.loading}
-            degraded={catalog.degraded}
-            onChange={(model) => patch({ model })}
-          />
+          <ProviderSelect {...{ draft, patch, choices }} />
+          {draft.provider !== '' && !choices.pending && (
+            <EmbeddingModelCombobox
+              id="search-memory-model"
+              provider={draft.provider}
+              unavailable={choices.unusable}
+              value={draft.model}
+              models={catalog.models}
+              loading={catalog.loading}
+              degraded={catalog.degraded}
+              onChange={(model) => patch({ model })}
+            />
+          )}
         </>
       )}
-      <SaveButton disabled={retrieval.saving || !complete(draft)} incomplete={!complete(draft)} />
+      <SaveButton
+        disabled={retrieval.saving || !complete(draft) || blocked}
+        hint={saveHint(complete(draft), choices)}
+      />
     </form>
   );
 }
@@ -219,9 +322,10 @@ function IndexStatus({ status }: { status: RetrievalStatus }) {
 export interface RetrievalSectionProps {
   api: Api;
   onUnauthorized: () => void;
+  providersRev?: number;
 }
 
-export function RetrievalSection({ api, onUnauthorized }: RetrievalSectionProps) {
+export function RetrievalSection({ api, onUnauthorized, providersRev = 0 }: RetrievalSectionProps) {
   const retrieval = useRetrieval(api, onUnauthorized);
   const { status } = retrieval;
   if (!status) return null;
@@ -237,7 +341,10 @@ export function RetrievalSection({ api, onUnauthorized }: RetrievalSectionProps)
         keyword. Search by meaning is off until you turn it on: it sends the text of those items to
         the embedding model you choose.
       </p>
-      <Choices key={status.embedding.version} {...{ api, onUnauthorized, status, retrieval }} />
+      <Choices
+        key={status.embedding.version}
+        {...{ api, onUnauthorized, status, retrieval, providersRev }}
+      />
       <p role="status" aria-live="polite" className="settings-status">
         {retrieval.message}
       </p>

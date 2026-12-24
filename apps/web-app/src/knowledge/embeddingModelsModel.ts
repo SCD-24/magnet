@@ -110,7 +110,7 @@ function formatContext(length?: number): string | undefined {
 
 function formatPrice(option: EmbeddingModelOption): string | undefined {
   if (option.pricing === undefined) return undefined;
-  return `${usdFormat.format(option.pricing.input_per_million)} / 1M`;
+  return `${usdFormat.format(option.pricing.input_per_million)} per 1M tokens`;
 }
 
 export function formatEmbeddingDetail(option: EmbeddingModelOption): string {
@@ -129,8 +129,6 @@ export function nextOptionIndex(key: string, active: number, count: number): num
   const moves: Record<string, number> = {
     ArrowDown: Math.min(active + 1, last),
     ArrowUp: Math.max(active - 1, 0),
-    Home: 0,
-    End: last,
   };
   return key in moves ? moves[key] : null;
 }

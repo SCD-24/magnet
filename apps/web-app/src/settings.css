@@ -823,6 +823,8 @@
   color: var(--color-text-2);
   font-family: var(--font-mono);
   font-size: var(--font-size-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .settings-radio {
