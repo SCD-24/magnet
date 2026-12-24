@@ -188,7 +188,7 @@ function useEmbeddingCombobox(props: EmbeddingModelComboboxProps) {
   const openList = (): void => {
     if (provider === '' || nav.open) return;
     const at = options.findIndex((o) => o.model === value);
-    setNav({ open: true, filtering: false, active: Math.max(at, 0) });
+    setNav({ open: true, filtering: false, active: at });
   };
   const pick = (model: string): void => {
     onChange(model);

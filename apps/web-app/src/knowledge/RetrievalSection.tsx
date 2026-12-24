@@ -1,9 +1,10 @@
-import type { FormEvent } from 'react';
+import { useEffect, useRef, type FormEvent, type MouseEvent } from 'react';
 import { EMBEDDING_PROVIDERS } from '@magnet/api-contract/retrieval';
 import type { Api, ModelProviderStatus } from '../api';
 import { usePatchState } from '../settings/usePatchState';
 import { providerLabel } from '../settings/ModelProvidersSection';
 import { useModelProviders } from '../settings/useModelProviders';
+import { settingsHref } from '../settings/useSettingsRoute';
 import { EmbeddingModelCombobox } from './EmbeddingModelCombobox';
 import { isEmbeddingProvider } from './embeddingModelsModel';
 import type { PutEmbeddingSetting, RetrievalStatus } from './knowledgeApi';
@@ -81,6 +82,7 @@ const NO_DEPLOYMENT_HINT =
 interface FormProps extends ApiProps {
   status: RetrievalStatus;
   retrieval: Retrieval;
+  providersRev: number;
 }
 
 interface DraftProps {
@@ -97,10 +99,12 @@ interface Hint {
 interface ProviderChoices {
   names: string[];
   unusable: boolean;
+  pending: boolean;
   hint: Hint | null;
 }
 
-const PROVIDERS_ANCHOR = '#model-providers';
+const PROVIDERS_SECTION = 'model-providers';
+const PROVIDERS_HEADING = 'providers-heading';
 const LOAD_FAILED_HINT: Hint = {
   before: 'Could not load your providers. Try again later.',
   after: '',
@@ -140,8 +144,10 @@ function providerChoices(
   const eligible: string[] = (rows ?? [])
     .filter((r) => r.connected && r.authKind === 'api_key' && isEmbeddingProvider(r.provider))
     .map((r) => r.provider);
-  if (rows === null)
-    return { names: [], unusable: false, hint: loadFailed ? LOAD_FAILED_HINT : null };
+  if (rows === null) {
+    const hint = loadFailed ? LOAD_FAILED_HINT : null;
+    return { names: selected !== '' ? [selected] : [], unusable: false, pending: true, hint };
+  }
   const unusable = selected !== '' && !eligible.includes(selected);
   const names = unusable ? [...eligible, selected] : eligible;
   if (unusable) {
@@ -149,10 +155,20 @@ function providerChoices(
     return {
       names,
       unusable,
+      pending: false,
       hint: { before, after: ', or choose another provider.', link: true },
     };
   }
-  return { names, unusable, hint: eligible.length === 0 ? noEligibleHint(rows) : null };
+  const hint = eligible.length === 0 ? noEligibleHint(rows) : null;
+  return { names, unusable, pending: false, hint };
+}
+
+function jumpToProviders(event: MouseEvent<HTMLAnchorElement>): void {
+  const modified = event.metaKey || event.ctrlKey || event.shiftKey || event.altKey;
+  if (event.defaultPrevented || event.button !== 0 || modified) return;
+  event.preventDefault();
+  document.getElementById(PROVIDERS_SECTION)?.scrollIntoView?.({ block: 'start' });
+  document.getElementById(PROVIDERS_HEADING)?.focus({ preventScroll: true });
 }
 
 function ProviderSelect({ draft, patch, choices }: DraftProps & { choices: ProviderChoices }) {
@@ -183,7 +199,9 @@ function ProviderSelect({ draft, patch, choices }: DraftProps & { choices: Provi
           {hint.link && (
             <>
               {' '}
-              <a href={PROVIDERS_ANCHOR}>Model providers</a>
+              <a href={settingsHref('account', PROVIDERS_SECTION)} onClick={jumpToProviders}>
+                Model providers
+              </a>
             </>
           )}
           {hint.after}
@@ -216,9 +234,10 @@ interface SaveButtonProps {
   hint: string | null;
 }
 
-function saveHint(isComplete: boolean, blocked: boolean): string | null {
+function saveHint(isComplete: boolean, choices: ProviderChoices): string | null {
   if (!isComplete) return 'Enter a provider and a model to save.';
-  return blocked ? 'Choose a connected provider to save.' : null;
+  if (choices.unusable) return 'Choose a connected provider to save.';
+  return choices.pending ? 'Save is available once your providers load.' : null;
 }
 
 function SaveButton({ disabled, hint }: SaveButtonProps) {
@@ -241,12 +260,22 @@ function SaveButton({ disabled, hint }: SaveButtonProps) {
   );
 }
 
-function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
+function useRetryOnRev(rev: number, retry: () => void): void {
+  const seen = useRef(rev);
+  useEffect(() => {
+    if (seen.current === rev) return;
+    seen.current = rev;
+    retry();
+  }, [rev, retry]);
+}
+
+function Choices({ api, onUnauthorized, status, retrieval, providersRev }: FormProps) {
   const [draft, patch] = usePatchState<Draft>(draftOf(status));
   const catalog = useEmbeddingModels(api, onUnauthorized, draft.mode === 'custom');
   const providers = useModelProviders(api, onUnauthorized, noop);
+  useRetryOnRev(providersRev, providers.retry);
   const choices = providerChoices(providers.rows, providers.loadFailed, draft.provider);
-  const blocked = choices.unusable && draft.mode === 'custom';
+  const blocked = (choices.unusable || choices.pending) && draft.mode === 'custom';
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     void retrieval.save(settingOf(draft));
@@ -257,7 +286,7 @@ function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
       {draft.mode === 'custom' && (
         <>
           <ProviderSelect {...{ draft, patch, choices }} />
-          {draft.provider !== '' && (
+          {draft.provider !== '' && !choices.pending && (
             <EmbeddingModelCombobox
               id="search-memory-model"
               provider={draft.provider}
@@ -273,7 +302,7 @@ function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
       )}
       <SaveButton
         disabled={retrieval.saving || !complete(draft) || blocked}
-        hint={saveHint(complete(draft), blocked)}
+        hint={saveHint(complete(draft), choices)}
       />
     </form>
   );
@@ -293,9 +322,10 @@ function IndexStatus({ status }: { status: RetrievalStatus }) {
 export interface RetrievalSectionProps {
   api: Api;
   onUnauthorized: () => void;
+  providersRev?: number;
 }
 
-export function RetrievalSection({ api, onUnauthorized }: RetrievalSectionProps) {
+export function RetrievalSection({ api, onUnauthorized, providersRev = 0 }: RetrievalSectionProps) {
   const retrieval = useRetrieval(api, onUnauthorized);
   const { status } = retrieval;
   if (!status) return null;
@@ -311,7 +341,10 @@ export function RetrievalSection({ api, onUnauthorized }: RetrievalSectionProps)
         keyword. Search by meaning is off until you turn it on: it sends the text of those items to
         the embedding model you choose.
       </p>
-      <Choices key={status.embedding.version} {...{ api, onUnauthorized, status, retrieval }} />
+      <Choices
+        key={status.embedding.version}
+        {...{ api, onUnauthorized, status, retrieval, providersRev }}
+      />
       <p role="status" aria-live="polite" className="settings-status">
         {retrieval.message}
       </p>

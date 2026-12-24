@@ -303,7 +303,9 @@ export function ModelProvidersSection(props: ModelProvidersSectionProps) {
 function ProvidersSection({ mp }: { mp: ModelProviders }) {
   return (
     <section id="model-providers" className="settings-section" aria-labelledby="providers-heading">
-      <h3 id="providers-heading">Model providers</h3>
+      <h3 id="providers-heading" tabIndex={-1}>
+        Model providers
+      </h3>
       {mp.rows === null ? (
         <LoadState mp={mp} />
       ) : (

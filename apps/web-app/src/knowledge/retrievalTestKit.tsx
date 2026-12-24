@@ -23,11 +23,11 @@ export const PROVIDER = {
   subscriptionAvailable: false,
 };
 
-export function setup(
+export function buildApi(
   status: RetrievalStatus | null = STATUS,
   extra: Record<string, unknown> = {},
 ) {
-  const api = {
+  return {
     getRetrieval: jest.fn().mockResolvedValue(status),
     putRetrieval: jest.fn().mockResolvedValue(status),
     listEmbeddingModels: jest.fn().mockResolvedValue({
@@ -63,6 +63,26 @@ export function setup(
     }),
     ...extra,
   };
-  render(<RetrievalSection api={api as never} onUnauthorized={jest.fn()} />);
+}
+
+export type SectionApi = ReturnType<typeof buildApi>;
+
+const onUnauthorized = jest.fn();
+
+function section(api: SectionApi, providersRev: number) {
+  return <RetrievalSection api={api as never} {...{ onUnauthorized, providersRev }} />;
+}
+
+export function renderSection(api: SectionApi, providersRev = 0) {
+  const view = render(section(api, providersRev));
+  return { ...view, setRev: (rev: number) => view.rerender(section(api, rev)) };
+}
+
+export function setup(
+  status: RetrievalStatus | null = STATUS,
+  extra: Record<string, unknown> = {},
+) {
+  const api = buildApi(status, extra);
+  renderSection(api);
   return api;
 }

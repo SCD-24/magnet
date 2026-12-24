@@ -63,7 +63,7 @@ function ModelsGroup({
       <div className="account-group account-group-models">
         <ModelProvidersSection {...{ api, onUnauthorized, onChanged }} />
         <DecisionsSection key={providersRev} {...{ api, onUnauthorized }} />
-        <RetrievalSection {...{ api, onUnauthorized }} />
+        <RetrievalSection {...{ api, onUnauthorized, providersRev }} />
       </div>
     </SettingsSection>
   );
