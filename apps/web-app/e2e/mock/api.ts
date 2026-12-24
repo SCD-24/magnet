@@ -47,7 +47,12 @@ import { handleDevelopment, resetDevelopment } from './development.js';
 import { handleDevelopmentStandards } from './developmentStandards.js';
 import { historyBody } from './history.js';
 import { handlePlans, resetPlans } from './plans.js';
-import { handleKnowledge, handleKnowledgeControl, resetKnowledge } from './knowledge.js';
+import {
+  getEmbeddingCatalog,
+  handleKnowledge,
+  handleKnowledgeControl,
+  resetKnowledge,
+} from './knowledge.js';
 import { handleSetups, resetSetups } from './setups.js';
 import { handleSkills } from './skills.js';
 import { handleSharedFiles } from './sharedFiles.js';
@@ -116,6 +121,7 @@ function routes(url: URL): unknown {
     return { agents: listed(url), nextPageToken: null };
   }
   if (pathname === '/v1/models') return getCatalog();
+  if (pathname === '/v1/embedding-models') return getEmbeddingCatalog();
   if (pathname === '/v1/approvals') return { approvals: getApprovals(agent.id), nextAfter: null };
   if (pathname === '/v1/model-providers') return { providers: [] };
   if (pathname === '/v1/channel-identities') return { identities: [], nextPageToken: null };

@@ -21,6 +21,7 @@ const BAD_KEY = 'bad-key';
 interface State {
   available: boolean;
   legacy: boolean;
+  providers: unknown[];
   hint: string | null;
   connectedAt: string;
   toolEnabled: boolean;
@@ -34,6 +35,7 @@ interface State {
 const initial = (): State => ({
   available: false,
   legacy: true,
+  providers: [],
   hint: null,
   connectedAt: new Date(0).toISOString(),
   toolEnabled: false,
@@ -54,8 +56,8 @@ function webSearchStatus(): WebSearchStatus {
   return { available: state.available, connected: state.hint !== null, keyHint: state.hint };
 }
 
-function listing(): { providers: never[] } & WebSearchListingField {
-  const base = { providers: [] };
+function listing(): { providers: unknown[] } & WebSearchListingField {
+  const base = { providers: state.providers };
   return state.legacy ? base : { ...base, webSearch: webSearchStatus() };
 }
 
@@ -197,7 +199,7 @@ export const handleWebSearch: Handler = (req, res, url) => {
 
 async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1]): Promise<void> {
   const body = JSON.parse((await readBody(req)) || '{}') as Partial<
-    Pick<State, 'available' | 'toolEnabled' | 'routinesTool'> & {
+    Pick<State, 'available' | 'toolEnabled' | 'routinesTool' | 'providers'> & {
       connected: boolean;
       legacy: boolean;
     }
@@ -207,6 +209,7 @@ async function configure(req: Parameters<Handler>[0], res: Parameters<Handler>[1
     state.legacy = false;
   }
   if (body.legacy !== undefined) state.legacy = body.legacy;
+  if (body.providers !== undefined) state.providers = body.providers;
   if (body.toolEnabled !== undefined) state.toolEnabled = body.toolEnabled;
   if (body.routinesTool !== undefined) state.routinesTool = body.routinesTool;
   if (body.connected !== undefined) state.hint = body.connected ? 'k123' : null;

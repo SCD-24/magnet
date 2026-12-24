@@ -135,6 +135,7 @@ export function makeApi(agents: Agent[], defaultAgentId: string | null = null) {
     decideStandards: jest.fn(),
     getRetrieval: jest.fn().mockResolvedValue(null),
     putRetrieval: jest.fn(),
+    listEmbeddingModels: jest.fn().mockResolvedValue({ models: [] }),
     listPins: jest.fn().mockResolvedValue(null),
     createPin: jest.fn(),
     setPinTrusted: jest.fn(),

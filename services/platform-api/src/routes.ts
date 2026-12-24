@@ -44,7 +44,7 @@ import { handleComputerPackages, isComputerPackagesRoute } from './computer-pack
 import { handleComputerSettings, isComputerSettingsRoute } from './computer-settings.js';
 import { listThreadEvents, listThreadPage } from './events.js';
 import { sendMe } from './me.js';
-import { MODELS_PATH, listModels } from './models.js';
+import { EMBEDDING_MODELS_PATH, MODELS_PATH, listEmbeddingModels, listModels } from './models.js';
 import { handleDecisionProviders, isDecisionProvidersRoute } from './decision-providers.js';
 import { handleModelProviders, isModelProviderRoute } from './model-providers.js';
 import { parseLimit } from './paging.js';
@@ -155,6 +155,7 @@ function isRoute(req: IncomingMessage, path: string): boolean {
     AGENT_THREADS_PATH.test(path) ||
     path === APPROVALS_PATH ||
     path === MODELS_PATH ||
+    path === EMBEDDING_MODELS_PATH ||
     EVENTS_PATH.test(path);
   return req.method === 'GET' && known;
 }
@@ -212,6 +213,7 @@ function dispatchRead(
   if (path === '/v1/me') return sendMe(deps, { ...c, isAdmin: isAdminCaller(c) }, res);
   if (path === '/v1/agents') return listAgents(deps, c.userId, q, res);
   if (path === MODELS_PATH) return listModels(deps, c.userId, res);
+  if (path === EMBEDDING_MODELS_PATH) return listEmbeddingModels(deps, c.userId, res);
   const agentApprovals = AGENT_APPROVALS_PATH.exec(path);
   if (agentApprovals !== null) {
     return listAgentApprovals(deps, c.userId, agentApprovals[1] ?? '', req, q, res);

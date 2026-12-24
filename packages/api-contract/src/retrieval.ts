@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { ModelPricing } from './model-selection.js';
 
 export const RETRIEVAL_SOURCES = ['memory', 'history', 'files', 'skills'] as const;
 export type RetrievalSource = (typeof RETRIEVAL_SOURCES)[number];
@@ -61,6 +62,23 @@ export type SearchOutput = z.infer<typeof SearchOutput>;
 
 export const EMBEDDINGS_MODES = ['default', 'off', 'custom'] as const;
 export const EMBEDDINGS_DEFAULT = 'off' satisfies (typeof EMBEDDINGS_MODES)[number];
+export const EMBEDDING_PROVIDERS = ['openai', 'openrouter', 'gemini'] as const;
+export type EmbeddingProvider = (typeof EMBEDDING_PROVIDERS)[number];
+
+export const EmbeddingModelOption = z.object({
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  display_name: z.string(),
+  context_length: z.number().int().min(1).optional(),
+  pricing: ModelPricing.optional(),
+});
+export type EmbeddingModelOption = z.infer<typeof EmbeddingModelOption>;
+
+export const ListEmbeddingModelsResponse = z.object({
+  models: z.array(EmbeddingModelOption),
+  degraded: z.boolean().optional(),
+});
+export type ListEmbeddingModelsResponse = z.infer<typeof ListEmbeddingModelsResponse>;
 
 const embeddingFields = {
   embeddings: z.enum(EMBEDDINGS_MODES),

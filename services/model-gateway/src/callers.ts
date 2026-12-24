@@ -12,5 +12,6 @@ export const MODEL_GATEWAY_CALLERS = {
   userSecrets: PLATFORM,
   routeModel: [spiffeId('agent-runtime')],
   listDecisionModels: PLATFORM,
+  listEmbeddingModels: PLATFORM,
   embed: [spiffeId('memory-engine')],
 } as const satisfies Record<string, readonly string[]>;

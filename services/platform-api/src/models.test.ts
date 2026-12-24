@@ -3,6 +3,7 @@ import type { Client } from '@connectrpc/connect';
 import { TaskClass } from '@magnet/guard-proto';
 import type { ModelGateway } from '@magnet/guard-proto';
 import { ListModelsResponse } from '@magnet/api-contract';
+import { ListEmbeddingModelsResponse } from '@magnet/api-contract/retrieval';
 import { loadModelSelectionFixture } from '@magnet/api-contract/fixtures';
 import { createLogger, startHttpServer } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
@@ -12,7 +13,8 @@ import { createRoutes } from './routes.js';
 import { stubAgents, stubDirectory, stubVerifier } from './test-helpers.js';
 
 const listModels = vi.fn();
-const client = { listModels } as unknown as Client<typeof ModelGateway>;
+const listEmbeddingModels = vi.fn();
+const client = { listModels, listEmbeddingModels } as unknown as Client<typeof ModelGateway>;
 const servers: HttpServer[] = [];
 let withClient: string;
 let withoutClient: string;
@@ -198,5 +200,63 @@ describe('GET /v1/models', () => {
   it('does not accept POST', async () => {
     const res = await fetch(`${withClient}/v1/models`, { method: 'POST', headers: auth });
     expect(res.status).toBe(404);
+  });
+});
+
+describe('GET /v1/embedding-models', () => {
+  it('maps embedding models, context_length, pricing and degraded', async () => {
+    listEmbeddingModels.mockResolvedValueOnce({
+      degraded: true,
+      models: [
+        {
+          provider: 'openrouter',
+          model: 'openai/text-embedding-3-small',
+          displayName: 'OpenAI: Text Embedding 3 Small',
+          contextLength: 8191,
+          pricing: { inputPerMillion: 0.02, outputPerMillion: 0 },
+        },
+        {
+          provider: 'openai',
+          model: 'text-embedding-3-large',
+          displayName: 'text-embedding-3-large',
+          contextLength: 0,
+        },
+      ],
+    });
+    const res = await fetch(`${withClient}/v1/embedding-models`, { headers: auth });
+    expect(listEmbeddingModels).toHaveBeenLastCalledWith({ userId: 'user-a' });
+    expect(res.status).toBe(200);
+    const body = ListEmbeddingModelsResponse.parse(await res.json());
+    expect(body).toEqual({
+      degraded: true,
+      models: [
+        {
+          provider: 'openrouter',
+          model: 'openai/text-embedding-3-small',
+          display_name: 'OpenAI: Text Embedding 3 Small',
+          context_length: 8191,
+          pricing: { input_per_million: 0.02, output_per_million: 0 },
+        },
+        {
+          provider: 'openai',
+          model: 'text-embedding-3-large',
+          display_name: 'text-embedding-3-large',
+        },
+      ],
+    });
+  });
+
+  it('answers 503 when unavailable or unconfigured, 502 on internal error, 401 without token', async () => {
+    listEmbeddingModels.mockRejectedValueOnce(new ConnectError('down', Code.Unavailable));
+    expect((await fetch(`${withClient}/v1/embedding-models`, { headers: auth })).status).toBe(503);
+    listEmbeddingModels.mockRejectedValueOnce(new ConnectError('boom', Code.Internal));
+    expect((await fetch(`${withClient}/v1/embedding-models`, { headers: auth })).status).toBe(502);
+    expect((await fetch(`${withoutClient}/v1/embedding-models`, { headers: auth })).status).toBe(
+      503,
+    );
+    expect((await fetch(`${withClient}/v1/embedding-models`)).status).toBe(401);
+    expect(
+      (await fetch(`${withClient}/v1/embedding-models`, { method: 'POST', headers: auth })).status,
+    ).toBe(404);
   });
 });

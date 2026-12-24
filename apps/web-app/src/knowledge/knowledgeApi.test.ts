@@ -4,6 +4,7 @@ import { knowledgeApi } from './knowledgeApi';
 const AGENT = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const PIN_ID = 'pin/1';
 const RETRIEVAL = 'http://api/v1/me/retrieval';
+const EMBEDDING_MODELS = 'http://api/v1/embedding-models';
 const PINS = `http://api/v1/agents/${AGENT}/pins`;
 const PIN_URL = `${PINS}/pin%2F1`;
 
@@ -62,6 +63,20 @@ describe('knowledgeApi', () => {
       method: 'PUT',
       body: JSON.stringify({ setting, version: 2 }),
     });
+
+    const catalog = {
+      models: [
+        {
+          provider: 'openai',
+          model: 'text-embedding-3-small',
+          display_name: 'text-embedding-3-small',
+          context_length: 8191,
+        },
+      ],
+    };
+    reply(200, catalog);
+    await expect(api.listEmbeddingModels()).resolves.toEqual(catalog);
+    expect(lastCall()).toMatchObject({ url: EMBEDDING_MODELS, method: 'GET' });
   });
 
   it('lists, creates, trusts, refreshes and deletes pins', async () => {

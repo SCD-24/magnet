@@ -145,6 +145,9 @@ service ModelGateway {
   // ListDecisionModels returns the models usable as RouteModelRequest.decider for the
   // user, in a stable order. Models the user has not connected are omitted.
   rpc ListDecisionModels(ListDecisionModelsRequest) returns (ListDecisionModelsResponse);
+  // ListEmbeddingModels returns the embedding models usable for the user's connected
+  // embedding-capable API-key providers.
+  rpc ListEmbeddingModels(ListEmbeddingModelsRequest) returns (ListEmbeddingModelsResponse);
 }
 
 // ModelSource says where a resolved model came from.
@@ -422,6 +425,33 @@ message ModelOption {
 message ListModelsResponse {
   repeated ModelOption models = 1;
   // True when the catalogue is a fallback because a provider fetch failed.
+  bool degraded = 2;
+}
+
+// ListEmbeddingModelsRequest scopes the embedding model listing to one user's connections.
+message ListEmbeddingModelsRequest {
+  // Owner whose connected providers filter the result (ULID).
+  string user_id = 1;
+}
+
+// EmbeddingModelOption is one selectable embedding provider/model pair.
+message EmbeddingModelOption {
+  // Provider: 'openai' | 'openrouter' | 'gemini'.
+  string provider = 1;
+  // Provider model id, as accepted in EmbedRequest.model.
+  string model = 2;
+  // Human-readable name; falls back to model.
+  string display_name = 3;
+  // Maximum input context window in tokens (0 = unknown).
+  int32 context_length = 4;
+  // List pricing for the model; unset when unknown.
+  ModelPricing pricing = 5;
+}
+
+// ListEmbeddingModelsResponse lists the selectable embedding models.
+message ListEmbeddingModelsResponse {
+  repeated EmbeddingModelOption models = 1;
+  // True when any connected embedding provider fetch failed and fell back.
   bool degraded = 2;
 }
 

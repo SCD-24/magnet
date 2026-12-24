@@ -2,18 +2,29 @@ import {
   AgentPin,
   AgentPins,
   CreatePin,
+  ListEmbeddingModelsResponse,
   PatchPin,
   PutEmbeddingSetting,
   PutRetrieval,
   RetrievalStatus,
+  type EmbeddingModelOption,
 } from '@magnet/api-contract/retrieval';
 import { ApiError, send, type ApiConfig } from '../api';
 
-export type { AgentPin, AgentPins, CreatePin, PutEmbeddingSetting, RetrievalStatus };
+export type {
+  AgentPin,
+  AgentPins,
+  CreatePin,
+  EmbeddingModelOption,
+  ListEmbeddingModelsResponse,
+  PutEmbeddingSetting,
+  RetrievalStatus,
+};
 
 export interface KnowledgeApi {
   getRetrieval(): Promise<RetrievalStatus | null>;
   putRetrieval(setting: PutEmbeddingSetting, version: number): Promise<RetrievalStatus>;
+  listEmbeddingModels(): Promise<ListEmbeddingModelsResponse>;
   listPins(agentId: string): Promise<AgentPins | null>;
   createPin(agentId: string, body: CreatePin): Promise<AgentPin>;
   setPinTrusted(agentId: string, pinId: string, trusted: boolean): Promise<AgentPin>;
@@ -36,6 +47,7 @@ function pinsUrl(config: ApiConfig, agentId: string): string {
 
 export function knowledgeApi(config: ApiConfig): KnowledgeApi {
   const retrieval = `${config.apiUrl}/v1/me/retrieval`;
+  const embeddingModels = `${config.apiUrl}/v1/embedding-models`;
   const pins = (agentId: string): string => pinsUrl(config, agentId);
   const pin = (agentId: string, pinId: string): string =>
     `${pinsUrl(config, agentId)}/${encodeURIComponent(pinId)}`;
@@ -45,6 +57,8 @@ export function knowledgeApi(config: ApiConfig): KnowledgeApi {
       const body = PutRetrieval.parse({ setting, version });
       return RetrievalStatus.parse(await send(config, retrieval, body, 'PUT'));
     },
+    listEmbeddingModels: async () =>
+      ListEmbeddingModelsResponse.parse(await send(config, embeddingModels)),
     listPins: (agentId) => orOff(send(config, pins(agentId)).then((r) => AgentPins.parse(r))),
     createPin: async (agentId, body) =>
       AgentPin.parse(await send(config, pins(agentId), CreatePin.parse(body))),

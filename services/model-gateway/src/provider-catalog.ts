@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { CatalogFetchError, fetchModels, isFirstPartyOpenai, secretOf } from './catalog-fetch.js';
 import type { Provider } from './config.js';
+import { fetchEmbeddingModels } from './embedding-catalog-fetch.js';
 import {
   anthropicEffortMode,
   geminiSupportsEffort,
@@ -56,6 +57,7 @@ export interface ProviderCatalogOptions {
 
 export interface ProviderCatalog {
   list(provider: Provider, credential: Credential): Promise<CatalogResult>;
+  listEmbeddings?(provider: Provider, credential: Credential): Promise<CatalogResult>;
   has(provider: Provider, credential: Credential, model: string): Promise<ModelPresence>;
   priceOf(provider: Provider, credential: Credential, model: string): CatalogPricing | undefined;
   maxOutputOf(provider: Provider, credential: Credential, model: string): number | undefined;
@@ -163,16 +165,25 @@ function noModels(): CatalogResult {
   return { models: [], degraded: false };
 }
 
-function makeLoader(o: ProviderCatalogOptions, cache: Map<string, Entry>) {
+function makeLoader(
+  o: ProviderCatalogOptions,
+  cache: Map<string, Entry>,
+  fetcher: (
+    o: ProviderCatalogOptions,
+    provider: Provider,
+    cred: Credential,
+  ) => Promise<CatalogModel[]>,
+  failureMsg: string,
+) {
   const ttl = o.ttlMs ?? DEFAULT_CATALOG_TTL_MS;
   return async (key: string, provider: Provider, cred: Credential): Promise<CatalogResult> => {
     try {
-      const models = await fetchModels(o, provider, cred);
+      const models = await fetcher(o, provider, cred);
       cache.set(key, { models, expires: o.now() + ttl });
       return { models, degraded: false };
     } catch (err) {
       const status = err instanceof CatalogFetchError ? err.status : undefined;
-      o.logger.warn({ provider, status }, 'model catalogue fetch failed');
+      o.logger.warn({ provider, status }, failureMsg);
       const stale = cache.get(key);
       if (stale !== undefined) return { models: stale.models, degraded: false };
       if (status === HTTP_UNAUTHORIZED) return { models: [], degraded: true, unauthorized: true };
@@ -181,26 +192,57 @@ function makeLoader(o: ProviderCatalogOptions, cache: Map<string, Entry>) {
   };
 }
 
+function cachedRead(
+  opts: ProviderCatalogOptions,
+  cache: Map<string, Entry>,
+  inflight: Map<string, Promise<CatalogResult>>,
+  load: (key: string, provider: Provider, cred: Credential) => Promise<CatalogResult>,
+  key: string,
+  provider: Provider,
+  cred: Credential,
+): Promise<CatalogResult> {
+  const hit = cache.get(key);
+  if (hit !== undefined && hit.expires > opts.now()) {
+    return Promise.resolve({ models: hit.models, degraded: false });
+  }
+  const pending = inflight.get(key);
+  if (pending !== undefined) return pending;
+  const p = load(key, provider, cred).finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
 export function createProviderCatalog(opts: ProviderCatalogOptions): ProviderCatalog {
   const cache = new Map<string, Entry>();
   const inflight = new Map<string, Promise<CatalogResult>>();
-  const load = makeLoader(opts, cache);
-  async function list(provider: Provider, cred: Credential): Promise<CatalogResult> {
-    if (provider === 'openai' && cred.kind === 'subscription') return noModels();
-    const key = `${provider}:${fingerprint(cred)}`;
-    const hit = cache.get(key);
-    if (hit !== undefined && hit.expires > opts.now()) {
-      return { models: hit.models, degraded: false };
-    }
-    const pending = inflight.get(key);
-    if (pending !== undefined) return pending;
-    const p = load(key, provider, cred).finally(() => inflight.delete(key));
-    inflight.set(key, p);
-    return p;
+  const load = makeLoader(opts, cache, fetchModels, 'model catalogue fetch failed');
+  const loadEmbed = makeLoader(
+    opts,
+    cache,
+    fetchEmbeddingModels,
+    'embedding catalogue fetch failed',
+  );
+  function list(provider: Provider, cred: Credential): Promise<CatalogResult> {
+    if (provider === 'openai' && cred.kind === 'subscription') return Promise.resolve(noModels());
+    return cachedRead(
+      opts,
+      cache,
+      inflight,
+      load,
+      `${provider}:${fingerprint(cred)}`,
+      provider,
+      cred,
+    );
+  }
+  function listEmbeddings(provider: Provider, cred: Credential): Promise<CatalogResult> {
+    if (cred.kind !== 'api_key' || provider === 'anthropic') return Promise.resolve(noModels());
+    const key = `embed:${provider}:${fingerprint(cred)}`;
+    return cachedRead(opts, cache, inflight, loadEmbed, key, provider, cred);
   }
 
   return {
     list,
+    listEmbeddings,
     priceOf: (provider, cred, model) =>
       priceFor(cache, opts.anthropicCacheTtl, provider, cred, model),
     ...capabilityLookups(opts, cache),

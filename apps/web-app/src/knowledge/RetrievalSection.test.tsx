@@ -28,10 +28,35 @@ function setup(status: RetrievalStatus | null = STATUS, extra: Record<string, un
   const api = {
     getRetrieval: jest.fn().mockResolvedValue(status),
     putRetrieval: jest.fn().mockResolvedValue(status),
+    listEmbeddingModels: jest.fn().mockResolvedValue({
+      models: [
+        {
+          provider: 'openai',
+          model: 'text-embedding-3-small',
+          display_name: 'text-embedding-3-small',
+          context_length: 8191,
+        },
+        {
+          provider: 'openai',
+          model: 'text-embedding-3-large',
+          display_name: 'text-embedding-3-large',
+          context_length: 8191,
+        },
+        {
+          provider: 'openrouter',
+          model: 'qwen/qwen3-embedding-8b',
+          display_name: 'Qwen3 Embedding 8B',
+          context_length: 32768,
+          pricing: { input_per_million: 0.01, output_per_million: 0 },
+        },
+      ],
+    }),
     listModelProviders: jest.fn().mockResolvedValue({
       providers: [
         { ...PROVIDER, provider: 'openai' },
-        { ...PROVIDER, provider: 'anthropic', connected: false },
+        { ...PROVIDER, provider: 'openrouter' },
+        { ...PROVIDER, provider: 'anthropic' },
+        { ...PROVIDER, provider: 'gemini', authKind: 'subscription', hasApiKey: false },
       ],
     }),
     ...extra,
@@ -99,10 +124,14 @@ describe('RetrievalSection', () => {
     expect(save()).toBeDisabled();
     expect(save()).toHaveAccessibleDescription('Enter a provider and a model to save.');
     const provider = await screen.findByRole('combobox', { name: 'Provider' });
+    const model = screen.getByRole('combobox', { name: 'Model' });
+    expect(model).toBeDisabled();
     expect(screen.queryByRole('option', { name: 'anthropic' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'gemini' })).toBeNull();
     fireEvent.change(provider, { target: { value: 'openai' } });
+    expect(model).toBeEnabled();
     expect(save()).toBeDisabled();
-    fireEvent.change(screen.getByRole('textbox', { name: 'Model' }), { target: { value: ' e1 ' } });
+    fireEvent.change(model, { target: { value: ' e1 ' } });
     expect(save()).toBeEnabled();
     expect(screen.queryByText('Enter a provider and a model to save.')).toBeNull();
     fireEvent.click(save());
@@ -111,6 +140,70 @@ describe('RetrievalSection', () => {
       { embeddings: 'custom', provider: 'openai', model: 'e1' },
       0,
     );
+  });
+
+  it('picks a live embedding model from the searchable combobox and resets on provider change', async () => {
+    const api = setup();
+    fireEvent.click(await screen.findByRole('radio', { name: 'My own model' }));
+    const provider = await screen.findByRole('combobox', { name: 'Provider' });
+    fireEvent.change(provider, { target: { value: 'openai' } });
+    const model = screen.getByRole('combobox', { name: 'Model' });
+    fireEvent.focus(model);
+    expect(
+      await screen.findByRole('option', { name: /text-embedding-3-small/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Qwen3/ })).toBeNull();
+
+    fireEvent.change(model, { target: { value: 'large' } });
+    fireEvent.keyDown(model, { key: 'Enter' });
+    expect(model).toHaveValue('text-embedding-3-large');
+
+    fireEvent.change(provider, { target: { value: 'openrouter' } });
+    expect(model).toHaveValue('');
+    fireEvent.focus(model);
+    const qwen = await screen.findByRole('option', { name: /Qwen3 Embedding 8B/ });
+    fireEvent.click(qwen);
+    expect(model).toHaveValue('qwen/qwen3-embedding-8b');
+    fireEvent.click(save());
+    await screen.findByText('Saved.');
+    expect(api.putRetrieval).toHaveBeenCalledWith(
+      { embeddings: 'custom', provider: 'openrouter', model: 'qwen/qwen3-embedding-8b' },
+      0,
+    );
+  });
+
+  it('falls back to common models when the live catalog fails and hints when no API-key provider is connected', async () => {
+    setup(STATUS, {
+      listEmbeddingModels: jest.fn().mockRejectedValue(new Error('down')),
+      listModelProviders: jest.fn().mockResolvedValue({
+        providers: [
+          { ...PROVIDER, provider: 'openai', authKind: 'subscription', hasApiKey: false },
+          { ...PROVIDER, provider: 'anthropic' },
+        ],
+      }),
+    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'My own model' }));
+    expect(
+      await screen.findByText(/Embeddings require an API key on OpenAI, OpenRouter, or Gemini/),
+    ).toBeInTheDocument();
+  });
+
+  it('falls back to common models when the live catalog returns degraded empty', async () => {
+    setup(STATUS, {
+      listEmbeddingModels: jest.fn().mockResolvedValue({ models: [], degraded: true }),
+    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'My own model' }));
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Provider' }), {
+      target: { value: 'openai' },
+    });
+    const model = screen.getByRole('combobox', { name: 'Model' });
+    fireEvent.focus(model);
+    expect(
+      await screen.findByRole('option', { name: /text-embedding-3-small/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText('Showing common models — live provider list unavailable.'),
+    ).toBeInTheDocument();
   });
 
   it('reloads and says so when the setting changed elsewhere', async () => {
@@ -124,7 +217,7 @@ describe('RetrievalSection', () => {
     fireEvent.change(await screen.findByRole('combobox', { name: 'Provider' }), {
       target: { value: 'openai' },
     });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Model' }), { target: { value: 'e1' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Model' }), { target: { value: 'e1' } });
     fireEvent.click(save());
     expect(
       await screen.findByText('This setting changed elsewhere. Check it and save again.'),
