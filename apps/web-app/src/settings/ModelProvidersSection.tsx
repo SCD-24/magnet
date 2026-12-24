@@ -27,6 +27,12 @@ const COPY: Record<ModelProvider, Copy> = {
   openrouter: { name: 'OpenRouter' },
   gemini: { name: 'Google Gemini' },
 };
+export function providerLabel(provider: string): string {
+  return Object.prototype.hasOwnProperty.call(COPY, provider)
+    ? COPY[provider as ModelProvider].name
+    : provider;
+}
+
 const AUTH_LABEL = { api_key: 'API key', subscription: 'Subscription' } as const;
 const REAUTH_TEXT = 'Sign-in expired. Reconnect to keep using this provider.';
 const SUBSCRIPTION_NOTE =

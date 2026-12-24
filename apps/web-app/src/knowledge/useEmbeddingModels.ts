@@ -9,33 +9,40 @@ export interface EmbeddingModelsState {
   degraded: boolean;
 }
 
-const INITIAL: EmbeddingModelsState = { models: [], loading: false, degraded: false };
+interface Loaded {
+  models: EmbeddingModelOption[];
+  degraded: boolean;
+  settled: boolean;
+}
+
+const INITIAL: Loaded = { models: [], degraded: false, settled: false };
 
 export function useEmbeddingModels(
   api: Api,
   onUnauthorized: () => void,
   enabled: boolean,
 ): EmbeddingModelsState {
-  const [state, patch] = usePatchState<EmbeddingModelsState>(INITIAL);
+  const [state, patch] = usePatchState<Loaded>(INITIAL);
+  const canLoad = enabled && typeof api.listEmbeddingModels === 'function';
 
   useEffect(() => {
-    if (!enabled || typeof api.listEmbeddingModels !== 'function') return undefined;
+    if (!canLoad) return undefined;
     let active = true;
-    patch({ loading: true });
+    patch({ settled: false });
     void api
       .listEmbeddingModels()
       .then((res) => {
-        if (active) patch({ models: res.models, degraded: res.degraded === true, loading: false });
+        if (active) patch({ models: res.models, degraded: res.degraded === true, settled: true });
       })
       .catch((error: unknown) => {
         if (!active) return;
         if (isUnauthorized(error)) onUnauthorized();
-        patch({ models: [], degraded: true, loading: false });
+        patch({ models: [], degraded: true, settled: true });
       });
     return () => {
       active = false;
     };
-  }, [api, enabled, onUnauthorized, patch]);
+  }, [api, canLoad, onUnauthorized, patch]);
 
-  return state;
+  return { models: state.models, degraded: state.degraded, loading: canLoad && !state.settled };
 }

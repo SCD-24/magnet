@@ -1,6 +1,8 @@
 import type { FormEvent } from 'react';
+import { EMBEDDING_PROVIDERS } from '@magnet/api-contract/retrieval';
 import type { Api, ModelProviderStatus } from '../api';
 import { usePatchState } from '../settings/usePatchState';
+import { providerLabel } from '../settings/ModelProvidersSection';
 import { useModelProviders } from '../settings/useModelProviders';
 import { EmbeddingModelCombobox } from './EmbeddingModelCombobox';
 import { isEmbeddingProvider } from './embeddingModelsModel';
@@ -86,25 +88,75 @@ interface DraftProps {
   patch: PatchDraft;
 }
 
-function providerHint(rows: ModelProviderStatus[] | null, eligibleCount: number): string | null {
-  if (rows === null || eligibleCount > 0) return null;
-  const subOnly = rows.some(
-    (r) => r.connected && isEmbeddingProvider(r.provider) && r.authKind !== 'api_key',
-  );
-  if (subOnly) {
-    return 'Embeddings require an API key on OpenAI, OpenRouter, or Gemini. Switch to an API key or connect one in Connections.';
-  }
-  return 'Connect an OpenAI, OpenRouter, or Gemini API key in Connections to choose an embedding model.';
+interface Hint {
+  before: string;
+  after: string;
+  link: boolean;
 }
 
-function ProviderSelect({ api, onUnauthorized, draft, patch }: DraftProps & ApiProps) {
-  const providers = useModelProviders(api, onUnauthorized, noop);
-  const eligible = (providers.rows ?? [])
+interface ProviderChoices {
+  names: string[];
+  unusable: boolean;
+  hint: Hint | null;
+}
+
+const PROVIDERS_ANCHOR = '#model-providers';
+const LOAD_FAILED_HINT: Hint = {
+  before: 'Could not load your providers. Try again later.',
+  after: '',
+  link: false,
+};
+
+function joinNames(names: string[], type: 'conjunction' | 'disjunction'): string {
+  return new Intl.ListFormat('en-GB', { style: 'long', type }).format(names);
+}
+
+function noEligibleHint(rows: ModelProviderStatus[]): Hint {
+  const subscribed = rows
+    .filter((r) => r.connected && isEmbeddingProvider(r.provider) && r.authKind !== 'api_key')
+    .map((r) => providerLabel(r.provider));
+  if (subscribed.length === 0) {
+    const names = joinNames(EMBEDDING_PROVIDERS.map(providerLabel), 'disjunction');
+    return {
+      before: `No provider is ready. Add an API key for ${names} in`,
+      after: '.',
+      link: true,
+    };
+  }
+  const uses =
+    subscribed.length === 1 ? 'connection uses a subscription' : 'connections use subscriptions';
+  return {
+    before: `Embeddings need an API key. Your ${joinNames(subscribed, 'conjunction')} ${uses}. Add an API key in`,
+    after: '.',
+    link: true,
+  };
+}
+
+function providerChoices(
+  rows: ModelProviderStatus[] | null,
+  loadFailed: boolean,
+  selected: string,
+): ProviderChoices {
+  const eligible: string[] = (rows ?? [])
     .filter((r) => r.connected && r.authKind === 'api_key' && isEmbeddingProvider(r.provider))
     .map((r) => r.provider);
-  const names: string[] = [...eligible];
-  if (draft.provider !== '' && !names.includes(draft.provider)) names.push(draft.provider);
-  const hint = providerHint(providers.rows, eligible.length);
+  if (rows === null)
+    return { names: [], unusable: false, hint: loadFailed ? LOAD_FAILED_HINT : null };
+  const unusable = selected !== '' && !eligible.includes(selected);
+  const names = unusable ? [...eligible, selected] : eligible;
+  if (unusable) {
+    const before = `${providerLabel(selected)} is not connected with an API key. Add one in`;
+    return {
+      names,
+      unusable,
+      hint: { before, after: ', or choose another provider.', link: true },
+    };
+  }
+  return { names, unusable, hint: eligible.length === 0 ? noEligibleHint(rows) : null };
+}
+
+function ProviderSelect({ draft, patch, choices }: DraftProps & { choices: ProviderChoices }) {
+  const { names, unusable, hint } = choices;
   const onChangeProvider = (next: string): void => {
     patch(next === draft.provider ? { provider: next } : { provider: next, model: '' });
   };
@@ -114,19 +166,27 @@ function ProviderSelect({ api, onUnauthorized, draft, patch }: DraftProps & ApiP
       <select
         id="search-memory-provider"
         value={draft.provider}
+        aria-invalid={unusable || undefined}
         aria-describedby={hint !== null ? 'search-memory-provider-hint' : undefined}
         onChange={(event) => onChangeProvider(event.target.value)}
       >
         <option value="">Choose a provider</option>
         {names.map((name) => (
           <option key={name} value={name}>
-            {name}
+            {providerLabel(name)}
           </option>
         ))}
       </select>
       {hint !== null && (
         <p id="search-memory-provider-hint" className="settings-help">
-          {hint}
+          {hint.before}
+          {hint.link && (
+            <>
+              {' '}
+              <a href={PROVIDERS_ANCHOR}>Model providers</a>
+            </>
+          )}
+          {hint.after}
         </p>
       )}
     </div>
@@ -153,23 +213,28 @@ function ModeGroup({ draft, patch, deployment }: DraftProps & { deployment: stri
 
 interface SaveButtonProps {
   disabled: boolean;
-  incomplete: boolean;
+  hint: string | null;
 }
 
-function SaveButton({ disabled, incomplete }: SaveButtonProps) {
+function saveHint(isComplete: boolean, blocked: boolean): string | null {
+  if (!isComplete) return 'Enter a provider and a model to save.';
+  return blocked ? 'Choose a connected provider to save.' : null;
+}
+
+function SaveButton({ disabled, hint }: SaveButtonProps) {
   return (
     <div className="settings-actions">
       <button
         type="submit"
         className="button button-primary"
         disabled={disabled}
-        aria-describedby={incomplete ? 'search-memory-save-hint' : undefined}
+        aria-describedby={hint !== null ? 'search-memory-save-hint' : undefined}
       >
         Save
       </button>
-      {incomplete && (
+      {hint !== null && (
         <p id="search-memory-save-hint" className="settings-help">
-          Enter a provider and a model to save.
+          {hint}
         </p>
       )}
     </div>
@@ -179,6 +244,9 @@ function SaveButton({ disabled, incomplete }: SaveButtonProps) {
 function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
   const [draft, patch] = usePatchState<Draft>(draftOf(status));
   const catalog = useEmbeddingModels(api, onUnauthorized, draft.mode === 'custom');
+  const providers = useModelProviders(api, onUnauthorized, noop);
+  const choices = providerChoices(providers.rows, providers.loadFailed, draft.provider);
+  const blocked = choices.unusable && draft.mode === 'custom';
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     void retrieval.save(settingOf(draft));
@@ -188,19 +256,25 @@ function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
       <ModeGroup {...{ draft, patch }} deployment={status.deploymentModel} />
       {draft.mode === 'custom' && (
         <>
-          <ProviderSelect {...{ api, onUnauthorized, draft, patch }} />
-          <EmbeddingModelCombobox
-            id="search-memory-model"
-            provider={draft.provider}
-            value={draft.model}
-            models={catalog.models}
-            loading={catalog.loading}
-            degraded={catalog.degraded}
-            onChange={(model) => patch({ model })}
-          />
+          <ProviderSelect {...{ draft, patch, choices }} />
+          {draft.provider !== '' && (
+            <EmbeddingModelCombobox
+              id="search-memory-model"
+              provider={draft.provider}
+              unavailable={choices.unusable}
+              value={draft.model}
+              models={catalog.models}
+              loading={catalog.loading}
+              degraded={catalog.degraded}
+              onChange={(model) => patch({ model })}
+            />
+          )}
         </>
       )}
-      <SaveButton disabled={retrieval.saving || !complete(draft)} incomplete={!complete(draft)} />
+      <SaveButton
+        disabled={retrieval.saving || !complete(draft) || blocked}
+        hint={saveHint(complete(draft), blocked)}
+      />
     </form>
   );
 }

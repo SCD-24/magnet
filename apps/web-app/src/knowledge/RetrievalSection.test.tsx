@@ -1,69 +1,6 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, screen, within } from '@testing-library/react';
 import { ApiError } from '../api';
-import { RetrievalSection } from './RetrievalSection';
-import type { RetrievalStatus } from './knowledgeApi';
-
-const STATUS: RetrievalStatus = {
-  embedding: { embeddings: 'off', version: 0 },
-  deploymentModel: 'embed-small',
-  effectiveModel: null,
-  indexed: { memory: 3, history: 12, files: 4, skills: 2 },
-  pending: 5,
-  embedded: 0,
-};
-
-const PROVIDER = {
-  connected: true,
-  authKind: 'api_key',
-  keyHint: null,
-  status: 'active',
-  connectedAt: null,
-  hasApiKey: true,
-  hasSubscription: false,
-  authMode: 'api_key',
-  subscriptionAvailable: false,
-};
-
-function setup(status: RetrievalStatus | null = STATUS, extra: Record<string, unknown> = {}) {
-  const api = {
-    getRetrieval: jest.fn().mockResolvedValue(status),
-    putRetrieval: jest.fn().mockResolvedValue(status),
-    listEmbeddingModels: jest.fn().mockResolvedValue({
-      models: [
-        {
-          provider: 'openai',
-          model: 'text-embedding-3-small',
-          display_name: 'text-embedding-3-small',
-          context_length: 8191,
-        },
-        {
-          provider: 'openai',
-          model: 'text-embedding-3-large',
-          display_name: 'text-embedding-3-large',
-          context_length: 8191,
-        },
-        {
-          provider: 'openrouter',
-          model: 'qwen/qwen3-embedding-8b',
-          display_name: 'Qwen3 Embedding 8B',
-          context_length: 32768,
-          pricing: { input_per_million: 0.01, output_per_million: 0 },
-        },
-      ],
-    }),
-    listModelProviders: jest.fn().mockResolvedValue({
-      providers: [
-        { ...PROVIDER, provider: 'openai' },
-        { ...PROVIDER, provider: 'openrouter' },
-        { ...PROVIDER, provider: 'anthropic' },
-        { ...PROVIDER, provider: 'gemini', authKind: 'subscription', hasApiKey: false },
-      ],
-    }),
-    ...extra,
-  };
-  render(<RetrievalSection api={api as never} onUnauthorized={jest.fn()} />);
-  return api;
-}
+import { PROVIDER, STATUS, setup } from './retrievalTestKit';
 
 const radio = (name: RegExp) => screen.getByRole('radio', { name });
 const save = () => screen.getByRole('button', { name: 'Save' });
@@ -124,11 +61,12 @@ describe('RetrievalSection', () => {
     expect(save()).toBeDisabled();
     expect(save()).toHaveAccessibleDescription('Enter a provider and a model to save.');
     const provider = await screen.findByRole('combobox', { name: 'Provider' });
-    const model = screen.getByRole('combobox', { name: 'Model' });
-    expect(model).toBeDisabled();
-    expect(screen.queryByRole('option', { name: 'anthropic' })).toBeNull();
-    expect(screen.queryByRole('option', { name: 'gemini' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Anthropic' })).toBeNull();
+    expect(screen.queryByRole('option', { name: 'Google Gemini' })).toBeNull();
+    expect(screen.getByRole('option', { name: 'OpenAI' })).toHaveValue('openai');
     fireEvent.change(provider, { target: { value: 'openai' } });
+    const model = screen.getByRole('combobox', { name: 'Model' });
     expect(model).toBeEnabled();
     expect(save()).toBeDisabled();
     fireEvent.change(model, { target: { value: ' e1 ' } });
@@ -155,6 +93,7 @@ describe('RetrievalSection', () => {
     expect(screen.queryByRole('option', { name: /Qwen3/ })).toBeNull();
 
     fireEvent.change(model, { target: { value: 'large' } });
+    fireEvent.keyDown(model, { key: 'ArrowDown' });
     fireEvent.keyDown(model, { key: 'Enter' });
     expect(model).toHaveValue('text-embedding-3-large');
 
@@ -183,27 +122,65 @@ describe('RetrievalSection', () => {
       }),
     });
     fireEvent.click(await screen.findByRole('radio', { name: 'My own model' }));
+    const hint = await screen.findByText(
+      /Embeddings need an API key\. Your OpenAI connection uses/,
+    );
+    expect(hint).toHaveTextContent(
+      'Embeddings need an API key. Your OpenAI connection uses a subscription. Add an API key in Model providers.',
+    );
+    expect(within(hint).getByRole('link', { name: 'Model providers' })).toHaveAttribute(
+      'href',
+      '#model-providers',
+    );
+    expect(screen.queryByRole('combobox', { name: 'Model' })).toBeNull();
+  });
+
+  it('names every embedding provider when none is connected', async () => {
+    setup(STATUS, {
+      listModelProviders: jest.fn().mockResolvedValue({
+        providers: [{ ...PROVIDER, provider: 'anthropic' }],
+      }),
+    });
+    fireEvent.click(await screen.findByRole('radio', { name: 'My own model' }));
     expect(
-      await screen.findByText(/Embeddings require an API key on OpenAI, OpenRouter, or Gemini/),
+      await screen.findByText(
+        /No provider is ready\. Add an API key for OpenAI, OpenRouter or Google Gemini in/,
+      ),
     ).toBeInTheDocument();
   });
 
-  it('falls back to common models when the live catalog returns degraded empty', async () => {
-    setup(STATUS, {
-      listEmbeddingModels: jest.fn().mockResolvedValue({ models: [], degraded: true }),
-    });
+  it('says so when the providers cannot be loaded', async () => {
+    setup(STATUS, { listModelProviders: jest.fn().mockRejectedValue(new Error('down')) });
     fireEvent.click(await screen.findByRole('radio', { name: 'My own model' }));
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Provider' }), {
-      target: { value: 'openai' },
+    expect(
+      await screen.findByText('Could not load your providers. Try again later.'),
+    ).toBeInTheDocument();
+  });
+
+  it('flags a saved provider that is no longer connected with an API key', async () => {
+    setup({
+      ...STATUS,
+      embedding: {
+        embeddings: 'custom',
+        provider: 'gemini',
+        model: 'gemini-embedding-001',
+        version: 3,
+      },
     });
-    const model = screen.getByRole('combobox', { name: 'Model' });
-    fireEvent.focus(model);
-    expect(
-      await screen.findByRole('option', { name: /text-embedding-3-small/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText('Showing common models — live provider list unavailable.'),
-    ).toBeInTheDocument();
+    const provider = await screen.findByRole('combobox', { name: 'Provider' });
+    await screen.findByText(/Google Gemini is not connected with an API key/);
+    expect(provider).toHaveAttribute('aria-invalid', 'true');
+    expect(provider).toHaveAttribute('aria-describedby', 'search-memory-provider-hint');
+    expect(document.getElementById('search-memory-provider-hint')).toHaveTextContent(
+      'Google Gemini is not connected with an API key. Add one in Model providers, or choose another provider.',
+    );
+    expect(screen.getByRole('combobox', { name: 'Model' })).toBeDisabled();
+    expect(screen.queryByText(/Showing common models/)).toBeNull();
+    expect(save()).toBeDisabled();
+    expect(save()).toHaveAccessibleDescription('Choose a connected provider to save.');
+    fireEvent.change(provider, { target: { value: 'openai' } });
+    expect(provider).not.toHaveAttribute('aria-invalid');
+    expect(screen.getByRole('combobox', { name: 'Model' })).toBeEnabled();
   });
 
   it('reloads and says so when the setting changed elsewhere', async () => {
