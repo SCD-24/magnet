@@ -19,7 +19,11 @@ interface Held {
   state: DecisionsState;
 }
 
-export function useDecisions(api: Api, threadId: string | undefined): DecisionsHandle {
+export function useDecisions(
+  api: Api,
+  threadId: string | undefined,
+  working = false,
+): DecisionsHandle {
   const [held, setHeld] = useState<Held>({ threadId, state: EMPTY });
   const latest = useRef(0);
   const reload = useCallback(async (): Promise<boolean> => {
@@ -48,6 +52,11 @@ export function useDecisions(api: Api, threadId: string | undefined): DecisionsH
       latest.current += 1;
     };
   }, [reload]);
+  const wasWorking = useRef(false);
+  useEffect(() => {
+    if (wasWorking.current && !working) void reload();
+    wasWorking.current = working;
+  }, [working, reload]);
   const state = held.threadId === threadId ? held.state : EMPTY;
   return { ...state, reload };
 }

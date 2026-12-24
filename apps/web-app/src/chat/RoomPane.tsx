@@ -245,6 +245,7 @@ function RoomBody(props: ConversationProps & BodyParts & { failedAddId?: string 
       <ThreadMetaBar
         {...{ api: props.api, agents: props.agents, scope: 'room', threadId: chat.threadId }}
         goal={meta.state?.goal}
+        working={chat.state.working}
       />
       <RoomThreadWithSubAgents
         {...props}

@@ -23,6 +23,12 @@ export function whenOf(iso: string): string | undefined {
   return date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+export function fullWhenOf(iso: string): string | undefined {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return undefined;
+  return date.toLocaleString(undefined, { dateStyle: 'long', timeStyle: 'long' });
+}
+
 function Globe() {
   return (
     <svg className="decision-glyph" width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
@@ -41,7 +47,7 @@ function Meta({ decision, agents }: { decision: ThreadDecision; agents: Agent[] 
       {label !== undefined && (
         <>
           <span aria-hidden="true"> · </span>
-          <time dateTime={decision.createdAt} title={decision.createdAt}>
+          <time dateTime={decision.createdAt} title={fullWhenOf(decision.createdAt)}>
             {label}
           </time>
         </>

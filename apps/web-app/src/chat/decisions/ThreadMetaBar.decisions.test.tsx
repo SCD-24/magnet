@@ -5,6 +5,7 @@ import {
   CAP_TEXT,
   EMPTY_TEXT,
   GONE_AUTHOR_TEXT,
+  HELP_TEXT,
   LOADING_TEXT,
   LOAD_FAILED_TEXT,
   PILL_NOTE,
@@ -263,5 +264,83 @@ describe('decisions states', () => {
       <ThreadMetaBar api={{} as Api} agents={[]} scope="chat" threadId="T1" />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe('decisions review fixes', () => {
+  it('shows a busy loading status while Try again runs, then the alert again on a second failure', async () => {
+    const { getThreadDecisions } = setup(() => Promise.reject(new Error('boom')));
+    fireEvent.click(await screen.findByRole('button', { name: 'Decisions' }));
+    await screen.findByRole('alert');
+    let fail: (e: Error) => void = () => undefined;
+    getThreadDecisions.mockImplementation(() => new Promise((_, r) => (fail = r)));
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const panel = screen.getByRole('region', { name: 'Decisions' });
+    expect(panel).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByRole('status')).toHaveTextContent(LOADING_TEXT);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await act(async () => fail(new Error('still down')));
+    expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_FAILED_TEXT);
+    expect(panel).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('refetches when an agent turn finishes, so the first record shows the chip', async () => {
+    let rows: Row[] = [];
+    const getThreadDecisions = jest.fn(() => loaded(...rows));
+    const api = { threads: { getThreadDecisions } } as unknown as Api;
+    const props = { api, agents: [DEV], scope: 'chat' as const, threadId: 'T1' };
+    const { rerender } = render(<ThreadMetaBar {...props} working />);
+    await act(async () => undefined);
+    expect(screen.queryByRole('button')).toBeNull();
+    rows = [row()];
+    rerender(<ThreadMetaBar {...props} working />);
+    expect(getThreadDecisions).toHaveBeenCalledTimes(1);
+    rerender(<ThreadMetaBar {...props} working={false} />);
+    expect(await screen.findByRole('button', { name: 'Decisions 1' })).toBeInTheDocument();
+    expect(getThreadDecisions).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts the pill explanation directly under the help line', async () => {
+    setup(() => loaded(row({ tainted: true })));
+    await open();
+    const note = screen.getByText(PILL_NOTE);
+    expect(note.previousElementSibling).toHaveTextContent(HELP_TEXT);
+    expect(note.nextElementSibling).toHaveClass('decision-list');
+  });
+
+  it('gives the time a readable full date in its title', async () => {
+    setup(() => loaded(row()));
+    await open();
+    const title = document.querySelector('time')?.getAttribute('title') ?? '';
+    expect(title).not.toBe(AT);
+    expect(title).toMatch(/2026/);
+    expect(title).toMatch(/December|2026/);
+  });
+
+  it('says it could not refresh when the held list is empty', async () => {
+    const { getThreadDecisions } = setup(() => loaded(row()));
+    await open();
+    getThreadDecisions.mockImplementation(() => loaded());
+    fireEvent.click(chip());
+    fireEvent.click(chip());
+    await screen.findByText(EMPTY_TEXT);
+    getThreadDecisions.mockImplementation(() => Promise.reject(new Error('down')));
+    fireEvent.click(chip());
+    fireEvent.click(chip());
+    expect(await screen.findByRole('status')).toHaveTextContent(/^Could not refresh/);
+    expect(screen.getByText(EMPTY_TEXT)).toBeInTheDocument();
+  });
+
+  it('keeps the chip and its focus when Escape closes an empty panel', async () => {
+    const { getThreadDecisions } = setup(() => loaded(row()));
+    await open();
+    getThreadDecisions.mockImplementation(() => loaded());
+    fireEvent.click(chip());
+    fireEvent.click(chip());
+    const empty = await screen.findByText(EMPTY_TEXT);
+    fireEvent.keyDown(empty, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Decisions' })).toBeNull();
+    expect(chip()).toHaveFocus();
   });
 });

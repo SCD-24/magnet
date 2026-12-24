@@ -22,6 +22,7 @@ interface PanelProps {
   state: DecisionsState;
   agents: Agent[];
   scope: DecisionsScope;
+  retrying: boolean;
   onRetry: () => void;
 }
 
@@ -56,15 +57,16 @@ function List({ items, agents }: { items: ThreadDecision[]; agents: Agent[] }) {
   );
 }
 
-function Body({ state, agents, onRetry }: Omit<PanelProps, 'scope'>) {
+function Body({ state, agents, retrying, onRetry }: Omit<PanelProps, 'scope'>) {
   const { decisions, failed, fetchedAt } = state;
   if (decisions === null) {
-    if (failed) return <LoadError retry={onRetry} />;
+    if (failed && !retrying) return <LoadError retry={onRetry} />;
     return <p role="status">{LOADING_TEXT}</p>;
   }
   if (decisions.length === 0) {
     return (
       <>
+        {failed && <Stale at={fetchedAt} />}
         <p>{EMPTY_TEXT}</p>
         <p className="decision-help">{EMPTY_HELP}</p>
       </>
@@ -75,23 +77,31 @@ function Body({ state, agents, onRetry }: Omit<PanelProps, 'scope'>) {
       {failed && <Stale at={fetchedAt} />}
       {decisions.length >= DECISIONS_CAP && <p className="decision-help">{CAP_TEXT}</p>}
       <List items={decisions} agents={agents} />
-      {decisions.some((d) => d.tainted !== false) && <p className="decision-help">{PILL_NOTE}</p>}
     </>
   );
 }
 
 export const DecisionsPanel = forwardRef<HTMLHeadingElement, PanelProps>(function DecisionsPanel(
-  { state, agents, scope, onRetry },
+  { state, agents, scope, retrying, onRetry },
   heading,
 ) {
   return (
-    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be keyboard focusable
-    <section id={PANEL_ID} className="decisions-panel" aria-label="Decisions" tabIndex={0}>
+    <section
+      id={PANEL_ID}
+      className="decisions-panel"
+      aria-label="Decisions"
+      aria-busy={retrying}
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a scrollable region must be keyboard focusable
+      tabIndex={0}
+    >
       <h3 className="decisions-title" tabIndex={-1} ref={heading}>
         {panelTitle(scope)}
       </h3>
       <p className="decision-help">{HELP_TEXT}</p>
-      <Body state={state} agents={agents} onRetry={onRetry} />
+      {state.decisions?.some((d) => d.tainted !== false) === true && (
+        <p className="decision-help">{PILL_NOTE}</p>
+      )}
+      <Body state={state} agents={agents} retrying={retrying} onRetry={onRetry} />
     </section>
   );
 });

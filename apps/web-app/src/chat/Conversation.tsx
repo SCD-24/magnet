@@ -333,7 +333,14 @@ function ConversationBody(props: BodyProps) {
   return (
     <>
       <ThreadMetaBar
-        {...{ api, agents, scope: 'chat', threadId: chat.threadId, goal: meta.state?.goal }}
+        {...{
+          api,
+          agents,
+          scope: 'chat',
+          threadId: chat.threadId,
+          goal: meta.state?.goal,
+          working: chat.state.working,
+        }}
       />
       <ForkActionProvider forkAt={commandRunner(commands.host, 'fork')}>
         <SubAgentSignals state={chat.state}>

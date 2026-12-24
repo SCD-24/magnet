@@ -11,26 +11,39 @@ export interface DecisionsProps {
   agents: Agent[];
   scope: DecisionsScope;
   goal?: string | null | undefined;
+  working?: boolean | undefined;
 }
 
-export function useDecisionsView({ api, threadId, agents, scope }: Omit<DecisionsProps, 'goal'>) {
-  const data = useDecisions(api, threadId);
+export function useDecisionsView({
+  api,
+  threadId,
+  agents,
+  scope,
+  working,
+}: Omit<DecisionsProps, 'goal'>) {
+  const data = useDecisions(api, threadId, working === true);
   const [open, setOpen] = useState(false);
+  const [kept, setKept] = useState(false);
+  const [retrying, setRetrying] = useState(false);
   const chip = useRef<HTMLButtonElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
-  const retried = useRef(false);
-  useEffect(() => setOpen(false), [threadId]);
+  useEffect(() => {
+    setOpen(false);
+    setKept(false);
+    setRetrying(false);
+  }, [threadId]);
   const count = data.decisions === null ? 0 : data.decisions.length;
-  const shown = count > 0 || data.failed || open;
+  const shown = count > 0 || data.failed || open || kept;
   const toggle = (): void => {
     if (!open) void data.reload();
     setOpen(!open);
+    setKept(true);
   };
   const retry = (): void => {
-    retried.current = true;
-    void data.reload().then((ok) => {
-      if (ok && retried.current) heading.current?.focus();
-      retried.current = false;
+    setRetrying(true);
+    heading.current?.focus();
+    void data.reload().then(() => {
+      setRetrying(false);
     });
   };
   const close = (event: KeyboardEvent): void => {
@@ -48,7 +61,14 @@ export function useDecisionsView({ api, threadId, agents, scope }: Omit<Decision
     />
   ) : null;
   const panel = open ? (
-    <DecisionsPanel ref={heading} state={data} agents={agents} scope={scope} onRetry={retry} />
+    <DecisionsPanel
+      ref={heading}
+      state={data}
+      agents={agents}
+      scope={scope}
+      retrying={retrying}
+      onRetry={retry}
+    />
   ) : null;
   return { chipNode, panel, close };
 }
