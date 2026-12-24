@@ -25,7 +25,8 @@ import {
 } from './threadStore.js';
 
 const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
-const THREAD_ROUTE = /^\/v1\/threads\/([^/:]+)(\/state|\/events|\/context|:fork|:compact)?$/;
+const THREAD_ROUTE =
+  /^\/v1\/threads\/([^/:]+)(\/state|\/events|\/context|\/decisions|:fork|:compact)?$/;
 const CONTEXT_WINDOW = 200_000;
 const INPUT_TOKENS = 50_000;
 
@@ -125,6 +126,10 @@ const WRITES: Readonly<Record<string, (call: Call) => Promise<void>>> = {
 
 function threadRoute(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   const [, id = '', suffix = ''] = THREAD_ROUTE.exec(url.pathname) ?? [];
+  if (req.method === 'GET' && suffix === '/decisions') {
+    sendJson(res, STATUS_OK, { decisions: [] });
+    return true;
+  }
   const thread = threadOf(decodeURIComponent(id));
   if (!thread) return false;
   const call = { req, res, url, thread };

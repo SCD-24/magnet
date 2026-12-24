@@ -3,12 +3,18 @@ import {
   ForkThreadResponse,
   PatchThread,
   ThreadContextUsage,
+  ThreadDecision,
   ThreadState,
 } from '@magnet/api-contract';
 import { z } from 'zod';
 import { ApiError, send, type ApiConfig } from '../api';
 
 const HTTP_CONFLICT = 409;
+
+const ReadDecisions = z.object({
+  decisions: z.array(ThreadDecision.extend({ tainted: z.boolean().catch(true) })),
+});
+type ReadDecisions = z.infer<typeof ReadDecisions>;
 
 export const CompactAccepted = z.object({
   threadId: z.string().min(1),
@@ -34,6 +40,7 @@ export interface ThreadsApi {
   forkThread(threadId: string, input: ForkThread): Promise<ForkThreadResponse>;
   compactThread(threadId: string, agentId?: string): Promise<CompactAccepted>;
   getThreadContext(threadId: string): Promise<ThreadContextUsage>;
+  getThreadDecisions(threadId: string): Promise<ReadDecisions>;
 }
 
 function asStateConflict(err: unknown): unknown {
@@ -81,5 +88,7 @@ export function threadsApi(config: ApiConfig): ThreadsApi {
       ThreadContextUsage.parse(
         await send<unknown>(config, threadUrl(config, threadId, '/context')),
       ),
+    getThreadDecisions: async (threadId) =>
+      ReadDecisions.parse(await send<unknown>(config, threadUrl(config, threadId, '/decisions'))),
   };
 }

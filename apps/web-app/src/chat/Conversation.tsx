@@ -27,7 +27,7 @@ import { PaneCommandExtras, useChatCommands, type PaneCommands } from './command
 import { commandRunner } from './commands/commandRunner';
 import type { Turn } from './chatTypes';
 import { ForkActionProvider } from './forkAction';
-import { ArchivedChatNotice, GoalChip } from './ThreadMetaBar';
+import { ArchivedChatNotice, ThreadMetaBar } from './ThreadMetaBar';
 import { ProviderGateNotice, ProviderSetupCard } from '../onboarding/ProviderSetupCard';
 import { useProviderGate, type ProviderGate } from '../onboarding/providerGate';
 import { archivedChatProps, archivedProps, providerLockProps } from './composerLock';
@@ -329,9 +329,19 @@ function threadPropsOf({ conversation, parts }: BodyProps): ConversationThreadPr
 
 function ConversationBody(props: BodyProps) {
   const { chat, commands, meta } = props.parts;
+  const { agents, api } = props.conversation;
   return (
     <>
-      <GoalChip goal={meta.state?.goal} />
+      <ThreadMetaBar
+        {...{
+          api,
+          agents,
+          scope: 'chat',
+          threadId: chat.threadId,
+          goal: meta.state?.goal,
+          working: chat.state.working,
+        }}
+      />
       <ForkActionProvider forkAt={commandRunner(commands.host, 'fork')}>
         <SubAgentSignals state={chat.state}>
           <ConversationThread {...threadPropsOf(props)} />

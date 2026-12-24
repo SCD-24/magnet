@@ -334,6 +334,7 @@ describe('main entry is browser-safe', () => {
       'DECISION_DESTINATION',
       'DECISION_TEXT_MAX',
       'DECISION_THREAD_MAX',
+      'THREAD_DECISIONS_MAX',
       'ROOMS_READ_DEFAULT_LIMIT',
       'ROOMS_READ_MAX_LIMIT',
       'ROOMS_POST_MAX_CHARS',
