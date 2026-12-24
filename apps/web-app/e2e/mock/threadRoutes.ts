@@ -115,7 +115,6 @@ function usage({ state }: MockThread): unknown {
 const READS: Readonly<Record<string, (call: Call) => unknown>> = {
   '/state': ({ thread }) => thread.state,
   '/context': ({ thread }) => usage(thread),
-  '/decisions': () => ({ decisions: [] }),
   '/events': ({ thread, url }) => historyBody(thread.events, url),
 };
 
@@ -127,6 +126,10 @@ const WRITES: Readonly<Record<string, (call: Call) => Promise<void>>> = {
 
 function threadRoute(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
   const [, id = '', suffix = ''] = THREAD_ROUTE.exec(url.pathname) ?? [];
+  if (req.method === 'GET' && suffix === '/decisions') {
+    sendJson(res, STATUS_OK, { decisions: [] });
+    return true;
+  }
   const thread = threadOf(decodeURIComponent(id));
   if (!thread) return false;
   const call = { req, res, url, thread };
