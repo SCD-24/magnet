@@ -34,6 +34,58 @@ test.describe('Search and memory, and pinned knowledge', () => {
     await expect(section.getByRole('radio', { name: DEPLOYMENT_OPTION })).toBeChecked();
   });
 
+  test('choosing a provider lists live embedding models in a searchable picker', async ({
+    page,
+    request,
+  }) => {
+    const providerRow = (provider: string, authKind = 'api_key') => ({
+      provider,
+      connected: true,
+      authKind,
+      keyHint: '1234',
+      status: 'active',
+      connectedAt: '2026-01-01T00:00:00Z',
+      hasApiKey: authKind === 'api_key',
+      hasSubscription: authKind === 'subscription',
+      authMode: authKind,
+      subscriptionAvailable: false,
+    });
+    await request.post(`${MOCK_URL}/__mock/web-search`, {
+      data: {
+        providers: [
+          providerRow('openai'),
+          providerRow('openrouter'),
+          providerRow('anthropic'),
+          providerRow('gemini', 'subscription'),
+        ],
+      },
+    });
+    await signIn(page);
+    await openSettingsPage(page, 'Account', 'account');
+    const section = page.locator('#search-memory');
+    await section.getByRole('radio', { name: 'My own model' }).check();
+    const providerSelect = section.getByRole('combobox', { name: 'Provider' });
+    await expect(providerSelect.locator('option')).toHaveText([
+      'Choose a provider',
+      'openai',
+      'openrouter',
+    ]);
+    await providerSelect.selectOption('openrouter');
+    const modelInput = section.getByRole('combobox', { name: 'Model' });
+    await modelInput.click();
+    await expect(section.getByRole('option', { name: /Qwen3 Embedding 8B/ })).toBeVisible();
+    await modelInput.fill('qwen');
+    await section.getByRole('option', { name: /Qwen3 Embedding 8B/ }).click();
+    await expect(modelInput).toHaveValue('qwen/qwen3-embedding-8b');
+    await section.getByRole('button', { name: 'Save' }).click();
+    await expect(section.getByRole('status')).toHaveText('Saved.');
+    await page.reload();
+    await expect(section.getByRole('radio', { name: 'My own model' })).toBeChecked();
+    await expect(section.getByRole('combobox', { name: 'Model' })).toHaveValue(
+      'qwen/qwen3-embedding-8b',
+    );
+  });
+
   test('a typed pin is added, trusted and removed in the agent panel', async ({ page }) => {
     await signIn(page);
     await page.locator('.chat-header-toggle').click();

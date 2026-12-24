@@ -28,6 +28,7 @@ import type { Attempt } from './failover.js';
 import { createIntentJudge } from './intent-judge.js';
 import { supportsImageInput } from './image-support.js';
 import { createListDecisionModels } from './list-decision-models.js';
+import { createListEmbeddingModels } from './list-embedding-models.js';
 import { createListModels } from './list-models.js';
 import { createResolveModel } from './resolve-model.js';
 import { createRouteModel } from './route-model.js';
@@ -277,6 +278,10 @@ export function registerModelGateway(router: ConnectRouter, deps: GenerateDeps):
     resolveModel: callerGuarded(allowed.resolveModel, createResolveModel(deps)),
     routeModel: callerGuarded(allowed.routeModel, createRouteModel(deps)),
     listDecisionModels: callerGuarded(allowed.listDecisionModels, createListDecisionModels(deps)),
+    listEmbeddingModels: callerGuarded(
+      allowed.listEmbeddingModels,
+      createListEmbeddingModels(deps),
+    ),
   });
   router.service(IntentJudge, { judge: callerGuarded(allowed.judge, createIntentJudge(deps)) });
   router.service(ProviderConnections, createProviderConnections(deps));

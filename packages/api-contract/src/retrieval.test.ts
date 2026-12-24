@@ -5,7 +5,10 @@ import * as pins from './retrieval-pins.js';
 import {
   CreatePin,
   EMBEDDINGS_DEFAULT,
+  EMBEDDING_PROVIDERS,
+  EmbeddingModelOption,
   EmbeddingSetting,
+  ListEmbeddingModelsResponse,
   PIN_MAX_CHARS_EACH,
   PIN_MAX_CHARS_TOTAL,
   PIN_MAX_DOCS,
@@ -124,5 +127,27 @@ describe('retrieval status', () => {
     expect(PutRetrieval.safeParse({ setting: { embeddings: 'off' }, version: 0 }).success).toBe(
       true,
     );
+  });
+});
+
+describe('embedding models catalog', () => {
+  it('lists the embedding-capable providers and parses catalog responses', () => {
+    expect(EMBEDDING_PROVIDERS).toEqual(['openai', 'openrouter', 'gemini']);
+    const parsed = ListEmbeddingModelsResponse.parse({
+      models: [
+        {
+          provider: 'openai',
+          model: 'text-embedding-3-small',
+          display_name: 'text-embedding-3-small',
+          context_length: 8191,
+          pricing: { input_per_million: 0.02, output_per_million: 0 },
+        },
+      ],
+      degraded: false,
+    });
+    expect(parsed.models).toHaveLength(1);
+    expect(
+      EmbeddingModelOption.safeParse({ provider: '', model: 'm', display_name: 'm' }).success,
+    ).toBe(false);
   });
 });

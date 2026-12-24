@@ -8,6 +8,7 @@ import {
   type AgentPin,
   type AgentPins,
   type EmbeddingSetting,
+  type ListEmbeddingModelsResponse,
   type RetrievalStatus,
 } from '@magnet/api-contract/retrieval';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -44,6 +45,45 @@ function initial(): State {
 }
 
 let state = initial();
+
+export function getEmbeddingCatalog(): ListEmbeddingModelsResponse {
+  return {
+    models: [
+      {
+        provider: 'openai',
+        model: 'text-embedding-3-small',
+        display_name: 'text-embedding-3-small',
+        context_length: 8191,
+      },
+      {
+        provider: 'openai',
+        model: 'text-embedding-3-large',
+        display_name: 'text-embedding-3-large',
+        context_length: 8191,
+      },
+      {
+        provider: 'openrouter',
+        model: 'openai/text-embedding-3-small',
+        display_name: 'OpenAI: Text Embedding 3 Small',
+        context_length: 8191,
+        pricing: { input_per_million: 0.02, output_per_million: 0 },
+      },
+      {
+        provider: 'openrouter',
+        model: 'qwen/qwen3-embedding-8b',
+        display_name: 'Qwen3 Embedding 8B',
+        context_length: 32768,
+        pricing: { input_per_million: 0.01, output_per_million: 0 },
+      },
+      {
+        provider: 'gemini',
+        model: 'gemini-embedding-001',
+        display_name: 'Gemini Embedding 001',
+        context_length: 2048,
+      },
+    ],
+  };
+}
 
 export function setKnowledge(on: boolean): void {
   state = { ...initial(), on };

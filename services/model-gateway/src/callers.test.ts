@@ -13,7 +13,12 @@ const ID = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 
 type Handler = (req: object, ctx: HandlerContext) => Promise<unknown>;
 type Impl = Record<
-  'generate' | 'listModels' | 'resolveModel' | 'routeModel' | 'listDecisionModels',
+  | 'generate'
+  | 'listModels'
+  | 'resolveModel'
+  | 'routeModel'
+  | 'listDecisionModels'
+  | 'listEmbeddingModels',
   Handler
 >;
 
@@ -117,6 +122,7 @@ describe('MODEL_GATEWAY_CALLERS', () => {
     expect(MODEL_GATEWAY_CALLERS.userSecrets).toEqual([spiffeId('platform-api')]);
     expect(MODEL_GATEWAY_CALLERS.routeModel).toEqual([spiffeId('agent-runtime')]);
     expect(MODEL_GATEWAY_CALLERS.listDecisionModels).toEqual([spiffeId('platform-api')]);
+    expect(MODEL_GATEWAY_CALLERS.listEmbeddingModels).toEqual([spiffeId('platform-api')]);
     expect(MODEL_GATEWAY_CALLERS.embed).toEqual([spiffeId('memory-engine')]);
   });
 });
@@ -158,6 +164,15 @@ describe('ModelGateway caller allowlist', () => {
     await expect(h.listDecisionModels(listReq, ctxFor('platform-api'))).resolves.toBeDefined();
     for (const peer of ['agent-runtime', 'agent-worker']) {
       const res = h.listDecisionModels(listReq, ctxFor(peer));
+      expect(await codeOf(res)).toBe(Code.PermissionDenied);
+    }
+  });
+
+  it('ListEmbeddingModels is allowed for platform-api only', async () => {
+    const { h } = setup();
+    await expect(h.listEmbeddingModels(listReq, ctxFor('platform-api'))).resolves.toBeDefined();
+    for (const peer of ['agent-runtime', 'agent-worker', 'memory-engine']) {
+      const res = h.listEmbeddingModels(listReq, ctxFor(peer));
       expect(await codeOf(res)).toBe(Code.PermissionDenied);
     }
   });

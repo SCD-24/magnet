@@ -1,8 +1,11 @@
 import type { FormEvent } from 'react';
-import type { Api } from '../api';
+import type { Api, ModelProviderStatus } from '../api';
 import { usePatchState } from '../settings/usePatchState';
 import { useModelProviders } from '../settings/useModelProviders';
+import { EmbeddingModelCombobox } from './EmbeddingModelCombobox';
+import { isEmbeddingProvider } from './embeddingModelsModel';
 import type { PutEmbeddingSetting, RetrievalStatus } from './knowledgeApi';
+import { useEmbeddingModels } from './useEmbeddingModels';
 import { useRetrieval, type Retrieval } from './useRetrieval';
 
 const noop = (): void => undefined;
@@ -83,14 +86,37 @@ interface DraftProps {
   patch: PatchDraft;
 }
 
+function providerHint(rows: ModelProviderStatus[] | null, eligibleCount: number): string | null {
+  if (rows === null || eligibleCount > 0) return null;
+  const subOnly = rows.some(
+    (r) => r.connected && isEmbeddingProvider(r.provider) && r.authKind !== 'api_key',
+  );
+  if (subOnly) {
+    return 'Embeddings require an API key on OpenAI, OpenRouter, or Gemini. Switch to an API key or connect one in Connections.';
+  }
+  return 'Connect an OpenAI, OpenRouter, or Gemini API key in Connections to choose an embedding model.';
+}
+
 function ProviderSelect({ api, onUnauthorized, draft, patch }: DraftProps & ApiProps) {
   const providers = useModelProviders(api, onUnauthorized, noop);
-  const names: string[] = (providers.rows ?? []).filter((r) => r.connected).map((r) => r.provider);
+  const eligible = (providers.rows ?? [])
+    .filter((r) => r.connected && r.authKind === 'api_key' && isEmbeddingProvider(r.provider))
+    .map((r) => r.provider);
+  const names: string[] = [...eligible];
   if (draft.provider !== '' && !names.includes(draft.provider)) names.push(draft.provider);
+  const hint = providerHint(providers.rows, eligible.length);
+  const onChangeProvider = (next: string): void => {
+    patch(next === draft.provider ? { provider: next } : { provider: next, model: '' });
+  };
   return (
-    <label className="field">
-      Provider
-      <select value={draft.provider} onChange={(event) => patch({ provider: event.target.value })}>
+    <div className="field">
+      <label htmlFor="search-memory-provider">Provider</label>
+      <select
+        id="search-memory-provider"
+        value={draft.provider}
+        aria-describedby={hint !== null ? 'search-memory-provider-hint' : undefined}
+        onChange={(event) => onChangeProvider(event.target.value)}
+      >
         <option value="">Choose a provider</option>
         {names.map((name) => (
           <option key={name} value={name}>
@@ -98,21 +124,12 @@ function ProviderSelect({ api, onUnauthorized, draft, patch }: DraftProps & ApiP
           </option>
         ))}
       </select>
-    </label>
-  );
-}
-
-function ModelField({ draft, patch }: DraftProps) {
-  return (
-    <label className="field">
-      Model
-      <input
-        type="text"
-        value={draft.model}
-        autoComplete="off"
-        onChange={(event) => patch({ model: event.target.value })}
-      />
-    </label>
+      {hint !== null && (
+        <p id="search-memory-provider-hint" className="settings-help">
+          {hint}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -161,6 +178,7 @@ function SaveButton({ disabled, incomplete }: SaveButtonProps) {
 
 function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
   const [draft, patch] = usePatchState<Draft>(draftOf(status));
+  const catalog = useEmbeddingModels(api, onUnauthorized, draft.mode === 'custom');
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     void retrieval.save(settingOf(draft));
@@ -171,7 +189,15 @@ function Choices({ api, onUnauthorized, status, retrieval }: FormProps) {
       {draft.mode === 'custom' && (
         <>
           <ProviderSelect {...{ api, onUnauthorized, draft, patch }} />
-          <ModelField {...{ draft, patch }} />
+          <EmbeddingModelCombobox
+            id="search-memory-model"
+            provider={draft.provider}
+            value={draft.model}
+            models={catalog.models}
+            loading={catalog.loading}
+            degraded={catalog.degraded}
+            onChange={(model) => patch({ model })}
+          />
         </>
       )}
       <SaveButton disabled={retrieval.saving || !complete(draft)} incomplete={!complete(draft)} />

@@ -1,6 +1,11 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentTemplateList } from '@magnet/api-contract/agent-templates';
-import { AgentPin, AgentPins, RetrievalStatus } from '@magnet/api-contract/retrieval';
+import {
+  AgentPin,
+  AgentPins,
+  ListEmbeddingModelsResponse,
+  RetrievalStatus,
+} from '@magnet/api-contract/retrieval';
 import { AgentSkillList, Skill, SkillList } from '@magnet/api-contract/skills';
 import { AgentSetupState, SetupItem, SetupList, SetupPreview } from '@magnet/api-contract/setups';
 import { PlanChecksView, PlanDetail, PlanList } from '@magnet/api-contract/plan-view';
@@ -14,7 +19,12 @@ import { OPEN_PLAN_ID, handlePlans, resetPlans, seedPlans } from '../../e2e/mock
 import { handleSecrets, resetSecrets, seedPendingSecret } from '../../e2e/mock/secrets.js';
 import { handleRoutines, resetRoutines } from '../../e2e/mock/routines.js';
 import { handleSetups, resetSetups } from '../../e2e/mock/setups.js';
-import { handleKnowledge, resetKnowledge, setKnowledge } from '../../e2e/mock/knowledge.js';
+import {
+  getEmbeddingCatalog,
+  handleKnowledge,
+  resetKnowledge,
+  setKnowledge,
+} from '../../e2e/mock/knowledge.js';
 import { handleSkills, resetSkills } from '../../e2e/mock/skills.js';
 import { RoomDetail, RoomsPage } from '../roomsApi';
 import { RoutineRunsPage, RoutinesPage } from '../routinesApi';
@@ -327,6 +337,10 @@ describe('e2e mock server matches the web app schemas', () => {
 
       it('GET /v1/me/retrieval matches RetrievalStatus', () => {
         expectValid(handleKnowledge, '/v1/me/retrieval', RetrievalStatus);
+      });
+
+      it('GET /v1/embedding-models matches ListEmbeddingModelsResponse', () => {
+        expect(() => ListEmbeddingModelsResponse.parse(getEmbeddingCatalog())).not.toThrow();
       });
 
       it('PUT /v1/me/retrieval answers the status with the setting at the next version', async () => {

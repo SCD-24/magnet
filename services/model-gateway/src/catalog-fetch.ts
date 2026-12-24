@@ -18,10 +18,10 @@ const ANTHROPIC_PAGE_LIMIT = 1000;
 const ANTHROPIC_MAX_PAGES = 20;
 const TOKENS_PER_MILLION = 1_000_000;
 const PRECISION = 12;
-const GEMINI_DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
-const GEMINI_MODEL_PREFIX = 'models/';
-const GEMINI_NATIVE_PAGE_SIZE = 200;
-const GEMINI_NATIVE_MAX_PAGES = 5;
+export const GEMINI_DEFAULT_BASE = 'https://generativelanguage.googleapis.com/v1beta/openai';
+export const GEMINI_MODEL_PREFIX = 'models/';
+export const GEMINI_NATIVE_PAGE_SIZE = 200;
+export const GEMINI_NATIVE_MAX_PAGES = 5;
 const NON_CHAT = /embedding|tts|whisper|dall-e|moderation|image|audio|realtime|transcribe/i;
 
 export class CatalogFetchError extends Error {
@@ -30,19 +30,21 @@ export class CatalogFetchError extends Error {
   }
 }
 
-type Json = Record<string, unknown>;
+export type Json = Record<string, unknown>;
 
-const isObj = (v: unknown): v is Json => typeof v === 'object' && v !== null && !Array.isArray(v);
-const str = (v: unknown): string | undefined => (typeof v === 'string' && v !== '' ? v : undefined);
-const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+export const isObj = (v: unknown): v is Json =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+export const str = (v: unknown): string | undefined =>
+  typeof v === 'string' && v !== '' ? v : undefined;
+export const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 export function secretOf(cred: Credential): string {
   return cred.kind === 'api_key' ? cred.apiKey : cred.accessToken;
 }
 
-const trimSlash = (u: string): string => u.replace(/\/+$/, '');
+export const trimSlash = (u: string): string => u.replace(/\/+$/, '');
 
-async function getJson(
+export async function getJson(
   doFetch: typeof fetch,
   url: string,
   headers: Record<string, string>,
@@ -73,11 +75,11 @@ export function isFirstPartyOpenai(openaiBaseUrl: string | undefined, cred: Cred
   }
 }
 
-function tokenLimit(raw: unknown): number | undefined {
+export function tokenLimit(raw: unknown): number | undefined {
   return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : undefined;
 }
 
-function perMillion(raw: unknown): number | undefined {
+export function perMillion(raw: unknown): number | undefined {
   const n = typeof raw === 'string' || typeof raw === 'number' ? Number(raw) : Number.NaN;
   if (!Number.isFinite(n) || n < 0) return undefined;
   return Number((n * TOKENS_PER_MILLION).toPrecision(PRECISION));

@@ -2,7 +2,10 @@ import { create, fromBinary, toBinary } from '@bufbuild/protobuf';
 import { describe, expect, it } from 'vitest';
 import { SetAgentModelRequestSchema } from './gen/registry/v1/agent_admin_pb.js';
 import {
+  EmbeddingModelOptionSchema,
+  ListEmbeddingModelsResponseSchema,
   ListModelsResponseSchema,
+  ModelGateway,
   ModelOptionSchema,
   ModelPricingSchema,
   ModelResolveStatus,
@@ -50,5 +53,30 @@ describe('model contract descriptors', () => {
     const back = fromBinary(SetAgentModelRequestSchema, toBinary(SetAgentModelRequestSchema, req));
     expect(back.acknowledge).toBe(true);
     expect(back.expectedVersion).toBe(3);
+  });
+
+  it('exposes ModelGateway.listEmbeddingModels and round-trips EmbeddingModelOption', () => {
+    expect(ModelGateway.method.listEmbeddingModels).toBeDefined();
+    const res = create(ListEmbeddingModelsResponseSchema, {
+      models: [
+        create(EmbeddingModelOptionSchema, {
+          provider: 'openai',
+          model: 'text-embedding-3-small',
+          displayName: 'text-embedding-3-small',
+          contextLength: 8191,
+          pricing: create(ModelPricingSchema, { inputPerMillion: 0.02, outputPerMillion: 0 }),
+        }),
+      ],
+      degraded: true,
+    });
+    const back = fromBinary(
+      ListEmbeddingModelsResponseSchema,
+      toBinary(ListEmbeddingModelsResponseSchema, res),
+    );
+    expect(back.degraded).toBe(true);
+    expect(back.models).toHaveLength(1);
+    expect(back.models[0]?.model).toBe('text-embedding-3-small');
+    expect(back.models[0]?.contextLength).toBe(8191);
+    expect(back.models[0]?.pricing?.inputPerMillion).toBe(0.02);
   });
 });
