@@ -94,6 +94,10 @@ function inputsComplete(input: Pick<RunAgentStepInput, 'taintComplete' | 'contex
   return input.taintComplete === true && input.context.turns.every((t) => t.taintComplete === true);
 }
 
+function recordLabels(context: Pick<RunAgentStepInput['context'], 'decisions'>): string[] {
+  return (context.decisions ?? []).flatMap((d) => d.taint);
+}
+
 export async function roundProvenance(
   messages: readonly { blocks: readonly ModelBlock[] }[],
   ctx: GateScope & { tools: readonly AgentTool[]; labels?: { incomplete: boolean } },
@@ -102,7 +106,7 @@ export async function roundProvenance(
   const { turns, pinned } = input.context;
   const turnTaint = turns.flatMap((t) => t.taint ?? []);
   const pinTaint = (pinned ?? []).some((p) => p.tainted) ? [PIN_TAINT] : [];
-  const readTaint = [...turnTaint, ...pinTaint];
+  const readTaint = [...turnTaint, ...pinTaint, ...recordLabels(input.context)];
   const enforced = await ctx.gateEnforced();
   const read = readTaint.length > 0 && enforced ? readTaint : [];
   return {
@@ -121,7 +125,12 @@ export function storedTaint(
   const pinTaint = (pinned ?? []).some((p) => p.tainted) ? [PIN_TAINT] : [];
   const turnTaint = turns.flatMap((t) => t.taint ?? []);
   return [
-    ...new Set([...mergedTaint(messages, ctx.tools, input.taint), ...turnTaint, ...pinTaint]),
+    ...new Set([
+      ...mergedTaint(messages, ctx.tools, input.taint),
+      ...turnTaint,
+      ...pinTaint,
+      ...recordLabels(input.context),
+    ]),
   ];
 }
 

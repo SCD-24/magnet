@@ -40,6 +40,7 @@ export interface RunContext {
   relevantSkills?: { key: string; name: string; description: string }[];
   skillsMore?: number;
   pinned?: { title: string; text: string; tainted: boolean }[];
+  decisions?: { id: string; text: string; createdAt: string; taint: string[] }[];
   routineDelivery?: RoutineDeliveryContext;
   replySurface?: 'web' | 'channel';
   workItemsChanged?: WorkItemChange[];

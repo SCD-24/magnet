@@ -65,6 +65,7 @@ export interface RuntimeActivityDeps extends WebSearchDeps {
       memoryItems: { kind: string; content: string; scope: string }[];
       retrievalEnabled?: boolean;
       pinned?: { title: string; text: string; tainted: boolean }[];
+      decisions?: { id: string; text: string; createdAt: string; taint: string[] }[];
     }>;
   };
   agents: {

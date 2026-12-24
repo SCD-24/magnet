@@ -333,7 +333,11 @@ describe.skipIf(!dbUrl)('0187_retrieval_sources (integration)', () => {
               OR has_any_column_privilege($1, c.oid, 'SELECT, INSERT, UPDATE')) ORDER BY 1`,
         [READER],
       );
-      expect(granted.rows).toEqual([{ relname: 'thread_state' }, { relname: 'user_skills' }]);
+      expect(granted.rows).toEqual([
+        { relname: 'decision_record' },
+        { relname: 'thread_state' },
+        { relname: 'user_skills' },
+      ]);
       const read = await run(c, READER, A, 'SELECT key FROM runtime.user_skills WHERE key = $1', [
         key,
       ]);

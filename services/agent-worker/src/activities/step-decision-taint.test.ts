@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentTool, GateMode, RunAgentStepInput } from '@magnet/runtime-contracts';
 import type { GenerateResult } from './index.js';
 import { allow, base, decided, harness, textRes, tool } from './step-harness.js';
+import { computerTool, fake } from './step-computer-harness.js';
 
 const recorder: AgentTool = {
   ...tool,
@@ -44,11 +45,18 @@ const mcpRead: AgentTool = {
   risk: 'read',
 };
 
+const readPage: AgentTool = {
+  ...computerTool,
+  modelName: 'computer_read_page',
+  toolRef: 'computer@1:read_page',
+  action: 'read_page',
+};
+
 const MODES: GateMode[] = ['off', 'shadow', 'enforce'];
 const TAINT_PARAM = 5;
 const human: RunAgentStepInput = {
   ...base,
-  tools: [recorder, webFetch, reader, mcpRead],
+  tools: [recorder, webFetch, reader, mcpRead, readPage],
   taintComplete: true,
 };
 
@@ -195,5 +203,28 @@ describe('labels stored on a decision record, by gate mode', () => {
     });
     const out = await recorded(mode, human, [round(stray), textRes('done')]);
     expect(out.params).toBeUndefined();
+  });
+});
+
+describe('labels stored on a decision record after a computer read, by gate mode', () => {
+  const stored = async (mode: GateMode, responses: GenerateResult[]) => {
+    const { client } = fake('page text', 'text/plain');
+    const h = harness(responses, [decided('page'), allow('ok')], client, {
+      gateMode: () => Promise.resolve(mode),
+    });
+    await h.acts.runAgentStep(human);
+    return h.queries.find((q) => q.sql.includes('INSERT INTO runtime.decision_record'))?.params[
+      TAINT_PARAM
+    ];
+  };
+
+  it.each(MODES)('a computer read in an earlier round stores web (%s)', async (mode) => {
+    const rounds = [round(call('p1', 'computer_read_page', {})), round(record()), textRes('x')];
+    expect(await stored(mode, rounds)).toEqual(['web']);
+  });
+
+  it.each(MODES)('a computer read in the same batch stores no label (%s)', async (mode) => {
+    const batch = round(call('p1', 'computer_read_page', {}), record());
+    expect(await stored(mode, [batch, textRes('x')])).toEqual([]);
   });
 });

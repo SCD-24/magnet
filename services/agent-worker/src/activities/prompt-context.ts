@@ -14,7 +14,7 @@ import {
   unattendedBlock,
 } from './environment-block.js';
 import type { RoutinesSnapshot } from './environment-block.js';
-import { pinnedBlock, relevantSkillLines } from './prompt-knowledge.js';
+import { decisionsBlock, pinnedBlock, relevantSkillLines } from './prompt-knowledge.js';
 import { routineDeliveryBlock } from './routine-delivery-block.js';
 import { roomFolderLine, scratchBlock } from './shared-folders.js';
 import { uploadLinkBlock } from './upload-link-block.js';
@@ -252,6 +252,7 @@ export function stableContext(context: RunContext, env?: PromptEnv): string {
     env === undefined ? '' : environmentBlock({ tools: env.tools, context, agentId: env.agentId }),
     webSearchKeyBlock(context),
     toolRoundBudgetBlock(env),
+    decisionsBlock(context.decisions),
     pinnedBlock(context.pinned),
   ]);
 }

@@ -22,7 +22,7 @@ logins:
     reason: 'Dev service roles inherit the NOLOGIN roles, only where they exist (0012); event_ingestion_writer reads only thread_id, user_id and archived_at of runtime.thread_state (0273).'
   magnet_memory_engine:
     memberOf: [brain_writer, memory_engine_reader, memory_engine_writer]
-    reason: 'Memory Engine reads history and the learned event types (task.feedback among them), writes memory items, writes the brain and appends brain.lesson_served; of runtime.thread_state it reads only thread_id, agent_id, summary, summary_until, summary_taint, summary_taint_until, parent_thread_id and parent_cutoff_at (0012, 0047, 0115, 0124, 0273, 0350).'
+    reason: 'Memory Engine reads history and the learned event types (task.feedback among them), writes memory items, writes the brain and appends brain.lesson_served; of runtime.thread_state it reads only thread_id, agent_id, summary, summary_until, summary_taint, summary_taint_until, parent_thread_id and parent_cutoff_at; of runtime.decision_record it reads id, user_id, thread_id, agent_id, text, taint, source and created_at, under the tenant policy (0012, 0047, 0115, 0124, 0273, 0350, 0355).'
   magnet_platform_api:
     memberOf:
       - platform_api_agent_templates
