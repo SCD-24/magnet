@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Agent, Api } from '../../api';
 import { ThreadMetaBar } from '../ThreadMetaBar';
+import { DecisionsPanel } from './DecisionsPanel';
 import {
   CAP_TEXT,
   EMPTY_TEXT,
@@ -181,16 +182,37 @@ describe('decisions chip and panel', () => {
 });
 
 describe('decisions states', () => {
-  it('shows a chip without a count and an alert with Try again when the load fails', async () => {
-    const { getThreadDecisions } = setup(() => Promise.reject(new Error('boom')));
-    const button = await screen.findByRole('button', { name: 'Decisions' });
-    fireEvent.click(button);
-    expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_FAILED_TEXT);
-    getThreadDecisions.mockImplementation(() => loaded(row()));
+  it('shows no chip when the first load fails and no list was held before', async () => {
+    const { getThreadDecisions, view } = setup(() => Promise.reject(new Error('boom')));
+    await waitFor(() => expect(getThreadDecisions).toHaveBeenCalledWith('T1'));
+    await act(async () => undefined);
+    expect(view.container).toBeEmptyDOMElement();
+  });
+
+  it('keeps the chip when a refetch fails after a list was held', async () => {
+    const { getThreadDecisions } = setup(() => loaded(row()));
+    await open();
+    getThreadDecisions.mockImplementation(() => Promise.reject(new Error('down')));
+    fireEvent.click(chip());
+    fireEvent.click(chip());
+    await screen.findByRole('status');
+    expect(chip()).toBeInTheDocument();
+  });
+
+  it('shows an alert with Try again when the panel has no list and the load failed', () => {
+    const onRetry = jest.fn();
+    render(
+      <DecisionsPanel
+        state={{ decisions: null, failed: true, fetchedAt: null }}
+        agents={[DEV]}
+        scope="chat"
+        retrying={false}
+        onRetry={onRetry}
+      />,
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent(LOAD_FAILED_TEXT);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByRole('listitem');
-    await waitFor(() => expect(screen.getByText('Decisions in this chat')).toHaveFocus());
-    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onRetry).toHaveBeenCalledTimes(1);
   });
 
   it('shows the empty text when the panel is open and the last record has gone', async () => {
@@ -269,21 +291,19 @@ describe('decisions states', () => {
 });
 
 describe('decisions review fixes', () => {
-  it('shows a busy loading status while Try again runs, then the alert again on a second failure', async () => {
-    const { getThreadDecisions } = setup(() => Promise.reject(new Error('boom')));
-    fireEvent.click(await screen.findByRole('button', { name: 'Decisions' }));
-    await screen.findByRole('alert');
-    let fail: (e: Error) => void = () => undefined;
-    getThreadDecisions.mockImplementation(() => new Promise((_, r) => (fail = r)));
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    const panel = screen.getByRole('region', { name: 'Decisions' });
-    expect(panel).toHaveAttribute('aria-busy', 'true');
+  it('shows a busy loading status instead of the alert while Try again runs', () => {
+    render(
+      <DecisionsPanel
+        state={{ decisions: null, failed: true, fetchedAt: null }}
+        agents={[DEV]}
+        scope="chat"
+        retrying
+        onRetry={jest.fn()}
+      />,
+    );
+    expect(screen.getByRole('region', { name: 'Decisions' })).toHaveAttribute('aria-busy', 'true');
     expect(screen.getByRole('status')).toHaveTextContent(LOADING_TEXT);
     expect(screen.queryByRole('alert')).toBeNull();
-    await act(async () => fail(new Error('still down')));
-    expect(await screen.findByRole('alert')).toHaveTextContent(LOAD_FAILED_TEXT);
-    expect(panel).toHaveAttribute('aria-busy', 'false');
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
   });
 
   it('refetches when an agent turn finishes, so the first record shows the chip', async () => {

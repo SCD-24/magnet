@@ -33,7 +33,7 @@ export function useDecisionsView({
     setRetrying(false);
   }, [threadId]);
   const count = data.decisions === null ? 0 : data.decisions.length;
-  const shown = count > 0 || data.failed || open || kept;
+  const shown = count > 0 || open || kept || (data.failed && data.decisions !== null);
   const toggle = (): void => {
     if (!open) void data.reload();
     setOpen(!open);
