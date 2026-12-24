@@ -2,7 +2,11 @@
   min-height: var(--control-height-sm);
 }
 
-.decisions-chip[aria-expanded='true'] {
+.button.decisions-chip {
+  flex: none;
+}
+
+.button.decisions-chip[aria-expanded='true'] {
   border-color: var(--color-accent);
   background: var(--color-accent-soft);
 }

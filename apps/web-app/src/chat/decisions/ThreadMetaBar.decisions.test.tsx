@@ -130,6 +130,7 @@ describe('decisions chip and panel', () => {
     expect(buttons).toHaveLength(1);
     const long = screen.getByText('x'.repeat(281));
     expect(long).toHaveClass('decision-text-clamped');
+    expect(buttons[0]).toHaveAccessibleDescription('x'.repeat(281));
     fireEvent.click(buttons[0]!);
     expect(long).not.toHaveClass('decision-text-clamped');
     expect(buttons[0]).toHaveTextContent('Show less');

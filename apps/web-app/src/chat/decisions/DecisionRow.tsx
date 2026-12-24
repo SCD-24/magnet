@@ -1,5 +1,5 @@
 import type { ThreadDecision } from '@magnet/api-contract';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { Agent } from '../../api';
 import { formatHandle } from '../handle';
 import {
@@ -58,6 +58,7 @@ function Meta({ decision, agents }: { decision: ThreadDecision; agents: Agent[] 
 
 export function DecisionRow({ decision, agents }: { decision: ThreadDecision; agents: Agent[] }) {
   const [expanded, setExpanded] = useState(false);
+  const textId = useId();
   const long = decision.text.length > CLAMP_CHARS;
   const textClass = long && !expanded ? 'decision-text decision-text-clamped' : 'decision-text';
   return (
@@ -70,12 +71,15 @@ export function DecisionRow({ decision, agents }: { decision: ThreadDecision; ag
           </span>
         </p>
       )}
-      <p className={textClass}>{decision.text}</p>
+      <p id={textId} className={textClass}>
+        {decision.text}
+      </p>
       {long && (
         <button
           type="button"
           className="button button-sm"
           aria-expanded={expanded}
+          aria-describedby={textId}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? SHOW_LESS : SHOW_MORE}
