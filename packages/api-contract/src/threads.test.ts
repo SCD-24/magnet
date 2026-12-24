@@ -5,6 +5,7 @@ import {
   ForkThreadResponse,
   PatchThread,
   ThreadContextUsage,
+  ThreadDecisions,
   ThreadState,
 } from './index.js';
 
@@ -88,5 +89,32 @@ describe('ThreadContextUsage', () => {
   it('rejects a zero window or negative tokens', () => {
     expect(ThreadContextUsage.safeParse({ ...usage, contextWindow: 0 }).success).toBe(false);
     expect(ThreadContextUsage.safeParse({ ...usage, inputTokens: -1 }).success).toBe(false);
+  });
+});
+
+describe('ThreadDecisions', () => {
+  const row = {
+    id: 'd1',
+    text: 'we use Postgres',
+    source: 'agent',
+    agentId: 'a1',
+    createdAt: AT,
+    tainted: true,
+  };
+
+  it('parses a list, an empty list and a user record without an agent', () => {
+    expect(ThreadDecisions.parse({ decisions: [row] })).toEqual({ decisions: [row] });
+    expect(ThreadDecisions.parse({ decisions: [] })).toEqual({ decisions: [] });
+    const user = { ...row, source: 'user', agentId: null, tainted: false };
+    expect(ThreadDecisions.parse({ decisions: [user] }).decisions).toEqual([user]);
+  });
+
+  it('rejects an unknown source, an empty text, a raw label array or more than 50 rows', () => {
+    const bad = (r: object): boolean => ThreadDecisions.safeParse({ decisions: [r] }).success;
+    expect(bad({ ...row, source: 'system' })).toBe(false);
+    expect(bad({ ...row, text: '' })).toBe(false);
+    expect(bad({ ...row, tainted: ['web'] })).toBe(false);
+    const many = Array.from({ length: 51 }, () => row);
+    expect(ThreadDecisions.safeParse({ decisions: many }).success).toBe(false);
   });
 });

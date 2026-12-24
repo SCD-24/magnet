@@ -4,6 +4,8 @@ import { compactThread, forkThread } from './thread-actions.js';
 import type { ThreadActionsDeps } from './thread-actions.js';
 import { getThreadContext } from './thread-context.js';
 import type { ThreadContextDeps } from './thread-context.js';
+import { getThreadDecisions } from './thread-decisions.js';
+import type { ThreadDecisionsDeps } from './thread-decisions.js';
 import { getThreadState, patchThread } from './thread-state.js';
 
 export const THREAD_STATE_PATH = /^\/v1\/threads\/([^/:]+)\/state$/;
@@ -11,8 +13,9 @@ export const THREAD_PATH = /^\/v1\/threads\/([^/:]+)$/;
 export const THREAD_FORK_PATH = /^\/v1\/threads\/([^/:]+):fork$/;
 export const THREAD_COMPACT_PATH = /^\/v1\/threads\/([^/:]+):compact$/;
 export const THREAD_CONTEXT_PATH = /^\/v1\/threads\/([^/:]+)\/context$/;
+export const THREAD_DECISIONS_PATH = /^\/v1\/threads\/([^/:]+)\/decisions$/;
 
-export type ThreadRoutesDeps = ThreadActionsDeps & ThreadContextDeps;
+export type ThreadRoutesDeps = ThreadActionsDeps & ThreadContextDeps & ThreadDecisionsDeps;
 
 type Handler = (
   deps: ThreadRoutesDeps,
@@ -28,6 +31,7 @@ const ROUTES: readonly [string, RegExp, Handler][] = [
   ['POST', THREAD_FORK_PATH, forkThread],
   ['POST', THREAD_COMPACT_PATH, compactThread],
   ['GET', THREAD_CONTEXT_PATH, (d, u, t, _q, r) => getThreadContext(d, u, t, r)],
+  ['GET', THREAD_DECISIONS_PATH, (d, u, t, _q, r) => getThreadDecisions(d, u, t, r)],
 ];
 
 function match(method: string | undefined, path: string): [Handler, string] | undefined {

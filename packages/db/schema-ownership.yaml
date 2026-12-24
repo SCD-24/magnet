@@ -664,7 +664,7 @@ schemas:
             decided_at: [UPDATE]
             status: [UPDATE]
       platform_api_threads:
-        reason: "Platform API creates a thread's state row and sets its title, archive, goal and fork origin; it cannot write the summary, and rows are never deleted (0273)."
+        reason: "Platform API creates a thread's state row and sets its title, archive, goal and fork origin; it cannot write the summary, and rows are never deleted (0273); it also reads decision records (SELECT only, never a write) to list a thread's records for its owner (0356)."
         tables: {}
         columns:
           thread_state:

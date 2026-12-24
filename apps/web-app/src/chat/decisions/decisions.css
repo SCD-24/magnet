@@ -1,0 +1,119 @@
+.decisions-chip {
+  min-height: var(--control-height-sm);
+}
+
+.decisions-chip[aria-expanded='true'] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.decisions-chip:focus-visible,
+.decisions-panel:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.decisions-panel {
+  max-height: min(40vh, 360px);
+  margin: 0 var(--space-4) var(--space-2);
+  padding: var(--space-3);
+  overflow-y: auto;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface-2);
+}
+
+.decisions-title {
+  margin: 0;
+  font-size: var(--font-size-label);
+  font-weight: var(--weight-semibold);
+}
+
+.decisions-title:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.decision-help {
+  margin: var(--space-1) 0 var(--space-2);
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+}
+
+.decision-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+
+.decision-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--color-surface);
+}
+
+.decision-pill-line,
+.decision-text,
+.decision-meta {
+  margin: 0;
+}
+
+.decision-pill-line .brain-pill {
+  gap: var(--space-1);
+  white-space: normal;
+}
+
+.decision-glyph {
+  flex: none;
+}
+
+.decision-text {
+  max-width: 100%;
+  color: var(--color-text);
+  font-size: var(--font-size-md);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.decision-text-clamped {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+
+.decision-meta {
+  min-width: 0;
+  color: var(--color-text-2);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .decisions-chip,
+  .decision-row .button,
+  .decisions-panel .button {
+    min-height: var(--tap-target-size);
+  }
+}
+
+@media (max-width: 639px) {
+  .decisions-panel {
+    max-height: 50dvh;
+    margin: 0 var(--space-3) var(--space-2);
+  }
+
+  .decision-row {
+    padding: var(--space-3);
+  }
+}

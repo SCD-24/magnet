@@ -34,7 +34,7 @@ import { withNotices } from './commands/CommandNotices';
 import type { PaneLinks } from './commands/paneContext';
 import type { CommandHost } from './commands/useCommandHost';
 import { useRoomCommands } from './commands/usePaneCommands';
-import { GoalChip } from './ThreadMetaBar';
+import { ThreadMetaBar } from './ThreadMetaBar';
 import { useThreadMeta, type ThreadMeta } from './useThreadMeta';
 import { useProviderGate } from '../onboarding/providerGate';
 
@@ -242,7 +242,10 @@ function RoomBody(props: ConversationProps & BodyParts & { failedAddId?: string 
   const { room, members, detail, chat, membership, commands, meta, draft, pick } = props;
   return (
     <ChatDropScope aria-label={`Room ${room.title}`}>
-      <GoalChip goal={meta.state?.goal} />
+      <ThreadMetaBar
+        {...{ api: props.api, agents: props.agents, scope: 'room', threadId: chat.threadId }}
+        goal={meta.state?.goal}
+      />
       <RoomThreadWithSubAgents
         {...props}
         chat={chat}

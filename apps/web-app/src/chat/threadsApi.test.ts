@@ -9,6 +9,7 @@ const realFetch = globalThis.fetch;
 
 const THREAD = '01J0000000000000000000000T';
 const AGENT = '01J0000000000000000000000A';
+const STATE_AT = '2026-11-01T10:00:00Z';
 const MESSAGE = '01J0000000000000000000000M';
 const STATE = {
   thread_id: THREAD,
@@ -121,5 +122,29 @@ describe('threadsApi', () => {
     reply(200, usage);
     await expect(api.getThreadContext(THREAD)).resolves.toEqual(usage);
     expect(fetchMock.mock.calls[0][0]).toBe(`http://api/v1/threads/${THREAD}/context`);
+  });
+
+  it('reads the decision records of a thread and rejects a body off the contract', async () => {
+    const row = {
+      id: 'D1',
+      text: 'we use Postgres',
+      source: 'agent',
+      agentId: AGENT,
+      createdAt: '2026-11-01T10:00:00Z',
+      tainted: true,
+    };
+    reply(200, { decisions: [row] });
+    await expect(api.getThreadDecisions(THREAD)).resolves.toEqual({ decisions: [row] });
+    expect(fetchMock.mock.calls[0][0]).toBe(`http://api/v1/threads/${THREAD}/decisions`);
+    expect(fetchMock.mock.calls[0][1].method ?? 'GET').toBe('GET');
+    reply(200, { decisions: [{ ...row, tainted: false, text: '' }] });
+    await expect(api.getThreadDecisions(THREAD)).rejects.toThrow();
+  });
+
+  it('reads a record whose tainted flag is missing or not a boolean as tainted', async () => {
+    const row = { id: 'D1', text: 't', source: 'agent', agentId: AGENT, createdAt: STATE_AT };
+    reply(200, { decisions: [row, { ...row, tainted: null }, { ...row, tainted: false }] });
+    const { decisions } = await api.getThreadDecisions(THREAD);
+    expect(decisions.map((d) => d.tainted)).toEqual([true, true, false]);
   });
 });

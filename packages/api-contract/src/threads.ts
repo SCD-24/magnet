@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { Zod3DatetimeOffset, Zod3Int } from './errors.js';
+import { Zod3DatetimeOffset, Zod3Int, zod3MaxItems } from './errors.js';
 
 export const AGENT_THREADS_DEFAULT_LIMIT = 20;
 export const AGENT_THREADS_MAX_LIMIT = 100;
@@ -71,3 +71,20 @@ export const ThreadContextUsage = z.object({
   estimated: z.boolean(),
 });
 export type ThreadContextUsage = z.infer<typeof ThreadContextUsage>;
+
+export const THREAD_DECISIONS_MAX = 50;
+
+export const ThreadDecision = z.object({
+  id,
+  text: z.string().min(1),
+  source: z.enum(['agent', 'user']),
+  agentId: id.nullable(),
+  createdAt: Zod3DatetimeOffset,
+  tainted: z.boolean(),
+});
+export type ThreadDecision = z.infer<typeof ThreadDecision>;
+
+export const ThreadDecisions = z.object({
+  decisions: z.array(ThreadDecision).check(zod3MaxItems(THREAD_DECISIONS_MAX)),
+});
+export type ThreadDecisions = z.infer<typeof ThreadDecisions>;

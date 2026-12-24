@@ -21,6 +21,7 @@ export function threadsMock() {
     forkThread: jest.fn().mockResolvedValue({ threadId: 'FORK' }),
     compactThread: jest.fn().mockResolvedValue({ threadId: 'TH1', agentId: 'A1' }),
     getThreadContext: jest.fn(),
+    getThreadDecisions: jest.fn(),
   };
 }
 

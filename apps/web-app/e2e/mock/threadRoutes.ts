@@ -25,7 +25,8 @@ import {
 } from './threadStore.js';
 
 const AGENT_THREADS = /^\/v1\/agents\/([^/]+)\/threads$/;
-const THREAD_ROUTE = /^\/v1\/threads\/([^/:]+)(\/state|\/events|\/context|:fork|:compact)?$/;
+const THREAD_ROUTE =
+  /^\/v1\/threads\/([^/:]+)(\/state|\/events|\/context|\/decisions|:fork|:compact)?$/;
 const CONTEXT_WINDOW = 200_000;
 const INPUT_TOKENS = 50_000;
 
@@ -114,6 +115,7 @@ function usage({ state }: MockThread): unknown {
 const READS: Readonly<Record<string, (call: Call) => unknown>> = {
   '/state': ({ thread }) => thread.state,
   '/context': ({ thread }) => usage(thread),
+  '/decisions': () => ({ decisions: [] }),
   '/events': ({ thread, url }) => historyBody(thread.events, url),
 };
 
