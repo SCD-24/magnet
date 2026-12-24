@@ -52,6 +52,6 @@ describe('BuildContext caller check', () => {
 
   it('serves agent-runtime', async () => {
     const res = await handlers.buildContext(req, ctxOf(spiffeId('agent-runtime')));
-    expect(res).toEqual({ turns: [], memoryItems: [], retrievalEnabled: false });
+    expect(res).toEqual({ turns: [], memoryItems: [], decisions: [], retrievalEnabled: false });
   });
 });

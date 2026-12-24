@@ -1,7 +1,7 @@
 import type { AgentTool, ModelMessage, RunContext } from '@magnet/runtime-contracts';
 import { describe, expect, it } from 'vitest';
 import { stableContext, volatileContext } from './prompt-context.js';
-import { pinnedBlock } from './prompt-knowledge.js';
+import { decisionsBlock, pinnedBlock } from './prompt-knowledge.js';
 import { requestContext } from './prompt-parts.js';
 import { input } from './step-input-fixture.js';
 
@@ -21,6 +21,17 @@ describe('stableContext with pins', () => {
     const before = stableContext(agent, { tools });
     const text = stableContext({ ...agent, pinned }, { tools });
     expect(text).toBe(`${before}\n\n${pinnedBlock(pinned)}`);
+  });
+
+  it('puts the decision records before the pinned block and after everything else', () => {
+    const decisions = [
+      { id: '01ARZ3NDEKTSV4RRFFQ69G5FB1', text: 'Use Postgres.', createdAt: 't', taint: [] },
+    ];
+    const before = stableContext(agent, { tools });
+    const text = stableContext({ ...agent, pinned, decisions }, { tools });
+    const expected = [before, decisionsBlock(decisions), pinnedBlock(pinned)].join('\n\n');
+    expect(text).toBe(expected);
+    expect(stableContext({ ...agent, decisions: [] }, { tools })).toBe(before);
   });
 
   it('is byte-identical to a context built without the fields when there are none', () => {

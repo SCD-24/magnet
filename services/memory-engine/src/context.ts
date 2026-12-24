@@ -46,6 +46,14 @@ interface ItemRow {
   scope: string;
 }
 
+interface DecisionRow {
+  id: string;
+  text: string;
+  taint: string[];
+  source: string;
+  created_at: Date;
+}
+
 interface Request {
   userId: string;
   agentId: string;
@@ -73,6 +81,13 @@ interface Ranking {
 const SAVEPOINT_SQL = 'SAVEPOINT context_rank';
 const RELEASE_SQL = 'RELEASE SAVEPOINT context_rank';
 const ROLLBACK_SQL = 'ROLLBACK TO SAVEPOINT context_rank';
+const DECISIONS_SAVEPOINT_SQL = 'SAVEPOINT context_decisions';
+const DECISIONS_RELEASE_SQL = 'RELEASE SAVEPOINT context_decisions';
+const DECISIONS_ROLLBACK_SQL = 'ROLLBACK TO SAVEPOINT context_decisions';
+const SELECT_DECISIONS = `SELECT id, text, taint, source, created_at FROM runtime.decision_record
+  WHERE user_id = current_setting('app.user_id', true) AND thread_id = $1
+    AND (agent_id = $2 OR (agent_id IS NULL AND source = 'user'))
+  ORDER BY created_at, id LIMIT 50`;
 
 function parseRequest(req: Request): z.infer<typeof requestSchema> & { limit: number } {
   const parsed = requestSchema.safeParse(req);
@@ -160,6 +175,25 @@ async function memoryItems(
   return (await guarded(c, ranking, run, undefined)) ?? selectItems(c, agentId);
 }
 
+async function selectDecisions(
+  c: pg.PoolClient,
+  logger: Logger | undefined,
+  agentId: string,
+  threadId: string,
+): Promise<DecisionRow[]> {
+  await c.query(DECISIONS_SAVEPOINT_SQL);
+  try {
+    const res = await c.query<DecisionRow>(SELECT_DECISIONS, [threadId, agentId]);
+    await c.query(DECISIONS_RELEASE_SQL);
+    return res.rows;
+  } catch (err) {
+    await c.query(DECISIONS_ROLLBACK_SQL);
+    const meta = { event: 'memory.context.decisions_failed', error: errorLabel(err) };
+    logger?.warn(meta, 'decision records unreadable; none sent');
+    return [];
+  }
+}
+
 async function readPins(
   pool: pg.Pool,
   deps: ContextDeps,
@@ -179,6 +213,7 @@ async function readPins(
 function toResponse(
   turns: readonly TurnRow[],
   items: readonly ItemRow[],
+  decisions: readonly DecisionRow[],
   pinned: PinnedDocMsg[] | undefined,
 ) {
   return {
@@ -192,6 +227,13 @@ function toResponse(
       ...(t.agent_id ? { agentId: t.agent_id } : {}),
     })),
     memoryItems: items.map((i) => ({ kind: i.kind, content: i.content ?? '', scope: i.scope })),
+    decisions: decisions.map((d) => ({
+      id: d.id,
+      text: d.text,
+      createdAt: d.created_at.toISOString(),
+      taint: d.taint,
+      source: d.source,
+    })),
     retrievalEnabled: pinned !== undefined,
     ...(pinned === undefined ? {} : { pinned }),
   };
@@ -204,12 +246,13 @@ export function createContextHandlers(pool: pg.Pool, deps?: ContextDeps) {
       const { userId, agentId, threadId, limit } = parseRequest(req);
       const flagged = deps?.retrieval.enabled === true ? deps : undefined;
       const ranking = flagged && (await startRanking(pool, flagged, userId, req.query));
-      const [turns, items] = await withUserContext(pool, userId, async (c) => {
+      const [turns, items, decisions] = await withUserContext(pool, userId, async (c) => {
         const t = await selectTurns(c, agentId, threadId, limit);
-        return [t, await memoryItems(c, agentId, ranking)] as const;
+        const m = await memoryItems(c, agentId, ranking);
+        return [t, m, await selectDecisions(c, deps?.logger, agentId, threadId)] as const;
       });
       const pinned = flagged && (await readPins(pool, flagged, userId, agentId));
-      return toResponse(turns, items, pinned);
+      return toResponse(turns, items, decisions, pinned);
     },
   };
 }

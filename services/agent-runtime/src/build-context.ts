@@ -31,6 +31,10 @@ type PinnedDocs = NonNullable<
   Awaited<ReturnType<RuntimeActivityDeps['memory']['buildContext']>>['pinned']
 >;
 
+type Decisions = NonNullable<
+  Awaited<ReturnType<RuntimeActivityDeps['memory']['buildContext']>>['decisions']
+>;
+
 const MAX_QUERY_CHARS = 2000;
 
 export async function allInOrder<T extends readonly unknown[] | []>(
@@ -87,11 +91,19 @@ async function readThread(deps: RuntimeActivityDeps, req: ThreadReq & TaskQuery)
     memoryItems: ctx.memoryItems,
     retrievalEnabled,
     pinned: (ctx.pinned ?? []).map(({ title, text, tainted }) => ({ title, text, tainted })),
+    decisions: (ctx.decisions ?? []).map(({ id, text, createdAt, taint }) => ({
+      ...{ id, text, createdAt },
+      taint: [...taint],
+    })),
   };
 }
 
 function pinnedField(own: boolean, thread: { pinned: PinnedDocs }) {
   return own && thread.pinned.length > 0 ? { pinned: thread.pinned } : {};
+}
+
+function decisionsField(own: boolean, thread: { decisions: Decisions }) {
+  return own && thread.decisions.length > 0 ? { decisions: thread.decisions } : {};
 }
 
 async function turnsView(
@@ -301,7 +313,7 @@ export function buildContextActivity(
       context: {
         ...{ memoryItems: own ? thread.memoryItems : [], ...view, ...roster },
         ...{ ...flags, ...rooms, ...environment, ...subAgentField(deps, sub) },
-        ...{ ...pinnedField(own, thread), ...standing },
+        ...{ ...pinnedField(own, thread), ...decisionsField(own, thread), ...standing },
       },
       ...agentFields(agent, offer.tools, sub),
     };
