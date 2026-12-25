@@ -59,6 +59,22 @@ async function linkTops(links: Locator): Promise<number[]> {
   return boxes;
 }
 
+async function expectEveryPageReachableFrom(
+  page: Page,
+  from: (typeof MOCK_SETTINGS_PAGES)[number],
+): Promise<void> {
+  await settingsLink(page, from.label).click();
+  await expect(settingsLink(page, from.label)).toHaveAttribute('aria-current', 'page');
+  for (const to of MOCK_SETTINGS_PAGES.filter((other) => other.id !== from.id)) {
+    await expect(settingsLink(page, to.label)).toBeVisible();
+    await settingsLink(page, to.label).click();
+    await expect(page).toHaveURL(new RegExp(`${to.path}$`));
+    await expect(settingsLink(page, to.label)).toHaveAttribute('aria-current', 'page');
+    await settingsLink(page, from.label).click();
+    await expect(settingsLink(page, from.label)).toHaveAttribute('aria-current', 'page');
+  }
+}
+
 test.describe('S1 + S2 + S4 desktop settings pages', () => {
   test('headings step down, sidebar reaches every page, and danger stays apart from primary', async ({
     page,
@@ -83,6 +99,7 @@ test.describe('S1 + S2 + S4 desktop settings pages', () => {
         expect(await rowsMixDangerAndPrimary(page)).toBe(false);
       }
     }
+    for (const from of MOCK_SETTINGS_PAGES) await expectEveryPageReachableFrom(page, from);
   });
 });
 

@@ -197,6 +197,30 @@ describe('unpriced calls under the default budget', () => {
     expect(deps.rec.catalogueLoads).toBe(1);
   });
 
+  it.each([
+    ['rejects', () => Promise.reject(new Error('gateway down'))],
+    [
+      'throws synchronously',
+      (): never => {
+        throw new Error('gateway down');
+      },
+    ],
+  ])('reloads the catalogue after listModels %s once', async (_name, fail) => {
+    const deps = fakeDeps({ catalogue: priced }, DEFAULTS);
+    const working = deps.model.listModels;
+    let calls = 0;
+    deps.model.listModels = (req) => (calls++ === 0 ? fail() : working!(req));
+    const budget = createStepBudget(deps, base);
+    await budget.check(0n);
+    const first = await budget.settle(unpriced);
+    const second = await budget.settle(unpriced);
+    expect(first).toEqual({ reply: unpriced });
+    expect(second.reply).toMatchObject({ costUsdMicros: 4500n, costEstimated: true });
+    expect(deps.rec.catalogueLoads).toBe(1);
+    expect(calls).toBe(2);
+    expect(deps.rec.warnings.filter((w) => w === 'budget.catalogue_load_failed')).toHaveLength(1);
+  });
+
   it('still fails closed for a saved limit when nothing can price the call', async () => {
     const saved = { daily: String(DOLLAR), monthly: null, today: '0', month: '0' };
     const budget = createStepBudget(fakeDeps({ saved, catalogue: [] }, DEFAULTS), base);

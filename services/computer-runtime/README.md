@@ -317,7 +317,7 @@ manifest.json}` and `$OUT/bin/{firecracker,jailer}`. Set `FIRECRACKER_IMAGE_DIR=
 `VM_IMAGE_VERSION=<VM_IMAGE_VERSION>` to use it. Inputs, outputs and host prerequisites are in
 `deploy/agent-vm/firecracker/README.md`.
 
-The driver contract suite runs against the fake in `tests/driver_fake.rs`. The same suite runs
+The driver contract suite runs against the fake in `tests/integration/driver_fake.rs`. The same suite runs
 against real Firecracker VMs in `tests/driver_firecracker.rs`, which is built only with the
 `firecracker-it` feature and fails (never skips) when `/dev/kvm` or the image is missing:
 

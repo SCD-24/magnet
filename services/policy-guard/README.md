@@ -211,7 +211,7 @@ Every proposal, single or batch, first checks the account status of the task's o
 
 ## Tests
 
-The labels table is unit-tested in `src/eval/taint.rs` (`labels_to_write`). `tests/taint_floor.rs` reads the stored floor back after an Enforce ALLOW, checks that Off and Shadow write nothing, and checks that the agent skip-all lets a floor-tainted send through; `packages/db/src/guard-taint.db.test.ts` covers the `policy.taint_task` grants, tenant scoping and the grow-only trigger.
+The labels table is unit-tested in `src/eval/taint.rs` (`labels_to_write`). `tests/integration/taint_floor.rs` reads the stored floor back after an Enforce ALLOW, checks that Off and Shadow write nothing, and checks that the agent skip-all lets a floor-tainted send through; `packages/db/src/guard-taint.db.test.ts` covers the `policy.taint_task` grants, tenant scoping and the grow-only trigger.
 
 DB-backed integration tests run when `DATABASE_URL` is set (and fail instead of skipping when `REQUIRE_INTEGRATION_SERVICES=1`). The tests connect as the `magnet_policy_guard` login with password `POLICY_GUARD_DB_PASSWORD`, to the database `DATABASE_URL` names. Seeding other services' rows goes through `DATABASE_URL` as the migrator role `magnet`, so `DATABASE_URL`'s login must be able to `SET ROLE` to `magnet`. Every test connection runs `SET ROLE` to `GUARD_TEST_DB_ROLE` (default `magnet_policy_guard`; a plain identifier) and then asserts that the role is neither `SUPERUSER` nor `BYPASSRLS`; otherwise row-level security would be bypassed and the RLS assertions would prove nothing. Production `Store::connect` is unchanged.
 

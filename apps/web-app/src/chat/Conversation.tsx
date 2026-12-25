@@ -74,6 +74,7 @@ interface ConversationThreadProps {
   focusId?: string;
   focusMessageId?: string;
   onOpenAgentChat: (link: AgentChatLink) => void;
+  onUnauthorized: () => void;
   onPick: (text: string) => void;
   greeting?: boolean;
   reads: Pick<ThreadProps, 'onVote' | 'onAskStatus'>;
@@ -85,7 +86,7 @@ interface ConversationThreadProps {
 function threadSlots(props: ConversationThreadProps, gate: ProviderGate | null) {
   const { agent, chat, onPick, notices } = props;
   const slots = withNotices(notices, {
-    preflight: <PreflightCards state={chat.state} />,
+    preflight: <PreflightCards state={chat.state} onUnauthorized={props.onUnauthorized} />,
     empty: gate ? (
       <ProviderSetupCard onConnect={gate.onConnect} />
     ) : (
@@ -320,6 +321,7 @@ function threadPropsOf({ conversation, parts }: BodyProps): ConversationThreadPr
     focusId: focus?.approvalId,
     focusMessageId: reopen?.messageId,
     onOpenAgentChat: conversation.onOpenAgentChat,
+    onUnauthorized: conversation.onUnauthorized,
     reads: readsOf(api),
     greeting: agent.id === conversation.greetAgentId,
     notices: parts.commands.host,

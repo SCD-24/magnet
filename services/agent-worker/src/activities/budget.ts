@@ -116,19 +116,18 @@ function catalogueLoader(
 ): () => Promise<readonly CatalogueModel[]> {
   let catalogue: Promise<readonly CatalogueModel[]> | undefined;
   return () => {
-    catalogue ??= (async () => {
-      try {
-        return (await deps.model.listModels?.({ userId }))?.models ?? [];
-      } catch (err) {
-        catalogue = undefined;
-        deps.logger?.warn(
-          { error: err instanceof Error ? err.message : String(err) },
-          'budget.catalogue_load_failed',
-        );
-        return [];
-      }
-    })();
-    return catalogue;
+    if (catalogue !== undefined) return catalogue;
+    const loading = (async () => (await deps.model.listModels?.({ userId }))?.models ?? [])();
+    const stored = loading.catch((err: unknown): readonly CatalogueModel[] => {
+      if (catalogue === stored) catalogue = undefined;
+      deps.logger?.warn(
+        { error: err instanceof Error ? err.message : String(err) },
+        'budget.catalogue_load_failed',
+      );
+      return [];
+    });
+    catalogue = stored;
+    return stored;
   };
 }
 
