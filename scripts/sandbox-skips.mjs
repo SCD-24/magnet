@@ -11,7 +11,7 @@ export const SOCKET_TEST_SKIPS = [
 ];
 export const UNSKIPPABLE_NOTE =
   'not skipped (no clean mechanism, may fail): services/agent-worker spire-svids.test.ts and ' +
-  'computer-runtime tests/integration (gRPC on 127.0.0.1)';
+  'computer-runtime tests/integration, tests/guard_chain.rs and tests/guard_chain_race.rs (gRPC on 127.0.0.1)';
 
 export function socketSkips(env, probe) {
   if (env.CI) return [];
