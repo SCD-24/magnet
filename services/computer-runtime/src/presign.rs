@@ -279,18 +279,14 @@ impl Presigner {
         let scope = format!("{date}/{}/{SERVICE}/aws4_request", self.region);
         let credential = format!("{}/{scope}", self.access_key);
         let (headers, signed, payload) = match body {
-            None => (
-                format!("host:{authority}\n"),
-                "host",
-                "UNSIGNED-PAYLOAD".to_string(),
-            ),
+            None => (format!("host:{authority}\n"), "host", "UNSIGNED-PAYLOAD"),
             Some(b) => (
                 format!(
                     "content-length:{}\nhost:{authority}\nx-amz-content-sha256:{}\n",
                     b.size_bytes, b.sha256
                 ),
                 "content-length;host;x-amz-content-sha256",
-                b.sha256.to_string(),
+                b.sha256,
             ),
         };
         let query = format!(

@@ -18,9 +18,11 @@ export type RfbConstructor = new (
 let pending: Promise<RfbConstructor> | undefined;
 
 export function loadRfb(): Promise<RfbConstructor> {
-  pending ??= import('@novnc/novnc').then((module) => module.default as RfbConstructor);
-  pending.catch(() => {
-    pending = undefined;
-  });
+  if (!pending) {
+    pending = import('@novnc/novnc').then((module) => module.default as RfbConstructor);
+    pending.catch(() => {
+      pending = undefined;
+    });
+  }
   return pending;
 }

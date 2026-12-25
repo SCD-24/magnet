@@ -11,6 +11,7 @@ pub mod report;
 pub mod route_select;
 pub mod shadow;
 pub mod target;
+pub mod ttl_cache;
 pub mod windows;
 
 #[cfg(test)]

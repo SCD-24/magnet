@@ -1,6 +1,6 @@
 import type { ThreadState } from '@magnet/api-contract';
 import { useCallback, useEffect, useState } from 'react';
-import type { Api } from '../api';
+import { isUnauthorized, type Api } from '../api';
 import type { Turn } from './chatTypes';
 import { FORKED_REASON, forkedTurns, readForkParents } from './forkedHistory';
 
@@ -14,7 +14,7 @@ export interface ThreadMeta {
 
 const NO_TURNS: Turn[] = [];
 
-function useStoredState(api: Api, threadId: string | undefined) {
+function useStoredState(api: Api, threadId: string | undefined, onUnauthorized?: () => void) {
   const [stored, setStored] = useState<ThreadState>();
   useEffect(() => {
     const threads = api.threads;
@@ -25,11 +25,13 @@ function useStoredState(api: Api, threadId: string | undefined) {
       .then((state) => {
         if (active && state) setStored(state);
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        if (active && isUnauthorized(error)) onUnauthorized?.();
+      });
     return () => {
       active = false;
     };
-  }, [api, threadId]);
+  }, [api, threadId, onUnauthorized]);
   const state = stored?.thread_id === threadId ? stored : undefined;
   return { state, setStored };
 }
@@ -62,8 +64,12 @@ function useForkedTurns(api: Api, state: ThreadState | undefined): Turn[] {
   return loaded && loaded.key === key ? loaded.turns : NO_TURNS;
 }
 
-export function useThreadMeta(api: Api, threadId: string | undefined): ThreadMeta {
-  const { state, setStored } = useStoredState(api, threadId);
+export function useThreadMeta(
+  api: Api,
+  threadId: string | undefined,
+  onUnauthorized?: () => void,
+): ThreadMeta {
+  const { state, setStored } = useStoredState(api, threadId, onUnauthorized);
   const forked = useForkedTurns(api, state);
   const setState = useCallback((next: ThreadState) => setStored(next), [setStored]);
   return { state, setState, forked };

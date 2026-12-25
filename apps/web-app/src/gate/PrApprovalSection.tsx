@@ -33,6 +33,7 @@ const SAVED = 'Saved.';
 export function usePrApprovalSettings(
   gate: GateApi | undefined,
   enabled: boolean,
+  onUnauthorized?: () => void,
 ): [PrApprovalSettings | null, Dispatch<SetStateAction<PrApprovalSettings | null>>] {
   const [settings, setSettings] = useState<PrApprovalSettings | null>(null);
   useEffect(() => {
@@ -42,11 +43,13 @@ export function usePrApprovalSettings(
     gate
       .getPrApproval()
       .then((read) => current && setSettings(read))
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        if (current && isUnauthorized(error)) onUnauthorized?.();
+      });
     return () => {
       current = false;
     };
-  }, [gate, enabled]);
+  }, [gate, enabled, onUnauthorized]);
   return [settings, setSettings];
 }
 
@@ -98,9 +101,13 @@ export interface DialogPrChoice {
   onChange: (value: OpenPrValue) => void;
 }
 
-export function useDialogPrChoice(gate: GateApi | undefined, active: boolean) {
+export function useDialogPrChoice(
+  gate: GateApi | undefined,
+  active: boolean,
+  onUnauthorized?: () => void,
+) {
   const [value, onChange] = useState<OpenPrValue>('ask');
-  const [settings] = usePrApprovalSettings(gate, active);
+  const [settings] = usePrApprovalSettings(gate, active, onUnauthorized);
   const ask = settings !== null && settings.open_pr === null ? { value, onChange } : undefined;
   const save = (): Promise<unknown> =>
     ask && gate ? gate.putPrApproval({ open_pr: value }) : Promise.resolve();
@@ -246,8 +253,8 @@ function Loaded(
 }
 
 export function PrApprovalSection(props: PrApprovalSectionProps) {
-  const [settings, setSettings] = usePrApprovalSettings(props.gate, true);
-  const [dev, setDev] = useDevSettings(props.gate);
+  const [settings, setSettings] = usePrApprovalSettings(props.gate, true, props.onUnauthorized);
+  const [dev, setDev] = useDevSettings(props.gate, props.onUnauthorized);
   if (!settings || dev === undefined) return null;
   const onSaved = (saved: Saved): void => {
     setSettings(saved.approval);

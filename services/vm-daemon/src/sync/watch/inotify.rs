@@ -68,6 +68,7 @@ pub struct InotifySource {
     fd: AsyncFd<OwnedFd>,
     decoder: Decoder,
     pair_deadline: Option<Instant>,
+    buf: Box<[u8]>,
 }
 
 impl InotifySource {
@@ -84,6 +85,7 @@ impl InotifySource {
             fd: register(fd)?,
             decoder,
             pair_deadline: None,
+            buf: vec![0u8; READ_BUF].into_boxed_slice(),
         })
     }
 }
@@ -91,7 +93,6 @@ impl InotifySource {
 #[async_trait]
 impl EventSource for InotifySource {
     async fn next(&mut self) -> Option<FsEvent> {
-        let mut buf = vec![0u8; READ_BUF];
         let raw_fd = self.fd.as_raw_fd();
         loop {
             if let Some(ev) = self.decoder.pop() {
@@ -119,13 +120,13 @@ impl EventSource for InotifySource {
                     return None;
                 }
             };
-            match guard.try_io(|fd| read_fd(fd.as_raw_fd(), &mut buf)) {
+            match guard.try_io(|fd| read_fd(fd.as_raw_fd(), &mut self.buf)) {
                 Ok(Ok(0)) => {
                     tracing::error!("inotify descriptor closed");
                     return None;
                 }
                 Ok(Ok(n)) => {
-                    self.decoder.feed(raw_fd, &buf[..n]);
+                    self.decoder.feed(raw_fd, &self.buf[..n]);
                     let pending = self.decoder.has_pending_move();
                     self.pair_deadline = pending.then(|| Instant::now() + PAIR_WAIT);
                 }

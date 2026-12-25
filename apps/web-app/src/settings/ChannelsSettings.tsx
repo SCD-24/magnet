@@ -114,8 +114,7 @@ const ACCOUNT_JUMPS: ReadonlyArray<{ id: string; label: string }> = [
 
 function AccountJumpBar() {
   const jumpTo = (id: string): void => {
-    const el = document.getElementById(id);
-    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'start' });
+    document.getElementById(id)?.scrollIntoView?.({ block: 'start' });
   };
   return (
     <div className="settings-jump-bar" role="group" aria-label="Jump to section">

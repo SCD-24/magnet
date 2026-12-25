@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type Dispatch, type SetStateAction } from 'react';
 import { FOLLOW_UP_DAYS_DEFAULT, FOLLOW_UP_DAYS_MAX } from '@magnet/api-contract/plan';
 import type { DevUserSettings, PutDevUserSettingsBody } from '@magnet/api-contract/plan-view';
+import { isUnauthorized } from '../api';
 import type { GateApi } from '../gateApi';
 
 const DAYS_MIN = 1;
@@ -11,6 +12,7 @@ const DAYS_ERROR = `Enter a whole number of days from ${DAYS_MIN} to ${FOLLOW_UP
 
 export function useDevSettings(
   gate: GateApi,
+  onUnauthorized?: () => void,
 ): [
   DevUserSettings | null | undefined,
   Dispatch<SetStateAction<DevUserSettings | null | undefined>>,
@@ -21,11 +23,15 @@ export function useDevSettings(
     gate
       .getDevSettings()
       .then((read) => current && setSettings(read))
-      .catch(() => current && setSettings(null));
+      .catch((error: unknown) => {
+        if (!current) return;
+        if (isUnauthorized(error)) return onUnauthorized?.();
+        setSettings(null);
+      });
     return () => {
       current = false;
     };
-  }, [gate]);
+  }, [gate, onUnauthorized]);
   return [settings, setSettings];
 }
 

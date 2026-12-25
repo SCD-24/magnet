@@ -108,9 +108,9 @@ struct Grant {
 }
 
 fn parse_grant(g: &StoredGrant) -> Option<Grant> {
-    let commands: Vec<Command> = serde_json::from_value(g.commands.clone()).ok()?;
-    let _hosts: Vec<String> = serde_json::from_value(g.hosts.clone()).ok()?;
-    let limits: Limits = serde_json::from_value(g.limits.clone()).ok()?;
+    let commands = Vec::<Command>::deserialize(&g.commands).ok()?;
+    let _hosts = Vec::<String>::deserialize(&g.hosts).ok()?;
+    let limits = Limits::deserialize(&g.limits).ok()?;
     let ok = (1..=MAX_COMMANDS).contains(&commands.len())
         && commands.iter().all(Command::well_formed)
         && is_sha256_hex(&g.spec_hash)

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { Agent, Api } from '../api';
+import { isUnauthorized, type Agent, type Api } from '../api';
 import type { StepUpState } from '../auth';
 import type { AllowEntry, Bundle, GateApi } from '../gateApi';
 import { AllowlistSection } from './AllowlistSection';
@@ -18,7 +18,7 @@ export interface GateSettingsProps {
 
 export type DestinationsResume = Pick<StepUpState, 'allowHost' | 'bundleId'>;
 
-function useDestinations(gate: GateApi) {
+function useDestinations(gate: GateApi, onUnauthorized: () => void) {
   const [entries, setEntries] = useState<AllowEntry[]>([]);
   const [bundles, setBundles] = useState<Bundle[]>([]);
   const reload = useCallback(async () => {
@@ -27,26 +27,30 @@ function useDestinations(gate: GateApi) {
     setBundles(listed.bundles);
   }, [gate]);
   useEffect(() => {
-    reload().catch(() => undefined);
-  }, [reload]);
+    reload().catch((error: unknown) => {
+      if (isUnauthorized(error)) onUnauthorized();
+    });
+  }, [reload, onUnauthorized]);
   return { entries, bundles, reload };
 }
 
-function useAgents(api: Api): Agent[] {
+function useAgents(api: Api, onUnauthorized: () => void): Agent[] {
   const [agents, setAgents] = useState<Agent[]>([]);
   useEffect(() => {
     api
       .listAgents()
       .then((page) => setAgents(page.agents))
-      .catch(() => undefined);
-  }, [api]);
+      .catch((error: unknown) => {
+        if (isUnauthorized(error)) onUnauthorized();
+      });
+  }, [api, onUnauthorized]);
   return agents;
 }
 
 function Destinations(props: GateSettingsProps & { gate: GateApi }) {
   const { api, gate, stepUp, onUnauthorized, resumeDestinations: resume } = props;
-  const { entries, bundles, reload } = useDestinations(gate);
-  const agents = useAgents(api);
+  const { entries, bundles, reload } = useDestinations(gate, onUnauthorized);
+  const agents = useAgents(api, onUnauthorized);
   const common = { gate, reload, stepUp, onUnauthorized };
   return (
     <>

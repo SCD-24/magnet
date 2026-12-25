@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
@@ -7,10 +6,11 @@ use guard_proto::guard::v1::{CheckEgressRequest, EgressDecision};
 use service_kit::host::normalize_host;
 use service_kit::mtls::MtlsConfig;
 use tokio::sync::Semaphore;
-use tokio::time::{timeout, Instant};
+use tokio::time::timeout;
 use tonic::transport::{Channel, Endpoint};
 use tonic::{Code, Status};
 
+use super::ttl_cache::TtlCache;
 use super::GateMode;
 use super::VmConfig;
 use crate::decision::{emit_gate, GateEvent, GateOutcome};
@@ -85,7 +85,7 @@ type Sink = Arc<dyn Fn(&GateEvent) + Send + Sync>;
 pub struct ShadowChecker {
     backend: Arc<dyn EgressCheck>,
     sink: Sink,
-    cache: Mutex<HashMap<Key, (Verdict, Instant)>>,
+    cache: TtlCache<Key, Verdict>,
     permits: Arc<Semaphore>,
 }
 
@@ -126,7 +126,7 @@ impl ShadowChecker {
         Self {
             backend,
             sink,
-            cache: Mutex::new(HashMap::new()),
+            cache: TtlCache::new(MAX_CACHE_ENTRIES),
             permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CHECKS)),
         }
     }
@@ -134,11 +134,7 @@ impl ShadowChecker {
     #[cfg(test)]
     #[must_use]
     pub fn cache_len(&self) -> usize {
-        self.lock().len()
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<Key, (Verdict, Instant)>> {
-        self.cache.lock().unwrap_or_else(PoisonError::into_inner)
+        self.cache.len()
     }
 
     fn report(&self, verdict: Verdict, agent_id: &str, host: &str) {
@@ -186,19 +182,11 @@ impl ShadowChecker {
     }
 
     fn cached(&self, key: &Key) -> Option<Verdict> {
-        let cache = self.lock();
-        let (verdict, at) = cache.get(key)?;
-        (at.elapsed() < CACHE_TTL).then_some(*verdict)
+        self.cache.get(key, CACHE_TTL)
     }
 
     fn store(&self, key: Key, verdict: Verdict) {
-        let mut cache = self.lock();
-        if cache.len() >= MAX_CACHE_ENTRIES {
-            cache.retain(|_, (_, at)| at.elapsed() < CACHE_TTL);
-        }
-        if cache.len() < MAX_CACHE_ENTRIES || cache.contains_key(&key) {
-            cache.insert(key, (verdict, Instant::now()));
-        }
+        self.cache.insert(key, verdict, CACHE_TTL);
     }
 }
 

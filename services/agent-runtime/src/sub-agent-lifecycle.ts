@@ -24,6 +24,7 @@ import type { WorkspaceClient } from './sub-agent-workspace.js';
 export interface SubAgentLifecycleDeps {
   pool: pg.Pool;
   workspaces?: WorkspaceClient;
+  logger?: { warn(obj: Record<string, unknown>, msg: string): void };
 }
 
 const SELECT_REPLY = `SELECT payload FROM event_log.event
@@ -154,7 +155,12 @@ async function finishWorkspaces(
       );
       const branch = r.workspace_branch === null ? {} : { branch: r.workspace_branch };
       done.set(r.id, { path: r.workspace_path, ...branch, kept });
-    } catch {}
+    } catch (err) {
+      deps.logger?.warn(
+        { sub_agent_id: r.id, error: err instanceof Error ? err.message : String(err) },
+        'sub_agent.workspace_finish_failed',
+      );
+    }
   }
   return done;
 }

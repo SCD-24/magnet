@@ -111,7 +111,7 @@ export function useRoomMembers(
     setState({ status: 'loading', detail: null });
     setAttempt((n) => n + 1);
   }, []);
-  return { ...state, retry, ...useDetailUpdates(api, roomId, setState) };
+  return { ...state, retry, ...useDetailUpdates(api, roomId, onUnauthorized, setState) };
 }
 
 function useListedRoom(
@@ -130,6 +130,7 @@ function useListedRoom(
 function useDetailUpdates(
   api: Api,
   roomId: string,
+  onUnauthorized: () => void,
   setState: Dispatch<SetStateAction<MembersState>>,
 ) {
   const setDetail = useCallback(
@@ -144,7 +145,9 @@ function useDetailUpdates(
     Promise.resolve()
       .then(() => api.getRoom(roomId))
       .then((detail) => setState((cur) => (cur.status === 'ready' ? { ...cur, detail } : cur)))
-      .catch(() => undefined);
-  }, [api, roomId, setState]);
+      .catch((error: unknown) => {
+        if (isUnauthorized(error)) onUnauthorized();
+      });
+  }, [api, roomId, onUnauthorized, setState]);
   return { setDetail, refresh };
 }

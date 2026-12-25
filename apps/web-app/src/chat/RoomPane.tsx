@@ -104,7 +104,15 @@ function sendProps(active: boolean, chat: Chat, gated: boolean) {
 
 type RoomThreadProps = Pick<
   ConversationProps,
-  'room' | 'agents' | 'api' | 'onOpenAgentChat' | 'members' | 'onNewAgent' | 'detail' | 'delegates'
+  | 'room'
+  | 'agents'
+  | 'api'
+  | 'onUnauthorized'
+  | 'onOpenAgentChat'
+  | 'members'
+  | 'onNewAgent'
+  | 'detail'
+  | 'delegates'
 > & {
   chat: Chat;
   membership: RoomMembership;
@@ -147,7 +155,7 @@ function RoomThread(props: RoomThreadProps) {
       errorMessage="Could not load this room."
       {...sendProps(active, chat, gated)}
       {...withNotices(notices, {
-        preflight: <PreflightCards state={chat.state} />,
+        preflight: <PreflightCards state={chat.state} onUnauthorized={props.onUnauthorized} />,
         empty: <RoomEmpty {...props} />,
       })}
       agentPending={pendingRows(props)}
@@ -203,7 +211,7 @@ function useConversation(props: ConversationProps) {
   const { room, agent, api, stream, newId, stepUp, onUnauthorized } = props;
   const target = useMemo(() => ({ id: room.id }), [room.id]);
   const chat = useChat({ agent, api, stream, newId, stepUp, onUnauthorized, room: target });
-  const meta = useThreadMeta(api, chat.threadId);
+  const meta = useThreadMeta(api, chat.threadId, onUnauthorized);
   const commands = useCommands(props, chat, meta.setState);
   const { draft, pick } = useDraft();
   return { chat, membership: useMembership(props), commands, meta, draft, pick };

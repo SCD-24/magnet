@@ -78,13 +78,13 @@ fn ts_secs(ts: Option<&prost_types::Timestamp>, what: &str) -> Result<Option<u64
     }
 }
 
-fn add_key(
+fn add_key<'a>(
     set: &mut KeySet,
-    seen: &mut HashSet<String>,
-    key: &PublicKey,
+    seen: &mut HashSet<&'a str>,
+    key: &'a PublicKey,
     now: u64,
 ) -> Result<bool, Status> {
-    if key.kid.is_empty() || !seen.insert(key.kid.clone()) {
+    if key.kid.is_empty() || !seen.insert(key.kid.as_str()) {
         return Err(Status::invalid_argument("empty or duplicate kid"));
     }
     if key.ed25519.len() != ED25519_PUBLIC_KEY_LEN {

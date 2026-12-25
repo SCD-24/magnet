@@ -292,7 +292,7 @@ function useConversation(props: ConversationProps) {
   const { agent, agents, api } = props;
   const { stream, signals } = useWakeSignals(props.stream, agent.id);
   const live = useChat(chatDeps({ ...props, stream }));
-  const meta = useThreadMeta(api, live.threadId);
+  const meta = useThreadMeta(api, live.threadId, props.onUnauthorized);
   const chat = { ...live, archived: live.archived || Boolean(meta.state?.archived_at) };
   useReportMessages(props.onHasMessages, chat.state.turns.length > 0);
   useMarkOpenChat(live.threadId);

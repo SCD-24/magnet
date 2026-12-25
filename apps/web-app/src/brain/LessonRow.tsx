@@ -55,10 +55,7 @@ function useFocusWhenAsked(
     if (!asked || !heading.current) return;
     onFocus();
     heading.current.focus();
-    (heading.current.scrollIntoView as ((arg?: ScrollIntoViewOptions) => void) | undefined)?.call(
-      heading.current,
-      { block: 'center' },
-    );
+    heading.current.scrollIntoView?.({ block: 'center' });
   }, [asked, heading, onFocus]);
 }
 

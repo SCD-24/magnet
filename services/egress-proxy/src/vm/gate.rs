@@ -1,7 +1,6 @@
-use std::collections::HashMap;
 use std::future::Future;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 use std::time::Duration;
 
 use guard_proto::guard::v1::{
@@ -9,7 +8,7 @@ use guard_proto::guard::v1::{
     RaiseEgressApprovalRequest,
 };
 use tokio::sync::Semaphore;
-use tokio::time::{sleep, timeout, Instant};
+use tokio::time::{sleep, timeout};
 use tonic::Status;
 
 use super::policy::HTTPS_PORT;
@@ -18,6 +17,7 @@ use super::shadow::{
     code_reason, GuardCheck, CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES, MAX_CONCURRENT_CHECKS,
     REASON_CAP, REASON_TIMEOUT, REASON_UNSPECIFIED,
 };
+use super::ttl_cache::TtlCache;
 use super::{GateMode, VmConfig, VM_SYSTEM_ALLOWLIST_ENV};
 use crate::addr::{is_blocked_ip, is_local_name, literal_ip};
 use crate::decision::{
@@ -123,7 +123,7 @@ pub(super) enum Recheck {
 
 pub struct EnforceGate {
     backend: Arc<dyn GateBackend>,
-    allowed: Mutex<HashMap<Key, Instant>>,
+    allowed: TtlCache<Key, ()>,
     permits: Semaphore,
     recheck_permits: Semaphore,
     live: AtomicUsize,
@@ -145,7 +145,7 @@ impl EnforceGate {
     pub fn new(backend: Arc<dyn GateBackend>) -> Self {
         Self {
             backend,
-            allowed: Mutex::new(HashMap::new()),
+            allowed: TtlCache::new(MAX_CACHE_ENTRIES),
             permits: Semaphore::new(MAX_CONCURRENT_CHECKS),
             recheck_permits: Semaphore::new(MAX_CONCURRENT_CHECKS),
             live: AtomicUsize::new(0),
@@ -247,24 +247,12 @@ impl EnforceGate {
         self.recheck_key(&key).await
     }
 
-    fn lock(&self) -> MutexGuard<'_, HashMap<Key, Instant>> {
-        self.allowed.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
     fn cached(&self, key: &Key) -> bool {
-        self.lock()
-            .get(key)
-            .is_some_and(|at| at.elapsed() < CACHE_TTL)
+        self.allowed.get(key, CACHE_TTL).is_some()
     }
 
     fn store(&self, key: &Key) {
-        let mut cache = self.lock();
-        if cache.len() >= MAX_CACHE_ENTRIES {
-            cache.retain(|_, at| at.elapsed() < CACHE_TTL);
-        }
-        if cache.len() < MAX_CACHE_ENTRIES || cache.contains_key(key) {
-            cache.insert(key.clone(), Instant::now());
-        }
+        self.allowed.insert(key.clone(), (), CACHE_TTL);
     }
 }
 

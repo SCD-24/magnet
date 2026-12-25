@@ -3,7 +3,7 @@ import type { ChatState } from '../chat/chatState';
 import { formatHandle } from '../chat/handle';
 import { LIFT_DISCLOSURE } from './disclosure';
 import { useGate } from './GateContext';
-import { gateErrorText } from './gateErrors';
+import { gateErrorText, isUnauthorized } from './gateErrors';
 import {
   alreadyAllowed,
   loadPreflight,
@@ -16,9 +16,13 @@ const OTHERS_ASK = 'Other sites will still ask, and so does any high-risk action
 
 export interface PreflightCardsProps {
   state: Pick<ChatState, 'pending' | 'owners'>;
+  onUnauthorized?: () => void;
 }
 
-function usePreflightEntries({ pending, owners }: PreflightCardsProps['state']) {
+function usePreflightEntries(
+  { pending, owners }: PreflightCardsProps['state'],
+  onUnauthorized?: () => void,
+) {
   const { status, gate, seenRuns } = useGate();
   const [entries, setEntries] = useState<PreflightEntry[]>([]);
   const asked = useRef(new Set<string>());
@@ -32,9 +36,11 @@ function usePreflightEntries({ pending, owners }: PreflightCardsProps['state']) 
       asked.current.add(taskId);
       loadPreflight(gate, taskId, agentId, seenRuns)
         .then((entry) => entry && setEntries((all) => [...all, entry]))
-        .catch(() => undefined);
+        .catch((error: unknown) => {
+          if (isUnauthorized(error)) onUnauthorized?.();
+        });
     }
-  }, [active, gate, pending, owners, overrides, seenRuns]);
+  }, [active, gate, pending, owners, overrides, seenRuns, onUnauthorized]);
   return active ? entries : [];
 }
 
@@ -181,8 +187,8 @@ function PreflightCard({ entry, onClose }: CardProps) {
   );
 }
 
-export function PreflightCards({ state }: PreflightCardsProps) {
-  const entries = usePreflightEntries(state);
+export function PreflightCards({ state, onUnauthorized }: PreflightCardsProps) {
+  const entries = usePreflightEntries(state, onUnauthorized);
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const open = entries.filter((e) => state.pending.includes(e.taskId) && !closed.has(e.taskId));
   return (

@@ -4,13 +4,14 @@ use std::time::Duration;
 
 use guard_proto::guard::v1::CheckAgentPlacementRequest;
 use tokio::sync::{watch, OwnedSemaphorePermit, Semaphore};
-use tokio::time::{timeout, Instant};
+use tokio::time::timeout;
 use tonic::Status;
 
 use super::shadow::{
     code_reason, GuardCheck, CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES, MAX_CONCURRENT_CHECKS,
     REASON_CAP, REASON_TIMEOUT,
 };
+use super::ttl_cache::TtlCache;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Placement {
@@ -70,7 +71,7 @@ pub struct PlacementGate {
 
 struct Inner {
     backend: Arc<dyn PlacementBackend>,
-    cache: Mutex<HashMap<Key, (Placement, Instant)>>,
+    cache: TtlCache<Key, Placement>,
     permits: Arc<Semaphore>,
     per_vm: Mutex<HashMap<String, usize>>,
     in_flight: Mutex<HashMap<Key, Flight>>,
@@ -124,7 +125,7 @@ impl PlacementGate {
         Self {
             inner: Arc::new(Inner {
                 backend,
-                cache: Mutex::new(HashMap::new()),
+                cache: TtlCache::new(MAX_CACHE_ENTRIES),
                 permits: Arc::new(Semaphore::new(MAX_CONCURRENT_CHECKS)),
                 per_vm: Mutex::new(HashMap::new()),
                 in_flight: Mutex::new(HashMap::new()),
@@ -247,19 +248,11 @@ impl Inner {
     }
 
     fn cached(&self, key: &Key) -> Option<Placement> {
-        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        let (answer, at) = cache.get(key)?;
-        (at.elapsed() < ttl(*answer)).then_some(*answer)
+        self.cache.get_with_ttl(key, ttl)
     }
 
     fn store(&self, key: Key, answer: Placement) {
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        if cache.len() >= MAX_CACHE_ENTRIES {
-            cache.retain(|_, (answer, at)| at.elapsed() < ttl(*answer));
-        }
-        if cache.len() < MAX_CACHE_ENTRIES || cache.contains_key(&key) {
-            cache.insert(key, (answer, Instant::now()));
-        }
+        self.cache.insert_with_ttl(key, answer, ttl);
     }
 }
 
