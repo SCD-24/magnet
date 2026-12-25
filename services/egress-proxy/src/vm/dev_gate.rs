@@ -1,17 +1,17 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use guard_proto::guard::v1::{
     CheckDevEgressRequest, CheckPushRequest, CheckRegistryHostRequest, CheckSystemDevEgressRequest,
     DevEgressMode, RefUpdate,
 };
 use service_kit::host::normalize_host;
-use tokio::time::{timeout, Instant};
+use tokio::time::timeout;
 use tonic::Status;
 
 use super::gate::Who;
 use super::registry_hosts::{RegistryAllows, RegistryAsks};
 use super::shadow::{GuardCheck, CACHE_TTL, CHECK_TIMEOUT, MAX_CACHE_ENTRIES};
+use super::ttl_cache::TtlCache;
 use crate::decision::{
     ReasonCode, DEV_GATE_UNAVAILABLE, NO_AGENT_IDENTITY, PUSH_BASE_BRANCH, PUSH_NOT_GATE_COMMIT,
     PUSH_NO_PLAN, PUSH_REF_DELETE, PUSH_REF_NOT_ALLOWED, PUSH_UNREADABLE,
@@ -136,7 +136,7 @@ type Key = (Option<String>, Option<String>, String);
 
 pub struct GuardDevGate {
     backend: Arc<dyn DevBackend>,
-    cache: Mutex<HashMap<Key, (DevMode, Instant)>>,
+    cache: TtlCache<Key, DevMode>,
     registry: RegistryAllows,
     asks: RegistryAsks,
 }
@@ -152,26 +152,18 @@ impl GuardDevGate {
     pub fn new(backend: Arc<dyn DevBackend>) -> Self {
         Self {
             backend,
-            cache: Mutex::new(HashMap::new()),
+            cache: TtlCache::new(MAX_CACHE_ENTRIES),
             registry: RegistryAllows::default(),
             asks: RegistryAsks::default(),
         }
     }
 
     fn cached(&self, key: &Key) -> Option<DevMode> {
-        let cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        let (mode, at) = cache.get(key)?;
-        (at.elapsed() < CACHE_TTL).then_some(*mode)
+        self.cache.get(key, CACHE_TTL)
     }
 
     fn store(&self, key: Key, mode: DevMode) {
-        let mut cache = self.cache.lock().unwrap_or_else(PoisonError::into_inner);
-        if cache.len() >= MAX_CACHE_ENTRIES {
-            cache.retain(|_, (_, at)| at.elapsed() < CACHE_TTL);
-        }
-        if cache.len() < MAX_CACHE_ENTRIES || cache.contains_key(&key) {
-            cache.insert(key, (mode, Instant::now()));
-        }
+        self.cache.insert(key, mode, CACHE_TTL);
     }
 }
 

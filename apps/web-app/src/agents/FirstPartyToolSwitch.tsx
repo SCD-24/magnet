@@ -22,7 +22,7 @@ function withTool(tools: readonly AgentToolGrant[], toolId: string, on: boolean)
   const added = [...DEFAULT_AGENT_TOOLS, ...OPT_IN_AGENT_TOOLS].find(
     (grant) => grant.tool_id === toolId,
   );
-  if (!added) throw new Error(`no grant known for `);
+  if (!added) throw new Error(`no grant known for ${toolId}`);
   return [...rest, { ...added, actions: [...added.actions] }];
 }
 

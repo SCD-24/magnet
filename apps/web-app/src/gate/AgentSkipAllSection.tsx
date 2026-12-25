@@ -27,7 +27,12 @@ export interface AgentSkipAllSectionProps {
   resumed: boolean;
 }
 
-function useAgentOutbound(gate: GateApi | undefined, agentId: string, open: boolean) {
+function useAgentOutbound(
+  gate: GateApi | undefined,
+  agentId: string,
+  open: boolean,
+  onUnauthorized: () => void,
+) {
   const [tools, setTools] = useState<OutboundTool[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -37,8 +42,11 @@ function useAgentOutbound(gate: GateApi | undefined, agentId: string, open: bool
     gate
       .outbound()
       .then(({ agents }) => setTools(agents.find((a) => a.agentId === agentId)?.tools ?? []))
-      .catch(() => setFailed(true));
-  }, [gate, agentId, open]);
+      .catch((error: unknown) => {
+        if (isUnauthorized(error)) return onUnauthorized();
+        setFailed(true);
+      });
+  }, [gate, agentId, open, onUnauthorized]);
   return { tools, failed };
 }
 
@@ -168,7 +176,7 @@ export function AgentSkipAllSection(props: AgentSkipAllSectionProps) {
   const { gate, status, open, setOpen, note, needsStepUp, change, verify } = useAgentSkipAll(props);
   const on = status.skipAllAgentIds.includes(props.agentId);
   const asking = open && !on;
-  const outbound = useAgentOutbound(gate, props.agentId, asking);
+  const outbound = useAgentOutbound(gate, props.agentId, asking, props.onUnauthorized);
   const id = useId();
   if (status.mode !== 'enforce') return null;
   return (

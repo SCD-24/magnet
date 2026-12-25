@@ -34,7 +34,7 @@ function firstKey(body: PutDevSettingsBody): DevSettingKey {
   return (Object.keys(body.set ?? {})[0] ?? body.clear?.[0]) as DevSettingKey;
 }
 
-function useDevelopmentRead(client: DevelopmentApi) {
+function useDevelopmentRead(client: DevelopmentApi, onUnauthorized: () => void) {
   const [values, setValues] = useState<DevelopmentValues | undefined>(undefined);
   const [loadFailed, setLoadFailed] = useState(false);
   const current = useRef(values);
@@ -46,11 +46,15 @@ function useDevelopmentRead(client: DevelopmentApi) {
   }, [client]);
   useEffect(() => {
     let live = true;
-    read().catch(() => live && setLoadFailed(true));
+    read().catch((error: unknown) => {
+      if (!live) return;
+      if (isUnauthorized(error)) return onUnauthorized();
+      setLoadFailed(true);
+    });
     return () => {
       live = false;
     };
-  }, [read]);
+  }, [read, onUnauthorized]);
   return { values, setValues, loadFailed, read, current };
 }
 
@@ -58,7 +62,10 @@ export function useDevelopmentSettings(
   client: DevelopmentApi,
   onUnauthorized: () => void,
 ): DevelopmentSettings {
-  const { values, setValues, loadFailed, read, current } = useDevelopmentRead(client);
+  const { values, setValues, loadFailed, read, current } = useDevelopmentRead(
+    client,
+    onUnauthorized,
+  );
   const [problem, setProblem] = useState<WriteProblem | undefined>(undefined);
   const write = useCallback(
     async (body: PutDevSettingsBody): Promise<void> => {
@@ -73,7 +80,9 @@ export function useDevelopmentSettings(
         const stepUp = error instanceof ApiError && error.code === 'step_up_required';
         return setProblem({ key: firstKey(body), stepUp });
       }
-      await read().catch(() => undefined);
+      await read().catch((error: unknown) => {
+        if (isUnauthorized(error)) onUnauthorized();
+      });
     },
     [client, current, onUnauthorized, read, setValues],
   );

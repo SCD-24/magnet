@@ -137,7 +137,7 @@ function useFilesModel(props: SharedFilesViewProps) {
     download.clear();
     setFolder(path);
   };
-  const route = useFileFolder(state.files, setFolder);
+  const route = useFileFolder(state.phase === 'ready', setFolder);
   const selection = useSelection(entries, folder);
   return {
     ...{ state, uploads, download, folder, entries, versions, upload, open, actions, tableRef },
@@ -145,22 +145,22 @@ function useFilesModel(props: SharedFilesViewProps) {
   };
 }
 
-function useFileFolder(files: readonly SharedFile[], setFolder: (folder: string) => void) {
+function useFileFolder(ready: boolean, setFolder: (folder: string) => void) {
   const route = useSharedFileRoute();
   const { file } = route;
   useEffect(() => {
-    if (file !== undefined) setFolder(file.slice(0, Math.max(file.lastIndexOf('/'), 0)));
-  }, [file, files, setFolder]);
+    if (ready && file !== undefined) setFolder(file.slice(0, Math.max(file.lastIndexOf('/'), 0)));
+  }, [ready, file, setFolder]);
   return route;
 }
 
 type FilesModel = ReturnType<typeof useFilesModel>;
 
-function hasList(model: ReturnType<typeof useFilesModel>): boolean {
+function hasList(model: FilesModel): boolean {
   return model.state.phase === 'ready' && model.entries.length > 0;
 }
 
-function HeaderUpload({ model }: { model: ReturnType<typeof useFilesModel> }) {
+function HeaderUpload({ model }: { model: FilesModel }) {
   if (!hasList(model)) return null;
   return (
     <>

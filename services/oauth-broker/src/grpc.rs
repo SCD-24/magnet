@@ -68,8 +68,8 @@ const BLOCKED_HEADERS: &[&str] = &[
 ];
 
 fn is_blocked_header(s: &str) -> bool {
-    let lower = s.to_ascii_lowercase();
-    lower.starts_with("proxy-") || BLOCKED_HEADERS.contains(&lower.as_str())
+    s.get(..6).is_some_and(|p| p.eq_ignore_ascii_case("proxy-"))
+        || BLOCKED_HEADERS.iter().any(|h| s.eq_ignore_ascii_case(h))
 }
 
 pub(crate) fn is_key(s: &str) -> bool {

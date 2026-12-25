@@ -22,7 +22,7 @@ export interface ReachOutsideSectionProps {
   resumed?: boolean;
 }
 
-function useAgentTools(agentId: string): OutboundTool[] {
+function useAgentTools(agentId: string, onUnauthorized: () => void): OutboundTool[] {
   const { status, gate } = useGate();
   const [tools, setTools] = useState<OutboundTool[]>([]);
   const active = status.mode === 'enforce';
@@ -35,11 +35,13 @@ function useAgentTools(agentId: string): OutboundTool[] {
       .then(({ agents }) => {
         if (current) setTools(agents.find((a) => a.agentId === agentId)?.tools ?? []);
       })
-      .catch(() => undefined);
+      .catch((error: unknown) => {
+        if (current && isUnauthorized(error)) onUnauthorized();
+      });
     return () => {
       current = false;
     };
-  }, [active, gate, agentId]);
+  }, [active, gate, agentId, onUnauthorized]);
   return active ? tools : [];
 }
 
@@ -69,7 +71,7 @@ function useOverrideChange(props: ReachOutsideSectionProps) {
 export function ReachOutsideSection(props: ReachOutsideSectionProps) {
   const { agentId } = props;
   const { status } = useGate();
-  const tools = useAgentTools(agentId);
+  const tools = useAgentTools(agentId, props.onUnauthorized);
   const { message, change, verify } = useOverrideChange(props);
   const id = useId();
   if (tools.length === 0) return null;

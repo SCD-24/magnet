@@ -127,6 +127,7 @@ pub struct FanotifySource {
     resolve: Resolve,
     decoder: Decoder,
     pair_deadline: Option<Instant>,
+    buf: Box<[u8]>,
 }
 
 impl FanotifySource {
@@ -165,11 +166,12 @@ impl FanotifySource {
             resolve,
             decoder: Decoder::new(root, own_pid),
             pair_deadline: None,
+            buf: vec![0u8; READ_BUF].into_boxed_slice(),
         })
     }
 
-    fn feed(&mut self, buf: &[u8]) {
-        for raw in parse_fanotify(buf) {
+    fn feed(&mut self, n: usize) {
+        for raw in parse_fanotify(&self.buf[..n]) {
             let dir = if raw.handle.is_empty() {
                 None
             } else {
@@ -185,7 +187,6 @@ impl FanotifySource {
 #[async_trait]
 impl EventSource for FanotifySource {
     async fn next(&mut self) -> Option<FsEvent> {
-        let mut buf = vec![0u8; READ_BUF];
         loop {
             if let Some(ev) = self.decoder.pop() {
                 return Some(ev);
@@ -212,12 +213,12 @@ impl EventSource for FanotifySource {
                     return None;
                 }
             };
-            match guard.try_io(|fd| read_fd(fd.as_raw_fd(), &mut buf)) {
+            match guard.try_io(|fd| read_fd(fd.as_raw_fd(), &mut self.buf)) {
                 Ok(Ok(0)) => {
                     tracing::error!("fanotify descriptor closed");
                     return None;
                 }
-                Ok(Ok(n)) => self.feed(&buf[..n]),
+                Ok(Ok(n)) => self.feed(n),
                 Ok(Err(e)) => {
                     tracing::error!(error = %e, "fanotify read failed");
                     return None;

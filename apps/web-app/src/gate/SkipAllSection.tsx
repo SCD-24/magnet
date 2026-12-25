@@ -38,7 +38,7 @@ export interface SkipAllSectionProps {
   resumed: boolean;
 }
 
-function useOutbound(gate: GateApi | undefined, open: boolean) {
+function useOutbound(gate: GateApi | undefined, open: boolean, onUnauthorized: () => void) {
   const [agents, setAgents] = useState<OutboundAgent[] | null>(null);
   const [failed, setFailed] = useState(false);
   useEffect(() => {
@@ -48,8 +48,11 @@ function useOutbound(gate: GateApi | undefined, open: boolean) {
     gate
       .outbound()
       .then((out) => setAgents(out.agents))
-      .catch(() => setFailed(true));
-  }, [gate, open]);
+      .catch((error: unknown) => {
+        if (isUnauthorized(error)) return onUnauthorized();
+        setFailed(true);
+      });
+  }, [gate, open, onUnauthorized]);
   return { agents, failed };
 }
 
@@ -166,7 +169,7 @@ function useSkipAll(props: SkipAllSectionProps) {
   const [open, setOpen] = useState(props.resumed);
   const [note, setNote] = useState(props.resumed ? VERIFIED : '');
   const [needsStepUp, setNeedsStepUp] = useState(false);
-  const pr = useDialogPrChoice(gate, open && !status.skipAll);
+  const pr = useDialogPrChoice(gate, open && !status.skipAll, props.onUnauthorized);
   const change = (enabled: boolean): void => {
     if (!gate) return;
     const saved = enabled ? pr.save() : Promise.resolve();
@@ -197,7 +200,7 @@ function SwitchButton({ on, onOff, onAsk }: { on: boolean; onOff: () => void; on
 
 export function SkipAllSection(props: SkipAllSectionProps) {
   const { gate, on, open, setOpen, note, needsStepUp, change, verify, pr } = useSkipAll(props);
-  const outbound = useOutbound(gate, open && !on);
+  const outbound = useOutbound(gate, open && !on, props.onUnauthorized);
   const asking = open && !on;
   return (
     <section id="skip-all" className="settings-section" aria-labelledby="skip-all-heading">

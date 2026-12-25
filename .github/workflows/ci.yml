@@ -91,6 +91,9 @@ jobs:
           if [ "$PNPM_FLAGS" != "-r" ]; then allow="--allow-none"; fi
           node scripts/assert-no-skipped-tests.mjs $allow "$VITEST_REPORT_DIR"
 
+      - name: Script unit tests
+        run: node --test scripts/*.test.mjs
+
       - name: Deploy manifest drift
         run: |
           pnpm deploy:gen
@@ -247,9 +250,6 @@ jobs:
           grep -q "applied ${count} migration(s)" migrate-first.out
           pnpm db:migrate | tee migrate-second.out
           grep -q "applied 0 migration(s)" migrate-second.out
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
 
       - name: Start Silo (MinIO-compatible store) and create the magnet-shared bucket and service users
         run: |

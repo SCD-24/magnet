@@ -63,7 +63,9 @@ function decider(ctx: DecideContext) {
     try {
       ctx.latest.current.onDecided(await call(), decision);
     } catch (error) {
-      await showFailure(error, ctx).catch(() => undefined);
+      await showFailure(error, ctx).catch((reloadError: unknown) => {
+        if (isUnauthorized(reloadError)) ctx.latest.current.onUnauthorized();
+      });
       ctx.setBusy(false);
     }
   };

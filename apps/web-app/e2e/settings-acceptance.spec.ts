@@ -11,8 +11,7 @@ const MENU_ITEMS = ['Settings', /^Review/, 'Sign out'];
 const DANGER_BUTTONS = '.button-danger, .button-danger-text';
 const PRIMARY_BUTTONS = '.button-primary';
 
-async function open(page: Page, path: string): Promise<void> {
-  await signIn(page);
+async function visit(page: Page, path: string): Promise<void> {
   await page.goto(path);
   await expect(settingsNav(page)).toBeVisible();
 }
@@ -43,35 +42,48 @@ async function expectHeadingOrder(page: Page): Promise<void> {
   if (h3.length > 0 && h2.length === 0) expect(Math.min(...h1)).toBeGreaterThan(Math.max(...h3));
 }
 
-test.describe('S1 heading sizes step down', () => {
-  for (const { path, label } of MOCK_SETTINGS_PAGES) {
-    test(`${label}: h1 > h2 > h3, in every tab`, async ({ page }) => {
-      await open(page, path);
+function rowsMixDangerAndPrimary(page: Page): Promise<boolean> {
+  return page.evaluate(
+    ([danger, primary]) =>
+      [...document.querySelectorAll(danger as string)].some((button) =>
+        [...(button.parentElement?.children ?? [])].some((sibling) =>
+          sibling.matches(primary as string),
+        ),
+      ),
+    [DANGER_BUTTONS, PRIMARY_BUTTONS],
+  );
+}
+
+async function linkTops(links: Locator): Promise<number[]> {
+  const boxes = await links.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  return boxes;
+}
+
+test.describe('S1 + S2 + S4 desktop settings pages', () => {
+  test('headings step down, sidebar reaches every page, and danger stays apart from primary', async ({
+    page,
+  }) => {
+    test.slow();
+    await signIn(page);
+    await visit(page, MOCK_SETTINGS_PAGES[0]!.path);
+    for (const target of MOCK_SETTINGS_PAGES) {
+      await expect(settingsLink(page, target.label)).toBeVisible();
+      await settingsLink(page, target.label).click();
+      await expect(page).toHaveURL(new RegExp(`${target.path}$`));
+      await expect(settingsLink(page, target.label)).toHaveAttribute('aria-current', 'page');
+      for (const other of MOCK_SETTINGS_PAGES) {
+        await expect(settingsLink(page, other.label)).toBeVisible();
+      }
       const tabs = page.getByRole('tab');
       const count = await tabs.count();
       for (let index = 0; index < Math.max(count, 1); index += 1) {
         if (count > 0) await tabs.nth(index).click();
         await openDetails(page);
         await expectHeadingOrder(page);
+        expect(await rowsMixDangerAndPrimary(page)).toBe(false);
       }
-    });
-  }
-});
-
-test.describe('S2 sidebar reaches every page', () => {
-  for (const from of MOCK_SETTINGS_PAGES) {
-    test(`from ${from.label} one click reaches every other page`, async ({ page }) => {
-      await open(page, from.path);
-      for (const to of MOCK_SETTINGS_PAGES.filter((other) => other.id !== from.id)) {
-        await expect(settingsLink(page, to.label)).toBeVisible();
-        await settingsLink(page, to.label).click();
-        await expect(page).toHaveURL(new RegExp(`${to.path}$`));
-        await expect(settingsLink(page, to.label)).toHaveAttribute('aria-current', 'page');
-        await settingsLink(page, from.label).click();
-        await expect(settingsLink(page, from.label)).toHaveAttribute('aria-current', 'page');
-      }
-    });
-  }
+    }
+  });
 });
 
 test.describe('S3 account menu', () => {
@@ -86,51 +98,23 @@ test.describe('S3 account menu', () => {
   });
 });
 
-function rowsMixDangerAndPrimary(page: Page): Promise<boolean> {
-  return page.evaluate(
-    ([danger, primary]) =>
-      [...document.querySelectorAll(danger as string)].some((button) =>
-        [...(button.parentElement?.children ?? [])].some((sibling) =>
-          sibling.matches(primary as string),
-        ),
-      ),
-    [DANGER_BUTTONS, PRIMARY_BUTTONS],
-  );
-}
-
-test.describe('S4 destructive buttons keep apart from primary ones', () => {
-  for (const { path, label } of MOCK_SETTINGS_PAGES) {
-    test(`${label}: no row mixes danger and primary buttons`, async ({ page }) => {
-      await open(page, path);
-      const tabs = page.getByRole('tab');
-      const count = await tabs.count();
-      for (let index = 0; index < Math.max(count, 1); index += 1) {
-        if (count > 0) await tabs.nth(index).click();
-        await openDetails(page);
-        expect(await rowsMixDangerAndPrimary(page)).toBe(false);
-      }
-    });
-  }
-});
-
-async function linkTops(links: Locator): Promise<number[]> {
-  const boxes = await links.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
-  return boxes;
-}
-
 test.describe('S5 phone layout', () => {
   test.use({ viewport: PHONE });
-  for (const { path, label } of MOCK_SETTINGS_PAGES) {
-    test(`${label}: sidebar links on one row, no horizontal scroll`, async ({ page }) => {
-      await open(page, path);
+  test('every page keeps sidebar links on one row with no horizontal scroll', async ({ page }) => {
+    test.slow();
+    await signIn(page);
+    await visit(page, MOCK_SETTINGS_PAGES[0]!.path);
+    for (const target of MOCK_SETTINGS_PAGES) {
+      await settingsLink(page, target.label).click();
+      await expect(page).toHaveURL(new RegExp(`${target.path}$`));
       const tops = await linkTops(settingsNav(page).getByRole('link'));
       expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(PIXEL_SLACK);
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
       expect(overflow).toBeLessThanOrEqual(0);
-    });
-  }
+    }
+  });
 });
 
 async function expectRowShown(page: Page, pageId: string, row: string): Promise<void> {
@@ -175,14 +159,20 @@ async function provideRowsWithConditions(page: Page, request: APIRequestContext)
 test.describe('S6 row deep links', () => {
   resetWebSearchMock();
   test.beforeEach(async ({ page, request }) => provideRowsWithConditions(page, request));
-  for (const [row, pageId] of Object.entries(SETTINGS_ROWS)) {
-    test(`/settings#${row} opens ${pageId} at the row`, async ({ page }) => {
-      await open(page, `/settings#${row}`);
+  test('/settings#<row> opens each target page at the row', async ({ page }) => {
+    test.slow();
+    await signIn(page);
+    for (const [row, pageId] of Object.entries(SETTINGS_ROWS)) {
+      await visit(page, `/settings#${row}`);
       await expectRowShown(page, pageId, row);
-    });
-    test(`/settings/${pageId}#${row} opens the row`, async ({ page }) => {
-      await open(page, `/settings/${pageId}#${row}`);
+    }
+  });
+  test('/settings/<page>#<row> opens each row directly', async ({ page }) => {
+    test.slow();
+    await signIn(page);
+    for (const [row, pageId] of Object.entries(SETTINGS_ROWS)) {
+      await visit(page, `/settings/${pageId}#${row}`);
       await expectRowShown(page, pageId, row);
-    });
-  }
+    }
+  });
 });

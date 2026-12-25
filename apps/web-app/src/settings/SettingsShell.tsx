@@ -51,10 +51,9 @@ function measureFades(nav: HTMLElement): NavFades {
 }
 
 function revealCurrent(nav: HTMLElement): void {
-  const link = nav.querySelector<HTMLElement>('[aria-current="page"]');
-  if (link && typeof link.scrollIntoView === 'function') {
-    link.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }
+  nav
+    .querySelector<HTMLElement>('[aria-current="page"]')
+    ?.scrollIntoView?.({ block: 'nearest', inline: 'center' });
 }
 
 function useScrollingNav(current: SettingsPageId) {

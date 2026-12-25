@@ -119,7 +119,12 @@ function catalogueLoader(
     catalogue ??= (async () => {
       try {
         return (await deps.model.listModels?.({ userId }))?.models ?? [];
-      } catch {
+      } catch (err) {
+        catalogue = undefined;
+        deps.logger?.warn(
+          { error: err instanceof Error ? err.message : String(err) },
+          'budget.catalogue_load_failed',
+        );
         return [];
       }
     })();

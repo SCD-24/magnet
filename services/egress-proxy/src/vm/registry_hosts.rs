@@ -4,6 +4,8 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::ttl_cache::TtlCache;
+
 pub const REGISTRY_ALLOW_TTL: Duration = Duration::from_secs(5);
 pub const MAX_REGISTRY_ALLOWS: usize = 256;
 pub const REGISTRY_REFUSE_TTL: Duration = Duration::from_secs(5);
@@ -14,28 +16,27 @@ pub const MAX_REGISTRY_VMS: usize = 1024;
 
 pub type RegistryKey = (String, String, String);
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct RegistryAllows {
-    entries: Mutex<HashMap<RegistryKey, Instant>>,
+    entries: TtlCache<RegistryKey, ()>,
+}
+
+impl Default for RegistryAllows {
+    fn default() -> Self {
+        Self {
+            entries: TtlCache::new(MAX_REGISTRY_ALLOWS),
+        }
+    }
 }
 
 impl RegistryAllows {
     #[must_use]
     pub fn allowed(&self, key: &RegistryKey) -> bool {
-        let entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        entries
-            .get(key)
-            .is_some_and(|at| at.elapsed() < REGISTRY_ALLOW_TTL)
+        self.entries.get(key, REGISTRY_ALLOW_TTL).is_some()
     }
 
     pub fn store(&self, key: RegistryKey) {
-        let mut entries = self.entries.lock().unwrap_or_else(PoisonError::into_inner);
-        if entries.len() >= MAX_REGISTRY_ALLOWS {
-            entries.retain(|_, at| at.elapsed() < REGISTRY_ALLOW_TTL);
-        }
-        if entries.len() < MAX_REGISTRY_ALLOWS || entries.contains_key(&key) {
-            entries.insert(key, Instant::now());
-        }
+        self.entries.insert(key, (), REGISTRY_ALLOW_TTL);
     }
 }
 
