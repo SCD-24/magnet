@@ -15,7 +15,7 @@ Entries are keyed by the change that introduced them, not by version tag (the on
 **Who:** every install, for the migrations; users who want agents to keep agreed decisions. **Action:** apply the migrations as in any upgrade.
 
 - An agent with the new `decision` tool can record a decision agreed in a thread (at most 1,000 characters each, 50 per thread). Records stay word for word when the thread is compacted, and the agent gets its own records of that thread as context.
-- The tool is opt-in: no agent has it by default, and sub-agents cannot get it. When the agent has outside content in context, the record is stored with that label in every gate mode; the exception is a computer read made in the same batch of tool calls as the record. With the gate in enforce (the Compose and Helm default), recording from labelled content asks for approval first, unless a skip-all switch is on.
+- The tool is opt-in: no agent has it by default, and sub-agents cannot get it. When the agent has outside content in context, the record is stored with that label in every gate mode; the exception is content first read in the same batch of tool calls as the record. With the gate in enforce (the Compose and Helm default), recording from labelled content asks for approval first, unless a skip-all switch is on.
 - A **Decisions** chip in the thread opens a read-only list. Records based on web content are marked.
 - 0353 adds the table `runtime.decision_record` with row-level security and the role `agent_worker_decision`. 0354 adds the tool to the catalogue. 0355 and 0356 let memory-engine and platform-api read the records. Deleting an agent or a room deletes its records.
 
