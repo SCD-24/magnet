@@ -319,7 +319,9 @@ manifest.json}` and `$OUT/bin/{firecracker,jailer}`. Set `FIRECRACKER_IMAGE_DIR=
 
 The driver contract suite runs against the fake in `tests/integration/driver_fake.rs`. The same suite runs
 against real Firecracker VMs in `tests/driver_firecracker.rs`, which is built only with the
-`firecracker-it` feature and fails (never skips) when `/dev/kvm` or the image is missing:
+`firecracker-it` feature and fails (never skips) when `/dev/kvm` or the image is missing. It also checks
+the cold-boot fallback, markers in the guest and wake times; those need the image's key-set root key, so
+follow the [runbook](../../docs/runbooks/firecracker-kvm-suite.md):
 
 ```sh
 FIRECRACKER_IT_BIN=/path/firecracker FIRECRACKER_IT_IMAGE_DIR=$OUT FIRECRACKER_IT_IMAGE=v1 \
@@ -336,7 +338,8 @@ FIRECRACKER_IT_BIN=/path/firecracker FIRECRACKER_IT_IMAGE_DIR=$OUT FIRECRACKER_I
 | `FIRECRACKER_IT_MEM_MIB`                                 | Optional, 256: guest memory per VM                                                |
 | `FIRECRACKER_IT_BOOT_ARGS`                               | Optional: kernel command line, default the driver's                               |
 
-Each case uses fresh state and archive directories under `TMPDIR`, one vCPU and a 1 GiB volume.
+Each case uses fresh state and archive directories under `TMPDIR` and a 1 GiB volume, with one vCPU, or
+two in the marker and timing tests.
 
 ## Actions
 

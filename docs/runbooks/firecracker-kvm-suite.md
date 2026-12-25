@@ -1,0 +1,116 @@
+# Firecracker suite on a KVM host
+
+The suite in `services/computer-runtime/tests/driver_firecracker.rs` boots real Firecracker VMs. It is
+the acceptance run for [#9](https://github.com/SCD-24/magnet/issues/9) on grok-sandbox.
+
+It is built only with the cargo feature `firecracker-it`, so `pnpm gate` never compiles it and never
+counts a skipped test. With the feature on, a missing `/dev/kvm`, image or variable fails the test. It
+never skips.
+
+## What it covers
+
+| File                              | Cases                                                                                                                                       |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tests/common/driver_contract.rs` | start, pause, resume, hibernate, restore, archive, reset, stop, destroy, abandoned start. The same cases run on the fake driver in the gate |
+| `tests/driver_firecracker.rs`     | restore after a driver restart, no network card in the guest                                                                                |
+| `driver_firecracker/fallback.rs`  | a damaged `vmstate` is quarantined and the VM cold-boots; an expired identity cold-boots                                                     |
+| `driver_firecracker/markers.rs`   | `/home` and Chromium profile markers after restore, reset and fallback; guest clock and boot id after a restore                              |
+| `driver_firecracker/timing.rs`    | resume under 3 s and restore under 20 s, both with 4 desktops, and every wake phase in the metrics                                           |
+
+Not covered:
+
+- **Cold wake under 5 s at 4 desktops.** It needs the compressed snapshot from object storage and the
+  UFFD page server ([#6](https://github.com/SCD-24/magnet/issues/6)). The driver does not use them yet;
+  it loads an uncompressed memory file from local disk. The restore test prints its time, but that is a
+  different path and does not count as the cold wake.
+- **A damaged memory file.** Only `vmstate` is damaged.
+- **An identity that expires during a real long hibernation.** The test rewrites the recorded expiry.
+
+## Prerequisites
+
+- x86_64 Linux with `/dev/kvm` readable and writable by your user: `test -r /dev/kvm -a -w /dev/kvm`.
+- About 6 GiB of available memory. The marker and timing tests boot one 4 GiB guest each.
+- About 30 GiB of free disk for the build, the image and the VM state.
+- The Rust toolchain from `rust-toolchain.toml`, plus `openssl`, `mkfs.ext4`, `e2fsck` and GNU `dd`.
+- The image build tools listed in [`deploy/agent-vm/firecracker/README.md`](../../deploy/agent-vm/firecracker/README.md).
+
+Root is needed only for the jailed run.
+
+## 1. Build an image with a throwaway key
+
+The guest runs commands only when the key set is signed by the root key baked into the image. The suite
+signs with that private key, so use a throwaway key and image. Never use a staging or production key.
+
+```sh
+export IT_DIR="$HOME/magnet-it"
+mkdir -p "$IT_DIR/tmp"
+(umask 077 && openssl genpkey -algorithm ed25519 -out "$IT_DIR/root.pem")
+KEYSET_ROOT_KEY_PEM="$IT_DIR/root.pem" OUT="$IT_DIR/image" VM_IMAGE_VERSION=it scripts/agent-vm-image.sh
+```
+
+Build the image from the commit under test, so the daemon in the guest matches it. If your shell
+exports `KEYSET_ROOT_PUBKEY`, unset it first: it wins over the PEM file.
+
+## 2. Run
+
+`TMPDIR` holds the VM disks and memory files. Put it on the disk you want to measure, not on tmpfs.
+
+```sh
+export TMPDIR="$IT_DIR/tmp"
+export FIRECRACKER_IT_BIN="$IT_DIR/image/bin/firecracker"
+export FIRECRACKER_IT_IMAGE_DIR="$IT_DIR/image"
+export FIRECRACKER_IT_IMAGE=it
+export FIRECRACKER_IT_KEYSET_ROOT_KEY_PEM="$IT_DIR/root.pem"
+
+cargo test --locked -p computer-runtime --features firecracker-it --test driver_firecracker \
+  -- --test-threads=1 --nocapture 2>&1 | tee "$IT_DIR/result.log"
+```
+
+Keep `--test-threads=1`. Parallel VMs compete for memory and make the timings meaningless.
+
+Run part of it by name, for example `-- --test-threads=1 --nocapture timing::`.
+
+| Variable                             | Meaning                                                                       |
+| ------------------------------------ | ----------------------------------------------------------------------------- |
+| `FIRECRACKER_IT_KEYSET_ROOT_KEY_PEM` | Required by `markers` and `timing`: the PEM the image was built with          |
+| `FIRECRACKER_IT_GUEST_MEM_MIB`       | Optional, 4096: guest memory in `markers` and `timing`                        |
+| `FIRECRACKER_IT_MEM_MIB`             | Optional, 256: guest memory in the other tests                                |
+
+The other variables, including those for the jailer, are in the
+[computer-runtime README](../../services/computer-runtime/README.md).
+
+For a jailed run, set the three jailer variables and run the compiled test binary as root, keeping the
+environment.
+
+## 3. Read the result
+
+- `test result: ok` with 0 failed and 0 ignored is a pass.
+- `TIMING` lines give the measured times. The clock starts at the wake call and stops when every desktop
+  has drawn a new frame. It includes the guest command that detects the frame, so it reads slightly high.
+- `restore fell back to a cold boot` lines carry the real Firecracker error text of the fallback tests.
+- `guest kernel:` lines give the kernel version, for the kernel bump in
+  [#22](https://github.com/SCD-24/magnet/issues/22).
+
+Attach `result.log` to the pull request or to #9, with the commit sha, the host's CPU and memory, and the
+disk type.
+
+## 4. If it fails
+
+| Message                                              | Cause                                                                                                                                                                  |
+| ---------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/dev/kvm is not usable read-write`                  | No KVM, or your user is not in the `kvm` group                                                                                                                         |
+| `the image was built with another key-set root`      | The PEM is not the one from step 1                                                                                                                                     |
+| `the guest daemon has no ListInterfaces`             | The image is older than the code. Build it again                                                                                                                       |
+| Fallback test: `restore` returns a `/snapshot/load` error | Firecracker's error text is not in `REJECTED_SNAPSHOT` (`src/driver/firecracker/api.rs`). Report the text: production would not fall back for this damage either |
+| A `TIMING` limit is missed                           | Check that the host was idle and `TMPDIR` is not on a slow disk, then report the number. Do not raise the limit                                                         |
+
+Each driver error is logged with its `vm_id`. State is under `TMPDIR` and is deleted when a test ends.
+
+## 5. Clean up
+
+```sh
+pgrep -a firecracker
+rm -rf "$HOME/magnet-it"
+```
+
+Stop any `firecracker` process that a crashed run left behind before you delete the directory.

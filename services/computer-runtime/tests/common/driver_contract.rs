@@ -164,6 +164,26 @@ pub async fn stop_is_idempotent_and_safe_when_never_started<R: Rig>(rig: &R) {
     }
 }
 
+pub async fn destroy_is_idempotent_and_leaves_nothing_behind<R: Rig>(rig: &R) {
+    let (d, vm) = (rig.driver(), spec(rig));
+    d.destroy(&vm).await.unwrap();
+    for steps in 0..3 {
+        let volume = started(&*d, &vm).await;
+        if steps > 0 {
+            d.hibernate(&vm).await.unwrap();
+        }
+        if steps > 1 {
+            d.archive(&vm).await.unwrap();
+        }
+        for _ in 0..2 {
+            d.destroy(&vm).await.unwrap();
+            assert_eq!(seen(&*d, &vm).await, Observed::default());
+        }
+        assert_ne!(started(&*d, &vm).await, volume, "the volume came back");
+        d.destroy(&vm).await.unwrap();
+    }
+}
+
 pub async fn unmet_preconditions_fail_and_change_nothing<R: Rig>(rig: &R) {
     let (d, vm) = (rig.driver(), spec(rig));
     assert!(d.restore(&vm).await.is_err(), "restore of a fresh VM");
@@ -231,6 +251,7 @@ macro_rules! contract_tests {
             reset_from_running_keeps_the_volume,
             reset_from_archived_keeps_the_volume,
             stop_is_idempotent_and_safe_when_never_started,
+            destroy_is_idempotent_and_leaves_nothing_behind,
             unmet_preconditions_fail_and_change_nothing,
             an_abandoned_start_leaves_no_vmm
         );

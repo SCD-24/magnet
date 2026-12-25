@@ -1,4 +1,12 @@
 mod common;
+#[path = "driver_firecracker/fallback.rs"]
+mod fallback;
+#[path = "driver_firecracker/guest.rs"]
+mod guest;
+#[path = "driver_firecracker/markers.rs"]
+mod markers;
+#[path = "driver_firecracker/timing.rs"]
+mod timing;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -38,9 +46,8 @@ fn env(key: &str) -> Option<String> {
 }
 
 fn required(key: &str) -> String {
-    env(key).unwrap_or_else(|| {
-        panic!("{key} is not set; see tests/driver_firecracker.rs for the variables")
-    })
+    env(key)
+        .unwrap_or_else(|| panic!("{key} is not set; see docs/runbooks/firecracker-kvm-suite.md"))
 }
 
 fn assert_file(path: &Path, what: &str) {
@@ -49,6 +56,12 @@ fn assert_file(path: &Path, what: &str) {
 
 impl FirecrackerRig {
     async fn new() -> Self {
+        let mem = env("FIRECRACKER_IT_MEM_MIB").unwrap_or_else(|| "256".into());
+        Self::with_machine("1", &mem).await
+    }
+
+    async fn with_machine(vcpus: &str, mem_mib: &str) -> Self {
+        let _ = tracing_subscriber::fmt().with_test_writer().try_init();
         std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -70,12 +83,9 @@ impl FirecrackerRig {
             ("FIRECRACKER_STATE_DIR", path(&state)),
             ("FIRECRACKER_ARCHIVE_DIR", path(&archive)),
             ("FIRECRACKER_NETWORK", jailer.is_some().to_string()),
-            ("FIRECRACKER_VCPUS", "1".into()),
+            ("FIRECRACKER_VCPUS", vcpus.into()),
             ("FIRECRACKER_WORKSPACE_GIB", "1".into()),
-            (
-                "FIRECRACKER_MEM_MIB",
-                env("FIRECRACKER_IT_MEM_MIB").unwrap_or_else(|| "256".into()),
-            ),
+            ("FIRECRACKER_MEM_MIB", mem_mib.into()),
         ]);
         let (issued, runtime) = issuer(dirs.path());
         vars.extend(issued);
@@ -268,12 +278,6 @@ async fn guest_interfaces(rig: &FirecrackerRig, vm: &VmSpec) -> ListInterfacesRe
 
 #[tokio::test]
 async fn a_booted_guest_has_no_network_card_only_lo() {
-    if !Path::new("/dev/kvm").exists() {
-        eprintln!(
-            "SKIPPED a_booted_guest_has_no_network_card_only_lo: /dev/kvm is missing (KVM only)"
-        );
-        return;
-    }
     let rig = FirecrackerRig::new().await;
     let (d, vm) = (rig.driver(), spec(&rig));
     d.start(&vm).await.unwrap();
