@@ -20,10 +20,12 @@ Files: `logo-mark.svg` / `.png`, `logo-wordmark.svg` / `.png`.
 
 ## Palette (WCAG AA for text)
 
+`apps/web-app/src/theme.css` is the authority. If this table differs from it, the table is wrong.
+
 | Token | Light | Dark | Notes |
 |-------|-------|------|-------|
 | `--color-bg` | `#f6f5fb` | `#0f0e1d` | Violet-tinted canvas |
-| `--color-surface` | `#ffffff` | `#18172b` | Cards, rail |
+| `--color-surface` | `#ffffff` | `#1c1a33` | Cards, rail |
 | `--color-text` | `#17152b` | `#ecebf7` | ≥15:1 |
 | `--color-text-2` | `#55526b` | `#a7a4c2` | ≥7:1 |
 | `--color-accent` | `#5a49e8` | `#9d92ff` | Primary actions; AA on surfaces |
@@ -36,7 +38,7 @@ Self-hosted files, with system fonts after each family. Only the weights below s
 - **UI:** Inter 400/500/600
 - **Display / brand:** Space Grotesk 600/700 (headers, wordmark)
 - **Mono:** JetBrains Mono 500 (model ids, paths, code in approvals)
-- Scale: 12 / 13 / 15 / 20 / 28 — preserves existing `--font-size-sm|md|lg`
+- Scale: 12 / 13 / 14 / 15 / 20 / 28 (`--font-size-xs|sm|label|md|lg|xl`)
 
 ## Spacing & radius
 Keep the 4–32px space scale; add `--space-7: 48px`. Radii: control **8**, card **12**, turn **14**, pill **999**. Soft `--shadow-1/2` for composer + cards.
@@ -45,9 +47,9 @@ Keep the 4–32px space scale; add `--space-7: 48px`. Radii: control **8**, card
 - **Agent rail:** 248px; selected row uses `--color-accent-soft`; avatar is the magnet mark alone, with no tile behind it, in its role colour (the strong tint on a light page, the light tint on a dark one) with white eyes and pole tips outlined in that colour; model as mono **pill badge** with colored dot.
 - **Model badge:** never the only color cue—always include the model id string.
 - **Chat bubbles:** user = filled accent; agent = surface + subtle border; asymmetric corner (4px “tail”).
-- **Approval cards:** warm amber wash + border; primary Approve = accent fill; Review/Decline = outline.
+- **Approval cards:** warm amber wash + border; primary Approve = accent fill; Deny = outline.
 - **Buttons:** 8px radius, medium weight; focus ring = 2px accent.
-- **Composer:** floating surface, 16px radius, `--shadow-2`.
+- **Composer:** floating surface, 16px radius, `--shadow-1`.
 
 ## Theming
 Dark mode via `data-theme="dark"`. The same dark tokens also apply under `prefers-color-scheme: dark` unless `data-theme="light"` is set, so an explicit light theme still wins.

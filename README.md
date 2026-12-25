@@ -29,6 +29,18 @@
 
 _Screenshots come from the web app running against its fixture mock API, so the agents and messages are sample data._
 
+### Also in the app
+
+- **Decision records.** An agent with the Decisions tool can record what you agree in a thread. The text is kept word for word when earlier messages are summarised, and you can read the list in the thread. The tool is off by default. You can include it for new agents on the Tools page in Settings; it has no per-agent switch ([design](docs/architecture/adr/0004-decision-records-and-compaction.md)).
+- **Lessons.** Agents can learn from how their own tool calls went. Lessons are off until you turn them on, and you can browse, pin and edit them in Settings ([what a lesson is](docs/domain/glossary.md#lesson)).
+- **Retrieval.** Agents can search their memory, older conversation, shared files and skills. Search is by keyword until you turn on search by meaning under Search and memory in Settings. You can also pin documents to an agent.
+- **Plans.** An agent with the plan tool, for example one with the Developer setup, keeps a plan with tasks and checks, shown in its Plans tab ([plans and checks](docs/reference/native-development.md)).
+- **Shared files.** A Shared files page holds the folder your agents share. You can upload, open, edit, move and delete files there ([the shared folder](docs/architecture/agent-computer.md#6-shared-layout-permissions-and-audit)).
+- **Secrets in routines.** You can let routines use a stored secret in their commands, one secret at a time. Turning that on needs you to confirm it is you, and Settings shows when routines used it ([limits on unattended runs](docs/architecture/routines.md#limits-on-unattended-runs)).
+- **Questions.** An agent can pause a task and ask you a question with options, in a chat or room where you started the task. It is off until you switch it on in the agent's Overview tab ([details](docs/release-notes.md#agents-can-ask-you-a-question-with-options-opt-in-958)).
+- **Sub-agents.** An agent can start sub-agents for parts of a task, and you can follow them in the thread. The agent's setup decides whether it may.
+- **Usage.** The Usage page in Settings shows model calls, tokens and cost across your agents.
+
 Magnet is source-available under the [PolyForm Noncommercial License 1.0.0](LICENSE). Commercial use needs a license: see [COMMERCIAL.md](COMMERCIAL.md).
 
 ## How Magnet compares
@@ -73,7 +85,7 @@ Magnet leans cautious. It is not the easiest to set up and not the best connecte
 - **Local models.** OpenClaw runs local runtimes such as Ollama, and OpenBot takes any OpenAI-compatible endpoint. Magnet has no supported way to use a model you run yourself. Open-weight models are reachable through hosted providers such as OpenRouter.
 - **Company features.** OpenBot and Grok Bot have company sign-in, roles and admin controls. Magnet has an admin role that approves new accounts and manages the licence. It has no organizations, team roles or company sign-in.
 - **Sharing a server.** Each Magnet user has their own VM, their own secrets path and row-level rules in the database. But the Compose install is a preview with known weak spots ([What is supported](#what-is-supported)), so do not share it with people you do not trust. OpenClaw's docs say the same of one gateway and advise a separate gateway per trust group. Grok Bot gives each user a separate computer.
-- **Seeing what happened.** Magnet records the policy decisions on tool calls, but the web app has no audit page yet. OpenBot has one.
+- **Seeing what happened.** Magnet records the policy decisions on tool calls, but the web app has no audit page for them yet: its admin Activity log lists only account approvals and rejections. OpenBot has an audit page.
 - **Bringing your own agent.** OpenBot connects agents built with other frameworks, and OpenClaw can drive tools such as Claude Code. Magnet lets you add remote MCP servers, but it cannot bring in outside agents.
 - **Licence.** OpenClaw is MIT, so a company can use it for free. Magnet is free for noncommercial use, with a 30-day evaluation for companies ([COMMERCIAL.md](COMMERCIAL.md)), and a server without a licence lease allows one account ([docs/license.md](docs/license.md)).
 
@@ -117,7 +129,7 @@ What you need:
 
 - A server running Debian 12 or 13, or Ubuntu 22.04 or 24.04, on x86-64 (the installer refuses other systems), with Docker Engine and the Compose v2 plugin and a user that may run `docker`.
 - A domain you control. Four DNS names must point at the server before you start: `<domain>`, `api.<domain>`, `events.<domain>` and `auth.<domain>`. Ports 80 and 443 must be free and reachable from the internet (certificates are issued automatically).
-- KVM (`/dev/kvm`) and the agent VM image for agent computers. This install does not build the image: build it with `pnpm vm:image:dev` ([computer-runtime](docs/self-hosting.md#computer-runtime)), which needs Node 24, pnpm, `fakeroot`, e2fsprogs and the `.env` the installer writes. Without them pass `--no-kvm`: the rest runs, agents get no computer tools.
+- KVM (`/dev/kvm`) and the agent VM image for agent computers. This install does not build the image: build it with `pnpm vm:image:dev` ([computer-runtime](docs/self-hosting.md#computer-runtime)), which needs Node 24.5 or newer, pnpm, `fakeroot`, e2fsprogs and the `.env` the installer writes. Without them pass `--no-kvm`: the rest runs, agents get no computer tools.
 - The same RAM and disk minimums as local mode.
 
 The short form, from a checkout of the repository on the server:
@@ -145,7 +157,7 @@ Experimental or not there yet:
 
 ## Prerequisites
 
-- Node 24 and pnpm 12 (`packageManager` pins 12.18.0)
+- Node 24.5 or newer and pnpm 12 (`packageManager` pins 12.18.0)
 - Rust through rustup (`rust-toolchain.toml` pins 1.100.0, and rustup installs it on first use)
 - Docker with Compose (`pnpm infra:up` needs it)
 - `openssl` on PATH (`pnpm dev:all` needs it)
@@ -177,7 +189,7 @@ pnpm --filter @magnet/platform-api dev
 
 | Path            | Contents                                                             |
 | --------------- | -------------------------------------------------------------------- |
-| `services/`     | TypeScript backend services                                          |
+| `services/`     | Backend services: 11 TypeScript, 5 Rust                              |
 | `apps/`         | Frontend apps (`web-app` PWA)                                        |
 | `packages/`     | Shared TypeScript packages                                           |
 | `crates/`       | Shared Rust crates and the devflow repo helper CLI                   |
@@ -187,7 +199,7 @@ pnpm --filter @magnet/platform-api dev
 | `infra/`        | Dev stack configs, infrastructure tests and `infra/tofu/` (OpenTofu) |
 | `scripts/`      | Repo scripts: `dev:all`, deploy generation, the merge gate           |
 | `docs/`         | Documentation                                                        |
-| `agent-vm/`     | Files for the agent VM (desktop session, vm-daemon unit)             |
+| `agent-vm/`     | Files for the agent VM (desktop session, `open-browser`, vm-daemon)  |
 
 ## Integration tests
 
