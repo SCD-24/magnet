@@ -199,7 +199,7 @@ Every table is named `schema.table`. The first part lists columns for the core t
 | `handle` | TEXT | UNIQUE | @owner-handle, globally unique |
 | `active_definition_version` | INT | - | - |
 | `vm_id` | TEXT | - | - |
-| `status` | TEXT | - | - |
+| `status` | ENUM(active, paused, archived) | - | - |
 | `archived_at` | TIMESTAMPTZ | - | Set while the agent is archived |
 
 ### policy.approval

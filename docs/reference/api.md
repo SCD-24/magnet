@@ -89,7 +89,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **DELETE** | `/v1/agents/:id/computer/own` | Delete the agent's own computer when it is not in use. 204; 409 `own_computer_in_use`. |
 | **GET** | `/v1/agents/:id/computer/packages` | Packages the user approved, the open reinstall offer or null, whether the computer is shared, and `autoReinstall`. |
 | **POST** | `/v1/agents/:id/computer/packages/offers/:offerId` | Answer a reinstall offer: `{reinstall, forget}`, two lists of package names. 202 `{status}`; 409 `offer_not_pending`. |
-| **DELETE** | `/v1/agents/:id/computer/packages/:name` | Forget an approved package. 204. |
+| **DELETE** | `/v1/agents/:id/computer/packages/:name` | Remove a package from the user's approved list. It is not uninstalled. 204; 404 `not_found`. |
 | **GET** | `/v1/me/system-guidance` | The system guidance sections with their text. |
 | **PUT** | `/v1/me/system-guidance/:key` | Replace the text of one section with the user's own `{text}`. |
 | **DELETE** | `/v1/me/system-guidance/:key` | Put one section back to its built-in text. 204. |
@@ -134,7 +134,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/agents/{id}/threads` | The caller's 1:1 threads with the agent, most recent activity first (`limit`, `include_archived`). |
 | **GET** | `/v1/me/preferences` | The theme: `{theme}` is `auto`, `light` or `dark`. |
 | **PUT** | `/v1/me/preferences` | Set the theme: `{theme}`. |
-| **PUT** | `/v1/agents/:id/computer/package-settings` | Set `{autoReinstall}`: reinstall approved packages without asking. |
+| **PUT** | `/v1/agents/:id/computer/package-settings` | Set `{autoReinstall}`: reinstall approved packages without asking. One setting per user, for all their computers. |
 | **GET** | `/v1/admin/users` | Admin only (403 otherwise): list pending sign-ups |
 | **POST** | `/v1/admin/users/:id/approve` | Admin only: approve a sign-up |
 | **POST** | `/v1/admin/users/:id/reject` | Admin only: reject a sign-up |
@@ -142,8 +142,8 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/computer/restart` | Restart the shared computer. Body `{confirm_stop_programs?, reset_system_disk?}`; returns `{vm_id, state, version}`. |
 | **GET** | `/v1/computer/packages` | Approved packages and the open reinstall offer of the shared computer. |
 | **POST** | `/v1/computer/packages/offers/:offerId` | Answer a reinstall offer of the shared computer: `{reinstall, forget}`. 202 `{status}`. |
-| **DELETE** | `/v1/computer/packages/:name` | Forget an approved package of the shared computer. 204. |
-| **PUT** | `/v1/computer/package-settings` | Set `{autoReinstall}` for the shared computer. |
+| **DELETE** | `/v1/computer/packages/:name` | Remove a package from the user's approved list. It is not uninstalled. 204; 404 `not_found`. |
+| **PUT** | `/v1/computer/package-settings` | Set `{autoReinstall}`. The same per-user setting as `PUT /v1/agents/:id/computer/package-settings`. |
 | **PUT** | `/v1/model-providers/:provider/auth-mode` | Choose which stored sign-in a provider uses: `{authMode}`. 200 with the provider. |
 | **GET** | `/v1/tasks/:id/sub-agents` | List sub-agents for a task (client: apps/web-app/src/subAgentsApi.ts; response: packages/api-contract/src/sub-agents.ts) |
 | **POST** | `/v1/tasks:cancel` | Ask to cancel tasks: `{task_ids}`. 202 `{task_ids}`; 404 when one is not the caller's. |
@@ -213,7 +213,7 @@ These rows are written by hand from the handlers in `services/platform-api/src`.
 | **POST** | `/v1/agents` | Create an agent. 201. |
 | **PATCH** | `/v1/agents/:id` | Change the title, description or instructions under `expected_version`. |
 | **DELETE** | `/v1/agents/:id` | Archive an agent (optional `expected_version` query). 204; 409 for the default agent or a stale version. |
-| **DELETE** | `/v1/agents/:id/permanent` | Delete an archived agent for good, with its memories, pins and owned rows. 204; 409 `not_archived`. |
+| **DELETE** | `/v1/agents/:id/permanent` | Delete an archived agent for good, with its memories, pins, routines, room memberships, own computer and own folder in the shared files. The shared computer stays. 204; 409 `not_archived`; 503 `computer_unavailable`. |
 | **POST** | `/v1/agents:bootstrap` | Create the first agent of a new user, once. 200 `{status, agentId}` with `status` `created` or `done`; 503 `agent_admin_unavailable`; 502 `bootstrap_failed`. |
 | **GET** | `/v1/agents/:id/tools` | The agent's tool grants and definition version. A missing or revoked tool has `available: false`. |
 | **GET** | `/v1/agents/:id/delegates` | The agents this agent may delegate to. |
@@ -233,7 +233,7 @@ These rows are written by hand from the handlers in `services/platform-api/src`.
 | **POST** | `/v1/agents/:id/computer/control` | Take over or hand back the input: `{action: "take_over"\|"hand_back", lock_version, viewer_id?}`. |
 | **GET** | `/v1/agents/:id/computer/settings` | Computer settings of the agent: own or shared computer, root and size. |
 | **PUT** | `/v1/agents/:id/computer/settings` | Change them under `expected_version`; applies on the next wake. 409 `version_conflict`; allowing root can need a fresh step-up (403 `step_up_required`). |
-| **POST** | `/v1/agents/:id/computer/restart` | Restart the computer: `{confirm_stop_programs, reset_system_disk?}`. |
+| **POST** | `/v1/agents/:id/computer/restart` | Restart the computer: `{confirm_stop_programs?, reset_system_disk?}`. `confirm_stop_programs` defaults to `false`. |
 
 ### Rooms
 

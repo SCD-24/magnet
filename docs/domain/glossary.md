@@ -24,7 +24,7 @@ Canonical component names projected from the architecture canvas.
 
 
 <!-- generated:start comp:computer-runtime -->
-- **Agent VMs** (`computer-runtime`) - custom component. One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days, except that a RUNNING VM stays awake while a background program's owner has an unfinished task and the daemon reports a running program, or while the daemon reports running a program whose keep-awake check time (set by start_program's keep_awake_minutes or renewed by keep_program_awake) is not yet due, is due but not yet asked, or was asked less than the grace time ago (PROGRAM_KEEP_AWAKE_GRACE_SECS, 15 min by default), or while an agent has a pending program wake (wake_when with a program) that has not fired, reached its deadline or been marked by a restart; a timer wake never holds or wakes a VM. When the check time comes and the owner has no unfinished task, computer-runtime appends one computer.keep_awake_check_due event (trust system) for the owner; a check left unanswered for the grace time ends the hold, and an owner whose programs must stop never holds. An agent can run background programs in its VM: transient units in their own PID namespace, with a per-agent cap and memory limit, loopback ports 41000-48999 and no unix sockets (except in desktop mode); by default a program has no display, but StartProgram.display gives it its own hidden, TCP-only Xvfb, separate from the agent's desktop, and StartProgram.desktop runs it on the real desktop display, where every start asks the user; they do not restart after a cold boot. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after re-checking the Policy Guard ALLOW decision. The shared-file RPCs (PutSharedFile, CommitSharedFile, MoveSharedFile, DeleteSharedFile, ListSharedChanges) are called by the in-VM daemon itself, authenticated as spiffe://magnet.local/vm/<vm_id> and relayed host-side over vsock port 4241 to computer-runtime's gRPC port; this daemon-to-runtime sync is the VM's only call into computer-runtime, scoped to its own VM's /shared, and it never reaches the Platform API, Postgres or other control-plane services. It records which agent owns programs on which VM, and on agent delete, archive or placement change stops them itself with no Guard token (StopAgentPrograms; a sleeping VM at next wake), and asks ListAgentPrograms whether any still run. When a task ends, agent-runtime asks it to remove that task's scratch folder (~/scratch/<task_id> in the agent's home), and it calls the daemon's ClearTaskScratch with no Guard token; a VM that is not running is not woken and gets the clear once it runs again. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Planned: a signed Ed25519 Execution Token from Policy Guard, verified by computer-runtime and again by the VM daemon. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT).
+- **Agent VMs** (`computer-runtime`) - custom component. One VM per user by default, shared by that user's agents: each agent runs as its own Linux user with its own Xvfb + x11vnc desktop, private home and Chromium profile, and the agents on the VM share /shared. An agent can be opted into its own isolated VM, which mounts /shared only when the user turns shared_enabled on (built, #180; placement is resolved by computer-runtime from computer.agent_settings, never by the caller). A VM is created on first use (an agent's first computer action or the user's first live view) and idles down: paused after 10 min, hibernated after 2 h, archived to cold storage after 30 days, except that a RUNNING VM stays awake while a background program's owner has an unfinished task and the daemon reports a running program, or while the daemon reports running a program whose keep-awake check time (set by start_program's keep_awake_minutes or renewed by keep_program_awake) is not yet due, is due but not yet asked, or was asked less than the grace time ago (PROGRAM_KEEP_AWAKE_GRACE_SECS, 15 min by default), or while an agent has a pending program wake (wake_when with a program) that has not fired, reached its deadline or been marked by a restart; a timer wake never holds or wakes a VM. When the check time comes and the owner has no unfinished task, computer-runtime appends one computer.keep_awake_check_due event (trust system) for the owner; a check left unanswered for the grace time ends the hold, and an owner whose programs must stop never holds. An agent can run background programs in its VM: transient units in their own PID namespace, with a per-agent cap and memory limit, loopback ports 41000-48999 and no unix sockets (except in desktop mode); by default a program has no display, but StartProgram.display gives it its own hidden, TCP-only Xvfb, separate from the agent's desktop, and StartProgram.desktop runs it on the real desktop display, where every start asks the user; they do not restart after a cold boot. computer-runtime (Rust gRPC, mTLS with SPIFFE ids) owns the VM lifecycle (starting, running, paused, hibernated, archived, failed), the control lock, the live-view RFB relay for the Platform API, the shared-file RPCs, and action execution: it runs an agent action only for agent-worker and only after verifying the Policy Guard's Execution Token and claiming the decision. The shared-file RPCs (PutSharedFile, CommitSharedFile, MoveSharedFile, DeleteSharedFile, ListSharedChanges) are called by the in-VM daemon itself, authenticated as spiffe://magnet.local/vm/<vm_id> and relayed host-side over vsock port 4241 to computer-runtime's gRPC port; this daemon-to-runtime sync is the VM's only call into computer-runtime, scoped to its own VM's /shared, and it never reaches the Platform API, Postgres or other control-plane services. It records which agent owns programs on which VM, and on agent delete, archive or placement change stops them itself with no Guard token (StopAgentPrograms; a sleeping VM at next wake), and asks ListAgentPrograms whether any still run. When a task ends, agent-runtime asks it to remove that task's scratch folder (~/scratch/<task_id> in the agent's home), and it calls the daemon's ClearTaskScratch with no Guard token; a VM that is not running is not woken and gets the clear once it runs again. The Rust in-VM daemon (vm-daemon) accepts calls only from computer-runtime. Built: the Firecracker driver on KVM hosts (jailer, a network namespace per VM, vsock as the only path in or out, snapshots and a cold-storage archive). It is the default in the Compose stack; the in-memory fake driver remains for tests and hosts without KVM (VM_DRIVER=fake). Each cold boot mints the guest a leaf certificate (spiffe://magnet.local/vm/<vm_id>, 30 days) from the vm-issuer CA, delivered on a read-only config drive mounted at /etc/magnet; the VM is cold-booted to renew it near expiry. E2B or Modal later as an optional managed adapter. Policy Guard signs the Execution Token (Ed25519); computer-runtime verifies it, and the VM daemon verifies it again for agent input. The VM holds no credentials. Planned (Set 9): desktop browsing through the Egress Proxy (CONNECT).
 <!-- generated:end comp:computer-runtime -->
 
 <!-- generated:start comp:connected-apps -->
@@ -350,7 +350,7 @@ A request by an agent to be started again later: after a time, or when one of it
 
 ### Decision Record
 
-A decision written down in a thread, by an agent or by the user.
+A decision an agent wrote down in a thread. The table also allows the source `user`, but nothing writes such a record yet.
 
 **Structure:** runtime.decision_record: thread_id, agent_id, text, source, taint
 
@@ -384,7 +384,7 @@ The record of a code change in one repository: the goal, the tasks, the checks, 
 
 ### Room
 
-A shared conversation of the user and up to 8 agents. A member agent is started by a mention, or by every message, depending on its wake setting.
+A shared conversation of the user and up to 8 agents. A user message starts the first member it mentions, or every member with `@everyone`. Without a mention it starts the lead, or the members if the room has no lead, up to `ROOM_MAX_WAKES_PER_MESSAGE` (3 by default). The `wake` setting counts only in a room without a lead, when a message mentions someone but no member: then the members set to `all` start.
 
 **Structure:** runtime.room, runtime.room_member (wake: mention | all)
 
@@ -392,7 +392,7 @@ A shared conversation of the user and up to 8 agents. A member agent is started 
 
 ### Room Lead
 
-The member agent that acts for the room when no agent is named. A room can have none.
+The member agent that acts for the room when no agent is named. The lead of a room with two or more agents can be changed but not cleared; a room with one agent can have none.
 
 **Structure:** runtime.room.lead_agent_id
 
@@ -422,7 +422,7 @@ A credential the user stored for one host. The Egress Proxy adds it to matching 
 
 **Structure:** runtime.user_secret: host, path_prefixes, agent_ids, status
 
-**Lifecycle:** pending → set → revoked. Only a revoked secret can be deleted for good.
+**Lifecycle:** pending → set → revoked. A pending secret can also be revoked. Only a revoked secret can be deleted for good.
 
 ### Secret Window
 
@@ -440,13 +440,13 @@ A named set of tools, skills and sub-agent settings that the user applies to an 
 
 ### Shared File
 
-A file in the user's shared store that both the user and the agents can reach. Each change adds a version.
+A file in the user's shared store that both the user and the agents can reach. Each change raises its version number. The number is a counter: earlier versions cannot be opened or restored.
 
 **Structure:** computer.shared_file: path, object_key, sha256, version
 
 ### Ship Gate
 
-The proof a plan needs before its commit may be pushed: approved checks that passed and a recorded review, both on that commit. See [native development](../reference/native-development.md).
+The proof that a commit of a plan is ready to ship: among others, the tasks are done, the approved checks and a review passed on that commit, and no blocking finding is open. Settings can switch some of these off. With `require_gate` on (off by default), the Policy Guard refuses to open or merge a pull request for the branch through a connector until the gate has passed on its head commit. It does not hold every push: the agent may push the plan's own branch before the gate passes. See [native development](../reference/native-development.md).
 
 **Structure:** runtime.plan_gate
 
@@ -484,7 +484,7 @@ A piece of work that agents hand to each other, with one owner and one state. Ag
 
 **Structure:** runtime.work_item: title, state, owner, assigner, waiting_on, rev, optional pinned ref and pull request. Facts are in runtime.work_item_fact.
 
-**Lifecycle:** open, in_progress, waiting, blocked, done. The owner proposes done by setting waiting on the assigner, and the assigner confirms it.
+**Lifecycle:** open, in_progress, waiting, blocked, done. The owner proposes done by setting waiting on the assigner, and the assigner confirms it. An item without an assigner is closed by its owner.
 
 ## Component ids and code
 
@@ -492,7 +492,7 @@ Some component ids on this page come from the canvas and differ from the folder 
 
 | Component id | Code |
 |---|---|
-| `agent-orchestrator` | `services/agent-runtime` |
+| `agent-orchestrator` | `services/agent-runtime`, `services/task-scheduler`, `services/agent-registry`, `services/tool-mcp-registry` |
 | `policy-engine` | `services/policy-guard` |
 | `artifact-store` | Object store; the file list is the table `computer.shared_file` |
 
