@@ -1,6 +1,6 @@
 # 0002: Per-service Vault tokens and policies
 
-Status: Accepted; slices 1 and 2 are implemented, slice 3 (Kubernetes auth or AppRole) is not started (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented. Slice 2 (Helm) ships the policies and the render check (#993) and `infra/vault/helm-issue-tokens.sh`, which issues the three tokens and revokes the ones they replace, including an old shared token (operator step, not part of `helm install`), records each accessor (in the entry and in a ledger at `magnet-ops/vault-accessors/<svc>`) and revokes by accessor. Slice 3 is not.
+Status: Accepted, on the grounds that slices 1 and 2 are merged; no separate acceptance decision is recorded. Slice 3 (Kubernetes auth or AppRole) is not started (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented. Slice 2 (Helm) ships the policies and the render check (#993) and `infra/vault/helm-issue-tokens.sh`, which issues the three tokens and revokes the ones they replace, including an old shared token (operator step, not part of `helm install`), records each accessor (in the entry and in a ledger at `magnet-ops/vault-accessors/<svc>`) and revokes by accessor. Slice 3 is not.
 
 ## Context
 
@@ -30,7 +30,7 @@ No service calls `sys/` or `auth/` except `auth/token/renew-self` on its own tok
 1. **Does egress-proxy read `creds/conn.*`? Yes.** `VaultStore::resolve_record` reads `creds/<handle>` for any handle that passes `safe_handle`, with no `user.` check; a connection-bound MCP server or OAuth connector has the handle `conn.<id>`. The `user.` restriction applies only to the `hosts/` index (`USER_HANDLE_PREFIX`). egress-proxy keeps `read` on `creds/*`. Narrowing it to `creds/user.*` would break every connection with 502 `credential_unavailable`.
 2. **Does model-gateway ever LIST? No.** Every call goes through `makeCall` in `src/vault.ts` with GET, POST or DELETE, and there is no `?list=true`. It gets no `list`.
 
-## Decision (proposed)
+## Decision
 
 Replace the one shared policy with three policies, one token per service. Each policy grants only the rows above.
 
@@ -80,6 +80,8 @@ path "secret/data/users/+/hosts/*" { capabilities = ["read"] }
 **Helm/production:** must not use `infra/vault/init.sh`. Use auto-unseal (cloud KMS) and no stored root token. The tofu Vault module is where that should be checked. I have not reviewed it for this record.
 
 ## Consequences
+
+These hold on Compose for the three services, which no longer hold the shared token. The shared token itself stays valid until `VAULT_REVOKE_SHARED_TOKEN=1` is set: `deploy/env-gen.sh` sets it when it creates a new `.env`, and on an existing install the operator must set it. On Helm they hold only after the operator has issued each token with its own policy (`infra/vault/helm-issue-tokens.sh`) and revoked the old ones; the chart does not enforce this.
 
 - A compromised egress-proxy can no longer write or delete any secret, and can read nothing outside `creds/` and `hosts/` (so no LLM keys or OAuth refresh records).
 - A compromised oauth-broker can no longer read LLM keys or any credential under `creds/` (it can only overwrite or delete `creds/conn.*`). It can still read OAuth refresh records under `oauth/conn.*`, which it needs.
