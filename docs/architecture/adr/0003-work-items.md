@@ -1,6 +1,6 @@
 # 0003: Work items
 
-Status: Proposed; built through WP6, including WP5b. WP6b and the board UI are not built. This record changes no code, schema or configuration by itself; WP1 (migration `0260_work_item_store.sql`) builds the "Columns and constraints" below. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there. The two additions on the notice route and the web rendering (finding 1) were read at `508281d07b6da20ce4fe23be2dd4dedb04cc9993`.
+Status: Proposed; the work is merged through WP6, including WP5b, but no separate acceptance decision is recorded. WP6b (channel integration) and the board UI of WP7 are not built. This record changes no code, schema or configuration by itself; WP1 (migration `0260_work_item_store.sql`) builds the "Columns and constraints" below. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there. The two additions on the notice route and the web rendering (finding 1) were read at `508281d07b6da20ce4fe23be2dd4dedb04cc9993`.
 
 ## Context
 
@@ -28,6 +28,7 @@ Slice 1 adds work items as a first-class, tenant-isolated record that agents rea
 - **Facts** (`work_item_fact`) have a source of `self`, `runtime` or `relayed`. A `relayed` fact carries `relayed_from_agent_id`. `self` is what the writing agent says it did or saw; `runtime` is written only by the runtime (budget stops, held wakes, origin); `relayed` is what another agent said. A reader can tell the three apart without reading prose.
 - **Visibility:** the owner, the assigner and the agents the item was handed to, through `work_item_access`. Nobody else, in the same tenant or another. A function returns "not found" for an item the caller may not see, never "forbidden".
 - **Done:** the owner never sets `done`. The owner proposes done by moving the item to `waiting` on the assigner, and the assigner confirms by moving it to `done`.
+  - **Built since (`0262_work_item_transitions.sql`):** the rule applies when the item has an assigner. The owner of an item with no assigner may set `done` directly.
 - **Origin:** the item stores `origin_thread_id` and `origin_room_id` (see "Origin and the thread" below).
 
 #### Columns and constraints (built in WP1, migration `0260_work_item_store.sql`)

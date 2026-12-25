@@ -1,6 +1,6 @@
 # 0002: Per-service Vault tokens and policies
 
-Status: Proposed; slices 1 and 2 implemented, slice 3 not implemented (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented. Slice 2 (Helm) ships the policies and the render check (#993) and `infra/vault/helm-issue-tokens.sh`, which issues the three tokens and revokes the ones they replace, including an old shared token (operator step, not part of `helm install`), records each accessor (in the entry and in a ledger at `magnet-ops/vault-accessors/<svc>`) and revokes by accessor. Slice 3 is not.
+Status: Proposed; slices 1 and 2 are merged, but no separate acceptance decision is recorded. Slice 3 (Kubernetes auth or AppRole) is not started (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented. Slice 2 (Helm) ships the policies and the render check (#993) and `infra/vault/helm-issue-tokens.sh`, which issues the three tokens and revokes the ones they replace, including an old shared token (operator step, not part of `helm install`), records each accessor (in the entry and in a ledger at `magnet-ops/vault-accessors/<svc>`) and revokes by accessor. Slice 3 is not.
 
 ## Context
 
@@ -86,6 +86,8 @@ path "secret/data/users/+/hosts/*" { capabilities = ["read"] }
 - A compromised egress-proxy can still read both `creds/user.*` and `creds/conn.*`, which it needs for injection.
 - model-gateway keeps broad write access to users' secrets, because it is the write path for the settings UI. It is the service whose compromise still matters most.
 - Three tokens to provision instead of one, in both Compose `.env` and Vault for Helm.
+
+**Built since (slices 1 and 2):** the consequences above hold on Compose for the three services, which no longer hold the shared token. The shared token itself stays valid until `VAULT_REVOKE_SHARED_TOKEN=1` is set: `deploy/env-gen.sh` sets it when it creates a new `.env`, and on an existing install the operator must set it. On Helm they hold only after the operator has issued each token with its own policy (`infra/vault/helm-issue-tokens.sh`) and revoked the old ones; the chart does not enforce this.
 
 ## Not verified
 
