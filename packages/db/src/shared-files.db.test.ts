@@ -56,6 +56,29 @@ describe.skipIf(!dbUrl)('shared files (0026, integration)', () => {
     });
   });
 
+  it('denies moving a row to another tenant by updating user_id', async () => {
+    await inTx(async (c) => {
+      await asTenant(c, A);
+      await c.query(FILE_SQL, [fixture('1'), A, 'docs/a.txt', SHA]);
+      for (const role of ['platform_api_files', 'computer_service']) {
+        await c.query('RESET ROLE');
+        await c.query(`SET LOCAL ROLE ${role}`);
+        await expectDenied(
+          c,
+          'UPDATE computer.shared_file SET user_id = $2 WHERE id = $1',
+          [fixture('1'), B],
+          PG_INSUFFICIENT_PRIVILEGE,
+        );
+      }
+      await c.query('RESET ROLE');
+      const rows = await c.query<{ user_id: string }>(
+        'SELECT user_id FROM computer.shared_file WHERE id = $1',
+        [fixture('1')],
+      );
+      expect(rows.rows.map((r) => r.user_id)).toEqual([A]);
+    });
+  });
+
   it('enforces one row per (user, path) and a sha256 shape', async () => {
     await inTx(async (c) => {
       await asTenant(c, A);
