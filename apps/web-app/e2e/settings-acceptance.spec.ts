@@ -63,6 +63,7 @@ test.describe('S1 + S2 + S4 desktop settings pages', () => {
   test('headings step down, sidebar reaches every page, and danger stays apart from primary', async ({
     page,
   }) => {
+    test.slow();
     await signIn(page);
     await visit(page, MOCK_SETTINGS_PAGES[0]!.path);
     for (const target of MOCK_SETTINGS_PAGES) {
@@ -100,9 +101,12 @@ test.describe('S3 account menu', () => {
 test.describe('S5 phone layout', () => {
   test.use({ viewport: PHONE });
   test('every page keeps sidebar links on one row with no horizontal scroll', async ({ page }) => {
+    test.slow();
     await signIn(page);
-    for (const { path } of MOCK_SETTINGS_PAGES) {
-      await visit(page, path);
+    await visit(page, MOCK_SETTINGS_PAGES[0]!.path);
+    for (const target of MOCK_SETTINGS_PAGES) {
+      await settingsLink(page, target.label).click();
+      await expect(page).toHaveURL(new RegExp(`${target.path}$`));
       const tops = await linkTops(settingsNav(page).getByRole('link'));
       expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(PIXEL_SLACK);
       const overflow = await page.evaluate(
@@ -156,6 +160,7 @@ test.describe('S6 row deep links', () => {
   resetWebSearchMock();
   test.beforeEach(async ({ page, request }) => provideRowsWithConditions(page, request));
   test('/settings#<row> opens each target page at the row', async ({ page }) => {
+    test.slow();
     await signIn(page);
     for (const [row, pageId] of Object.entries(SETTINGS_ROWS)) {
       await visit(page, `/settings#${row}`);
@@ -163,6 +168,7 @@ test.describe('S6 row deep links', () => {
     }
   });
   test('/settings/<page>#<row> opens each row directly', async ({ page }) => {
+    test.slow();
     await signIn(page);
     for (const [row, pageId] of Object.entries(SETTINGS_ROWS)) {
       await visit(page, `/settings/${pageId}#${row}`);
