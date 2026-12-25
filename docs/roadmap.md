@@ -32,7 +32,7 @@ This page lists work that is planned but not built. Each entry gives what the it
 
 - **What:** Upload a hibernated VM's snapshot to object storage and restore it by streaming it into a userfaultfd page server ([#6](https://github.com/SCD-24/magnet/issues/6)).
 - **Current state:** The Firecracker driver hibernates and restores on the VM server, and archives to a cold-storage directory. Page server code exists (`services/computer-runtime/src/driver/firecracker/uffd.rs`), but the driver does not use it.
-- **Blocked on:** A KVM host.
+- **Blocked on:** A KVM host, a passing run of the suite in item 7 on it, and scheduling. Scheduling this item also brings in per-user encrypted snapshot storage.
 
 ## 7. KVM-host integration suite
 
@@ -44,10 +44,10 @@ This page lists work that is planned but not built. Each entry gives what the it
 
 - **What:** A KVM node pool in `infra/tofu` and a privileged host-agent DaemonSet, so that VMs can run on more than one server ([#12](https://github.com/SCD-24/magnet/issues/12)).
 - **Current state:** Not built. With one VM server, `computer-runtime` runs the VMs itself and needs no host agent.
-- **Blocked on:** An AWS staging account, which is planned but parked.
+- **Blocked on:** An AWS staging account, which is planned but parked, and per-user encrypted snapshot storage, which must ship before any cloud deployment. Multi-server work also waits for item 6 and the first staging install in item 9, unless one server's capacity becomes the limit first.
 
-## 9. Replace ingress-nginx and bump the guest kernel
+## 9. Verify the cloud path and bump the guest kernel
 
-- **What:** Move the cloud path off the retired ingress-nginx, and update the Firecracker guest kernel ([#22](https://github.com/SCD-24/magnet/issues/22)).
-- **Current state:** The OpenTofu cluster module still installs ingress-nginx. The agent VM image uses kernel 6.1.155.
-- **Blocked on:** An AWS staging account, which is planned but parked. The kernel update also needs a real VM boot to check it.
+- **What:** Install the cloud path on a real staging cluster for the first time, set the Keycloak trusted proxy addresses for the SaaS deploy, and update the Firecracker guest kernel ([#22](https://github.com/SCD-24/magnet/issues/22)).
+- **Current state:** The OpenTofu cluster module installs Traefik, which replaced the retired ingress-nginx. The cloud path has not been installed on a real cluster. The agent VM image uses kernel 6.1.155.
+- **Blocked on:** For the staging install, an AWS staging account, which is planned but parked, and per-user encrypted snapshot storage: no hosted, multi-tenant or cloud deployment is allowed until it ships, and a staging install counts as one. For the kernel update, a real VM boot to check it.
