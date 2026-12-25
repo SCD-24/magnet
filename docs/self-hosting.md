@@ -91,7 +91,8 @@ Run `cp .env.example .env` and fill in every value, or generate it with `deploy/
   reach them.
 - Each default application service publishes its HTTP port at that address (4000 to 4240 and 5173, see
   [Ports](development.md#ports)), egress-proxy's 4210 included. So do Postgres, Keycloak, Temporal, Vault
-  and the object store.
+  and the object store: a non-loopback `MAGNET_BIND_ADDR` exposes all of them on that address, not only
+  5173, 4000 and 8080. Production mode refuses such an address.
 - The agent-registry, model-gateway and memory-engine gRPC ports (4101-4103) are published too, for
   `dev:all`. The other gRPC and internal ports, the egress-proxy proxy ports (4212, and 4213 for agent
   computers) and SPIRE are not published.

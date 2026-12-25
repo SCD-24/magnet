@@ -76,9 +76,9 @@ variables. Production also requires staging to be configured, since it deploys a
 
 The `Deploy manifest drift` step in `.github/workflows/ci.yml` fails when generated files are stale.
 
-`.github/workflows/deploy.yml` is written to run on `main` only, but is disabled in the Actions settings.
-When enabled it pushes images to ghcr by digest and applies
-staging, then production, when configured, behind environment approval.
+`.github/workflows/deploy.yml` is disabled in the Actions settings. When enabled it pushes images to ghcr
+and applies staging, then production, when configured, behind environment approval. Only the two apply jobs
+are limited to `main`: a manual run from another branch still pushes images.
 
 ## Notes that used to sit in `.tf` and `.hcl` files
 

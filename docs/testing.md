@@ -102,7 +102,7 @@ Two path-filtered jobs in `ci.yml` run `pnpm test:integration`, each with its ow
 | Job                  | `INTEGRATION_PART` | What it runs                                                           |
 | -------------------- | ------------------ | ---------------------------------------------------------------------- |
 | `Integration`        | `vitest`           | The Vitest suites that need Postgres, Temporal or the object store     |
-| `Integration (Rust)` | `rust`             | The Rust integration test targets of policy-guard and computer-runtime |
+| `Integration (Rust)` | `rust`             | policy-guard and computer-runtime Rust targets that need no feature    |
 
 The `Integration` job does this:
 
@@ -112,7 +112,12 @@ The `Integration` job does this:
 4. Runs every Vitest DB test (including the RLS and migration-ledger tests) and the Temporal workflow tests
    against the cached time-skipping test server.
 
-Both jobs fail if a service they need is missing or any test is skipped.
+Both jobs fail if a service they need is missing. The `Integration` job also fails on any skipped Vitest
+test. The Rust job does not run targets that need a cargo feature (`driver_firecracker`) and does not fail
+on an ignored test; `pnpm gate` does fail on an ignored test.
+
+Recommended: require `TypeScript`, `Rust`, `Integration` and `Integration (Rust)` in branch protection. On
+25 Dec 2026 GitHub required no status check on `main`.
 
 ### Full-stack e2e
 
