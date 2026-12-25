@@ -2517,7 +2517,7 @@
                   "path": "/v1/routines/:rid/grant"
                 },
                 {
-                  "desc": "File an account erasure request (#1430 E2): needs a fresh step-up (403 `step_up_required`); no body field is accepted (400). 202 `{id, grace_until}` (14 days from the database clock); 409 `erasure_pending` with `grace_until` while one is open; 429 `rate_limited` with `Retry-After` over 5 an hour; 503 `erasure_unavailable`. No data is deleted yet, but the account is blocked while the request is open: every authenticated route except GET and DELETE on this path answers 403 `account_erasure_pending` (a second POST too; the 409 shows only in a race, or for up to 30 s where another instance still has the account cached). Open tasks are cancelled and the agents' computers are put to sleep.",
+                  "desc": "File an account erasure request (#1430 E2): needs a fresh step-up (403 `step_up_required`); no body field is accepted (400). 202 `{id, grace_until}` (14 days from the database clock); 409 `erasure_pending` with `grace_until` while one is open; 429 `rate_limited` with `Retry-After` over 5 an hour; 503 `erasure_unavailable`. No data is deleted yet, but the account is blocked while the request is open: every authenticated route except GET and DELETE on this path answers 403 `account_erasure_pending`, a second POST too. Another instance that still has the account cached accepts all routes for up to 30 s; a second POST there gets the 409, as it does in a race. Shortly afterwards unfinished tasks are cancelled and running computers are put to sleep, on a best-effort basis.",
                   "method": "POST",
                   "path": "/v1/account/erasure"
                 },
@@ -2792,7 +2792,7 @@
                   "path": "/v1/me/preferences"
                 },
                 {
-                  "desc": "Set `{autoReinstall}`: reinstall approved packages without asking. One setting per user, for all their computers.",
+                  "desc": "Set `{autoReinstall}`: reinstall approved packages without asking. If a missing package came from a local `.deb` file, an offer is opened instead. One setting per user, for all their computers.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/computer/package-settings"
                 },
@@ -3514,7 +3514,7 @@
     },
     {
       "description": "A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve read-only actions; Slack and Teams replies can also approve reversible writes.",
-      "lifecycle": "pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only, and the approval cannot be used for another request.",
+      "lifecycle": "pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only. By itself the approval does not authorise a different action, but some approvals also open a wider permission. Approving an agent message that was held because of taint also lets later held messages of the same chain through to members of the same room, until that approval expires. With `GATE_MODE=enforce` (the shipped setting), approving a network destination card, or approving an action for the run, allows its host for the rest of that run, for up to 24 hours. If the user also chooses to always allow the action, a standing rule is created.",
       "structure": "",
       "term": "Approval"
     },

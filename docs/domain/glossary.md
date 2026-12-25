@@ -101,7 +101,7 @@ A fix seen in at least 3 programs, each with its own lesson, offered after an er
 
 A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve read-only actions; Slack and Teams replies can also approve reversible writes.
 
-**Lifecycle:** pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only, and the approval cannot be used for another request.
+**Lifecycle:** pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only. By itself the approval does not authorise a different action, but some approvals also open a wider permission. Approving an agent message that was held because of taint also lets later held messages of the same chain through to members of the same room, until that approval expires. With `GATE_MODE=enforce` (the shipped setting), approving a network destination card, or approving an action for the run, allows its host for the rest of that run, for up to 24 hours. If the user also chooses to always allow the action, a standing rule is created.
 
 ### Band
 
@@ -384,7 +384,7 @@ The record of a code change in one repository: the goal, the tasks, the checks, 
 
 ### Room
 
-A shared conversation of the user and up to 8 agents. A user message starts the first member it mentions, or every member with `@everyone`. Without a mention it starts the lead, or the members if the room has no lead, up to `ROOM_MAX_WAKES_PER_MESSAGE` (3 by default). The `wake` setting counts only in a room without a lead, when a message mentions someone but no member: then the members set to `all` start.
+A shared conversation of the user and up to 8 agents. A user message starts the first member it mentions, or every member with `@everyone`. Without a mention it starts the lead, or the members if the room has no lead, up to `ROOM_MAX_WAKES_PER_MESSAGE` (3 in the code; Compose and Helm set 6). The `wake` setting counts only in a room without a lead, when a message mentions someone but no member: then the members set to `all` start.
 
 **Structure:** runtime.room, runtime.room_member (wake: mention | all)
 
@@ -410,7 +410,7 @@ A prompt that an agent runs on a schedule or on an event. The result goes to the
 
 ### Routine Grant
 
-The commands, hosts and limits the user approved for unattended runs of one routine. It is bound to the exact routine (agent, kind, event filter and prompt) by a hash. Only with `ROUTINE_GRANT_MODE=enforce` does the Policy Guard refuse a command outside it (`exec`, `run_job`, `start_program`; `exec_root` always). The shipped default, `shadow`, only logs what it would refuse; unset means off. The Guard checks the commands, the expiry and the time limit. The hosts and the CPU, memory and process limits are stored but not enforced.
+The commands, hosts and limits the user approved for unattended runs of one routine. It is bound to the exact routine (agent, kind, event filter and prompt) by a hash. Only with `ROUTINE_GRANT_MODE=enforce` does the Policy Guard refuse an `exec`, `run_job` or `start_program` outside it, or with no grant at all. A grant never lifts the block on high-risk actions in unattended runs, which applies in every mode: it refuses `exec_root`, and `start_program` except to restore a recorded program after a computer restart. The shipped default, `shadow`, only logs what it would refuse; unset means off. The Guard checks the commands, the expiry and the time limit. The hosts and the CPU, memory and process limits are stored but not enforced.
 
 **Structure:** scheduling.routine_grant: spec_hash, commands, hosts, limits, expires_at
 
@@ -446,7 +446,7 @@ A file in the user's shared store that both the user and the agents can reach. E
 
 ### Ship Gate
 
-The proof that a commit of a plan is ready to ship: among others, the tasks are done, the approved checks and a review passed on that commit, and no blocking finding is open. Settings can switch some of these off. With `require_gate` on (off by default), the Policy Guard refuses to open or merge a pull request for the branch through a connector until the gate has passed on its head commit. It does not hold every push: the agent may push the plan's own branch before the gate passes. See [native development](../reference/native-development.md).
+The proof that a commit of a plan is ready to ship: among others, the tasks are done, the approved checks and a review passed on that commit, and no blocking finding is open. Settings can switch some of these off. With `require_gate` on (off by default; turned on for an agent given the Developer setup when native development is enabled), the Policy Guard refuses to open or merge a pull request for the branch through a connector until the gate has passed on its head commit. Pushes are limited too: the agent may push its live plan's own branch before the gate passes, and only the gate commit once the plan is ready to ship. A push to the base branch or to any other ref, and a ref deletion, are refused either way. See [native development](../reference/native-development.md).
 
 **Structure:** runtime.plan_gate
 
