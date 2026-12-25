@@ -31,8 +31,9 @@ advisory unless you prefer to stay anonymous.
 
 ## Supported versions
 
-There are no tagged releases. Only the latest commit on the `main` branch is supported, and
-security fixes are made there. Please verify an issue against current `main` before reporting it.
+Only the latest commit on the `main` branch is supported, and security fixes are made there. Version
+tags (`v*`, the first is `v0.1.0`) mark a commit and do not get fixes of their own. Please verify an
+issue against current `main` before reporting it.
 
 ## Scope
 

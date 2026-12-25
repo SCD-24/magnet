@@ -23,7 +23,9 @@ x86-64 or ARM 64-bit, Docker with a reachable daemon, Compose 2.20 or newer, `/d
 port the stack publishes, and Magnet volumes of this checkout's Compose project left without an `.env`. Then it writes
 `.env` with `deploy/env-gen.sh` and starts the stack on `http://localhost:5173/` (production mode, loopback only,
 plain HTTP; not for a server other people reach). Pass `--no-kvm` to install without agent computers (needed on ARM
-today). `--preflight-only` only checks; `--no-start` only writes `.env`.
+today). `--preflight-only` only checks; `--no-start` only writes `.env`. After the start the installer waits up to
+900 seconds for every service to be healthy (`MAGNET_LOCAL_WAIT_S` changes that); `--no-wait` returns at once, and
+you check with `deploy/status.sh --local --wait 300`.
 
 **Agent computers need x86_64.** The agent VM image is x86-64 only, so agent computers currently need an x86_64 host
 with KVM. On an ARM host (aarch64/arm64) the preflight stops before anything is written or built; with `--no-kvm` the
@@ -87,19 +89,25 @@ Run `cp .env.example .env` and fill in every value, or generate it with `deploy/
 - Do not expose this stack directly to the internet (Docker bypasses ufw). Put a reverse proxy with TLS
   in front of 5173, 4000 and 8080. Set `MAGNET_BIND_ADDR` only when a browser on another host must
   reach them.
-- Most internal gRPC ports, SPIRE and the egress proxy are not published. The agent-registry,
-  model-gateway and memory-engine gRPC ports (4101-4103) stay published on loopback for `dev:all`.
+- Each default application service publishes its HTTP port at that address (4000 to 4240 and 5173, see
+  [Ports](development.md#ports)), egress-proxy's 4210 included. So do Postgres, Keycloak, Temporal, Vault
+  and the object store.
+- The agent-registry, model-gateway and memory-engine gRPC ports (4101-4103) are published too, for
+  `dev:all`. The other gRPC and internal ports, the egress-proxy proxy ports (4212, and 4213 for agent
+  computers) and SPIRE are not published.
 
 ### 2. Start the stack
 
-`docker compose up -d --build` does this, in order:
+`docker compose up -d --build` does this. The order comes from `depends_on`; steps that do not depend on
+each other can overlap:
 
-1. Starts the infrastructure.
-2. Re-applies the idempotent role/database bootstrap (`infra/postgres/init/01-databases.sh`) via the
+1. Generates dev mTLS material and the Postgres certificate with the one-shot `tls-init` service, and runs
+   `bind-guard`. Postgres, Keycloak and Vault wait for both.
+2. Starts the infrastructure.
+3. Re-applies the idempotent role/database bootstrap (`infra/postgres/init/01-databases.sh`) via the
    one-shot `db-bootstrap` service. An existing `postgres18-data` volume then picks up role changes such
    as `CREATEDB` on `magnet`, which initdb scripts would otherwise only apply to an empty volume.
-3. Applies `db/migrations` via the one-shot `migrate` service.
-4. Generates dev mTLS material with the one-shot `tls-init` service.
+4. Applies `db/migrations` via the one-shot `migrate` service.
 5. Starts the default application services, including policy-guard and computer-runtime.
 
 `MAGNET_INSECURE_DEV_AUTH` is off in both modes: every service serves mTLS and every caller presents a
@@ -108,7 +116,8 @@ SPIFFE certificate.
 Postgres runs 18 (`pgvector/pgvector:0.8.7-pg18-trixie`) on the `postgres18-data` volume. Compose,
 CloudNativePG, AWS RDS and GCP Cloud SQL all run Postgres 18. See `infra/tofu/modules/postgres/variables.tf`
 (`postgresql:18.7`), `infra/tofu/providers/aws/main.tf` (`engine_version = "18"`) and
-`infra/tofu/providers/gcp/main.tf` (`POSTGRES_18`).
+`infra/tofu/providers/gcp/main.tf` (`POSTGRES_18`). The Compose Postgres runs with `max_connections=300`
+(`docker-compose.yml`).
 
 #### Compose production mode
 
@@ -239,7 +248,7 @@ health does not prove access: use step 6 below.
 **Check it after an upgrade** (from the repository root, bash; nothing here prints a password):
 
 ```sh
-C="docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml"   # add "-f deploy/compose/light.yml" if the install uses --light
+C="docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml"   # add "-f deploy/compose/light.yml" if the install runs the light override (the one update.sh and status.sh take --light for; install.sh has no such option)
 PGU="$(grep '^POSTGRES_USER=' .env | cut -d= -f2-)"
 NET="$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$($C ps -q postgres)")"
 
@@ -337,6 +346,7 @@ All three settings are off by default.
 ### 4. Optional services and web search
 
 - `docker compose --profile apps up -d --build` adds the opt-in channel-gateway service.
+- `docker compose --profile temporal-ui up -d` adds the Temporal web UI on port 8233.
 - connector-runner and egress-proxy are in the default stack.
 - tool-mcp-registry is in the default stack, with its own `magnet_tool_registry` role. agent-runtime and
   platform-api both get `TOOL_REGISTRY_URL` over mTLS, so agents have the tool catalogue and
@@ -363,8 +373,9 @@ Database passwords:
   `db-bootstrap`.
 
 Agent-to-agent messaging (`send_agent_message`) is only offered when agent-runtime has `GUARD_URL` plus
-`RUNTIME_TLS_*` pointing at a reachable policy-guard. Compose sets them. Helm leaves them unset unless
-you configure them.
+`RUNTIME_TLS_*` pointing at a reachable policy-guard. Compose sets them. The Helm chart sets
+`RUNTIME_TLS_*` but leaves `GUARD_URL` empty, so messaging is off there until you set `GUARD_URL` to
+`https://policy-guard:4201` in the agent-runtime `env` values.
 
 ## B. Kubernetes (providers/none)
 
@@ -450,7 +461,8 @@ that default and the max.
   keeps the 8 vCPUs `deploy/services.yaml` used to set (at most the host's cores). A new install gets 2, also when its
   `.env` was written by `deploy/env-gen.sh` first. To change a value by
   hand, edit `FIRECRACKER_*` in `.env` and restart computer-runtime.
-- Without the installer, Compose falls back to the same defaults (`deploy/services.yaml`).
+- Without the installer, Compose falls back to the same defaults (`deploy/services.yaml`), except for the max
+  memory: that is a fixed 16384 MiB, not a value based on the host's RAM.
 
 #### `--pull`: prebuilt images
 
