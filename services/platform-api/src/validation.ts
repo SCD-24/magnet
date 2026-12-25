@@ -1,9 +1,8 @@
 import type { ServerResponse } from 'node:http';
-import { sendError } from '@magnet/service-kit';
+import { sendError, HTTP_BAD_REQUEST } from '@magnet/service-kit';
 import { ZodError } from 'zod';
 import type { z } from 'zod';
 
-const HTTP_BAD_REQUEST = 400;
 const ROOT_FIELD = 'body';
 
 const isArraySize = (i: z.core.$ZodIssue): boolean => i.code === 'too_big' && i.origin === 'array';

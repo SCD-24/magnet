@@ -1,4 +1,4 @@
-import { PLAN_RUN_FAILED_TEXT, PLAN_RUN_TICK_SECONDS } from '@magnet/runtime-contracts';
+import { isUlid, PLAN_RUN_FAILED_TEXT, PLAN_RUN_TICK_SECONDS } from '@magnet/runtime-contracts';
 import type {
   FailPlanRunInput,
   RunPlanRunInput,
@@ -14,7 +14,6 @@ import type { PlanRunRow, PlanRunStore } from './plan-run-store.js';
 import { runVerify } from './plan-run-verify.js';
 
 const MS_PER_SECOND = 1000;
-const ULID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const ERROR_PREFIX = /^[a-z_]{1,40}/;
 const LIVE: ReadonlySet<string> = new Set(['requested', 'running']);
 const KINDS: ReadonlySet<string> = new Set(['verify', 'resolve', 'gate']);
@@ -119,7 +118,7 @@ function owned(run: PlanRunRow | undefined, input: RunPlanRunInput): run is Plan
 }
 
 async function dispatch(deps: PlanRunDeps, input: RunPlanRunInput, ctx?: PlanRunActivityContext) {
-  if (!ULID.test(input.userId) || !ULID.test(input.runId)) return FAILED;
+  if (!isUlid(input.userId) || !isUlid(input.runId)) return FAILED;
   const store = planRunStore(deps.pool, input.userId);
   const run = await store.loadRun(input.runId);
   if (!owned(run, input)) return FAILED;
@@ -157,7 +156,7 @@ export function createFailPlanRun(
   deps: Pick<PlanRunDeps, 'pool' | 'planRuns'>,
 ): (input: FailPlanRunInput) => Promise<void> {
   return async (input) => {
-    if (!ULID.test(input.userId) || !ULID.test(input.runId)) return;
+    if (!isUlid(input.userId) || !isUlid(input.runId)) return;
     const store = planRunStore(deps.pool, input.userId);
     const run = await store.loadRun(input.runId);
     if (run === undefined || !LIVE.has(run.state)) return;

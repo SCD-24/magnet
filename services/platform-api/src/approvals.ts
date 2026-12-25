@@ -3,7 +3,19 @@ import { ConnectError, Code } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { withUserContext } from '@magnet/db';
 import type { PolicyGuard } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAUTHORIZED,
+} from '@magnet/service-kit';
 import type { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
@@ -28,13 +40,6 @@ export const DECISION_PATH = /^\/v1\/approvals\/([^/]+)\/decision$/;
 export const AGENT_APPROVALS_PATH = /^\/v1\/agents\/([^/]+)\/approvals$/;
 export const APPROVALS_PATH = '/v1/approvals';
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
 const MAX_BODY_BYTES = 4096;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const STATUSES = new Set(['pending', 'approved', 'denied', 'expired', 'consumed']);

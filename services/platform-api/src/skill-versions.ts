@@ -4,7 +4,16 @@ import type { SkillVersionList } from '@magnet/api-contract';
 import { SKILL_KEY_PATTERN, SkillBody, builtinSkill } from '@magnet/api-contract/skills';
 import { getVersion, listVersions, withUserContext } from '@magnet/db';
 import type { SkillVersion } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import { isHiddenSkill } from './skill-defaults.js';
 import { saveOverride, updateCustom } from './skills-store.js';
 import type { SkillsDeps } from './skills.js';
@@ -12,10 +21,6 @@ import type { SkillsDeps } from './skills.js';
 export const SKILL_VERSIONS_PATH = /^\/v1\/me\/skills\/([^/]+)\/versions$/;
 export const SKILL_ROLLBACK_PATH = /^\/v1\/me\/skills\/([^/]+)\/rollback$/;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const MAX_BODY_BYTES = 256;
 

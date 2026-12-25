@@ -1,4 +1,4 @@
-use service_kit::mtls::{peer_spiffe_id, SpiffeId};
+use service_kit::mtls::{check_workload, require_workload, SpiffeId};
 use tonic::{Request, Status};
 
 use crate::config::{
@@ -9,35 +9,19 @@ use crate::config::{
 const SYSTEM_USER_ID: &str = "00000000000000000000000000";
 
 pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
-    if ALLOWED_CALLERS.contains(&peer.workload()) {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
+    check_workload(peer, &ALLOWED_CALLERS)
 }
 
 pub fn check_executor(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == AGENT_WORKER_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
+    check_workload(peer, &[AGENT_WORKER_WORKLOAD])
 }
 
 pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == PLATFORM_API_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
+    check_workload(peer, &[PLATFORM_API_WORKLOAD])
 }
 
 pub fn check_agent_runtime(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == AGENT_RUNTIME_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
+    check_workload(peer, &[AGENT_RUNTIME_WORKLOAD])
 }
 
 pub fn check_vm_caller(peer: &SpiffeId, vm_id: &str) -> Result<(), Status> {
@@ -48,7 +32,7 @@ pub fn check_vm_caller(peer: &SpiffeId, vm_id: &str) -> Result<(), Status> {
 }
 
 pub(super) fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
-    check_caller(&peer_spiffe_id(request)?)
+    require_workload(request, &ALLOWED_CALLERS).map(|_| ())
 }
 
 pub(crate) use service_kit::mtls::is_ulid;

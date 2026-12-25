@@ -2,7 +2,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AGENT_BUDGET_DEFAULT_TIMEZONE, PutAgentBudget } from '@magnet/api-contract';
 import type { AgentBudget } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { deploymentOf, resolveDefaultLimits } from './agent-budget-default.js';
 import type { AgentBudgetDefaultDeps, BudgetLimits } from './agent-budget-default.js';
@@ -15,11 +24,6 @@ export const AGENT_BUDGET_PATH = /^\/v1\/agents\/([^/]+)\/budget$/;
 
 export type AgentBudgetDeps = AgentUsageDeps & Pick<AgentBudgetDefaultDeps, 'deploymentBudget'>;
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const MAX_BODY_BYTES = 1024;
 const PG_INSUFFICIENT_PRIVILEGE = '42501';
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;

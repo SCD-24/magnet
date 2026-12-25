@@ -1,5 +1,5 @@
 import type { Client } from '@connectrpc/connect';
-import { sendJson } from '@magnet/service-kit';
+import { sendJson, HTTP_OK } from '@magnet/service-kit';
 import type { ProviderConnections } from '@magnet/guard-proto';
 import type { ServerResponse } from 'node:http';
 import { ensureFirstAgent } from './agent-bootstrap.js';
@@ -20,7 +20,6 @@ export interface MeDeps extends BootstrapDeps {
 }
 
 export const ME_PROVIDERS_TIMEOUT_MS = 1500;
-const HTTP_OK = 200;
 
 async function providersReady(deps: MeDeps, userId: string): Promise<boolean | null> {
   if (deps.providerConnections === undefined) return null;

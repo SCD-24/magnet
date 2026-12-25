@@ -1,7 +1,5 @@
-import { SYSTEM_USER_ID } from '@magnet/runtime-contracts';
+import { isUlid, SYSTEM_USER_ID } from '@magnet/runtime-contracts';
 import type pg from 'pg';
-
-const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 export function isSystemUserId(id: string): boolean {
   return id === SYSTEM_USER_ID;
@@ -32,7 +30,7 @@ export async function withUserContext<T>(
   userId: string,
   fn: (client: pg.PoolClient) => Promise<T>,
 ): Promise<T> {
-  if (!ULID.test(userId)) {
+  if (!isUlid(userId)) {
     throw new Error('withUserContext: userId must be a ULID');
   }
   if (userId === SYSTEM_USER_ID) {

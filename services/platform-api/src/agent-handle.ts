@@ -1,18 +1,22 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { RenameAgentHandle } from '@magnet/api-contract';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { failRegistry, toAgentJson } from './agent-model.js';
 import type { AgentModelDeps, FailCtx } from './agent-model.js';
 import { parseBody } from './validation.js';
 
 export const AGENT_HANDLE_PATH = /^\/v1\/agents\/([^/]+)\/handle$/;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 4096;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const NOT_ACTIVE = 'not_active';

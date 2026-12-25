@@ -11,7 +11,17 @@ import {
 import type { BrainMode as BrainModeName, BrainModeSetting } from '@magnet/api-contract';
 import { BrainMode } from '@magnet/guard-proto';
 import type { Agents, BrainAdmin, ModeSetting } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { z } from 'zod';
 import { KIND_FROM_NAME, inverse, toLessonJson, toStatsJson, toTotalsJson } from './brain-map.js';
 import { THRESHOLD_ROUTES } from './brain-thresholds.js';
@@ -23,12 +33,6 @@ export interface BrainDeps {
   brainAdmin?: Client<typeof BrainAdmin> | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 16_384;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const DEFAULT_MODE: BrainModeName = 'off';

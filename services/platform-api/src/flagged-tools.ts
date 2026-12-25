@@ -1,8 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { isSetupOnlyTool } from '@magnet/api-contract/setups';
-import { sendError } from '@magnet/service-kit';
-
-const HTTP_UNPROCESSABLE = 422;
+import { sendError, HTTP_UNPROCESSABLE } from '@magnet/service-kit';
 
 interface ToolRef {
   tool_id: string;

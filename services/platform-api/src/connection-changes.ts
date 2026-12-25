@@ -7,7 +7,7 @@ import type {
   RegisterConnectorResponse,
 } from '@magnet/api-contract';
 import type { McpToolChange, ToolConnection } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import { sendError, sendJson, HTTP_CONFLICT, HTTP_NOT_FOUND } from '@magnet/service-kit';
 import {
   HTTP_BAD_REQUEST,
   HTTP_OK,
@@ -22,8 +22,6 @@ import type { ConnectorsDeps } from './connectors.js';
 const CHANGES_PATH = /^\/v1\/connections\/([^/]+)\/changes$/;
 const APPROVE_PATH = /^\/v1\/connections\/([^/]+)\/changes\/approve$/;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const LISTED_AUTH_KIND = 'oauth';
 const LISTED_NOT_REVIEWABLE = 'listed_server_not_reviewable';
 

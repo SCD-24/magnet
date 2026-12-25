@@ -7,11 +7,9 @@ import {
 import type { SecretActivityPage, SecretActivityRow } from '@magnet/api-contract/secrets';
 import { routineNamesOf, secretUnattendedActivity } from '@magnet/db';
 import type { SecretActivityRow as StoredRow, UserSecretRow } from '@magnet/db';
-import { sendError, sendJson } from '@magnet/service-kit';
+import { sendError, sendJson, HTTP_BAD_REQUEST, HTTP_OK } from '@magnet/service-kit';
 import type pg from 'pg';
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
 const BEFORE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const DIGITS = /^[0-9]{1,3}$/;
 const ROUTINE_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;

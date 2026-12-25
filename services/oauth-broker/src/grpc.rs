@@ -8,7 +8,9 @@ use guard_proto::oauth::v1::{
     ConnectionDeleteCredentialRequest, ConnectionDeleteCredentialResponse,
     ConnectionPutApiKeyRequest, ConnectionPutApiKeyResponse,
 };
-use service_kit::mtls::{peer_spiffe_id, SpiffeId};
+use service_kit::mtls::require_workload;
+#[cfg(test)]
+use service_kit::mtls::{check_workload, SpiffeId};
 use tonic::{Request, Response, Status};
 
 use crate::vault::{safe_id, ApiKeyRecord, CredentialVault, VaultError};
@@ -17,16 +19,13 @@ pub const PLATFORM_API_WORKLOAD: &str = "/platform-api";
 const MAX_FIELD_LEN: usize = 255;
 const MAX_VALUE_LEN: usize = 8192;
 
+#[cfg(test)]
 pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == PLATFORM_API_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
+    check_workload(peer, &[PLATFORM_API_WORKLOAD])
 }
 
 pub(crate) fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
-    check_caller(&peer_spiffe_id(request)?)
+    require_workload(request, &[PLATFORM_API_WORKLOAD]).map(|_| ())
 }
 
 pub(crate) fn ids(user_id: &str, connection_id: &str) -> Result<(), Status> {

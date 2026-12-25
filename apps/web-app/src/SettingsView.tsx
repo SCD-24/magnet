@@ -14,42 +14,17 @@ import {
 } from './settings/ChannelsSettings';
 import { SettingsShell } from './settings/SettingsShell';
 import type { SettingsPageId } from './settings/settingsRoutes';
+import { availableSettingsPages, settingsShown } from './settingsShown';
 import { SharedComputerPage } from './sharedComputer/SharedComputerPage';
 import { SkillsPage } from './skills/SkillsPage';
 import { SystemPage } from './system/SystemPage';
 import { ToolsPage } from './tools/ToolsPage';
 import { UsagePage } from './usage/UsagePage';
 
-type Props = Omit<PageViewsProps, 'onOpenAgent'>;
 type ViewProps = PageViewsProps;
 type Render = (props: ViewProps, row?: string) => ReactNode;
 
-const ALWAYS: ReadonlyArray<SettingsPageId> = ['account', 'appearance', 'about'];
-
-export function availableSettingsPages(props: Props): SettingsPageId[] {
-  const offered: Array<[SettingsPageId, unknown]> = [
-    ['agents', props.agentTemplates],
-    ['usage', props.api],
-    ['skills', props.skills],
-    ['tools', props.tools],
-    ['connections', props.connections],
-    ['lessons', props.brain],
-    ['development', props.developmentOn ? props.development : undefined],
-    ['shared-computer', props.computer?.shared],
-    ['agent-guidance', props.system],
-    ['people', props.session.isAdmin ? props.admin : undefined],
-    ['license', props.session.isAdmin ? true : undefined],
-  ];
-  const given = offered.filter(([, client]) => client !== undefined).map(([id]) => id);
-  return [...ALWAYS, ...given];
-}
-
-export function settingsShown(props: Props): boolean {
-  const { page } = props.settingsRoute;
-  if (page === undefined) return false;
-  if (page === 'people') return props.admin !== undefined;
-  return availableSettingsPages(props).includes(page);
-}
+export { availableSettingsPages, settingsShown };
 
 function openSharedFor(props: ViewProps): (() => void) | undefined {
   if (!props.sharedFiles) return undefined;

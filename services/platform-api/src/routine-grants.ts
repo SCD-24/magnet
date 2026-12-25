@@ -1,3 +1,12 @@
+import {
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_CREATED,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import {
   RoutineGrantError,
@@ -30,13 +39,6 @@ export interface RoutineGrantDeps extends RoutinesDeps {
   now?: (() => number) | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const MS_PER_SEC = 1000;
 const MAX_BODY_BYTES = 600_000;
 const SHA256_HEX = /^[0-9a-f]{64}$/;

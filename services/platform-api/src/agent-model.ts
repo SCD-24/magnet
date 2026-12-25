@@ -5,7 +5,19 @@ import { AgentEffort, SetAgentModelFields } from '@magnet/api-contract';
 import type { Agent, AgentDetail, EffectiveModel } from '@magnet/api-contract';
 import { ModelResolveStatus, ModelSource, TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody } from './validation.js';
 
@@ -33,14 +45,6 @@ export interface AgentLike {
 
 export type AgentJson = Agent;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const READ_BACK_MESSAGE = 'model saved; re-read the agent with GET /v1/agents/:id';
 export const PROFILE_READ_BACK_MESSAGE = 'profile saved; re-read the agent with GET /v1/agents/:id';
 const MAX_BODY_BYTES = 4096;

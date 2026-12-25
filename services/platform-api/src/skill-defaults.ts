@@ -7,17 +7,22 @@ import {
   userSkills,
   withUserContext,
 } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { lockSkills } from './skills-store.js';
 import type { SkillsDeps } from './skills.js';
 
 export const SKILL_DEFAULT_PATH = /^\/v1\/me\/skills\/([^/]+)\/default$/;
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const HTTP_TOO_LARGE = 413;
 const MAX_BODY_BYTES = 1024;
 

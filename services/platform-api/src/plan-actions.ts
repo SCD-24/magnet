@@ -6,7 +6,14 @@ import {
 } from '@magnet/api-contract/plan-view';
 import type { PlanUserErrorCode } from '@magnet/api-contract/plan-view';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { z } from 'zod';
 import { ULID } from './paging.js';
@@ -21,10 +28,6 @@ export interface PlanActionsDeps {
 
 export type SendPlanDetail = (planId: string) => Promise<void>;
 
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNPROCESSABLE = 422;
 const MAX_BODY_BYTES = 1024;
 const REFUSAL_STATE = 'P0001';
 

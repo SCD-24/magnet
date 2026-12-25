@@ -5,6 +5,10 @@ import {
   readJsonOr413,
   sendError,
   sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_INTERNAL_ERROR,
+  HTTP_OK,
 } from '@magnet/service-kit';
 import { isEnvironmentKeySet, readLicense, saveLicenseKey } from './license-status.js';
 import type { LicenseDeps } from './license-status.js';
@@ -15,10 +19,6 @@ export interface AdminLicenseDeps extends LicenseDeps {
   renewLease?: (() => Promise<unknown>) | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
-const HTTP_INTERNAL_ERROR = 500;
 const MAX_BODY_BYTES = 8192;
 
 function keyOf(body: unknown): string | undefined {

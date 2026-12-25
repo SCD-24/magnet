@@ -3,7 +3,16 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { DecisionModels, DecisionProvider, DecisionProviders } from '@magnet/api-contract';
 import type { ModelGateway, ProviderConnections } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { z } from 'zod';
 
 export interface DecisionProvidersDeps {
@@ -11,11 +20,6 @@ export interface DecisionProvidersDeps {
   models?: Client<typeof ModelGateway> | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 8192;
 const MAX_SECRET_LEN = 4096;
 const TYPESAFE = 'typesafe';

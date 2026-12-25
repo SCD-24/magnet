@@ -10,7 +10,17 @@ import type {
   ToolAdmin,
   ToolConnection,
 } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import { failRegistry } from './agent-model.js';
 import { actionsWithinLimit, specTools } from './agent-tools.js';
 import { sendUpstreamError } from './upstream-errors.js';
@@ -23,12 +33,7 @@ export interface AgentConnectionsDeps {
   toolAdmin?: Client<typeof ToolAdmin> | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const HTTP_TOO_LARGE = 413;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const READ_RISK = 'read';

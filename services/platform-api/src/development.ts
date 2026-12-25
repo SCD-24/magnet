@@ -11,7 +11,17 @@ import {
   type DevSettingsView,
 } from '@magnet/api-contract/dev-settings';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import { ownedAgent } from './agent-setup.js';
 import { hasFreshStepUp } from './channels.js';
 import {
@@ -41,12 +51,6 @@ interface Target {
   agentId: string | null;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNPROCESSABLE = 422;
 const MS_PER_SEC = 1000;
 const MAX_BODY_BYTES = 16_384;
 const REFUSAL_STATE = 'P0001';

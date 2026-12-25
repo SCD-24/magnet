@@ -1,3 +1,4 @@
+import { HTTP_ACCEPTED } from '@magnet/service-kit';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CancelTasksRequest } from '@magnet/api-contract';
 import type { CancelTasksResponse } from '@magnet/api-contract';
@@ -16,8 +17,6 @@ export interface TaskCancelDeps {
   pool: pg.Pool;
   logger?: Logger | undefined;
 }
-
-const HTTP_ACCEPTED = 202;
 
 const OWNED_SQL = `SELECT DISTINCT payload->>'taskId' AS task_id FROM event_log.event
   WHERE type = 'task.created' AND payload->>'taskId' = ANY($1) AND user_id = $2`;

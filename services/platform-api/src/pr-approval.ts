@@ -4,7 +4,16 @@ import { PrChoice } from '@magnet/guard-proto';
 import type { PolicyGuard } from '@magnet/guard-proto';
 import { PutPrApprovalBody } from '@magnet/api-contract/plan-view';
 import type { PrApprovalSettings } from '@magnet/api-contract/plan-view';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import { failure } from './gate-settings.js';
 
 export interface PrApprovalDeps {
@@ -16,11 +25,7 @@ type Guard = Client<typeof PolicyGuard>;
 type SetRequest = Parameters<Guard['setPrApproval']>[0];
 
 const PR_APPROVAL_PATH = '/v1/gate/pr-approval';
-const HTTP_OK = 200;
-const HTTP_NOT_FOUND = 404;
 const HTTP_TOO_LARGE = 413;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_BAD_GATEWAY = 502;
 const MAX_BODY_BYTES = 1024;
 
 function say(res: ServerResponse, status: number, code: string): void {

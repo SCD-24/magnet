@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PutUserPreferences, Theme } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import { readJsonOr413, sendError, sendJson, HTTP_BAD_REQUEST, HTTP_OK } from '@magnet/service-kit';
 import type pg from 'pg';
 
 export const USER_PREFERENCES_PATH = '/v1/me/preferences';
@@ -10,8 +10,6 @@ export interface UserPreferencesDeps {
   pool: pg.Pool;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
 const MAX_BODY_BYTES = 1024;
 const DEFAULT_THEME: Theme = 'auto';
 

@@ -1,14 +1,17 @@
 import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { conflict, parseQuery } from './agent-archive.js';
 import { failRegistry, toAgentJson } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const READ_BACK_MESSAGE = 'agent restored; re-read the agent with GET /v1/agents/:id';
 

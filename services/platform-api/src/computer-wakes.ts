@@ -2,7 +2,15 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { Computer } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { ComputerDeps } from './computer.js';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import { ULID } from './paging.js';
@@ -13,11 +21,6 @@ export const WAKE_CANCEL_PATH = /^\/v1\/computer\/wakes\/([^/]+)\/cancel$/;
 
 export const MAX_LISTED_WAKES = 50;
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_UNAVAILABLE = 503;
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
 export type ComputerWakesDeps = Pick<ComputerDeps, 'computer' | 'computerVmsAvailable'>;

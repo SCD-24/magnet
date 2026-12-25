@@ -9,7 +9,15 @@ import { isSetupOnlyTool } from '@magnet/api-contract/setups';
 import { PutToolDefault, TOOL_DISPLAY_NAMES, ToolRisk } from '@magnet/api-contract/tool-catalog';
 import type { ToolCatalogAction, ToolCatalogEntry } from '@magnet/api-contract/tool-catalog';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { totalPastLimit } from './agent-tools.js';
 import { dispatchSystemGuidance } from './system-guidance.js';
@@ -22,10 +30,6 @@ export interface ToolDefaultsDeps {
   pool: pg.Pool;
 }
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const FIRST_TOOL_VERSION = 1;
 const MAX_BODY_BYTES = 1024;
 

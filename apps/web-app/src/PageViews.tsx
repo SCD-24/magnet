@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import type { AgentTemplatesApi } from './agentsPage/agentTemplatesApi';
 import type { NewAgentControl } from './agents/useNewAgent';
 import type { Agent, Api } from './api';
@@ -8,15 +9,13 @@ import type { BrainApi } from './brain/brainApi';
 import type { DevelopmentApi } from './development/developmentApi';
 import type { ComputerAccess } from './computerApi';
 import type { ConnectionsApi } from './connections/connectionsApi';
-import { OAuthCallback, type OAuthCallbackRoute } from './connections/OAuthCallback';
-import { SharedFilesView } from './files/SharedFilesView';
+import type { OAuthCallbackRoute } from './connections/OAuthCallback';
 import type { SharedRoute } from './files/useSharedRoute';
-import { ReviewPage } from './review/ReviewPage';
 import type { ReviewApi } from './review/reviewApi';
 import type { ReviewRoute } from './review/useReviewRoute';
 import type { AdminApi } from './admin/adminApi';
 import type { SettingsRoute } from './settings/useSettingsRoute';
-import { SettingsView, settingsShown } from './SettingsView';
+import { settingsShown } from './settingsShown';
 import type { SharedFilesApi } from './sharedFilesApi';
 import type { SkillsApi } from './skills/skillsApi';
 import type { StreamFactory } from './stream';
@@ -62,10 +61,23 @@ export interface PageViewsProps {
   onAgentRemoved: (id: string) => void;
 }
 
+const LazyOAuthCallback = lazy(() =>
+  import('./connections/OAuthCallback').then((m) => ({ default: m.OAuthCallback })),
+);
+const LazySharedFilesView = lazy(() =>
+  import('./files/SharedFilesView').then((m) => ({ default: m.SharedFilesView })),
+);
+const LazyReviewPage = lazy(() =>
+  import('./review/ReviewPage').then((m) => ({ default: m.ReviewPage })),
+);
+const LazySettingsView = lazy(() =>
+  import('./SettingsView').then((m) => ({ default: m.SettingsView })),
+);
+
 function SharedView(props: PageViewsProps & { sharedApi: SharedFilesApi }) {
   return (
     <div className="view">
-      <SharedFilesView
+      <LazySharedFilesView
         api={props.sharedApi}
         agents={props.session.agents}
         roomsApi={props.api}
@@ -84,7 +96,7 @@ function ReviewView(props: PageViewsProps & { reviewApi: ReviewApi }) {
   };
   return (
     <div className="view">
-      <ReviewPage
+      <LazyReviewPage
         api={props.reviewApi}
         onUnauthorized={props.onUnauthorized}
         onOpenAgent={openAgent}
@@ -101,7 +113,7 @@ function OAuthCallbackView(props: PageViewsProps & { connectionsApi: Connections
   };
   return (
     <div className="view">
-      <OAuthCallback
+      <LazyOAuthCallback
         api={props.connectionsApi}
         onUnauthorized={props.onUnauthorized}
         onDone={done}
@@ -114,13 +126,14 @@ export function PageViews(props: PageViewsProps) {
   const sharedApi = props.sharedRoute.open ? props.sharedFiles : undefined;
   const reviewApi = props.reviewRoute.open ? props.review : undefined;
   const callbackApi = props.oauthCallbackRoute.open ? props.connections : undefined;
+  const showSettings = settingsShown(props);
   return (
-    <>
+    <Suspense fallback={null}>
       {sharedApi && <SharedView {...props} sharedApi={sharedApi} />}
-      <SettingsView {...props} />
+      {showSettings && <LazySettingsView {...props} />}
       {reviewApi && <ReviewView {...props} reviewApi={reviewApi} />}
       {callbackApi && <OAuthCallbackView {...props} connectionsApi={callbackApi} />}
-    </>
+    </Suspense>
   );
 }
 

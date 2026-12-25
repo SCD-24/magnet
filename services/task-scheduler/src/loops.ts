@@ -1,6 +1,7 @@
 import { advanceCursor, lookbackFloor, readCursor } from '@magnet/db';
 import type { HeldCursor } from '@magnet/db';
-import type { Logger } from '@magnet/service-kit';
+import { startPeriodicLoop } from '@magnet/service-kit';
+import type { Logger, PeriodicLoop } from '@magnet/service-kit';
 import { fireTrigger } from './fire.js';
 import type { FireDeps, MatchedEvent, TriggerRow } from './fire.js';
 import { isInternalEvent, matchesEvent } from './triggers.js';
@@ -112,14 +113,6 @@ export async function eventDrain(deps: LoopDeps): Promise<number> {
   return fired;
 }
 
-async function attempt(name: string, task: () => Promise<unknown>, logger: Logger): Promise<void> {
-  try {
-    await task();
-  } catch (error) {
-    logger.error({ event: 'loop.failed', loop: name, err: String(error) }, 'loop iteration failed');
-  }
-}
-
 export interface Loop {
   start(): void;
   stop(): Promise<void>;
@@ -131,20 +124,22 @@ export function createLoop(
   task: () => Promise<unknown>,
   logger: Logger,
 ): Loop {
-  let timer: NodeJS.Timeout | undefined;
-  let inflight: Promise<void> = Promise.resolve();
-  let stopped = true;
-  const run = (): void => {
-    timer = undefined;
-    inflight = attempt(name, task, logger).then(() => {
-      if (!stopped) timer = setTimeout(run, intervalMs);
+  let active: PeriodicLoop | undefined;
+  const start = (): void => {
+    active = startPeriodicLoop({
+      intervalMs,
+      run: task,
+      logger,
+      errorEvent: 'loop.failed',
+      errorMessage: 'loop iteration failed',
+      errorFields: { loop: name },
+      immediate: true,
+      unref: false,
     });
   };
   const stop = async (): Promise<void> => {
-    stopped = true;
-    if (timer !== undefined) clearTimeout(timer);
-    await inflight;
+    await active?.stop();
+    active = undefined;
   };
-  const start = (): void => (void (stopped = false), run());
   return { start, stop };
 }

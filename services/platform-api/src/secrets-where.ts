@@ -3,12 +3,10 @@ import type { Client } from '@connectrpc/connect';
 import { listUserSecrets, secretsPlacement } from '@magnet/db';
 import type { SecretsPlacement, UserSecretRow } from '@magnet/db';
 import type { Agents } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import { sendError, sendJson, HTTP_BAD_GATEWAY, HTTP_OK } from '@magnet/service-kit';
 import type pg from 'pg';
 import { sendUpstreamError } from './upstream-errors.js';
 
-const HTTP_OK = 200;
-const HTTP_BAD_GATEWAY = 502;
 const AGENT_PAGE = 100;
 const REGISTRY_TIMEOUT_MS = 4000;
 

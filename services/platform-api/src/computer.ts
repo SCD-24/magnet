@@ -11,7 +11,15 @@ import type {
 } from '@magnet/api-contract';
 import { ControlLock, VmKind, VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import { ulid } from 'ulid';
 import type { LiveViewStore } from './computer-view-store.js';
@@ -44,11 +52,6 @@ export interface TicketClaims {
   s?: string;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNAVAILABLE = 503;
 const NONCE_BYTES = 16;
 const MS_PER_SECOND = 1000;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;

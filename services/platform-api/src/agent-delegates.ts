@@ -4,7 +4,15 @@ import type { Client } from '@connectrpc/connect';
 import { PutAgentDelegatesRequest } from '@magnet/api-contract';
 import type { AgentDelegateTarget, AgentDelegatesResponse } from '@magnet/api-contract';
 import type { AgentAdmin, Agents } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { z } from 'zod';
 import { failRegistry } from './agent-model.js';
 import { sendUpstreamError } from './upstream-errors.js';
@@ -19,10 +27,6 @@ export interface AgentDelegatesDeps {
 
 type FullDeps = AgentDelegatesDeps & { agentAdmin: Client<typeof AgentAdmin> };
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 4096;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 

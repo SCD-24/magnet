@@ -1,7 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { SubAgentView, SubAgentsResponse } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 
 export const TASK_SUB_AGENTS_PATH = /^\/v1\/tasks\/([^/]+)\/sub-agents$/;
@@ -10,9 +16,6 @@ export interface SubAgentsDeps {
   pool: pg.Pool;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 export const SUB_AGENTS_LIST_MAX = 200;

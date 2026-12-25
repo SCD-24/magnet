@@ -1,3 +1,4 @@
+import { HTTP_FORBIDDEN } from '@magnet/service-kit';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AnswerQuestionRequest } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
@@ -27,8 +28,6 @@ export interface QuestionsDeps {
   pool: pg.Pool;
   now?: (() => number) | undefined;
 }
-
-const HTTP_FORBIDDEN = 403;
 
 const QUESTION_SQL = `SELECT type, payload FROM event_log.event
   WHERE type IN ${QUESTION_TYPES_SQL} AND user_id = $2 AND payload->>'id' = $1

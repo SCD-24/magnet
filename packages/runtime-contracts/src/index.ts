@@ -43,7 +43,15 @@ export * from './tool-outcome.js';
 export * from './tool-started.js';
 export * from './wake-when.js';
 export * from './work-item-notice.js';
-export { SYSTEM_USER_ID, isUserUlid, userUlid } from './ulid.js';
+export {
+  SYSTEM_USER_ID,
+  ULID_PATTERN,
+  isIanaTimeZone,
+  isUlid,
+  isUserUlid,
+  ulid,
+  userUlid,
+} from './ulid.js';
 export {
   THREAD_COMPUTER_RESTARTED_KINDS,
   threadComputerRestartedPayloadSchema,

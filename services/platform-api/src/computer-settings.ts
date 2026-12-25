@@ -14,7 +14,18 @@ import type {
 } from '@magnet/api-contract';
 import { VmState } from '@magnet/guard-proto';
 import type { Computer } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { z } from 'zod';
 import { hasFreshStepUp } from './channels.js';
 import { answerOwnership, checkOwnership } from './computer.js';
@@ -27,13 +38,6 @@ const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 export const COMPUTER_SETTINGS_PATH = /^\/v1\/agents\/([^/]+)\/computer\/settings$/;
 export const COMPUTER_RESTART_PATH = /^\/v1\/agents\/([^/]+)\/computer\/restart$/;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
 const MS_PER_SEC = 1000;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;

@@ -5,7 +5,17 @@ import { FIRST_PARTY_TOOL_IDS, PutToolPermissionsRequest } from '@magnet/api-con
 import type { ToolPermissionLevel, ToolPermissionsResponse } from '@magnet/api-contract';
 import { ToolPermissionLevel as WireLevel } from '@magnet/guard-proto';
 import type { AgentAdmin, ToolPermissionsResponse as WireResponse } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { sendUpstreamError } from './upstream-errors.js';
 
 export const AGENT_TOOL_PERMISSIONS_PATH = /^\/v1\/agents\/([^/]+)\/tools\/([^/]+)\/permissions$/;
@@ -14,12 +24,7 @@ export interface AgentToolPermissionsDeps {
   agentAdmin?: Client<typeof AgentAdmin> | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 8192;
 const ULID_PART = '[0-7][0-9A-HJKMNP-TV-Z]{25}';
 const ULID = new RegExp(`^${ULID_PART}$`);

@@ -7,7 +7,7 @@ import type {
   RegisterConnectorResponse,
 } from '@magnet/api-contract';
 import type { ConnectionCredentials, ToolConnection } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import { sendError, sendJson, HTTP_NOT_FOUND, HTTP_NO_CONTENT } from '@magnet/service-kit';
 import { z } from 'zod';
 import {
   CONNECTION_PATH,
@@ -28,8 +28,6 @@ import { UPSTREAM_RETRY_AFTER_SECONDS, upstreamStatus } from './upstream-errors.
 
 export type Creds = Client<typeof ConnectionCredentials>;
 
-const HTTP_NO_CONTENT = 204;
-const HTTP_NOT_FOUND = 404;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const MS_PER_SECOND = 1000;
 const NS_PER_MS = 1_000_000;

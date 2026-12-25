@@ -10,7 +10,16 @@ import {
 } from '@magnet/api-contract/setups';
 import type { SetupItem, SetupList } from '@magnet/api-contract/setups';
 import { skillSettingRows, withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_CONFLICT,
+  HTTP_CREATED,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import {
   dispatchAgentSetup,
   isAgentSetupRoute,
@@ -32,11 +41,6 @@ import { parseBody } from './validation.js';
 export const SETUPS_PATH = '/v1/me/setups';
 export const SETUP_PATH = /^\/v1\/me\/setups\/([^/]+)$/;
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_CONFLICT = 409;
-const HTTP_UNPROCESSABLE = 422;
 const UTF8_MAX_BYTES = 6;
 const ENVELOPE_BYTES = 256;
 const MAX_BODY_BYTES = (SETUP_TITLE_MAX + SETUP_DESCRIPTION_MAX) * UTF8_MAX_BYTES + ENVELOPE_BYTES;

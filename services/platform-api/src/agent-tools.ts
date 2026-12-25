@@ -15,7 +15,16 @@ import type {
 import { isSetupOnlyTool } from '@magnet/api-contract/setups';
 import { WRITE_RISKS } from '@magnet/api-contract/tool-catalog';
 import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import { z } from 'zod';
 import { failRegistry } from './agent-model.js';
 import { CONN_HANDLE_PREFIX } from './connector-shared.js';
@@ -32,11 +41,6 @@ export interface AgentToolsDeps {
   nativeDevelopment?: boolean | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 65_536;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const TOOL_APPROVED = 'approved';

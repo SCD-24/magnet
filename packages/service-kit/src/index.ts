@@ -29,7 +29,21 @@ export {
   startHttpServer,
   readJsonBody,
   readJsonOr413,
+  HTTP_OK,
+  HTTP_CREATED,
+  HTTP_ACCEPTED,
+  HTTP_NO_CONTENT,
+  HTTP_BAD_REQUEST,
+  HTTP_UNAUTHORIZED,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_CONFLICT,
   HTTP_PAYLOAD_TOO_LARGE,
+  HTTP_UNPROCESSABLE,
+  HTTP_TOO_MANY_REQUESTS,
+  HTTP_INTERNAL_ERROR,
+  HTTP_BAD_GATEWAY,
+  HTTP_UNAVAILABLE,
   sendJson,
   sendError,
   applyCors,
@@ -37,6 +51,8 @@ export {
   httpPeerSpiffeId,
   requireHttpCaller,
 } from './http.js';
+export { startPeriodicLoop, errorMessage, trimSlash } from './loop.js';
+export type { PeriodicLoop, PeriodicLoopOptions } from './loop.js';
 export type { HttpServer, HttpServerOptions, HttpTlsOptions } from './http.js';
 export { createBearerVerifier, AuthError } from './oidc.js';
 export type {

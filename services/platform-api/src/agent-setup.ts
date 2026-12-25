@@ -17,7 +17,16 @@ import type {
 } from '@magnet/api-contract/setups';
 import { skillSettingRows, withUserContext } from '@magnet/db';
 import type { AgentAdmin, ToolAdmin } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { failRegistry } from './agent-model.js';
 import { actionsWithinLimit, grantsValid } from './agent-tools.js';
 import { defaultDevGate } from './dev-gate-default.js';
@@ -40,11 +49,6 @@ import { parseBody } from './validation.js';
 export const AGENT_SETUP_PATH = /^\/v1\/agents\/([^/]+)\/setup$/;
 export const AGENT_SETUP_PREVIEW_PATH = /^\/v1\/agents\/([^/]+)\/setup\/preview$/;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const VERSION = /^[1-9]\d{0,9}$/;

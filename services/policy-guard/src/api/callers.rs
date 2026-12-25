@@ -1,5 +1,5 @@
 use guard_proto::guard::v1::{ActionKind, ActionRequest};
-use service_kit::mtls::{peer_spiffe_id, SpiffeId};
+use service_kit::mtls::{check_workload, peer_spiffe_id, require_workload, SpiffeId};
 use tonic::{Request, Status};
 
 use crate::config::{AGENT_RUNTIME_WORKLOAD, CHANNEL_GATEWAY_WORKLOAD, PLATFORM_API_WORKLOAD};
@@ -31,21 +31,13 @@ pub(super) fn proposer_of(peer: &SpiffeId, req: &ActionRequest) -> Result<String
 }
 
 pub fn check_platform_api(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == PLATFORM_API_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
+    check_workload(peer, &[PLATFORM_API_WORKLOAD])
 }
 
 pub fn check_channel_gateway(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == CHANNEL_GATEWAY_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
+    check_workload(peer, &[CHANNEL_GATEWAY_WORKLOAD])
 }
 
 pub(super) fn require_platform_api<T>(request: &Request<T>) -> Result<(), Status> {
-    check_platform_api(&peer_spiffe_id(request)?)
+    require_workload(request, &[PLATFORM_API_WORKLOAD]).map(|_| ())
 }

@@ -1,3 +1,4 @@
+import { isUlid } from '@magnet/runtime-contracts';
 import type {
   ChannelOrigin,
   NotifyItem,
@@ -18,14 +19,12 @@ export type DigestRef =
   | { kind: 'approval'; approvalId: string }
   | { kind: 'blocker'; approvalExpired?: boolean };
 
-const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
-
 export function isDigestRef(value: unknown): value is DigestRef {
   if (typeof value !== 'object' || value === null) return false;
   const r = value as Record<string, unknown>;
   const keys = Object.keys(r);
   const only = (...allowed: string[]): boolean => keys.every((k) => allowed.includes(k));
-  const isId = (v: unknown): boolean => typeof v === 'string' && ULID_RE.test(v);
+  const isId = (v: unknown): boolean => typeof v === 'string' && isUlid(v);
   if (r['kind'] === 'result') return only('kind', 'replyEventId') && isId(r['replyEventId']);
   if (r['kind'] === 'approval') return only('kind', 'approvalId') && isId(r['approvalId']);
   if (r['kind'] !== 'blocker' || !only('kind', 'approvalExpired')) return false;

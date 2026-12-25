@@ -6,7 +6,13 @@ import { COMPUTER_MAX_VIEWERS, ComputerStreamClose } from '@magnet/api-contract'
 import type { ControlLock } from '@magnet/guard-proto';
 import { VmState } from '@magnet/guard-proto';
 import type { Agents, Computer, PolicyGuard, UserDirectory } from '@magnet/guard-proto';
-import { AuthError } from '@magnet/service-kit';
+import {
+  AuthError,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_UNAUTHORIZED,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { createLogger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -56,11 +62,7 @@ const MAX_FRAME_BYTES = 1_048_576;
 const MS_PER_SECOND = 1000;
 const CLOSE_GOING_AWAY = 1001;
 const CLOSE_FORBIDDEN = 4403;
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_FORBIDDEN = 403;
-const HTTP_CONFLICT = 409;
 const HTTP_INTERNAL = 500;
-const HTTP_UNAVAILABLE = 503;
 const noop = (): void => undefined;
 
 type Viewer = Admitted & { identity: TokenIdentity };

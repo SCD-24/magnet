@@ -1,6 +1,6 @@
+import { HTTP_BAD_REQUEST } from '@magnet/service-kit';
 export const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-const HTTP_BAD_REQUEST = 400;
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 

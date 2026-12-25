@@ -4,14 +4,15 @@ import type { Client } from '@connectrpc/connect';
 import type { SetSecretValueRequest } from '@magnet/api-contract/secrets';
 import type { UserSecretRow } from '@magnet/db';
 import type { HostRoute, UserSecrets } from '@magnet/guard-proto';
-import { sendError } from '@magnet/service-kit';
-
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
+import {
+  sendError,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 
 export const SECRET_WRITE_TIMEOUT_MS = 10_000;
 

@@ -1,9 +1,6 @@
 import type { ServerResponse } from 'node:http';
-import { AuthError, sendError } from '@magnet/service-kit';
+import { AuthError, sendError, HTTP_UNAUTHORIZED, HTTP_UNAVAILABLE } from '@magnet/service-kit';
 import { UPSTREAM_RETRY_AFTER_SECONDS } from './upstream-errors.js';
-
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_UNAVAILABLE = 503;
 
 export function sendAuthError(res: ServerResponse, err: AuthError): void {
   if (err.reason !== 'discovery') {

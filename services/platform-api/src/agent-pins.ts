@@ -10,7 +10,19 @@ import {
 } from '@magnet/api-contract/retrieval';
 import type { AgentPin, AgentPins, PinErrorCode } from '@magnet/api-contract/retrieval';
 import type { Agents, KnowledgeAdmin, Pin, Pins } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_CREATED,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import type { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 import { parseBody as validate } from './validation.js';
@@ -25,15 +37,7 @@ export interface AgentPinsDeps {
   nativeDevelopment?: boolean | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_UNAVAILABLE = 503;
 const UTF8_MAX_BYTES = 6;
 const ENVELOPE_BYTES = 256;
 const MAX_BODY_BYTES = (PIN_MAX_CHARS_EACH + PIN_TITLE_MAX) * UTF8_MAX_BYTES + ENVELOPE_BYTES;

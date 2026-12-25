@@ -3,7 +3,16 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import { SetAgentEffort } from '@magnet/api-contract';
 import type { AgentAdmin } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import {
   failRegistry,
   resolveEffectiveModel,
@@ -16,11 +25,6 @@ import { parseBody } from './validation.js';
 
 export const AGENT_EFFORT_PATH = /^\/v1\/agents\/([^/]+)\/effort$/;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 1024;
 const MAX_INT32 = 2_147_483_647;
 const READ_BACK_MESSAGE = 'effort saved; re-read the agent with GET /v1/agents/:id';
