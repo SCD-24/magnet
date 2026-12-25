@@ -15,7 +15,8 @@ issue when none does. You do not need to sign anything to open an issue.
 
 For a bug, tell us:
 
-- the commit of `main` you run, and whether you use Docker Compose or the Helm chart;
+- the commit of `main` you run, and whether you use `deploy/install.sh` (local or domain), plain
+  Docker Compose or the Helm chart;
 - what you did, what you expected and what happened;
 - the log lines that matter, with passwords, tokens and keys removed.
 
