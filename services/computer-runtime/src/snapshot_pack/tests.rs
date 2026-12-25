@@ -696,7 +696,7 @@ async fn spike_fixtures_convert_to_mpk2_and_the_reader_rejects_mpk1() {
 }
 
 #[tokio::test]
-#[ignore = "4 GiB sparse file; compares sizes with fc_mempack.py by hand"]
+#[ignore = "4 GiB sparse file; run by hand"]
 async fn large_sparse_memory_file_packs_to_the_non_zero_bytes_only() {
     let dir = tempfile::tempdir().unwrap();
     let mem = dir.path().join("mem");

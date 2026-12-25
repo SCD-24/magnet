@@ -504,11 +504,10 @@ erased faster than a person can notice. Thresholds (O3) are starting values.
 - **W9. Early `done`.** A bug or a stolen worker role skipping stages cannot set `done` (§4.2) and
   cannot make `erasure_finish` pass: it recounts the whole inventory itself.
 
-## 11. Tests (skeleton in `infra/erasure-worker.skeleton.ts`)
+## 11. Tests
 
-The skeleton lists these as failing placeholders (each throws `not implemented: <id>`). Its name
-does not match `*.test.ts`, so no suite runs it and CI is unaffected. The slice-3 PR renames it to
-`erasure-worker.db.test.ts` (integration suite, `*.db.test.ts`) and fills every body, failing first.
+The slice-3 PR writes `erasure-worker.db.test.ts` (integration suite, `*.db.test.ts`) from the table
+below, one test per ID, failing first.
 DB tests follow the `*-gate.test.ts` pattern (real Postgres, no mocks of the database). Numbers
 follow infosec §5 where there is one.
 
