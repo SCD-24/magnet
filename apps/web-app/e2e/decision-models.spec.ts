@@ -77,13 +77,16 @@ test('Tab and Escape leave a search without changing the choice', async ({ page 
 });
 
 test('arrow keys keep the active option in view', async ({ page, request }) => {
-  await request.post(`/__mock/seed`, { data: { models: 'large' } });
+  const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { models: 'large' } });
+  expect(seeded.ok()).toBe(true);
   await openDecisions(page);
   await field(page, 'Balanced tier').click();
   await page.keyboard.press('End');
   const options = list(page, 'Balanced tier');
   const active = options.locator('[data-active]');
   await expect(active).toHaveCount(1);
+  const overflow = await options.evaluate((el) => el.scrollHeight - el.clientHeight);
+  expect(overflow).toBeGreaterThan(0);
   const [row, box] = [await boxOf(active), await boxOf(options)];
   expect(row.y).toBeGreaterThanOrEqual(box.y - PIXEL_SLACK);
   expect(row.y + row.height).toBeLessThanOrEqual(box.y + box.height + PIXEL_SLACK);

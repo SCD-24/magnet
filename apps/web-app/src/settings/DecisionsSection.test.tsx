@@ -202,9 +202,11 @@ describe('DecisionsSection model search', () => {
 
   it.each(['blur', 'Escape'])('drops unpicked text on %s and never saves it', async (leave) => {
     const api = await setup();
-    for (const label of ['Fast tier', 'Decider']) {
+    const typed = { 'Fast tier': 'llama', Decider: 'jev' };
+    for (const [label, text] of Object.entries(typed)) {
       const before = (field(label) as HTMLInputElement).value;
-      search(label, 'llama-typed');
+      search(label, text);
+      expect(shown(label)).toHaveLength(1);
       if (leave === 'blur') fireEvent.blur(field(label));
       else fireEvent.keyDown(field(label), { key: 'Escape' });
       expect(field(label)).toHaveValue(before);
@@ -213,7 +215,8 @@ describe('DecisionsSection model search', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: 'Allow stronger sub-agents' }));
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.putModelRouting).toHaveBeenCalledTimes(1));
-    expect(JSON.stringify(api.putModelRouting.mock.calls)).not.toContain('llama-typed');
+    const sent = JSON.stringify(api.putModelRouting.mock.calls);
+    for (const text of Object.values(typed)) expect(sent).not.toContain(text);
     await screen.findByText('Decision settings saved.');
   });
 

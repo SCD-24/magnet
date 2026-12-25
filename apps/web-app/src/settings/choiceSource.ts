@@ -33,7 +33,12 @@ export function modelChoice(value: string, from: string, m: NamedModel): Choice 
 }
 
 function modelOf(value: string): string {
-  return (JSON.parse(value) as string[]).at(-1) ?? '';
+  try {
+    const parts: unknown = JSON.parse(value);
+    return Array.isArray(parts) ? String(parts.at(-1) ?? '') : value;
+  } catch {
+    return value;
+  }
 }
 
 export function choiceSource(choices: Choice[], saved: SavedChoice): ComboSource {
