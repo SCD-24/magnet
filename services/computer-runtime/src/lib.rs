@@ -14,6 +14,7 @@ pub mod machine;
 pub mod memory;
 pub mod metrics;
 pub mod packages;
+pub mod peer_issuer;
 pub mod pg;
 pub mod presign;
 pub mod programs;

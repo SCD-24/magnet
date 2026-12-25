@@ -1,7 +1,7 @@
 use rcgen::string::Ia5String;
 use rcgen::{
-    BasicConstraints, CertificateParams, CertifiedIssuer, ExtendedKeyUsagePurpose, IsCa, KeyPair,
-    SanType,
+    BasicConstraints, CertificateParams, CertifiedIssuer, DistinguishedName, DnType,
+    ExtendedKeyUsagePurpose, IsCa, KeyPair, SanType,
 };
 
 pub const TEST_DNS_NAME: &str = "localhost";
@@ -16,6 +16,7 @@ pub struct TestSvid {
 
 pub struct TestCa {
     issuer: CertifiedIssuer<'static, KeyPair>,
+    chain_pem: String,
 }
 
 impl TestCa {
@@ -25,7 +26,25 @@ impl TestCa {
         params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
         let key = KeyPair::generate().expect("ca key");
         let issuer = CertifiedIssuer::self_signed(params, key).expect("ca cert");
-        Self { issuer }
+        Self {
+            issuer,
+            chain_pem: String::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn intermediate(&self, common_name: &str) -> Self {
+        let mut params = CertificateParams::new(vec![]).expect("intermediate params");
+        params.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        params.distinguished_name = DistinguishedName::new();
+        params
+            .distinguished_name
+            .push(DnType::CommonName, common_name);
+        let key = KeyPair::generate().expect("intermediate key");
+        let issuer =
+            CertifiedIssuer::signed_by(params, key, &self.issuer).expect("intermediate cert");
+        let chain_pem = issuer.pem() + &self.chain_pem;
+        Self { issuer, chain_pem }
     }
 
     #[must_use]
@@ -59,7 +78,7 @@ impl TestCa {
         let key = KeyPair::generate().expect("svid key");
         let cert = params.signed_by(&key, &self.issuer).expect("svid cert");
         TestSvid {
-            cert_pem: cert.pem(),
+            cert_pem: cert.pem() + &self.chain_pem,
             key_pem: key.serialize_pem(),
         }
     }

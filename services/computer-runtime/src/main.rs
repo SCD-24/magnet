@@ -11,6 +11,7 @@ use computer_runtime::driver::{build, DriverError, VmDriver};
 use computer_runtime::files::{FileActions, FileLimits};
 use computer_runtime::idle::{run_idle_loop, run_sweep_loop};
 use computer_runtime::lifecycle::{log_image_versions, Lifecycle};
+use computer_runtime::peer_issuer::{self, PeerIssuer};
 use computer_runtime::pg::PgStore;
 use computer_runtime::release::{run_orphan_loop, ORPHAN_SCAN_INTERVAL};
 use computer_runtime::shared::{
@@ -45,6 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tls = MtlsConfig::from_env(TLS_ENV_PREFIX)?;
 
     let driver_cfg = driver_config(&cfg.vm_driver, grpc_port);
+    let peers = PeerIssuer::from_driver(&driver_cfg, &tls)?;
     check_target_image(&driver_cfg, &cfg.image_version)?;
     let driver = start_driver(&driver_cfg).await?;
     let keys = Arc::new(KeyState::new());
@@ -116,8 +118,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         computer_runtime::metrics::with_route(service_kit::health_router(SERVICE_NAME)),
         stop.clone().wait(),
     ));
-    let grpc = tonic::transport::Server::builder()
-        .tls_config(tls.server_tls())?
+    let grpc = peer_issuer::server(&tls, peers)?
         .add_service(
             ComputerService::new(lifecycle)
                 .with_shared(shared)
