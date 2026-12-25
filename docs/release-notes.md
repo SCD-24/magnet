@@ -1,7 +1,73 @@
 # Release notes
 
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
-There are no tagged releases yet, so entries are keyed by the change that introduced them.
+Entries are keyed by the change that introduced them, not by version tag (the only tag so far is `v0.1.0`).
+
+## Default agent instructions and development skills (#284)
+
+**Who:** everyone who creates agents or uses the built-in development skills. **Nothing to do.**
+
+- The default instructions and the agent templates (coordinator, developer, designer, QA, product manager) now ask for sourced facts, small scope and reuse of what exists. An agent that already has instructions keeps them.
+- The built-in skills for planning, implementing, reviewing and testing code gained matching checks, for example against dead code and swallowed errors.
+
+## Decision records in a thread: migrations 0353 to 0356 (#17, #277, #278)
+
+**Who:** every install, for the migrations; users who want agents to keep agreed decisions. **Action:** apply the migrations as in any upgrade.
+
+- An agent with the new `decision` tool can record a decision agreed in a thread (at most 1,000 characters each, 50 per thread). Records stay word for word when the thread is compacted, and the agent gets its own records of that thread as context.
+- The tool is opt-in: no agent has it by default, and sub-agents cannot get it. When the agent has outside content in context, the record is stored with that label in every gate mode; the exception is content first read in the same batch of tool calls as the record. With the gate in enforce (the Compose and Helm default), recording from labelled content asks for approval first, unless a skip-all switch is on.
+- A **Decisions** chip in the thread opens a read-only list. Records based on web content are marked.
+- 0353 adds the table `runtime.decision_record` with row-level security and the role `agent_worker_decision`. 0354 adds the tool to the catalogue. 0355 and 0356 let memory-engine and platform-api read the records. Deleting an agent or a room deletes its records.
+
+## Search and memory: choose an embedding model from a live list (#275, #276)
+
+**Who:** users who set an embedding model in the account settings, under **Search and memory**. **Nothing to do.**
+
+- The model field is now a searchable list read from the connected provider. A model ID that is not listed can still be typed and is kept.
+- A saved provider without an API key is flagged and blocks **Save** until you add a key or choose another provider.
+
+## Web app: settings, lessons and lower CPU use (#266, #272, #273, #274)
+
+**Who:** all users of the web app. **Nothing to do.**
+
+- Settings pages have a new layout with search and filters.
+- The Lessons page shows groups next to their lessons, with filters, sorting, pages and bulk delete. Bulk delete cannot be undone. Lessons stored with an empty program name are now listed under their tool.
+- The app uses less CPU while agents run, and avatars and timers rest when they are not needed.
+- **Reload** in the new-version banner now loads the new build in an installed app (PWA). It clears the app's offline cache first.
+
+## Compose Postgres allows 300 connections (#263)
+
+**Who:** operators of a Compose install. **Action:** expect a Postgres restart on the next `docker compose up`.
+
+- `max_connections` of the bundled Postgres goes from 200 to 300. Compose recreates the `postgres` container for it, so database connections drop briefly; upgrade when no agent is working.
+- Each agent-worker process now opens up to 16 database connections and each agent-runtime process up to 20 (both were 10, the driver default). The new variable `PG_POOL_MAX` (1 to 200) overrides this for a service that has it set; Compose does not pass it on. If you run your own Postgres, check that its limit leaves room.
+- Sub-agents that start together are now prepared in parallel. Those that use the same repository still take turns.
+
+## Rooms and work items: pauses, approvals and turns (#261, #262)
+
+**Who:** users with several agents. **Nothing to do.**
+
+- Resuming a paused room now also wakes agents that were held by the wake limit, not only by the hop limit.
+- A work-item wake that was held for approval now goes ahead once you approve it, unless the item has changed since or something else holds it, such as a paused room or the wake limit.
+- Messages from another agent now wait their turn in a thread, as your own messages do. Delegated sub-tasks do not wait.
+- Agents in a room see which members are active. Later wakes for the same work item outside a room reuse its thread instead of opening a new one.
+- Stored replies and room posts now keep the outside-content labels of what the agent had in context. With the gate in enforce, a later step that reads them may ask for approval where it did not before.
+
+## Agent computers: crashed VMs and shutdown (#260)
+
+**Who:** operators who run agent computers with Firecracker. **Nothing to do.**
+
+- When a VM's Firecracker process has died, computer-runtime now notices it on the next operation and cleans up, instead of treating the VM as registered.
+- While computer-runtime shuts down it refuses to start computers (`shutting_down`).
+- Waking a computer does its disk preparation in parallel and checks for readiness sooner.
+
+## `COMPOSE_PROJECT_NAME`: uninstall, backup and restore check it (#229, #246, #252)
+
+**Who:** operators who export `COMPOSE_PROJECT_NAME` in their shell. **Action:** run `unset COMPOSE_PROJECT_NAME`, or write the same value to `.env`.
+
+- `deploy/uninstall.sh`, `deploy/backup/backup.sh`, `restore.sh` and `reapply-erasures.sh --store computer` use one rule for the project name: the environment, then `.env`, then the lower-cased directory name.
+- If the environment and `.env` name different projects, each script stops before it changes anything.
+- If only the environment sets it, and it is not the directory-name default, the scripts warn and use it. `uninstall.sh --purge` refuses instead, because it deletes volumes. See `deploy/backup/README.md`, "Limits".
 
 ## Restore: delete the VM directories of pending erasures (#179, computer-runtime-state)
 

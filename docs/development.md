@@ -94,25 +94,25 @@ overwrite an existing one. Then run `pnpm infra:up` and `pnpm dev:all:smoke`.
 
 ### Ports
 
-| Service           | Port                         |
-| ----------------- | ---------------------------- |
-| platform-api      | 4000 (internal 4001)         |
-| event-ingestion   | 4010 (internal 4011)         |
-| channel-gateway   | 4020 (internal 4021)         |
-| agent-runtime     | 4030                         |
-| agent-worker      | 4040                         |
-| task-scheduler    | 4050                         |
-| agent-registry    | 4060 (gRPC 4101)             |
-| tool-mcp-registry | 4070 (gRPC 4111)             |
-| memory-engine     | 4080 (gRPC 4103)             |
-| model-gateway     | 4090 (gRPC 4102)             |
-| connector-runner  | 4100 (gRPC 4121)             |
-| policy-guard      | 4200 (gRPC 4201)             |
-| egress-proxy      | 4210 (gRPC 4211, proxy 4212) |
-| oauth-broker      | 4220 (gRPC 4221)             |
-| vm-daemon         | 4230                         |
-| computer-runtime  | 4240 (gRPC 4241)             |
-| web-app           | 5173                         |
+| Service           | Port                                        |
+| ----------------- | ------------------------------------------- |
+| platform-api      | 4000 (internal 4001)                        |
+| event-ingestion   | 4010 (internal 4011)                        |
+| channel-gateway   | 4020 (internal 4021)                        |
+| agent-runtime     | 4030                                        |
+| agent-worker      | 4040                                        |
+| task-scheduler    | 4050                                        |
+| agent-registry    | 4060 (gRPC 4101)                            |
+| tool-mcp-registry | 4070 (gRPC 4111)                            |
+| memory-engine     | 4080 (gRPC 4103)                            |
+| model-gateway     | 4090 (gRPC 4102)                            |
+| connector-runner  | 4100 (gRPC 4121)                            |
+| policy-guard      | 4200 (gRPC 4201)                            |
+| egress-proxy      | 4210 (gRPC 4211, proxy 4212, VM proxy 4213) |
+| oauth-broker      | 4220 (gRPC 4221)                            |
+| vm-daemon         | 4230                                        |
+| computer-runtime  | 4240 (gRPC 4241)                            |
+| web-app           | 5173                                        |
 
 The dev stack adds Keycloak 8080, Postgres 5432, Temporal 7233, Vault 8210 (TLS) and the object store
 9000 and 9001. All are bound to 127.0.0.1 by default.
@@ -362,7 +362,7 @@ Comments in `.toml` files are not kept, so the reasons behind them live here.
 
 ## Protobuf contract
 
-The contracts live in `proto/` (`guard`, `platform`, `registry`, `oauth`, `computer`, `runtime` and `vmdaemon`; `spire` and `vendor` are vendored). `proto/guard/v1` defines the Policy Guard contract: the `PolicyGuard` and `KeyDistribution` services and
+The contracts live in `proto/` (`guard`, `platform`, `registry`, `oauth`, `computer` and `vmdaemon`; `spire` and `vendor` are vendored). `proto/guard/v1` defines the Policy Guard contract: the `PolicyGuard` and `KeyDistribution` services and
 `DelegationStartInput`.
 
 - It is linted by `buf lint` as part of `pnpm lint`.

@@ -16,7 +16,7 @@ The steps run in this order and stop at the first failure (`gate: FAILED at <ste
 4. `typecheck`: `pnpm typecheck`.
 5. `db:migrate`: `pnpm db:migrate` against `DATABASE_URL`, so a fresh database works for the integration step. Already-applied migrations are skipped, so rerunning it is safe.
 6. `test`: `pnpm test`, the unit run: parallel, with the service variables (`DATABASE_URL`, `TEMPORAL_TEST_SERVER`, `SHARED_FILES_S3_*`, `MINIO_*`, `REQUIRE_INTEGRATION_SERVICES`) removed from its environment and `VITEST_SUITE=unit`, so no `*.db.test.ts` / `*.temporal.test.ts` suite runs (Vitest JSON reports go to `test-results/gate/reports/unit`). Unless the scope is full, it runs `pnpm test --affected` instead (see [Scope](#scope)).
-7. `test:integration`: `pnpm test:integration`, which runs only those service-backed Vitest suites (`VITEST_SUITE=integration`) plus the Rust integration targets of policy-guard and computer-runtime (`cargo test --no-fail-fast -p policy-guard -p computer-runtime --test '*'`); reports in `test-results/gate/reports/integration`. Every Vitest suite therefore runs exactly once. The step is skipped, with a reason, unless the `integration` flag is set.
+7. `test:integration`: `pnpm test:integration`, which runs only those service-backed Vitest suites (`VITEST_SUITE=integration`) plus the Rust integration targets of policy-guard and computer-runtime (one `cargo test --no-fail-fast -p <package> --test <target>...` per package, with the targets read from `cargo metadata`; a target that needs a cargo feature runs only when `INTEGRATION_CARGO_FEATURES` names it); reports in `test-results/gate/reports/integration`. Every Vitest suite therefore runs exactly once. The step is skipped, with a reason, unless the `integration` flag is set.
 8. `zero-skipped`: no Vitest `skipped`/`todo`/`failed` test and no cargo `ignored` or failed test, and every suite reported tests.
 9. `deploy:check`: `pnpm deploy:check`, only when the diff from `git merge-base origin/main HEAD` touches `deploy/`, `docker-compose.yml` or `scripts/gen-deploy.mjs`; otherwise `skipped` with that reason.
 
@@ -65,4 +65,4 @@ The affected set is resolved once, before the steps are planned. `affected.mjs` 
 
 - Reviewers and merging agents run `pnpm gate:verify <n>` right before approving or merging, and refuse on any non-zero result.
 - Any push after the gate makes the result stale; rerun `pnpm gate --pr <n>`.
-- The block is a self-attestation, not proof. No workflow runs `gate:verify` yet; one should run it as a required check, and the `Integration` job stays authoritative.
+- The block is a self-attestation, not proof. No workflow runs `gate:verify` yet; one should run it as a required check, and the `Integration` and `Integration (Rust)` jobs stay authoritative.

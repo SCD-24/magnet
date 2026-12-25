@@ -1,7 +1,8 @@
 # Testing
 
-GitHub Actions runs the workflows described below. `deploy.yml` is turned off. Merges still need
-the local gate (see [merge gate](conventions/merge-gate.md)).
+GitHub Actions runs the workflows described [below](#ci-workflows). `deploy.yml` is disabled in the
+repository's Actions settings, although the file still has a push trigger. Merges still need the local
+gate (see [merge gate](conventions/merge-gate.md)).
 
 ## Integration tests
 
@@ -15,6 +16,9 @@ The steps are in the README: [Integration tests](../README.md#integration-tests)
 They need the Rust toolchain. The first run downloads the Temporal test server. Set
 `TEMPORAL_TEST_SERVER_DIR` to reuse a directory. The runner sets `REQUIRE_INTEGRATION_SERVICES=1`, so
 nothing skips silently.
+
+`pnpm test:integration` runs two parts, the Vitest suites and the Rust targets. To run only one, set
+`INTEGRATION_PART=vitest` or `INTEGRATION_PART=rust`.
 
 A test that must see real server timing (not the time-skipping test server) runs against a local
 Temporal dev server instead (no Docker). It lives in `<name>.local.test.ts`, which neither `pnpm test`
@@ -75,23 +79,52 @@ checkpoint test, and the worker the core-flow harness starts (with `MINIO_AGENT_
 
 ## CI workflows
 
+The files are in `.github/workflows/`. "Filtered" means the workflow always starts, but a `changes` job skips
+the rest when no relevant path changed. This table says what exists, not which checks GitHub requires for a
+merge: that is a branch protection setting, not in the repository.
+
+| Workflow             | Starts on                                                   | Filtered            | What it runs                                                                                                                                                          |
+| -------------------- | ----------------------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`             | pull requests, `main`, nightly                              | by affected package | Conflict markers; TypeScript (lint, typecheck, unit and script tests, deploy manifest drift); Rust (rustfmt, clippy, tests); the two [integration jobs](#integration) |
+| `web-e2e.yml`        | pull requests, `main`, nightly, manual                      | yes                 | The web app's Playwright tests, with the visual tests in a job of their own                                                                                           |
+| `full-stack-e2e.yml` | pull requests, `main`, nightly, manual                      | yes                 | The whole Compose stack, see [Full-stack e2e](#full-stack-e2e)                                                                                                        |
+| `dev-all-smoke.yml`  | pull requests, `main`, nightly, manual                      | yes                 | `pnpm dev:all`, then the health path of every service                                                                                                                 |
+| `infra.yml`          | pull requests, `main`, nightly, manual                      | yes                 | OpenTofu, Helm, the agent VM image and a kind install, see [Infrastructure](infrastructure.md#ci-jobs)                                                                |
+| `image-smoke.yml`    | pull requests that touch the web-app image's inputs, manual | no                  | Builds the web-app image and checks its start-up values                                                                                                               |
+| `publish-images.yml` | `main`, `v*` tags, manual                                   | no                  | Builds the public images and pushes them to ghcr                                                                                                                      |
+| `agent-vm-image.yml` | `main` when the image's inputs change, manual               | no                  | Builds and pushes the Firecracker agent VM image per environment                                                                                                      |
+| `deploy.yml`         | nothing: disabled in the Actions settings                   | no                  | Would build and push the images, then apply staging and production                                                                                                    |
+
 ### Integration
 
-The `Integration` job (path-filtered) does this:
+Two path-filtered jobs in `ci.yml` run `pnpm test:integration`, each with its own Postgres:
+
+| Job                  | `INTEGRATION_PART` | What it runs                                                           |
+| -------------------- | ------------------ | ---------------------------------------------------------------------- |
+| `Integration`        | `vitest`           | The Vitest suites that need Postgres, Temporal or the object store     |
+| `Integration (Rust)` | `rust`             | policy-guard and computer-runtime Rust targets that need no feature    |
+
+The `Integration` job does this:
 
 1. Starts the same pinned `pgvector/pgvector` Postgres 18 image as `docker-compose.yml`.
 2. Creates roles and databases with `infra/postgres/init/01-databases.sh` and migrates from empty.
-3. Runs every DB test (including the RLS and migration-ledger tests), the Temporal workflow tests against
-   the cached time-skipping test server, and policy-guard's Rust DB tests.
+3. Starts the object store with the `magnet-shared` bucket and its service users.
+4. Runs every Vitest DB test (including the RLS and migration-ledger tests) and the Temporal workflow tests
+   against the cached time-skipping test server.
 
-It fails if a service is missing or any test is skipped. Mark `Integration` as a required check next to
-TypeScript and Rust in branch protection.
+Both jobs fail if a service they need is missing. The `Integration` job also fails on any skipped Vitest
+test. The Rust job does not run targets that need a cargo feature (`driver_firecracker`) and does not fail
+on an ignored test; `pnpm gate` does fail on an ignored test.
+
+Recommended: require `TypeScript`, `Rust`, `Integration` and `Integration (Rust)` in branch protection. On
+25 Dec 2026 GitHub required no status check on `main`.
 
 ### Full-stack e2e
 
 The full-stack e2e job (`.github/workflows/full-stack-e2e.yml`) brings up the whole compose stack and
 runs `infra/agent-guard-e2e.test.ts`. It runs on PRs and pushes that touch `agent-worker`,
-`agent-runtime`, `policy-guard`, `crates`, `proto`, SPIRE config, compose or `packages`, nightly, and via
+`agent-runtime`, `policy-guard`, `crates`, `proto`, SPIRE config, `docker-compose.yml`, `deploy`, `packages`,
+`.env.example`, the test itself, `scripts/dev-all-smoke-env.mjs` or the workflow file, nightly, and via
 `workflow_dispatch`.
 
 To run it locally, use an isolated compose project so the dev stack is not touched:

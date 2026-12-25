@@ -1,7 +1,8 @@
 # Infrastructure as code
 
-GitHub Actions runs the workflows described below. `deploy.yml` is turned off. Merges still need
-the local gate (see [merge gate](conventions/merge-gate.md)).
+GitHub Actions runs the workflows described below. `deploy.yml` is disabled in the repository's Actions
+settings, although the file still has a push trigger. Merges still need the local gate (see
+[merge gate](conventions/merge-gate.md)).
 
 ## Layout
 
@@ -63,17 +64,21 @@ variables. Production also requires staging to be configured, since it deploys a
 
 `.github/workflows/infra.yml` has these jobs:
 
+- `changes`: the path filter. The other jobs run only when infrastructure paths changed, and always on
+  nightly and manual runs, except `tofu-plan-staging`, which runs on pull requests only.
 - `tofu-static`: fmt, validate, tflint and the contract check.
 - `tofu-plan-staging`: a sticky plan comment on same-repo pull requests when the plan variables are set,
   a job summary on forks.
 - `helm`: lint, template, kubeconform and the rendered-secret scan via `deploy/ci/render-chart.sh`.
+- `agent-vm-image`: builds the agent VM container image and runs its tests (`scripts/agent-vm-test.sh`).
 - `smoke-kind`: builds every image, installs the chart on kind against CloudNativePG, dev Vault and
   External Secrets, checks migrations, readiness and health endpoints, then uninstalls.
 
 The `Deploy manifest drift` step in `.github/workflows/ci.yml` fails when generated files are stale.
 
-`.github/workflows/deploy.yml` runs on `main` only. It pushes images to ghcr by digest and applies
-staging, then production, when configured, behind environment approval.
+`.github/workflows/deploy.yml` is disabled in the Actions settings. When enabled it pushes images to ghcr
+and applies staging, then production, when configured, behind environment approval. Only the two apply jobs
+are limited to `main`: a manual run from another branch still pushes images.
 
 ## Notes that used to sit in `.tf` and `.hcl` files
 
@@ -99,7 +104,7 @@ Comments in OpenTofu and HCL files are not kept, so the reasons behind them live
 
 Tests do not check these pairs, so change both sides in one pull request.
 
-- Temporal: `ARG TEMPORAL_VERSION` in `deploy/docker/temporal-server.Dockerfile` must match the Helm subchart's `server.image.tag`. Each base image tag is pinned with a digest and changes together with it.
+- Temporal: `ARG TEMPORAL_VERSION` in `deploy/docker/temporal-server.Dockerfile` must match the server version of the Temporal subchart (chart 1.9.0 is server 1.32.3, see `deploy/helm/magnet/README.md`). The chart's own image tag cannot show a mismatch: the overlays run the Magnet server image, tagged by build and not by Temporal version. A test does check that `TEMPORAL_VERSION` equals the server version in `infra/temporal-server/go.mod`. Each base image tag is pinned with a digest and changes together with it.
 - tls-init: the base image tag in `infra/tls-init/Dockerfile` must match `TLS_INIT_IMAGE` in `scripts/gen-deploy.mjs`.
 - Node in the agent image: `NODE_MAJOR` in `deploy/docker/agent-vm.Dockerfile` follows the current Node LTS line. A new major goes LTS each October, so check it then.
 - NodeSource key: the build checks the key's fingerprint against `NODESOURCE_KEY_FPR` in `deploy/docker/agent-vm.Dockerfile`. When NodeSource rotates its signing key, update the fingerprint from the key at `https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key`.
