@@ -127,7 +127,15 @@ body {
   transition: border-color var(--motion-fast);
 }
 
-.field select,
+.field select {
+  padding-right: calc(var(--space-3) + var(--icon-size-chevron) + var(--space-2));
+  appearance: none;
+  background-image: var(--icon-chevron);
+  background-repeat: no-repeat;
+  background-position: right var(--space-3) center;
+  background-size: var(--icon-size-chevron) var(--icon-size-chevron);
+}
+
 .field .combobox-dropdown input {
   padding-right: calc(var(--space-3) + var(--icon-size-chevron) + var(--space-2));
   appearance: none;
