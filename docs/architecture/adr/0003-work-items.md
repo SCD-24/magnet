@@ -1,6 +1,6 @@
 # 0003: Work items
 
-Status: Proposed. This record changes no code, schema or configuration by itself; WP1 (migration `0260_work_item_store.sql`) builds the "Columns and constraints" below. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there. The two additions on the notice route and the web rendering (finding 1) were read at `508281d07b6da20ce4fe23be2dd4dedb04cc9993`.
+Status: Proposed; the work is merged through WP6, including WP5b, but no separate acceptance decision is recorded. WP6b (channel integration) and the board UI of WP7 are not built. This record changes no code, schema or configuration by itself; WP1 (migration `0260_work_item_store.sql`) builds the "Columns and constraints" below. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there. The two additions on the notice route and the web rendering (finding 1) were read at `508281d07b6da20ce4fe23be2dd4dedb04cc9993`.
 
 ## Context
 
@@ -28,6 +28,7 @@ Slice 1 adds work items as a first-class, tenant-isolated record that agents rea
 - **Facts** (`work_item_fact`) have a source of `self`, `runtime` or `relayed`. A `relayed` fact carries `relayed_from_agent_id`. `self` is what the writing agent says it did or saw; `runtime` is written only by the runtime (budget stops, held wakes, origin); `relayed` is what another agent said. A reader can tell the three apart without reading prose.
 - **Visibility:** the owner, the assigner and the agents the item was handed to, through `work_item_access`. Nobody else, in the same tenant or another. A function returns "not found" for an item the caller may not see, never "forbidden".
 - **Done:** the owner never sets `done`. The owner proposes done by moving the item to `waiting` on the assigner, and the assigner confirms by moving it to `done`.
+  - **Built since (`0262_work_item_transitions.sql`):** the rule applies when the item has an assigner. The owner of an item with no assigner may set `done` directly.
 - **Origin:** the item stores `origin_thread_id` and `origin_room_id` (see "Origin and the thread" below).
 
 #### Columns and constraints (built in WP1, migration `0260_work_item_store.sql`)
@@ -95,7 +96,11 @@ When the gate is `off` or `shadow` and the waking task is tainted, through an MC
 
 **Built in WP4b (subscriber follow-up):** no writer of a `runtime` fact exists (`work_item_fact` accepts `self` and `relayed` only from the worker, and the runtime has no function that inserts a `runtime` fact), so item 1 is not built. The narrowest visible record is item 2: the `agent.message.dropped` event carries the item id (`workItemId`), and the chat note for it reads "approving this does not wake @x; ask the owner to re-run the transition". A runtime fact writer is a separate change.
 
+**Built since (WP6 PR5, #1227, `0286_work_item_runtime_fact.sql`):** item 1 exists. A held wake leaves a `runtime` fact with the code `taint_held`, written through `runtime.work_item_runtime_fact` (`services/agent-runtime/src/work-item-runtime-fact.ts`).
+
 The notice says that approving the Guard's approval does not wake the agent. `services/agent-runtime/src/held-wake-approval-subscriber.ts` cannot resume a work-item hold yet: it finds the held wake's source only among `agent.reply` and `room.pause_resumed` events (`:43-46`) and returns quietly when it finds none (`:74`). The resume branch is deferred.
+
+**Built since (#261):** the subscriber also reads `work_item.transitioned` events, and approving a `taint_held` work-item wake retries it through `wakeApprovedWorkItem` (`services/agent-runtime/src/work-item-subscriber.ts`). The current checks in `wakeRecipient` can still skip or hold the retry, for example when the item has changed since, the recipient opted out or already has a queued wake for the item, or a wake limit is reached. Nothing is retried when `WORK_ITEM_WAKES_ENABLED` is off. The chat note (`apps/web-app/src/chat/workItemNote.ts`) and the budget notice (`services/agent-runtime/src/work-item-notice.ts`) still carry the old text.
 
 ### Rollout
 
@@ -104,12 +109,12 @@ The notice says that approving the Guard's approval does not wake the agent. `se
 
 ## Deferred, not lost
 
-1. Held-wake resume branch in `held-wake-approval-subscriber.ts`.
+1. Held-wake resume branch in `held-wake-approval-subscriber.ts`. **Built (#261).**
 2. The user as assigner, and manual release of a budget stop.
 3. The plan link.
 4. A taint exemption for typed fields.
 5. Per-user limits as a table next to the gate switches.
-6. Comparing the pinned ref with what GitHub reports at merge (the #1147 failure), scheduled straight after the dev-team trial.
+6. Comparing the pinned ref with what GitHub reports at merge (the #1147 failure), scheduled straight after the dev-team trial. **Built (WP5b, #1206, #1208, #1209, #1210 and #1212):** `services/policy-guard/src/api/pr_probe.rs` compares the pinned refs of linked items with the head, and the merge is sent with `expectedHeadSha`.
 7. Channel integration for `send_agent_message`, room posts and `delegate_task`.
 8. Board UI.
 
@@ -176,7 +181,7 @@ Highest migration on main is `0258_skill_description_max.sql`, so the next numbe
 | `registry_default_rule_insert` / `_delete` | `0241_ask_user_tool.sql:111-131` | |
 | `registry.purge_agent` | `0241_ask_user_tool.sql:133-179` | Its `policy_rule` delete carries the 13-id list (`:166`). It deletes only `registry` and `policy` rows. |
 
-- **Ordering trap.** `0222_grant_actions.sql:27-31` added a clause to `registry_first_party_insert` that bounds `actions` (at most 100, no NULL). `migrate.ts:50` runs files in plain `.sort()` order, so `0222_grant_actions` runs before `0222_web_reach_tools`, whose `:128-131` redefinition, and then `0241`'s, drop the clause. The work-item migration should copy the restored version. Pull request #1165 restores the clause in `0259_grant_insert_actions_bound.sql`; until that merges, copy the clause from `0222_grant_actions.sql:27-31`. Impact is low: only the `registry_service` database role can insert a grant, within its own tenant, and the registry's own insert writes no `actions` (`services/agent-registry/src/first-party-grants.ts:174-179`).
+- **Ordering trap.** `0222_grant_actions.sql:27-31` added a clause to `registry_first_party_insert` that bounds `actions` (at most 100, no NULL). `migrate.ts:50` runs files in plain `.sort()` order, so `0222_grant_actions` runs before `0222_web_reach_tools`, whose `:128-131` redefinition, and then `0241`'s, drop the clause. The work-item migration should copy the restored version. Pull request #1165 restores the clause in `0259_grant_insert_actions_bound.sql`; until that merges, copy the clause from `0222_grant_actions.sql:27-31`. (**Since merged:** `0259` is on main.) Impact is low: only the `registry_service` database role can insert a grant, within its own tenant, and the registry's own insert writes no `actions` (`services/agent-registry/src/first-party-grants.ts:174-179`).
 - **A new tool's migration copies** the catalogue seed (`0241:14-91`), the CHECK, the insert and delete policies, the two default-rule policies, `registry.purge_agent`, and, recommended, the update policy with the full list (so 7 id lists, not 6). It starts with `SET LOCAL lock_timeout = '5s';` (`0241:12`, tested by `packages/api-contract/src/first-party-tools-ask-user.test.ts:186-193`).
 - **Code lists to keep in step:** `FIRST_PARTY_TOOL_IDS` (`packages/api-contract/src/first-party-tools.ts:53-67`) and `FIRST_PARTY_TOOL_SEEDS` (`:202`). Tests that pin positions will break if the new id is appended: `ask-user.test.ts:177`, `first-party-tools-memory.test.ts:106` and `first-party-tools-plan.test.ts:156` (read by a sub-check of WP0, not by the author: UNVERIFIED).
 - **The new tables are not in `registry.purge_agent`.** A deleted agent's plans are removed by `runtime.purge_agent_plans`, called from the `agent.deleted` subscriber (`services/agent-runtime/src/agent-deleted-subscriber.ts:25`, `:52-55`; `db/migrations/0177_plan_store.sql:336-356`). Work items need the same: a `runtime.purge_agent_work_items` function and a call next to it.
@@ -244,7 +249,7 @@ Each work package is one pull request, in this order.
 - **WP5. Dev-team trial.** Grant to the owner's four dev agents only.
   - **Built as a hand grant, with no migration.** A migration cannot name the owner's four agents, and a backfill would grant every tenant's agents. The owner grants the tool agent by agent with `PUT /v1/agents/:id/tools`, listing `{ tool_id: 'work_item', version: 1, actions: [...] }`. The registry's allowlist sync writes one `allow` grant with exactly those actions and no always-ask rule. Because `work_item` is in `SETUP_ONLY_TOOL_IDS`, platform-api refuses a new grant with 422 `tool_not_available` while `NATIVE_DEVELOPMENT` is off; an agent that already holds it keeps it. No setup, no new-agent default and no existing agent gets it. Dropping the tool from the allowlist removes the grant. `services/agent-registry/src/first-party-grants-work-item.db.test.ts` pins the sync (all seven actions, a read-only subset, one agent and no other, removal and re-add, an unknown action refused); `flagged-tools.test.ts` pins the flag.
   - **What the grant does not do.** The wake subscriber stays off until the operator sets `WORK_ITEM_WAKES_ENABLED` (WP4b), so a granted agent can read and write items but no transition wakes anyone. Nothing here was run against a deployed database, and the four agents were not granted by this change.
-  - **5b. Ref check against GitHub.** Compare the pinned ref with what GitHub reports at merge. Scheduled straight after the trial.
+  - **5b. Ref check against GitHub.** Compare the pinned ref with what GitHub reports at merge. Scheduled straight after the trial. **Built** (see "WP5b (0267)" above).
 - **WP6. Default-on.** PR1: new-agent default, wake switch default on, no sub-agent default grant. PR2: backfill migration for existing agents. Channel integration for `send_agent_message`, room posts and `delegate_task` is deferred to WP6b (not built; no design yet).
 - **WP7. Docs and UI.** Architecture docs, and the board UI.
 
@@ -253,6 +258,7 @@ Each work package is one pull request, in this order.
 - One row says where a piece of work stands, who may see it and who said each fact, and a state change costs one small wake rather than a retold task.
 - The Guard's taint rules apply to items in full. The price is that a tainted agent's item writes ask until the gate enforces.
 - A wake chain through items is bounded by the per-agent spend limit by default (the wake caps default to 0, no cap), and by the wake caps too when an operator sets them; agents cannot touch either. A held wake cannot be released by approval until the deferred branch ships.
+  - **Built since (#261):** approving a held wake retries it. Current checks can still skip or hold the retry (see "Built since (#261)" above).
 - The new tool adds one entry to seven id lists in one migration, and each later first-party tool will do the same until those lists share one source.
 
 ## Not verified

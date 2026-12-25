@@ -19,6 +19,11 @@ rpc ListGrants(ListGrantsRequest) returns (ListGrantsResponse);
 - Fail closed: if the registry is unavailable or returns no principal, the guard answers BLOCK. It never falls back to cached or default grants.
 - Changes are additive only within `guard.v1`.
 
+The guard calls two more services on this edge:
+
+- `guard.v1.ToolRisk` (`proto/guard/v1/tool_risk.proto`), hosted by tool-mcp-registry: `GetToolRisk`, `GetToolRisks` and `ListCodeHosts`. The contract of `GetToolRisk` is in [policy-engine--tool-mcp-registry.md](policy-engine--tool-mcp-registry.md).
+- `platform.v1.UserDirectory`, hosted by agent-registry (`USER_DIRECTORY_URL`): `ResolveUser` (issuer and subject to user id and status) and `GetAccountStatus`.
+
 ## Auth
 
 - mTLS. The caller identity is `spiffe://magnet.local/policy-guard`; the registry accepts only that identity on these RPCs.
@@ -34,5 +39,6 @@ rpc ListGrants(ListGrantsRequest) returns (ListGrantsResponse);
 
 - `proto/guard/v1/principals.proto` – service and messages.
 - `crates/guard-proto` / `packages/guard-proto` – generated Rust and TS bindings.
-- (planned) `services/policy-guard/src` – caller.
-- (planned) agent-registry – `Principals` server implementation.
+- `services/policy-guard/src/clients/grpc.rs` – caller (`PRINCIPALS_URL`, `TOOL_RISK_URL`, `USER_DIRECTORY_URL`).
+- `services/agent-registry/src/principals.ts` – `Principals` server implementation; `services/agent-registry/src/users.ts` – `UserDirectory`.
+- `services/tool-mcp-registry/src/tool-risk.ts` – `ToolRisk` server implementation.

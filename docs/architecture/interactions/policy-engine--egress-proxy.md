@@ -78,5 +78,5 @@ All must pass:
 - `crates/exec-token` – mint/verify, claims, key set, body hash.
 - `proto/guard/v1/key_distribution.proto` – PublishKeys RPC and key-set message.
 - `crates/service-kit/src/mtls.rs` – mTLS helpers.
-- (planned, propose-action plan) `services/policy-guard/src/token/` – minting, key generation, rotation, PublishKeys push.
-- (planned, egress-enforcement plan) `services/egress-proxy/src/{keys.rs,token/,proxy.rs,credentials.rs}` – key set, verification, destination/body checks, jti replay cache.
+- `services/policy-guard/src/token/` – minting, key generation, rotation, PublishKeys push.
+- `services/egress-proxy/src/{token/,proxy.rs,credentials.rs}` and `crates/token-verify/src/keys.rs` – key set, verification, destination/body checks, jti replay cache.

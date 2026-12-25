@@ -15,7 +15,10 @@
 
 ## Rationale
 
-_TODO (agent-owned): why these components form a group - deployment boundary, bounded context, or scope marker._
+Three Rust services that decide on actions or handle credentials:
+
+- **Policy Guard:** `services/policy-guard`
+- **Credential Egress:** `services/egress-proxy`, `services/oauth-broker`
 
 ## Notes
 

@@ -31,5 +31,5 @@ rpc Execute(ExecuteRequest) returns (ExecuteResponse);
 ## Code
 
 - `proto/guard/v1/executor.proto` – service and messages.
-- (planned) `services/policy-guard/src` – caller.
-- (planned) connector-runner – `Executor` server implementation.
+- `services/policy-guard/src/clients/grpc.rs` – caller (`EXECUTOR_URL`).
+- `services/connector-runner/src/executor.ts` – `Executor` server implementation.

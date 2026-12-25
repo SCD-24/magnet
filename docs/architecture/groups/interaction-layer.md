@@ -15,7 +15,10 @@
 
 ## Rationale
 
-_TODO (agent-owned): why these components form a group - deployment boundary, bounded context, or scope marker._
+Where users and outside channels reach the system:
+
+- **Web App:** `apps/web-app`
+- **Ingress Gateway:** `services/event-ingestion`, `services/channel-gateway`
 
 ## Notes
 
