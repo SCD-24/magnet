@@ -10,7 +10,6 @@ import {
   type StandardGroup,
   type StandardValue,
 } from '@magnet/api-contract/dev-standards';
-import { isUnauthorized } from '../api';
 import { SettingsFilterBar } from '../settings/SettingsFilterBar';
 import {
   groupMatchesQuery,
@@ -35,7 +34,6 @@ export interface StandardsEditorProps {
   save: (doc: DevStandardsDoc) => Promise<DevStandardsDoc>;
   title: string;
   emptyHint: string;
-  onUnauthorized?: () => void;
 }
 
 interface FieldProps {
@@ -207,13 +205,11 @@ function GroupPart(props: GroupPartProps) {
   );
 }
 
-function useStandards(load: StandardsEditorProps['load'], onUnauthorized?: () => void) {
+function useStandards(load: StandardsEditorProps['load']) {
   const [doc, setDoc] = useState<DevStandardsDoc | undefined>(undefined);
   const [saved, setSaved] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
   const loader = useRef(load);
-  const unauthorized = useRef(onUnauthorized);
-  unauthorized.current = onUnauthorized;
   useEffect(() => {
     let live = true;
     loader
@@ -224,11 +220,7 @@ function useStandards(load: StandardsEditorProps['load'], onUnauthorized?: () =>
         setDoc(clean);
         setSaved(JSON.stringify(clean));
       })
-      .catch((error: unknown) => {
-        if (!live) return;
-        if (isUnauthorized(error)) return unauthorized.current?.();
-        setLoadFailed(true);
-      });
+      .catch(() => live && setLoadFailed(true));
     return () => {
       live = false;
     };
@@ -237,7 +229,7 @@ function useStandards(load: StandardsEditorProps['load'], onUnauthorized?: () =>
 }
 
 export function StandardsEditor(props: StandardsEditorProps) {
-  const state = useStandards(props.load, props.onUnauthorized);
+  const state = useStandards(props.load);
   if (state.loadFailed)
     return (
       <p role="alert" className="field-error">
