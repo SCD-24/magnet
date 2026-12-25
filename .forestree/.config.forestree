@@ -89,16 +89,6 @@
             "data": {
               "routes": [
                 {
-                  "desc": "Submit a user message or system event",
-                  "method": "POST",
-                  "path": "/api/events"
-                },
-                {
-                  "desc": "Inbound webhook; per-source signature verification (HMAC/JWS) required, unsigned or invalid requests rejected; payload is untrusted content, never an instruction",
-                  "method": "POST",
-                  "path": "/api/webhooks/:source"
-                },
-                {
                   "desc": "Chat messages posted by the Web App (apps/web-app/src/api.ts postMessage)",
                   "method": "POST",
                   "path": "/v1/messages"
@@ -153,29 +143,6 @@
             "w": 350,
             "x": 0,
             "y": 0
-          },
-          {
-            "data": {
-              "routes": [
-                {
-                  "desc": "Signed inbound webhooks for Slack (events + interactivity), Teams (Bot Framework), email (Mailgun) and SMS (Twilio). Untrusted: verified, normalised and capped. Only linked senders are forwarded; `link` issues a link code; approval replies go to Policy Guard",
-                  "method": "POST",
-                  "path": "/channels/:channel/webhook"
-                },
-                {
-                  "desc": "mTLS, agent-runtime only: deliver a reply, approval prompt or digest to a destination the user owns",
-                  "method": "POST",
-                  "path": "/internal/notify"
-                }
-              ]
-            },
-            "h": 240,
-            "id": "widget-1794317374625-5",
-            "title": "Channel Gateway routes",
-            "type": "endpoints",
-            "w": 440,
-            "x": 180,
-            "y": 180
           },
           {
             "data": {
@@ -611,7 +578,7 @@
         "widgets": [
           {
             "data": {
-              "text": "The single PostgreSQL instance holding all relational state. It is split into schemas, each owned by one component's role, and other components get read-only roles only where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security.\n\nOperational State: the system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It is split into schemas: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Agent & Tool Registry; the OAuth Broker changes a connection only through the registry), policy (grant, policy_rule, policy_decision, approval, execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, user_secret metadata, user_skills, skill_version and skill_proposal; Agent Runtime, Agent Instances and Platform API through narrow roles; the worker files a skill proposal only through a function that caps pending proposals at 3 per agent), scheduling (trigger, Agent Runtime & Scheduler), brain (setting, job_state, base_rate, lesson, lesson_evidence, served, paused_group, threshold, threshold_change, lesson_link; Memory & Context Engine, written as brain_writer, which can also append brain.lesson_served events and cannot read the event log; the job reads its input as memory_engine_reader, limited to tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed and task.feedback), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). task.id is a ULID, and there is exactly one task table.\n\nEvent Log (event_log schema): the single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls and their outcomes (tool.outcome), policy decisions, approvals, task feedback (task.feedback), served-lesson markers (brain.lesson_served), and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. Delivered via an outbox table plus LISTEN/NOTIFY.\n\nInteraction History: conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Large transcripts are offloaded to Files & Artifacts.\n\nIdentity & Memory: canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences. Only the Memory & Context Engine writes memory. Brain lessons are not memory records; they live in their own schema.\n\nSemantic Index: a derived pgvector index over canonical memory records and history for retrieval; rebuildable from the canonical stores."
+              "text": "The single PostgreSQL instance holding all relational state. It is split into schemas, each owned by one component's role, and other components get read-only roles only where an edge allows it. Every tenant-owned row carries user_id and is isolated by row-level security.\n\nOperational State: the system of record for agents, definitions, tools, grants, rules, tasks, checkpoints, approvals, leases, triggers and shared files. It is split into schemas: registry (agent, agent_definition, agent_request, Agent Registry), tools (tool, tool_version, mcp_server, oauth_connection, Agent & Tool Registry; the OAuth Broker changes a connection only through the registry), policy (grant, written by Agent Registry; policy_rule, written by Policy Guard and Agent Registry; policy_decision, approval and execution_token, written only by Policy Guard), runtime (task, checkpoint, lease, message, user_secret metadata, user_skills, skill_version and skill_proposal; Agent Runtime, Agent Instances and Platform API through narrow roles; the worker files a skill proposal only through a function that caps pending proposals at 3 per agent), scheduling (trigger, Agent Runtime & Scheduler), brain (setting, job_state, base_rate, lesson, lesson_evidence, served, paused_group, threshold, threshold_change, lesson_link; Memory & Context Engine, written as brain_writer, which can also append brain.lesson_served events and cannot read the event log; the job reads its input as memory_engine_reader, limited to tool.outcome, task.completed, task.failed, approval.decided, computer.control_changed and task.feedback), and computer (shared_file, the team-scoped shared-file records for Agent VMs; Platform API reads it through a read-only role). task.id is a ULID, and there is exactly one task table.\n\nEvent Log (event_log schema): the single append-only audit trail and event table. It records inbound events, triggers, plans, model I/O summaries, tool calls and their outcomes (tool.outcome), policy decisions, approvals, task feedback (task.feedback), served-lesson markers (brain.lesson_served), and guard-approved inter-agent messages and broadcasts, every row tagged with user_id, agent_id, task_id and trust. Writers append only through role-restricted inserts; at runtime there are no updates or deletes (enforced by the event_no_update_delete trigger and forced RLS). The only exception is a deliberate, one-off corrective migration (e.g. 0055, which removed duplicate agent.message.dropped rows) run by the migration owner, which temporarily disables the trigger and NO FORCE RLS, deletes the rows, and restores them; it must be reviewed as an audit-affecting change. It is the only audit source. Temporal history exists only to execute workflows, and Files & Artifacts holds blobs only. Delivered via an outbox table plus LISTEN/NOTIFY.\n\nInteraction History: conversation transcripts (user and agent turns per thread, per agent or agent group), used for recall and context compaction. It is not the audit trail; the Event Log is. Large transcripts are offloaded to Files & Artifacts.\n\nIdentity & Memory: canonical, inspectable and correctable records of the user's profile, preferences, facts, goals and experiences. Only the Memory & Context Engine writes memory. Brain lessons are not memory records; they live in their own schema.\n\nSemantic Index: a derived pgvector index over canonical memory records and history for retrieval; rebuildable from the canonical stores."
             },
             "h": 180,
             "id": "widget-1791968689690-0",
@@ -687,13 +654,19 @@
                   "flags": "-",
                   "name": "status",
                   "notes": "-",
-                  "type": "TEXT"
+                  "type": "ENUM(active, paused, archived)"
+                },
+                {
+                  "flags": "-",
+                  "name": "archived_at",
+                  "notes": "Set while the agent is archived",
+                  "type": "TIMESTAMPTZ"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791969981873-4",
-            "title": "agent",
+            "title": "registry.agent",
             "type": "schema",
             "w": 440,
             "x": 150,
@@ -731,12 +704,18 @@
                   "name": "created_by",
                   "notes": "-",
                   "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "risky",
+                  "notes": "-",
+                  "type": "BOOLEAN"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791969981929-5",
-            "title": "agent_definition",
+            "title": "registry.agent_definition",
             "type": "schema",
             "w": 440,
             "x": 180,
@@ -780,12 +759,30 @@
                   "name": "risk_classes",
                   "notes": "Per action: read, write-reversible, write-irreversible, spend",
                   "type": "JSONB"
+                },
+                {
+                  "flags": "-",
+                  "name": "name",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "mcp_server_id",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "oauth_connection_id",
+                  "notes": "-",
+                  "type": "ULID"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791969981967-6",
-            "title": "tool",
+            "title": "tools.tool",
             "type": "schema",
             "w": 440,
             "x": 210,
@@ -873,16 +870,22 @@
                   "type": "TEXT"
                 },
                 {
-                  "flags": "-",
+                  "flags": "NOT NULL",
                   "name": "approval_status",
                   "notes": "-",
-                  "type": "TEXT"
+                  "type": "ENUM(approved, pending_reapproval)"
+                },
+                {
+                  "flags": "-",
+                  "name": "pinned_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791969982009-7",
-            "title": "mcp_server",
+            "title": "tools.mcp_server",
             "type": "schema",
             "w": 440,
             "x": 40,
@@ -920,12 +923,18 @@
                   "name": "user_id",
                   "notes": "Tenant; RLS",
                   "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "actions",
+                  "notes": "Tool actions the grant covers",
+                  "type": "TEXT[]"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791969982061-8",
-            "title": "grant",
+            "title": "policy.grant",
             "type": "schema",
             "w": 440,
             "x": 70,
@@ -967,7 +976,7 @@
                 {
                   "flags": "-",
                   "name": "status",
-                  "notes": "-",
+                  "notes": "queued | running | awaiting_approval | awaiting_control | awaiting_delegations | done | failed | cancelled; no CHECK constraint",
                   "type": "TEXT"
                 },
                 {
@@ -993,12 +1002,90 @@
                   "name": "delegation_depth",
                   "notes": "Loop guard; capped by Policy Guard",
                   "type": "INT"
+                },
+                {
+                  "flags": "-",
+                  "name": "definition_version",
+                  "notes": "Agent definition version the task runs on",
+                  "type": "INT"
+                },
+                {
+                  "flags": "-",
+                  "name": "source_event_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "correlation_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "hop",
+                  "notes": "-",
+                  "type": "INT"
+                },
+                {
+                  "flags": "-",
+                  "name": "routine_id",
+                  "notes": "Set for a run of a routine",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "origin_routine_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "run_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "unattended",
+                  "notes": "-",
+                  "type": "BOOLEAN"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "inherited_taint",
+                  "notes": "-",
+                  "type": "TEXT[]"
+                },
+                {
+                  "flags": "-",
+                  "name": "goal_author",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "work_item_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "work_item_rev",
+                  "notes": "-",
+                  "type": "INT"
+                },
+                {
+                  "flags": "-",
+                  "name": "wrap_up_requested_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791969982099-9",
-            "title": "task",
+            "title": "runtime.task",
             "type": "schema",
             "w": 440,
             "x": 100,
@@ -1053,7 +1140,7 @@
             },
             "h": 240,
             "id": "widget-1791969982137-10",
-            "title": "message",
+            "title": "runtime.message",
             "type": "schema",
             "w": 440,
             "x": 130,
@@ -1087,10 +1174,10 @@
                   "type": "JSONB"
                 },
                 {
-                  "flags": "-",
+                  "flags": "NOT NULL",
                   "name": "status",
-                  "notes": "-",
-                  "type": "TEXT"
+                  "notes": "consumed once Policy Guard has allowed the approved action",
+                  "type": "ENUM(pending, approved, denied, expired, consumed)"
                 },
                 {
                   "flags": "-",
@@ -1121,12 +1208,90 @@
                   "name": "decided_by",
                   "notes": "Verified identity + channel; written only by Policy Guard",
                   "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "request_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "sub_agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "origin",
+                  "notes": "-",
+                  "type": "JSONB"
+                },
+                {
+                  "flags": "-",
+                  "name": "decided_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "signalled_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "consumed_at",
+                  "notes": "Set together with status consumed",
+                  "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "channel_code",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "convertible",
+                  "notes": "-",
+                  "type": "BOOLEAN"
+                },
+                {
+                  "flags": "-",
+                  "name": "not_convertible_reason",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "destination_gate",
+                  "notes": "-",
+                  "type": "BOOLEAN"
+                },
+                {
+                  "flags": "-",
+                  "name": "pr_stage",
+                  "notes": "-",
+                  "type": "ENUM(open_pr, merge_pr)"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "pr_ask_once",
+                  "notes": "-",
+                  "type": "BOOLEAN"
+                },
+                {
+                  "flags": "-",
+                  "name": "pr_gate_commit",
+                  "notes": "-",
+                  "type": "TEXT"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791969982194-11",
-            "title": "approval",
+            "title": "policy.approval",
             "type": "schema",
             "w": 440,
             "x": 160,
@@ -1169,7 +1334,7 @@
             },
             "h": 240,
             "id": "widget-1791969982235-12",
-            "title": "lease",
+            "title": "runtime.lease",
             "type": "schema",
             "w": 440,
             "x": 190,
@@ -1207,12 +1372,30 @@
                   "name": "plan",
                   "notes": "-",
                   "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "oidc_issuer",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "oidc_subject",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "last_seen_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791970579362-13",
-            "title": "user",
+            "title": "registry.user",
             "type": "schema",
             "w": 440,
             "x": 220,
@@ -1255,7 +1438,7 @@
             },
             "h": 240,
             "id": "widget-1791971506186-13",
-            "title": "checkpoint",
+            "title": "runtime.checkpoint",
             "type": "schema",
             "w": 440,
             "x": 220,
@@ -1322,7 +1505,7 @@
             },
             "h": 240,
             "id": "widget-1791971506291-14",
-            "title": "policy_rule",
+            "title": "policy.policy_rule",
             "type": "schema",
             "w": 440,
             "x": 50,
@@ -1370,7 +1553,7 @@
                 {
                   "flags": "NOT NULL",
                   "name": "stage",
-                  "notes": "always_ask | hard_rule | user_rule | mode | intent_judge",
+                  "notes": "always_ask | hard_rules | user_rules | mode | judge | taint | grant | destination_gate | pr_approval | approval | dependency | kind | agent | task | definition_version",
                   "type": "TEXT"
                 },
                 {
@@ -1384,12 +1567,36 @@
                   "name": "decided_at",
                   "notes": "-",
                   "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "request_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "sub_agent_id",
+                  "notes": "-",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "tool_ref",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "superseded_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791971506369-15",
-            "title": "policy_decision",
+            "title": "policy.policy_decision",
             "type": "schema",
             "w": 440,
             "x": 80,
@@ -1443,14 +1650,26 @@
                 {
                   "flags": "-",
                   "name": "used_at",
-                  "notes": "-",
+                  "notes": "Not written by any service; the Egress Proxy counts uses in memory",
                   "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "kid",
+                  "notes": "Signing key id",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "max_uses",
+                  "notes": "Policy Guard always writes 1",
+                  "type": "INT"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791971506446-16",
-            "title": "execution_token",
+            "title": "policy.execution_token",
             "type": "schema",
             "w": 440,
             "x": 110,
@@ -1505,7 +1724,7 @@
             },
             "h": 240,
             "id": "widget-1791971506532-17",
-            "title": "agent_request",
+            "title": "registry.agent_request",
             "type": "schema",
             "w": 440,
             "x": 140,
@@ -1561,12 +1780,24 @@
                   "name": "next_fire_at",
                   "notes": "-",
                   "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "-",
+                  "name": "routine_id",
+                  "notes": "Set for the trigger of a routine",
+                  "type": "ULID"
+                },
+                {
+                  "flags": "-",
+                  "name": "goal_author",
+                  "notes": "-",
+                  "type": "TEXT"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791971506612-18",
-            "title": "trigger",
+            "title": "scheduling.trigger",
             "type": "schema",
             "w": 440,
             "x": 170,
@@ -1636,13 +1867,13 @@
                   "type": "TEXT"
                 },
                 {
-                  "flags": "-",
+                  "flags": "NOT NULL",
                   "name": "write_enabled",
                   "notes": "The user signed in with write scopes",
                   "type": "BOOLEAN"
                 },
                 {
-                  "flags": "-",
+                  "flags": "NOT NULL",
                   "name": "created_at",
                   "notes": "-",
                   "type": "TIMESTAMPTZ"
@@ -1651,7 +1882,7 @@
             },
             "h": 240,
             "id": "widget-1791971523353-19",
-            "title": "oauth_connection",
+            "title": "tools.oauth_connection",
             "type": "schema",
             "w": 440,
             "x": 200,
@@ -1707,12 +1938,24 @@
                   "name": "status",
                   "notes": "approved | pending_approval | revoked | paused",
                   "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "description",
+                  "notes": "-",
+                  "type": "TEXT"
+                },
+                {
+                  "flags": "-",
+                  "name": "created_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1791971523422-20",
-            "title": "tool_version",
+            "title": "tools.tool_version",
             "type": "schema",
             "w": 440,
             "x": 30,
@@ -1791,7 +2034,7 @@
             },
             "h": 240,
             "id": "widget-1794046700977-22",
-            "title": "event",
+            "title": "event_log.event",
             "type": "schema",
             "w": 440,
             "x": 90,
@@ -1865,12 +2108,24 @@
                   "name": "updated_at",
                   "notes": "-",
                   "type": "TIMESTAMPTZ"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "version",
+                  "notes": "-",
+                  "type": "INT"
+                },
+                {
+                  "flags": "NOT NULL",
+                  "name": "created_at",
+                  "notes": "-",
+                  "type": "TIMESTAMPTZ"
                 }
               ]
             },
             "h": 240,
             "id": "widget-1794046701552-23",
-            "title": "memory_item",
+            "title": "memory.memory_item",
             "type": "schema",
             "w": 440,
             "x": 120,
@@ -2092,69 +2347,9 @@
             "data": {
               "routes": [
                 {
-                  "desc": "Team task board (paginated, user-scoped)",
-                  "method": "GET",
-                  "path": "/api/tasks"
-                },
-                {
-                  "desc": "List the user's agents",
-                  "method": "GET",
-                  "path": "/api/agents"
-                },
-                {
-                  "desc": "Create an agent from a definition",
-                  "method": "POST",
-                  "path": "/api/agents"
-                },
-                {
-                  "desc": "Pin a definition version (risky changes are eval-gated)",
-                  "method": "POST",
-                  "path": "/api/agents/:id/deploy"
-                },
-                {
-                  "desc": "List memory records (paginated)",
-                  "method": "GET",
-                  "path": "/api/memory"
-                },
-                {
-                  "desc": "Correct a memory record (via Memory Engine)",
-                  "method": "PATCH",
-                  "path": "/api/memory/:id"
-                },
-                {
-                  "desc": "Delete a memory record (via Memory Engine)",
-                  "method": "DELETE",
-                  "path": "/api/memory/:id"
-                },
-                {
-                  "desc": "Register an HTTP, code or prompt tool version",
-                  "method": "POST",
-                  "path": "/api/tools"
-                },
-                {
-                  "desc": "Register a remote MCP server",
-                  "method": "POST",
-                  "path": "/api/mcp-servers"
-                },
-                {
-                  "desc": "Create a policy rule (forwarded to Policy Guard)",
-                  "method": "POST",
-                  "path": "/api/rules"
-                },
-                {
                   "desc": "Approve or deny (forwarded to Policy Guard; step-up for high risk)",
                   "method": "POST",
                   "path": "/v1/approvals/:id/decision"
-                },
-                {
-                  "desc": "VM take-over view (WebRTC/noVNC proxy)",
-                  "method": "GET",
-                  "path": "/api/agents/:id/vm/stream"
-                },
-                {
-                  "desc": "WebSocket/SSE stream of agent replies and task updates (user-scoped)",
-                  "method": "GET",
-                  "path": "/api/stream"
                 },
                 {
                   "desc": "Signed-in user's profile and default agent (used by the web app's getMe)",
@@ -2170,11 +2365,6 @@
                   "desc": "Paginated list of the caller's agents",
                   "method": "GET",
                   "path": "/v1/agents"
-                },
-                {
-                  "desc": "Paginated thread events from the Event Log",
-                  "method": "GET",
-                  "path": "/v1/threads/{threadId}/events"
                 },
                 {
                   "desc": "WebSocket: auth frame then user-scoped live events",
@@ -2197,7 +2387,7 @@
                   "path": "/v1/channel-links/preview"
                 },
                 {
-                  "desc": "Confirm a link code (step-up required)",
+                  "desc": "Confirm a link code (needs a fresh step-up; 401 `step_up_required`)",
                   "method": "POST",
                   "path": "/v1/channel-links/confirm"
                 },
@@ -2257,31 +2447,6 @@
                   "path": "/v1/model-providers/:provider"
                 },
                 {
-                  "desc": "Set the user's own API key for a model provider",
-                  "method": "PUT",
-                  "path": "/v1/model-providers/:provider/api-key"
-                },
-                {
-                  "desc": "Disconnect the user's model provider (called by the Web App's disconnectProvider)",
-                  "method": "DELETE",
-                  "path": "/v1/model-providers/:provider"
-                },
-                {
-                  "desc": "List model providers available to the user (used by the Web App's modelProvidersApi.listModelProviders).",
-                  "method": "GET",
-                  "path": "/v1/model-providers"
-                },
-                {
-                  "desc": "Begin a vendor subscription sign-in for a model provider (called by Web App startProviderSubscription)",
-                  "method": "POST",
-                  "path": "/v1/model-providers/:provider/subscription/start"
-                },
-                {
-                  "desc": "Complete a model-provider subscription link by submitting the code the user pasted from the provider",
-                  "method": "POST",
-                  "path": "/v1/model-providers/:provider/subscription/complete"
-                },
-                {
                   "desc": "Pin or unpin an agent's model (AgentAdmin.setAgentModel) with optimistic concurrency. Body {provider, model, expected_version}; both empty = unpin. 200 agent; 409 version_conflict carries current agent; 422 eval_required/eval_failed (rolled back, no agent). Shapes owned by @magnet/api-contract model-selection schemas.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/model"
@@ -2312,6 +2477,11 @@
                   "path": "/v1/shared-files:move"
                 },
                 {
+                  "desc": "Delete 1-500 shared files in one request. Body `{items: [{path, version?}]}`, strict; `version` (1-999999999) must still be current when given. 200 `{results}`, one per item in request order: `{path, status, error?}` with status `deleted`, `not_found` (missing or another user's), `stale` (version moved on) or `error`; `error` is `invalid_path` or `internal_error` and is set only with status `error`. Items run one after another, each as the single delete does; one failure does not stop the rest. 400 `invalid_request` for a bad body; 413 `payload_too_large` above 3,136,000 bytes.",
+                  "method": "POST",
+                  "path": "/v1/shared-files:batchDelete"
+                },
+                {
                   "desc": "List an agent's routines, newest first ({routines, nextPageToken}); each carries next_fire_at. 404 for another user's agent.",
                   "method": "GET",
                   "path": "/v1/agents/:id/routines"
@@ -2322,7 +2492,7 @@
                   "path": "/v1/agents/:id/routines"
                 },
                 {
-                  "desc": "Update a routine (UpdateRoutine + expected_version) → 200 Routine; 409 on a stale version; 404 for another user's routine.",
+                  "desc": "Update a routine (UpdateRoutine + expected_version) → 200 Routine (with `spec_hash`); 409 on a stale version; 404 for another user's routine.",
                   "method": "PATCH",
                   "path": "/v1/routines/:rid"
                 },
@@ -2332,7 +2502,37 @@
                   "path": "/v1/routines/:rid"
                 },
                 {
-                  "desc": "",
+                  "desc": "The routine's active grant (RoutineGrant) plus `state` (`active`, `expired` or `spec_changed`; `spec_changed` wins when both apply) and `now`, the server clock; 404 `no_grant` when none (#860). `created_at`, `expires_at` and `now` are **epoch seconds** (integers), not ISO strings like a routine's `created_at`. `state` is for display only. The Policy Guard enforces a grant only with `ROUTINE_GRANT_MODE=enforce`; the shipped default, `shadow`, only logs.",
+                  "method": "GET",
+                  "path": "/v1/routines/:rid/grant"
+                },
+                {
+                  "desc": "Issue a grant `{spec_hash, commands, hosts, limits, ttl_s}` → 201. Needs a fresh step-up (403 `step_up_required`). The server sets `created_at` and `expires_at` (epoch seconds; `ttl_s` is seconds, 1 to 2592000); `spec_hash` is the one a routine response carries; 409 `spec_changed`; 400 on any other field or a grant outside the contract, with `fields` naming the entry (`commands.1.action`) and why (e.g. root is never granted, the real desktop is never granted). Revokes the active grant. The Policy Guard enforces it only with `ROUTINE_GRANT_MODE=enforce`; the shipped default, `shadow`, only logs.",
+                  "method": "PUT",
+                  "path": "/v1/routines/:rid/grant"
+                },
+                {
+                  "desc": "Revoke the active grant → 204; 404 `no_grant`.",
+                  "method": "DELETE",
+                  "path": "/v1/routines/:rid/grant"
+                },
+                {
+                  "desc": "File an account erasure request (#1430 E2): needs a fresh step-up (403 `step_up_required`); no body field is accepted (400). 202 `{id, grace_until}` (14 days from the database clock); 409 `erasure_pending` with `grace_until` while one is open; 429 `rate_limited` with `Retry-After` over 5 an hour; 503 `erasure_unavailable`. No data is deleted yet, but the account is blocked while the request is open: every authenticated route except GET and DELETE on this path answers 403 `account_erasure_pending` (a second POST too; the 409 shows only in a race, or for up to 30 s where another instance still has the account cached). Open tasks are cancelled and the agents' computers are put to sleep.",
+                  "method": "POST",
+                  "path": "/v1/account/erasure"
+                },
+                {
+                  "desc": "Cancel the pending request (fresh step-up) → 200 `{id, state}`; 404 `no_pending_request`.",
+                  "method": "DELETE",
+                  "path": "/v1/account/erasure"
+                },
+                {
+                  "desc": "The latest request `{id, state, requested_at, grace_until, cancelled_at}`, or `{state: \"none\"}`.",
+                  "method": "GET",
+                  "path": "/v1/account/erasure"
+                },
+                {
+                  "desc": "End a room pause and wake the agents it held. See Room pauses below.",
                   "method": "POST",
                   "path": "/v1/rooms/{roomId}/pauses/{correlationId}/resume"
                 },
@@ -2347,237 +2547,252 @@
                   "path": "/v1/agents/:id/tools/:toolId/permissions"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set the user's default agent. 200 `{defaultAgentId}`.",
                   "method": "PUT",
                   "path": "/v1/me/default-agent"
                 },
                 {
-                  "desc": "",
+                  "desc": "Delete the agent's own computer when it is not in use. 204; 409 `own_computer_in_use`.",
                   "method": "DELETE",
                   "path": "/v1/agents/:id/computer/own"
                 },
                 {
-                  "desc": "",
+                  "desc": "Packages the user approved, the open reinstall offer or null, whether the computer is shared, and `autoReinstall`.",
                   "method": "GET",
                   "path": "/v1/agents/:id/computer/packages"
                 },
                 {
-                  "desc": "",
+                  "desc": "Answer a reinstall offer: `{reinstall, forget}`, two lists of package names. 202 `{status}`; 409 `offer_not_pending`.",
                   "method": "POST",
                   "path": "/v1/agents/:id/computer/packages/offers/:offerId"
                 },
                 {
-                  "desc": "",
+                  "desc": "Remove a package from the user's approved list. It is not uninstalled. 204; 404 `not_found`.",
                   "method": "DELETE",
                   "path": "/v1/agents/:id/computer/packages/:name"
                 },
                 {
-                  "desc": "",
+                  "desc": "The system guidance sections with their text.",
                   "method": "GET",
                   "path": "/v1/me/system-guidance"
                 },
                 {
-                  "desc": "",
+                  "desc": "Replace the text of one section with the user's own `{text}`.",
                   "method": "PUT",
                   "path": "/v1/me/system-guidance/:key"
                 },
                 {
-                  "desc": "",
+                  "desc": "Put one section back to its built-in text. 204.",
                   "method": "DELETE",
                   "path": "/v1/me/system-guidance/:key"
                 },
                 {
-                  "desc": "",
+                  "desc": "The first-party tools, their actions and risk, and whether new agents get them.",
                   "method": "GET",
                   "path": "/v1/me/tools"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set `{includeInNewAgents}` for one tool. Existing agents do not change.",
                   "method": "PUT",
                   "path": "/v1/me/tools/:id"
                 },
                 {
-                  "desc": "",
+                  "desc": "Clear the user's choice for one tool. 204.",
                   "method": "DELETE",
                   "path": "/v1/me/tools/:id"
                 },
                 {
-                  "desc": "",
+                  "desc": "Built-in agent templates with the user's changes applied, then custom templates.",
                   "method": "GET",
                   "path": "/v1/me/agent-templates"
                 },
                 {
-                  "desc": "",
+                  "desc": "Create a custom template. 201; 409 `template_limit`.",
                   "method": "POST",
                   "path": "/v1/me/agent-templates"
                 },
                 {
-                  "desc": "",
+                  "desc": "Change a custom template, or save an override of a built-in one.",
                   "method": "PUT",
                   "path": "/v1/me/agent-templates/:key"
                 },
                 {
-                  "desc": "",
+                  "desc": "Delete a custom template, or drop the override of a built-in one. 204.",
                   "method": "DELETE",
                   "path": "/v1/me/agent-templates/:key"
                 },
                 {
-                  "desc": "",
+                  "desc": "Drop every override of a built-in template. 204.",
                   "method": "POST",
                   "path": "/v1/me/agent-templates:reset"
                 },
                 {
-                  "desc": "",
+                  "desc": "Built-in and custom skills of the user.",
                   "method": "GET",
                   "path": "/v1/me/skills"
                 },
                 {
-                  "desc": "",
+                  "desc": "Create a custom skill. 201.",
                   "method": "POST",
                   "path": "/v1/me/skills"
                 },
                 {
-                  "desc": "",
+                  "desc": "Put every built-in skill back to its default text. 204.",
                   "method": "POST",
                   "path": "/v1/me/skills:reset"
                 },
                 {
-                  "desc": "",
+                  "desc": "Change a custom skill, or save an override of a built-in one. 404 `unknown_skill`.",
                   "method": "PUT",
                   "path": "/v1/me/skills/:key"
                 },
                 {
-                  "desc": "",
+                  "desc": "Delete a custom skill, or put a built-in one back to its default text. 204.",
                   "method": "DELETE",
                   "path": "/v1/me/skills/:key"
                 },
                 {
-                  "desc": "",
+                  "desc": "The skills of one agent and whether each is on.",
                   "method": "GET",
                   "path": "/v1/agents/:id/skills"
                 },
                 {
-                  "desc": "",
+                  "desc": "Switch a skill on or off for one agent.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/skills/:key"
                 },
                 {
-                  "desc": "",
+                  "desc": "The caller's secrets without values (filters: `status`, `taskId`).",
                   "method": "GET",
                   "path": "/v1/secrets"
                 },
                 {
-                  "desc": "",
+                  "desc": "For each of the caller's set secrets, the computers it reaches (`shared` or `own`) and its state on each (`attached`, `withheld_shared_computer`, `needs_window`), by the egress proxy's rule (a secret ticked for agents is `needs_window` on the shared computer, root or not; an ask-each-time secret is `needs_window` on an own computer too; `withheld_shared_computer` is no longer sent, and `rootNow`/`rootBefore` only drive the warning); 502/503 when the placement or the registry cannot answer",
+                  "method": "GET",
+                  "path": "/v1/secrets/where"
+                },
+                {
+                  "desc": "Create a secret; scheme `headers` takes `injections` and `values` instead of `value`",
                   "method": "POST",
                   "path": "/v1/secrets"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set a secret's `value`, or the `values` of a `headers` secret (one per stored header, in order)",
                   "method": "PUT",
                   "path": "/v1/secrets/:id/value"
                 },
                 {
-                  "desc": "",
+                  "desc": "Change a secret's routing: body (strict, at least one of) `pathPrefixes`, `agentIds`, `unscopedDefault`, `respectExistingAuth`, `askEachTime`, `allowUnattended` (default false: lets an unattended routine run open a secret window for `exec` with `with_secret`). Turning `askEachTime` off or `allowUnattended` on needs a fresh step-up, else 403 `step_up_required`. `allowUnattended` and `askEachTime` cannot both be on: 400 from the request check, 409 `unattended_exclusive` against the stored row. 409 `secret_revoked` for a revoked secret",
+                  "method": "PATCH",
+                  "path": "/v1/secrets/:id/routing"
+                },
+                {
+                  "desc": "The non-secret header values of the caller's set `headers` secret; empty when pending or another scheme",
+                  "method": "GET",
+                  "path": "/v1/secrets/:id/public-values"
+                },
+                {
+                  "desc": "Revoke a secret. The row stays, with status `revoked`. 204.",
                   "method": "DELETE",
                   "path": "/v1/secrets/:id"
                 },
                 {
-                  "desc": "",
+                  "desc": "Upload a chat attachment. See Chat attachment upload above.",
                   "method": "POST",
                   "path": "/v1/shared-files:upload"
                 },
                 {
-                  "desc": "",
+                  "desc": "Replace the agent's tool grants: `{tools: [{tool_id, version, actions}], expected_version, acknowledge?}`. 422 when a tool cannot be granted, for example because it is unknown or not approved.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/tools"
                 },
                 {
-                  "desc": "",
+                  "desc": "Token use and cost of an agent in total and per model (`from`, `to`; default the last 30 days, at most 93).",
                   "method": "GET",
                   "path": "/v1/agents/:id/usage"
                 },
                 {
-                  "desc": "",
+                  "desc": "The caller's connections, with the number of pending tool changes and paused tools.",
                   "method": "GET",
                   "path": "/v1/connections"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set which agents this agent may delegate to. Returns `{agent_id, version, can_delegate_to}`.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/delegates"
                 },
                 {
-                  "desc": "",
+                  "desc": "Restore an archived agent (optional `expected_version` query). 200 with the agent.",
                   "method": "POST",
                   "path": "/v1/agents/:id:unarchive"
                 },
                 {
-                  "desc": "",
+                  "desc": "The caller's thumbs `up` or `down` on a finished task: `{verdict}`. 200 `{taskId, verdict}`.",
                   "method": "POST",
                   "path": "/v1/tasks/:taskId/feedback"
                 },
                 {
-                  "desc": "",
+                  "desc": "WebSocket: the live view of an agent's desktop (`?ticket=&agent=`). The ticket comes from `POST /v1/agents/:id/computer/view-ticket`.",
                   "method": "GET",
                   "path": "/v1/computer/stream"
                 },
                 {
-                  "desc": "",
+                  "desc": "Destination gate mode, the skip-all switch, and the agents with an override or their own skip-all.",
                   "method": "GET",
                   "path": "/v1/gate/status"
                 },
                 {
-                  "desc": "",
+                  "desc": "Number of pending skill proposals: `{pending_count}`.",
                   "method": "GET",
                   "path": "/v1/me/review/summary"
                 },
                 {
-                  "desc": "",
+                  "desc": "Delete the row of a revoked secret for good, so its name can be used again. 204; 409 `secret_not_revoked`; 404 `unknown_secret`.",
                   "method": "DELETE",
                   "path": "/v1/secrets/:id/record"
                 },
                 {
-                  "desc": "",
+                  "desc": "Saved versions of a skill, newest first. 404 `unknown_skill`.",
                   "method": "GET",
                   "path": "/v1/me/skills/:key/versions"
                 },
                 {
-                  "desc": "",
+                  "desc": "An agent's quiet hours, time zone and batch window, with a `version`.",
                   "method": "GET",
                   "path": "/v1/agents/:id/notifications"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set the agent's own spend budget. See Agent spend budget below.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/budget"
                 },
                 {
-                  "desc": "",
+                  "desc": "Give the agent the tools of a connection: read actions only, or all actions with `{write: true}`.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/connections/:connId"
                 },
                 {
-                  "desc": "",
+                  "desc": "mTLS, agent-worker only: carry out a routine change an agent asked for. Not reachable with a user token.",
                   "method": "POST",
                   "path": "/v1/routine-actions"
                 },
                 {
-                  "desc": "",
+                  "desc": "The caller's 1:1 threads with the agent, most recent activity first (`limit`, `include_archived`).",
                   "method": "GET",
                   "path": "/v1/agents/{id}/threads"
                 },
                 {
-                  "desc": "",
+                  "desc": "The theme: `{theme}` is `auto`, `light` or `dark`.",
                   "method": "GET",
                   "path": "/v1/me/preferences"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set the theme: `{theme}`.",
                   "method": "PUT",
                   "path": "/v1/me/preferences"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set `{autoReinstall}`: reinstall approved packages without asking. One setting per user, for all their computers.",
                   "method": "PUT",
                   "path": "/v1/agents/:id/computer/package-settings"
                 },
@@ -2597,37 +2812,37 @@
                   "path": "/v1/admin/users/:id/reject"
                 },
                 {
-                  "desc": "",
+                  "desc": "The shared computer: whether it exists, its state and version, the agents on it, whether programs run and which agents have root.",
                   "method": "GET",
                   "path": "/v1/computer"
                 },
                 {
-                  "desc": "",
+                  "desc": "Restart the shared computer. Body `{confirm_stop_programs?, reset_system_disk?}`; returns `{vm_id, state, version}`.",
                   "method": "POST",
                   "path": "/v1/computer/restart"
                 },
                 {
-                  "desc": "",
+                  "desc": "Approved packages and the open reinstall offer of the shared computer.",
                   "method": "GET",
                   "path": "/v1/computer/packages"
                 },
                 {
-                  "desc": "",
+                  "desc": "Answer a reinstall offer of the shared computer: `{reinstall, forget}`. 202 `{status}`.",
                   "method": "POST",
                   "path": "/v1/computer/packages/offers/:offerId"
                 },
                 {
-                  "desc": "",
+                  "desc": "Remove a package from the user's approved list. It is not uninstalled. 204; 404 `not_found`.",
                   "method": "DELETE",
                   "path": "/v1/computer/packages/:name"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set `{autoReinstall}`. The same per-user setting as `PUT /v1/agents/:id/computer/package-settings`.",
                   "method": "PUT",
                   "path": "/v1/computer/package-settings"
                 },
                 {
-                  "desc": "",
+                  "desc": "Choose which stored sign-in a provider uses: `{authMode}`. 200 with the provider.",
                   "method": "PUT",
                   "path": "/v1/model-providers/:provider/auth-mode"
                 },
@@ -2637,17 +2852,17 @@
                   "path": "/v1/tasks/:id/sub-agents"
                 },
                 {
-                  "desc": "",
+                  "desc": "Ask to cancel tasks: `{task_ids}`. 202 `{task_ids}`; 404 when one is not the caller's.",
                   "method": "POST",
                   "path": "/v1/tasks:cancel"
                 },
                 {
-                  "desc": "",
+                  "desc": "The caller's pending computer wakes. See Computer wakes below.",
                   "method": "GET",
                   "path": "/v1/computer/wakes"
                 },
                 {
-                  "desc": "",
+                  "desc": "Cancel a pending wake. 204; 404 `wake_not_found`.",
                   "method": "POST",
                   "path": "/v1/computer/wakes/:wakeId/cancel"
                 },
@@ -2722,22 +2937,22 @@
                   "path": "/v1/plans/:id/findings/:fid/acknowledge"
                 },
                 {
-                  "desc": "",
+                  "desc": "Approve or reject proposed check commands by hash: `{approve, reject}`.",
                   "method": "POST",
                   "path": "/v1/plans/:id/checks/decision"
                 },
                 {
-                  "desc": "",
+                  "desc": "Set `{no_checks}` for the repository of the plan.",
                   "method": "PUT",
                   "path": "/v1/plans/:id/checks/setting"
                 },
                 {
-                  "desc": "",
+                  "desc": "Change an approved check: `{enabled?, paths?}`.",
                   "method": "PATCH",
                   "path": "/v1/plans/:id/checks/:checkId"
                 },
                 {
-                  "desc": "",
+                  "desc": "Remove an approved check.",
                   "method": "DELETE",
                   "path": "/v1/plans/:id/checks/:checkId"
                 },
@@ -2905,16 +3120,6 @@
                   "desc": "Pause a room for the user (appends room.paused)",
                   "method": "POST",
                   "path": "/v1/rooms/:id/pauses"
-                },
-                {
-                  "desc": "",
-                  "method": "GET",
-                  "path": "/v1/secrets/:id/public-values"
-                },
-                {
-                  "desc": "",
-                  "method": "POST",
-                  "path": "/v1/shared-files:batchDelete"
                 }
               ]
             },
@@ -3291,8 +3496,8 @@
     },
     {
       "description": "A durable unit of work owned by one agent, run as one Temporal workflow and shown on the team task board. It starts from a direct address, a schedule, an event trigger or a delegation.",
-      "lifecycle": "queued -> running -> (waiting_approval | paused) -> running ... -> done | failed | cancelled. Survives restarts; interrupted running tasks are re-queued from the last checkpoint.",
-      "structure": "id (ULID), user_id, owner_agent_id, parent_task_id, requested_by (user or agent), mode (normal | proactive), goal, status, workflow_id, checkpoints, linked events and approvals",
+      "lifecycle": "queued -> running -> (awaiting_approval | awaiting_control | awaiting_delegations) -> running ... -> done | failed | cancelled. Survives restarts: the workflow resumes from the last checkpoint, and the status does not go back to queued.",
+      "structure": "id (ULID), user_id, owner_agent_id, parent_task_id, requested_by (user or agent), mode (normal | proactive), goal, status, workflow_id, routine_id, work_item_id, correlation_id, unattended, checkpoints, linked events and approvals",
       "term": "Task"
     },
     {
@@ -3308,8 +3513,8 @@
       "term": "Memory Record"
     },
     {
-      "description": "A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve low-risk actions.",
-      "lifecycle": "pending → approved | denied | expired; the owning task waits in waiting_approval meanwhile. Once approved, the guard issues an Execution Token for the matching hash only.",
+      "description": "A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve read-only actions; Slack and Teams replies can also approve reversible writes.",
+      "lifecycle": "pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only, and the approval cannot be used for another request.",
       "structure": "",
       "term": "Approval"
     },
