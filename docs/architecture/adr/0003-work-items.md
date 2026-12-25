@@ -1,6 +1,6 @@
 # 0003: Work items
 
-Status: Accepted; built through WP6, including WP5b. WP6b (channel integration) and the board UI of WP7 are not built. This record changes no code, schema or configuration by itself; WP1 (migration `0260_work_item_store.sql`) builds the "Columns and constraints" below. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there. The two additions on the notice route and the web rendering (finding 1) were read at `508281d07b6da20ce4fe23be2dd4dedb04cc9993`.
+Status: Proposed; built through WP6, including WP5b. WP6b and the board UI are not built. This record changes no code, schema or configuration by itself; WP1 (migration `0260_work_item_store.sql`) builds the "Columns and constraints" below. Slice 1 is the build order WP1 to WP7 below. The findings in "Findings from WP0" were read at origin/main `c82e15a60a254a98b344f9e9448ee5b83e00550f`; a claim marked UNVERIFIED could not be confirmed there. The two additions on the notice route and the web rendering (finding 1) were read at `508281d07b6da20ce4fe23be2dd4dedb04cc9993`.
 
 ## Context
 
@@ -97,9 +97,9 @@ When the gate is `off` or `shadow` and the waking task is tainted, through an MC
 
 **Built since (WP6 PR5, #1227, `0286_work_item_runtime_fact.sql`):** item 1 exists. A held wake leaves a `runtime` fact with the code `taint_held`, written through `runtime.work_item_runtime_fact` (`services/agent-runtime/src/work-item-runtime-fact.ts`).
 
-As of WP4b, the notice said that approving the Guard's approval does not wake the agent. `services/agent-runtime/src/held-wake-approval-subscriber.ts` could not resume a work-item hold: it finds the held wake's source only among `agent.reply` and `room.pause_resumed` events (`:43-46`) and returns quietly when it finds none (`:74`). The resume branch was deferred.
+The notice says that approving the Guard's approval does not wake the agent. `services/agent-runtime/src/held-wake-approval-subscriber.ts` cannot resume a work-item hold yet: it finds the held wake's source only among `agent.reply` and `room.pause_resumed` events (`:43-46`) and returns quietly when it finds none (`:74`). The resume branch is deferred.
 
-**Built since (#261):** the subscriber also reads `work_item.transitioned` events, and approving a `taint_held` work-item wake wakes the recipient through `wakeApprovedWorkItem` (`services/agent-runtime/src/work-item-subscriber.ts`). It wakes no one when `WORK_ITEM_WAKES_ENABLED` is off. The chat note (`apps/web-app/src/chat/workItemNote.ts`) and the budget notice (`services/agent-runtime/src/work-item-notice.ts`) still carry the old text.
+**Built since (#261):** the subscriber also reads `work_item.transitioned` events, and approving a `taint_held` work-item wake retries it through `wakeApprovedWorkItem` (`services/agent-runtime/src/work-item-subscriber.ts`). The current checks in `wakeRecipient` can still skip or hold the retry, for example when the item has changed since, the recipient opted out or already has a queued wake for the item, or a wake limit is reached. Nothing is retried when `WORK_ITEM_WAKES_ENABLED` is off. The chat note (`apps/web-app/src/chat/workItemNote.ts`) and the budget notice (`services/agent-runtime/src/work-item-notice.ts`) still carry the old text.
 
 ### Rollout
 
@@ -256,7 +256,8 @@ Each work package is one pull request, in this order.
 
 - One row says where a piece of work stands, who may see it and who said each fact, and a state change costs one small wake rather than a retold task.
 - The Guard's taint rules apply to items in full. The price is that a tainted agent's item writes ask until the gate enforces.
-- A wake chain through items is bounded by the per-agent spend limit by default (the wake caps default to 0, no cap), and by the wake caps too when an operator sets them; agents cannot touch either. Approving a held wake releases it (#261).
+- A wake chain through items is bounded by the per-agent spend limit by default (the wake caps default to 0, no cap), and by the wake caps too when an operator sets them; agents cannot touch either. A held wake cannot be released by approval until the deferred branch ships.
+  - **Built since (#261):** approving a held wake retries it. Current checks can still skip or hold the retry (see "Built since (#261)" above).
 - The new tool adds one entry to seven id lists in one migration, and each later first-party tool will do the same until those lists share one source.
 
 ## Not verified

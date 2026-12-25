@@ -17,7 +17,7 @@ A routine is a **user-owned row** that tells one agent to run a prompt on a sche
 | `paused_by`, `prompt_author` | who switched it off, and who wrote the prompt (see "Limits on unattended runs") |
 | `version` | optimistic concurrency for edits; derived from `updated_at`, not a column |
 
-There is no overlap setting: a fire that overlaps an earlier run is always skipped (see "Execution").
+There is no overlap setting: a fire is skipped while an earlier run of the same routine is `queued` or `running`. A run waiting for approval does not block the next fire.
 
 Storage: `scheduling.routine`, with RLS on `app.user_id`. Writes must target an agent the user owns. Migration `db/migrations/0029_routines.sql`, zod in `packages/api-contract/src/routines.ts`. Up to 20 routines per user (`MAX_ROUTINES_PER_USER` in `packages/db/src/routines-store-core.ts`).
 

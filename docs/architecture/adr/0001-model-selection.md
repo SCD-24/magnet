@@ -61,7 +61,8 @@ Each provider is a `ProviderAdapter { generate(auth, req): ProviderReply; verify
 - Totals per agent and per model are read from `step.model_call` by platform-api.
 - **Built (#175):** `services/model-gateway/src/cost.ts`, plus `cost_usd_micros = 10` and `pricing_known = 11` on `GenerateResponse`, copied to `step.model_call` as `costUsdMicros` and `pricingKnown`.
 - **Built (#176):** `GET /v1/agents/{id}/usage?from&to` (`services/platform-api/src/agent-usage.ts`, zod in `packages/api-contract/src/agent-usage.ts`, index in `0039_event_agent_type_idx.sql`). It returns totals and per-model rows with `cost_complete`.
-- **Built (#216):** per-agent daily and monthly spend limits, enforced in agent-worker (`services/agent-worker/src/activities/budget.ts`, `0045_agent_budgets.sql`, `0049_agent_period_spend.sql`) and set in the web app (`apps/web-app/src/agents/AgentBudgetSection.tsx`).
+- Budgets: per-agent daily and monthly spend limits enforced in agent-worker are **planned** (#216). They read the same events.
+- **Built since (#216):** the budgets above, enforced in agent-worker (`services/agent-worker/src/activities/budget.ts`, `0045_agent_budgets.sql`, `0049_agent_period_spend.sql`) and set in the web app (`apps/web-app/src/agents/AgentBudgetSection.tsx`).
 
 ### 7. Error mapping (REST)
 `PUT /v1/agents/{id}/model`:
@@ -77,10 +78,13 @@ Each provider is a `ProviderAdapter { generate(auth, req): ProviderReply; verify
 Registry outages map to 503 `registry_unavailable` (#178, built).
 
 ## Consequences
-- Every agent can run a different model, and resolution, failover, cost, budgets (#216) and the effective model and usage in the web app (#217) are built. What's left: a static price table (open question 1).
+- Every agent can run a different model, and resolution, failover and cost are built. What's left: showing the effective model and usage in the web app (#217) and enforcing budgets (#216).
+  - **Built since:** both (#217, #216).
 - Because there is no silent fallback for overrides, a provider outage stops the agents pinned to it. That is deliberate: users must be able to trust that the model they picked is the one that runs.
 - Cost depends on catalogue pricing, which OpenRouter provides. For Anthropic and OpenAI the live list has no prices, so cost shows as unknown (`pricing_known = false`) until we add a static price table. That is listed as an open question.
+  - **Built since (#492):** the static price table, `services/model-gateway/src/static-pricing.ts`, used by `provider-catalog.ts` when there is no live price. A model in neither source still shows as unknown.
 
 ## Open questions
 1. A static price table for Anthropic and OpenAI models, which have no pricing endpoint. Where should it live (config or a checked-in JSON) and who updates it?
+   - **Built since (#492):** it is checked in as TypeScript, `services/model-gateway/src/static-pricing.ts`, with the date of the prices in `PRICES_AS_OF`. This record does not say who updates it.
 2. Opt-in fallback for overrides (per-agent "allow fallback to class default"). Not in v1. Revisit if outages hurt.

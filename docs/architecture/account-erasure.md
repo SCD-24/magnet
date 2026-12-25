@@ -1,8 +1,9 @@
 # Account erasure (E2, #1430)
 
 Status: **slice 1 and slice 2 parts 1 to 5 are built.** A user can file and cancel an erasure
-request. While it is open the account is gated, its running tasks are cancelled and its VMs are put
-to sleep. **Nothing is deleted yet.** Some building blocks of slice 3 exist (`EraseUserComputers`,
+request. While it is open the account is gated. When it is filed, tasks then in flight are cancelled
+and running VMs are paused, once and best effort; a later wake can still start a task (see Known
+gaps). **Nothing is deleted yet.** Some building blocks of slice 3 exist (`EraseUserComputers`,
 migrations 0341, 0343, 0346 and 0347), but no worker claims a request. See
 [account-erasure-worker.md](account-erasure-worker.md).
 
