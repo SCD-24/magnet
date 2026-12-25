@@ -26,6 +26,7 @@ const ROW: SecretSummary = {
 };
 const ON: SecretSummary = { ...ROW, allowUnattended: true };
 const STEP_UP = "Confirm it's you to turn this on.";
+const OWN_COMPUTER_NOTE = /Off does not cover agents with their own computer/;
 const stepUpError = () => new ApiError(403, 'step_up_required', 'step_up_required');
 
 function setup(row: SecretSummary, failure?: unknown) {
@@ -136,17 +137,43 @@ describe('SecretAllowUnattended', () => {
     expect(screen.getByText(/Turn off "Ask me each time" first/)).toBeInTheDocument();
   });
 
-  it('points the switch at the warning first, then the help, only when the warning shows', () => {
+  it('points the switch at the warning first, then the note, then the help, each only when it shows', () => {
     setup(ROW);
     const warningId = screen.getByText(/no path limit/i).id;
+    const noteId = screen.getByText(OWN_COMPUTER_NOTE).id;
     const helpId = screen.getByText(/Lets an agent run commands/).id;
     expect(screen.getByRole('switch')).toHaveAttribute(
       'aria-describedby',
-      `${warningId} ${helpId}`,
+      `${warningId} ${noteId} ${helpId}`,
     );
     cleanup();
-    setup({ ...ROW, pathPrefixes: ['/repos/acme/app'] });
+    setup({ ...ON, pathPrefixes: ['/repos/acme/app'] });
     expect(screen.getByRole('switch').getAttribute('aria-describedby')).toBe(helpId);
+  });
+
+  it('says while off that agents with their own computer still have the secret, and how to stop it', () => {
+    setup(ROW);
+    const note = screen.getByText(OWN_COMPUTER_NOTE);
+    expect(note).not.toHaveClass('visually-hidden');
+    expect(note).toHaveTextContent('in routines too');
+    expect(note).toHaveTextContent('To stop that, turn on "Ask me each time".');
+    expect(screen.getByRole('switch')).toHaveAccessibleDescription(OWN_COMPUTER_NOTE);
+  });
+
+  it.each([
+    ['the switch is on', ON],
+    ['"Ask me each time" is on', { ...ROW, askEachTime: true }],
+  ])('shows no own-computer note while %s', (_state, row) => {
+    setup(row);
+    expect(screen.queryByText(OWN_COMPUTER_NOTE)).toBeNull();
+  });
+
+  it('says after turning off that an agent with its own computer still has the secret', async () => {
+    const { run } = setup(ON);
+    await toggle();
+    expect(run.mock.calls[0]?.[1]).toMatch(
+      /An agent with its own computer still has it all the time/,
+    );
   });
 
   it('falls back to generic host wording when the host is empty', () => {

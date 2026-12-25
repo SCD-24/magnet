@@ -51,7 +51,9 @@ export function SecretsHelp() {
         </li>
         <li>
           <strong>Allow routines</strong> lets unattended routines use the secret without prompting;
-          add path prefixes in Edit routing to restrict which endpoints a routine can reach.
+          add path prefixes in Edit routing to restrict which endpoints a routine can reach. An
+          agent with its own computer has it all the time, with this on or off, unless &quot;Ask me
+          each time&quot; is on.
         </li>
       </ul>
     </details>

@@ -8,11 +8,11 @@ export type SecretAllowUnattendedProps = Pick<RowProps, 'row' | 'secrets'> & {
 
 const ON_DONE = 'Routines may now use this secret. It can take up to a minute to apply.';
 const OFF_DONE =
-  'Routines can no longer start new uses of this secret. A use that is already open can last up to 10 minutes.';
+  'Routines can no longer start commands that ask for this secret. One already open can last up to 10 minutes. An agent with its own computer still has it all the time.';
 const STEP_UP_TEXT = "Confirm it's you to turn this on.";
 const STEP_UP_FAILED_TEXT = "Could not confirm it's you. Try again.";
 const HELP =
-  "Lets an agent run commands with this secret in a routine's run, where nobody approves each use. While a command's window is open (up to 10 minutes), anything running as that agent on its computer can use the secret, not only that command. Each command that uses it is logged. Turning this on needs you to confirm it is you. Turning it off stops new uses; one already open can last up to 10 minutes.";
+  'Lets an agent run commands with this secret in a routine\'s run, where nobody approves each use. While a command\'s window is open (up to 10 minutes), anything running as that agent on its computer can use the secret, not only that command. Each command that uses it is logged. Turning this on needs you to confirm it is you. Turning it off stops new uses; one already open can last up to 10 minutes. This switch is for commands that ask for the secret. An agent with its own computer has it all the time, with this on or off, unless "Ask me each time" is on.';
 const ASKING_HELP = 'Turn off "Ask me each time" first: a run with nobody there cannot be asked.';
 
 const needsStepUp = (error: unknown): boolean =>
@@ -115,6 +115,15 @@ function PrefixWarning({ id, host, active }: { id: string; host: string; active:
   );
 }
 
+function OwnComputerNote({ id }: { id: string }) {
+  return (
+    <p id={id} className="settings-help secret-toggle-help">
+      Off does not cover agents with their own computer. They have this secret all the time, in
+      routines too. To stop that, turn on &quot;Ask me each time&quot;.
+    </p>
+  );
+}
+
 type FeedbackProps = { form: Form; row: RowProps['row']; canVerify: boolean };
 
 function Feedback({ form, row, canVerify }: FeedbackProps) {
@@ -145,7 +154,9 @@ export function SecretAllowUnattended(props: SecretAllowUnattendedProps) {
   const asking = row.askEachTime && !form.on;
   const noLimit = row.pathPrefixes.length === 0 && !asking;
   const warningId = `${id}-prefix-warning`;
-  const describedBy = noLimit ? `${warningId} ${helpId}` : helpId;
+  const showNote = !form.on && !row.askEachTime;
+  const noteId = `${id}-own-computer`;
+  const describedBy = [noLimit && warningId, showNote && noteId, helpId].filter(Boolean).join(' ');
   return (
     <div className="secret-toggle-group">
       <Switch
@@ -158,6 +169,7 @@ export function SecretAllowUnattended(props: SecretAllowUnattendedProps) {
         onToggleHelp={() => setShowHelp((open) => !open)}
       />
       {noLimit && <PrefixWarning id={warningId} host={row.host} active={form.on} />}
+      {showNote && <OwnComputerNote id={noteId} />}
       <p
         id={helpId}
         className={showHelp || asking ? 'settings-help secret-toggle-help' : 'visually-hidden'}
