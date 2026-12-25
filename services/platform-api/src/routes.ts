@@ -1,5 +1,14 @@
 import type { IncomingMessage, RequestListener, ServerResponse } from 'node:http';
-import { AuthError, applyCors, sendError, sendJson } from '@magnet/service-kit';
+import {
+  AuthError,
+  applyCors,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import { BOOTSTRAP_PATH, handleBootstrap } from './agent-bootstrap.js';
 import { AGENT_ARCHIVE_PATH, archiveAgent } from './agent-archive.js';
 import { AGENT_UNARCHIVE_PATH, unarchiveAgent } from './agent-unarchive.js';
@@ -69,10 +78,6 @@ export { ME_PROVIDERS_TIMEOUT_MS } from './me.js';
 
 export type { RoutesDeps, Verifier } from './routes-deps.js';
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const AGENTS_PATH = '/v1/agents';
 const AGENT_PATH = /^\/v1\/agents\/([^/]+)$/;

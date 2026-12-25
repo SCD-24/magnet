@@ -13,7 +13,18 @@ import {
 } from '@magnet/api-contract/skills';
 import type { Agents } from '@magnet/guard-proto';
 import { agentSkills, userSkills, withUserContext } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_CREATED,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import type { z } from 'zod';
 import { dispatchMe, isMeRoute } from './agent-templates.js';
@@ -48,12 +59,6 @@ export interface SkillsDeps {
 
 type RegistryAgent = Awaited<ReturnType<Client<typeof Agents>['getAgent']>>;
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const UTF8_MAX_BYTES = 6;
 const ENVELOPE_BYTES = 256;

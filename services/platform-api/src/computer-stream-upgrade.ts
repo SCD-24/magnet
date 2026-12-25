@@ -1,10 +1,10 @@
+import { HTTP_UNAVAILABLE } from '@magnet/service-kit';
 import { STATUS_CODES } from 'node:http';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { COMPUTER_STREAM_BEARER_PROTOCOL } from '@magnet/api-contract';
 import { UPSTREAM_RETRY_AFTER_SECONDS } from './upstream-errors.js';
 
-const HTTP_UNAVAILABLE = 503;
 const BEARER_PREFIX = COMPUTER_STREAM_BEARER_PROTOCOL;
 
 export function reject(socket: Duplex, status: number, code: string): void {

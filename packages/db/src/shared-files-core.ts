@@ -1,3 +1,4 @@
+import { isUlid } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 
@@ -13,7 +14,6 @@ export const MAX_SHARED_LIST_LIMIT = MAX_LIST_LIMIT_ROWS;
 export const SHARED_BUCKET = 'magnet-shared';
 
 const PG_UNIQUE_VIOLATION = '23505';
-const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const CONTENT_ADDRESSED_KEY_RE = /^shared\/[^/]+\/[^/]+\/[0-9a-f]{64}$/;
 
 export interface SharedObjectStore {
@@ -117,7 +117,7 @@ export function identity(actor: SharedFileActor): {
   agentId: string | null;
 } {
   if (actor.kind === 'user') return { source: 'platform-api', trust: 'user', agentId: null };
-  if (!ULID_RE.test(actor.agentId)) throw new Error('shared files: agentId must be a ULID');
+  if (!isUlid(actor.agentId)) throw new Error('shared files: agentId must be a ULID');
   return { source: `agent:${actor.agentId}`, trust: 'untrusted', agentId: actor.agentId };
 }
 

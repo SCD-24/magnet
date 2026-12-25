@@ -1,3 +1,4 @@
+import { HTTP_ACCEPTED } from '@magnet/service-kit';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ForkThread } from '@magnet/api-contract';
 import type { ForkThreadResponse } from '@magnet/api-contract';
@@ -24,7 +25,6 @@ export interface ThreadActionsDeps {
   logger?: Logger | undefined;
 }
 
-const HTTP_ACCEPTED = 202;
 const TITLE_MAX = 120;
 
 const CompactThread = z.object({ agentId: z.string().min(1).optional() }).strict();

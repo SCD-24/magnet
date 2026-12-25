@@ -8,7 +8,16 @@ import {
   builtinAgentTemplate,
 } from '@magnet/api-contract/agent-templates';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_CONFLICT,
+  HTTP_CREATED,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import {
   createCustom,
@@ -31,11 +40,6 @@ export interface AgentTemplatesDeps {
   pool: pg.Pool;
 }
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const UTF8_MAX_BYTES = 6;
 const ENVELOPE_BYTES = 256;
 const MAX_BODY_BYTES =

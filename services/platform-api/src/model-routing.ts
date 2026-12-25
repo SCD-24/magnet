@@ -4,7 +4,16 @@ import type { Client } from '@connectrpc/connect';
 import { ModelRouting, ModelTier, PutModelRouting } from '@magnet/api-contract';
 import type { ModelDecider, ModelTierChoice, ModelTierStatus } from '@magnet/api-contract';
 import type { ModelGateway } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { readRouting, writeRouting } from './model-routing-store.js';
 import type { StoredRouting } from './model-routing-store.js';
@@ -16,11 +25,6 @@ export interface ModelRoutingDeps {
   models?: Client<typeof ModelGateway> | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 8192;
 
 type Gateway = Client<typeof ModelGateway>;

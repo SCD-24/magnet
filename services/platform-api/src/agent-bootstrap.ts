@@ -9,7 +9,13 @@ import { withUserContext } from '@magnet/db';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin, Agents, ModelGateway } from '@magnet/guard-proto';
 import type { AgentToolGrant } from '@magnet/api-contract';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type { ServerResponse } from 'node:http';
 import type pg from 'pg';
@@ -43,9 +49,6 @@ class StartingToolsOverLimit extends Error {
 }
 
 export const BOOTSTRAP_PATH = '/v1/agents:bootstrap';
-const HTTP_OK = 200;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const FIRST_FALLBACK_N = 2;
 const REGISTRY_TIMEOUT_MS = 4000;
 const MODELS_TIMEOUT_MS = 1500;

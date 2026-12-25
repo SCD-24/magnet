@@ -10,7 +10,18 @@ import {
 } from '@magnet/api-contract';
 import type { ComputerPackages, PackageSettings } from '@magnet/api-contract';
 import type { Computer } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_ACCEPTED,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { refuseNonOwner } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
@@ -22,13 +33,6 @@ export const PACKAGE_OFFER_PATH = /^\/v1\/agents\/([^/]+)\/computer\/packages\/o
 export const PACKAGE_PATH = /^\/v1\/agents\/([^/]+)\/computer\/packages\/([^/]+)$/;
 export const PACKAGE_SETTINGS_PATH = /^\/v1\/agents\/([^/]+)\/computer\/package-settings$/;
 
-const HTTP_OK = 200;
-const HTTP_ACCEPTED = 202;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 16_384;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const OFFER_GROUP = 2;

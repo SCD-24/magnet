@@ -1,9 +1,6 @@
 import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
-import { sendError } from '@magnet/service-kit';
-
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
+import { sendError, HTTP_BAD_GATEWAY, HTTP_UNAVAILABLE } from '@magnet/service-kit';
 
 export const UPSTREAM_RETRY_AFTER_SECONDS = 5;
 

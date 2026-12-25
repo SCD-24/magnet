@@ -3,7 +3,13 @@ import { PLAN_RISK_FLAGS } from '@magnet/api-contract/plan';
 import type { PlanStatus } from '@magnet/api-contract/plan';
 import { PlanDetail, PlanList, httpsUrl } from '@magnet/api-contract/plan-view';
 import type { PlanListItem, PlanNeeds } from '@magnet/api-contract/plan-view';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { COMPUTER_RPC_TIMEOUT_MS } from './computer-wake.js';
 import type { ComputerWakesDeps } from './computer-wakes.js';
@@ -25,9 +31,6 @@ export type PlansDeps = {
   nativeDevelopment?: boolean | undefined;
 } & ComputerWakesDeps;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 const OPEN_STATUS: PlanStatus = 'open';
 const CHECKS_STATUSES: readonly string[] = ['open', 'paused', 'needs_user'];

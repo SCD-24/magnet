@@ -7,6 +7,7 @@ import { formatHandle } from './handle';
 import { ModelBadge } from './ModelBadge';
 import { modelLabel } from './modelLabel';
 import { AGENT_PANEL_ID, type AgentPanelSection } from './useAgentPanel';
+import { MenuIcon } from './MenuButton';
 import { RAIL_DRAWER_ID } from './useRailDrawer';
 
 export interface AgentHeaderProps {
@@ -42,14 +43,6 @@ function PanelIcon() {
         strokeWidth="1.5"
       />
       <path d="M10 2.5v11" stroke="currentColor" strokeWidth="1.5" />
-    </svg>
-  );
-}
-
-function MenuIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-      <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" fill="none" />
     </svg>
   );
 }

@@ -2,7 +2,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { DevSettingsView } from '@magnet/api-contract/dev-settings';
 import { DevUserSettings, PutDevUserSettingsBody } from '@magnet/api-contract/plan-view';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import { loadDevSettings } from './development-store.js';
 import type { SetupDeps } from './setup-skill-rows.js';
 
@@ -10,9 +17,6 @@ export const DEV_SETTINGS_PATH = '/v1/me/dev-settings';
 
 export type DevSettingsDeps = Pick<SetupDeps, 'pool' | 'nativeDevelopment'>;
 
-const HTTP_OK = 200;
-const HTTP_NOT_FOUND = 404;
-const HTTP_UNPROCESSABLE = 422;
 const MAX_BODY_BYTES = 1024;
 const REFUSAL_STATE = 'P0001';
 const REFUSAL_INVALID = 'plan_invalid';

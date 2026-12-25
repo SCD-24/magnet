@@ -5,7 +5,17 @@ import { CreateAgentRequest, DEFAULT_AGENT_TOOLS, isReservedHandle } from '@magn
 import type { AgentToolGrant } from '@magnet/api-contract';
 import { TaskClass } from '@magnet/guard-proto';
 import type { AgentAdmin } from '@magnet/guard-proto';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_CREATED,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import {
@@ -24,12 +34,6 @@ import type { SpecSetup } from './setup-skill-rows.js';
 import { sendUpstreamError } from './upstream-errors.js';
 import { sendInvalidFields } from './validation.js';
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 4096;
 const KEY_MAX = 128;
 const FIRST_VERSION = 1;

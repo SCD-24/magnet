@@ -3,7 +3,7 @@ import type { Room } from '@magnet/api-contract';
 import type { Agent } from '../api';
 import { AgentAvatar } from './AgentAvatar';
 import { formatHandle } from './handle';
-import { RAIL_DRAWER_ID } from './useRailDrawer';
+import { MenuButton } from './MenuButton';
 
 const MIN_AGENTS_FOR_LEAD = 2;
 
@@ -25,31 +25,6 @@ export function headerLead(room: Room, members: readonly Agent[]): HeaderLead | 
   const agent = members.find((member) => member.id === room.lead_agent_id);
   if (!agent || agent.status === 'archived') return undefined;
   return { agent, others: members.length - 1 };
-}
-
-function MenuIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-      <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" fill="none" />
-    </svg>
-  );
-}
-
-function MenuButton({ onMenu, open }: { onMenu: (opener: HTMLElement) => void; open: boolean }) {
-  return (
-    <button
-      type="button"
-      className="chat-header-menu"
-      data-rail-drawer-trigger=""
-      aria-label="Open agent list"
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      aria-controls={RAIL_DRAWER_ID}
-      onClick={(e) => onMenu(e.currentTarget)}
-    >
-      <MenuIcon />
-    </button>
-  );
 }
 
 function plural(count: number, word: string): string {

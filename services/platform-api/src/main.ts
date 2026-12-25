@@ -9,6 +9,7 @@ import {
   runAsMain,
   sendError,
   startHttpServer,
+  HTTP_NOT_FOUND,
 } from '@magnet/service-kit';
 import type { HttpServer } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -37,7 +38,6 @@ import { startSecretsResync } from './secrets-resync.js';
 import { startUsageReportLoop } from './usage-report-loop.js';
 
 const SERVICE_NAME = 'platform-api';
-const HTTP_NOT_FOUND = 404;
 
 function assertProduction(config: Config): void {
   if (process.env.NODE_ENV !== 'production') return;

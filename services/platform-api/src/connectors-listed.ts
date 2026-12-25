@@ -13,7 +13,7 @@ import type {
   StartListedResponse,
 } from '@magnet/api-contract';
 import type { ListedConnector, OAuthFlow, ToolAdmin, ToolConnection } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import { sendError, sendJson, HTTP_NOT_FOUND } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import {
@@ -33,7 +33,6 @@ export const LISTED_COMPLETE_PATH = '/v1/connectors/listed/complete';
 export const LISTED_ENABLE_WRITE_PATH = '/v1/connectors/listed/enable-write';
 
 const POST_PATHS = new Set([LISTED_START_PATH, LISTED_COMPLETE_PATH, LISTED_ENABLE_WRITE_PATH]);
-const HTTP_NOT_FOUND = 404;
 const OAUTH_AUTH_KIND = 'oauth';
 
 export type Flow = Client<typeof OAuthFlow>;

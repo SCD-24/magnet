@@ -11,7 +11,17 @@ import {
 import type { Agents, UserSecrets } from '@magnet/guard-proto';
 import { deleteRevokedSecret, getUserSecret, listUserSecrets, withUserContext } from '@magnet/db';
 import type { UserSecretRow } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_CREATED,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import type { z } from 'zod';
@@ -62,11 +72,6 @@ export interface SecretsDeps {
   logger?: Logger | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const UTF8_MAX_BYTES = 6;
 const MAX_VALUES = 4;

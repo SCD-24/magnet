@@ -1,6 +1,6 @@
 use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::{ExitedProgram, ProgramLogMark as PbLogMark};
-use service_kit::mtls::{peer_spiffe_id, SpiffeId};
+use service_kit::mtls::{check_workload, require_workload, SpiffeId};
 use tonic::{Request, Status};
 
 use crate::api::{COMPUTER_RUNTIME_WORKLOAD, SYNC_FILESYSTEMS_TIMEOUT};
@@ -10,15 +10,11 @@ use crate::host::{Cmd, Host};
 use crate::shared::VmKind;
 
 pub fn check_caller(peer: &SpiffeId) -> Result<(), Status> {
-    if peer.workload() == COMPUTER_RUNTIME_WORKLOAD {
-        Ok(())
-    } else {
-        Err(Status::permission_denied("caller_not_allowed"))
-    }
+    check_workload(peer, &[COMPUTER_RUNTIME_WORKLOAD])
 }
 
 pub(crate) fn authorize<T>(request: &Request<T>) -> Result<(), Status> {
-    check_caller(&peer_spiffe_id(request)?)
+    require_workload(request, &[COMPUTER_RUNTIME_WORKLOAD]).map(|_| ())
 }
 
 pub(crate) fn status_of(e: &DesktopError) -> Status {

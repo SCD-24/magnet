@@ -5,7 +5,13 @@ import type { ListModelsResponse } from '@magnet/api-contract';
 import type { ListEmbeddingModelsResponse } from '@magnet/api-contract/retrieval';
 import { TaskClass } from '@magnet/guard-proto';
 import type { ModelGateway } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_GATEWAY,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 
 export const MODELS_PATH = '/v1/models';
 export const EMBEDDING_MODELS_PATH = '/v1/embedding-models';
@@ -15,10 +21,6 @@ export interface ModelsDeps {
 }
 
 type TaskClassName = ListModelsResponse['models'][number]['default_for'][number];
-
-const HTTP_OK = 200;
-const HTTP_BAD_GATEWAY = 502;
-const HTTP_UNAVAILABLE = 503;
 
 function taskClassNames(values: readonly TaskClass[]): TaskClassName[] {
   const known = new Set<TaskClass>();

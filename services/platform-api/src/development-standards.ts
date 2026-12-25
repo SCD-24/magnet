@@ -1,7 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DecideRepoStandardsBody, DevStandardsDoc } from '@magnet/api-contract/dev-standards';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNPROCESSABLE,
+} from '@magnet/service-kit';
 import { z } from 'zod';
 import { ownedAgent } from './agent-setup.js';
 import { putStandards, readStandards } from './development-store.js';
@@ -16,11 +25,6 @@ export const PLAN_STANDARDS_DECIDE_PATH = /^\/v1\/plans\/([^/]+)\/standards\/dec
 export type StandardsDeps = Pick<SetupDeps, 'pool' | 'agents' | 'nativeDevelopment'>;
 export type DecideDeps = Pick<StandardsDeps, 'pool' | 'nativeDevelopment'>;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNPROCESSABLE = 422;
 const MAX_BODY_BYTES = 20_000;
 const MAX_DECIDE_BYTES = 1024;
 const REFUSAL_STATE = 'P0001';

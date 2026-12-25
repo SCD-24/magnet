@@ -1,3 +1,11 @@
+import {
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_CREATED,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { CreateRoutine, UpdateRoutine } from '@magnet/api-contract';
 import {
@@ -25,12 +33,6 @@ export interface RoutinesDeps {
   pool: pg.Pool;
 }
 
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const MAX_BODY_BYTES = 80_000;
 
 const updateBody = UpdateRoutine.extend({

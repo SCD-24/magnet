@@ -2,7 +2,18 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { ChannelLinks } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAUTHORIZED,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 import { safeParseZod3Refined } from './validation.js';
@@ -48,13 +59,7 @@ interface Ctx {
 
 type Handler = (ctx: Ctx, id: string) => Promise<void>;
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_UNAUTHORIZED = 401;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const HTTP_TOO_MANY = 429;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 4096;
 const DEFAULT_PAGE = 50;
 const MAX_PAGE = 100;

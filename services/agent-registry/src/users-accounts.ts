@@ -2,10 +2,10 @@ import { Code, ConnectError } from '@connectrpc/connect';
 import { isAdminEmail } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
+import { ULID_PATTERN } from './common.js';
 import { claimFirstAdmin, isFirstAdmin } from './first-admin.js';
 
 const FALLBACK_USERNAME = 'user';
-const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
 const ACCOUNT_CAP_REACHED = 'MA001';
 
 interface EnsureRow {
@@ -49,7 +49,7 @@ export function isAdminActor(email: string, emailVerified: boolean): boolean {
 }
 
 export function requireUlid(value: string, field: string): void {
-  if (!ULID_RE.test(value)) {
+  if (!ULID_PATTERN.test(value)) {
     throw new ConnectError(`${field} must be a ULID`, Code.InvalidArgument);
   }
 }

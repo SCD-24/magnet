@@ -1,15 +1,17 @@
 import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { ArchiveAgentQuery } from '@magnet/api-contract';
-import { sendError } from '@magnet/service-kit';
+import {
+  sendError,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NO_CONTENT,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { failRegistry, toAgentJson } from './agent-model.js';
 import type { AgentModelDeps } from './agent-model.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
-const HTTP_UNAVAILABLE = 503;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const DEFAULT_AGENT = 'default_agent';
 

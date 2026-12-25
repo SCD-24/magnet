@@ -2,7 +2,7 @@ import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
 import type { AgentAdmin, Agents, ToolAdmin } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import { sendError, sendJson, HTTP_OK, HTTP_UNAVAILABLE } from '@magnet/service-kit';
 import { specTools } from './agent-tools.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
@@ -20,8 +20,6 @@ export interface OutboundTool {
   anySite: boolean;
 }
 
-const HTTP_OK = 200;
-const HTTP_UNAVAILABLE = 503;
 const AGENT_PAGE = 100;
 const BUILTIN = 'builtin';
 const TOOL_REVOKED = 'revoked';

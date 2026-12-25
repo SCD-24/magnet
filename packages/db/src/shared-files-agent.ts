@@ -1,7 +1,6 @@
+import { isUlid } from '@magnet/runtime-contracts';
 import type pg from 'pg';
 import { audit, lockUser } from './shared-files-core.js';
-
-const ULID_RE = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
 export class AgentNotArchivedError extends Error {
   constructor() {
@@ -55,7 +54,7 @@ export async function releaseAgentFolder(
   userId: string,
   agentId: string,
 ): Promise<AgentFolderRelease> {
-  if (!ULID_RE.test(agentId)) throw new Error('shared files: agentId must be a ULID');
+  if (!isUlid(agentId)) throw new Error('shared files: agentId must be a ULID');
   await lockUser(client, userId);
   await requireArchived(client, agentId);
   const res = await client.query<Counts>(RELEASE_AGENT_FOLDER_SQL, [userId, `agents/${agentId}/`]);

@@ -4,7 +4,18 @@ import type { Client } from '@connectrpc/connect';
 import { SetAgentNotificationsFields } from '@magnet/api-contract';
 import type { AgentNotifications } from '@magnet/api-contract';
 import type { ChannelLinks } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { z } from 'zod';
 import { sendUpstreamError } from './upstream-errors.js';
 import { safeParseZod3Refined } from './validation.js';
@@ -23,12 +34,6 @@ interface PrefsLike {
   version: number;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNAVAILABLE = 503;
 const MAX_BODY_BYTES = 4096;
 const MAX_INT32 = 2_147_483_647;
 const DEFAULT_TIMEZONE = 'UTC';

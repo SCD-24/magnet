@@ -9,7 +9,13 @@ import {
 import type { AgentUsage, AgentUsageModel, AgentUsageTotals } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
 import type { Agents } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { sendUpstreamError } from './upstream-errors.js';
 
@@ -21,9 +27,6 @@ export interface AgentUsageDeps {
   now?: (() => number) | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const MS_PER_DAY = 86_400_000;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 

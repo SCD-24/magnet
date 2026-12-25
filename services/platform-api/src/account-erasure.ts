@@ -1,3 +1,12 @@
+import {
+  HTTP_ACCEPTED,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { withUserContext } from '@magnet/db';
 import type { Logger } from '@magnet/service-kit';
@@ -28,14 +37,7 @@ export interface AccountErasureCaller {
   authTime?: number | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_ACCEPTED = 202;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const HTTP_TOO_MANY = 429;
-const HTTP_UNAVAILABLE = 503;
 const MS_PER_SEC = 1000;
 const MAX_BODY_BYTES = 1024;
 export const ERASURE_HOURLY_LIMIT = 5;

@@ -182,3 +182,17 @@ pub fn peer_spiffe_id<T>(request: &Request<T>) -> Result<SpiffeId, Status> {
     let uri = single_uri_san(der.as_ref())?;
     SpiffeId::parse(&uri).map_err(|e| Status::unauthenticated(e.to_string()))
 }
+
+pub fn check_workload(peer: &SpiffeId, allowed: &[&str]) -> Result<(), Status> {
+    if allowed.contains(&peer.workload()) {
+        Ok(())
+    } else {
+        Err(Status::permission_denied("caller_not_allowed"))
+    }
+}
+
+pub fn require_workload<T>(request: &Request<T>, allowed: &[&str]) -> Result<SpiffeId, Status> {
+    let peer = peer_spiffe_id(request)?;
+    check_workload(&peer, allowed)?;
+    Ok(peer)
+}

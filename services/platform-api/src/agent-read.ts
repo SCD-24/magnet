@@ -1,7 +1,13 @@
 import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { IncludeArchivedQuery } from '@magnet/api-contract';
-import { sendError, sendJson } from '@magnet/service-kit';
+import {
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import {
   resolveEffectiveModel,
   toAgentDetailJson,
@@ -10,9 +16,6 @@ import {
 } from './agent-model.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const DEFAULT_AGENT_LIMIT = 50;
 export const MAX_AGENT_LIMIT = 100;

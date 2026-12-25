@@ -18,7 +18,17 @@ import {
   withUserContext,
 } from '@magnet/db';
 import type { ProposalRow } from '@magnet/db';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { hiddenSkillKeys, isHiddenSkill, visibleSkills } from './skill-defaults.js';
 import {
@@ -36,11 +46,6 @@ export const PROPOSAL_DECIDE_PATH = /^\/v1\/me\/skill-proposals\/([^/]+)\/(accep
 export const SKILL_WIDEN_PATH = /^\/v1\/me\/skills\/([^/]+)\/widen$/;
 export const REVIEW_SUMMARY_PATH = '/v1/me/review/summary';
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const HTTP_TOO_LARGE = 413;
 const UTF8_MAX_BYTES = 6;
 const ENVELOPE_BYTES = 256;

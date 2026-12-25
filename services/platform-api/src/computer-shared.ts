@@ -5,7 +5,7 @@ import { RestartSharedComputer } from '@magnet/api-contract';
 import type { SharedComputerAgent, SharedComputerStatus } from '@magnet/api-contract';
 import { VmState } from '@magnet/guard-proto';
 import type { Agents, Computer } from '@magnet/guard-proto';
-import { sendError, sendJson } from '@magnet/service-kit';
+import { sendError, sendJson, HTTP_OK, HTTP_UNAVAILABLE } from '@magnet/service-kit';
 import type { ComputerDeps } from './computer.js';
 import {
   answerWith,
@@ -26,8 +26,6 @@ export const SHARED_PACKAGE_SETTINGS_PATH = '/v1/computer/package-settings';
 export const SHARED_OFFER_PATH = /^\/v1\/computer\/packages\/offers\/([^/]+)$/;
 export const SHARED_PACKAGE_PATH = /^\/v1\/computer\/packages\/([^/]+)$/;
 
-const HTTP_OK = 200;
-const HTTP_UNAVAILABLE = 503;
 const RPC = { timeoutMs: COMPUTER_RPC_TIMEOUT_MS };
 
 export type SharedComputerDeps = Pick<ComputerDeps, 'agents' | 'computer' | 'computerVmsAvailable'>;

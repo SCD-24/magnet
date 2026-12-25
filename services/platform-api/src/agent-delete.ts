@@ -9,7 +9,14 @@ import {
 } from '@magnet/db';
 import { DeleteOwnComputerReason } from '@magnet/guard-proto';
 import type { Computer, KnowledgeAdmin, MemoryAdmin } from '@magnet/guard-proto';
-import { sendError } from '@magnet/service-kit';
+import {
+  sendError,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NOT_FOUND,
+  HTTP_NO_CONTENT,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import { ulid } from 'ulid';
 import { failRegistry } from './agent-model.js';
@@ -17,11 +24,6 @@ import type { AgentModelDeps } from './agent-model.js';
 import { promoteLead, recordLeadChanges } from './room-lead.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
-const HTTP_UNAVAILABLE = 503;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const ARCHIVED = 'archived';
 const MEMORY_PAGE_SIZE = 100;

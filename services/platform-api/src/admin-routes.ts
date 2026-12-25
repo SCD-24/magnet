@@ -1,7 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import type { Client } from '@connectrpc/connect';
-import { isAdminEmail, sendError, sendJson } from '@magnet/service-kit';
+import {
+  isAdminEmail,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_FORBIDDEN,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type { UserDirectory } from '@magnet/guard-proto';
 import type pg from 'pg';
 import { currentAccountCap } from './account-cap.js';
@@ -21,11 +30,6 @@ export interface AdminCaller {
   firstAdmin?: boolean | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
-const HTTP_CONFLICT = 409;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const LIST_PATH = '/v1/admin/users';
 const DECISIONS_PATH = '/v1/admin/decisions';

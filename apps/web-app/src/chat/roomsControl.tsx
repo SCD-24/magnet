@@ -10,7 +10,8 @@ import { firstRoomLabel, firstRoomPreset, type RoomPreset } from './roomPreset';
 import type { RoomHint } from './teammateNudgeSlot';
 import { RenameRoomDialog } from './RenameRoomDialog';
 import { ThreadSkeleton } from './ThreadSkeleton';
-import { RAIL_DRAWER_ID, type RailDrawer as RailDrawerState } from './useRailDrawer';
+import { MenuButton } from './MenuButton';
+import type { RailDrawer as RailDrawerState } from './useRailDrawer';
 import { ARCHIVE_CONFLICT_TEXT, archiveFailureText } from './roomAnnouncement';
 import { useRooms, type RoomList } from './useRooms';
 
@@ -141,29 +142,10 @@ export function railRooms(control: RoomsControl, drawer: RailDrawerState, agents
   };
 }
 
-function MenuIcon() {
-  return (
-    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" focusable="false">
-      <path d="M2 4h12M2 8h12M2 12h12" stroke="currentColor" strokeWidth="1.5" fill="none" />
-    </svg>
-  );
-}
-
 function RestoringHeader({ drawer }: { drawer: RailDrawerState }) {
   return (
     <header className="chat-header">
-      <button
-        type="button"
-        className="chat-header-menu"
-        data-rail-drawer-trigger=""
-        aria-label="Open agent list"
-        aria-haspopup="dialog"
-        aria-expanded={drawer.open}
-        aria-controls={RAIL_DRAWER_ID}
-        onClick={(e) => drawer.show(e.currentTarget)}
-      >
-        <MenuIcon />
-      </button>
+      <MenuButton onMenu={drawer.show} open={drawer.open} />
     </header>
   );
 }

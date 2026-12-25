@@ -11,11 +11,10 @@ import {
   deleteSharedFile,
   normalizeSharedPath,
 } from '@magnet/db';
-import { createLogger, readJsonOr413, sendJson } from '@magnet/service-kit';
+import { createLogger, readJsonOr413, sendJson, HTTP_OK } from '@magnet/service-kit';
 import { invalidRequest } from './shared-files-http.js';
 import type { SharedFilesService } from './shared-files.js';
 
-const HTTP_OK = 200;
 const MAX_ITEMS = 500;
 const JSON_ESCAPE_FACTOR = 6;
 const ITEM_OVERHEAD_BYTES = 128;

@@ -2,7 +2,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { PutAgentBudgetDefault } from '@magnet/api-contract';
 import type { AgentBudget, AgentBudgetDefault } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_CONFLICT,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 import {
   DEFAULT_AGENT_DEFAULT_DAILY_BUDGET_USD_MICROS,
@@ -20,9 +27,6 @@ export interface AgentBudgetDefaultDeps {
   deploymentBudget?: BudgetLimits | undefined;
 }
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_CONFLICT = 409;
 const MAX_BODY_BYTES = 1024;
 
 export function deploymentLimits(daily: number, monthly: number): BudgetLimits {

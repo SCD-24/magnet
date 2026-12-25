@@ -3,7 +3,7 @@ import { isUserUlid, SYSTEM_USER_ID } from '@magnet/db';
 import { monotonicFactory } from 'ulid';
 import { z } from 'zod';
 
-const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+export const ULID_PATTERN = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 export const DEFAULT_PAGE_SIZE = 50;
 export const MAX_PAGE_SIZE = 100;
 

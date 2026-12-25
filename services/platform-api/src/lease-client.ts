@@ -1,13 +1,11 @@
 import http from 'node:http';
 import https from 'node:https';
-import { verifyLeaseToken } from '@magnet/service-kit';
+import { verifyLeaseToken, HTTP_OK } from '@magnet/service-kit';
 import type { LeaseDecision, LeaseTokenFailure, VerifyLeaseOptions } from '@magnet/service-kit';
 
 export const LEASES_PATH = '/v1/leases';
 export const LEASE_REQUEST_TIMEOUT_MS = 10_000;
 export const LEASE_RESPONSE_MAX_BYTES = 16_384;
-
-const HTTP_OK = 200;
 
 export type LeaseRequestFailure =
   'network' | 'timeout' | 'http_status' | 'bad_response' | LeaseTokenFailure;

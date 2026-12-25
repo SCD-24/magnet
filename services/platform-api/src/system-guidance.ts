@@ -6,7 +6,14 @@ import {
 } from '@magnet/api-contract/system-guidance';
 import type { SystemGuidanceSection } from '@magnet/api-contract/system-guidance';
 import { readGuidanceOverrides, withUserContext } from '@magnet/db';
-import { readJsonOr413, sendError, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+} from '@magnet/service-kit';
 import type pg from 'pg';
 
 export const SYSTEM_GUIDANCE_PATH = '/v1/me/system-guidance';
@@ -17,9 +24,6 @@ export interface SystemGuidanceDeps {
   pool: pg.Pool;
 }
 
-const HTTP_OK = 200;
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
 const UTF8_MAX_BYTES = 6;
 const ENVELOPE_BYTES = 256;
 const MAX_BODY_BYTES = SYSTEM_GUIDANCE_MAX_CHARS * UTF8_MAX_BYTES + ENVELOPE_BYTES;

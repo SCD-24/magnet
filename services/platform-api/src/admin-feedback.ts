@@ -1,14 +1,12 @@
 import type { ServerResponse } from 'node:http';
 import type { FeedbackReport } from '@magnet/api-contract';
 import { withUserContext } from '@magnet/db';
-import { sendError, sendJson } from '@magnet/service-kit';
+import { sendError, sendJson, HTTP_BAD_REQUEST, HTTP_OK } from '@magnet/service-kit';
 import type pg from 'pg';
 import { ULID, parseLimit } from './paging.js';
 
 export const ADMIN_FEEDBACK_PATH = '/v1/admin/feedback';
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
 const LIST_SQL = `SELECT id, user_id, kind, text, thread_id, agent_id, client, created_at
   FROM runtime.list_feedback_reports($1, $2)`;
 

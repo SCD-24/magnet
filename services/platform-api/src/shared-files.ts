@@ -13,7 +13,16 @@ import {
   type SharedFile,
   type SharedFilesStore,
 } from '@magnet/db';
-import { readJsonOr413, sendJson } from '@magnet/service-kit';
+import {
+  readJsonOr413,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_CREATED,
+  HTTP_NO_CONTENT,
+  HTTP_OK,
+  HTTP_TOO_MANY_REQUESTS,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { batchDelete } from './shared-files-batch.js';
@@ -57,12 +66,6 @@ export interface SharedFilesService {
   logger?: Pick<Logger, 'error'> | undefined;
 }
 
-const HTTP_BAD_REQUEST = 400;
-const HTTP_OK = 200;
-const HTTP_CREATED = 201;
-const HTTP_NO_CONTENT = 204;
-const HTTP_TOO_MANY_REQUESTS = 429;
-const HTTP_UNAVAILABLE = 503;
 const HTTP_INSUFFICIENT_STORAGE = 507;
 const MOVE_BODY_MAX_BYTES = 8192;
 const DEFAULT_LIST_LIMIT = 100;

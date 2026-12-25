@@ -7,7 +7,7 @@ import { builtinAgentTemplate } from '@magnet/api-contract/agent-templates';
 import { BUILTIN_SETUPS, CustomSetupKey, GENERAL_SETUP_KEY } from '@magnet/api-contract/setups';
 import { withUserContext } from '@magnet/db';
 import type { AgentAdmin, ToolAdmin } from '@magnet/guard-proto';
-import { sendError } from '@magnet/service-kit';
+import { sendError, HTTP_NOT_FOUND, HTTP_UNAVAILABLE } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
 import { grantsValid } from './agent-tools.js';
@@ -21,8 +21,6 @@ import type { ResolvedSetup } from './setups-store.js';
 import { userToolGrants } from './tool-defaults.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-const HTTP_NOT_FOUND = 404;
-const HTTP_UNAVAILABLE = 503;
 const SKILL_ROW_ATTEMPTS = 2;
 
 type Parsed = CreateAgentRequest;

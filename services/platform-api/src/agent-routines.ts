@@ -24,6 +24,13 @@ import {
   readJsonBody,
   sendJson,
   spiffeId,
+  HTTP_BAD_REQUEST,
+  HTTP_FORBIDDEN,
+  HTTP_INTERNAL_ERROR,
+  HTTP_NOT_FOUND,
+  HTTP_OK,
+  HTTP_PAYLOAD_TOO_LARGE,
+  HTTP_UNPROCESSABLE,
 } from '@magnet/service-kit';
 import type { Logger } from '@magnet/service-kit';
 import type pg from 'pg';
@@ -37,14 +44,7 @@ export const DECISION_INVALID_TEXT =
 export const DECISION_EXPIRED_TEXT =
   'decision_expired: the policy decision is too old to execute; propose the action again';
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_FORBIDDEN = 403;
-const HTTP_NOT_FOUND = 404;
 const HTTP_METHOD_NOT_ALLOWED = 405;
-const HTTP_PAYLOAD_TOO_LARGE = 413;
-const HTTP_UNPROCESSABLE = 422;
-const HTTP_INTERNAL_ERROR = 500;
 const MAX_BODY_BYTES = 80_000;
 
 const ROLE_SQL = 'SET LOCAL ROLE platform_api_routines';

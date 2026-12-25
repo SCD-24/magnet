@@ -3,7 +3,14 @@ import type { Client } from '@connectrpc/connect';
 import { BrainThresholdLockRequest } from '@magnet/api-contract';
 import type { BrainThreshold, BrainThresholdChange } from '@magnet/api-contract';
 import type { BrainAdmin, Threshold, ThresholdChange } from '@magnet/guard-proto';
-import { BodyTooLargeError, readJsonBody, sendError, sendJson } from '@magnet/service-kit';
+import {
+  BodyTooLargeError,
+  readJsonBody,
+  sendError,
+  sendJson,
+  HTTP_BAD_REQUEST,
+  HTTP_OK,
+} from '@magnet/service-kit';
 
 export interface ThresholdCtx {
   admin: Client<typeof BrainAdmin>;
@@ -14,8 +21,6 @@ export interface ThresholdCtx {
   q: URLSearchParams;
 }
 
-const HTTP_OK = 200;
-const HTTP_BAD_REQUEST = 400;
 const HTTP_TOO_LARGE = 413;
 const MAX_BODY_BYTES = 1024;
 const NAME = /^[a-zA-Z]{1,40}$/;

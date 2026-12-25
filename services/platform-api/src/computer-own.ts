@@ -1,15 +1,17 @@
 import type { ServerResponse } from 'node:http';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { DeleteOwnComputerReason } from '@magnet/guard-proto';
-import { sendError } from '@magnet/service-kit';
+import {
+  sendError,
+  HTTP_BAD_REQUEST,
+  HTTP_CONFLICT,
+  HTTP_NO_CONTENT,
+  HTTP_UNAVAILABLE,
+} from '@magnet/service-kit';
 import { OWN_COMPUTER_PATH, refuseNonOwner } from './computer.js';
 import type { ComputerDeps } from './computer.js';
 import { sendUpstreamError } from './upstream-errors.js';
 
-const HTTP_NO_CONTENT = 204;
-const HTTP_BAD_REQUEST = 400;
-const HTTP_CONFLICT = 409;
-const HTTP_UNAVAILABLE = 503;
 const ULID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 const RUNTIME_DEADLINE_LEASES = 3;
 const RUNTIME_CLAIM_TIMEOUT_MS = 300_000;

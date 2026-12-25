@@ -39,22 +39,10 @@ function nameError(name: string): string | undefined {
   return valid(Routine.shape.name, name.trim()) ? undefined : NAME_TOO_LONG;
 }
 
-const ONE_BYTE_MAX = 0x7f;
-const TWO_BYTE_MAX = 0x7ff;
-const THREE_BYTE_MAX = 0xffff;
-const TWO = 2;
-const THREE = 3;
-const FOUR = 4;
+const UTF8_ENCODER = new TextEncoder();
 
 function utf8Length(text: string): number {
-  let bytes = 0;
-  for (const char of text) {
-    const code = char.codePointAt(0) ?? 0;
-    if (code <= ONE_BYTE_MAX) bytes += 1;
-    else if (code <= TWO_BYTE_MAX) bytes += TWO;
-    else bytes += code <= THREE_BYTE_MAX ? THREE : FOUR;
-  }
-  return bytes;
+  return UTF8_ENCODER.encode(text).length;
 }
 
 function promptError(prompt: string): string | undefined {
