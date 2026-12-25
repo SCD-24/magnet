@@ -64,6 +64,14 @@ const WRITE: readonly string[] = [
   '   - One test, one claim. Name it for the behaviour, not for the function. Assert on ' +
     'the result a caller sees, not on how the code does it. A test that asserts on its own ' +
     'input, asserts nothing or stubs the code it tests cannot fail: do not write it.',
+  '   - Do not write brittle source-text regex tests that grep CSS rules, historical SQL ' +
+    'migration files or static JSON; test live behaviour, rendered output or real schema ' +
+    'execution instead (reserve static checks for true repo-wide invariants such as banning ' +
+    'raw hex literals outside theme tokens).',
+  '   - Keep suites and builds fast: avoid repeating full browser sign-in or heavy setup for ' +
+    'every single case when cases can share a clean sweep, and group related integration ' +
+    'tests into shared test targets rather than adding separate binaries that recompile ' +
+    'common helpers.',
   '5. Keep tests deterministic.',
   '   - No real sleep, no real network, no real clock and no random value without control. ' +
     'Use a fake timer, a fixed clock, a seeded value and, at the boundary, a fake of an ' +

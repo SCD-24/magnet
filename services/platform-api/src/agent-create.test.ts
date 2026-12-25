@@ -1,5 +1,6 @@
 import { Code, ConnectError } from '@connectrpc/connect';
 import { CreateAgentRequest } from '@magnet/api-contract';
+import { DEFAULT_INSTRUCTIONS } from '@magnet/api-contract/agent-defaults';
 import { builtinAgentTemplate } from '@magnet/api-contract/agent-templates';
 import { afterEach, describe, expect, it } from 'vitest';
 import { buildCreateSpec } from './agent-create.js';
@@ -144,7 +145,7 @@ describe('POST /v1/agents', () => {
   it('uses the registry default instructions and no description for custom', async () => {
     await post({ handle: 'alice-dev', role: 'custom' });
     const spec = sentSpec() as Record<string, unknown>;
-    expect(spec.instructions).toBe('You are a helpful assistant. Answer concisely and accurately.');
+    expect(spec.instructions).toBe(DEFAULT_INSTRUCTIONS);
     expect(spec).not.toHaveProperty('description');
   });
 

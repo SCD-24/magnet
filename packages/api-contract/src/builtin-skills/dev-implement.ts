@@ -75,6 +75,18 @@ const BUILD: readonly string[] = [
     'over a change you have not read.',
   '   - Create a new file with files__write: the ~/ path and its content.',
   '   - Follow the style of the code around you and of the rule files.',
+  '   - Keep the diff free of slop:',
+  '     * Search for and reuse existing shared constants, validators, caches, loops and UI/API ' +
+    'helpers before adding a local copy.',
+  '     * Leave no dead code, unused exports, speculative options or abstractions, single-use ' +
+    'pass-through wrappers, or comments that merely restate what the code does.',
+  '     * Never swallow errors silently (empty catch blocks or callbacks that discard ' +
+    'auth/401 expiry or operational failures): handle, propagate or log with context, and clear ' +
+    'memoized promises on failure so transient errors can recover.',
+  '     * Avoid hot-path waste: reuse buffers across loop iterations, deserialize in place ' +
+    'instead of cloning whole payloads, and keep heavy new UI routes code-split.',
+  '     * Fix root causes instead of scattering per-file lint or compiler suppressions; if a ' +
+    'repository rule is miscalibrated, report it instead of silencing it file by file.',
 ];
 
 const CHECK: readonly string[] = [
