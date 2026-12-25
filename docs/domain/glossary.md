@@ -99,9 +99,9 @@ A fix seen in at least 3 programs, each with its own lesson, offered after an er
 
 ### Approval
 
-A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve low-risk actions.
+A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve read-only actions; Slack and Teams replies can also approve reversible writes.
 
-**Lifecycle:** pending → approved | denied | expired; the owning task waits in waiting_approval meanwhile. Once approved, the guard issues an Execution Token for the matching hash only.
+**Lifecycle:** pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only, and the approval cannot be used again.
 
 ### Band
 
@@ -279,9 +279,9 @@ An agent's request to create or update a skill, filed with skills@1:propose. Not
 
 A durable unit of work owned by one agent, run as one Temporal workflow and shown on the team task board. It starts from a direct address, a schedule, an event trigger or a delegation.
 
-**Structure:** id (ULID), user_id, owner_agent_id, parent_task_id, requested_by (user or agent), mode (normal | proactive), goal, status, workflow_id, checkpoints, linked events and approvals
+**Structure:** id (ULID), user_id, owner_agent_id, parent_task_id, requested_by (user or agent), mode (normal | proactive), goal, status, workflow_id, routine_id, work_item_id, correlation_id, unattended, checkpoints, linked events and approvals
 
-**Lifecycle:** queued -> running -> (waiting_approval | paused) -> running ... -> done | failed | cancelled. Survives restarts; interrupted running tasks are re-queued from the last checkpoint.
+**Lifecycle:** queued -> running -> (awaiting_approval | awaiting_control | awaiting_delegations) -> running ... -> done | failed | cancelled. Survives restarts: the workflow resumes from the last checkpoint, and the status does not go back to queued.
 
 ### Task Feedback
 
@@ -313,6 +313,188 @@ A record of how one tool call ended: the call shape (argument names, never value
 
 A flag on a connection: the user signed in with write scopes. Without it the OAuth Broker asks only for read scopes, and a write-class grant on that connection's tools is refused. Custom servers are not gated by it.
 <!-- generated:end cap:definitions -->
+
+## More terms
+
+These terms are written by hand from the code. The canvas does not have them.
+
+### Account Erasure
+
+A user's request to delete their account. Filing or cancelling it needs a fresh step-up.
+
+**Structure:** registry.erasure_request: state, grace_until
+
+**Lifecycle:** pending → cancelled. The grace period is at least 14 days, and the user can cancel only while the request is pending. The states running and done exist in the schema, but no code sets them yet.
+
+### Agent Budget
+
+A daily and a monthly spend limit for one agent. The user can also set a default. Once a limit is reached, the Agent Worker refuses the agent's next step.
+
+**Structure:** runtime.agent_budget, runtime.agent_budget_default
+
+### Check
+
+A command that proves a repository works, such as its tests. The user approves each command before magnet runs it. Its tier is `setup`, `fast` or `slow`.
+
+**Structure:** runtime.repo_check, runtime.repo_check_proposal
+
+**Lifecycle:** A proposal is pending until the user approves or rejects it. An approved command becomes a check of the repository.
+
+### Computer Wake
+
+A request by an agent to be started again later: after a time, or when one of its background programs stops.
+
+**Structure:** computer.agent_wake: kind (timer | program), note, deadline_at
+
+**Lifecycle:** pending → fired, with the reason condition, timeout, vm_restarted or cancelled. The user can cancel a pending wake.
+
+### Decision Record
+
+A decision written down in a thread, by an agent or by the user.
+
+**Structure:** runtime.decision_record: thread_id, agent_id, text, source, taint
+
+### Embedding Choice
+
+The user's setting for semantic search over memory, history, skills and files: `default`, `off` or `custom` with a chosen provider and model.
+
+**Structure:** memory.retrieval_setting
+
+### Index Chunk
+
+A piece of a memory, a conversation turn, a skill or a file, stored so that agents can search it. Its scope limits which agents can find it.
+
+**Structure:** memory.index_chunk: source, scope, trust, taint
+
+### Pin
+
+A document the user attached to one agent. It is a snapshot, stored whole and given to the agent as context.
+
+**Structure:** memory.agent_pin
+
+**Lifecycle:** Untrusted until the user marks it trusted.
+
+### Plan
+
+The record of a code change in one repository: the goal, the tasks, the checks, the reviews and the gate.
+
+**Structure:** runtime.plan and the runtime.plan_* tables
+
+**Lifecycle:** open, paused, needs_user, ready_to_ship; ends as shipped or abandoned.
+
+### Room
+
+A shared conversation of the user and up to 8 agents. A member agent is started by a mention, or by every message, depending on its wake setting.
+
+**Structure:** runtime.room, runtime.room_member (wake: mention | all)
+
+**Lifecycle:** active → archived. Only an archived room can be deleted.
+
+### Room Lead
+
+The member agent that acts for the room when no agent is named. A room can have none.
+
+**Structure:** runtime.room.lead_agent_id
+
+### Room Pause
+
+A stop on new agent work in a room, set by the user or caused by a limit on agent messages. Wakes that arrive meanwhile are held.
+
+**Lifecycle:** paused → resumed. Resuming starts the agents that were held.
+
+### Routine
+
+A prompt that an agent runs on a schedule or on an event. The result goes to the chat, to a room or only to the run history.
+
+**Structure:** scheduling.routine: kind (schedule | event), cron, timezone, event_filter, prompt, delivery
+
+### Routine Grant
+
+What an unattended run of one routine may do: commands, hosts and limits. It is bound to the exact routine text by a hash.
+
+**Structure:** scheduling.routine_grant: spec_hash, commands, hosts, limits, expires_at
+
+**Lifecycle:** active → expired | revoked. It stops counting when the routine changes.
+
+### Secret
+
+A credential the user stored for one host. The Egress Proxy adds it to matching requests. Agents never see the value. `askEachTime` allows it only in a Secret Window. `allowUnattended` lets unattended routine runs use it.
+
+**Structure:** runtime.user_secret: host, path_prefixes, agent_ids, status
+
+**Lifecycle:** pending → set → revoked. Only a revoked secret can be deleted for good.
+
+### Secret Window
+
+Permission to use one secret during one command. It has an expiry.
+
+**Structure:** runtime.secret_window
+
+**Lifecycle:** opened → closed | expired.
+
+### Setup
+
+A named set of tools, skills and sub-agent settings that the user applies to an agent, such as Developer or QA.
+
+**Structure:** runtime.user_setup for custom setups
+
+### Shared File
+
+A file in the user's shared store that both the user and the agents can reach. Each change adds a version.
+
+**Structure:** computer.shared_file: path, object_key, sha256, version
+
+### Ship Gate
+
+The proof a plan needs before its commit may be pushed: approved checks that passed and a recorded review, both on that commit. See [native development](../reference/native-development.md).
+
+**Structure:** runtime.plan_gate
+
+**Lifecycle:** passed | failed | needs_ack. In needs_ack it waits for the user.
+
+### Skill Version
+
+A saved copy of a skill. The user can roll back to an earlier one, which adds a new version.
+
+**Structure:** runtime.skill_version: version, origin (user | agent_proposal | rollback | reset)
+
+### Sub-agent
+
+A short-lived helper that an agent starts for one part of a task. It holds at most the tools its parent gives it and ends with its parent.
+
+**Structure:** runtime.sub_agent
+
+**Lifecycle:** running → completed | failed | timed_out | cancelled.
+
+### Thread State
+
+What is kept about a thread next to its messages: title, goal, summary and archive time. A fork starts a new thread from an earlier message. Compacting summarises older turns.
+
+**Structure:** runtime.thread_state
+
+### Wave
+
+A group of plan tasks that can be done side by side. The next wave starts when this one is verified.
+
+**Structure:** runtime.plan_task.wave
+
+### Work Item
+
+A piece of work that agents hand to each other, with one owner and one state. Agents reach it only through the work_item tool; it has no HTTP route.
+
+**Structure:** runtime.work_item: title, state, owner, assigner, waiting_on, rev, optional pinned ref and pull request. Facts are in runtime.work_item_fact.
+
+**Lifecycle:** open, in_progress, waiting, blocked, done. The owner proposes done by setting waiting on the assigner, and the assigner confirms it.
+
+## Component ids and code
+
+Some component ids on this page come from the canvas and differ from the folder names in the repository.
+
+| Component id | Code |
+|---|---|
+| `agent-orchestrator` | `services/agent-runtime` |
+| `policy-engine` | `services/policy-guard` |
+| `artifact-store` | Object store; the file list is the table `computer.shared_file` |
 
 
 

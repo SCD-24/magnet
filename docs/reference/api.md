@@ -10,13 +10,18 @@ Endpoints **declared on the architecture canvas** (`endpoints` widgets) - not ex
 
 | Method | Path | Description |
 |---|---|---|
-| **POST** | `/api/events` | Submit a user message or system event |
-| **POST** | `/api/webhooks/:source` | Inbound webhook; per-source signature verification (HMAC/JWS) required, unsigned or invalid requests rejected; payload is untrusted content, never an instruction |
 | **POST** | `/v1/messages` | Chat messages posted by the Web App (apps/web-app/src/api.ts postMessage) |
 | **POST** | `/v1/channel-messages` | mTLS, channel-gateway only: verified channel message → message.received (source=<channel>, trust=user, payload.channel) |
+<!-- generated:end comp:event-ingestion -->
+
+## Channel Gateway (`channel-gateway`)
+
+A separate service. `:channel` is one of the configured adapters: `slack`, `teams`, `email` or `sms`.
+
+| Method | Path | Description |
+|---|---|---|
 | **POST** | `/channels/:channel/webhook` | Signed inbound webhooks for Slack (events + interactivity), Teams (Bot Framework), email (Mailgun) and SMS (Twilio). Untrusted: verified, normalised and capped. Only linked senders are forwarded; `link` issues a link code; approval replies go to Policy Guard |
 | **POST** | `/internal/notify` | mTLS, agent-runtime only: deliver a reply, approval prompt or digest to a destination the user owns |
-<!-- generated:end comp:event-ingestion -->
 
 ### Message attachments (`POST /v1/messages`)
 
@@ -40,23 +45,10 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 
 | Method | Path | Description |
 |---|---|---|
-| **GET** | `/api/tasks` | Team task board (paginated, user-scoped) |
-| **GET** | `/api/agents` | List the user's agents |
-| **POST** | `/api/agents` | Create an agent from a definition |
-| **POST** | `/api/agents/:id/deploy` | Pin a definition version (risky changes are eval-gated) |
-| **GET** | `/api/memory` | List memory records (paginated) |
-| **PATCH** | `/api/memory/:id` | Correct a memory record (via Memory Engine) |
-| **DELETE** | `/api/memory/:id` | Delete a memory record (via Memory Engine) |
-| **POST** | `/api/tools` | Register an HTTP, code or prompt tool version |
-| **POST** | `/api/mcp-servers` | Register a remote MCP server |
-| **POST** | `/api/rules` | Create a policy rule (forwarded to Policy Guard) |
 | **POST** | `/v1/approvals/:id/decision` | Approve or deny (forwarded to Policy Guard; step-up for high risk) |
-| **GET** | `/api/agents/:id/vm/stream` | VM take-over view (WebRTC/noVNC proxy) |
-| **GET** | `/api/stream` | WebSocket/SSE stream of agent replies and task updates (user-scoped) |
 | **GET** | `/v1/me` | Signed-in user's profile and default agent (used by the web app's getMe) |
 | **GET** | `/v1/threads/:id/events` | Paginated thread events; the web app pages through it to catch up on events missed during a reconnect. |
 | **GET** | `/v1/agents` | Paginated list of the caller's agents |
-| **GET** | `/v1/threads/{threadId}/events` | Paginated thread events from the Event Log |
 | **GET** | `/v1/stream` | WebSocket: auth frame then user-scoped live events |
 | **GET** | `/v1/approvals` | List the caller's approvals, paged (filters: threadId, status, after, limit); RLS-scoped to the user |
 | **GET** | `/v1/channel-identities` | List the user's linked channel identities |
@@ -73,11 +65,6 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/model-providers/:provider/subscription/start` | Begin subscription sign-in |
 | **POST** | `/v1/model-providers/:provider/subscription/complete` | Finish subscription sign-in with pasted code |
 | **DELETE** | `/v1/model-providers/:provider` | Disconnect provider |
-| **PUT** | `/v1/model-providers/:provider/api-key` | Set the user's own API key for a model provider |
-| **DELETE** | `/v1/model-providers/:provider` | Disconnect the user's model provider (called by the Web App's disconnectProvider) |
-| **GET** | `/v1/model-providers` | List model providers available to the user (used by the Web App's modelProvidersApi.listModelProviders). |
-| **POST** | `/v1/model-providers/:provider/subscription/start` | Begin a vendor subscription sign-in for a model provider (called by Web App startProviderSubscription) |
-| **POST** | `/v1/model-providers/:provider/subscription/complete` | Complete a model-provider subscription link by submitting the code the user pasted from the provider |
 | **PUT** | `/v1/agents/:id/model` | Pin or unpin an agent's model (AgentAdmin.setAgentModel) with optimistic concurrency. Body {provider, model, expected_version}; both empty = unpin. 200 agent; 409 version_conflict carries current agent; 422 eval_required/eval_failed (rolled back, no agent). Shapes owned by @magnet/api-contract model-selection schemas. |
 | **GET** | `/v1/shared-files` | List the user's shared files (paginated via opaque page token) |
 | **GET** | `/v1/shared-files/{path}` | Download a shared file (attachment disposition) |
@@ -95,73 +82,73 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/account/erasure` | File an account erasure request (#1430 E2): needs a fresh step-up (403 `step_up_required`); no body field is accepted (400). 202 `{id, grace_until}` (14 days from the database clock); 409 `erasure_pending` with `grace_until` while one is open; 429 `rate_limited` with `Retry-After` over 5 an hour; 503 `erasure_unavailable`. Nothing is deleted or disabled yet. |
 | **DELETE** | `/v1/account/erasure` | Cancel the pending request (fresh step-up) → 200 `{id, state}`; 404 `no_pending_request`. |
 | **GET** | `/v1/account/erasure` | The latest request `{id, state, requested_at, grace_until, cancelled_at}`, or `{state: "none"}`. |
-| **POST** | `/v1/rooms/{roomId}/pauses/{correlationId}/resume` |  |
+| **POST** | `/v1/rooms/{roomId}/pauses/{correlationId}/resume` | End a room pause and wake the agents it held. See Room pauses below. |
 | **GET** | `/v1/agents/:id/tools/:toolId/permissions` | Read a tool's per-action permission levels for an agent |
 | **PUT** | `/v1/agents/:id/tools/:toolId/permissions` | Set the per-action permission (allow \| ask \| deny) for one of an agent's tools |
-| **PUT** | `/v1/me/default-agent` |  |
-| **DELETE** | `/v1/agents/:id/computer/own` |  |
-| **GET** | `/v1/agents/:id/computer/packages` |  |
-| **POST** | `/v1/agents/:id/computer/packages/offers/:offerId` |  |
-| **DELETE** | `/v1/agents/:id/computer/packages/:name` |  |
-| **GET** | `/v1/me/system-guidance` |  |
-| **PUT** | `/v1/me/system-guidance/:key` |  |
-| **DELETE** | `/v1/me/system-guidance/:key` |  |
-| **GET** | `/v1/me/tools` |  |
-| **PUT** | `/v1/me/tools/:id` |  |
-| **DELETE** | `/v1/me/tools/:id` |  |
-| **GET** | `/v1/me/agent-templates` |  |
-| **POST** | `/v1/me/agent-templates` |  |
-| **PUT** | `/v1/me/agent-templates/:key` |  |
-| **DELETE** | `/v1/me/agent-templates/:key` |  |
-| **POST** | `/v1/me/agent-templates:reset` |  |
-| **GET** | `/v1/me/skills` |  |
-| **POST** | `/v1/me/skills` |  |
-| **POST** | `/v1/me/skills:reset` |  |
-| **PUT** | `/v1/me/skills/:key` |  |
-| **DELETE** | `/v1/me/skills/:key` |  |
-| **GET** | `/v1/agents/:id/skills` |  |
-| **PUT** | `/v1/agents/:id/skills/:key` |  |
-| **GET** | `/v1/secrets` |  |
+| **PUT** | `/v1/me/default-agent` | Set the user's default agent. 200 `{defaultAgentId}`. |
+| **DELETE** | `/v1/agents/:id/computer/own` | Delete the agent's own computer when it is not in use. 204; 409 `own_computer_in_use`. |
+| **GET** | `/v1/agents/:id/computer/packages` | Packages the user approved, the open reinstall offer or null, whether the computer is shared, and `autoReinstall`. |
+| **POST** | `/v1/agents/:id/computer/packages/offers/:offerId` | Answer a reinstall offer: `{reinstall, forget}`, two lists of package names. 202 `{status}`; 409 `offer_not_pending`. |
+| **DELETE** | `/v1/agents/:id/computer/packages/:name` | Forget an approved package. 204. |
+| **GET** | `/v1/me/system-guidance` | The system guidance sections with their text. |
+| **PUT** | `/v1/me/system-guidance/:key` | Replace the text of one section with the user's own `{text}`. |
+| **DELETE** | `/v1/me/system-guidance/:key` | Put one section back to its built-in text. 204. |
+| **GET** | `/v1/me/tools` | The first-party tools, their actions and risk, and whether new agents get them. |
+| **PUT** | `/v1/me/tools/:id` | Set `{includeInNewAgents}` for one tool. Existing agents do not change. |
+| **DELETE** | `/v1/me/tools/:id` | Clear the user's choice for one tool. 204. |
+| **GET** | `/v1/me/agent-templates` | Built-in agent templates with the user's changes applied, then custom templates. |
+| **POST** | `/v1/me/agent-templates` | Create a custom template. 201; 409 `template_limit`. |
+| **PUT** | `/v1/me/agent-templates/:key` | Change a custom template, or save an override of a built-in one. |
+| **DELETE** | `/v1/me/agent-templates/:key` | Delete a custom template, or drop the override of a built-in one. 204. |
+| **POST** | `/v1/me/agent-templates:reset` | Drop every override of a built-in template. 204. |
+| **GET** | `/v1/me/skills` | Built-in and custom skills of the user. |
+| **POST** | `/v1/me/skills` | Create a custom skill. 201. |
+| **POST** | `/v1/me/skills:reset` | Put every built-in skill back to its default text. 204. |
+| **PUT** | `/v1/me/skills/:key` | Change a custom skill, or save an override of a built-in one. 404 `unknown_skill`. |
+| **DELETE** | `/v1/me/skills/:key` | Delete a custom skill, or put a built-in one back to its default text. 204. |
+| **GET** | `/v1/agents/:id/skills` | The skills of one agent and whether each is on. |
+| **PUT** | `/v1/agents/:id/skills/:key` | Switch a skill on or off for one agent. |
+| **GET** | `/v1/secrets` | The caller's secrets without values (filters: `status`, `taskId`). |
 | **GET** | `/v1/secrets/where` | For each of the caller's set secrets, the computers it reaches (`shared` or `own`) and its state on each (`attached`, `withheld_shared_computer`, `needs_window`), by the egress proxy's rule (a secret ticked for agents is `needs_window` on the shared computer, root or not; an ask-each-time secret is `needs_window` on an own computer too; `withheld_shared_computer` is no longer sent, and `rootNow`/`rootBefore` only drive the warning); 502/503 when the placement or the registry cannot answer |
 | **POST** | `/v1/secrets` | Create a secret; scheme `headers` takes `injections` and `values` instead of `value` |
 | **PUT** | `/v1/secrets/:id/value` | Set a secret's `value`, or the `values` of a `headers` secret (one per stored header, in order) |
 | **PATCH** | `/v1/secrets/:id/routing` | Change a secret's routing: body (strict, at least one of) `pathPrefixes`, `agentIds`, `unscopedDefault`, `respectExistingAuth`, `askEachTime`, `allowUnattended` (default false: lets an unattended routine use the secret without a window). Turning `askEachTime` off or `allowUnattended` on needs a fresh step-up, else 403 `step_up_required`. `allowUnattended` and `askEachTime` cannot both be on: 400 from the request check, 409 `unattended_exclusive` against the stored row. 409 `secret_revoked` for a revoked secret |
 | **GET** | `/v1/secrets/:id/public-values` | The non-secret header values of the caller's set `headers` secret; empty when pending or another scheme |
-| **DELETE** | `/v1/secrets/:id` |  |
-| **POST** | `/v1/shared-files:upload` |  |
-| **PUT** | `/v1/agents/:id/tools` |  |
-| **GET** | `/v1/agents/:id/usage` |  |
-| **GET** | `/v1/connections` |  |
-| **PUT** | `/v1/agents/:id/delegates` |  |
-| **POST** | `/v1/agents/:id:unarchive` |  |
-| **POST** | `/v1/tasks/:taskId/feedback` |  |
-| **GET** | `/v1/computer/stream` |  |
-| **GET** | `/v1/gate/status` |  |
-| **GET** | `/v1/me/review/summary` |  |
-| **DELETE** | `/v1/secrets/:id/record` |  |
-| **GET** | `/v1/me/skills/:key/versions` |  |
-| **GET** | `/v1/agents/:id/notifications` |  |
-| **PUT** | `/v1/agents/:id/budget` |  |
-| **PUT** | `/v1/agents/:id/connections/:connId` |  |
-| **POST** | `/v1/routine-actions` |  |
-| **GET** | `/v1/agents/{id}/threads` |  |
-| **GET** | `/v1/me/preferences` |  |
-| **PUT** | `/v1/me/preferences` |  |
-| **PUT** | `/v1/agents/:id/computer/package-settings` |  |
+| **DELETE** | `/v1/secrets/:id` | Revoke a secret. The row stays, with status `revoked`. 204. |
+| **POST** | `/v1/shared-files:upload` | Upload a chat attachment. See Chat attachment upload above. |
+| **PUT** | `/v1/agents/:id/tools` | Replace the agent's tool grants: `{tools: [{tool_id, version, actions}], expected_version, acknowledge?}`. 422 when a tool cannot be granted, for example because it is unknown or not approved. |
+| **GET** | `/v1/agents/:id/usage` | Token use and cost of an agent in total and per model (`from`, `to`; default the last 30 days, at most 93). |
+| **GET** | `/v1/connections` | The caller's connections, with the number of pending tool changes and paused tools. |
+| **PUT** | `/v1/agents/:id/delegates` | Set which agents this agent may delegate to. Returns `{agent_id, version, can_delegate_to}`. |
+| **POST** | `/v1/agents/:id:unarchive` | Restore an archived agent (optional `expected_version` query). 200 with the agent. |
+| **POST** | `/v1/tasks/:taskId/feedback` | The caller's thumbs `up` or `down` on a finished task: `{verdict}`. 200 `{taskId, verdict}`. |
+| **GET** | `/v1/computer/stream` | WebSocket: the live view of an agent's desktop (`?ticket=&agent=`). The ticket comes from `POST /v1/agents/:id/computer/view-ticket`. |
+| **GET** | `/v1/gate/status` | Destination gate mode, the skip-all switch, and the agents with an override or their own skip-all. |
+| **GET** | `/v1/me/review/summary` | Number of pending skill proposals: `{pending_count}`. |
+| **DELETE** | `/v1/secrets/:id/record` | Delete the row of a revoked secret for good, so its name can be used again. 204; 409 `secret_not_revoked`; 404 `unknown_secret`. |
+| **GET** | `/v1/me/skills/:key/versions` | Saved versions of a skill, newest first. 404 `unknown_skill`. |
+| **GET** | `/v1/agents/:id/notifications` | An agent's quiet hours, time zone and batch window, with a `version`. |
+| **PUT** | `/v1/agents/:id/budget` | Set the agent's own spend budget. See Agent spend budget below. |
+| **PUT** | `/v1/agents/:id/connections/:connId` | Give the agent the tools of a connection: read actions only, or all actions with `{write: true}`. |
+| **POST** | `/v1/routine-actions` | mTLS, agent-worker only: carry out a routine change an agent asked for. Not reachable with a user token. |
+| **GET** | `/v1/agents/{id}/threads` | The caller's 1:1 threads with the agent, most recent activity first (`limit`, `include_archived`). |
+| **GET** | `/v1/me/preferences` | The theme: `{theme}` is `auto`, `light` or `dark`. |
+| **PUT** | `/v1/me/preferences` | Set the theme: `{theme}`. |
+| **PUT** | `/v1/agents/:id/computer/package-settings` | Set `{autoReinstall}`: reinstall approved packages without asking. |
 | **GET** | `/v1/admin/users` | Admin only (403 otherwise): list pending sign-ups |
 | **POST** | `/v1/admin/users/:id/approve` | Admin only: approve a sign-up |
 | **POST** | `/v1/admin/users/:id/reject` | Admin only: reject a sign-up |
-| **GET** | `/v1/computer` |  |
-| **POST** | `/v1/computer/restart` |  |
-| **GET** | `/v1/computer/packages` |  |
-| **POST** | `/v1/computer/packages/offers/:offerId` |  |
-| **DELETE** | `/v1/computer/packages/:name` |  |
-| **PUT** | `/v1/computer/package-settings` |  |
-| **PUT** | `/v1/model-providers/:provider/auth-mode` |  |
+| **GET** | `/v1/computer` | The shared computer: whether it exists, its state and version, the agents on it, whether programs run and which agents have root. |
+| **POST** | `/v1/computer/restart` | Restart the shared computer. Body `{confirm_stop_programs?, reset_system_disk?}`; returns `{vm_id, state, version}`. |
+| **GET** | `/v1/computer/packages` | Approved packages and the open reinstall offer of the shared computer. |
+| **POST** | `/v1/computer/packages/offers/:offerId` | Answer a reinstall offer of the shared computer: `{reinstall, forget}`. 202 `{status}`. |
+| **DELETE** | `/v1/computer/packages/:name` | Forget an approved package of the shared computer. 204. |
+| **PUT** | `/v1/computer/package-settings` | Set `{autoReinstall}` for the shared computer. |
+| **PUT** | `/v1/model-providers/:provider/auth-mode` | Choose which stored sign-in a provider uses: `{authMode}`. 200 with the provider. |
 | **GET** | `/v1/tasks/:id/sub-agents` | List sub-agents for a task (client: apps/web-app/src/subAgentsApi.ts; response: packages/api-contract/src/sub-agents.ts) |
-| **POST** | `/v1/tasks:cancel` |  |
-| **GET** | `/v1/computer/wakes` |  |
-| **POST** | `/v1/computer/wakes/:wakeId/cancel` |  |
+| **POST** | `/v1/tasks:cancel` | Ask to cancel tasks: `{task_ids}`. 202 `{task_ids}`; 404 when one is not the caller's. |
+| **GET** | `/v1/computer/wakes` | The caller's pending computer wakes. See Computer wakes below. |
+| **POST** | `/v1/computer/wakes/:wakeId/cancel` | Cancel a pending wake. 204; 404 `wake_not_found`. |
 | **GET** | `/v1/me/setups` | List the built-in setups (flag-listed ones only while NATIVE_DEVELOPMENT is on) and the user's saved setups, each with what it adds over the user's new-agent tool defaults |
 | **POST** | `/v1/me/setups` | Save an agent's current tools, enabled agent-level skills and sub-agent setting as a setup (max 20 per user) |
 | **DELETE** | `/v1/me/setups/:key` | Delete a saved setup; agents that applied it keep their recorded additions |
@@ -176,10 +163,10 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/plans/:id/approve` | The user approves a plan marked risky, for the version they were shown |
 | **POST** | `/v1/plans/:id/risk/clear` | The user says a declared risk flag does not apply; with no flag left the plan needs no approval |
 | **POST** | `/v1/plans/:id/findings/:fid/acknowledge` | The user acknowledges a blocking review finding the lead closed with a reason, so the plan may ship |
-| **POST** | `/v1/plans/:id/checks/decision` |  |
-| **PUT** | `/v1/plans/:id/checks/setting` |  |
-| **PATCH** | `/v1/plans/:id/checks/:checkId` |  |
-| **DELETE** | `/v1/plans/:id/checks/:checkId` |  |
+| **POST** | `/v1/plans/:id/checks/decision` | Approve or reject proposed check commands by hash: `{approve, reject}`. |
+| **PUT** | `/v1/plans/:id/checks/setting` | Set `{no_checks}` for the repository of the plan. |
+| **PATCH** | `/v1/plans/:id/checks/:checkId` | Change an approved check: `{enabled?, paths?}`. |
+| **DELETE** | `/v1/plans/:id/checks/:checkId` | Remove an approved check. |
 | **GET** | `/v1/me/retrieval` | The user's retrieval status: embedding choice, the deployment's and the effective embedding model, indexed counts per source, pending and embedded (404 while NATIVE_DEVELOPMENT is off) |
 | **PUT** | `/v1/me/retrieval` | Set the user's embedding choice under a version check: off (the default), the deployment's model, or an own provider and model; keyword search needs no model |
 | **GET** | `/v1/agents/:id/pins` | The documents pinned to the agent, with the characters used and the cap |
@@ -214,6 +201,154 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/admin/feedback` | Admin only: every user's feedback reports, newest first, paged |
 | **POST** | `/v1/rooms/:id/pauses` | Pause a room for the user (appends room.paused) |
 <!-- generated:end comp:platform-api -->
+
+## More Platform API routes
+
+These rows are written by hand from the handlers in `services/platform-api/src`. The canvas does not have them.
+
+### Agents
+
+| Method | Path | Description |
+|---|---|---|
+| **POST** | `/v1/agents` | Create an agent. 201. |
+| **PATCH** | `/v1/agents/:id` | Change the title, description or instructions under `expected_version`. |
+| **DELETE** | `/v1/agents/:id` | Archive an agent (optional `expected_version` query). 204; 409 for the default agent or a stale version. |
+| **DELETE** | `/v1/agents/:id/permanent` | Delete an archived agent for good, with its memories, pins and owned rows. 204; 409 `not_archived`. |
+| **POST** | `/v1/agents:bootstrap` | Create the first agent of a new user, once. 200 `{status, agentId}` with `status` `created` or `done`; 503 `agent_admin_unavailable`; 502 `bootstrap_failed`. |
+| **GET** | `/v1/agents/:id/tools` | The agent's tool grants and definition version. A missing or revoked tool has `available: false`. |
+| **GET** | `/v1/agents/:id/delegates` | The agents this agent may delegate to. |
+| **PUT** | `/v1/agents/:id/notifications` | Set an agent's quiet hours, time zone and batch window under a version check. |
+| **GET** | `/v1/agents/:id/approvals` | The agent's approvals, paged (`status`, `pageToken`, `limit`). `status` is `pending`, `approved`, `denied`, `expired` or `consumed`. |
+| **GET** | `/v1/agents/:id/memories` | The agent's memories, paged (`limit` at most 100). |
+| **POST** | `/v1/agents/:id/memories` | Add a memory: `{kind, content}`. 201; 409 `memory_limit_reached`. |
+| **PATCH** | `/v1/agents/:id/memories/:memoryId` | Change the kind or content under `expected_version`. 409 `version_conflict`. |
+| **DELETE** | `/v1/agents/:id/memories/:memoryId` | Delete a memory. 204. |
+
+### Agent computers
+
+| Method | Path | Description |
+|---|---|---|
+| **GET** | `/v1/agents/:id/computer` | State of the agent's computer, who holds the input (`lock_version`, `control_requested`) and whether computers are available. |
+| **POST** | `/v1/agents/:id/computer/view-ticket` | A single-use ticket for the live view, valid 60 seconds. Starts the computer if needed. 409 `computer_not_ready`. |
+| **POST** | `/v1/agents/:id/computer/control` | Take over or hand back the input: `{action: "take_over"\|"hand_back", lock_version, viewer_id?}`. |
+| **GET** | `/v1/agents/:id/computer/settings` | Computer settings of the agent: own or shared computer, root and size. |
+| **PUT** | `/v1/agents/:id/computer/settings` | Change them under `expected_version`; applies on the next wake. 409 `version_conflict`; allowing root can need a fresh step-up (403 `step_up_required`). |
+| **POST** | `/v1/agents/:id/computer/restart` | Restart the computer: `{confirm_stop_programs, reset_system_disk?}`. |
+
+### Rooms
+
+| Method | Path | Description |
+|---|---|---|
+| **GET** | `/v1/rooms` | The caller's rooms, paged (`limit`, `pageToken`). |
+| **POST** | `/v1/rooms` | Create a room: `{title, agent_ids, lead_agent_id?, wake?}`. 201. |
+| **GET** | `/v1/rooms/:id` | One room with its members and `active_pause`. |
+| **PATCH** | `/v1/rooms/:id` | Change the title, the lead or `archived` under `expected_version`. 409 `version_conflict`. |
+| **DELETE** | `/v1/rooms/:id` | Delete an archived room. 204; 409 `not_archived`. |
+| **PUT** | `/v1/rooms/:id/members/:agentId` | Add an agent (201) or change its wake setting (200). At most 8 agents: 409 `member_limit`. |
+| **DELETE** | `/v1/rooms/:id/members/:agentId` | Remove an agent from the room. 204. |
+
+### Tasks, threads and routines
+
+| Method | Path | Description |
+|---|---|---|
+| **GET** | `/v1/tasks/:id/status` | What a task is doing now: `state` is `running`, `queued`, `awaiting_approval` or `finished`, with the current step, the step counts and an open approval or question. |
+| **POST** | `/v1/questions/:id/answer` | Answer an agent's question. 409 `already_answered`. |
+| **GET** | `/v1/threads/:id/decisions` | Decision records of the thread, oldest first, at most 50. |
+| **GET** | `/v1/routines/:rid/runs` | Runs of a routine, newest first, including skipped runs (`limit` 1 to 200, default 50; `after`). |
+
+### Skills and secrets
+
+| Method | Path | Description |
+|---|---|---|
+| **POST** | `/v1/me/skills/:key/rollback` | Restore a saved version: `{version}`. This adds a new version. 409 `skill_gone`. |
+| **POST** | `/v1/me/skills/:key/widen` | Make a skill that belongs to one agent available to all of the user's agents. 204. |
+| **GET** | `/v1/me/skill-proposals` | Skills that agents proposed, newest first (`status` is `pending`, the default, or `all`). |
+| **GET** | `/v1/me/skill-proposals/:id` | One proposal. |
+| **POST** | `/v1/me/skill-proposals/:id/accept` | Accept a proposal, optionally with a changed `name`, `description` or `instructions`. |
+| **POST** | `/v1/me/skill-proposals/:id/reject` | Reject a proposal. |
+| **GET** | `/v1/secrets/:id/unattended-activity` | Unattended uses of a secret and changes to that setting, paged (`limit` 1 to 50, default 20; `before`). Returns `{rows, next}`. |
+
+### Connectors and connections
+
+| Method | Path | Description |
+|---|---|---|
+| **GET** | `/v1/connectors` | The caller's connected MCP servers and their tools. |
+| **POST** | `/v1/connectors/custom/preview` | Read the tools of an MCP server before connecting: `{url, credential_handle?, api_key?, name?, header?, scheme?}`. Returns the tools and `schema_hash`. With `api_key` it also creates a connection. |
+| **POST** | `/v1/connectors/custom` | Register the previewed server: `{url, prefix, credential_handle, expected_schema_hash, risk_classes, connection_id?}`. 201. |
+| **GET** | `/v1/connectors/listed` | The connectors shipped with magnet, with their scopes and tools. |
+| **POST** | `/v1/connectors/listed/start` | Start the sign-in for a listed connector: `{listed_id}`. Returns `{authorize_url, connection_id}`. |
+| **POST** | `/v1/connectors/listed/complete` | Finish the sign-in: `{state, code}`. Returns `{connection_id, write}`. |
+| **POST** | `/v1/connectors/listed/enable-write` | Start a sign-in with write scopes: `{connection_id}`. Returns `{authorize_url}`. |
+| **POST** | `/v1/connections` | Connect an MCP server with an API key. 201. |
+| **DELETE** | `/v1/connections/:id` | Disconnect: stop the server, remove the credential and revoke the connection. 204. A failed step answers `disconnect_incomplete`; retry. |
+| **GET** | `/v1/connections/:id/changes` | Tool changes of a connection that wait for review. 409 `listed_connection_not_reviewable` for a listed connector. |
+| **POST** | `/v1/connections/:id/changes/approve` | Approve the reviewed changes: `{expected_schema_hash, risk_classes}`. 409 `schema_changed_since_review`. |
+
+### Destination gate
+
+| Method | Path | Description |
+|---|---|---|
+| **PUT** | `/v1/gate/skip-all` | Set the user's skip-all switch: `{enabled}`. |
+| **PUT** | `/v1/gate/agents/:id/override` | Set the gate override of one agent: `{enabled}`. |
+| **PUT** | `/v1/gate/agents/:id/skip-all` | Set skip-all for one agent: `{enabled}`. |
+| **GET** | `/v1/gate/allowlist` | The allowed hosts. |
+| **POST** | `/v1/gate/allowlist` | Allow a host for all agents or one: `{host, agentId?}`. |
+| **DELETE** | `/v1/gate/allowlist/:id` | Remove an allowed host. |
+| **GET** | `/v1/gate/bundles` | The named groups of hosts. |
+| **POST** | `/v1/gate/bundles` | Create a bundle: `{name, hosts}`. |
+| **POST** | `/v1/gate/bundles/from-template` | Create a bundle from a built-in template: `{template}`. 400 `unknown_template`. |
+| **PUT** | `/v1/gate/bundles/:id` | Change a bundle. |
+| **DELETE** | `/v1/gate/bundles/:id` | Delete a bundle. |
+| **PUT** | `/v1/gate/bundles/:id/allowed` | Allow or stop allowing the hosts of a bundle: `{allowed}`. |
+| **POST** | `/v1/gate/run-grants` | Allow hosts for the run of one task only: `{taskId, hosts}`. |
+| **GET** | `/v1/gate/tasks/:id/run` | The run of a task: `{runId, agentId, open}`. |
+| **GET** | `/v1/gate/outbound` | Per agent, the tools that can reach outside hosts. |
+| **GET** | `/v1/gate/pr-approval` | Pull-request approval settings `{open_pr, merge_pr}`. 404 while `NATIVE_DEVELOPMENT` is off. |
+| **PUT** | `/v1/gate/pr-approval` | Set them. `open_pr` is `ask` or `auto`, `merge_pr` only `ask`; `null` clears a value. |
+| **POST** | `/v1/plans/:id/gate/acknowledge` | See Ship gate below. |
+| **GET** | `/v1/agents/:id/dev-gate` | See Ship gate below. |
+| **PUT** | `/v1/agents/:id/dev-gate` | See Ship gate below. |
+
+### Brain
+
+| Method | Path | Description |
+|---|---|---|
+| **GET** | `/v1/me/brain/lessons` | Lessons in groups (`group_by` is `tool`, the default, or `program`; `include_archived`). |
+| **GET** | `/v1/me/brain/lessons/:id` | One lesson and the tasks behind it. |
+| **PATCH** | `/v1/me/brain/lessons/:id` | Replace the lesson text with the user's own: `{user_text, expected_version}`. This also pins it. 409 `version_conflict`. |
+| **DELETE** | `/v1/me/brain/lessons/:id` | Delete a lesson. 204. |
+| **POST** | `/v1/me/brain/lessons/:id/pin` | Pin a lesson, or unpin it with `{pinned: false}`. |
+| **POST** | `/v1/me/brain/groups/:kind/:name/pause` | Pause learning for a tool or program. A second call resumes it. Returns `{paused}`. |
+| **POST** | `/v1/me/brain/groups/:kind/:name/delete` | Delete all lessons of a tool or program. Returns `{paused}`. |
+| **GET** | `/v1/me/brain/mode` | The user's brain mode: `off`, `shadow` or `on`. |
+| **PUT** | `/v1/me/brain/mode` | Set it: `{mode}`. |
+| **GET** | `/v1/agents/:id/brain/mode` | The brain mode of one agent. |
+| **PUT** | `/v1/agents/:id/brain/mode` | Set it: `{mode}`. |
+| **POST** | `/v1/me/brain/start-over` | Delete what was learned and start again: `{confirm_clear_deleted}`. 204. |
+| **GET** | `/v1/me/brain/stats` | Lesson counts by state and how well lessons worked. |
+| **GET** | `/v1/me/brain/thresholds` | The tuned thresholds with floor, ceiling, default and lock. |
+| **GET** | `/v1/me/brain/thresholds/changes` | History of threshold changes (`limit`). |
+| **POST** | `/v1/me/brain/thresholds/:name/lock` | Lock a threshold at its current value or at `{value}`. |
+| **POST** | `/v1/me/brain/thresholds/:name/unlock` | Let the brain tune the threshold again. |
+
+### Models
+
+| Method | Path | Description |
+|---|---|---|
+| **GET** | `/v1/me/model-routing` | Model tiers (`fast`, `balanced`, `deep`), the decider and `allow_stronger`. |
+| **PUT** | `/v1/me/model-routing` | Set them under `expected_version`. |
+| **GET** | `/v1/embedding-models` | The embedding models the user can choose. |
+| **GET** | `/v1/decision-providers` | Whether the `typesafe` and `openrouter` decision providers have an API key. |
+| **PUT** | `/v1/decision-providers/typesafe/api-key` | Store the Typesafe API key: `{apiKey}`. |
+| **DELETE** | `/v1/decision-providers/typesafe/api-key` | Remove the Typesafe API key. |
+| **GET** | `/v1/decision-models` | The models that can act as decider. |
+
+### Admin
+
+| Method | Path | Description |
+|---|---|---|
+| **GET** | `/v1/admin/decisions` | Admin only: sign-up decisions, at most 50 per page. |
+| **PUT** | `/v1/admin/license` | Admin only: save the license key. 409 `key_from_environment` when the server sets it. |
 
 ### Thread history pages (`GET /v1/threads/:id/events`)
 
@@ -258,7 +393,7 @@ All three routes exist only while `NATIVE_DEVELOPMENT` is on (off: `404 not_foun
 
 Both routes act for the signed-in user only; no user id is read from the request. Neither wakes the VM.
 
-- `GET /v1/computer/wakes?agent_id=<ULID>`: the caller's pending wakes, soonest deadline first, at most 50 (`MAX_LISTED_WAKES`; there is no cursor). `agent_id` is optional and limits the list to one agent. Answers `200 {wakes: [{id, agent_id, kind, program_name, note, deadline_at, created_at}]}`; `note` is the agent's untrusted plain text.
+- `GET /v1/computer/wakes?agent_id=<ULID>`: the caller's pending wakes, soonest deadline first, at most 50 (`MAX_LISTED_WAKES`; there is no cursor). `agent_id` is optional and limits the list to one agent. Answers `200 {wakes: [{id, agent_id, kind, program_name, note, deadline_at, created_at, hold}]}`; `hold` is null, or the task that holds the wake back; `note` is the agent's untrusted plain text.
 - `POST /v1/computer/wakes/:wakeId/cancel`: cancels one pending wake. Answers `204` with no body.
 
 Errors: `400 invalid_id` (`agent_id` or `wakeId` is not a ULID), `404 wake_not_found` (cancel only: the caller has no such pending wake), `503 computer_unavailable` (no computer available), `502`/`503` for an upstream Computer Runtime failure.
