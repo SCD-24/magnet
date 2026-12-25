@@ -53,7 +53,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/approvals` | List the caller's approvals, paged (filters: threadId, status, after, limit); RLS-scoped to the user |
 | **GET** | `/v1/channel-identities` | List the user's linked channel identities |
 | **POST** | `/v1/channel-links/preview` | Preview the identity behind a link code |
-| **POST** | `/v1/channel-links/confirm` | Confirm a link code (step-up required) |
+| **POST** | `/v1/channel-links/confirm` | Confirm a link code (needs a fresh step-up; 401 `step_up_required`) |
 | **DELETE** | `/v1/channel-identities/:id` | Unlink a channel identity |
 | **POST** | `/v1/channel-identities/:id/default` | Set the default notification destination |
 | **GET** | `/v1/agents/:id/notification-prefs` | Get an agent's quiet hours and batch window |
@@ -76,10 +76,10 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **POST** | `/v1/agents/:id/routines` | Create a routine (CreateRoutine) → 201 Routine; 400 with field names; 409 routine_limit over 20 per agent. |
 | **PATCH** | `/v1/routines/:rid` | Update a routine (UpdateRoutine + expected_version) → 200 Routine (with `spec_hash`); 409 on a stale version; 404 for another user's routine. |
 | **DELETE** | `/v1/routines/:rid` | Delete a routine → 204; 404 for another user's routine. |
-| **GET** | `/v1/routines/:rid/grant` | The routine's active grant (RoutineGrant) plus `state` (`active`, `expired` or `spec_changed`; `spec_changed` wins when both apply) and `now`, the server clock; 404 `no_grant` when none (#860). `created_at`, `expires_at` and `now` are **epoch seconds** (integers), not ISO strings like a routine's `created_at`. `state` is for display only: nothing enforces a grant yet. |
-| **PUT** | `/v1/routines/:rid/grant` | Issue a grant `{spec_hash, commands, hosts, limits, ttl_s}` → 201. Needs a fresh step-up (403 `step_up_required`). The server sets `created_at` and `expires_at` (epoch seconds; `ttl_s` is seconds, 1 to 2592000); `spec_hash` is the one a routine response carries; 409 `spec_changed`; 400 on any other field or a grant outside the contract, with `fields` naming the entry (`commands.1.action`) and why (e.g. root is never granted, the real desktop is never granted). Revokes the active grant. Stored only: nothing enforces it yet. |
+| **GET** | `/v1/routines/:rid/grant` | The routine's active grant (RoutineGrant) plus `state` (`active`, `expired` or `spec_changed`; `spec_changed` wins when both apply) and `now`, the server clock; 404 `no_grant` when none (#860). `created_at`, `expires_at` and `now` are **epoch seconds** (integers), not ISO strings like a routine's `created_at`. `state` is for display only. The Policy Guard enforces a grant only with `ROUTINE_GRANT_MODE=enforce`; the shipped default, `shadow`, only logs. |
+| **PUT** | `/v1/routines/:rid/grant` | Issue a grant `{spec_hash, commands, hosts, limits, ttl_s}` → 201. Needs a fresh step-up (403 `step_up_required`). The server sets `created_at` and `expires_at` (epoch seconds; `ttl_s` is seconds, 1 to 2592000); `spec_hash` is the one a routine response carries; 409 `spec_changed`; 400 on any other field or a grant outside the contract, with `fields` naming the entry (`commands.1.action`) and why (e.g. root is never granted, the real desktop is never granted). Revokes the active grant. The Policy Guard enforces it only with `ROUTINE_GRANT_MODE=enforce`; the shipped default, `shadow`, only logs. |
 | **DELETE** | `/v1/routines/:rid/grant` | Revoke the active grant → 204; 404 `no_grant`. |
-| **POST** | `/v1/account/erasure` | File an account erasure request (#1430 E2): needs a fresh step-up (403 `step_up_required`); no body field is accepted (400). 202 `{id, grace_until}` (14 days from the database clock); 409 `erasure_pending` with `grace_until` while one is open; 429 `rate_limited` with `Retry-After` over 5 an hour; 503 `erasure_unavailable`. Nothing is deleted or disabled yet. |
+| **POST** | `/v1/account/erasure` | File an account erasure request (#1430 E2): needs a fresh step-up (403 `step_up_required`); no body field is accepted (400). 202 `{id, grace_until}` (14 days from the database clock); 409 `erasure_pending` with `grace_until` while one is open; 429 `rate_limited` with `Retry-After` over 5 an hour; 503 `erasure_unavailable`. No data is deleted yet, but the account is blocked while the request is open: every authenticated route except GET and DELETE on this path answers 403 `account_erasure_pending` (a second POST too; the 409 shows only in a race, or for up to 30 s where another instance still has the account cached). Open tasks are cancelled and the agents' computers are put to sleep. |
 | **DELETE** | `/v1/account/erasure` | Cancel the pending request (fresh step-up) → 200 `{id, state}`; 404 `no_pending_request`. |
 | **GET** | `/v1/account/erasure` | The latest request `{id, state, requested_at, grace_until, cancelled_at}`, or `{state: "none"}`. |
 | **POST** | `/v1/rooms/{roomId}/pauses/{correlationId}/resume` | End a room pause and wake the agents it held. See Room pauses below. |
@@ -112,7 +112,7 @@ The `uploads/` prefix is reserved: `PUT /v1/shared-files/uploads/...` and `POST 
 | **GET** | `/v1/secrets/where` | For each of the caller's set secrets, the computers it reaches (`shared` or `own`) and its state on each (`attached`, `withheld_shared_computer`, `needs_window`), by the egress proxy's rule (a secret ticked for agents is `needs_window` on the shared computer, root or not; an ask-each-time secret is `needs_window` on an own computer too; `withheld_shared_computer` is no longer sent, and `rootNow`/`rootBefore` only drive the warning); 502/503 when the placement or the registry cannot answer |
 | **POST** | `/v1/secrets` | Create a secret; scheme `headers` takes `injections` and `values` instead of `value` |
 | **PUT** | `/v1/secrets/:id/value` | Set a secret's `value`, or the `values` of a `headers` secret (one per stored header, in order) |
-| **PATCH** | `/v1/secrets/:id/routing` | Change a secret's routing: body (strict, at least one of) `pathPrefixes`, `agentIds`, `unscopedDefault`, `respectExistingAuth`, `askEachTime`, `allowUnattended` (default false: lets an unattended routine use the secret without a window). Turning `askEachTime` off or `allowUnattended` on needs a fresh step-up, else 403 `step_up_required`. `allowUnattended` and `askEachTime` cannot both be on: 400 from the request check, 409 `unattended_exclusive` against the stored row. 409 `secret_revoked` for a revoked secret |
+| **PATCH** | `/v1/secrets/:id/routing` | Change a secret's routing: body (strict, at least one of) `pathPrefixes`, `agentIds`, `unscopedDefault`, `respectExistingAuth`, `askEachTime`, `allowUnattended` (default false: lets an unattended routine run open a secret window for `exec` with `with_secret`). Turning `askEachTime` off or `allowUnattended` on needs a fresh step-up, else 403 `step_up_required`. `allowUnattended` and `askEachTime` cannot both be on: 400 from the request check, 409 `unattended_exclusive` against the stored row. 409 `secret_revoked` for a revoked secret |
 | **GET** | `/v1/secrets/:id/public-values` | The non-secret header values of the caller's set `headers` secret; empty when pending or another scheme |
 | **DELETE** | `/v1/secrets/:id` | Revoke a secret. The row stays, with status `revoked`. 204. |
 | **POST** | `/v1/shared-files:upload` | Upload a chat attachment. See Chat attachment upload above. |
@@ -288,23 +288,23 @@ These rows are written by hand from the handlers in `services/platform-api/src`.
 
 | Method | Path | Description |
 |---|---|---|
-| **PUT** | `/v1/gate/skip-all` | Set the user's skip-all switch: `{enabled}`. |
-| **PUT** | `/v1/gate/agents/:id/override` | Set the gate override of one agent: `{enabled}`. |
-| **PUT** | `/v1/gate/agents/:id/skip-all` | Set skip-all for one agent: `{enabled}`. |
+| **PUT** | `/v1/gate/skip-all` | Set the user's skip-all switch: `{enabled}`. Turning it on needs a fresh step-up (403 `step_up_required`). |
+| **PUT** | `/v1/gate/agents/:id/override` | Set the gate override of one agent: `{enabled}`. Turning it on needs a fresh step-up (403 `step_up_required`). |
+| **PUT** | `/v1/gate/agents/:id/skip-all` | Set skip-all for one agent: `{enabled}`. Turning it on needs a fresh step-up (403 `step_up_required`). |
 | **GET** | `/v1/gate/allowlist` | The allowed hosts. |
-| **POST** | `/v1/gate/allowlist` | Allow a host for all agents or one: `{host, agentId?}`. |
+| **POST** | `/v1/gate/allowlist` | Allow a host for all agents or one: `{host, agentId?}`. Without `agentId` it needs a fresh step-up (403 `step_up_required`). |
 | **DELETE** | `/v1/gate/allowlist/:id` | Remove an allowed host. |
 | **GET** | `/v1/gate/bundles` | The named groups of hosts. |
 | **POST** | `/v1/gate/bundles` | Create a bundle: `{name, hosts}`. |
 | **POST** | `/v1/gate/bundles/from-template` | Create a bundle from a built-in template: `{template}`. 400 `unknown_template`. |
-| **PUT** | `/v1/gate/bundles/:id` | Change a bundle. |
+| **PUT** | `/v1/gate/bundles/:id` | Change a bundle. Adding hosts to an allowed bundle needs a fresh step-up (403 `step_up_required`). |
 | **DELETE** | `/v1/gate/bundles/:id` | Delete a bundle. |
-| **PUT** | `/v1/gate/bundles/:id/allowed` | Allow or stop allowing the hosts of a bundle: `{allowed}`. |
+| **PUT** | `/v1/gate/bundles/:id/allowed` | Allow or stop allowing the hosts of a bundle: `{allowed}`. Allowing needs a fresh step-up (403 `step_up_required`). |
 | **POST** | `/v1/gate/run-grants` | Allow hosts for the run of one task only: `{taskId, hosts}`. |
 | **GET** | `/v1/gate/tasks/:id/run` | The run of a task: `{runId, agentId, open}`. |
 | **GET** | `/v1/gate/outbound` | Per agent, the tools that can reach outside hosts. |
 | **GET** | `/v1/gate/pr-approval` | Pull-request approval settings `{open_pr, merge_pr}`. 404 while `NATIVE_DEVELOPMENT` is off. |
-| **PUT** | `/v1/gate/pr-approval` | Set them. `open_pr` is `ask` or `auto`, `merge_pr` only `ask`; `null` clears a value. |
+| **PUT** | `/v1/gate/pr-approval` | Set them. `open_pr` is `ask` or `auto`, `merge_pr` only `ask`; `null` clears a value. Setting `open_pr` to `auto` needs a fresh step-up (403 `step_up_required`). |
 | **POST** | `/v1/plans/:id/gate/acknowledge` | See Ship gate below. |
 | **GET** | `/v1/agents/:id/dev-gate` | See Ship gate below. |
 | **PUT** | `/v1/agents/:id/dev-gate` | See Ship gate below. |
@@ -377,7 +377,7 @@ Besides `after` / `limit` (forward paging, `{events, nextAfter}`), the route rea
 
  `check_setup` and the answer of the checks routes carry `health`: the slowest tests, the flaky tests (a test name that failed in one run and passed in another run of the same commit), the flaky checks and the checks over their time budget, or `{state:'unavailable'}` when the lists could not be read.
 
-Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody). Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error: "account_pending"}` or `{error: "account_rejected"}` until the account is approved; the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).
+Admin = verified email (`email_verified` strictly `true`) whose lowercased address is in `MAGNET_ADMIN_EMAILS` (comma-separated; empty or unset means nobody by email). On a local install with `MAGNET_FIRST_USER_ADMIN=1` and a plain-http loopback issuer, the first account is an admin too. Others get `403 {error: "forbidden"}`. Every authenticated route answers `403 {error}` with `account_pending`, `account_rejected`, `account_suspended` or `account_erasure_pending` unless the account is approved (GET and DELETE `/v1/account/erasure` stay open while an erasure request is open); the WebSocket streams refuse the same way (events stream: error frame then close 4403; computer stream: HTTP 403 before upgrade).
 
 ### Ship gate (`/v1/plans/:id/gate/acknowledge`, `/v1/agents/:id/dev-gate`)
 

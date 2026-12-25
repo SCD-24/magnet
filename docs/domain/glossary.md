@@ -101,7 +101,7 @@ A fix seen in at least 3 programs, each with its own lesson, offered after an er
 
 A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve read-only actions; Slack and Teams replies can also approve reversible writes.
 
-**Lifecycle:** pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only, and the approval cannot be used again.
+**Lifecycle:** pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only, and the approval cannot be used for another request.
 
 ### Band
 
@@ -410,7 +410,7 @@ A prompt that an agent runs on a schedule or on an event. The result goes to the
 
 ### Routine Grant
 
-What an unattended run of one routine may do: commands, hosts and limits. It is bound to the exact routine text by a hash.
+The commands, hosts and limits the user approved for unattended runs of one routine. It is bound to the exact routine (agent, kind, event filter and prompt) by a hash. Only with `ROUTINE_GRANT_MODE=enforce` does the Policy Guard refuse a command outside it (`exec`, `run_job`, `start_program`; `exec_root` always). The shipped default, `shadow`, only logs what it would refuse; unset means off. The Guard checks the commands, the expiry and the time limit. The hosts and the CPU, memory and process limits are stored but not enforced.
 
 **Structure:** scheduling.routine_grant: spec_hash, commands, hosts, limits, expires_at
 
@@ -418,7 +418,7 @@ What an unattended run of one routine may do: commands, hosts and limits. It is 
 
 ### Secret
 
-A credential the user stored for one host. The Egress Proxy adds it to matching requests. Agents never see the value. `askEachTime` allows it only in a Secret Window. `allowUnattended` lets unattended routine runs use it.
+A credential the user stored for one host. The Egress Proxy adds it to matching requests. Agents never see the value. `askEachTime` requires the user's approval for each use: a Secret Window opened for one command, or one `secrets` send. `allowUnattended` lets an unattended routine run open a Secret Window for it (`exec` with `with_secret`). It is not read where a secret is attached without a window: on an agent's own computer the Egress Proxy adds an attached secret to matching requests, in unattended runs too, unless `askEachTime` is on.
 
 **Structure:** runtime.user_secret: host, path_prefixes, agent_ids, status
 
@@ -426,7 +426,7 @@ A credential the user stored for one host. The Egress Proxy adds it to matching 
 
 ### Secret Window
 
-Permission to use one secret during one command. It has an expiry.
+Permission for one agent to use one secret on one computer, opened for one command. It closes when the command ends and lasts at most 10 minutes. While it is open, anything running as that agent on that computer can use the secret, not only that command.
 
 **Structure:** runtime.secret_window
 

@@ -456,7 +456,7 @@ Tasks, rooms, plans, skills, secrets and settings.
 | `runtime.verify_test` | Single test outcomes in a run. `outcome`: `passed`, `failed`, `skipped`. |
 | `runtime.dev_setting` | Development settings. `scope`: `user`, `agent`, `repo`. See [native development](native-development.md). |
 | `runtime.user_secret` | Name, host and routing of a secret, never its value. `status`: `pending`, `set`, `revoked`. `ask_each_time` and `allow_unattended` limit its use. |
-| `runtime.secret_window` | One open permission to use a secret during one exec. Ids and times only. |
+| `runtime.secret_window` | One permission to use a secret, opened for one exec; while it is open, any process of that agent on that computer can use the secret. Ids and times only. |
 | `runtime.secret_exec_end` | Marks that an exec has ended. Ids and time only. |
 | `runtime.user_secret_host_generation` | Write counter per user and host. The model gateway orders the writes of a host by it. |
 | `runtime.user_secret_host_resync` | Hosts whose secret routes are queued to be written again. |
@@ -485,7 +485,7 @@ Routines next to the `scheduling.trigger` table above.
 | Table | What it holds |
 |---|---|
 | `scheduling.routine` | A scheduled or event routine. `kind`: `schedule`, `event`. `delivery`: `chat`, `room`, `runs`. |
-| `scheduling.routine_grant` | What an unattended run of a routine may do: commands, hosts and limits, bound to a `spec_hash`, with an expiry. |
+| `scheduling.routine_grant` | What an unattended run of a routine may do: commands, hosts and limits, bound to a `spec_hash`, with an expiry. Enforced only with `ROUTINE_GRANT_MODE=enforce`, and then only its commands, expiry and time limit; the shipped default, `shadow`, only logs. |
 | `scheduling.routine_action` | Stored result of a routine change an agent made, so a retry returns the same answer. |
 | `scheduling.suspended_skip` | Trigger events skipped because the account was suspended. |
 
@@ -493,7 +493,13 @@ Routines next to the `scheduling.trigger` table above.
 
 [`packages/db/schema-ownership.yaml`](../../packages/db/schema-ownership.yaml) lists the owner of each schema, the roles that may write each table and the roles each service login may assume. The grants are made in the migrations.
 
-- **Tenant isolation.** Row-level security is enabled and forced on every table except the six below, so it also binds the table owner. The `tenant_isolation` policy compares the owner of a row (`user_id`, `owner_id` or the owner of its agent) with the setting `app.user_id`, which `withUserContext` sets for the transaction. Rows of `tools.tool` without an owner are built-in and visible to every user. `registry.account_status` and `registry.first_admin_claim` have policies of their own instead.
+- **Tenant isolation.** Row-level security is enabled and forced on every table except the six below, so it also binds the table owner. The `tenant_isolation` policy compares the owner of a row (`user_id`, `owner_id`, `id` in `registry.user`, or the owner of its agent) with the setting `app.user_id`, which `withUserContext` sets for the transaction. Rows of `tools.tool` and `tools.tool_version` without an owner are built-in and visible to every user. `registry.account_status` and `registry.first_admin_claim` have policies of their own instead.
+- **Access across tenants.** Some tables have further policies that let one role reach rows of every user. PostgreSQL combines them with `tenant_isolation` by OR; table grants still apply.
+  - Any role with a grant on `registry.handle` (`registry_service`) reads every handle and can delete expired reservations.
+  - `scheduler_service` reads all triggers and routines, and the event types it subscribes to.
+  - `runtime_service` reads selected event types.
+  - `event_log_thread_lookup` reads every event, for thread lookups.
+  - The owner roles `computer_owner`, `memory_owner`, `policy_owner`, `registry_owner`, `runtime_owner` and `tools_owner` read all rows of some tables, for sweeps and lookups. `registry_owner` can also write every row of `registry.user` and `registry.channel_identity`, update running erasure requests past their grace time and insert account decision events; `memory_owner` can also write every row of `memory.index_chunk`, `memory.index_queue`, `memory.index_state` and `memory.retrieval_setting`.
 - **Without row-level security.** `registry.channel_link_code`, `runtime.subscription_cursor`, `runtime.instance`, `runtime.instance_license`, `runtime.instance_lease` and `runtime.usage_report_log`.
 - **No role in the migrations can log in or bypass row-level security.** Each service has its own login, made at deployment, that is a member of the roles below. Agent Worker, Platform API and Memory Engine switch to a role with `SET LOCAL ROLE` where they need it.
 - **Owners.** Each schema belongs to `<schema>_owner`, except `brain`, which belongs to `memory_owner`, and `usage`, which holds only a function and belongs to the role that runs the migrations.
@@ -504,7 +510,7 @@ A role with "functions only" has no direct write on a table. It calls `SECURITY 
 |---|---|---|
 | `magnet_agent_registry` | `registry_service` | Most of `registry`, plus `policy.grant` and `policy.policy_rule` |
 | `magnet_tool_registry` | `tool_registry_service` | All of `tools` |
-| `magnet_policy_guard` | `policy_owner` | All of `policy` |
+| `magnet_policy_guard` | `policy_owner` | All of `policy`, `runtime.secret_window`, `runtime.secret_exec_end`; the login itself also inserts into `event_log.event` |
 | `magnet_runtime` | `runtime_service` | `runtime.task`, `runtime.agent_message`, `runtime.sub_agent`, `runtime.thread_state` and related tables, `event_log.event` |
 | `magnet_task_scheduler` | `scheduler_service` | `scheduling.trigger`, `scheduling.suspended_skip`, `runtime.task`, `runtime.subscription_cursor`, `event_log.event` |
 | `magnet_computer_runtime` | `computer_service` | Most of `computer`, `event_log.event` |
