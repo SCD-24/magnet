@@ -4,6 +4,7 @@ import {
   nextActive,
   openNav,
   type ComboboxProps,
+  type ComboSource,
   type Item,
   type Nav,
   type View,
@@ -15,6 +16,7 @@ interface KeyContext {
   holdEnter: boolean;
   select: (item: Item) => void;
   open: () => void;
+  search: (query: string) => void;
   setNav: (nav: Nav) => void;
 }
 
@@ -51,10 +53,15 @@ function makeHandlers(c: KeyContext) {
     onFocus: c.open,
     onClick: c.open,
     onBlur: () => c.setNav(CLOSED),
-    onChange: (event: ChangeEvent<HTMLInputElement>) =>
-      c.setNav({ open: true, query: event.target.value, active: 0 }),
+    onChange: (event: ChangeEvent<HTMLInputElement>) => c.search(event.target.value),
     onKeyDown: (event: KeyboardEvent<HTMLInputElement>) => handleKey(event, c),
   };
+}
+
+function firstMatch(source: ComboSource, query: string): number {
+  if (query.trim() === '') return 0;
+  const at = source.view(query).flat.findIndex((item) => item.value !== '');
+  return Math.max(at, 0);
 }
 
 export function useCombobox(props: ComboboxProps) {
@@ -69,7 +76,9 @@ export function useCombobox(props: ComboboxProps) {
   const open = (): void => {
     if (!nav.open) setNav(openNav(source, value));
   };
-  const handlers = makeHandlers({ nav, view, holdEnter: dropdown, select, open, setNav });
+  const search = (query: string): void =>
+    setNav({ open: true, query, active: dropdown ? firstMatch(source, query) : 0 });
+  const handlers = makeHandlers({ nav, view, holdEnter: dropdown, select, open, search, setNav });
   return { nav, view, select, handlers };
 }
 

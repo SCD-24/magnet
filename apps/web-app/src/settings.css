@@ -808,6 +808,10 @@
   display: none;
 }
 
+.combobox-dropdown + [role='status']:empty {
+  margin: 0;
+}
+
 @media (pointer: coarse), (max-width: 639px) {
   .combobox-dropdown .model-option {
     align-items: center;

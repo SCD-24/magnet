@@ -15,6 +15,7 @@ function reveal(option: HTMLElement | null): void {
   const box = list.getBoundingClientRect();
   if (row.top < box.top) list.scrollTop -= box.top - row.top;
   else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+  list.scrollIntoView?.({ block: 'nearest' });
 }
 
 export function useDropdownInput({ enabled, nav, activeId, value }: DropdownInput) {

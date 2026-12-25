@@ -226,6 +226,17 @@ describe('DecisionsSection model search', () => {
     expect(fireEvent.keyDown(field('Fast tier'), { key: 'Enter' })).toBe(false);
   });
 
+  it.each([
+    ['o', 'GPT Mini · openai'],
+    ['not set', 'Not set'],
+  ])('starts a search for "%s" on %s', async (text, expected) => {
+    await setup();
+    search('Deep tier', text);
+    expect(shown('Deep tier')[0]).toBe('Not set');
+    fireEvent.keyDown(field('Deep tier'), { key: 'Enter' });
+    expect(field('Deep tier')).toHaveValue(expected);
+  });
+
   it('shows a saved model that is gone, but does not let it be picked again', async () => {
     await setup();
     expect(field('Deep tier')).toHaveValue('opus (not connected)');
