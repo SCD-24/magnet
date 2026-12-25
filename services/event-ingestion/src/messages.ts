@@ -22,7 +22,7 @@ import { z } from 'zod';
 import type { ZodType } from 'zod';
 import { ulid } from 'ulid';
 
-export { MAX_MENTIONS, extractMentions } from '@magnet/api-contract';
+export { extractMentions } from '@magnet/api-contract';
 
 export const MAX_BODY_BYTES = 65_536;
 

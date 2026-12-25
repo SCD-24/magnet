@@ -1,4 +1,4 @@
-#![allow(clippy::too_many_lines, clippy::result_large_err)]
+#![allow(clippy::too_many_lines)]
 
 #[path = "image_input/desktop_programs.rs"]
 mod desktop_programs;

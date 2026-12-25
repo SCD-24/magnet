@@ -1,5 +1,3 @@
-#![allow(clippy::missing_panics_doc)]
-
 use std::collections::HashMap;
 use std::fmt;
 use std::process::Stdio;

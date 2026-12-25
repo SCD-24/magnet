@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 mod account_gate;
 mod action_token;
 mod allowlist;

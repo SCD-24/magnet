@@ -1,14 +1,5 @@
 import type { BrainLesson } from '@magnet/api-contract';
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useRef,
-  useState,
-  type FormEvent,
-  type RefObject,
-} from 'react';
-import { ApiError } from '../api';
+import { createContext, useEffect, useRef, useState, type FormEvent, type RefObject } from 'react';
 
 export const LESSON_TEXT_MAX = 1000;
 const EDIT_ROWS = 4;
@@ -16,17 +7,8 @@ const EDIT_ROWS = 4;
 export const CONFLICT_TEXT = 'This lesson changed elsewhere. Reload to see the latest version.';
 export const FAILED_TEXT = 'Could not save the change. Try again.';
 
-export interface LessonCardProps {
-  lesson: BrainLesson;
-  onPin: (pinned: boolean) => Promise<void>;
-  onEdit: (text: string) => Promise<void>;
-  onDelete: () => void;
-  onReload: () => void;
-}
-
 export const FocusLessonContext = createContext<string | null>(null);
 
-type View = 'idle' | 'pin' | 'edit';
 type Problem = 'none' | 'conflict' | 'failed';
 
 const day = (iso: string): string => iso.split('T')[0] ?? iso;
@@ -39,39 +21,8 @@ export function evidenceText(lesson: BrainLesson): string {
     : 'No clean evidence yet.';
 }
 
-function useAction(setView: (view: View) => void) {
-  const [problem, setProblem] = useState<Problem>('none');
-  const [busy, setBusy] = useState(false);
-  const attempt = async (run: () => Promise<void>, next: View): Promise<void> => {
-    setBusy(true);
-    setProblem('none');
-    try {
-      await run();
-      setView(next);
-    } catch (error) {
-      const conflict = error instanceof ApiError && error.reason === 'version_conflict';
-      setProblem(conflict ? 'conflict' : 'failed');
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { problem, setProblem, busy, attempt };
-}
-
 function useFocusOnMount(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => ref.current?.focus(), [ref]);
-}
-
-function useFocusWhenAsked(lessonId: string, heading: RefObject<HTMLElement | null>): void {
-  const asked = useContext(FocusLessonContext) === lessonId;
-  useEffect(() => {
-    if (!asked || !heading.current) return;
-    heading.current.focus();
-    (heading.current.scrollIntoView as ((arg?: ScrollIntoViewOptions) => void) | undefined)?.call(
-      heading.current,
-      { block: 'center' },
-    );
-  }, [asked, heading]);
 }
 
 interface PinConfirmProps {
@@ -169,16 +120,6 @@ export function EditForm({ lesson, busy, onSave, onCancel }: EditFormProps) {
   );
 }
 
-function Facts({ lesson }: { lesson: BrainLesson }) {
-  const used = lesson.last_used === null ? 'never' : day(lesson.last_used);
-  return (
-    <p className="system-description">
-      Worked {lesson.worked}, failed {lesson.failed}, seen in {lesson.tasks_seen} tasks. Last used:{' '}
-      {used}.
-    </p>
-  );
-}
-
 export function ProblemNote({ problem, onReload }: { problem: Problem; onReload: () => void }) {
   return (
     <div role="alert" className="field-error">
@@ -192,127 +133,5 @@ export function ProblemNote({ problem, onReload }: { problem: Problem; onReload:
       )}
       {problem === 'failed' && <p>{FAILED_TEXT}</p>}
     </div>
-  );
-}
-
-interface ActionsProps {
-  lesson: BrainLesson;
-  busy: boolean;
-  onPin: () => void;
-  onEdit: () => void;
-  onDelete: () => void;
-}
-
-function Actions({ lesson, busy, onPin, onEdit, onDelete }: ActionsProps) {
-  return (
-    <div className="app-actions">
-      <button type="button" className="button button-sm" disabled={busy} onClick={onPin}>
-        {lesson.pinned ? 'Unpin' : 'Pin'}
-      </button>
-      <button type="button" className="button button-sm" onClick={onEdit}>
-        Edit
-      </button>
-      <button type="button" className="button button-sm" onClick={onDelete}>
-        Delete
-      </button>
-    </div>
-  );
-}
-
-function useRefocusOnClose(view: View, root: RefObject<HTMLElement | null>): void {
-  const before = useRef(view);
-  useEffect(() => {
-    if (before.current !== 'idle' && view === 'idle')
-      root.current?.querySelector('button')?.focus();
-    before.current = view;
-  }, [view, root]);
-}
-
-interface ViewProps extends LessonCardProps {
-  view: View;
-  busy: boolean;
-  setView: (view: View) => void;
-  attempt: (run: () => Promise<void>) => void;
-  close: () => void;
-}
-
-function IdleActions(props: ViewProps) {
-  const { lesson, busy, setView, attempt } = props;
-  const pin = (): void => (lesson.pinned ? attempt(() => props.onPin(false)) : setView('pin'));
-  return (
-    <Actions
-      lesson={lesson}
-      busy={busy}
-      onPin={pin}
-      onEdit={() => setView('edit')}
-      onDelete={props.onDelete}
-    />
-  );
-}
-
-function ActiveView(props: ViewProps) {
-  const { lesson, view, busy, attempt, close } = props;
-  if (view === 'pin') {
-    return (
-      <PinConfirm
-        lesson={lesson}
-        busy={busy}
-        onConfirm={() => attempt(() => props.onPin(true))}
-        onCancel={close}
-      />
-    );
-  }
-  if (view === 'edit') {
-    return (
-      <EditForm
-        lesson={lesson}
-        busy={busy}
-        onSave={(text) => attempt(() => props.onEdit(text))}
-        onCancel={close}
-      />
-    );
-  }
-  return <IdleActions {...props} />;
-}
-
-function CardViews(props: LessonCardProps) {
-  const [view, setView] = useState<View>('idle');
-  const { problem, setProblem, busy, attempt } = useAction(setView);
-  const root = useRef<HTMLDivElement>(null);
-  useRefocusOnClose(view, root);
-  const close = (): void => {
-    setProblem('none');
-    setView('idle');
-  };
-  const reload = (): void => {
-    close();
-    props.onReload();
-  };
-  const run = (action: () => Promise<void>): void => void attempt(action, 'idle');
-  return (
-    <div ref={root}>
-      <ActiveView {...props} {...{ view, busy, setView, close }} attempt={run} />
-      <ProblemNote problem={problem} onReload={reload} />
-    </div>
-  );
-}
-
-export function LessonCard(props: LessonCardProps) {
-  const { lesson } = props;
-  const headingId = `lesson-${lesson.id}`;
-  const heading = useRef<HTMLHeadingElement>(null);
-  useFocusWhenAsked(lesson.id, heading);
-  return (
-    <li>
-      <section className="system-card" aria-labelledby={headingId}>
-        <h4 id={headingId} ref={heading} tabIndex={-1} className="system-card-title">
-          {lesson.template} <span className="system-badge">{lesson.state}</span>
-          {lesson.pinned && <span className="system-badge">Pinned</span>}
-          {lesson.paused && <span className="system-badge">Paused</span>}
-        </h4>
-        <Facts lesson={lesson} />
-        <CardViews {...props} />
-      </section>
-    </li>
   );
 }

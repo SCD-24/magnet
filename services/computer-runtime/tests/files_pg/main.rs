@@ -136,7 +136,6 @@ impl Env {
         })
     }
 
-    #[allow(clippy::result_large_err)]
     async fn run(
         &self,
         svc: &FileActions,

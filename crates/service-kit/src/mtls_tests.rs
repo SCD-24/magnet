@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 use std::sync::{Arc, Mutex};
 
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;

@@ -1,4 +1,4 @@
-#![allow(clippy::too_many_lines, clippy::result_large_err)]
+#![allow(clippy::too_many_lines)]
 mod image_common;
 
 use std::collections::BTreeSet;

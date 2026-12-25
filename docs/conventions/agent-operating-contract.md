@@ -14,9 +14,9 @@ These docs describe the intended architecture and are authoritative; read source
 Define general standards, style guides, and testing rules for your AI agents to follow across the entire project codebase.
 
 ## Coding Standards
-- **Functions should aim to be less than** `25` lines
+- **Functions should aim to be less than** `75` lines (`85` for `.tsx`)
 - **Enforce code naming conventions:** `camelCase for JS, PascalCase for classes`
-- **Require clear docstrings explaining the 'why' rather than 'what' for all public APIs**
+- **Keep code self-documenting via clear names; avoid narrative comments (see AI Agent Rules below)**
 - **Avoid deep nesting of code; limit to maximum** `3` levels
 - **Keep individual source files under** `400` lines
 - **Avoid magic numbers; extract them into named constants**

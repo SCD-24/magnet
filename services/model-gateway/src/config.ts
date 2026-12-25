@@ -15,8 +15,6 @@ export const DEFAULT_OPENROUTER_BASE_URL = 'https://openrouter.ai/api/v1';
 
 export const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai';
 
-export const DEFAULT_GEMINI_INTERACTIONS_BASE_URL = DEFAULT_GEMINI_ORIGIN;
-
 export const GEMINI_APIS = ['interactions', 'openai_compat'] as const;
 
 export const DEFAULT_GEMINI_API = 'interactions';

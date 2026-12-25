@@ -8,7 +8,7 @@ import { ApplicationFailure, Context } from '@temporalio/activity';
 import { ActionKind, ActionRequestSchema, PolicyGuard } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
 import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
-import { canonicalize } from './jcs.js';
+import { canonicalize } from '@magnet/runtime-contracts';
 import type { AgentSvid, SvidSource } from './spire-svids.js';
 
 export interface GuardTls {

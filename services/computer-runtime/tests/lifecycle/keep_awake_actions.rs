@@ -47,7 +47,6 @@ pub(crate) fn keep_awake_env_with(limits: KeepAwakeLimits) -> (Env<Fixture>, Arc
     (e, rows)
 }
 
-#[allow(clippy::result_large_err)]
 async fn start(e: &Env<Fixture>, name: &str, minutes: Option<i64>) -> Result<Outcome, Status> {
     let mut args = json!({ "name": name, "command": "python3 -m http.server" });
     if let Some(m) = minutes {
@@ -56,7 +55,6 @@ async fn start(e: &Env<Fixture>, name: &str, minutes: Option<i64>) -> Result<Out
     run_tool(e, START, args).await
 }
 
-#[allow(clippy::result_large_err)]
 async fn keep(e: &Env<Fixture>, name: &str, minutes: i64) -> Result<Outcome, Status> {
     run_tool(e, KEEP, json!({ "name": name, "minutes": minutes })).await
 }

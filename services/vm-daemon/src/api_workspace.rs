@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 use guard_proto::vmdaemon::v1::{
     FinishWorkspaceRequest, FinishWorkspaceResponse, MergeOutcome, MergeResult, MergeTarget,
     MergeWorkspacesRequest, MergeWorkspacesResponse, PrepareWorkspaceRequest,

@@ -21,7 +21,6 @@ export const VERIFY_RUN_KINDS = ['verify', 'resolve', 'gate'] as const;
 export type VerifyRunKind = (typeof VERIFY_RUN_KINDS)[number];
 export const VERIFY_RUN_STATES = ['requested', 'running', 'passed', 'failed', 'lost'] as const;
 export type VerifyRunState = (typeof VERIFY_RUN_STATES)[number];
-export const VERIFY_TESTS_MAX = 2000;
 export const REPO_PATH_MAX = 1024;
 export const CHECK_TIMEOUT_SUM_MAX_S = 6000;
 export const VERIFY_RUNS_KEPT = 20;

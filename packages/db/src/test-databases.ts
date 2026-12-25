@@ -42,18 +42,6 @@ function assertDistinct(names: string[]): void {
   if (dup !== undefined) throw new Error(`test database name collision: ${dup}`);
 }
 
-export async function dropDatabases(baseUrl: string, names: string[]): Promise<void> {
-  const admin = new pg.Client({ connectionString: withDatabase(baseUrl, MAINTENANCE_DB) });
-  await admin.connect();
-  try {
-    for (const name of names) {
-      await admin.query(`DROP DATABASE IF EXISTS ${pg.escapeIdentifier(name)} WITH (FORCE)`);
-    }
-  } finally {
-    await admin.end();
-  }
-}
-
 function isTerminateDenied(err: unknown): boolean {
   const e = err as { code?: unknown; message?: unknown } | null;
   return (

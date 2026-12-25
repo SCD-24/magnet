@@ -335,7 +335,6 @@ async fn shared_vm_with_agent_held() -> act::Env<Fixture> {
     e
 }
 
-#[allow(clippy::result_large_err)]
 async fn other_clicks(e: &act::Env<Fixture>) -> Result<(), tonic::Status> {
     let decision_id = ulid::Ulid::generate().to_string();
     e.actions.add_decision(USER, &decision_id, act::decision());

@@ -7,7 +7,7 @@ import {
   ExecuteComputerActionRequestSchema,
   ExecuteFileActionRequestSchema,
 } from '@magnet/guard-proto';
-import { canonicalize } from '../guard/jcs.js';
+import { canonicalize } from '@magnet/runtime-contracts';
 
 export const COMPUTER_TOOL_PREFIX = 'computer@';
 

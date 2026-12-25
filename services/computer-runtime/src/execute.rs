@@ -307,7 +307,6 @@ pub trait ActionStore: Send + Sync {
     ) -> Result<(), StoreError>;
 }
 
-#[allow(clippy::result_large_err)]
 pub async fn finish_durably(
     store: &dyn ActionStore,
     req: &ActionRequest,

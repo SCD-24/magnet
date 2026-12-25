@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- one fixture (tenant, agents, items, harness) serves every case of this suite */
 import { Outcome } from '@magnet/guard-proto';
 import type { ActionOutcome } from '@magnet/guard-proto';
 import { CURSOR_LOOKBACK_MS, withUserContext } from '@magnet/db';

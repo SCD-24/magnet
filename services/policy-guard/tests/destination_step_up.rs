@@ -1,4 +1,3 @@
-#![allow(clippy::result_large_err)]
 mod common;
 
 use common::gate::{Fixture, STEP_UP_TOKEN, TOKEN};

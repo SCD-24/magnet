@@ -4,7 +4,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let proto_files = [
         "../../proto/guard/v1/policy_guard.proto",
         "../../proto/guard/v1/key_distribution.proto",
-        "../../proto/guard/v1/delegation.proto",
         "../../proto/guard/v1/principals.proto",
         "../../proto/guard/v1/tool_risk.proto",
         "../../proto/guard/v1/executor.proto",

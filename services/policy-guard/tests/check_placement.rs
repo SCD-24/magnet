@@ -1,4 +1,3 @@
-#![allow(clippy::result_large_err)]
 mod common;
 
 use common::{connect, lazy_store, new_id, Harness, Seed};

@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- the stand-in vault CLI and every helm-seed.sh case share one fixture */
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,

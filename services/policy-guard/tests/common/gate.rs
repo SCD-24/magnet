@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 use std::sync::atomic::Ordering;
 
 use guard_proto::guard::v1::{

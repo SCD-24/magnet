@@ -78,7 +78,6 @@ async fn own_vm(f: &Fixture) -> String {
         .id
 }
 
-#[allow(clippy::result_large_err)]
 async fn delete(f: &Fixture, reason: DeleteReason) -> Result<Option<String>, tonic::Status> {
     f.lifecycle.delete_own_computer(USER, AGENT, reason).await
 }

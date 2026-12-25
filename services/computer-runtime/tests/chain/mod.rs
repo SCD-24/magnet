@@ -78,7 +78,6 @@ impl Chain {
         out
     }
 
-    #[allow(clippy::result_large_err)]
     pub async fn execute(
         &self,
         out: &ActionOutcome,

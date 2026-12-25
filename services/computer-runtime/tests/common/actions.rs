@@ -195,18 +195,15 @@ fn build<F>(
     }
 }
 
-#[allow(clippy::result_large_err)]
 pub async fn run_outcome<F>(e: &Env<F>, req: &ActionRequest) -> Result<Outcome, tonic::Status> {
     let input = input_of(TOOL, &args()).unwrap();
     e.lifecycle.execute_action(req, &input).await
 }
 
-#[allow(clippy::result_large_err)]
 pub async fn run<F>(e: &Env<F>, req: &ActionRequest) -> Result<(), tonic::Status> {
     run_outcome(e, req).await.map(|_| ())
 }
 
-#[allow(clippy::result_large_err)]
 pub async fn run_tool<F>(
     e: &Env<F>,
     tool_ref: &str,
@@ -215,7 +212,6 @@ pub async fn run_tool<F>(
     run_tool_decided(e, tool_ref, arguments, decision()).await
 }
 
-#[allow(clippy::result_large_err)]
 pub async fn run_tool_decided<F>(
     e: &Env<F>,
     tool_ref: &str,

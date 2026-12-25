@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 use guard_proto::computer::v1::VmKind as PbKind;
 use guard_proto::vmdaemon::v1::{ExitedProgram, ProgramLogMark as PbLogMark};
 use service_kit::mtls::{peer_spiffe_id, SpiffeId};
