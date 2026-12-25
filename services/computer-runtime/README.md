@@ -384,6 +384,26 @@ A background loop scans every 5 s for expiry and idle warnings.
 The first client message names the desktop; later ones carry bytes. Client input is not filtered here;
 the caller (platform-api gateway) does that.
 
+## Peer certificate issuer
+
+Every gRPC call, to `ComputerService` and `KeyDistribution` alike, first passes one check of who
+issued the peer certificate (`peer_issuer.rs`). The issuer is the first certificate in
+`VM_ISSUER_CA_CERT`:
+
+- A `/vm/` peer is accepted only when its path is exactly `/vm/<ULID>`, its leaf names that issuer
+  and the leaf's signature verifies with that issuer's key.
+- Any other peer is accepted only when no certificate it presents has that issuer's name as subject
+  or issuer.
+- With the `fake` driver no issuer is configured: `/vm/` peers are always refused, others pass.
+
+A refused call is `UNAUTHENTICATED` (`peer_issuer_not_allowed`), logged with the workload path and
+the reason. An accepted call still goes through the workload checks of its RPC.
+
+The service refuses to start when `VM_ISSUER_CA_CERT` is unreadable or not a CA certificate, or when
+that CA also issued `COMPUTER_TLS_CERT`. The file is read once, at start: restart the service after
+replacing the issuer. A VM restored with a leaf from the old issuer cannot sync `/shared` until its
+next cold boot.
+
 ## Shared-file RPCs (agent writes)
 
 A guest VM daemon calls these on behalf of an agent running inside the VM. The caller identity

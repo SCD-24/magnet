@@ -64,6 +64,11 @@ impl MtlsConfig {
     }
 
     #[must_use]
+    pub fn cert_pem(&self) -> &str {
+        &self.cert
+    }
+
+    #[must_use]
     pub fn server_tls(&self) -> ServerTlsConfig {
         ServerTlsConfig::new()
             .identity(Identity::from_pem(&self.cert, &self.key))
@@ -154,7 +159,7 @@ impl SpiffeId {
     }
 }
 
-pub(crate) fn single_uri_san(der: &[u8]) -> Result<String, Status> {
+pub fn single_uri_san(der: &[u8]) -> Result<String, Status> {
     let (_, cert) = x509_parser::parse_x509_certificate(der)
         .map_err(|_| Status::unauthenticated("unparseable peer certificate"))?;
     let san = cert

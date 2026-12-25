@@ -22,6 +22,7 @@ mod grpc_workspace;
 mod idle;
 mod keys;
 mod machine;
+mod peer_issuer;
 mod settings_pg;
 mod shutdown;
 mod stream;
