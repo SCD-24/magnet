@@ -71,6 +71,9 @@ const SIZE: readonly string[] = [
     'small.',
   '   - A behaviour change carries its tests in the same task. A bug fix carries a test that ' +
     'fails before the fix and passes after it.',
+  '   - Prefer reusing or extending existing shared packages, constants, helpers and test ' +
+    'targets over adding duplicate local copies or separate test binaries; leave out ' +
+    'speculative abstractions and layers the goal does not need.',
   '   - Caps: at most 40 tasks in at most 8 waves. Text fields have the limits the tool ' +
     'states (for example a brief of at most 8,000 characters); split a task rather than ' +
     'cut its brief.',

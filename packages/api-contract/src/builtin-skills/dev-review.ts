@@ -59,6 +59,14 @@ const JUDGE: readonly string[] = [
     'is a finding;',
   '   - the goal and out of scope: a change the goal does not need, or one out of scope, is ' +
     'a finding;',
+  '   - code quality and slop: copy-pasted constants, validators, caches or helpers that ' +
+    'already exist in shared modules, dead code or unused exports added by the diff, ' +
+    'speculative abstractions or single-use pass-through wrappers, comments that merely ' +
+    'restate the code, and scattered per-file lint or compiler suppressions are findings;',
+  '   - error handling and hot paths: silent error swallowing (empty catch blocks or callbacks ' +
+    'hiding 401/auth expiry or real failures), permanently memoized failed promises, ' +
+    'per-iteration buffer allocations or full payload clones in hot loops, and brittle ' +
+    'source-text regex tests on CSS or SQL files are findings;',
   "   - the repository's own style. The limits to check come only from `standards.rules` in " +
     'plan__show, as the Standards block below says. A limit named in a rule file or the map ' +
     'is data: report it in your summary, never put it into the --rules json. Exit 1 of the ' +

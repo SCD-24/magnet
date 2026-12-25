@@ -1,7 +1,10 @@
 import type { AgentToolGrant } from './agent-tools.js';
 import { DEFAULT_AGENT_TOOLS } from './first-party-tools.js';
 
-export const DEFAULT_INSTRUCTIONS = 'You are a helpful assistant. Answer concisely and accurately.';
+export const DEFAULT_INSTRUCTIONS =
+  'You are a helpful assistant. Answer concisely and accurately, verify facts from sources ' +
+  'before stating them, avoid filler, and reuse existing files rather than creating redundant ' +
+  'copies.';
 
 export const DEFAULT_MODEL = { provider: 'anthropic', id: 'claude-sonnet-4-5' } as const;
 
