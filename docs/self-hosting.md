@@ -373,9 +373,9 @@ Database passwords:
   (`infra/postgres/init/01-databases.sh`), and tool-mcp-registry waits for `migrate`, which waits for
   `db-bootstrap`.
 
-Agent-to-agent messaging (`send_agent_message`) is only offered when agent-runtime has `GUARD_URL` plus
-`RUNTIME_TLS_*` pointing at a reachable policy-guard. Compose sets them. The Helm chart sets
-`RUNTIME_TLS_*` but leaves `GUARD_URL` empty, so messaging is off there until you set `GUARD_URL` to
+Agent-to-agent messaging (`send_agent_message`) and sub-agents are only available when agent-runtime has
+`GUARD_URL` plus `RUNTIME_TLS_*` pointing at a reachable policy-guard. Compose sets them. The Helm chart
+sets `RUNTIME_TLS_*` but leaves `GUARD_URL` empty, so both are off there until you set `GUARD_URL` to
 `https://policy-guard:4201` in the agent-runtime `env` values.
 
 ## B. Kubernetes (providers/none)
