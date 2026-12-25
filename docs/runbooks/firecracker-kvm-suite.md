@@ -30,7 +30,11 @@ Not covered:
 
 - x86_64 Linux with `/dev/kvm` readable and writable by your user: `test -r /dev/kvm -a -w /dev/kvm`.
 - About 6 GiB of available memory. The marker and timing tests boot one 4 GiB guest each.
-- About 30 GiB of free disk for the build, the image and the VM state.
+- About 30 GiB of free disk for the build, the image and the VM state. Of that, about 12 GiB must be free
+  on the disk that holds `/var/tmp`, where the VM state goes. This is worked out from the code, not
+  measured: the archive tests briefly hold two copies of the 4 GiB root disk, the 1 GiB volume and 256 MiB
+  of memory. If `an_abandoned_start_leaves_no_vmm` has to retry, it can hold up to five root disks: up to
+  20 GiB, plus their nearly empty volumes.
 - The Rust toolchain from `rust-toolchain.toml`, plus `openssl`, `mkfs.ext4`, `e2fsck` and GNU `dd`.
 - The image build tools listed in [`deploy/agent-vm/firecracker/README.md`](../../deploy/agent-vm/firecracker/README.md).
 
@@ -78,9 +82,15 @@ export FIRECRACKER_IT_IMAGE_DIR="$IT_DIR/image"
 export FIRECRACKER_IT_IMAGE=it
 export FIRECRACKER_IT_KEYSET_ROOT_KEY_PEM="$IT_DIR/root.pem"
 
-cargo test --locked -p computer-runtime --features firecracker-it --test driver_firecracker \
-  -- --test-threads=1 --nocapture 2>&1 | tee "$IT_DIR/result.log"
+(
+  set -o pipefail
+  cargo test --locked -p computer-runtime --features firecracker-it --test driver_firecracker \
+    -- --test-threads=1 --nocapture 2>&1 | tee "$IT_DIR/result.log"
+)
+echo "exit status: $?"
 ```
+
+Without `pipefail` the status would be that of `tee`, which is 0 even when a test fails.
 
 Keep `--test-threads=1`. Five tests boot a 4 GiB guest each. In parallel they can use up the host's
 memory, and the kernel may then kill other processes on the host. It also makes the timings meaningless.
@@ -104,15 +114,19 @@ production machine. In the same shell, from the repository root:
 ```sh
 IT_TEST=$(cargo test --locked -p computer-runtime --features firecracker-it --test driver_firecracker \
   --no-run 2>&1 | sed -n 's/.*(\(.*driver_firecracker-[0-9a-f]*\)).*/\1/p')
-test -x "$IT_TEST" && sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
-  TMPDIR="$TMPDIR" \
-  FIRECRACKER_IT_BIN="$FIRECRACKER_IT_BIN" \
-  FIRECRACKER_IT_IMAGE_DIR="$FIRECRACKER_IT_IMAGE_DIR" \
-  FIRECRACKER_IT_IMAGE="$FIRECRACKER_IT_IMAGE" \
-  FIRECRACKER_IT_KEYSET_ROOT_KEY_PEM="$FIRECRACKER_IT_KEYSET_ROOT_KEY_PEM" \
-  FIRECRACKER_IT_JAILER="$IT_DIR/image/bin/jailer" \
-  FIRECRACKER_IT_JAILER_UID=10240 FIRECRACKER_IT_JAILER_GID=10240 \
-  "$IT_TEST" --test-threads=1 --nocapture 2>&1 | tee "$IT_DIR/result-jailed.log"
+(
+  set -o pipefail
+  test -x "$IT_TEST" && sudo env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin \
+    TMPDIR="$TMPDIR" \
+    FIRECRACKER_IT_BIN="$FIRECRACKER_IT_BIN" \
+    FIRECRACKER_IT_IMAGE_DIR="$FIRECRACKER_IT_IMAGE_DIR" \
+    FIRECRACKER_IT_IMAGE="$FIRECRACKER_IT_IMAGE" \
+    FIRECRACKER_IT_KEYSET_ROOT_KEY_PEM="$FIRECRACKER_IT_KEYSET_ROOT_KEY_PEM" \
+    FIRECRACKER_IT_JAILER="$IT_DIR/image/bin/jailer" \
+    FIRECRACKER_IT_JAILER_UID=10240 FIRECRACKER_IT_JAILER_GID=10240 \
+    "$IT_TEST" --test-threads=1 --nocapture 2>&1 | tee "$IT_DIR/result-jailed.log"
+)
+echo "exit status: $?"
 ```
 
 `env -i` gives the root process only the variables listed here, so credentials in your shell stay out of
@@ -122,7 +136,9 @@ the host has.
 
 ## 3. Read the result
 
-- `test result: ok` with 0 failed and 0 ignored is a pass.
+- A pass is `exit status: 0` and this line, with exactly these counts:
+  `test result: ok. 20 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out`. A run of part of the suite
+  is not a pass. Update the 20 here when you add or remove a test.
 - `TIMING` lines give the measured times. The clock starts at the wake call and stops when every desktop
   has drawn a new frame. It includes the guest command that detects the frame, so it reads slightly high.
 - `restore fell back to a cold boot` lines carry the real Firecracker error text of the fallback tests.
@@ -158,7 +174,7 @@ through the files in `/var/tmp/mit`, so delete that directory last.
 1. After an unjailed run, list the suite's processes. Their API socket is under the suite's directory:
 
    ```sh
-   pgrep -af -- '--api-sock /var/tmp/mit/'
+   pgrep -af -- '^[^ ]*firecracker --api-sock /var/tmp/mit/'
    ```
 
 2. After a jailed run, list the suite's processes and namespaces. A jailed process shows only
