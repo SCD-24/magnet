@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- the dev:all service-env tests share one fixture (manifest, .env builders) */
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';

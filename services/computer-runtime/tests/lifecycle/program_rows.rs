@@ -29,7 +29,6 @@ fn state(e: &Env<Fixture>) -> VmState {
     e.f.store.rows()[0].state
 }
 
-#[allow(clippy::result_large_err)]
 async fn start<F>(e: &Env<F>, name: &str) -> Result<(), Status> {
     let args = json!({ "name": name, "command": "python3 -m http.server" });
     let started = run_tool(e, "computer@1:start_program", args).await;

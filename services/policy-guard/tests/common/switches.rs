@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 use guard_proto::guard::v1::{
     GetGateSwitchesRequest, GetGateSwitchesResponse, SetAgentOverrideRequest,
     SetAgentSkipAllRequest, SetSkipAllRequest,

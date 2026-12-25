@@ -32,13 +32,6 @@ export function overLimitSentence(canAttach: boolean): string {
   return canAttach ? OVER_LIMIT_ATTACH_TEXT : OVER_LIMIT_TEXT;
 }
 
-export function counterText(text: string): string | undefined {
-  const level = limitLevel(text);
-  if (level === 'none') return undefined;
-  const count = format(messageLength(text)) + ' / ' + LIMIT_LABEL;
-  return level === 'over' ? count : count + ' characters';
-}
-
 export function announcementFor(text: string, canAttach: boolean): string {
   const level = limitLevel(text);
   const length = messageLength(text);

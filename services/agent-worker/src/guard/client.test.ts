@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { createAgentGuardClients, createGuardClient } from './client.js';
 import type { GuardClient } from './client.js';
 import type { ProposeInput } from './client.js';
-import { canonicalize } from './jcs.js';
+import { canonicalize } from '@magnet/runtime-contracts';
 
 let server: GrpcServer | undefined;
 let seen: ActionRequest | undefined;

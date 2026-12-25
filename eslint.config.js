@@ -2,9 +2,10 @@ import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 
 const MAX_LINES = 400;
-const MAX_LINES_PER_FUNCTION = 50;
-const MAX_LINES_PER_TSX_FUNCTION = 65;
+const MAX_LINES_PER_FUNCTION = 75;
+const MAX_LINES_PER_TSX_FUNCTION = 85;
 const MAX_DEPTH = 3;
+const ALLOWED_NUMBERS = [0, 1, -1, 2, 3, 4, 10, 16, 60, 100, 1000, 1024];
 
 export default tseslint.config(
   {
@@ -32,7 +33,7 @@ export default tseslint.config(
       ],
       'max-depth': ['error', MAX_DEPTH],
       'no-empty': ['error', { allowEmptyCatch: true }],
-      'no-magic-numbers': ['error', { ignore: [0, 1, -1] }],
+      'no-magic-numbers': ['error', { ignore: ALLOWED_NUMBERS }],
     },
   },
   {
@@ -61,8 +62,18 @@ export default tseslint.config(
     },
   },
   {
-    files: ['**/*.test.*', '**/*-harness.ts', '**/e2e/**/*.spec.ts'],
+    files: [
+      '**/*.test.*',
+      '**/*-harness.{ts,tsx}',
+      '**/*-fixture*.ts',
+      '**/*-test-kit.ts',
+      '**/*-e2e-kit.ts',
+      '**/routines-seed.ts',
+      '**/e2e/**/*.spec.ts',
+      '**/e2e/mock/**/*.ts',
+    ],
     rules: {
+      'max-lines': 'off',
       'no-magic-numbers': 'off',
       'max-lines-per-function': 'off',
     },

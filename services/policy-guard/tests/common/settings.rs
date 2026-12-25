@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 use guard_proto::guard::v1::policy_guard_client::PolicyGuardClient;
 use guard_proto::guard::v1::{
     AddDestinationAllowRequest, AddDestinationBundleRequest, DestinationAllow, DestinationBundle,

@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 use computer_runtime::driver::Observe;
 use computer_runtime::machine::{Transition, VmState};
 use computer_runtime::settings::{Change, SettingsStore};

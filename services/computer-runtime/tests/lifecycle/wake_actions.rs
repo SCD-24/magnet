@@ -39,7 +39,6 @@ pub(crate) fn wake_env() -> (Env<Fixture>, Arc<MemWakes>) {
     (e, wakes)
 }
 
-#[allow(clippy::result_large_err)]
 pub(crate) async fn answer(
     e: &Env<Fixture>,
     tool: &str,

@@ -94,7 +94,6 @@ impl FakeGuard {
     }
 }
 
-#[allow(clippy::result_large_err)]
 async fn reply<T: Copy>(reply: Reply<T>) -> Result<T, Status> {
     match reply {
         Reply::Say(v) => Ok(v),

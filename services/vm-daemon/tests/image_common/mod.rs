@@ -1,4 +1,4 @@
-#![allow(dead_code, clippy::result_large_err)]
+#![allow(dead_code)]
 
 use std::collections::BTreeSet;
 use std::process::Command;

@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- the TLS listener and realm-security hook tests share one stand-in kcadm and cert fixture */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -1,4 +1,3 @@
-#![allow(clippy::result_large_err)]
 mod common;
 
 use common::sub_agent::{tool_entry, tool_list, SubAgent};

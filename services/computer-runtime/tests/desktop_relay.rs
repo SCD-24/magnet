@@ -424,7 +424,6 @@ fn click() -> ActionRequest {
     }
 }
 
-#[allow(clippy::result_large_err)]
 async fn execute(r: &Relay, req: &ActionRequest) -> Result<(), Status> {
     let input = input_of(TOOL, &args()).unwrap();
     r.lifecycle.execute_action(req, &input).await.map(|_| ())

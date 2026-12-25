@@ -1,6 +1,5 @@
 export * from './gen/guard/v1/policy_guard_pb.js';
 export * from './gen/guard/v1/key_distribution_pb.js';
-export * from './gen/guard/v1/delegation_pb.js';
 export * from './gen/guard/v1/principals_pb.js';
 export * from './gen/guard/v1/tool_risk_pb.js';
 export * from './gen/guard/v1/executor_pb.js';
@@ -14,7 +13,6 @@ export * from './gen/registry/v1/tool_admin_pb.js';
 export * from './gen/registry/v1/tool_catalog_pb.js';
 export * from './gen/registry/v1/channel_links_pb.js';
 export * from './gen/computer/v1/computer_pb.js';
-export * from './gen/runtime/v1/room_pb.js';
 export * from './gen/oauth/v1/broker_pb.js';
 export * from './gen/spire/api/types/entry_pb.js';
 export * from './gen/spire/api/types/federateswith_pb.js';

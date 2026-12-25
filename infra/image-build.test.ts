@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- the image-build tests and the desktop-start harness live together */
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {

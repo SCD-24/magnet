@@ -15,11 +15,6 @@ export function abandonedWakeFields(error: unknown, payload: unknown): Record<st
   return { code, agentId: error.agentId, ...(typeof threadId === 'string' ? { threadId } : {}) };
 }
 
-export function pinnedVersion(version: number | null, agentId: string): number {
-  if (version === null) throw new MissingActiveVersionError(agentId);
-  return version;
-}
-
 export async function pinnableVersionOf(
   deps: { agents: VersionLookup },
   userId: string,

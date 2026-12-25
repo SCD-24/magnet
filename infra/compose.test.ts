@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- generator rendering tests live beside the generated-compose tests */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parse } from 'yaml';

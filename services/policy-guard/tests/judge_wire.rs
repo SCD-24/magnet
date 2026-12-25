@@ -1,4 +1,3 @@
-#![allow(clippy::result_large_err)]
 mod common;
 #[path = "common/log_capture.rs"]
 mod log_capture;

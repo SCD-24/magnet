@@ -95,7 +95,6 @@ pub const WORKSPACE_CANNOT_SHRINK: &str = "workspace_cannot_shrink";
 pub const HOST_MEMORY_INSUFFICIENT: &str = "host_memory_insufficient";
 pub const WORKSPACE_GROW_FAILED: &str = "workspace_grow_failed";
 
-#[allow(clippy::result_large_err)]
 pub fn validate(
     new: &SizeRequest,
     stored: &SizeRequest,
@@ -120,7 +119,6 @@ pub fn validate(
     Ok(())
 }
 
-#[allow(clippy::result_large_err)]
 fn check_value(
     value: Option<u32>,
     stored: Option<u32>,

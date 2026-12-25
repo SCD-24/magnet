@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 mod access;
 mod attachment;
 mod edit;

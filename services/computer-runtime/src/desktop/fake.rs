@@ -1,4 +1,3 @@
-#![allow(clippy::missing_panics_doc)]
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};

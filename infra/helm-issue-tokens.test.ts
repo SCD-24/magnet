@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- every helm-issue-tokens case shares one stand-in vault and kubectl fixture */
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,

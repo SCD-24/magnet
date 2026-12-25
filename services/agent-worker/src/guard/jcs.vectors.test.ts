@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { canonicalize } from './jcs.js';
+import { canonicalize } from '@magnet/runtime-contracts';
 
 interface Vectors {
   envelope: Record<string, string>;

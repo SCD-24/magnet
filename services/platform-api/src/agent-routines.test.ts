@@ -1,4 +1,3 @@
-/* eslint-disable max-lines -- the handler's unit tests share one fake pool and one mTLS server */
 import { readFileSync } from 'node:fs';
 import { request } from 'node:https';
 import type { IncomingMessage, ServerResponse } from 'node:http';

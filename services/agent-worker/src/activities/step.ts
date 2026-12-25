@@ -1,5 +1,4 @@
 import { withUserContext } from '@magnet/db';
-import { WORKER_FAILURE_TYPES } from '@magnet/runtime-contracts';
 import type {
   ModelBlock,
   ModelMessage,
@@ -67,8 +66,6 @@ export { MAX_TOKENS, buildGenerateRequest } from './step-request.js';
 export type { GenerateRequest, GenerateResult } from './step-request.js';
 export const KEEP_RECENT_SCREENSHOTS = 2;
 export const SCREENSHOT_DETACH_BATCH = 4;
-export const MODEL_PROVIDER_NOT_CONNECTED = WORKER_FAILURE_TYPES.modelProviderNotConnected;
-export const MODEL_GATEWAY_ERROR = WORKER_FAILURE_TYPES.modelGateway;
 export type { BlockInit } from './block-init.js';
 
 export interface ActivityDeps {

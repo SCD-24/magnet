@@ -1,4 +1,3 @@
-#![allow(clippy::result_large_err)]
 mod common;
 
 use common::room::{delegated_task, Room};

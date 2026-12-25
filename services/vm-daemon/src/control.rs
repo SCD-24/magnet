@@ -1,5 +1,3 @@
-#![allow(clippy::result_large_err)]
-
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
