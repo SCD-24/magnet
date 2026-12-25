@@ -1,11 +1,10 @@
 import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import {
-  buildView,
   CLOSED,
   nextActive,
   openNav,
+  type ComboboxProps,
   type Item,
-  type ModelComboboxProps,
   type Nav,
   type View,
 } from './comboboxModel';
@@ -13,6 +12,7 @@ import {
 interface KeyContext {
   nav: Nav;
   view: View;
+  holdEnter: boolean;
   select: (item: Item) => void;
   open: () => void;
   setNav: (nav: Nav) => void;
@@ -37,9 +37,11 @@ function handleKey(event: KeyboardEvent<HTMLInputElement>, c: KeyContext): void 
     event.stopPropagation();
     return c.setNav(CLOSED);
   }
-  if (event.key === 'Enter' && nav.open && view.flat[nav.active]) {
-    event.preventDefault();
-    return c.select(view.flat[nav.active]);
+  if (event.key === 'Enter' && nav.open) {
+    const item = view.flat[nav.active];
+    if (item || c.holdEnter) event.preventDefault();
+    if (item) c.select(item);
+    return;
   }
   moveKey(event, c);
 }
@@ -55,22 +57,20 @@ function makeHandlers(c: KeyContext) {
   };
 }
 
-export function useCombobox(props: ModelComboboxProps) {
-  const { models, savedValue, value, onChange } = props;
+export function useCombobox(props: ComboboxProps) {
+  const { source, value, dropdown = false, onChange } = props;
   const [nav, setNav] = useState<Nav>(CLOSED);
-  const view = useMemo(
-    () => buildView(models, savedValue, nav.query ?? ''),
-    [models, savedValue, nav.query],
-  );
+  const view = useMemo(() => source.view(nav.query ?? ''), [source, nav.query]);
   const select = (item: Item): void => {
+    if (item.disabled) return;
     onChange(item.value);
     setNav(CLOSED);
   };
   const open = (): void => {
-    if (!nav.open) setNav(openNav(models, savedValue, value));
+    if (!nav.open) setNav(openNav(source, value));
   };
-  const handlers = makeHandlers({ nav, view, select, open, setNav });
+  const handlers = makeHandlers({ nav, view, holdEnter: dropdown, select, open, setNav });
   return { nav, view, select, handlers };
 }
 
-export type Combobox = ReturnType<typeof useCombobox>;
+export type ComboboxState = ReturnType<typeof useCombobox>;

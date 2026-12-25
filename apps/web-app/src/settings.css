@@ -785,6 +785,36 @@
   outline-offset: -2px;
 }
 
+.model-option[aria-disabled='true'] {
+  opacity: var(--opacity-disabled);
+  cursor: not-allowed;
+}
+
+.combobox-dropdown {
+  position: relative;
+  display: grid;
+}
+
+.combobox-dropdown .model-list {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  left: 0;
+  overscroll-behavior: contain;
+}
+
+.combobox-dropdown .model-list:empty {
+  display: none;
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .combobox-dropdown .model-option {
+    align-items: center;
+    min-height: var(--control-height-touch);
+  }
+}
+
 .model-option-detail {
   color: var(--color-text-2);
   font-family: var(--font-mono);

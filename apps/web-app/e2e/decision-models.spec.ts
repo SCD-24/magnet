@@ -1,0 +1,107 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectNoViolations, signIn } from './support/a11y';
+import { MOCK_URL } from './support/visual';
+
+const PHONE = { width: 375, height: 812 };
+const TOUCH_TARGET = 44;
+const PIXEL_SLACK = 1;
+const ROUTING = '**/v1/me/model-routing';
+
+const field = (page: Page, name: string): Locator => page.getByRole('combobox', { name });
+const list = (page: Page, name: string): Locator => page.getByRole('listbox', { name });
+
+test.beforeEach(async ({ request }) => {
+  await request.post(`${MOCK_URL}/__mock/reset`);
+});
+
+test.afterEach(async ({ request }) => {
+  await request.post(`${MOCK_URL}/__mock/reset`);
+});
+
+async function openDecisions(page: Page): Promise<string[]> {
+  const writes: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'PUT' && request.url().endsWith('/model-routing')) {
+      writes.push(request.postData() ?? '');
+    }
+  });
+  await signIn(page);
+  await page.goto('/settings/account');
+  await expect(field(page, 'Balanced tier')).toHaveValue('Not set');
+  await expect(page.getByText('Loading models…')).toHaveCount(0);
+  return writes;
+}
+
+async function boxOf(locator: Locator) {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error('not rendered');
+  return box;
+}
+
+test('typing searches one tier, Enter picks without submitting, and Save sends the pick', async ({
+  page,
+}) => {
+  const writes = await openDecisions(page);
+  const balanced = field(page, 'Balanced tier');
+  await balanced.click();
+  await page.keyboard.type('zzzz');
+  await expect(balanced).toHaveValue('zzzz');
+  await page.keyboard.press('Enter');
+  await balanced.fill('sonnet');
+  const first = list(page, 'Balanced tier').getByRole('option').first();
+  await expect(first).toContainText(/sonnet/i);
+  await page.keyboard.press('Enter');
+  await expect(balanced).toHaveValue(/sonnet/i);
+  await expect(list(page, 'Balanced tier')).toBeHidden();
+  expect(writes).toEqual([]);
+  const saved = page.waitForResponse(ROUTING);
+  await page.getByRole('button', { name: 'Save decisions' }).click();
+  await saved;
+  expect(writes).toHaveLength(1);
+  expect(JSON.parse(writes[0]!).tiers.balanced.model).toMatch(/sonnet/i);
+});
+
+test('Tab and Escape leave a search without changing the choice', async ({ page }) => {
+  await openDecisions(page);
+  const decider = field(page, 'Decider');
+  const before = await decider.inputValue();
+  await decider.click();
+  await page.keyboard.type('jev');
+  await page.keyboard.press('Escape');
+  await expect(decider).toHaveValue(before);
+  await decider.fill('jev');
+  await page.keyboard.press('Tab');
+  await expect(decider).toHaveValue(before);
+  await expect(field(page, 'Fast tier')).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Save decisions' })).toBeDisabled();
+});
+
+test('arrow keys keep the active option in view', async ({ page, request }) => {
+  await request.post(`/__mock/seed`, { data: { models: 'large' } });
+  await openDecisions(page);
+  await field(page, 'Balanced tier').click();
+  await page.keyboard.press('End');
+  const options = list(page, 'Balanced tier');
+  const active = options.locator('[data-active]');
+  await expect(active).toHaveCount(1);
+  const [row, box] = [await boxOf(active), await boxOf(options)];
+  expect(row.y).toBeGreaterThanOrEqual(box.y - PIXEL_SLACK);
+  expect(row.y + row.height).toBeLessThanOrEqual(box.y + box.height + PIXEL_SLACK);
+});
+
+test('the open list fits a phone and has touch-sized rows', async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await openDecisions(page);
+  await field(page, 'Balanced tier').click();
+  const options = list(page, 'Balanced tier');
+  await expect(options).toBeVisible();
+  const box = await boxOf(options);
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+  const row = await boxOf(options.getByRole('option').first());
+  expect(row.height).toBeGreaterThanOrEqual(TOUCH_TARGET - PIXEL_SLACK);
+  await expectNoViolations(page, '#decisions');
+  await options.getByRole('option').nth(1).click();
+  await expect(options).toBeHidden();
+  await expect(field(page, 'Balanced tier')).not.toHaveValue('Not set');
+});

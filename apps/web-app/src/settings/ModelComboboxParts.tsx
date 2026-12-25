@@ -1,5 +1,6 @@
-import { labelOf, optionId, type Item, type ModelComboboxProps, type View } from './comboboxModel';
-import type { Combobox } from './useCombobox';
+import { optionId, type ComboboxProps, type Item, type View } from './comboboxModel';
+import type { ComboboxState } from './useCombobox';
+import { useDropdownInput } from './useDropdownInput';
 
 interface OptionRowProps {
   id: string;
@@ -16,6 +17,7 @@ function OptionRow({ id, item, active, selected, onPick }: OptionRowProps) {
       id={id}
       role="option"
       aria-selected={selected}
+      aria-disabled={item.disabled}
       className="model-option"
       data-active={active || undefined}
       onMouseDown={(event) => event.preventDefault()}
@@ -57,8 +59,14 @@ function ItemRows({ items, ...p }: RowProps & { items: Item[] }) {
   );
 }
 
-export function Listbox(props: { label: string; open: boolean; rows: RowProps }) {
-  const { label, open, rows } = props;
+interface ListboxProps {
+  label: string;
+  open: boolean;
+  rows: RowProps;
+  dropdown?: boolean;
+}
+
+export function Listbox({ label, open, rows, dropdown }: ListboxProps) {
   const { id, view } = rows;
   return (
     <div
@@ -66,6 +74,8 @@ export function Listbox(props: { label: string; open: boolean; rows: RowProps })
       role="listbox"
       aria-label={label}
       className="model-list"
+      tabIndex={dropdown ? -1 : undefined}
+      onMouseDown={dropdown ? (event) => event.preventDefault() : undefined}
       hidden={!open}
     >
       {open && <ItemRows {...rows} items={view.lead} />}
@@ -82,11 +92,14 @@ export function Listbox(props: { label: string; open: boolean; rows: RowProps })
   );
 }
 
-export function ComboInput(props: ModelComboboxProps & { combo: Combobox; active?: Item }) {
-  const { id, models, value, disabled, invalid, describedBy, combo, active } = props;
-  const { nav, view, handlers } = combo;
+export function ComboInput(props: ComboboxProps & { combo: ComboboxState; active?: Item }) {
+  const { id, source, value, disabled, invalid, describedBy, dropdown = false } = props;
+  const { nav, view, handlers } = props.combo;
+  const activeId = props.active ? optionId(id, view, props.active) : undefined;
+  const { ref, onMouseDown } = useDropdownInput({ enabled: dropdown, nav, activeId, value });
   return (
     <input
+      ref={ref}
       id={id}
       type="text"
       role="combobox"
@@ -94,11 +107,12 @@ export function ComboInput(props: ModelComboboxProps & { combo: Combobox; active
       aria-expanded={nav.open}
       aria-controls={`${id}-listbox`}
       aria-autocomplete="list"
-      aria-activedescendant={active ? optionId(id, view, active) : undefined}
+      aria-activedescendant={activeId}
       aria-invalid={invalid}
       aria-describedby={describedBy}
       disabled={disabled}
-      value={nav.query ?? labelOf(models, value)}
+      value={nav.query ?? source.labelOf(value)}
+      onMouseDown={onMouseDown}
       {...handlers}
     />
   );

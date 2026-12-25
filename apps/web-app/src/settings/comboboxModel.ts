@@ -20,6 +20,7 @@ export interface Item {
   value: string;
   label: string;
   detail?: string;
+  disabled?: boolean;
 }
 
 function modelId(pin: string): string {
@@ -47,7 +48,24 @@ export interface View {
   flat: Item[];
 }
 
-export function buildView(models: SearchableModels, saved: string, query: string): View {
+export interface ComboSource {
+  view: (query: string) => View;
+  labelOf: (value: string) => string;
+}
+
+export interface ComboboxProps {
+  id: string;
+  label: string;
+  source: ComboSource;
+  value: string;
+  disabled?: boolean;
+  invalid?: boolean;
+  describedBy?: string;
+  dropdown?: boolean;
+  onChange: (value: string) => void;
+}
+
+function buildView(models: SearchableModels, saved: string, query: string): View {
   const listed = saved === '' || models.some((m) => pinValue(m.provider, m.model) === saved);
   const lead = [{ value: '', label: DEFAULT_LABEL }];
   if (!listed) lead.push({ value: saved, label: `${modelId(saved)} (unavailable)` });
@@ -60,11 +78,18 @@ export function buildView(models: SearchableModels, saved: string, query: string
   return { lead: shownLead, groups, hidden, flat };
 }
 
-export function labelOf(models: SearchableModels, value: string): string {
+function labelOf(models: SearchableModels, value: string): string {
   if (value === '') return DEFAULT_LABEL;
   const found = models.find((m) => pinValue(m.provider, m.model) === value);
   if (found) return found.display_name;
   return `${modelId(value)} (unavailable)`;
+}
+
+export function modelSource(models: SearchableModels, saved: string): ComboSource {
+  return {
+    view: (query) => buildView(models, saved, query),
+    labelOf: (value) => labelOf(models, value),
+  };
 }
 
 export function statusText(view: View): string {
@@ -81,8 +106,8 @@ export interface Nav {
 
 export const CLOSED: Nav = { open: false, query: null, active: 0 };
 
-export function openNav(models: SearchableModels, saved: string, value: string): Nav {
-  const at = buildView(models, saved, '').flat.findIndex((i) => i.value === value);
+export function openNav(source: ComboSource, value: string): Nav {
+  const at = source.view('').flat.findIndex((i) => i.value === value);
   return { open: true, query: null, active: Math.max(at, 0) };
 }
 
