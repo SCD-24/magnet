@@ -15,7 +15,10 @@
 
 ## Rationale
 
-_TODO (agent-owned): why these components form a group - deployment boundary, bounded context, or scope marker._
+Four services that run or carry agent work, so their inputs and outputs are treated as untrusted:
+
+- **Agent Execution:** `services/agent-worker`, `services/connector-runner` (TypeScript)
+- **Agent VMs:** `services/computer-runtime`, `services/vm-daemon` (Rust; the daemon runs inside the VM)
 
 ## Notes
 

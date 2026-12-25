@@ -2,13 +2,17 @@
 > **orphaned - edge removed from architecture.** This interaction no longer exists on the architecture canvas. Restore the connection, or resolve and delete this file.
 <!-- generated:end edge:computer-runtime→vm-daemon -->
 
+> **Note:** these calls are built and in use. Only the canvas edge is gone, because both sides are now one component (`computer-runtime`).
+
 ## Contract
 
-The `Desktop` service is defined in `proto/vmdaemon/v1/desktop.proto`. Its rpcs:
+The `Desktop` service is defined in `proto/vmdaemon/v1/desktop.proto` (26 rpcs; the file is the full list). The main ones:
 - `EnsureDesktop` and `StopDesktop`: per-agent desktops.
 - `StreamDesktop`: the RFB bytes of an agent's `vnc.sock`, relayed for the live view.
 - `SetControl`: computer-runtime pushes every control lock change.
-- `AgentInput`: one mouse or keyboard action, run as the agent's Linux user. It is refused with `FAILED_PRECONDITION control_held_by_user` while the user holds the lock.
+- `AgentInput`: one agent action, run as the agent's Linux user. It carries the Execution Token, which the daemon verifies on its own (`token_missing`, `token_invalid`, `token_mismatch`, `token_expired`, `token_replayed`; one use per decision). It is refused with `FAILED_PRECONDITION control_held_by_user` while the user holds the lock.
+
+computer-runtime also pushes Policy Guard's public signing keys to the daemon with `PublishKeys` (`proto/guard/v1/key_distribution.proto`). Without keys the daemon refuses `AgentInput`.
 
 computer-runtime is the **only** caller. It sends an agent action only after Policy Guard has allowed it.
 
@@ -26,5 +30,5 @@ mTLS with SPIFFE ids. The daemon admits only computer-runtime's id (`COMPUTER_RU
 ## Code
 
 - computer-runtime: `services/computer-runtime/src/desktop.rs` (daemon client), `lifecycle.rs`, `control.rs`.
-- vm-daemon: `services/vm-daemon/src/api.rs`, `desktop.rs`, `stream.rs`.
+- vm-daemon: `services/vm-daemon/src/api.rs`, `desktop.rs`, `stream.rs`, `token.rs` (Execution Token), `keys.rs` (key set).
 - Design: `docs/architecture/agent-computer.md` §5 and §8.

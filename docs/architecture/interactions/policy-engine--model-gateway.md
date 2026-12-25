@@ -44,4 +44,4 @@ rpc Judge(JudgeRequest) returns (JudgeResponse);
 - `proto/guard/v1/intent_judge.proto` – service and messages.
 - `services/policy-guard/src/clients/grpc.rs`, `src/api/decide.rs` – caller, deadline and `task_goal` fill.
 - `services/model-gateway/src/intent-judge.ts` – `IntentJudge` server implementation.
-- `db/migrations/0043_task_principal_goal.sql` – `policy.task_principal` returns goal, hop and origin.
+- `db/migrations/0044_task_principal_goal.sql` – `policy.task_principal` returns goal, hop and origin.

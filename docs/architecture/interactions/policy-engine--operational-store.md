@@ -24,4 +24,4 @@
 ## Code
 
 - `db/migrations/0010_guard_enforcement.sql` – tables and `policy.task_principal`.
-- (planned) `services/policy-guard/src` – database access.
+- `services/policy-guard/src/store/` – database access.

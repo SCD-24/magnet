@@ -1,7 +1,7 @@
 # Account erasure: Keycloak session revoke and user delete (design note, #1430)
 
 Status: **design note only.** No realm change, no client, no code and no chart change is made by
-this note. Base: main `79a5a88e`. It covers the two Keycloak calls the erasure plan needs: the
+this note, and none has been made since (checked Dec 25, 2026). Base: main `79a5a88e`. It covers the two Keycloak calls the erasure plan needs: the
 **session revoke** when a request is filed (slice 2, part 6) and the **user delete** at the end of
 the erasure (slice 3, stage `identity_pending`). Both are made by one small service,
 `identity-admin`, which is the **only** holder of the Keycloak admin secret (infosec M1/F1 on

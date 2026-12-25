@@ -1,7 +1,10 @@
 # Account erasure (E2, #1430)
 
-Status: **slice 1 only.** A user can file and cancel an erasure request. **Nothing is deleted,
-disabled or revoked yet**: the request is a row, and no job reads it. Later slices hang off it.
+Status: **slice 1 and slice 2 parts 1 to 5 are built.** A user can file and cancel an erasure
+request. While it is open the account is gated, its running tasks are cancelled and its VMs are put
+to sleep. **Nothing is deleted yet.** Some building blocks of slice 3 exist (`EraseUserComputers`,
+migrations 0341, 0343, 0346 and 0347), but no worker claims a request. See
+[account-erasure-worker.md](account-erasure-worker.md).
 
 ## The request (migration 0310)
 
@@ -213,7 +216,7 @@ are listed here so they are not lost.
   for it (for example `task-scheduler`, `agent-runtime`, `agent-worker`, `channel-gateway`, `connector-runner`,
   `computer-runtime`, which wakes hibernated VMs with recorded programs, and `oauth-broker`, which refreshes restored
   tokens), so the operator must re-erase each store with `deploy/backup/reapply-erasures.sh` (one `--store` at a time) with only the data stores running (after
-  `install.sh --render-realm`; the erasure worker runs in `agent-runtime`/`agent-worker`, which stay stopped), before
+  `install.sh --render-realm`; the erasure worker is not built; [account-erasure-worker.md](account-erasure-worker.md) §1 proposes a service of its own for it), before
   starting the stack. Open follow-up: hold back every service except the data stores. The
   per-store scripts exist for every store; the Postgres one only re-opens the erasure request and the Postgres row deletes are not built (`deploy/backup/README.md`, "Erasures and restore").
 - **Not read:** other writers under `users/` in Go or Python services (a grep of TS, Rust, SQL and shell

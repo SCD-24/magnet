@@ -1,8 +1,10 @@
 # 0002: Per-service Vault tokens and policies
 
-Status: Proposed (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented. Slice 2 (Helm) ships the policies and the render check (#993) and `infra/vault/helm-issue-tokens.sh`, which issues the three tokens and revokes the ones they replace, including an old shared token (operator step, not part of `helm install`), records each accessor (in the entry and in a ledger at `magnet-ops/vault-accessors/<svc>`) and revokes by accessor. Slice 3 is not.
+Status: Accepted; slices 1 and 2 are implemented, slice 3 (Kubernetes auth or AppRole) is not started (Refs #819). Slice 1 (Compose: three tokens, policies in `infra/vault/policies/`) is implemented. Slice 2 (Helm) ships the policies and the render check (#993) and `infra/vault/helm-issue-tokens.sh`, which issues the three tokens and revokes the ones they replace, including an old shared token (operator step, not part of `helm install`), records each accessor (in the entry and in a ledger at `magnet-ops/vault-accessors/<svc>`) and revokes by accessor. Slice 3 is not.
 
 ## Context
+
+This section describes the state before slices 1 and 2.
 
 Three services call Vault KV v2 at `secret/`: model-gateway, oauth-broker and egress-proxy.
 
@@ -67,7 +69,7 @@ path "secret/data/users/+/hosts/*" { capabilities = ["read"] }
 
 ### Rollout in slices (each one PR)
 
-1. **Compose: three tokens.** `init.sh` writes the three policies and creates three tokens. Each has the same fail-closed checks it has today: its id comes from `.env`, it is revoked and recreated if its policies differ, and creation is refused if the id equals the root token. `services.generated.yml` (through `deploy/services.yaml`) gives each service its own variable. Keep `magnet-services` and `VAULT_DEV_ROOT_TOKEN` for one release as a deprecated fallback, then revoke them. Static tests in `infra/vault-init.test.ts`: no policy contains `sys/`, `auth/` or `sudo`; egress-proxy has only `read`; no two services share a token variable.
+1. **Compose: three tokens.** `init.sh` writes the three policies and creates three tokens. Each has the same fail-closed checks it has today: its id comes from `.env`, it is revoked and recreated if its policies differ, and creation is refused if the id equals the root token. `services.generated.yml` (through `deploy/services.yaml`) gives each service its own variable. Keep `magnet-services` and `VAULT_DEV_ROOT_TOKEN` for one release as a deprecated fallback, then revoke them. (**As built:** the revoke is opt-in. The shared token stays until the operator sets `VAULT_REVOKE_SHARED_TOKEN=1`; after that `init.sh` does not create it again.) Static tests in `infra/vault-init.test.ts`: no policy contains `sys/`, `auth/` or `sudo`; egress-proxy has only `read`; no two services share a token variable.
 2. **Helm: document and check the policies.** Ship the three HCL files with the chart, or in `infra/tofu` for the Vault module, and state in `deploy/helm/magnet/README.md` that each `magnet/<svc>/vault` token must be issued with its own policy. If the tofu Vault module manages policies, create them there.
 3. **Short-lived credentials.** Use Kubernetes auth (Helm: role bound to the service account, `token_ttl` in hours, renewed by Vault Agent or by the service) or AppRole (Compose). This needs renewal code in the two Rust services and in model-gateway, and testing against a live Vault, so it comes last.
 

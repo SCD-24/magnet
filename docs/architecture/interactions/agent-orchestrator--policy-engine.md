@@ -11,7 +11,7 @@ For computer actions, Policy Guard **only decides**: allow, deny or approval. **
 
 - For a `computer@…` tool (`COMPUTER_TOOL_PREFIX` in `services/policy-guard/src/eval/mod.rs`), Decide reads the agent's control lock. It blocks at the hard stage with `control_held_by_user` while the lock is `user` or `handoff_pending` (`services/policy-guard/src/eval/hard.rs`). The user is not asked.
 - Grants, risk and approval stages run as for any other tool.
-- **Built:** the execute-after-allow call. agent-worker calls `ExecuteComputerAction` (or `ExecuteFileAction`), and computer-runtime re-checks the decision before acting. **Planned (D1/D1b):** the Execution Token check.
+- **Built:** the execute-after-allow call. agent-worker calls `ExecuteComputerAction` (or `ExecuteFileAction`), and computer-runtime verifies the Execution Token, then re-checks and claims the decision before acting. The VM daemon verifies the token again.
 
 In code, the proposal is sent from the task's activities in agent-worker (the `agent-worker → policy-engine` edge). This edge is the runtime's side of the same decision.
 
@@ -26,7 +26,7 @@ mTLS with SPIFFE ids. The guard reads `computer.control_lock` in a transaction s
    - **Deny:** the action is not executed. With `control_held_by_user`, the task workflow waits for `computer.control_released` (`services/agent-runtime/src/workflows/control-wait.ts`).
    - **Approval:** the action waits for the user's decision.
    - **Allow:** agent-worker calls computer-runtime to execute.
-   Today computer-runtime re-reads and claims the decision before it acts.
+   computer-runtime verifies the Execution Token, then re-reads and claims the decision before it acts.
 3. As a second check, computer-runtime pushes every lock change to the daemon with `SetControl`, and the daemon refuses `AgentInput` while the user holds the lock.
 
 ## Code

@@ -1,6 +1,6 @@
 # 0004: Decision records and thread compaction
 
-Status: Accepted on 2026-12-17 by the user (#17 comment), with one amendment: unlabelled turns count as `web` until labels are verified in every gate mode. This record changes no code, schema or configuration. It writes down what thread compaction does on `origin/main` 3b87328a (read in the files named below), and then, in a section marked as a proposal, sets out a per-summary taint rule, a minimal decision-record design and a work-package split for the Architect to accept or reject. It answers issue #17 (the ADR of #15 phase 3). Anything the code did not show is marked **UNVERIFIED** or **UNKNOWN**.
+Status: Accepted on 2026-12-17 by the user (#17 comment), with one amendment: unlabelled turns count as `web` until labels are verified in every gate mode. **Implemented since:** parts A and B are built and merged (see "Built since" below). The record itself changed no code, schema or configuration. It writes down what thread compaction does on `origin/main` 3b87328a (read in the files named below), and then, in a section marked as a proposal, sets out a per-summary taint rule, a minimal decision-record design and a work-package split for the Architect to accept or reject. It answers issue #17 (the ADR of #15 phase 3). Anything the code did not show is marked **UNVERIFIED** or **UNKNOWN**.
 
 The number 0003 is taken by [0003-work-items](0003-work-items.md), so this record is 0004.
 
@@ -8,7 +8,7 @@ The number 0003 is taken by [0003-work-items](0003-work-items.md), so this recor
 
 Issue #17 asks for an ADR on "decision records and context compaction". One rule is fixed by the issue: compaction must carry taint through, so untrusted or web content never comes out of compaction as trusted context. Two issue comments add a UI wish: an "Earlier messages summarized" row that expands, a "Summary based on web content" label whenever a web taint is present, and decision records shown read-only in v1.
 
-Compaction already exists on main (it shipped with the slash commands) without an ADR. Decision records do not exist.
+Compaction already exists on main (it shipped with the slash commands) without an ADR. Decision records did not exist when this was written (they do now, see "Built since").
 
 ## What compaction does today
 
@@ -85,9 +85,11 @@ In every mode the judge sees the taint labels and they can only make its answer 
 
 ## Decision records: what exists
 
-Nothing. There is no tool, table or event for an agent's or user's decision record in `packages/`, `services/` or `db/migrations/` (searched for `record_decision` and `decision_record`). The one hit, `record_decision` in `services/policy-guard/src/api/channel_approval.rs:156`, records an approval decision of the Guard and is unrelated. Work items (ADR 0003) hold facts about a piece of work with a source of `self`, `runtime` or `relayed`; they are not decision records.
+As of 3b87328a (superseded, see "Built since"): nothing. There is no tool, table or event for an agent's or user's decision record in `packages/`, `services/` or `db/migrations/` (searched for `record_decision` and `decision_record`). The one hit, `record_decision` in `services/policy-guard/src/api/channel_approval.rs:156`, records an approval decision of the Guard and is unrelated. Work items (ADR 0003) hold facts about a piece of work with a source of `self`, `runtime` or `relayed`; they are not decision records.
 
 ## Decision
+
+Points 2 to 4 held until this record was accepted; "Built since" below says what replaced them.
 
 1. **Record what is built.** Compaction as described above is the baseline. This record does not change it.
 2. **Keep the constant `web` taint on every summary** until something stores per-summary labels. Why: it cannot under-label, and the code to carry a union to the reader does not exist. The cost is that a summary of a clean thread is treated as untrusted under `enforce`.
@@ -96,7 +98,20 @@ Nothing. There is no tool, table or event for an agent's or user's decision reco
 
 ## Proposed design (for acceptance)
 
-**Part A is built (#225, #239, #233). Part B is accepted, not built.**
+### Built since
+
+Parts A and B are built and merged. The design below is kept as it was accepted.
+
+| Package | Built in | What |
+|---|---|---|
+| WP-A1 | #225, `0350_thread_state_summary_taint.sql` | `summary_taint` and `summary_taint_until` on `runtime.thread_state` |
+| WP-A2 | #239 | `services/memory-engine/src/thread-turns.ts` serves the stored labels when they belong to the summary, and `web` otherwise |
+| WP-A3 | #233 | The compaction divider says when a summary is based on web content |
+| WP-B1 | `5abc1af0`, `0353_decision_record.sql` | `runtime.decision_record`, its row-level security, the role `agent_worker_decision`, the cap and the purges |
+| WP-B2 | `bdb4fb1e`, `0354_decision_tool.sql` | The tool `decision@1:record` (`services/agent-worker/src/decision/executor.ts`, `services/policy-guard/src/eval/decision.rs`) |
+| WP-B3 | #277 and #278, `0355_decision_record_context_read.sql`, `0356_decision_record_api_read.sql` | Records in the model's context with their stored labels, and a read-only list in the web app (`apps/web-app/src/chat/decisions/`) |
+
+**Differs from the design:** the Platform API route is read-only (`GET /v1/threads/{id}/decisions`, `services/platform-api/src/thread-decisions.ts`). A user cannot add or delete a record yet, so at the cap of 50 records in a thread there is no way to remove one, although the tool's error tells the agent to ask the user to delete one. The table accepts `source = 'user'`, but nothing writes it.
 
 ### A. Per-summary taint: the union of the summarised turns' labels, with `web` as the floor until stored
 
@@ -126,11 +141,11 @@ Alternatives considered:
 
 What it is: a short statement the user and an agent agreed on in a thread ("we use Postgres for X"), kept outside the summary so compaction cannot rewrite it.
 
-- **Who writes it.** v1: an agent proposes it through a worker-executed tool `decision@1:record` (risk class `WriteReversible`, destination `internal:decision`, not taint-exempt, so a tainted round asks before it writes). The user can also add or delete one from the thread (Platform API route). Agents cannot edit or delete; read-only in the UI in v1, as the issue comment asks.
+- **Who writes it.** v1: an agent proposes it through a worker-executed tool `decision@1:record` (risk class `WriteReversible`, destination `internal:decision`, not taint-exempt, so a tainted round asks before it writes). The user can also add or delete one from the thread (Platform API route; **not built**, see "Built since"). Agents cannot edit or delete; read-only in the UI in v1, as the issue comment asks.
 - **Taint.** A record carries the round's taint at write time. A record from tainted context stays tainted; nothing upgrades it, also not a later user view. A user-written record is clean. When read into context, a tainted record is a tainted turn like any other.
 - **Stored taint is computed in every gate mode.** The worker's `roundProvenance` adds the labels of the context turns (the summary turn included) and of tainted pins to the round only when `gateEnforced()` is true (`taint.ts:162`). That is right for the Guard's decision, but it must not decide what is stored: a record written under `shadow` (a normal rollout state) or `off` from a context that holds a `web` turn would be stored clean, and once the gate moves to `enforce` it would be read as trusted. So the stored `taint` of a record is the union of: the labels of every context turn the round read (summary turn included), the labels of tainted pins, the labels of the round's tool results (`taintOf`), and the task's inherited taint (`mergedTaint`), with no `gateEnforced` check. Implement it as a separate function (not by calling `roundProvenance`), so a change to the enforce-only rule for the Guard cannot change what is stored. Only the Guard's decision (ask, allow, lift) depends on the mode. The model is never asked whether its own output is tainted. If the worker cannot compute the labels (for example the turn labels of the round are missing), it stores `['web']`.
 - **Compaction.** Records are not summarised. `selectTurns` (or a sibling read in `buildContext`) returns them verbatim ahead of the summary, each in its own delimited element, with its own labels. The summariser's input does not include them.
-- **Caps.** At most 1,000 characters per record and 50 live records per thread; over the cap the tool returns an error and the user can delete one. The numbers are a starting point for the Architect.
+- **Caps.** At most 1,000 characters per record and 50 live records per thread; over the cap the tool returns an error and the user can delete one (the delete is **not built**). The numbers are a starting point for the Architect.
 - **Storage.** `runtime.decision_record (id, user_id, thread_id, agent_id, text, taint text[], source 'agent'|'user', created_at)`, RLS forced on `user_id` like `runtime.thread_state`, deleted by the same purge functions (room, agent, user).
 
 Alternatives considered:
@@ -156,7 +171,7 @@ Each package is independent of B unless named.
 
 ## Open items for the people who accept this record
 
-- **UI** (from the issue comments, not built): an expandable "Earlier messages summarised" row; a "Summary based on web content" label; decision records read-only in v1. Showing the text needs an API that returns the summary and its labels, which does not exist.
+- **UI** (from the issue comments): the "Summary based on web content" label (WP-A3) and the read-only decision list (WP-B3) are built. Not built: an expandable "Earlier messages summarised" row. Showing the text needs an API that returns the summary and its labels, which does not exist.
 - **Automatic compaction:** none exists (see Trigger). **UNKNOWN** whether wanted.
 - **Infosec review** of the taint chain above, in particular the escaping of the summary (`escapeOnce` on write, `escapeMarkup` on read), the always-`web` label, and the fact that outside `enforce` a stored label does not reach the round. Infosec asked WP-A1 to state, or cite the code showing, that turns are stored with their labels in every gate mode, because the summary union in A relies on `SummaryTurn.taint`; the writer was traced on `origin/main` dcc6ef23 and the answer is **no**: turns are stored in every gate mode, but outside `enforce` the stored labels are incomplete.
   - Writer: `runAgentStep` finishes in `finalLoop` (`step.ts`), which calls `roundProvenance` (`taint.ts`); `persistFinal` (`step-checkpoint.ts`) passes that value to `persist` / `insertTurns` (`step-events.ts`), which writes the user row and the reply row in one `INSERT`. The routine delivery copy (`routine-delivery-copy.ts`, `writeDeliveredCopy`) and a mid-step room post (`rooms/post.ts`, `postToRoom`) store the same `Provenance` / round scope. A silent room turn (`persistSilent`) stores only the user row.

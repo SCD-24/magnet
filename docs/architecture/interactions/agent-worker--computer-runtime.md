@@ -13,7 +13,7 @@ agent-worker is a gRPC client of `computer.v1.Computer` (`proto/computer/v1/comp
 
 A third RPC is not an agent action and has no Guard decision: `EraseUserComputers(user_id)`, for account erasure (`docs/architecture/account-erasure-worker.md`, stage 3). It destroys every VM of that user, shared and isolated, with its files, and answers `{destroyed, remaining}`; `UNAVAILABLE` `cold_tier_unavailable` deletes nothing. Only `/agent-worker` may call it, and only for a user whose erasure request is `running` and past its grace period (`FAILED_PRECONDITION` `erasure_not_running` otherwise; migration 0341). It must run before `registry.purge_agent` for the user's agents: an isolated VM of a purged agent can no longer be claimed (row-level security reads `registry.agent`). The VM step of stage 3 is `eraseUserComputersStage` / `runAgentsStage` in `services/agent-worker/src/computer/erase-user-computers.ts`: it calls until a call answers `remaining = 0`, treats any error or `remaining > 0` as not done, and runs the agents purge only after that. No running erasure worker calls it yet (#171, #1430): the stage function is built and tested, the worker that claims requests and runs the stages is not.
 
-Request fields (of the two action RPCs): `decision_id`, `request_id`, `task_id`, `user_id`, `agent_id`, `tool_ref`, `arguments` (RFC 8785 canonical JSON bytes), `destination`, `credential_handle`. computer-runtime recomputes the Action Hash from them. Errors propagate unchanged, and the caller decides which are retryable. The VM is placed and woken by computer-runtime, never chosen by the caller. agent-runtime has no Computer client.
+Request fields (of the two action RPCs): `decision_id`, `request_id`, `task_id`, `user_id`, `agent_id`, `tool_ref`, `arguments` (RFC 8785 canonical JSON bytes), `destination`, `credential_handle`, `execution_token` (the token Policy Guard returned with the ALLOW). computer-runtime recomputes the Action Hash from them. Errors propagate unchanged, and the caller decides which are retryable. The VM is placed and woken by computer-runtime, never chosen by the caller. agent-runtime has its own Computer client for calls that are not agent actions (`agent-orchestrator--computer-runtime.md`).
 
 ## Auth
 
@@ -21,17 +21,17 @@ mTLS with SPIFFE ids. computer-runtime admits only `/agent-worker` (`spiffe://ma
 
 ## Flow
 
-1. agent-worker proposes the action to Policy Guard and gets an ALLOW with a `decision_id`.
+1. agent-worker proposes the action to Policy Guard and gets an ALLOW with a `decision_id` and an Execution Token.
 2. `executeComputerAction` or `executeFileAction` sends the request.
 3. computer-runtime first validates the request. These refusals append no audit event: `PERMISSION_DENIED` for any caller but agent-worker; `INVALID_ARGUMENT` for an id that is not a ULID, `arguments_not_canonical_json` or `unsupported_action`; `UNAVAILABLE` with `files_unavailable` (no shared-file store) or `actions_unavailable` (no action store).
-4. For computer actions it reads the input lock. It then re-checks and claims the decision in one transaction (unexpired ALLOW, matching ids and `tool_ref`, Action Hash, not executed before); a user-held lock from that earlier read also refuses. These refusals are `FAILED_PRECONDITION` with `decision_not_found`, `decision_not_allowed`, `decision_expired`, `decision_mismatch`, `decision_used` or `control_held_by_user`, and each appends `computer.action_refused`.
+4. It verifies the Execution Token: `UNAVAILABLE` `token_keys_unavailable` when it holds no keys, `FAILED_PRECONDITION` with `token_missing`, `token_invalid` or `token_mismatch` otherwise. For computer actions it reads the input lock. It then re-checks and claims the decision in one transaction (unexpired ALLOW, matching ids and `tool_ref`, Action Hash, not executed before); a user-held lock from that earlier read also refuses. These refusals are `FAILED_PRECONDITION` with `decision_not_found`, `decision_not_allowed`, `decision_expired`, `decision_mismatch`, `decision_used` or `control_held_by_user`, and each appends `computer.action_refused`.
 5. For computer actions it wakes the VM and desktop and forwards the input to the VM daemon. For file actions it works on the shared folder store, with no VM. Failures after the claim include `FAILED_PRECONDITION` `vm_not_running`, `INVALID_ARGUMENT` `input_rejected`, and `FAILED_PRECONDITION` `control_held_by_user` when the VM daemon's own lock check refuses. The decision stays consumed. The call appends `computer.action_executed` on success (for file actions also on an expected `{"error": code}` failure), otherwise `computer.action_refused` with reason `execution_failed`.
 6. A replay of an executed decision answers `already_executed = true` with the recorded summary and appends nothing.
 
-**Planned (D1/D1b), not built:** Policy Guard will issue a signed Ed25519 Execution Token stating the agent, the Action Hash, the destination, the credential handle and an expiry. agent-worker carries it on these calls and computer-runtime verifies it (D1); the VM daemon verifies it again on its own, since it needs only the public keys (D1b). Today the decision re-check is the gate.
+**Two gates.** The Execution Token and the decision re-check both have to pass. The VM daemon verifies the token once more on its own, since it needs only the public keys. See `policy-engine--computer-runtime.md`.
 
 ## Code
 
 - agent-worker: `services/agent-worker/src/computer/client.ts` (`createComputerClient`, `isComputerTool`, `isFilesTool`)
-- computer-runtime: `services/computer-runtime/src/api.rs` (`check_executor`), `lifecycle.rs`, `files.rs`
+- computer-runtime: `services/computer-runtime/src/api.rs` (`check_executor`), `services/computer-runtime/src/api/execute.rs` (`verify_token`), `lifecycle.rs`, `files.rs`
 - Design: `docs/architecture/agent-computer.md` §9.

@@ -1,6 +1,6 @@
 # Agent computer: live view, user takeover and the shared folder
 
-Status: accepted (owner decision, Oct 16 2026). Tracks #95. Owner: Magnet Architect. Updated Nov 5 2026 to match what has merged.
+Status: accepted (owner decision, Oct 16 2026). Tracks #95. Owner: Magnet Architect. Updated Dec 25 2026 to match what has merged.
 
 ## 1. Summary
 
@@ -229,11 +229,11 @@ There is one lock per agent desktop, stored in `computer.control_lock` (`0034_co
 
 ## 9. Policy Guard and audit integration
 
-- Computer tool actions (browser, shell, file): the agent worker asks Policy Guard to decide (allow, deny or approval). Only after an allow does the agent worker call computer-runtime (`ExecuteComputerAction` for `computer@…`, `ExecuteFileAction` for `files@…`, via `services/agent-worker/src/computer/client.ts`), and computer-runtime is the only caller of vm-daemon. agent-runtime has no Computer client. **Policy Guard never calls the VM**, the same way the runtime performs storage writes elsewhere only after guard approval.
+- Computer tool actions (browser, shell, file): the agent worker asks Policy Guard to decide (allow, deny or approval). Only after an allow does the agent worker call computer-runtime (`ExecuteComputerAction` for `computer@…`, `ExecuteFileAction` for `files@…`, via `services/agent-worker/src/computer/client.ts`), and computer-runtime is the only caller of vm-daemon. agent-runtime uses its own Computer client (`services/agent-runtime/src/runtime-clients.ts`) for calls that are not agent actions: settings, VM status and sleep, sub-agent workspaces, verify runs and task scratch. **Policy Guard never calls the VM**, the same way the runtime performs storage writes elsewhere only after guard approval.
 - **Built, in Policy Guard:** for `computer@…` tools, Decide reads `computer.control_lock` (`services/policy-guard/src/store/control.rs`) and blocks at the hard stage with `control_held_by_user` while the user drives, without asking the user (`src/eval/hard.rs`). `list_programs`, `program_logs`, `stop_program` and `keep_program_awake` skip only this check; the grant, destination, spend and approval checks still run.
-- **Built, in computer-runtime:** it never trusts the caller. It first reads the agent's input lock (`execute_action` in `services/computer-runtime/src/lifecycle/mod.rs`). Then, in one transaction, it re-reads the Guard's decision (`decision_id`), requires an unexpired ALLOW (TTL `COMPUTER_DECISION_TTL_SECS`, default 60 s) whose user, agent, task, request and tool_ref match, whose Action Hash equals the one recomputed from the request, and which was not executed before, and claims it. A user-held lock seen in that earlier read also refuses, except for the three control-free actions (§8). Refusals are `decision_not_found`, `decision_not_allowed`, `decision_expired`, `decision_mismatch`, `decision_used` or `control_held_by_user`. The lock is not re-read inside the claim transaction; the VM daemon checks it again when the input arrives and refuses with `control_held_by_user`. A replay of an executed decision answers `already_executed` with the recorded summary and appends nothing.
+- **Built, in computer-runtime:** it never trusts the caller. It first verifies the Execution Token (see below) and reads the agent's input lock (`execute_action` in `services/computer-runtime/src/lifecycle/mod.rs`). Then, in one transaction, it re-reads the Guard's decision (`decision_id`), requires an unexpired ALLOW (TTL `COMPUTER_DECISION_TTL_SECS`, default 60 s) whose user, agent, task, request and tool_ref match, whose Action Hash equals the one recomputed from the request, and which was not executed before, and claims it. A user-held lock seen in that earlier read also refuses, except for the three control-free actions (§8). Refusals are `decision_not_found`, `decision_not_allowed`, `decision_expired`, `decision_mismatch`, `decision_used` or `control_held_by_user`. The lock is not re-read inside the claim transaction; the VM daemon checks it again when the input arrives and refuses with `control_held_by_user`. A replay of an executed decision answers `already_executed` with the recorded summary and appends nothing.
 - **Audit of actions:** a refusal at the claim appends `computer.action_refused` with its reason. After a claim, the call appends `computer.action_executed` (for a file action, also on an expected `{"error": code}` failure), or `computer.action_refused` with reason `execution_failed` when the action could not be carried out (for example `vm_not_running`, `input_rejected` or the daemon's lock refusal). Events never carry the arguments. Checks that run before the claim append nothing: `PERMISSION_DENIED` for a caller other than agent-worker, `INVALID_ARGUMENT` for an id that is not a ULID, `arguments_not_canonical_json` or `unsupported_action`, and `UNAVAILABLE` with `actions_unavailable` or `files_unavailable`.
-- **Planned (D1/D1b), not built:** Policy Guard will issue a signed Ed25519 Execution Token stating the agent, the Action Hash, the destination, the credential handle and an expiry. The agent worker carries it to computer-runtime, which verifies it (D1). The VM daemon verifies it again on its own, since it needs only the public keys (D1b). Today the decision re-check above is the gate.
+- **Built, Execution Token (D1/D1b):** with an ALLOW, Policy Guard signs an Ed25519 token that states the agent, user, task, request, decision, `tool_ref`, Action Hash (which covers the arguments, the destination and the credential handle) and an expiry of at most 300 s (`services/policy-guard/src/api/action_token.rs`). The agent worker carries it. computer-runtime verifies it (`verify_token` in `services/computer-runtime/src/api/execute.rs`), and the VM daemon verifies it again on its own for `AgentInput`, one use per decision (`services/vm-daemon/src/token.rs`). Policy Guard pushes its public keys to computer-runtime (`COMPUTER_KEYS_URL`), which passes them to each daemon; without keys, computer and file actions are refused. The decision re-check above still applies.
 - User actions in the live view are **not** proposed to the guard. They are the user acting directly. We record the takeover and hand-back, but not keystrokes.
 - An isolated VM's `shared_enabled` toggle is a user-only setting, written through platform-api and recorded as `computer.settings_changed`.
 - SPIFFE ids are `spiffe://magnet.local/<workload>`. computer-runtime (`services/computer-runtime/src/config.rs`) admits `/platform-api` and `/agent-runtime` on the lifecycle, settings read, control and stream RPCs (`ALLOWED_CALLERS`), only `/platform-api` on `UpdateComputerSettings` and `RestartToApply` (the root-switch step-up check lives in platform-api, so no other caller may save settings), only `/agent-worker` on `ExecuteComputerAction` and `ExecuteFileAction`, and only `/vm/<vm_id>` (equal to the request's `vm_id`) on the shared-file RPCs. That `spiffe://magnet.local/vm/<vm_id>` id is what computer-runtime admits; computer-runtime mints it itself. On every cold boot of a Firecracker VM it creates a new key and a 30-day leaf with that SAN URI, signed by the `vm-issuer` intermediate CA (`VM_ISSUER_CA_CERT`, `VM_ISSUER_CA_KEY`; signed by the dev CA, `scripts/dev-all-tls.mjs`), and writes it to a read-only config drive the guest mounts at `/etc/magnet` (`services/computer-runtime/src/driver/firecracker/identity.rs`). A restore keeps the leaf the guest booted with, so a VM whose leaf expires within 2 days is cold-booted instead of restored, and a running or paused one is reset the next time it is ensured (`services/computer-runtime/src/driver/firecracker/renewal.rs`). SPIRE's node attestor is `x509pop` (`infra/spire/server.conf`, `infra/spire/agent.conf`). Only computer-runtime may call vm-daemon (`COMPUTER_RUNTIME_WORKLOAD` in `services/vm-daemon/src/api.rs`).
@@ -254,17 +254,17 @@ There is one lock per agent desktop, stored in `computer.control_lock` (`0034_co
 
 ## 11. Cost and idle shutdown
 
-- The idle path is pause (10 min) → hibernate (2 h) → archive (30 days). All of these are per-user settings with platform caps.
-- Each user has a cap on concurrently active desktops (default 4). Further agents queue their computer actions with `RESOURCE_EXHAUSTED computer_busy`, which the runtime retries with backoff.
-- Spend is metered by VM-seconds running and GB-months stored. Both are recorded as `computer.usage` events per hour and shown in the existing per-agent dashboard; a desktop's share is its active seconds.
-- An isolated VM counts against the same caps.
+- The idle path is pause (10 min) → hibernate (2 h) → archive (30 days). The times are set per deployment, not per user: `IDLE_PAUSE_AFTER_SECS`, `IDLE_HIBERNATE_AFTER_SECS` and `IDLE_ARCHIVE_AFTER_SECS` (`services/computer-runtime/src/config.rs`).
+- **Planned, not built:** each user has a cap on concurrently active desktops (default 4). Further agents queue their computer actions with `RESOURCE_EXHAUSTED computer_busy`, which the runtime retries with backoff.
+- **Planned, not built:** spend is metered by VM-seconds running and GB-months stored. Both are recorded as `computer.usage` events per hour and shown in the existing per-agent dashboard; a desktop's share is its active seconds.
+- **Planned, not built:** an isolated VM counts against the same caps.
 
 ## 12. API and proto surface
 
-**Proto: `proto/computer/v1/computer.proto`**, package `computer.v1`, service `Computer` (18 RPCs), hosted by `services/computer-runtime`. Lifecycle RPCs take `(user_id, agent_id)` only; the `kind` field is reserved, and placement is resolved in computer-runtime from `computer.agent_settings`.
+**Proto: `proto/computer/v1/computer.proto`**, package `computer.v1`, service `Computer` (39 RPCs; the file is the full list), hosted by `services/computer-runtime`. Lifecycle RPCs take `(user_id, agent_id)` only; the `kind` field is reserved, and placement is resolved in computer-runtime from `computer.agent_settings`.
 
 ```
-// Lifecycle and settings. Caller: platform-api. agent-runtime is also on the SPIFFE allow-list but has no Computer client.
+// Lifecycle and settings. Callers: platform-api, and agent-runtime for GetComputerSettings, GetStatus and Sleep.
 rpc EnsureRunning(EnsureRunningRequest) returns (EnsureRunningResponse);
 rpc GetComputerSettings(GetComputerSettingsRequest) returns (ComputerSettings);
 rpc UpdateComputerSettings(UpdateComputerSettingsRequest) returns (ComputerSettings);   // expected_version
@@ -286,6 +286,13 @@ rpc CommitSharedFile(CommitSharedFileRequest) returns (SharedFileResponse);
 rpc MoveSharedFile(MoveSharedFileRequest) returns (SharedFileResponse);
 rpc DeleteSharedFile(DeleteSharedFileRequest) returns (DeleteSharedFileResponse);
 rpc ListSharedChanges(ListSharedChangesRequest) returns (ListSharedChangesResponse);
+// Added since, signatures in the proto file:
+//   Computer:    RestartToApply, DeleteOwnComputer, GetSharedComputer, RestartSharedComputer
+//   Packages:    ListPackages, AnswerOffer, ForgetPackage, SetPackageSettings, ListSharedPackages, AnswerSharedOffer
+//   Wakes:       ListWakes, CancelWake
+//   Sub-agents:  PrepareSubAgentWorkspace, FinishSubAgentWorkspace, MergeSubAgentWorkspaces
+//   Verify runs: StartVerifyRun, GetVerifyRun, StopVerifyRun, GetRepoFacts
+//   Cleanup:     ClearTaskScratch, EraseUserComputers (account erasure)
 ```
 
 `OpenStream` is a bidirectional stream: the first client message names the desktop and carries no data, every later one carries RFB bytes. The caller filters client input; the RPC does not.
@@ -314,17 +321,24 @@ rpc ListSharedChanges(ListSharedChangesRequest) returns (ListSharedChangesRespon
 - `0034_control_lock.sql`: `computer.control_lock`.
 - `0037_computer_agent_settings.sql`: `computer.agent_settings` (`isolated`, `shared_enabled`).
 - `0041_computer_live_view.sql`: `computer.view_ticket_redemption` and `computer.view_session`.
+- `0043_computer_action_execution.sql`: `computer.action_execution` (the claim of a decision).
+- `0059_shared_file_change_feed.sql`: `computer.shared_file_tombstone`.
+- `0062_computer_control_grant.sql`: `computer.control_grant`.
+- `0077_computer_approved_packages.sql`, `0131_computer_package_settings.sql`: `computer.approved_package`, `computer.package_offer` and `computer.user_package_settings`.
+- `0102_program_owners.sql`, `0137_program_keep_awake.sql`, `0158_vm_program.sql`: `computer.vm_program_owner`, `computer.program_keep_awake` and `computer.vm_program`.
+- `0154_agent_wake.sql`: `computer.agent_wake`.
+- `0305_shared_object_release.sql`, `0318_shared_scope_and_scratch.sql`: `computer.shared_object_release` and `computer.scratch_clear_pending`.
 
 All of these tables have RLS on `app.user_id`.
 
 ## 14. Rollout and task split
 
-- **Done:** #125, #126, #127, #128, #129, #130, #180, #181, #182 (VM driver spike), #183, #184 (real VM driver, Firecracker on KVM hosts), #185 (per-agent egress and network deny), #186 (overview update), #194 (take-over follow-ups), #195 (UI: #96, #172), QA #190 and #191.
+- **Done:** #125, #126, #127, #128, #129, #130, #180, #181, #182 (VM driver spike), #183, #184 (real VM driver, Firecracker on KVM hosts), #185 (per-agent egress and network deny), #186 (overview update), #194 (take-over follow-ups), #195 (UI: #96, #172), QA #190 and #191. Later work is tracked in GitHub, not in this list.
 
 ## 15. Open questions
 
 1. **Where VMs run (resolved):** Firecracker on KVM hosts is the real driver (#184, built). E2B or Modal may be added later as an optional managed adapter.
 2. **Shared logins** (Design's note on Grok): v1 keeps profiles per agent. If we add a shared profile, the panel must list which agents can use it.
 3. **WebRTC timing:** move when we see takeover latency complaints, or when mobile apps need it.
-4. **Quotas:** 5 GB for `/shared` and 4 concurrent desktops are starting numbers, and PM should confirm them.
+4. **Quotas:** 5 GB for `/shared` and 4 concurrent desktops are starting numbers, and PM should confirm them. The desktop cap is not built. `SHARED_FILES_QUOTA_BYTES` sets the `/shared` quota: computer-runtime (agent writes) defaults to 5 GiB, but platform-api (user uploads) applies no quota when it is unset.
 5. **Sync conflicts:** last writer wins plus a conflict copy is simple. If agents edit the same file often, we may need advisory locks.

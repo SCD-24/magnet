@@ -71,5 +71,5 @@ rpc ProposeAction(ActionRequest) returns (ActionOutcome);
 ## Code
 
 - `proto/guard/v1/policy_guard.proto` – PolicyGuard service, ActionRequest, ActionOutcome, ActionKind.
-- (planned) `packages/agent-worker/src/guard/client.ts` – worker client (JCS, request_id = activity id).
-- (planned, propose-action plan) `services/policy-guard/src/{api/propose.rs,eval/,token/}` – ProposeAction handler.
+- `services/agent-worker/src/guard/client.ts` – worker client (JCS, request_id = activity id).
+- `services/policy-guard/src/{api/propose.rs,eval/,token/}` – ProposeAction handler.

@@ -42,8 +42,6 @@
 
 ## Code
 
-No source exists yet. All entry points below are **planned**.
-
-- (planned) `proto/guard/v1/*.proto` – DecideApproval, ConvertApprovalToRule.
-- (planned) `services/policy-guard/src/api/` – approval decisions, step-up checks, expiry sweeper.
-- Platform API caller: not yet assigned.
+- `proto/guard/v1/policy_guard.proto` – DecideApproval, ConvertApprovalToRule.
+- `services/policy-guard/src/api/approval.rs` – approval decisions; `services/policy-guard/src/sweep.rs` – expiry sweeper.
+- `services/platform-api/src/approvals.ts` – the Platform API caller.

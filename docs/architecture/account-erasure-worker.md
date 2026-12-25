@@ -1,6 +1,11 @@
 # Account erasure worker (E2 slice 3, #1430): design
 
-Status: **design only.** No code, migration or policy is added by this change. Base: main `79a5a88e`
+Status: **design, mostly not built.** Built since: the RPC `EraseUserComputers` (0341), the VM stage
+functions in `services/agent-worker/src/computer/` that nothing calls yet, `computer.erasure_count`
+(0343), and a first `registry.erasure_verify` (0346, 0347; see the note under the stage table). The
+worker, the claim, the gate of §3 and `identity-admin` are not built.
+
+The design itself added no code, migration or policy. Base: main `79a5a88e`
 (slice 2 parts 1 to 5 merged: #1458, #1465, #1466, #1467). The deletion stages themselves are in
 the infosec design for the E2 slice 2 erasure stages (§3.2, D2 in #1430; not part of this repository). This note fixes **who runs
 them, how the worker is allowed to act, and what stops a bug or a stolen worker credential from
@@ -168,6 +173,13 @@ and `pending` → `cancelled` (user).
 | 13 | `identity-admin` (§7) | `identity_done` | Keycloak user deleted (404 is success) and read back as 404 |
 | 14 | `registry.erasure_finish(request_id, claim_id)` (**definer**) | `state = 'done'` | Runs the verification again, itself (below) |
 
+**Stage 10 as built so far (0346, 0347).** `registry.erasure_verify(p_request_id)` takes no `claim_id`,
+counts only `computer.vm`, and returns `inventory_complete: false`. It never sets `db_verified`. When a
+VM is left and the stage is at or past `agents_done`, it rewinds the stage to `secrets_done`.
+`registry.erasure_stage_rank` (0347) gives the order of the stages, and the policy `verify_write` lets
+only `registry_owner` update a running request past its grace period. EXECUTE is granted to
+`registry_owner` only, so no service can call it yet.
+
 **Stage 3, the VMs (`EraseUserComputers`).** computer-runtime has a gRPC `EraseUserComputers(user_id)`
 (`proto/computer/v1/computer.proto`), built ahead of the worker so the stage has something to call.
 It destroys **every** VM row of that user, the isolated ones and the **shared VM** (which no other
@@ -188,7 +200,7 @@ batch of stage 3 and repeats until `remaining` is 0:
   `vm_busy`, so the call fails (`INTERNAL`) on every retry, the VM's files stay on the host, and the
   stage can never reach `remaining = 0`. The shared VM is not affected (the WITH CHECK takes its
   `kind = 'shared'` arm). A Postgres test (`an_isolated_vm_cannot_be_erased_once_its_agent_row_is_gone`
-  in `tests/pg/vm/erase.rs`) deletes the agent row first and pins the failure, and erases in the
+  in `services/computer-runtime/tests/pg/vm/erase.rs`) deletes the agent row first and pins the failure, and erases in the
   right order. The worker treats `remaining > 0`, and any error, as not done.
 - **Proof of an erasure request (infosec L1 on WP-4b).** The RPC takes only a `user_id`, so by
   itself any code running as `agent-worker` could destroy any user's VMs. Before it reads or
@@ -226,8 +238,8 @@ batch of stage 3 and repeats until `remaining` is 0:
   table registers for stage 3. Nothing calls it yet. The worker loop, the claim and the gate of §3
   are not built, so no running process destroys a VM for an account erasure; the user id given to
   it must be the one the gate returned. Migration 0343 adds `computer.erasure_count(user_id)`, the
-  `computer.vm` count that stage 10 will read (EXECUTE for `computer_owner` only; the verify
-  function gets its own grant when it exists).
+  `computer.vm` count that stage 10 will read (EXECUTE for `computer_owner`, and
+  since 0346 for `registry_owner`, which owns the verify function).
 - **Not in the RPC.** Shared-file rows and objects (stages 4 and 5) and the agents' own folders
   are not touched by it.
 
@@ -241,7 +253,7 @@ and `done` must require it gone (design spec, #1430).
 ### 4.1 The inventory (infosec B1)
 
 `verify` and `finish` do not count "the tables above". They count a **map** kept in the repo,
-`db/erasure-inventory.yaml`: every table that holds data keyed to a user, by any key (below; about
+`db/erasure-inventory.yaml` (planned, not created yet): every table that holds data keyed to a user, by any key (below; about
 240 migration files mention `user_id`) and every non-table store (buckets, Vault) maps to a stage,
 or carries a written reason for being kept (`event_log`, `erasure_request`, `erased_identity`).
 Each schema owner exposes `<schema>.erasure_count(p_user)` as a definer that sums the mapped
@@ -527,7 +539,7 @@ follow infosec §5 where there is one.
 | W-11 | The #1467 policy file is unchanged by slice 3 | I2 |
 | W-12 | `done` cannot be set by the job role, by `platform_api_erasure`, or by a direct UPDATE by the owner outside `erasure_finish`; `stage = 'db_verified'` and `'identity_done'` likewise. **With each of the three flags preset in the session, every other job-callable function is refused when it tries to write that stage or `done`, and each definer has cleared the flags on entry** | M3, G2 |
 | W-13 | **The job role cannot set `done` while a user row remains** (rows in each data class of §4.1, not only secret tables); `erasure_finish` returns counts, rewinds and sets nothing | M3, B1 |
-| W-14 | The CI check fails when a migration adds a table that is not in `db/erasure-inventory.yaml` and that is flagged by the §4.1 detector. **One fixture per key kind**, each failing alone: `user_id`, `owner_id`, `agent_id`, `owner_agent_id`, a `*_user_id` column, `created_by`, `external_user_id`, `username`, `email`, `oidc_subject`, a foreign key to `registry."user"` under an unrelated column name, one to `registry.agent`, a multi-line `ADD CONSTRAINT` foreign key, and a column added by `ALTER TABLE`. A table with no such key passes | B1, G4 |
+| W-14 | (Not built.) The CI check fails when a migration adds a table that is not in `db/erasure-inventory.yaml` and that is flagged by the §4.1 detector. **One fixture per key kind**, each failing alone: `user_id`, `owner_id`, `agent_id`, `owner_agent_id`, a `*_user_id` column, `created_by`, `external_user_id`, `username`, `email`, `oidc_subject`, a foreign key to `registry."user"` under an unrelated column name, one to `registry.agent`, a multi-line `ADD CONSTRAINT` foreign key, and a column added by `ALTER TABLE`. A table with no such key passes | B1, G4 |
 | W-15 | Stage 8 deletes `registry."user"` and writes `erased_identity` in one transaction; `ensure_user` refuses the pair; the Keycloak id is still readable by `identity-admin` after the user row is gone | B2 |
 | W-16 | `account_erasure_job` and `account_identity_job` have no privilege on `registry.erasure_request`; every function works as the job role with `app.user_id` unset (RLS policy `erasure_job_write`) | B3, L1 |
 | W-17 | `claim_erasure_request` accepts no user id or time argument; it skips a `running` row with a live lease, a held row and a row at `identity_pending`; lease 25 m > token max 15 m + batch and > pod deadline 20 m | B3, F2 |

@@ -1,6 +1,6 @@
 # ADR 0001: Model selection
 
-- Status: accepted (Oct 17, 2026); updated Oct 18, 2026 with what #174–#177 built
+- Status: accepted (Oct 17, 2026); updated Oct 18, 2026 with what #174–#177 built, and Dec 25, 2026: budgets (#216) and the effective model in the web app (#217) are built
 - Tracks: #45 (decisions first made in #5, #16 and #20)
 - Owner: Magnet Architect
 
@@ -19,8 +19,8 @@ The product goal is that every agent can run on a different model. Most of the m
 | Per-agent override stored in the agent definition `spec.model {provider, id}`, set through `AgentAdmin.SetAgentModel` with `expected_version` | `proto/registry/v1/agent_admin.proto`, `services/agent-registry/src/definitions.ts` |
 | REST: `GET /v1/models` and `PUT /v1/agents/{id}/model` | `services/platform-api/src/models.ts`, `agent-model.ts` |
 | Model picker UI | `apps/web-app/src/settings/ModelCombobox.tsx`, `ModelSection.tsx` |
-| Agent isolation of model settings | `services/platform-api/src/agent-model-isolation.test.ts` |
-| agent-worker passes `spec.model` and the task class to the gateway | `buildGenerateRequest` in `services/agent-worker/src/activities/step.ts` |
+| Agent isolation of model settings | `packages/integration-tests/src/platform-api/agent-model-isolation.db.test.ts` |
+| agent-worker passes `spec.model` and the task class to the gateway | `buildGenerateRequest` in `services/agent-worker/src/activities/step-request.ts` |
 | Token usage per call, recorded in `step.model_call` (provider, model, input, output and cache tokens) | `services/agent-worker/src/activities/step.ts`, `packages/runtime-contracts/src/task-events.ts` |
 | Retries: 429/5xx and dropped connections with exponential backoff (4 retries, honours Retry-After) and one recovery from a 401, then `Unavailable` | `services/model-gateway/src/call-provider.ts` |
 
@@ -39,7 +39,7 @@ For each model call, the gateway resolves:
 2. Otherwise, the **class default**: the first entry in `MODEL_FRONTIER` (COORDINATOR) or `MODEL_CHEAP` (TRIAGE) whose provider the user has connected. A provider the list does not name still gets its shipped default appended after the listed entries (`withProviderDefaults`).
 3. Otherwise `provider_not_connected`, and the agent shows a "connect a provider" state.
 
-**Built (#174):** `rpc ResolveModel` in `proto/platform/v1/model.proto` (`services/model-gateway/src/resolve-model.ts`) runs the same resolution without calling a provider. `GET /v1/agents/{id}` returns `effective_model {provider, model, source: agent|default, status}`, or `null` when the gateway is unreachable (zod `EffectiveModel` in `packages/api-contract/src/model-selection.ts`). The web app does not show it yet (planned: #217).
+**Built (#174):** `rpc ResolveModel` in `proto/platform/v1/model.proto` (`services/model-gateway/src/resolve-model.ts`) runs the same resolution without calling a provider. `GET /v1/agents/{id}` returns `effective_model {provider, model, source: agent|default, status}`, or `null` when the gateway is unreachable (zod `EffectiveModel` in `packages/api-contract/src/model-selection.ts`). The web app shows it on the agent's Overview tab (**built**, #217: `apps/web-app/src/agents/EffectiveModelSection.tsx`).
 
 ### 3. Provider adapter interface
 Each provider is a `ProviderAdapter { generate(auth, req): ProviderReply; verify(auth) }` taking a provider-neutral request and reply (`providers/types.ts`). To add a provider (for example vLLM for open-weight models, as the overview plans), you add one adapter plus a catalogue fetcher, and add the provider to `PROVIDERS` and the agent-definition JSON schema enum (`services/agent-registry/src/spec/agent-definition.schema.json`). Nothing outside model-gateway calls a provider SDK.
@@ -52,7 +52,7 @@ Each provider is a `ProviderAdapter { generate(auth, req): ProviderReply; verify
 
 ### 5. Fallback when a provider is down
 - **Agent override:** no automatic cross-provider fallback (decision 2). After retries, the task fails with `provider_unavailable`. The failure surfaces through the existing task failure path, so the user sees which agent is stuck and why.
-- **Class default:** if the chosen entry's provider is `Unavailable` after retries, the gateway tries the **next connected entry** in the same class list, once per call. The response reports `fallback_from`, which is recorded on `step.model_call`. **Built (#177):** `failoverPair` in `services/model-gateway/src/generate.ts`, field `fallback_from = 12` on `GenerateResponse`.
+- **Class default:** if the chosen entry's provider is `Unavailable` after retries, the gateway tries the **next connected entry** in the same class list, once per call. The response reports `fallback_from`, which is recorded on `step.model_call`. **Built (#177):** `failoverPair` in `services/model-gateway/src/failover.ts`, field `fallback_from = 12` on `GenerateResponse`.
 - The Policy Guard intent judge keeps its reserved quota (as in the overview) and fails closed to "ask" if the gateway is down. That rule is unchanged.
 
 ### 6. Per-model cost accounting
@@ -61,7 +61,7 @@ Each provider is a `ProviderAdapter { generate(auth, req): ProviderReply; verify
 - Totals per agent and per model are read from `step.model_call` by platform-api.
 - **Built (#175):** `services/model-gateway/src/cost.ts`, plus `cost_usd_micros = 10` and `pricing_known = 11` on `GenerateResponse`, copied to `step.model_call` as `costUsdMicros` and `pricingKnown`.
 - **Built (#176):** `GET /v1/agents/{id}/usage?from&to` (`services/platform-api/src/agent-usage.ts`, zod in `packages/api-contract/src/agent-usage.ts`, index in `0039_event_agent_type_idx.sql`). It returns totals and per-model rows with `cost_complete`.
-- Budgets: per-agent daily and monthly spend limits enforced in agent-worker are **planned** (#216). They read the same events.
+- **Built (#216):** per-agent daily and monthly spend limits, enforced in agent-worker (`services/agent-worker/src/activities/budget.ts`, `0045_agent_budgets.sql`, `0049_agent_period_spend.sql`) and set in the web app (`apps/web-app/src/agents/AgentBudgetSection.tsx`).
 
 ### 7. Error mapping (REST)
 `PUT /v1/agents/{id}/model`:
@@ -77,7 +77,7 @@ Each provider is a `ProviderAdapter { generate(auth, req): ProviderReply; verify
 Registry outages map to 503 `registry_unavailable` (#178, built).
 
 ## Consequences
-- Every agent can run a different model, and resolution, failover and cost are built. What's left: showing the effective model and usage in the web app (#217) and enforcing budgets (#216).
+- Every agent can run a different model, and resolution, failover, cost, budgets (#216) and the effective model and usage in the web app (#217) are built. What's left: a static price table (open question 1).
 - Because there is no silent fallback for overrides, a provider outage stops the agents pinned to it. That is deliberate: users must be able to trust that the model they picked is the one that runs.
 - Cost depends on catalogue pricing, which OpenRouter provides. For Anthropic and OpenAI the live list has no prices, so cost shows as unknown (`pricing_known = false`) until we add a static price table. That is listed as an open question.
 
