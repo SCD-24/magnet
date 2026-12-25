@@ -80,7 +80,9 @@ The other variables, including those for the jailer, are in the
 [computer-runtime README](../../services/computer-runtime/README.md).
 
 For a jailed run, set the three jailer variables and run the compiled test binary as root, keeping the
-environment.
+environment. The test is then a root process with every exported variable of your shell, including any
+credentials in it. Do this only on a throwaway test host, never on a shared, staging or production
+machine.
 
 ## 3. Read the result
 
