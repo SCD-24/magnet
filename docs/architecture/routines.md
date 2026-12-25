@@ -13,7 +13,7 @@ A routine is a **user-owned row** that tells one agent to run a prompt on a sche
 | `timezone` | IANA zone, default UTC |
 | `enabled` | on/off without deleting |
 | `delivery`, `delivery_room_id` | where the result goes: `chat` (default), `room` (needs the room id) or `runs` (run history only) (`0163_routine_delivery.sql`) |
-| `ends_at` | a fire after this time is skipped with `ended` |
+| `ends_at` | set only on plan follow-up routines. From this time on the sync removes the trigger, so normally nothing fires; a fire at or after it that still happens is skipped with `ended` |
 | `paused_by`, `prompt_author` | who switched it off, and who wrote the prompt (see "Limits on unattended runs") |
 | `version` | optimistic concurrency for edits; derived from `updated_at`, not a column |
 

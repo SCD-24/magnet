@@ -1,6 +1,6 @@
 # Account erasure worker (E2 slice 3, #1430): design
 
-Status: **design, mostly not built.** Built since: the RPC `EraseUserComputers` (0341), the VM stage
+Status: **design, mostly not built.** Built since: the RPC `EraseUserComputers` and the check it makes first (0341), the VM stage
 functions in `services/agent-worker/src/computer/` that nothing calls yet, `computer.erasure_count`
 (0343), and a first `registry.erasure_verify` (0346, 0347; see the note under the stage table). The
 worker, the claim, the gate of §3 and `identity-admin` are not built.
@@ -176,8 +176,9 @@ and `pending` → `cancelled` (user).
 **Stage 10 as built so far (0346, 0347).** `registry.erasure_verify(p_request_id)` takes no `claim_id`,
 counts only `computer.vm`, and returns `inventory_complete: false`. It never sets `db_verified`. When a
 VM is left and the stage is at or past `agents_done`, it rewinds the stage to `secrets_done`.
-`registry.erasure_stage_rank` (0347) gives the order of the stages, and the policy `verify_write` lets
-only `registry_owner` update a running request past its grace period. EXECUTE is granted to
+`registry.erasure_stage_rank` (0347) gives the order of the stages, and the policy `verify_write` limits
+`registry_owner` to updating a running request past its grace period. It does not make `registry_owner`
+the only updater: `platform_api_erasure` keeps its own grant on `state` and `cancelled_at` (0310). EXECUTE is granted to
 `registry_owner` only, so no service can call it yet.
 
 **Stage 3, the VMs (`EraseUserComputers`).** computer-runtime has a gRPC `EraseUserComputers(user_id)`
@@ -238,7 +239,7 @@ batch of stage 3 and repeats until `remaining` is 0:
   table registers for stage 3. Nothing calls it yet. The worker loop, the claim and the gate of §3
   are not built, so no running process destroys a VM for an account erasure; the user id given to
   it must be the one the gate returned. Migration 0343 adds `computer.erasure_count(user_id)`, the
-  `computer.vm` count that stage 10 will read (EXECUTE for `computer_owner`, and
+  `computer.vm` count that `registry.erasure_verify` already calls (EXECUTE for `computer_owner`, and
   since 0346 for `registry_owner`, which owns the verify function).
 - **Not in the RPC.** Shared-file rows and objects (stages 4 and 5) and the agents' own folders
   are not touched by it.
@@ -519,7 +520,9 @@ erased faster than a person can notice. Thresholds (O3) are starting values.
 ## 11. Tests
 
 The slice-3 PR writes `erasure-worker.db.test.ts` (integration suite, `*.db.test.ts`) from the table
-below, one test per ID, failing first.
+below, one test per ID, failing first. The file does not exist yet. Tests that need the worker, the
+claim, the gate, `erasure_finish`, `identity-admin` or `db/erasure-inventory.yaml` cannot be written
+until those are built.
 DB tests follow the `*-gate.test.ts` pattern (real Postgres, no mocks of the database). Numbers
 follow infosec §5 where there is one.
 

@@ -89,7 +89,7 @@ As of 3b87328a (superseded, see "Built since"): nothing. There is no tool, table
 
 ## Decision
 
-Points 2 to 4 held until this record was accepted; "Built since" below says what replaced them.
+Points 2 to 4 no longer hold, and they ended at different times: point 3 when this record was accepted, point 4 with WP-A3 (#233) and point 2 with WP-A2 (#239). "Built since" below says what replaced them.
 
 1. **Record what is built.** Compaction as described above is the baseline. This record does not change it.
 2. **Keep the constant `web` taint on every summary** until something stores per-summary labels. Why: it cannot under-label, and the code to carry a union to the reader does not exist. The cost is that a summary of a clean thread is treated as untrusted under `enforce`.

@@ -42,7 +42,7 @@ The guard calls the Temporal WorkflowService gRPC API directly (`SignalWorkflowE
 ### Invariants
 
 - **Planned:** the workflow verifies the signature before creating the task row.
-- **Built:** the guard checks that the target is another agent of the same user. Outside a room the target must be in `can_delegate_to`; in a room only the lead may delegate, and only to a room member. The delegation depth is capped (`MAX_DELEGATION_DEPTH`, 2). User rules, the task's mode and the taint rule apply after that.
+- **Built:** the guard checks that the target is another agent of the same user. Outside a room the target must be in `can_delegate_to`; in a room only the lead may delegate, and only to a room member. The delegation depth is capped (`MAX_DELEGATION_DEPTH`, 2). User rules, the task's proactive mode (not a grant mode) and the taint rule apply after that.
 - **Planned:** `accepts_tasks_from` and a team budget. Neither is in the code.
 - The target runs under its own grants only.
 - A duplicate start is rejected by the reuse policy.

@@ -7,17 +7,17 @@ Status: accepted and implemented (updated Dec 25, 2026). Tracks #43. Owner: Magn
 - `runtime.room (id, user_id, title, lead_agent_id, archived_at, version)` and `runtime.room_member (room_id, user_id, agent_id, wake 'mention'|'all', joined_at)`, with RLS on `app.user_id`. Members and the lead must be agents the user owns, and the lead must be a member. Up to 8 agent members. The owner is the only human (multi-user rooms are not in v1). Migration `db/migrations/0030_rooms.sql`; zod in `packages/api-contract/src/rooms.ts`.
 
 ## Turn-taking for user messages (`services/agent-runtime/src/room-routing.ts`, `pickRoomTargets` in `packages/api-contract/src/rooms.ts`)
-When a user message lands in a room thread:
+A message with `targetAgentId` addresses only that agent, and its @mentions are not read (a target that is not a member is treated like a mention of a non-member). A side question (`side`) wakes only its `targetAgentId` or, without one, its single mention; with no mention or several it wakes no one. Otherwise, when a user message lands in a room thread:
 1. The **first** @mentioned member gets a task. Other mentioned members are not woken by the message; they are passed on as "also named". Mentions of non-members are ignored and recorded as `room.mention_ignored`.
-2. If no member is mentioned, the room's lead gets the task. A room with 2 or more agents must have a lead (409 `lead_required`, `services/platform-api/src/room-lead.ts`). Without a lead:
+2. If no member is mentioned, the room's lead gets the task. A room with 2 or more agents must have a lead: when it is created without one, the default agent is picked if it is a member, else the first agent, and clearing the lead later is refused with 409 `lead_required` (`services/platform-api/src/room-lead.ts`). Without a lead:
    - a message with no mention wakes every member;
    - a message that names only non-members wakes the members set to `wake = 'all'`.
 3. Broadcast handles are reserved. `@everyone` and `@all` wake every member, up to `ROOM_EVERYONE_MAX_WAKES` (8). A message whose only mention is `@here` wakes no one.
-4. In all other cases a hard cap, `ROOM_MAX_WAKES_PER_MESSAGE` (default 3), bounds model cost. Extra targets are dropped and recorded as `room.wake_capped`, which lists who was skipped.
+4. In all other cases a hard cap, `ROOM_MAX_WAKES_PER_MESSAGE` (code default 3; the shipped Compose and Helm configuration sets 6, `deploy/services.yaml`), bounds model cost. Extra targets are dropped and recorded as `room.wake_capped`, which lists who was skipped.
 5. All tasks from one message share a `correlation_id`, so the #77 per-correlation wake cap also bounds the follow-up chatter.
 
 Events `room.mention_ignored` and `room.wake_capped` have trust `system` and source `agent-runtime` (migration `0033_room_events.sql`). Later room events:
-- `room.no_target`: no one was woken (`0052_room_no_target_event.sql`).
+- `room.no_target`: no one was woken (`0052_room_no_target_event.sql`). It is not recorded for a message whose only mention is `@here`, or in an archived room.
 - `room.paused`, `room.pause_resumed` and `room.wake_held`: pausing and resuming a room's agent wakes (`0063_room_pause_resumed.sql`, `0279_room_pause.sql`).
 - `room.lead_changed` (`0141_room_lead_changed.sql`) and `room.deleted` (`0051_agent_room_permanent_delete.sql`).
 
