@@ -17,6 +17,7 @@ const DEFAULT_TIMEOUT_MS = 20_000;
 const HTTP_ERROR_FLOOR = 400;
 const USAGE_EXIT = 2;
 const MAX_ERROR_CHARS = 200;
+const SETTLE_TIMEOUT_MS = 5_000;
 
 export function parseArgs(argv) {
   const urls = [];
@@ -48,7 +49,8 @@ function quoteError(text) {
 
 export function evaluateCheck(sample) {
   const problems = [];
-  if (sample.status === null || sample.status >= HTTP_ERROR_FLOOR) {
+  for (const failure of sample.failures) problems.push(quoteError(failure));
+  if (sample.status === null ? sample.failures.length === 0 : sample.status >= HTTP_ERROR_FLOOR) {
     problems.push(`HTTP ${String(sample.status ?? 'no-response')}`);
   }
   if (sample.pageErrors.length > 0) {
@@ -79,45 +81,83 @@ function slugOf(url) {
     .replace(/^_|_$/g, '');
 }
 
+async function settle(page) {
+  try {
+    await page.waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS });
+  } catch (err) {
+    if (err.name !== 'TimeoutError') throw err;
+  }
+}
+
+async function saveScreenshot(page, url, viewport, outDir) {
+  mkdirSync(outDir, { recursive: true });
+  const file = path.join(outDir, `${slugOf(url)}-${viewport.name}.png`);
+  await page.screenshot({ path: file });
+  return file;
+}
+
 async function checkOne(browser, url, viewport, opts) {
   const context = await browser.newContext({
     viewport: { width: viewport.width, height: viewport.height },
   });
   const page = await context.newPage();
-  const pageErrors = [];
-  const consoleErrors = [];
-  page.on('pageerror', (err) => pageErrors.push(err.message));
+  const sample = {
+    url,
+    viewport: viewport.name,
+    status: null,
+    overflowPx: 0,
+    pageErrors: [],
+    consoleErrors: [],
+    failures: [],
+  };
+  page.on('pageerror', (err) => sample.pageErrors.push(err.message));
   page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
+    if (msg.type() === 'error') sample.consoleErrors.push(msg.text());
   });
   try {
-    const response = await page.goto(url, { waitUntil: 'networkidle', timeout: opts.timeoutMs });
-    const status = response ? response.status() : null;
-    const overflowPx = await page.evaluate(
-      'Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)',
-    );
-    let screenshot;
-    if (opts.outDir) {
-      mkdirSync(opts.outDir, { recursive: true });
-      screenshot = path.join(opts.outDir, `${slugOf(url)}-${viewport.name}.png`);
-      await page.screenshot({ path: screenshot });
+    try {
+      const response = await page.goto(url, { waitUntil: 'load', timeout: opts.timeoutMs });
+      sample.status = response ? response.status() : null;
+      sample.finalUrl = page.url();
+      await settle(page);
+      sample.finalUrl = page.url();
+      sample.overflowPx = await page.evaluate(
+        'Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)',
+      );
+    } catch (err) {
+      sample.failures.push(`check failed: ${err.message}`);
     }
-    const sample = {
-      url,
-      viewport: viewport.name,
-      status,
-      overflowPx,
-      pageErrors,
-      consoleErrors,
-      screenshot,
-    };
+    if (opts.outDir) {
+      try {
+        sample.screenshot = await saveScreenshot(page, url, viewport, opts.outDir);
+      } catch (err) {
+        sample.failures.push(`screenshot failed: ${err.message}`);
+      }
+    }
     return { ...sample, ...evaluateCheck(sample) };
   } finally {
     await context.close();
   }
 }
 
-export async function runLiveUiCheck(argv) {
+function pageAddress(url) {
+  const { origin, pathname } = new URL(url);
+  return `${origin}${pathname}`;
+}
+
+function formatResult(r) {
+  const redirected = r.finalUrl && pageAddress(r.finalUrl) !== pageAddress(r.url);
+  const redirect = redirected ? ` -> ${pageAddress(r.finalUrl)}` : '';
+  const detail = r.ok ? `HTTP ${String(r.status)}, overflow 0px` : r.problems.join('; ');
+  const saved = r.screenshot ? `, saved ${r.screenshot}` : '';
+  return `[${r.ok ? 'PASS' : 'FAIL'}] ${r.viewport} ${r.url}${redirect} — ${detail}${saved}`;
+}
+
+function launchBrowser() {
+  return loadPlaywright().chromium.launch({ headless: true, chromiumSandbox: true });
+}
+
+export async function runLiveUiCheck(argv, launch = launchBrowser) {
   const opts = parseArgs(argv);
   if (!opts) {
     console.error(
@@ -125,23 +165,17 @@ export async function runLiveUiCheck(argv) {
     );
     return USAGE_EXIT;
   }
-  const { chromium } = loadPlaywright();
-  const browser = await chromium.launch({ headless: true, chromiumSandbox: true });
+  const browser = await launch();
+  let allOk = true;
   try {
-    const results = [];
     for (const url of opts.urls) {
       for (const viewport of VIEWPORTS) {
-        results.push(await checkOne(browser, url, viewport, opts));
+        const result = await checkOne(browser, url, viewport, opts);
+        console.log(formatResult(result));
+        allOk &&= result.ok;
       }
     }
-    for (const r of results) {
-      const tag = r.ok ? 'PASS' : 'FAIL';
-      const detail = r.ok
-        ? `HTTP ${String(r.status)}, overflow 0px${r.screenshot ? `, saved ${r.screenshot}` : ''}`
-        : r.problems.join('; ');
-      console.log(`[${tag}] ${r.viewport} ${r.url} — ${detail}`);
-    }
-    return results.every((r) => r.ok) ? 0 : 1;
+    return allOk ? 0 : 1;
   } finally {
     await browser.close();
   }
