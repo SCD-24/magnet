@@ -77,7 +77,9 @@ describe('ColumnResizeHandle', () => {
         onDragStateChange={onDragStateChange}
       />,
     );
-    const sep = screen.getByRole('slider', { name: 'Resize agents sidebar' });
+    const sep = screen.getByRole('separator', { name: 'Resize agents sidebar' });
+    expect(sep).toHaveAttribute('aria-orientation', 'vertical');
+    expect(sep).toHaveAttribute('aria-valuetext', '248 pixels wide');
     expect(sep).toHaveAttribute('aria-valuenow', '248');
     expect(sep).toHaveAttribute('aria-valuemin', '180');
     expect(sep).toHaveAttribute('aria-valuemax', '480');
@@ -115,12 +117,17 @@ describe('ColumnResizeHandle', () => {
         onReset={onReset}
       />,
     );
-    const sep = screen.getByRole('slider', { name: 'Resize agent details panel' });
+    const sep = screen.getByRole('separator', { name: 'Resize agent details panel' });
 
     dispatchPointer(sep, 'pointerdown', { button: 0, pointerId: 2, clientX: 900 });
     dispatchPointer(sep, 'pointermove', { pointerId: 2, clientX: 840 });
     expect(onChange).toHaveBeenLastCalledWith(420);
     dispatchPointer(sep, 'pointerup', { pointerId: 2, clientX: 840 });
+
+    onChange.mockClear();
+    fireEvent.keyDown(sep, { key: 'ArrowUp' });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(onReset).not.toHaveBeenCalled();
 
     fireEvent.keyDown(sep, { key: 'ArrowLeft' });
     expect(onChange).toHaveBeenLastCalledWith(376);
@@ -138,8 +145,8 @@ describe('ColumnResizeHandle', () => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 });
     render(<ChatColumnsHarness panelOpen />);
     const grid = screen.getByTestId('chat-grid');
-    const railHandle = screen.getByRole('slider', { name: 'Resize agents and rooms sidebar' });
-    const panelHandle = screen.getByRole('slider', { name: 'Resize agent details panel' });
+    const railHandle = screen.getByRole('separator', { name: 'Resize agents and rooms sidebar' });
+    const panelHandle = screen.getByRole('separator', { name: 'Resize agent details panel' });
 
     dispatchPointer(railHandle, 'pointerdown', { clientX: 248, pointerId: 3 });
     expect(grid).toHaveAttribute('data-resizing', 'true');
@@ -165,7 +172,7 @@ describe('ColumnResizeHandle', () => {
   it('leaves resizing mode when the agent panel closes during a drag of its handle', () => {
     const { rerender } = render(<ChatColumnsHarness panelOpen />);
     const grid = screen.getByTestId('chat-grid');
-    const panelHandle = screen.getByRole('slider', { name: 'Resize agent details panel' });
+    const panelHandle = screen.getByRole('separator', { name: 'Resize agent details panel' });
     dispatchPointer(panelHandle, 'pointerdown', { clientX: 900 });
     expect(grid).toHaveAttribute('data-resizing', 'true');
 
@@ -178,7 +185,7 @@ describe('ColumnResizeHandle', () => {
   it('leaves resizing mode when the window crosses the breakpoint during a drag', () => {
     const { rerender } = render(<ChatColumnsHarness panelOpen />);
     const grid = screen.getByTestId('chat-grid');
-    const railHandle = screen.getByRole('slider', { name: 'Resize agents and rooms sidebar' });
+    const railHandle = screen.getByRole('separator', { name: 'Resize agents and rooms sidebar' });
     dispatchPointer(railHandle, 'pointerdown', { clientX: 248 });
     expect(grid).toHaveAttribute('data-resizing', 'true');
 
@@ -191,7 +198,7 @@ describe('ColumnResizeHandle', () => {
   it('stays in resizing mode when a handle that is not being dragged disappears', () => {
     const { rerender } = render(<ChatColumnsHarness panelOpen />);
     const grid = screen.getByTestId('chat-grid');
-    const railHandle = screen.getByRole('slider', { name: 'Resize agents and rooms sidebar' });
+    const railHandle = screen.getByRole('separator', { name: 'Resize agents and rooms sidebar' });
     dispatchPointer(railHandle, 'pointerdown', { clientX: 248 });
 
     rerender(<ChatColumnsHarness panelOpen={false} />);

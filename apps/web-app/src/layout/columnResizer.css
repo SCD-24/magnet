@@ -18,7 +18,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 10;
+  z-index: 4;
   width: 9px;
   cursor: col-resize;
   touch-action: none;
@@ -26,11 +26,11 @@
 }
 
 .column-resizer-left {
-  left: calc(var(--resizer-offset) - 4px);
+  left: calc(var(--resizer-offset) - 1px);
 }
 
 .column-resizer-right {
-  right: calc(var(--resizer-offset) - 4px);
+  right: calc(var(--resizer-offset) - 9px);
 }
 
 .column-resizer::after {
@@ -38,7 +38,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 4px;
+  left: 0;
   width: 2px;
   background: transparent;
   transition: background-color var(--motion-fast);
@@ -53,6 +53,35 @@
 .column-resizer:focus-visible {
   outline: var(--focus-width) solid var(--color-accent);
   outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .column-resizer {
+    width: 24px;
+  }
+
+  .column-resizer-left {
+    left: calc(var(--resizer-offset) - 12px);
+  }
+
+  .column-resizer-right {
+    right: calc(var(--resizer-offset) - 12px);
+  }
+
+  .column-resizer::after {
+    left: 11px;
+  }
+
+  .column-resizer::before {
+    content: '';
+    position: absolute;
+    top: calc(50% - 16px);
+    left: 10px;
+    width: 4px;
+    height: 32px;
+    border-radius: 2px;
+    background: var(--color-text-2);
+  }
 }
 
 @media (max-width: 1023px) {
