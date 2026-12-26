@@ -47,7 +47,28 @@ An affected unit run tests only the affected packages (`pnpm --filter <name> run
 
 `pnpm test` and `pnpm test --affected`, and so the gate's `test` step, pass cargo the socket skips from `scripts/sandbox-skips.mjs`. When `CI` is unset, it probe-binds a unix socket in a temp directory and `127.0.0.1` port 0. Only if one bind fails with EPERM, EACCES or EAFNOSUPPORT does cargo get `--skip` for `desktop::dial`, `driver::firecracker`, `driver::relay_tls` and `api::auth::tests::shared_computer`, with a warning on stderr that names them. Other errors, a successful probe, or any non-empty `CI` never skip anything.
 
-The skip is not in the result file, so a sandbox run can still record PASS. The stderr warning is the only record. The socket-binding tests of `services/agent-worker` (`spire-svids.test.ts`) and the computer-runtime gRPC tests (`tests/integration`, `tests/guard_chain.rs` and `tests/guard_chain_race.rs`, on 127.0.0.1) are not skipped by this mechanism.
+The skip is not in the result file, so a sandbox run can still record PASS. The stderr warning is the only record. The filters do not cover every test that binds a socket. Where 127.0.0.1 is refused, several hundred more fail, in Rust and TypeScript. Do not add filters for them: run them as a job.
+
+### Run the tests as a job
+
+On a Magnet agent computer, `exec` refuses binds on 127.0.0.1, but `run_job` allows them. `run_job` refuses unix sockets, and so does `exec` in an unattended run. If tests fail in `exec` with `EPERM` on a bind, run them again with `run_job` before you look for a defect. `EAFNOSUPPORT` means that a unix socket was refused; a job does not help there.
+
+A job has no network, so run `pnpm install` and `cargo fetch` first. Set `minutes` high enough (at most 120) and write the output to a file. Start one job at a time, from the repository root:
+
+```sh
+VITEST_SUITE=unit pnpm -r --no-bail --if-present --workspace-concurrency=1 test > ~/ts-tests.log 2>&1; echo "exit $?" >> ~/ts-tests.log
+```
+
+```sh
+RUST_TEST_THREADS=1 cargo test --workspace --offline --no-fail-fast -- --skip desktop::dial --skip driver::firecracker --skip driver::relay_tls --skip api::auth::tests::shared_computer > ~/rust-tests.log 2>&1; echo "exit $?" >> ~/rust-tests.log
+```
+
+These still fail in a job because of the sandbox:
+
+- `services/agent-worker`: the unix socket test in `spire-svids.test.ts`.
+- `services/vm-daemon`: tests that need a unix socket, `sync::misplaced::tests` (the setgid bit is refused), and `api_scratch::tests::a_home_not_owned_by_an_agent_uid_is_refused_and_kept` (depends on the user id).
+
+Check any other failure. In the PR, list the failures and the skipped filters, and say that the tests ran as a job. Without `DATABASE_URL`, Rust database tests return early and count as passed, so they prove nothing. A job run does not replace the gate or CI.
 
 ## Result file
 
