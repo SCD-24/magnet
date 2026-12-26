@@ -62,6 +62,16 @@ test('--diff refuses a value that git would read as an option', () => {
   }
 });
 
+const GIT_LOCATION_VARIABLES = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_INDEX_FILE',
+  'GIT_COMMON_DIR',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_PREFIX',
+];
+for (const name of GIT_LOCATION_VARIABLES) delete process.env[name];
+
 const FENCE = '```';
 
 const LINK_CASES = [
@@ -82,6 +92,18 @@ const LINK_CASES = [
   [`${FENCE}md\n[a](gone.md)\n${FENCE}\n[b](docs/a.md)`, ['docs/a.md']],
   [`- ${FENCE}\n  [a](gone.md)\n  ${FENCE}\n[b](docs/a.md)`, ['docs/a.md']],
   ['<!--\n[a](gone.md)\n-->\n[b](docs/a.md)', ['docs/a.md']],
+  ['[a](docs/a.md "t \\" t") [b](docs/b.md \'t \\\' t\')', ['docs/a.md', 'docs/b.md']],
+  ['- use ` here [a](docs/a.md)\n- and ` there', ['docs/a.md']],
+  ['x ` y\n# h [a](docs/a.md)\nz ` w', ['docs/a.md']],
+  [`<!--\n${FENCE}\n-->\n[a](docs/a.md)`, ['docs/a.md']],
+  [`> ${FENCE}\n> code\n\n[a](docs/a.md)`, ['docs/a.md']],
+  [`text\n\n    ${FENCE}\n\n[a](docs/a.md)`, ['docs/a.md']],
+  ['\\<!-- [a](docs/a.md) -->', ['docs/a.md']],
+  [`a \` stray\n${FENCE}sh\necho \`x\` [a](gone.md)\n${FENCE}\n[b](docs/a.md)`, ['docs/a.md']],
+  ['a ` stray\n~~~\necho `x` [a](gone.md)\n~~~\n[b](docs/a.md)', ['docs/a.md']],
+  ['[a](docs/a.md (t \\) t))', ['docs/a.md']],
+  ['| a ` | [a](docs/a.md) |\n| --- | --- |\n| b ` | c |', ['docs/a.md']],
+  [`${FENCE}\n<!--\n${FENCE}\n[a](docs/a.md)\n\n-->`, ['docs/a.md']],
   ['[a](tel:+123) [b](https://x.y/z) [c](//x.y/z) [d](#top) [e](magnet://agent/x)', []],
 ];
 

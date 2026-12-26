@@ -93,12 +93,17 @@ export function checkRustToolchainMention(root = ROOT) {
     : [`README.md does not mention rust-toolchain.toml channel ${version}`];
 }
 
+const COMMENT = /(?<!\\)<!--[\s\S]*?-->/;
 const FENCED_CODE =
-  /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?=[^`\n]*$)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|(?![\s\S]))/gm;
-const COMMENT_OR_INLINE_CODE =
-  /<!--[\s\S]*?-->|(?<![\\`])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g;
+  /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?<fence>`{3,}(?=[^`\n]*$)|~{3,}(?!~))[^\n]*\n[\s\S]*?^[ \t>]*\k<fence>[`~]*[ \t]*$/;
+const INLINE_CODE =
+  /(?<![\\`])(?<ticks>`+)(?!`)(?:(?!\n[ \t>]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|\||`{3}|~{3}))[\s\S])*?(?<!`)\k<ticks>(?!`)/;
+const NOT_PROSE = new RegExp(
+  [COMMENT, FENCED_CODE, INLINE_CODE].map((part) => part.source).join('|'),
+  'gm',
+);
 const INLINE_LINK =
-  /\]\(\s*(?:<([^<>\n]*)>|((?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)/g;
+  /\]\(\s*(?:<([^<>\n]*)>|((?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+))(?:\s+(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\((?:\\[\s\S]|[^()\\])*\)))?\s*\)/g;
 const NOT_A_FILE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i;
 
 function decodePath(target) {
@@ -111,11 +116,11 @@ function decodePath(target) {
 }
 
 export function relativeLinkTargets(markdown) {
-  const prose = markdown.replace(FENCED_CODE, '').replace(COMMENT_OR_INLINE_CODE, ' ');
+  const prose = markdown.replace(NOT_PROSE, ' ');
   return [...prose.matchAll(INLINE_LINK)]
     .map((match) => (match[1] ?? match[2] ?? '').replace(/\\([!-/:-@[-`{-~])/g, '$1'))
     .filter((raw) => raw !== '' && !NOT_A_FILE.test(raw))
-    .map((raw) => ({ raw, target: decodePath(raw.replace(/[?#].*$/, '')) }));
+    .map((raw) => ({ raw, target: decodePath(raw.replace(/[?#][\s\S]*$/, '')) }));
 }
 
 export function checkRelativeLinks(root = ROOT) {
