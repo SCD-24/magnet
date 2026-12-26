@@ -11,14 +11,16 @@ Entries are keyed by the change that introduced them, not by version tag (the on
 - The check now passes only when Keycloak answers 400. If the line `auth registrations (400 = sign-up closed)` says FAIL with 200 or 302, turn "User registration" off in the Keycloak admin console (realm `magnet`, Realm settings, Login) and run the script again.
 - The expected answers come from reading the Keycloak 26.8.2 source. The new check has not run against a real Keycloak.
 
-## `restore.sh` could miss a link or the version marker in a backup
+## `restore.sh` could restore only part of a backup, or miss a link or the version marker
 
-**Who:** Compose installs that restore backups with `deploy/backup/restore.sh`. **Action:** update the checkout before the next restore. Backups do not change.
+**Who:** Compose installs that restore backups with `deploy/backup/restore.sh`. **Action:** update the checkout before the next restore. If you have already restored or rolled back with an older script, check that restore as described below. Backups do not change.
 
+- An older script could print "restore: done" although `minio-data` (shared files), `computer-runtime-state` (agent computers), `proxy-data` (certificates) or `.agent-vm-image` was not restored. There was no warning. If the host already had that volume or directory, its old content could stay.
+- To check an earlier restore, compare it with the backup. `age -d -i KEY FILE | tar -tf -` lists what the backup holds. `docker volume ls` shows the volume names, and `docker run --rm -v VOLUME:/v:ro alpine:3.24 find /v -type f` lists the files in one. That a volume exists proves nothing, because starting the stack creates missing volumes empty. Matching names do not rule out old content if the host had data before the restore. If something is missing or you are not sure, restore again with the updated script and `--force`. That replaces everything written since the first restore, so make a new backup first.
 - The script could read a match in the member list as "not found". The longer the list, the more likely this was. An archive with a symbolic or hard link could then be restored instead of refused, and the check that a backup is not newer than the checkout could be skipped with the warning "this backup has no files/VERSION".
 - A good backup could also be refused with "the archive has no volumes" or "the archive has no TLS directory". Nothing was changed in that case; run the restore again with the updated script.
 - If you restored a backup you did not make yourself with an older script, list its members with `age -d -i KEY FILE | tar -tvf -` and look for links and devices.
-- `deploy/update.sh --rollback` runs the `restore.sh` of the release it goes back to, so a rollback to an older release still uses the old checks.
+- `deploy/update.sh --rollback` runs the `restore.sh` of the release it goes back to, so a rollback to an older release still uses the old checks and can leave out the same parts.
 
 ## Choose the provider first, then its model (follow-up of #291)
 
