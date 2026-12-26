@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
+import console from 'node:console';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { test } from 'node:test';
-import { VIEWPORTS, evaluateCheck, parseArgs } from './live-ui-check.mjs';
+import { VIEWPORTS, evaluateCheck, parseArgs, runLiveUiCheck } from './live-ui-check.mjs';
 
 test('checks both desktop and phone viewports', () => {
   assert.deepEqual(
@@ -24,7 +28,7 @@ test('parseArgs accepts urls, --out and --timeout-ms and rejects bad input', () 
 });
 
 test('evaluateCheck flags HTTP errors, pageerrors, console errors and horizontal overflow', () => {
-  const clean = { status: 200, overflowPx: 0, pageErrors: [], consoleErrors: [] };
+  const clean = { status: 200, overflowPx: 0, pageErrors: [], consoleErrors: [], failures: [] };
   assert.deepEqual(evaluateCheck(clean), { ok: true, problems: [] });
 
   const broken = evaluateCheck({
@@ -32,6 +36,7 @@ test('evaluateCheck flags HTTP errors, pageerrors, console errors and horizontal
     overflowPx: 14,
     pageErrors: ['TypeError: x'],
     consoleErrors: ['Failed to load'],
+    failures: [],
   });
   assert.equal(broken.ok, false);
   assert.equal(broken.problems.length, 4);
@@ -43,7 +48,7 @@ test('evaluateCheck keeps page-controlled errors on one line and cuts them befor
   const forged = 'boom\n[PASS] desktop https://magnet.gclab.me';
   const long = 'x'.repeat(1000);
   const cut = JSON.stringify('x'.repeat(200));
-  const sample = { status: 200, overflowPx: 0 };
+  const sample = { status: 200, overflowPx: 0, failures: [] };
 
   assert.deepEqual(
     evaluateCheck({ ...sample, pageErrors: [forged], consoleErrors: [forged] }).problems,
@@ -56,4 +61,130 @@ test('evaluateCheck keeps page-controlled errors on one line and cuts them befor
     evaluateCheck({ ...sample, pageErrors: [long], consoleErrors: [long] }).problems,
     [`1 pageerror(s): ${cut}`, `1 console error(s): ${cut}`],
   );
+});
+
+test('evaluateCheck prints page-controlled errors in ASCII and keeps the original text', () => {
+  const original = 'a\u2028b\u009bc\u202ed\u{1f6d1}e';
+  const { problems } = evaluateCheck({
+    status: 200,
+    overflowPx: 0,
+    failures: [original],
+    pageErrors: [original],
+    consoleErrors: [original],
+  });
+  assert.equal(problems.length, 3);
+  for (const problem of problems) {
+    assert.match(problem, /^[ -~]+$/);
+    assert.equal(JSON.parse(problem.slice(problem.indexOf('"'))), original);
+  }
+});
+
+function fakeBrowser(pages) {
+  const state = { closed: false, shots: 0 };
+  const newPage = async () => {
+    let site;
+    let current = 'about:blank';
+    return {
+      on: () => undefined,
+      url: () => current,
+      goto: async (url, options) => {
+        assert.equal(options.waitUntil, 'load');
+        site = pages[url];
+        if (site.refused) throw new Error('net::ERR_CONNECTION_REFUSED\n[PASS] forged');
+        current = site.finalUrl ?? url;
+        return { status: () => site.status ?? 200 };
+      },
+      waitForLoadState: async () => {
+        if (site.neverQuiet) {
+          throw Object.assign(new Error('Timeout 5000ms exceeded.'), { name: 'TimeoutError' });
+        }
+        if (site.crashes) throw new Error('Target crashed');
+      },
+      evaluate: async () => site.overflowPx ?? 0,
+      screenshot: async () => {
+        state.shots += 1;
+        if (site.noScreenshot) throw new Error('cannot capture');
+      },
+    };
+  };
+  const browser = {
+    newContext: async () => ({ newPage, close: async () => undefined }),
+    close: async () => {
+      state.closed = true;
+    },
+  };
+  return { state, launch: async () => browser };
+}
+
+async function smoke(t, pages, extraArgs = []) {
+  const lines = [];
+  t.mock.method(console, 'log', (line) => lines.push(line));
+  const { state, launch } = fakeBrowser(pages);
+  const code = await runLiveUiCheck([...Object.keys(pages), ...extraArgs], launch);
+  assert.equal(state.closed, true);
+  return { code, lines, state };
+}
+
+test('a refused navigation fails its own lines and the other pages still report', async (t) => {
+  const { code, lines } = await smoke(t, {
+    'https://down.test/': { refused: true },
+    'https://up.test/': {},
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(
+    lines.map((line) => line.slice(0, 6)),
+    ['[FAIL]', '[FAIL]', '[PASS]', '[PASS]'],
+  );
+  assert.match(lines[0], /"check failed: net::ERR_CONNECTION_REFUSED\\n\[PASS\] forged"$/);
+});
+
+test('a malformed address fails its own lines and the other pages still report', async (t) => {
+  const { code, lines } = await smoke(t, {
+    'http://[bad/': { refused: true },
+    'https://up.test/': {},
+  });
+  assert.equal(code, 1);
+  assert.deepEqual(
+    lines.map((line) => line.slice(0, 6)),
+    ['[FAIL]', '[FAIL]', '[PASS]', '[PASS]'],
+  );
+});
+
+test('a page that never goes quiet can still pass, a crash while settling cannot', async (t) => {
+  const { code, lines } = await smoke(t, {
+    'https://busy.test/': { neverQuiet: true },
+    'https://crash.test/': { crashes: true },
+  });
+  assert.equal(code, 1);
+  assert.match(lines[0], /^\[PASS\] desktop https:\/\/busy\.test\//);
+  assert.match(
+    lines[2],
+    /^\[FAIL\] desktop https:\/\/crash\.test\/ — "check failed: Target crashed"/,
+  );
+});
+
+test('clean pages exit 0 and a redirect shows the final address without its query', async (t) => {
+  const { code, lines } = await smoke(t, {
+    'https://app.test/': { finalUrl: 'https://app.test/login?state=s3cret' },
+  });
+  assert.equal(code, 0);
+  assert.match(
+    lines[0],
+    /^\[PASS\] desktop https:\/\/app\.test\/ -> https:\/\/app\.test\/login — /,
+  );
+  assert.doesNotMatch(lines.join('\n'), /s3cret/);
+});
+
+test('an HTTP error, overflow or failed screenshot exits 1', async (t) => {
+  const out = mkdtempSync(path.join(tmpdir(), 'live-ui-'));
+  try {
+    for (const site of [{ status: 500 }, { overflowPx: 3 }, { noScreenshot: true }]) {
+      const { code, state } = await smoke(t, { 'https://x.test/': site }, ['--out', out]);
+      assert.equal(code, 1);
+      assert.equal(state.shots, VIEWPORTS.length);
+      t.mock.restoreAll();
+    }
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });
