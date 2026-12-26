@@ -45,7 +45,7 @@ An affected unit run tests only the affected packages (`pnpm --filter <name> run
 
 ## Sandbox skips
 
-`pnpm test` and `pnpm test --affected`, and so the gate's `test` step, pass cargo the socket skips from `scripts/sandbox-skips.mjs`. When `CI` is unset, it probe-binds a unix socket in a temp directory and `127.0.0.1` port 0. Only if one bind fails with EPERM or EACCES does cargo get `--skip` for `desktop::dial`, `driver::firecracker` and `api::auth::tests::shared_computer`, with a warning on stderr that names them. Other errors, a successful probe, or any non-empty `CI` never skip anything.
+`pnpm test` and `pnpm test --affected`, and so the gate's `test` step, pass cargo the socket skips from `scripts/sandbox-skips.mjs`. When `CI` is unset, it probe-binds a unix socket in a temp directory and `127.0.0.1` port 0. Only if one bind fails with EPERM, EACCES or EAFNOSUPPORT does cargo get `--skip` for `desktop::dial`, `driver::firecracker`, `driver::relay_tls` and `api::auth::tests::shared_computer`, with a warning on stderr that names them. Other errors, a successful probe, or any non-empty `CI` never skip anything.
 
 The skip is not in the result file, so a sandbox run can still record PASS. The stderr warning is the only record. The socket-binding tests of `services/agent-worker` (`spire-svids.test.ts`) and the computer-runtime gRPC tests (`tests/integration`, `tests/guard_chain.rs` and `tests/guard_chain_race.rs`, on 127.0.0.1) are not skipped by this mechanism.
 

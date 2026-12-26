@@ -4,9 +4,13 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+const REFUSED_CODES = ['EPERM', 'EACCES', 'EAFNOSUPPORT'];
+const BAR_WIDTH = 72;
+
 export const SOCKET_TEST_SKIPS = [
   'desktop::dial',
   'driver::firecracker',
+  'driver::relay_tls',
   'api::auth::tests::shared_computer',
 ];
 export const UNSKIPPABLE_NOTE =
@@ -23,10 +27,10 @@ export function skipArgs(skips) {
 }
 
 export function skipWarning(skips) {
-  const bar = '!'.repeat(72);
+  const bar = '!'.repeat(BAR_WIDTH);
   return [
     bar,
-    'WARNING: this sandbox refuses unix/loopback socket binds (EPERM/EACCES).',
+    `WARNING: this sandbox refuses unix/loopback socket binds (${REFUSED_CODES.join('/')}).`,
     `SKIPPED cargo tests matching: ${skips.join(', ')}`,
     UNSKIPPABLE_NOTE,
     'These tests were NOT run. CI (CI=1) never skips them.',
@@ -35,10 +39,14 @@ export function skipWarning(skips) {
   ].join('\n');
 }
 
+export function isRefusal(error) {
+  return REFUSED_CODES.includes(error.code);
+}
+
 function bindRefused(target) {
   return new Promise((resolve) => {
     const server = createServer();
-    server.once('error', (error) => resolve(['EPERM', 'EACCES'].includes(error.code)));
+    server.once('error', (error) => resolve(isRefusal(error)));
     server.listen(target, () => server.close(() => resolve(false)));
   });
 }
