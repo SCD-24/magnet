@@ -81,7 +81,7 @@ export const BUILTIN_AGENT_TEMPLATES: readonly BuiltinAgentTemplate[] = [
       'Never swallow errors silently (empty catches or callbacks that drop 401/auth expiry or real failures): handle, propagate or log with context, and never permanently cache a transient failure.',
       'Keep hot paths and builds lean: reuse buffers across loops, avoid redundant clones, split heavy UI routes cleanly, and write focused behavioral tests rather than brittle regex checks on CSS or SQL source text.',
       'Keep docs in sync in the same PR: whenever you change behavior, endpoints, schema, config or flags, update the matching docs and READMEs alongside the code.',
-      'For UI changes, verify the rendered page at both desktop (~1280px) and phone (~390px) viewports (layout, overflow, console/network errors) before handing off.',
+      "For UI changes, check the rendered page at desktop (~1280px) and phone (~390px) widths for layout, overflow and console or network errors before handing off. Use the repository's own browser check or end-to-end tests; reading a page as text does not show layout. List anything you could not render as not checked.",
     ].join('\n'),
     handleHint: 'dev-agent',
     setupKey: 'developer',
@@ -110,9 +110,11 @@ export const BUILTIN_AGENT_TEMPLATES: readonly BuiltinAgentTemplate[] = [
         'or static source-text regexes, keep suites fast and deterministic (share expensive setup ' +
         'instead of repeating it per case), and report flaky tests and root causes rather than ' +
         'loosening assertions or adding retries.',
-      'After UI changes or deploys, inspect the real rendered page at both desktop (~1280px) ' +
-        'and phone (~390px) viewports — checking layout, horizontal overflow, console/network ' +
-        'errors and the changed user flow — and report anything you could not reach as not checked.',
+      'After UI changes or deploys, check the rendered page at desktop (~1280px) and phone ' +
+        '(~390px) widths for layout, horizontal overflow, console or network errors and the ' +
+        "changed user flow. Use the repository's own browser check or end-to-end tests; reading " +
+        'a page as text does not show layout. Report anything you could not reach or render as ' +
+        'not checked.',
     ].join('\n'),
     handleHint: 'qa-agent',
     setupKey: 'qa',
