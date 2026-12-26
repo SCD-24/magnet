@@ -125,6 +125,38 @@ test('a list opened at the bottom of the window scrolls into view', async ({ pag
   }
 });
 
+test('a saved model that is gone opens at the top with no active row', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize(DESKTOP);
+  await seedLongCatalogue(request);
+  await page.route(ROUTING, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    const routing = await response.json();
+    const deep = { provider: 'anthropic', model: 'retired', status: 'model_unavailable' };
+    await route.fulfill({ response, json: { ...routing, tiers: { ...routing.tiers, deep } } });
+  });
+  const writes = await openDecisions(page);
+  const deep = field(page, 'Deep tier');
+  const options = list(page, 'Deep tier');
+  await deep.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  await deep.click();
+  await expect(options).toBeInViewport({ ratio: FULLY_VISIBLE });
+  await page.keyboard.press('End');
+  expect(await options.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press('Escape');
+  await deep.click();
+  await expect(options).toBeVisible();
+  await expect(options.locator('[data-active]')).toHaveCount(0);
+  expect(await options.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.keyboard.press('Enter');
+  await expect(deep).toHaveValue('retired (not connected)');
+  await expect(page.getByRole('button', { name: 'Save decisions' })).toBeDisabled();
+  expect(writes).toEqual([]);
+});
+
 test('the open list fits a phone and has touch-sized rows', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await openDecisions(page);

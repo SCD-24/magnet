@@ -108,17 +108,20 @@ export interface Nav {
 
 export const CLOSED: Nav = { open: false, query: null, active: 0 };
 
-export function openNav(source: ComboSource, value: string): Nav {
+export const NO_ACTIVE = -1;
+
+export function openNav(source: ComboSource, value: string, fallback: number): Nav {
   const at = source.view('').flat.findIndex((i) => i.value === value && !i.disabled);
-  return { open: true, query: null, active: Math.max(at, 0) };
+  return { open: true, query: null, active: at < 0 ? fallback : at };
 }
 
-export function nextActive(key: string, active: number, count: number): number | null {
-  if (count === 0) return null;
-  const last = count - 1;
+export function nextActive(key: string, active: number, items: Item[]): number | null {
+  if (items.length === 0) return null;
+  const last = items.length - 1;
+  const lastEnabled = items.reduce((at, item, i) => (item.disabled ? at : i), NO_ACTIVE);
   const moves: Record<string, number> = {
     ArrowDown: Math.min(active + 1, last),
-    ArrowUp: Math.max(active - 1, 0),
+    ArrowUp: active === NO_ACTIVE ? lastEnabled : Math.max(active - 1, 0),
     Home: 0,
     End: last,
   };

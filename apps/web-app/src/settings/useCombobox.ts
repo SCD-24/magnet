@@ -1,6 +1,7 @@
 import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import {
   CLOSED,
+  NO_ACTIVE,
   nextActive,
   openNav,
   type ComboboxProps,
@@ -26,7 +27,7 @@ function moveKey(event: KeyboardEvent<HTMLInputElement>, c: KeyContext): void {
     event.preventDefault();
     return c.open();
   }
-  const next = nav.open ? nextActive(event.key, nav.active, view.flat.length) : null;
+  const next = nav.open ? nextActive(event.key, nav.active, view.flat) : null;
   if (next === null) return;
   event.preventDefault();
   c.setNav({ ...nav, active: next });
@@ -74,7 +75,7 @@ export function useCombobox(props: ComboboxProps) {
     setNav(CLOSED);
   };
   const open = (): void => {
-    if (!nav.open) setNav(openNav(source, value));
+    if (!nav.open) setNav(openNav(source, value, dropdown ? NO_ACTIVE : 0));
   };
   const search = (query: string): void =>
     setNav({ open: true, query, active: dropdown ? firstMatch(source, query) : 0 });

@@ -254,11 +254,29 @@ describe('DecisionsSection model search', () => {
     expect(field('Deep tier')).toHaveValue('Llama · openrouter');
   });
 
-  it('opens a saved model that is gone on the first row, not on its disabled row', async () => {
+  it('opens a saved model that is gone with no active row, so Enter changes nothing', async () => {
     await setup();
-    fireEvent.focus(field('Deep tier'));
-    const first = screen.getByRole('option', { name: 'Not set' });
-    expect(field('Deep tier')).toHaveAttribute('aria-activedescendant', first.id);
+    const deep = field('Deep tier');
+    fireEvent.focus(deep);
+    expect(deep).toHaveAttribute('aria-expanded', 'true');
+    expect(deep).not.toHaveAttribute('aria-activedescendant');
+    expect(fireEvent.keyDown(deep, { key: 'Enter' })).toBe(false);
+    expect(deep).toHaveValue('opus (not connected)');
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it.each([
+    ['ArrowDown', 'Not set'],
+    ['ArrowUp', 'Llama · openrouter'],
+  ])('moves %s from no active row to "%s"', async (key, expected) => {
+    await setup();
+    const deep = field('Deep tier');
+    fireEvent.focus(deep);
+    fireEvent.keyDown(deep, { key });
+    const row = document.getElementById(deep.getAttribute('aria-activedescendant') ?? '');
+    expect(row?.firstElementChild).toHaveTextContent(expected);
+    fireEvent.keyDown(deep, { key: 'Enter' });
+    expect(deep).toHaveValue(expected);
   });
 
   it('disables all four fields while saving', async () => {

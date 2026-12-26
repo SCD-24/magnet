@@ -96,7 +96,9 @@ export function ComboInput(props: ComboboxProps & { combo: ComboboxState; active
   const { id, source, value, disabled, invalid, describedBy, dropdown = false } = props;
   const { nav, view, handlers } = props.combo;
   const activeId = props.active ? optionId(id, view, props.active) : undefined;
-  const { ref, onMouseDown } = useDropdownInput({ enabled: dropdown, nav, activeId, value });
+  const listId = `${id}-listbox`;
+  const dropdownInput = { enabled: dropdown, nav, listId, activeId, value };
+  const { ref, onMouseDown } = useDropdownInput(dropdownInput);
   return (
     <input
       ref={ref}
@@ -105,7 +107,7 @@ export function ComboInput(props: ComboboxProps & { combo: ComboboxState; active
       role="combobox"
       autoComplete="off"
       aria-expanded={nav.open}
-      aria-controls={`${id}-listbox`}
+      aria-controls={listId}
       aria-autocomplete="list"
       aria-activedescendant={activeId}
       aria-invalid={invalid}
