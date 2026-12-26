@@ -13,6 +13,7 @@ import {
   fixtureAgent,
   makeApi,
   pick,
+  pickOption,
   reject,
   save,
   setup,
@@ -34,16 +35,15 @@ describe('ModelSection list', () => {
     expect(screen.queryByRole('combobox', { name: 'Agent' })).not.toBeInTheDocument();
   });
 
-  it('renders a combobox named Model with grouped options and no select', async () => {
+  it('renders Provider and Model comboboxes and no select', async () => {
     setup();
-    const select = await screen.findByRole('combobox', { name: 'Model' });
-    expect(select).toHaveAttribute('aria-describedby');
-    expect(select).toHaveValue(DEFAULT_LABEL);
-    fireEvent.focus(select);
-    expect(screen.getByRole('option', { name: DEFAULT_LABEL })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'anthropic' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'openai' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: /^GPT-4o/ })).toBeInTheDocument();
+    const provider = await screen.findByRole('combobox', { name: 'Provider' });
+    expect(provider).toHaveAttribute('aria-describedby');
+    expect(provider).toHaveValue(DEFAULT_LABEL);
+    expect(screen.getByRole('combobox', { name: 'Model' })).toBeDisabled();
+    fireEvent.focus(provider);
+    const names = screen.getAllByRole('option').map((o) => o.textContent);
+    expect(names).toEqual([DEFAULT_LABEL, 'Anthropic', 'OpenAI']);
     expect(document.querySelector('select')).toBeNull();
   });
 
@@ -66,7 +66,7 @@ describe('ModelSection list', () => {
     api.listModels.mockResolvedValue(readFixture('list-models.empty.json'));
     setup(api);
     expect(await screen.findByText(/No models are available right now/)).toBeInTheDocument();
-    const select = screen.getByRole('combobox', { name: 'Model' });
+    const select = screen.getByRole('combobox', { name: 'Provider' });
     fireEvent.focus(select);
     expect(within(screen.getByRole('listbox')).getAllByRole('option')).toHaveLength(1);
   });
@@ -117,11 +117,25 @@ describe('ModelSection direct save', () => {
     const api = makeApi();
     api.setAgentModel.mockRejectedValue(reject(400, 'set-model.400-model-not-available.json'));
     setup(api);
-    const select = await pick(OPENAI);
+    await pick(OPENAI);
     save();
     expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE_TEXT);
-    expect(select).toHaveValue(DEFAULT_LABEL);
-    expect(select).toHaveAttribute('aria-invalid', 'true');
+    const provider = screen.getByRole('combobox', { name: 'Provider' });
+    expect(provider).toHaveValue(DEFAULT_LABEL);
+    expect(provider).toHaveAttribute('aria-invalid', 'true');
+    expect(provider).toHaveAccessibleDescription(new RegExp(UNAVAILABLE_TEXT));
+  });
+
+  it('never saves a provider without a model', async () => {
+    const api = makeApi();
+    setup(api);
+    await pickOption('Provider', 'OpenAI');
+    const model = screen.getByRole('combobox', { name: 'Model' });
+    expect(model).toHaveAccessibleDescription(/Choose a model for this provider\./);
+    const button = screen.getByRole('button', { name: 'Save model' });
+    expect(button).toBeDisabled();
+    fireEvent.submit(button.closest('form') as HTMLFormElement);
+    expect(api.setAgentModel).not.toHaveBeenCalled();
   });
 });
 
@@ -143,6 +157,7 @@ describe('ModelSection save', () => {
     const select = await pick(ANTHROPIC);
     save();
     expect(await screen.findByText(STALE_TEXT)).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveValue('OpenAI');
     expect(select).toHaveValue(OPENAI_LABEL);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
@@ -201,13 +216,17 @@ describe('ModelSection applied pins', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('labels a pin missing from the catalogue as unavailable and selects it', async () => {
+  it('labels a pin missing from the catalogue as unavailable, and Enter keeps it', async () => {
     setup(makeApi(), { ...AGENT, model_provider: 'openai', model_id: 'retired-model' });
     const input = await screen.findByRole('combobox', { name: 'Model' });
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveValue('OpenAI');
     expect(input).toHaveValue('retired-model (unavailable)');
     fireEvent.focus(input);
     const option = screen.getByRole('option', { name: /retired-model \(unavailable\)/ });
     expect(option).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input).toHaveValue('retired-model (unavailable)');
+    expect(screen.getByRole('button', { name: 'Save model' })).toBeDisabled();
   });
 });
 
@@ -308,10 +327,8 @@ describe('ModelSection with Gemini', () => {
       version: (AGENT.version ?? 0) + 1,
     });
     setup(api);
-    const select = await screen.findByRole('combobox', { name: 'Model' });
-    fireEvent.focus(select);
-    expect(await screen.findByRole('group', { name: 'gemini' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('option', { name: /^gemini-4-hydrogen/ }));
+    await pickOption('Provider', 'Google Gemini');
+    await pickOption('Model', 'gemini-4-hydrogen');
     fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
     await waitFor(() => expect(api.setAgentModel).toHaveBeenCalledTimes(1));
     expect(api.setAgentModel.mock.calls[0][1]).toMatchObject({
@@ -320,7 +337,7 @@ describe('ModelSection with Gemini', () => {
     });
   });
 
-  it('groups Gemini and Anthropic models side by side when both are connected', async () => {
+  it('offers Gemini and Anthropic as providers when both are connected', async () => {
     const api = makeApi();
     api.listModels.mockResolvedValue(
       catalog([
@@ -329,8 +346,8 @@ describe('ModelSection with Gemini', () => {
       ]),
     );
     setup(api);
-    fireEvent.focus(await screen.findByRole('combobox', { name: 'Model' }));
-    expect(await screen.findByRole('group', { name: 'anthropic' })).toBeInTheDocument();
-    expect(screen.getByRole('group', { name: 'gemini' })).toBeInTheDocument();
+    fireEvent.focus(await screen.findByRole('combobox', { name: 'Provider' }));
+    expect(screen.getByRole('option', { name: 'Anthropic' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Google Gemini' })).toBeInTheDocument();
   });
 });

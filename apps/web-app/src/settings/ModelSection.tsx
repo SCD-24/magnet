@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
 import type { Agent, Api } from '../api';
 import { formatHandle } from '../chat/handle';
-import { ModelCombobox } from './ModelCombobox';
+import { isIncomplete } from './modelPin';
+import { ProviderModelPicker } from './ProviderModelPicker';
 import {
   pinValue,
   useModelEditor,
@@ -41,17 +42,20 @@ function helpText(models: ModelOptions, editor: ModelEditor): string {
 }
 
 function ModelField({ editor, models }: FormProps) {
-  const describedBy = editor.error ? 'model-error model-help' : 'model-help';
   return (
-    <ModelCombobox
+    <ProviderModelPicker
       id="model-select"
-      label="Model"
+      providerName="Provider"
+      modelName="Model"
+      emptyLabel="Platform default (not pinned)"
+      missing="unavailable"
       models={models}
       value={editor.draft}
-      savedValue={editor.saved}
+      saved={editor.saved}
       disabled={editor.saving}
       invalid={editor.invalid}
-      describedBy={describedBy}
+      describedBy="model-help"
+      errorId={editor.error ? 'model-error' : undefined}
       onChange={editor.choose}
     />
   );
@@ -79,15 +83,12 @@ function ModelForm({ editor, models }: FormProps) {
   };
   const locked = editor.version === null;
   const unchanged = editor.draft === editor.saved;
+  const blocked = locked || unchanged || isIncomplete(editor.draft);
   return (
     <form onSubmit={submit} aria-busy={editor.saving} data-dirty={!unchanged}>
       <ModelField editor={editor} models={models} />
       <FieldNotes editor={editor} models={models} />
-      <button
-        type="submit"
-        className="button button-primary"
-        disabled={locked || unchanged || editor.saving}
-      >
+      <button type="submit" className="button button-primary" disabled={blocked || editor.saving}>
         Save model
       </button>
       <p role="status" className="settings-status">

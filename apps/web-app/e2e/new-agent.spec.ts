@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { signIn } from './support/a11y';
 import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
@@ -17,6 +17,10 @@ function modal(page: Page) {
 
 async function pickDevRole(page: Page): Promise<void> {
   await page.getByRole('button', { name: 'New agent' }).click();
+  await chooseDevRole(page);
+}
+
+async function chooseDevRole(page: Page): Promise<void> {
   await expect(modal(page)).toBeVisible();
   await expect(modal(page).getByRole('button', { name: 'Create' })).toBeDisabled();
   await modal(page).getByRole('radio', { name: /Dev/ }).click();
@@ -49,6 +53,34 @@ function happyPathTests(): void {
     const created = await (await request.get(`${MOCK_URL}/__mock/created`)).json();
     expect(created.bodies).toEqual([DEV_AGENT_BODY]);
     expect(errors).toEqual([]);
+  });
+}
+
+function modelTests(): void {
+  test.describe('on a phone', () => {
+    test.use({ viewport: MOBILE_VIEWPORT });
+    test('blocks Create until the chosen provider has a model', async ({ page, request }) => {
+      await signIn(page, (p) => p.getByLabel('Message'));
+      await page.getByLabel('Message').blur();
+      await page.keyboard.press(SHORTCUT);
+      await chooseDevRole(page);
+      const create = modal(page).getByRole('button', { name: 'Create' });
+      const [provider, model] = ['Provider', 'Model'].map((name) =>
+        modal(page).getByRole('combobox', { name }),
+      ) as [Locator, Locator];
+      const [top, bottom] = [await provider.boundingBox(), await model.boundingBox()];
+      expect(bottom!.y).toBeGreaterThan(top!.y + top!.height);
+      await provider.click();
+      await page.getByRole('option', { name: 'OpenAI', exact: true }).click();
+      await expect(model).toHaveAccessibleDescription('Choose a model for this provider.');
+      await expect(create).toBeDisabled();
+      await model.click();
+      await page.getByRole('option', { name: /^GPT-4o/ }).click();
+      await create.click();
+      await expect(modal(page)).toHaveCount(0);
+      const created = await (await request.get(`${MOCK_URL}/__mock/created`)).json();
+      expect(created.bodies).toEqual([{ ...DEV_AGENT_BODY, provider: 'openai', model: 'gpt-4o' }]);
+    });
   });
 }
 
@@ -154,6 +186,7 @@ test.describe('new agent', () => {
     await request.post(`${MOCK_URL}/__mock/reset`);
   });
   test.describe('happy path', happyPathTests);
+  test.describe('model', modelTests);
   test.describe('keyboard', keyboardTests);
   test.describe('errors', errorTests);
   test.describe('conflict', conflictTests);

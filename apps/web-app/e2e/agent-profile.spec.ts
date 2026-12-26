@@ -1,6 +1,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { collectPageErrors, signIn } from './support/a11y';
 import { AGENT_HANDLE, MOCK_URL } from './support/visual';
+import { pickProviderModel } from './support/providerModel';
 
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
 const INITIAL_TITLE = 'Triage Bot';
@@ -59,8 +60,7 @@ test('saving a new title updates the panel and keeps the model save working', as
   await expect(section.getByText('Profile saved')).toBeVisible();
   await expect(panel.locator('.agent-panel-title')).toHaveText(NEW_TITLE);
   await expect(section.getByRole('button', { name: 'Edit profile' })).toBeFocused();
-  await panel.getByRole('combobox', { name: 'Model' }).click();
-  await page.getByRole('option', { name: /^Claude Sonnet 4/ }).click();
+  await pickProviderModel(page, panel, 'Anthropic', 'Claude Sonnet 4');
   await panel.getByRole('button', { name: 'Save model' }).click();
   await expect(panel.getByText('Model saved.')).toBeVisible();
   expect(errors).toEqual([]);

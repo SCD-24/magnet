@@ -1,6 +1,7 @@
 import type { EffectiveModel, ListModelsResponse } from '@magnet/api-contract';
 import type { MouseEvent } from 'react';
 import type { Agent, Api } from '../api';
+import { providerLabel } from '../settings/providerNames';
 import { settingsHref } from '../settings/useSettingsRoute';
 import { useLoad } from './useLoad';
 
@@ -11,22 +12,11 @@ export interface EffectiveModelSectionProps {
   onOpenSettings?: () => void;
 }
 
-const PROVIDER_NAMES: Record<string, string> = {
-  anthropic: 'Anthropic',
-  openai: 'OpenAI',
-  openrouter: 'OpenRouter',
-  gemini: 'Google Gemini',
-};
-
 const PROVIDERS_HREF = settingsHref('account', 'model-providers');
 const MODEL_PICKER_ID = 'model-select';
 
-function providerName(id: string): string {
-  return PROVIDER_NAMES[id] ?? id;
-}
-
 function providerOrGeneric(model: EffectiveModel): string {
-  return model.provider === '' ? 'A model provider' : providerName(model.provider);
+  return model.provider === '' ? 'A model provider' : providerLabel(model.provider);
 }
 
 function warning(
@@ -74,7 +64,8 @@ export function ProviderAction({
 }
 
 function focusModelPicker(): void {
-  document.getElementById(MODEL_PICKER_ID)?.focus();
+  const entry = document.getElementById(`${MODEL_PICKER_ID}-fields`)?.dataset.entry;
+  document.getElementById(entry ?? MODEL_PICKER_ID)?.focus();
 }
 
 function displayName(model: EffectiveModel, catalog: ListModelsResponse | null): string {

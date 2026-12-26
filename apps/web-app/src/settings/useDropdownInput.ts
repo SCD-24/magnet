@@ -2,7 +2,6 @@ import { useEffect, useRef, type MouseEvent } from 'react';
 import { NO_ACTIVE, type Nav } from './comboboxModel';
 
 interface DropdownInput {
-  enabled: boolean;
   nav: Nav;
   listId: string;
   activeId?: string;
@@ -26,18 +25,18 @@ function revealTop(list: HTMLElement | null): void {
   list.scrollIntoView?.({ block: 'nearest' });
 }
 
-export function useDropdownInput({ enabled, nav, listId, activeId, value }: DropdownInput) {
+export function useDropdownInput({ nav, listId, activeId, value }: DropdownInput) {
   const ref = useRef<HTMLInputElement>(null);
   const { open, query } = nav;
-  const unset = enabled && open && nav.active === NO_ACTIVE;
-  const replaceable = enabled && query === null;
+  const unset = open && nav.active === NO_ACTIVE;
+  const replaceable = query === null;
   useEffect(() => {
     const input = ref.current;
     if (replaceable && input && document.activeElement === input) input.select();
   }, [replaceable, open, value]);
   useEffect(() => {
-    if (enabled && activeId) reveal(document.getElementById(activeId));
-  }, [enabled, activeId, query]);
+    if (activeId) reveal(document.getElementById(activeId));
+  }, [activeId, query]);
   useEffect(() => {
     if (unset) revealTop(document.getElementById(listId));
   }, [unset, listId]);
