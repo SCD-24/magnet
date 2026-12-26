@@ -494,7 +494,7 @@ Routines next to the `scheduling.trigger` table above.
 [`packages/db/schema-ownership.yaml`](../../packages/db/schema-ownership.yaml) lists the owner of each schema, the roles that may write each table and the roles each service login may assume. The grants are made in the migrations.
 
 - **Tenant isolation.** Row-level security is enabled and forced on every table except the six below, so it also binds the table owner. The `tenant_isolation` policy compares the owner of a row (`user_id`, `owner_id`, `id` in `registry.user`, or the owner of its agent) with the setting `app.user_id`, which `withUserContext` sets for the transaction. Rows of `tools.tool` and `tools.tool_version` without an owner are built-in and visible to every user. `registry.account_status` and `registry.first_admin_claim` have policies of their own instead.
-- **Access across tenants.** Some tables have further policies that let one role reach rows of every user. PostgreSQL combines them with `tenant_isolation` by OR; table grants still apply.
+- **Access across tenants.** Some tables have further policies that let one role reach rows of every user. PostgreSQL combines them with `tenant_isolation` by OR. Table grants still apply, and so do restrictive policies, which PostgreSQL combines by AND and which narrow what a role may read or write.
   - Any role with a grant on `registry.handle` (`registry_service`) reads every handle and can delete expired reservations.
   - `scheduler_service` reads all triggers and routines, and every event that is not `policy.*` and not on the exclusion list of the `scheduler_subscriber_read` policy. A new event type is readable until it is added to that list.
   - `runtime_service` reads selected event types.
@@ -510,7 +510,7 @@ A role with "functions only" has no direct write on a table. It calls `SECURITY 
 |---|---|---|
 | `magnet_agent_registry` | `registry_service` | Most of `registry`, plus `policy.grant` and `policy.policy_rule` |
 | `magnet_tool_registry` | `tool_registry_service` | All of `tools` |
-| `magnet_policy_guard` | `policy_owner` | All of `policy`, `runtime.secret_window`, `runtime.secret_exec_end`; the login itself also inserts into `event_log.event` |
+| `magnet_policy_guard` | `policy_owner` | All of `policy`, `runtime.secret_window` (insert, and set `closed_at`), `runtime.secret_exec_end` (insert only); the login itself also inserts into `event_log.event` |
 | `magnet_runtime` | `runtime_service` | `runtime.task`, `runtime.agent_message`, `runtime.sub_agent`, `runtime.thread_state` and related tables, `event_log.event` |
 | `magnet_task_scheduler` | `scheduler_service` | `scheduling.trigger`, `scheduling.suspended_skip`, `runtime.task`, `runtime.subscription_cursor`, `event_log.event` |
 | `magnet_computer_runtime` | `computer_service` | Most of `computer`, `event_log.event` |

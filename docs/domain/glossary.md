@@ -101,7 +101,7 @@ A fix seen in at least 3 programs, each with its own lesson, offered after an er
 
 A human decision that policy requires before a specific action executes. It is bound to that action's Action Hash, and only the Policy Guard writes it. A decision on a high-risk action needs step-up authentication; SMS and email replies can only approve read-only actions; Slack and Teams replies can also approve reversible writes.
 
-**Lifecycle:** pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only. By itself the approval does not authorise a different action, but some approvals also open a wider permission. Approving an agent message that was held because of taint also lets later held messages of the same chain through to members of the same room, until that approval expires. With `GATE_MODE=enforce` (the shipped setting), approving a network destination card, or approving an action for the run, allows its host for the rest of that run, for up to 24 hours. If the user also chooses to always allow the action, a standing rule is created.
+**Lifecycle:** pending → approved | denied | expired; the owning task waits in awaiting_approval meanwhile. approved → consumed when the guard allows the matching action. It then issues an Execution Token for the matching hash only. By itself the approval does not authorise a different action, but some approvals also open a wider permission. Approving an agent message that was held because of taint also lets later held messages of the same chain through to members of the same room, until that approval expires. With `GATE_MODE=enforce` (the shipped setting), approving a network destination card, or approving an action for the run, allows its host for the tool calls of that run and for all traffic of that agent from its computer, while the run is live and for at most 24 hours. Only a read or a reversible write with an exact host can be approved for the run. If the user also chooses to always allow the action, a standing rule is created where the action allows one.
 
 ### Band
 
@@ -169,7 +169,7 @@ An immutable record of something meaningful happening - a user message, schedule
 
 ### Execution Token
 
-A short-lived token, signed by the Policy Guard, that authorizes exactly one action. The Egress Proxy, Connector Runner and sandboxes verify it before they act, and the proxy injects a credential only when presented with a valid token.
+A short-lived token, signed by the Policy Guard, that authorizes exactly one action. computer-runtime and the VM daemon verify it before they act. The Connector Runner passes it on to the Egress Proxy, which verifies it and only then injects a credential. Traffic from an agent's computer carries no token; there the proxy adds a secret by the rules under Secret and Secret Window.
 
 **Structure:** jti, agent_id, user_id, action_hash, destination, credential_handle, expires_at
 
@@ -410,7 +410,7 @@ A prompt that an agent runs on a schedule or on an event. The result goes to the
 
 ### Routine Grant
 
-The commands, hosts and limits the user approved for unattended runs of one routine. It is bound to the exact routine (agent, kind, event filter and prompt) by a hash. Only with `ROUTINE_GRANT_MODE=enforce` does the Policy Guard refuse an `exec`, `run_job` or `start_program` outside it, or with no grant at all. A grant never lifts the block on high-risk actions in unattended runs, which applies in every mode: it refuses `exec_root`, and `start_program` except to restore a recorded program after a computer restart. The shipped default, `shadow`, only logs what it would refuse; unset means off. The Guard checks the commands, the expiry and the time limit. The hosts and the CPU, memory and process limits are stored but not enforced.
+The commands, hosts and limits the user approved for unattended runs of one routine. It is bound to the exact routine (agent, kind, event filter and prompt) by a hash. Only with `ROUTINE_GRANT_MODE=enforce` does the Policy Guard refuse an `exec`, `run_job` or `start_program` outside it, or with no grant at all. A grant never lifts the block on high-risk actions in unattended runs, which applies in every mode: it refuses `exec_root`, and `start_program` except to restore a recorded program after a computer restart. So a grant that lists `start_program` does not make it run unattended. The shipped default, `shadow`, only logs what it would refuse; unset means off. The Guard checks the commands, the expiry and the time limit. The hosts and the CPU, memory and process limits are stored but not enforced.
 
 **Structure:** scheduling.routine_grant: spec_hash, commands, hosts, limits, expires_at
 
