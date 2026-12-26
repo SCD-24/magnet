@@ -319,12 +319,16 @@ manifest.json}` and `$OUT/bin/{firecracker,jailer}`. Set `FIRECRACKER_IMAGE_DIR=
 
 The driver contract suite runs against the fake in `tests/integration/driver_fake.rs`. The same suite runs
 against real Firecracker VMs in `tests/driver_firecracker.rs`, which is built only with the
-`firecracker-it` feature and fails (never skips) when `/dev/kvm` or the image is missing:
+`firecracker-it` feature and fails (never skips) when `/dev/kvm` or the image is missing. It also checks
+the cold-boot fallback, markers in the guest and wake times; those need the image's key-set root key, so
+follow the [runbook](../../docs/runbooks/firecracker-kvm-suite.md):
 
 ```sh
 FIRECRACKER_IT_BIN=/path/firecracker FIRECRACKER_IT_IMAGE_DIR=$OUT FIRECRACKER_IT_IMAGE=v1 \
-  cargo test -p computer-runtime --features firecracker-it --test driver_firecracker
+  cargo test -p computer-runtime --features firecracker-it --test driver_firecracker -- --test-threads=1
 ```
+
+Keep `--test-threads=1`: parallel 4 GiB guests can use up the host's memory.
 
 | Variable                                                 | Meaning                                                                           |
 | -------------------------------------------------------- | --------------------------------------------------------------------------------- |
@@ -333,10 +337,12 @@ FIRECRACKER_IT_BIN=/path/firecracker FIRECRACKER_IT_IMAGE_DIR=$OUT FIRECRACKER_I
 | `FIRECRACKER_IT_IMAGE`                                   | Required: image version the VMs boot                                              |
 | `FIRECRACKER_IT_JAILER`                                  | Optional: absolute path of `jailer`; set runs jailed with networking (needs root) |
 | `FIRECRACKER_IT_JAILER_UID`, `FIRECRACKER_IT_JAILER_GID` | Required with the jailer: uid and gid Firecracker drops to                        |
-| `FIRECRACKER_IT_MEM_MIB`                                 | Optional, 256: guest memory per VM                                                |
+| `FIRECRACKER_IT_MEM_MIB`                                 | Optional, 256: guest memory per VM, except in the marker and timing tests         |
+| `FIRECRACKER_IT_GUEST_MEM_MIB`                           | Optional, 4096: guest memory per VM in the marker and timing tests                |
 | `FIRECRACKER_IT_BOOT_ARGS`                               | Optional: kernel command line, default the driver's                               |
 
-Each case uses fresh state and archive directories under `TMPDIR`, one vCPU and a 1 GiB volume.
+Each case uses fresh state and archive directories under `TMPDIR` (a path of at most 22 bytes) and a
+1 GiB volume, with one vCPU, or two in the marker and timing tests.
 
 ## Actions
 
