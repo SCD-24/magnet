@@ -11,7 +11,7 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ARGS_OFFSET = 2;
 const USAGE_EXIT = 2;
 
-const DOC_MAPPINGS = [
+export const DOC_MAPPINGS = [
   { match: /^services\/platform-api\/src\//, docs: ['docs/reference/api.md'] },
   { match: /^db\/migrations\//, docs: ['docs/reference/data-model.md'] },
   { match: /^(?:deploy\/|docker-compose\.yml|\.env\.example)/, docs: ['docs/self-hosting.md'] },
@@ -22,20 +22,33 @@ const DOC_MAPPINGS = [
   { match: /^services\/policy-guard\/src\//, docs: ['services/policy-guard/README.md'] },
   { match: /^services\/egress-proxy\/src\//, docs: ['services/egress-proxy/README.md'] },
   {
-    match: /^services\/agent-runtime\/src\/.*room/,
+    match: /^services\/(?:agent-runtime|agent-worker|platform-api)\/src\/.*room/,
     docs: ['docs/architecture/group-rooms.md'],
   },
   {
-    match: /^(?:services\/task-scheduler\/src\/|services\/agent-runtime\/src\/.*routine)/,
+    match:
+      /^services\/(?:task-scheduler\/src\/|(?:agent-runtime|agent-worker|platform-api)\/src\/.*routine)/,
     docs: ['docs/architecture/routines.md'],
   },
   {
-    match: /^apps\/web-app\/src\/(?:theme|settings\/|brain\/)/,
+    match: /^apps\/web-app\/src\/theme\.css$/,
+    docs: ['docs/design/identity.md'],
+  },
+  {
+    match: /^apps\/web-app\/src\/settings\//,
     docs: ['docs/design/visual-spec.md'],
   },
   {
-    match: /^packages\/api-contract\/src\/(?:agent-templates|setups|builtin-skills\/)/,
-    docs: ['docs/reference/native-development.md'],
+    match: /^packages\/api-contract\/src\/agent-templates/,
+    docs: ['docs/reference/api.md'],
+  },
+  {
+    match: /^packages\/api-contract\/src\/(?:setups|builtin-skills\/)/,
+    docs: ['docs/design/native-development.md'],
+  },
+  {
+    match: /^scripts\/(?:gate|affected|sandbox-skips)[^/]*\.mjs$/,
+    docs: ['docs/conventions/merge-gate.md'],
   },
 ];
 
@@ -80,6 +93,31 @@ export function checkRustToolchainMention(root = ROOT) {
     : [`README.md does not mention rust-toolchain.toml channel ${version}`];
 }
 
+const FENCED_CODE =
+  /^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(`{3,}(?=[^`\n]*$)|~{3,}(?!~))[^\n]*\n[\s\S]*?(?:^[ \t>]*\1[`~]*[ \t]*$|(?![\s\S]))/gm;
+const COMMENT_OR_INLINE_CODE =
+  /<!--[\s\S]*?-->|(?<![\\`])(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?(?<!`)\1(?!`)/g;
+const INLINE_LINK =
+  /\]\(\s*(?:<([^<>\n]*)>|((?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+))(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)/g;
+const NOT_A_FILE = /^(?:[a-z][a-z0-9+.-]*:|\/\/|#|\?)/i;
+
+function decodePath(target) {
+  try {
+    return decodeURIComponent(target);
+  } catch (err) {
+    if (err instanceof URIError) return target;
+    throw err;
+  }
+}
+
+export function relativeLinkTargets(markdown) {
+  const prose = markdown.replace(FENCED_CODE, '').replace(COMMENT_OR_INLINE_CODE, ' ');
+  return [...prose.matchAll(INLINE_LINK)]
+    .map((match) => (match[1] ?? match[2] ?? '').replace(/\\([!-/:-@[-`{-~])/g, '$1'))
+    .filter((raw) => raw !== '' && !NOT_A_FILE.test(raw))
+    .map((raw) => ({ raw, target: decodePath(raw.replace(/[?#].*$/, '')) }));
+}
+
 export function checkRelativeLinks(root = ROOT) {
   const files = [
     path.join(root, 'README.md'),
@@ -88,13 +126,10 @@ export function checkRelativeLinks(root = ROOT) {
   ].filter((f) => existsSync(f));
   const problems = [];
   for (const file of files) {
-    const stripped = readFileSync(file, 'utf8').replace(/```[\s\S]*?```/g, '');
-    for (const match of stripped.matchAll(/\[[^\]]*\]\(([^)]+)\)/g)) {
-      const raw = (match[1] ?? '').trim().split(/\s+/)[0] ?? '';
-      if (!raw || /^(?:https?:|mailto:|#|magnet:)/i.test(raw)) continue;
-      const target = raw.split('#')[0]?.split('?')[0] ?? '';
-      if (!target) continue;
-      const resolved = path.resolve(path.dirname(file), target);
+    for (const { raw, target } of relativeLinkTargets(readFileSync(file, 'utf8'))) {
+      const resolved = target.startsWith('/')
+        ? path.join(root, target)
+        : path.resolve(path.dirname(file), target);
       if (!existsSync(resolved)) {
         problems.push(`${path.relative(root, file)} -> broken link (${raw})`);
       }
@@ -122,16 +157,29 @@ export function checkAllDocs(root = ROOT) {
   ];
 }
 
-function diffSuggestions(base, root = ROOT) {
-  const res = spawnSync('git', ['diff', '--name-only', base], { cwd: root, encoding: 'utf8' });
+function gitPaths(args, root) {
+  const res = spawnSync('git', [...args, '-z'], { cwd: root, encoding: 'utf8' });
   if (res.status !== 0) {
-    console.error(`git diff --name-only ${base} failed: ${String(res.stderr ?? '').trim()}`);
+    throw new Error(`git ${args.join(' ')} failed: ${String(res.stderr ?? '').trim()}`);
+  }
+  return res.stdout.split('\0').filter(Boolean);
+}
+
+export function changedFiles(base, root = ROOT) {
+  return [
+    ...gitPaths(['diff', '--name-only', '--merge-base', base], root),
+    ...gitPaths(['ls-files', '--others', '--exclude-standard'], root),
+  ];
+}
+
+function diffSuggestions(base, root = ROOT) {
+  let files;
+  try {
+    files = changedFiles(base, root);
+  } catch (err) {
+    console.error(err.message);
     return 2;
   }
-  const files = res.stdout
-    .split('\n')
-    .map((s) => s.trim())
-    .filter(Boolean);
   const docs = suggestDocsForChangedFiles(files);
   const untouched = docs.filter((doc) => !files.includes(doc));
   console.log(JSON.stringify({ changedCount: files.length, docs, untouched }, null, 2));
