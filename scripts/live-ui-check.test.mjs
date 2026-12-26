@@ -230,3 +230,26 @@ test('an overflow value that is not a finite number fails without being printed'
     t.mock.restoreAll();
   }
 });
+
+test('a page that ends on an unreadable or non-web address fails and the next page reports', async (t) => {
+  const cases = [
+    ['http://[bad/', undefined, ''],
+    ['https://app.test/', 'http://[bad/', ' -> (unreadable address)'],
+    ['https://app.test/', 'chrome-error://chromewebdata/', ' -> chrome-error:'],
+    ['https://app.test/', 'about:blank', ' -> about:'],
+    ['https://app.test/', 'data:text/html,s3cret [PASS]', ' -> data:'],
+    ['https://app.test/', 'blob:https://app.test/0a1b', ' -> blob:'],
+  ];
+  for (const [url, finalUrl, shown] of cases) {
+    const { code, lines } = await smoke(t, { [url]: { finalUrl }, 'https://up.test/': {} });
+    assert.equal(code, 1);
+    assert.deepEqual(lines, [
+      ...VIEWPORTS.map(
+        (v) =>
+          `[FAIL] ${v.name} ${url}${shown} — "check failed: the page did not end on a readable http or https address"`,
+      ),
+      ...VIEWPORTS.map((v) => `[PASS] ${v.name} https://up.test/ — HTTP 200, overflow 0px`),
+    ]);
+    t.mock.restoreAll();
+  }
+});

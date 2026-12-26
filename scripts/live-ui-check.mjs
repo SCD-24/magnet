@@ -21,6 +21,7 @@ const MAX_ERROR_CHARS = 200;
 const SETTLE_TIMEOUT_MS = 5_000;
 const UNICODE_ESCAPE_DIGITS = 4;
 const HEX_RADIX = 16;
+const WEB_PROTOCOLS = ['http:', 'https:'];
 
 export function parseArgs(argv) {
   const urls = [];
@@ -85,6 +86,18 @@ function slugOf(url) {
     .replace(/^https?:\/\//, '')
     .replace(/[^a-zA-Z0-9]+/g, '_')
     .replace(/^_|_$/g, '');
+}
+
+function pageAddress(url) {
+  if (!URL.canParse(url)) return '(unreadable address)';
+  const { protocol, origin, pathname } = new URL(url);
+  return WEB_PROTOCOLS.includes(protocol) ? `${origin}${pathname}` : protocol;
+}
+
+function requireWebAddress(url) {
+  if (!URL.canParse(url) || !WEB_PROTOCOLS.includes(new URL(url).protocol)) {
+    throw new Error('the page did not end on a readable http or https address');
+  }
 }
 
 async function settle(page) {
@@ -153,6 +166,7 @@ async function checkOne(browser, url, viewport, opts) {
       sample.finalUrl = page.url();
       await settle(page);
       sample.finalUrl = page.url();
+      requireWebAddress(sample.finalUrl);
       sample.overflowPx = await measureOverflow(page, opts.timeoutMs);
     } catch (err) {
       sample.failures.push(`check failed: ${errorText(err)}`);
@@ -168,11 +182,6 @@ async function checkOne(browser, url, viewport, opts) {
   } finally {
     await context.close();
   }
-}
-
-function pageAddress(url) {
-  const { origin, pathname } = new URL(url);
-  return `${origin}${pathname}`;
 }
 
 function formatResult(r) {
