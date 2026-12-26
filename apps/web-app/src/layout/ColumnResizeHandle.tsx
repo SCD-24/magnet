@@ -104,14 +104,14 @@ export function ColumnResizeHandle(props: ColumnResizeHandleProps) {
 
   return (
     <div
-      role="slider"
+      role="separator"
       tabIndex={0}
-      aria-orientation="horizontal"
+      aria-orientation="vertical"
       aria-label={label}
       aria-valuenow={Math.round(value)}
       aria-valuemin={min}
       aria-valuemax={max}
-      aria-valuetext={`${String(Math.round(value))}px`}
+      aria-valuetext={`${String(Math.round(value))} pixels wide`}
       className={`column-resizer column-resizer-${edge}`}
       data-dragging={dragging ? 'true' : undefined}
       style={style}

@@ -87,11 +87,19 @@
   z-index: 10;
 }
 
+@media (min-width: 1024px) {
+  .rail .account-menu {
+    right: 0;
+    min-width: 0;
+  }
+}
+
 .account-name {
   margin: 0;
   padding: var(--space-2) var(--space-3);
   color: var(--color-text-2);
   font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
 }
 
 .account-menu [role='menuitem'] {

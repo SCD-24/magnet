@@ -36,7 +36,7 @@ Space Grotesk only for wordmark, display, title. Never on handles/rows.
 **Focus:** 2px accent outline, 2px offset, on all interactive elements (keep current).
 
 ## 2. Layout
-Desktop ≥ 1024: grid `248px rail | 1fr conversation | 360px panel (optional)`. **Remove the separate app header bar**: wordmark lives at top of rail. Conversation column: header 56px, thread, composer docked bottom. Thread & composer are centered with 24px side padding; their max width is `--thread-max` (90% of the column, at least 760px and at most 1200px).
+Desktop ≥ 1024: grid `248px rail | 1fr conversation | 360px panel (optional)`. Rail (180–480px, default 248) and panel (280–720px, default 360) can be resized by dragging the divider; the conversation keeps at least 320px. Double-click or Enter resets. **Remove the separate app header bar**: wordmark lives at top of rail. Conversation column: header 56px, thread, composer docked bottom. Thread & composer are centered with 24px side padding; their max width is `--thread-max` (90% of the column, at least 760px and at most 1200px).
 Tablet 640–1023: rail collapses to 64px icon rail (avatars only, tooltip names); panel overlays as right sheet with e2.
 Mobile < 640: no rail. Header 56px: [☰ 44px] [avatar 28 + name] [model badge]. ☰ opens rail as left drawer (85vw, max 320, e2, scrim). Panel = full-screen sheet.
 
@@ -57,10 +57,10 @@ Mobile < 640: no rail. Header 56px: [☰ 44px] [avatar 28 + name] [model badge].
 - Ghost/icon: transparent, 32×32, radius 8, icon 18 text-2; hover L2 + text.
 - Danger: destructive text on secondary; confirm variant destructive bg.
 **Inputs/select:** height 36, padding 0 12, radius 8, 1px border-strong, L1 bg, body 15. Hover border text-2; focus border accent + ring; error border danger + meta danger message below. Label above: label 14/500, 6px gap; helper meta 13 text-2, 4px gap. Replace native select chrome with `appearance:none` + 16px chevron icon right 12.
-**Settings:** a full page at `/settings/<page>`, not a modal. Left sidebar 220px (`--settings-sidebar-width`): settings search, "← Chat", then grouped page links. Page content to the right. Sections (`.settings-section`) are boxed: 1px hairline, radius 8, L1, padding 16. Dialogs (rename, delete, new room) are still modals: `--modal-width` 720, `--radius-modal`.
+**Settings:** a full page at `/settings/<page>`, not a modal. Left sidebar 220px, resizable 180–380px at 640px and up; the page keeps at least 360px (`--settings-sidebar-width`): settings search, "← Chat", then grouped page links. Page content to the right. Sections (`.settings-section`) are boxed: 1px hairline, radius 8, L1, padding 16. Dialogs (rename, delete, new room) are still modals: `--modal-width` 720, `--radius-modal`.
 **Menu (avatar, context):** min-width 200, L1, 1px hairline, radius 12, e2, padding 4. Item 32px (touch 44), padding 0 12, radius 8, label 14, optional 16px leading icon text-2, trailing shortcut meta mono 12. Hover/focus L2; danger item destructive text; disabled 60% opacity; separator 1px hairline 4px margin. Header block (username) meta 13 text-2 padding 8 12.
 **Badge (model):** height 20, padding 0 8, radius pill, 1px hairline, L1 bg, mono 12/500 text-2, leading 6px dot in `--model-*`. Clickable variant hover L2. Compact (rail) height 18.
-**Agent panel:** 360 wide, L1, left hairline, e0 (desktop docked). Header 56: avatar 32 + name 15/600 + role meta; close icon button right (ghost, not bordered). Body padding 20. Tabs: Overview, Routines, Computer, and Plans when the agent has a plan.
+**Agent panel:** 360 wide by default (280–720, resizable at 1024 and up), L1, left hairline, e0 (desktop docked). Header 56: avatar 32 + name 15/600 + role meta; close icon button right (ghost, not bordered). Body padding 20. Tabs: Overview, Routines, Computer, and Plans when the agent has a plan.
 **Empty states:** centered column max 420, top offset 20vh: agent avatar 56 radius 14, display 28 "Talk to @handle", body text-2 one line, then 2–4 suggestion chips (secondary pill buttons 32 tall). Error: same layout, danger icon, Retry primary. Loading: 3 skeleton bubbles (L2, radius 14, shimmer off under reduced motion).
 **Avatar:** 32 rail/thread, 28 header-mobile/account, 56 empty state; radius 25% of size. Neutral marks must hit ≥ 3:1 against both surfaces (fix dark-mode olive).
 

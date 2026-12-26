@@ -60,7 +60,7 @@ export function clampChatColumns(args: {
     const remaining = excess - panelShrink;
     if (remaining > 0) rail = Math.max(RAIL_WIDTH_MIN, rail - remaining);
   }
-  const railMax = Math.max(RAIL_WIDTH_MIN, Math.min(RAIL_WIDTH_MAX, available - panel));
+  const railMax = Math.max(RAIL_WIDTH_MIN, Math.min(RAIL_WIDTH_MAX, available - PANEL_WIDTH_MIN));
   const panelMax = Math.max(PANEL_WIDTH_MIN, Math.min(PANEL_WIDTH_MAX, available - rail));
   return { rail: Math.round(rail), panel: Math.round(panel), railMax, panelMax };
 }

@@ -30,4 +30,11 @@ export default [
       ...jsxA11y.flatConfigs.recommended.rules,
     },
   },
+  {
+    files: ['src/layout/ColumnResizeHandle.tsx'],
+    rules: {
+      'jsx-a11y/no-noninteractive-element-interactions': 'off',
+      'jsx-a11y/no-noninteractive-tabindex': 'off',
+    },
+  },
 ];

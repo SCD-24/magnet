@@ -42,6 +42,16 @@ describe('columnWidths', () => {
     expect(out.panel).toBeGreaterThanOrEqual(PANEL_WIDTH_MIN);
   });
 
+  it('lets the rail widen again by taking space from a squeezed panel', () => {
+    const out = clampChatColumns({
+      rail: 200,
+      panel: 720,
+      panelOpen: true,
+      containerWidth: 1100,
+    });
+    expect(out).toMatchObject({ rail: 200, railMax: 480, panel: 580 });
+  });
+
   it('allows full rail max when agent panel is closed', () => {
     const out = clampChatColumns({
       rail: RAIL_WIDTH_MAX,
