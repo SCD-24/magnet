@@ -45,7 +45,7 @@ case "$args" in
   *" temporal "*) echo 'PermissionDenied: Request unauthorized.'; exit 1 ;;
   *" get jobs "*) echo temporal-namespace-1 ;;
   *" get job/"*) echo "$JOB_DONE" ;;
-  *"component=frontend"*) echo "$FRONTEND_READY" ;;
+  *"-l app.kubernetes.io/instance=magnet,app.kubernetes.io/name=temporal,app.kubernetes.io/component=frontend "*) echo "$FRONTEND_READY" ;;
   *" get pods "*"name=agent-runtime"*)
     echo read >> "$FAKE_DIR/reads"
     id=$RUNTIME_ID

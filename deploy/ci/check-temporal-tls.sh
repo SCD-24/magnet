@@ -156,7 +156,7 @@ if ! kubectl -n "$ns" wait --for=condition=complete "job/$job" --timeout=180s; t
 fi
 ns_done=$(kubectl -n "$ns" get "job/$job" -o json | jq -er '.status.completionTime | fromdateiso8601')
 echo "ok   ${job} completed at $(date -u -d "@$ns_done" +%FT%TZ)"
-fe_ready=$(kubectl -n "$ns" get pods -l app.kubernetes.io/instance=magnet,app.kubernetes.io/component=frontend -o json |
+fe_ready=$(kubectl -n "$ns" get pods -l app.kubernetes.io/instance=magnet,app.kubernetes.io/name=temporal,app.kubernetes.io/component=frontend -o json |
   jq -r '[.items[].status.conditions[]? | select(.type == "Ready" and .status == "True")
     | .lastTransitionTime | fromdateiso8601] | min // empty')
 if [ -z "$fe_ready" ]; then
