@@ -156,6 +156,15 @@ if ! kubectl -n "$ns" wait --for=condition=complete "job/$job" --timeout=180s; t
 fi
 ns_done=$(kubectl -n "$ns" get "job/$job" -o json | jq -er '.status.completionTime | fromdateiso8601')
 echo "ok   ${job} completed at $(date -u -d "@$ns_done" +%FT%TZ)"
+fe_ready=$(kubectl -n "$ns" get pods -l app.kubernetes.io/instance=magnet,app.kubernetes.io/component=frontend -o json |
+  jq -r '[.items[].status.conditions[]? | select(.type == "Ready" and .status == "True")
+    | .lastTransitionTime | fromdateiso8601] | min // empty')
+if [ -z "$fe_ready" ]; then
+  echo "::error::no temporal-frontend pod is Ready in namespace ${ns}"
+  exit 1
+fi
+echo "ok   ${fe_name} Ready since $(date -u -d "@$fe_ready" +%FT%TZ)"
+reachable=$((fe_ready > ns_done ? fe_ready : ns_done))
 
 # 4b. Timing. grace: a client that asked for the namespace just before the Job created it may still exit
 #     on "namespace not found" until the frontend's namespace cache refreshes (10 s by default), plus 1 s
@@ -189,8 +198,8 @@ check_client() { # <svc> <containers_of output>
   local pod ready started finished reason
   [ -n "$2" ] || fail_client "$1" "no pod found"
   while IFS=$'\t' read -r pod _ ready started finished reason; do
-    if [ "$finished" -gt $((ns_done + grace)) ]; then
-      fail_client "$1" "${pod} ended (${reason}) at $(date -u -d "@$finished" +%FT%TZ), more than ${grace}s after ${job} completed"
+    if [ "$finished" -gt $((reachable + grace)) ]; then
+      fail_client "$1" "${pod} ended (${reason}) at $(date -u -d "@$finished" +%FT%TZ), more than ${grace}s after ${job} completed and ${fe_name} was Ready"
     fi
     if [ "$ready" != true ] || [ "$started" = - ]; then
       fail_client "$1" "${pod} is not running and Ready"
@@ -226,5 +235,5 @@ for svc in "${clients[@]}"; do
   if [ "$(cut -f1,2 <<<"$lines" | sort)" != "${first[$svc]}" ]; then
     fail_client "$svc" "its container changed while watched: $(tr '\n\t' '; ' <<<"${first[$svc]}") -> $(cut -f1,2 <<<"$lines" | tr '\n\t' '; ')"
   fi
-  echo "ok   ${svc}: same container Ready for at least ${min_uptime}s, none ended after ${job} completed"
+  echo "ok   ${svc}: same container Ready for at least ${min_uptime}s, none ended more than ${grace}s after ${job} completed and ${fe_name} was Ready"
 done

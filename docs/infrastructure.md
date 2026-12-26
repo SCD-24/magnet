@@ -72,7 +72,15 @@ variables. Production also requires staging to be configured, since it deploys a
 - `helm`: lint, template, kubeconform and the rendered-secret scan via `deploy/ci/render-chart.sh`.
 - `agent-vm-image`: builds the agent VM container image and runs its tests (`scripts/agent-vm-test.sh`).
 - `smoke-kind`: builds every image, installs the chart on kind against CloudNativePG, dev Vault and
-  External Secrets, checks migrations, readiness and health endpoints, then uninstalls.
+  External Secrets, checks migrations, readiness, health endpoints and Temporal mTLS, then uninstalls.
+  - The add-ons are applied in three steps: Vault, the CloudNativePG operator, then everything. Before the last
+    step, `deploy/ci/wait-cnpg-webhook.sh` creates a `Cluster` as a server-side dry run until the API server
+    reaches the operator's webhook. The operator's Helm release can be complete before that works. The wait is in
+    this job only: `modules/postgres` has none, so a real install can still meet the same refusal.
+  - `deploy/ci/check-temporal-tls.sh` accepts a Temporal client that exited up to 20 s after both the namespace Job
+    completed and the public frontend was Ready. The Job uses the internal frontend, so it can finish while
+    clients cannot connect yet. After that, a client that exits fails the job, and each client must run in the
+    same container for at least 90 s.
 
 The `Deploy manifest drift` step in `.github/workflows/ci.yml` fails when generated files are stale.
 
