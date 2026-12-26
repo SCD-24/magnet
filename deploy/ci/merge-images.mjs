@@ -100,10 +100,16 @@ function option(argv, name, fallback) {
   return argv[at + 1];
 }
 
-export function indexHasDigests(rawIndex, digests) {
-  const listed = new Set((JSON.parse(rawIndex).manifests ?? []).map((m) => m.digest));
-  return digests.every((digest) => listed.has(digest));
+const manifestDigests = (rawIndex) =>
+  new Set((JSON.parse(rawIndex).manifests ?? []).map((m) => m.digest));
+
+export function sameManifests(rawIndex, otherRawIndex) {
+  const digests = manifestDigests(rawIndex);
+  const others = manifestDigests(otherRawIndex);
+  return digests.size === others.size && [...digests].every((digest) => others.has(digest));
 }
+
+const sourcesOf = (repository, digests) => digests.map((digest) => `${repository}@${digest}`);
 
 const escapeRe = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -134,7 +140,14 @@ function inspectRelease(repository, tag) {
 function assertReleaseFree(repository, digests, tag) {
   const raw = inspectRelease(repository, tag);
   if (raw === null) return;
-  if (!indexHasDigests(raw, digests)) {
+  const merged = docker(
+    'buildx',
+    'imagetools',
+    'create',
+    '--dry-run',
+    ...sourcesOf(repository, digests),
+  );
+  if (!sameManifests(raw, merged)) {
     throw new Error(
       `${repository}:${tag} already exists with different images: a release tag is never overwritten`,
     );
@@ -178,9 +191,8 @@ export function readPushedTag(reference, inspect = inspectRaw, wait = sleep) {
 }
 
 function mergeImage(repository, digests, tags, platforms) {
-  const sources = digests.map((digest) => `${repository}@${digest}`);
   const tagArgs = tags.flatMap((tag) => ['--tag', `${repository}:${tag}`]);
-  docker('buildx', 'imagetools', 'create', ...tagArgs, ...sources);
+  docker('buildx', 'imagetools', 'create', ...tagArgs, ...sourcesOf(repository, digests));
   for (const tag of tags) {
     const have = indexPlatforms(readPushedTag(`${repository}:${tag}`));
     const missing = platforms.filter((p) => !have.includes(p));
