@@ -145,6 +145,29 @@ describe('ProviderModelPicker changing provider', () => {
   });
 });
 
+describe('ProviderModelPicker with one model id at two providers', () => {
+  const shared = (provider: string, display_name: string): ModelOptions[number] => ({
+    provider,
+    model: 'shared',
+    display_name,
+    default_for: [],
+  });
+  const models = [shared('openai', 'Shared direct'), shared('openrouter', 'Shared routed')];
+
+  it('offers and saves the model of the chosen provider only', () => {
+    const saved = pinValue('openai', 'shared');
+    const { onChange } = setup({ models, value: saved, saved });
+    expect(field('Model')).toHaveValue('Shared direct');
+    pick('Provider', /OpenRouter/);
+    expect(field('Model')).toHaveValue('');
+    expect(open('Model')).toEqual(['Shared routed']);
+    pick('Model', /Shared routed/);
+    expect(onChange).toHaveBeenLastCalledWith(pinValue('openrouter', 'shared'));
+    expect(field('Provider')).toHaveValue('OpenRouter');
+    expect(field('Model')).toHaveValue('Shared routed');
+  });
+});
+
 describe('ProviderModelPicker keyboard', () => {
   it('chooses a provider and then a model without a mouse', () => {
     const { onChange } = setup();

@@ -72,5 +72,5 @@ export function choiceSource(
     const found = choices.filter((c) => c.search.toLowerCase().includes(needle));
     return needle === '' ? [...found, ...gone] : found;
   };
-  return { view, labelOf };
+  return { view, labelOf, known: missing.known };
 }

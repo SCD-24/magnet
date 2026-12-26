@@ -1,6 +1,7 @@
 import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import {
   CLOSED,
+  NO_ACTIVE,
   nextActive,
   openNav,
   type ComboboxProps,
@@ -57,6 +58,7 @@ function makeHandlers(c: KeyContext) {
 }
 
 function firstMatch(source: ComboSource, query: string): number {
+  if (source.known === false) return NO_ACTIVE;
   const items = source.view(query);
   if (query.trim() === '') return items.findIndex((item) => item.value === '');
   return Math.max(

@@ -267,9 +267,15 @@ async function reloadKeepsSavedA({ page, request }: Fixtures): Promise<void> {
   expect(errors).toEqual([]);
 }
 
+async function expectModelFields(scope: Page | Locator, count: number): Promise<void> {
+  for (const name of ['Provider', 'Model']) {
+    await expect(scope.getByRole('combobox', { name, exact: true })).toHaveCount(count);
+  }
+}
+
 async function expectNoAgentSettings(dialog: Locator): Promise<void> {
   await expect(dialog.getByRole('region', { name: /^(Model|Notifications) for @/ })).toHaveCount(0);
-  await expect(dialog.getByRole('combobox', { name: 'Model' })).toHaveCount(0);
+  await expectModelFields(dialog, 0);
   await expect(dialog.getByRole('button', { name: /^Save (model|notification)/ })).toHaveCount(0);
   await expect(dialog.getByLabel('Batch notifications every')).toHaveCount(0);
   await expect(dialog.getByLabel('Time zone')).toHaveCount(0);
@@ -278,6 +284,7 @@ async function expectNoAgentSettings(dialog: Locator): Promise<void> {
 async function settingsPagesHaveNoAgentSettings({ page }: Fixtures): Promise<void> {
   const errors = collectPageErrors(page);
   await openPanel(page);
+  await expectModelFields(page, 1);
   await page.getByRole('button', { name: MENU_TRIGGER }).click();
   await page.getByRole('menuitem', { name: 'Settings' }).click();
   const nav = page.getByRole('navigation', { name: 'Settings' });

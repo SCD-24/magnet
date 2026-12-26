@@ -157,6 +157,7 @@ describe('ModelSection save', () => {
     const select = await pick(ANTHROPIC);
     save();
     expect(await screen.findByText(STALE_TEXT)).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveValue('OpenAI');
     expect(select).toHaveValue(OPENAI_LABEL);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });

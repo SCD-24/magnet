@@ -10,6 +10,7 @@ export interface Item {
 export interface ComboSource {
   view: (query: string) => Item[];
   labelOf: (value: string) => string;
+  known?: boolean;
 }
 
 export interface ComboboxProps {

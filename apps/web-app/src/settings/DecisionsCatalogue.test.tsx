@@ -77,6 +77,27 @@ describe.each(['loading', 'failed'])('DecisionsSection with a %s catalogue', (st
       expect(screen.getByRole('button', { name: 'Save decisions' })).toBeDisabled();
     },
   );
+
+  it.each(['o', 'not set', ''])('keeps the saved tier on typed %j and Enter', async (text) => {
+    await setupState(state);
+    const input = field('Fast tier provider');
+    fireEvent.focus(input);
+    fireEvent.change(input, { target: { value: text } });
+    expect(input).not.toHaveAttribute('aria-activedescendant');
+    expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+    fireEvent.blur(input);
+    expect(input).toHaveValue('OpenAI');
+    expect(field('Fast tier model')).toHaveValue('gpt-mini');
+    expect(screen.getByRole('button', { name: 'Save decisions' })).toBeDisabled();
+  });
+
+  it('still clears a tier with a click on Not set', async () => {
+    await setupState(state);
+    fireEvent.focus(field('Fast tier provider'));
+    fireEvent.click(screen.getByRole('option', { name: 'Not set' }));
+    expect(field('Fast tier provider')).toHaveValue('Not set');
+    expect(screen.getByRole('button', { name: 'Save decisions' })).toBeEnabled();
+  });
 });
 
 describe('DecisionsSection when the catalogue arrives', () => {

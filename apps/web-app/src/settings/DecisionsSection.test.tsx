@@ -491,6 +491,30 @@ describe('DecisionsSection save', () => {
     expect(api.getModelRouting).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('checkbox', { name: 'Allow stronger sub-agents' })).toBeChecked();
   });
+
+  it('shows the reloaded tiers after a 409 and saves the next choice on top of them', async () => {
+    const api = await setup();
+    api.putModelRouting.mockRejectedValueOnce(new ApiError(409, 'conflict', 'version_conflict'));
+    const fast = { provider: 'openrouter', model: 'llama', status: 'ok' };
+    api.getModelRouting.mockResolvedValue({ ...ROUTING, tiers: { fast }, version: 7 });
+    pickTier('Balanced tier', /OpenRouter/, /Llama/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save decisions' }));
+    await screen.findByRole('alert');
+    expect(field('Fast tier provider')).toHaveValue('OpenRouter');
+    expect(field('Fast tier model')).toHaveValue('Llama');
+    expect(field('Balanced tier provider')).toHaveValue('Not set');
+    expect(field('Balanced tier model')).toBeDisabled();
+    pickTier('Deep tier', /OpenAI/, /GPT Mini/);
+    fireEvent.click(screen.getByRole('button', { name: 'Save decisions' }));
+    await waitFor(() => expect(api.putModelRouting).toHaveBeenCalledTimes(2));
+    expect(api.putModelRouting.mock.calls[1][0]).toMatchObject({
+      tiers: {
+        fast: { provider: 'openrouter', model: 'llama' },
+        deep: { provider: 'openai', model: 'gpt-mini' },
+      },
+      expected_version: 7,
+    });
+  });
 });
 
 describe('Decisions in Settings', () => {

@@ -833,7 +833,7 @@
 .provider-model {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
-  column-gap: var(--space-3);
+  gap: 0.5px var(--space-3);
 }
 
 .provider-model input::placeholder {
