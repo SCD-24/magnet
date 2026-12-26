@@ -95,6 +95,11 @@ merge: that is a branch protection setting, not in the repository.
 | `agent-vm-image.yml` | `main` when the image's inputs change, manual               | no                  | Builds and pushes the Firecracker agent VM image per environment                                                                                                      |
 | `deploy.yml`         | nothing: disabled in the Actions settings                   | no                  | Would build and push the images, then apply staging and production                                                                                                    |
 
+### Script tests
+
+The `TypeScript` job installs pinned, checksummed releases of `age` and Caddy, then runs `scripts/*.test.mjs`.
+There, any skipped test or suite fails the job. Without these tools a local run skips the suites that need them.
+
 ### Integration
 
 Two path-filtered jobs in `ci.yml` run `pnpm test:integration`, each with its own Postgres:

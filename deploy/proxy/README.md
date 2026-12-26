@@ -268,7 +268,8 @@ node --test scripts/proxy.test.mjs          # CADDY_BIN=/path/to/caddy if it is 
 node --test scripts/install.test.mjs        # the installer, the guard and acceptance.sh (most acceptance.sh tests need Caddy)
 ```
 
-The static checks always run. The routing tests need Caddy and are skipped with a warning without it.
+The static checks always run. The routing tests need Caddy and are skipped with a warning without it. CI installs
+Caddy and fails if any of these tests is skipped.
 
 ## Not verified
 
