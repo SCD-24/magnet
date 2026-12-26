@@ -1,25 +1,21 @@
-import {
-  requestFrame,
-  subscribeFrames,
-  type FrameHandle,
-  type FrameSubscriber,
-} from './frameClock';
+import type { FrameHandle, FrameSubscriber } from './frameClock';
+
+type FrameClock = typeof import('./frameClock');
 
 const FRAME_MS = 16;
 
+let clock: FrameClock;
 let queue: Map<number, FrameRequestCallback>;
 let handles: FrameHandle[];
-let now: number;
 let nextId: number;
 let hidden: boolean;
 let raf: jest.SpyInstance;
 
 function step(ms = FRAME_MS): void {
-  now += ms;
   jest.advanceTimersByTime(ms);
   const callbacks = [...queue.values()];
   queue.clear();
-  callbacks.forEach((callback) => callback(now));
+  callbacks.forEach((callback) => callback(performance.now()));
 }
 
 function setHidden(next: boolean): void {
@@ -29,18 +25,17 @@ function setHidden(next: boolean): void {
 
 function join(draw: FrameSubscriber['draw'] = () => true, measure?: () => void) {
   const subscriber = { draw: jest.fn(draw), measure: jest.fn(measure) };
-  const handle = subscribeFrames(subscriber);
+  const handle = clock.subscribeFrames(subscriber);
   handles.push(handle);
   return { ...subscriber, ...handle };
 }
 
 beforeEach(() => {
-  jest.useFakeTimers({
-    doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'performance'],
-  });
+  jest.useFakeTimers({ doNotFake: ['requestAnimationFrame', 'cancelAnimationFrame'] });
+  jest.resetModules();
+  clock = jest.requireActual<FrameClock>('./frameClock');
   queue = new Map();
   handles = [];
-  now = performance.now();
   nextId = 0;
   hidden = false;
   raf = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
@@ -108,7 +103,7 @@ describe('frameClock', () => {
     expect(queue.size).toBe(1);
     step();
     expect(queue.size).toBe(0);
-    requestFrame();
+    clock.requestFrame();
     step();
     expect(first.draw).toHaveBeenCalledTimes(3);
     expect(second.draw).toHaveBeenCalledTimes(2);
