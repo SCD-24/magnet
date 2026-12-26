@@ -43,6 +43,7 @@ import './chat/commands/commandNotice.css';
 import './chat/threadExtras.css';
 import './chat/decisions/decisions.css';
 import './brain/brain.css';
+import './layout/columnResizer.css';
 import { App } from './App';
 import { ErrorBoundary } from './states/ErrorBoundary';
 import {

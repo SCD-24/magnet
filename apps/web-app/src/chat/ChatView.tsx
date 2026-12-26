@@ -37,6 +37,8 @@ import { useRestoreRoom } from './useRestoreRoom';
 import { railSelection, useSelection } from './useSelection';
 import type { AgentMarkState } from './AgentMark';
 import { WorkingLine, workingStatuses, type WorkingStatus } from './WorkingStatus';
+import { ColumnResizeHandle } from '../layout/ColumnResizeHandle';
+import { useChatColumns } from '../layout/useResizableColumns';
 
 const DEFAULT_SCOPE = 'default';
 
@@ -322,9 +324,30 @@ export function ChatView(props: ChatViewProps) {
   const { selection, layout, rooms, rail, working, switcher, roomRail } = parts;
   const { lifecycle, sectionDialog } = parts;
   const panelOpen = layout.panel.open && !rooms.room && selection.pendingRoomId === undefined;
+  const resizable = !layout.narrow;
+  const columns = useChatColumns({
+    scope: props.storageScope ?? DEFAULT_SCOPE,
+    panelOpen,
+    active: resizable,
+  });
   return (
-    <div className={panelOpen ? 'chat chat-panel-open' : 'chat'} {...strayFileDrop}>
+    <div
+      ref={columns.containerRef}
+      className={panelOpen ? 'chat chat-panel-open' : 'chat'}
+      style={columns.style}
+      data-resizing={columns.resizing ? 'true' : undefined}
+      {...strayFileDrop}
+    >
       {!layout.mobile && rail}
+      {resizable && (
+        <ColumnResizeHandle
+          edge="left"
+          label="Resize agents and rooms sidebar"
+          offsetCssVar="--rail-width"
+          onDragStateChange={columns.setResizing}
+          {...columns.rail}
+        />
+      )}
       <MainSlot
         {...props}
         room={rooms.room}
@@ -334,6 +357,15 @@ export function ChatView(props: ChatViewProps) {
         onRoomChange={rooms.control.list.replace}
       />
       <DrawerSlot drawer={layout.drawer}>{rail}</DrawerSlot>
+      {panelOpen && resizable && (
+        <ColumnResizeHandle
+          edge="right"
+          label="Resize agent details panel"
+          offsetCssVar="--agent-panel-width"
+          onDragStateChange={columns.setResizing}
+          {...columns.panel}
+        />
+      )}
       {panelOpen && <PanelSlot {...{ props, selection, lifecycle, panel: layout.panel }} />}
       <RoomDialogs {...props} {...rooms} />
       {lifecycle && <AgentDialogs lifecycle={lifecycle} {...props} />}
