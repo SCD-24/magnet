@@ -98,7 +98,14 @@ describe('ci.yml runs the no-comments check on every pull request', () => {
   it('has no path filter on the job, the step or the workflow', () => {
     expect(job).not.toHaveProperty('if');
     expect(lint).not.toHaveProperty('if');
+    expect(ci.on).toHaveProperty('pull_request');
     expect(ci.on.pull_request ?? {}).toEqual({});
+  });
+
+  it('lets a failed check fail the job', () => {
+    expect(Object.keys(lint ?? {}).sort()).toEqual(['name', 'run']);
+    expect(job).not.toHaveProperty('continue-on-error');
+    expect(pkg.scripts['lint']).toBe('node scripts/lint.mjs');
   });
 });
 

@@ -1,6 +1,6 @@
 # Merge gate
 
-GitHub Actions also runs CI, but merging is still guarded by one local command that ties its result to the commit it ran on.
+GitHub Actions also runs CI, but merging is still guarded by one local command that ties its result to the commit it ran on. The only exception is [When the gate cannot run](#when-the-gate-cannot-run).
 
 ## Running it
 
