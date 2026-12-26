@@ -3,6 +3,7 @@ import { AGENT_A_ID, AGENT_B_ID } from './mock/ids';
 import { ACCESS_TOKEN } from './mock/oidc';
 import { collectPageErrors, signIn } from './support/a11y';
 import { AGENT_HANDLE, MENU_TRIGGER, MOCK_URL } from './support/visual';
+import { pickProviderModel } from './support/providerModel';
 
 const B_HANDLE = 'second-bot';
 const A_ID = AGENT_A_ID;
@@ -41,6 +42,10 @@ function modelSelect(page: Page, handle: string): Locator {
   return region(page, handle, 'Model').getByRole('combobox', { name: 'Model' });
 }
 
+function providerSelect(page: Page, handle: string): Locator {
+  return region(page, handle, 'Model').getByRole('combobox', { name: 'Provider' });
+}
+
 function railBadge(page: Page, id: string): Locator {
   return page.locator(`nav[aria-label=Agents] [data-agent-id="${id}"] .rail-item-model`);
 }
@@ -62,8 +67,7 @@ async function switchTo(page: Page, handle: string): Promise<void> {
 }
 
 async function pinSonnetOnA(page: Page): Promise<void> {
-  await modelSelect(page, AGENT_HANDLE).click();
-  await page.getByRole('option', { name: new RegExp(`^${SONNET_LABEL}`) }).click();
+  await pickProviderModel(page, region(page, AGENT_HANDLE, 'Model'), 'Anthropic', SONNET_LABEL);
   await page.getByRole('button', { name: 'Save model' }).click();
 }
 
@@ -113,7 +117,7 @@ async function settle(page: Page): Promise<void> {
 
 async function expectBModelOriginal(page: Page): Promise<void> {
   await expect(region(page, B_HANDLE, 'Model').getByRole('heading')).toBeVisible();
-  await expect(modelSelect(page, B_HANDLE)).toHaveValue(UNPINNED_LABEL);
+  await expect(providerSelect(page, B_HANDLE)).toHaveValue(UNPINNED_LABEL);
   await expect(region(page, B_HANDLE, 'Model').locator('.settings-status')).toHaveText('');
   await expect(headerBadge(page, DEFAULT_BADGE)).toBeVisible();
   await expect(railBadge(page, B_ID)).toHaveText(DEFAULT_BADGE);
@@ -178,7 +182,7 @@ async function staleConflictOnA({ page, request }: Fixtures): Promise<void> {
   const errors = collectPageErrors(page);
   await post(request, '/__mock/outcome', { outcome: 'conflict' });
   await openPanel(page);
-  await modelSelect(page, AGENT_HANDLE).click();
+  await providerSelect(page, AGENT_HANDLE).click();
   await page.getByRole('option', { name: UNPINNED_LABEL }).click();
   await page.getByRole('button', { name: 'Save model' }).click();
   await expect(page.getByText(/changed elsewhere/)).toBeVisible();

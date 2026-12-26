@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 Entries are keyed by the change that introduced them, not by version tag (the only tag so far is `v0.1.0`).
 
+## Choose the provider first, then its model (follow-up of #291)
+
+**Who:** everyone who sets a model for a tier or for an agent. **Nothing to do.** Saved choices stay as they are.
+
+- The Fast, Balanced and Deep tiers, an agent's Model setting and the New agent dialog now have two fields: **Provider**, then **Model**. Provider lists only providers that offer you models, and Model lists only the models of that provider. You can type in either field to search.
+- "Not set" and "Platform default (not pinned)" are now choices of the Provider field.
+- Changing the provider clears the model. Saving, or creating the agent, is blocked until you choose a model or the empty choice. Going back to the saved provider brings the saved model back.
+- While the model list is loading or could not be loaded, a tier that works no longer shows "(not connected)".
+
 ## Keep-awake checks keep the routine they come from (#299)
 
 **Who:** operators whose agents keep background programs awake. **Deploy `agent-runtime` only. Optional: stop programs that a routine was already keeping awake.**

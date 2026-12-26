@@ -768,13 +768,6 @@
   display: none;
 }
 
-.model-group-label {
-  padding: var(--space-1) var(--space-3);
-  color: var(--color-text-2);
-  font-size: var(--font-size-sm);
-  font-weight: var(--weight-medium);
-}
-
 .model-option {
   display: flex;
   flex-wrap: wrap;
@@ -835,6 +828,21 @@
     align-items: center;
     min-height: var(--control-height-touch);
   }
+}
+
+.provider-model {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  column-gap: var(--space-3);
+}
+
+.provider-model input::placeholder {
+  color: var(--color-text-2);
+  opacity: 1;
+}
+
+.provider-model .field-error {
+  margin: 0;
 }
 
 .model-option-detail {

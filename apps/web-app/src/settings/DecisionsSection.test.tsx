@@ -59,7 +59,7 @@ function makeApi() {
 
 async function setup(api = makeApi()) {
   render(<DecisionsSection api={api as never} onUnauthorized={jest.fn()} />);
-  await screen.findByDisplayValue('GPT Mini · openai');
+  await screen.findByDisplayValue('GPT Mini');
   return api;
 }
 
@@ -89,6 +89,13 @@ function pick(label: string, option: RegExp): void {
   fireEvent.click(screen.getByRole('option', { name: option }));
 }
 
+function pickTier(tier: string, provider: RegExp, model: RegExp): void {
+  pick(`${tier} provider`, provider);
+  pick(`${tier} model`, model);
+}
+
+const TIERS = ['Fast tier', 'Balanced tier', 'Deep tier'];
+
 describe('DecisionsSection pickers', () => {
   it('offers only the decision models and the connected-provider models', async () => {
     await setup();
@@ -97,9 +104,11 @@ describe('DecisionsSection pickers', () => {
       'TypeSafe 1 · TypeSafe',
       'Jev · OpenRouter',
     ]);
-    for (const tier of ['Fast tier', 'Balanced tier', 'Deep tier']) {
-      expect(offered(tier)).toEqual(['Not set', 'GPT Mini · openai', 'Llama · openrouter']);
+    for (const tier of TIERS) {
+      expect(offered(`${tier} provider`)).toEqual(['Not set', 'OpenAI', 'OpenRouter']);
     }
+    expect(offered('Fast tier model')).toEqual(['GPT Mini']);
+    expect(field('Balanced tier model')).toBeDisabled();
   });
 
   it('warns in text, not colour only, when a tier or the decider is not ok', async () => {
@@ -107,9 +116,9 @@ describe('DecisionsSection pickers', () => {
     const decider = { ...ROUTING.decider, status: 'provider_disconnected' };
     api.getModelRouting.mockResolvedValue({ ...ROUTING, decider });
     await setup(api);
-    expect(field('Deep tier')).toHaveAccessibleDescription(/Not connected/);
+    expect(field('Deep tier provider')).toHaveAccessibleDescription(/Not connected/);
     expect(field('Decider')).toHaveAccessibleDescription(/Not connected/);
-    expect(field('Fast tier')).not.toHaveAccessibleDescription(/Not connected/);
+    expect(field('Fast tier provider')).not.toHaveAccessibleDescription(/Not connected/);
     expect(screen.getAllByText(/Not connected/)).toHaveLength(2);
   });
 
@@ -136,31 +145,20 @@ describe('DecisionsSection model search', () => {
     }));
     api.listModels.mockResolvedValue({ models: [...CATALOG.models, ...extra] });
     await setup(api);
-    expect(offered('Fast tier')).toHaveLength(15);
+    pick('Balanced tier provider', /OpenRouter/);
+    expect(offered('Balanced tier model')).toHaveLength(13);
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.queryByLabelText('Filter tier models')).toBeNull();
   });
 
   it('narrows only the field that is typed in', async () => {
     await setup();
-    search('Balanced tier', 'llama');
-    expect(shown('Balanced tier')).toEqual(['Llama · openrouter']);
-    expect(field('Fast tier')).toHaveValue('GPT Mini · openai');
+    search('Balanced tier provider', 'router');
+    expect(shown('Balanced tier provider')).toEqual(['OpenRouter']);
+    expect(field('Fast tier provider')).toHaveValue('OpenAI');
     expect(field('Decider')).toHaveValue('TypeSafe 1 · TypeSafe');
-    fireEvent.blur(field('Balanced tier'));
-    for (const tier of ['Fast tier', 'Balanced tier', 'Deep tier']) {
-      expect(offered(tier)).toEqual(['Not set', 'GPT Mini · openai', 'Llama · openrouter']);
-    }
-  });
-
-  it.each([
-    ['display name', 'gPt MINI'],
-    ['provider', 'OPENAI'],
-    ['model id', 'Gpt-Mini'],
-  ])('matches a tier model on its %s in any case', async (_, text) => {
-    await setup();
-    search('Deep tier', text);
-    expect(shown('Deep tier')).toEqual(['GPT Mini · openai']);
+    fireEvent.blur(field('Balanced tier provider'));
+    for (const tier of TIERS) expect(offered(`${tier} provider`)).toHaveLength(3);
   });
 
   it.each([
@@ -175,9 +173,11 @@ describe('DecisionsSection model search', () => {
 
   it('saves the search results picked by keyboard and by click', async () => {
     const api = await setup();
-    search('Fast tier', 'llama');
-    fireEvent.keyDown(field('Fast tier'), { key: 'Enter' });
-    expect(field('Fast tier')).toHaveValue('Llama · openrouter');
+    search('Fast tier provider', 'router');
+    fireEvent.keyDown(field('Fast tier provider'), { key: 'Enter' });
+    search('Fast tier model', 'llama');
+    fireEvent.keyDown(field('Fast tier model'), { key: 'Enter' });
+    expect(field('Fast tier model')).toHaveValue('Llama');
     search('Decider', 'jev');
     fireEvent.click(screen.getByRole('option', { name: /Jev/ }));
     fireEvent.click(saveButton());
@@ -190,7 +190,7 @@ describe('DecisionsSection model search', () => {
 
   it('clears a tier and the decider with their empty choices', async () => {
     const api = await setup();
-    pick('Fast tier', /^Not set/);
+    pick('Fast tier provider', /^Not set/);
     pick('Decider', /^None \(use rule\)/);
     fireEvent.click(saveButton());
     await waitFor(() => expect(api.putModelRouting).toHaveBeenCalledTimes(1));
@@ -202,7 +202,7 @@ describe('DecisionsSection model search', () => {
 
   it.each(['blur', 'Escape'])('drops unpicked text on %s and never saves it', async (leave) => {
     const api = await setup();
-    const typed = { 'Fast tier': 'llama', Decider: 'jev' };
+    const typed = { 'Fast tier provider': 'router', 'Fast tier model': 'gpt m', Decider: 'jev' };
     for (const [label, text] of Object.entries(typed)) {
       const before = (field(label) as HTMLInputElement).value;
       search(label, text);
@@ -222,55 +222,74 @@ describe('DecisionsSection model search', () => {
 
   it('keeps Enter in an open list from submitting, even with no match', async () => {
     await setup();
-    search('Fast tier', 'zzzz');
-    expect(screen.getByText('No matching models.')).toBeInTheDocument();
-    expect(fireEvent.keyDown(field('Fast tier'), { key: 'Enter' })).toBe(false);
-    search('Fast tier', 'llama');
-    expect(fireEvent.keyDown(field('Fast tier'), { key: 'Enter' })).toBe(false);
+    for (const name of ['Decider', 'Fast tier provider', 'Fast tier model']) {
+      search(name, 'zzzz');
+      expect(fireEvent.keyDown(field(name), { key: 'Enter' })).toBe(false);
+      fireEvent.blur(field(name));
+    }
+    search('Fast tier model', 'mini');
+    expect(fireEvent.keyDown(field('Fast tier model'), { key: 'Enter' })).toBe(false);
   });
 
   it.each([
-    ['o', 'GPT Mini · openai'],
+    ['o', 'OpenAI'],
     ['not set', 'Not set'],
-  ])('starts a search for "%s" on %s', async (text, expected) => {
+  ])('starts a provider search for "%s" on %s', async (text, expected) => {
     await setup();
-    search('Deep tier', text);
-    expect(shown('Deep tier')[0]).toBe('Not set');
-    fireEvent.keyDown(field('Deep tier'), { key: 'Enter' });
-    expect(field('Deep tier')).toHaveValue(expected);
+    search('Balanced tier provider', text);
+    expect(shown('Balanced tier provider')[0]).toBe('Not set');
+    fireEvent.keyDown(field('Balanced tier provider'), { key: 'Enter' });
+    expect(field('Balanced tier provider')).toHaveValue(expected);
   });
 
-  it('shows a saved model that is gone, but does not let it be picked again', async () => {
+  it('shows a saved provider that is gone, but does not let it be picked again', async () => {
     await setup();
-    expect(field('Deep tier')).toHaveValue('opus (not connected)');
-    pick('Deep tier', /Llama/);
-    fireEvent.focus(field('Deep tier'));
-    const gone = screen.getByRole('option', { name: 'opus (not connected)' });
+    const provider = field('Deep tier provider');
+    expect(provider).toHaveValue('Anthropic (not connected)');
+    expect(field('Deep tier model')).toHaveValue('opus');
+    pickTier('Deep tier', /OpenRouter/, /Llama/);
+    fireEvent.focus(provider);
+    const gone = screen.getByRole('option', { name: 'Anthropic (not connected)' });
     expect(gone).toHaveAttribute('aria-disabled', 'true');
     fireEvent.click(gone);
-    fireEvent.keyDown(field('Deep tier'), { key: 'End' });
-    fireEvent.keyDown(field('Deep tier'), { key: 'Enter' });
-    fireEvent.blur(field('Deep tier'));
-    expect(field('Deep tier')).toHaveValue('Llama · openrouter');
+    fireEvent.keyDown(provider, { key: 'End' });
+    fireEvent.keyDown(provider, { key: 'Enter' });
+    expect(provider).toHaveValue('OpenRouter');
+    expect(field('Deep tier model')).toHaveValue('Llama');
   });
 
-  it('opens a saved model that is gone with no active row, so Enter changes nothing', async () => {
-    await setup();
-    const deep = field('Deep tier');
-    fireEvent.focus(deep);
-    expect(deep).toHaveAttribute('aria-expanded', 'true');
-    expect(deep).not.toHaveAttribute('aria-activedescendant');
-    expect(fireEvent.keyDown(deep, { key: 'Enter' })).toBe(false);
-    expect(deep).toHaveValue('opus (not connected)');
-    expect(saveButton()).toBeDisabled();
+  it.each(['Deep tier provider', 'Deep tier model'])(
+    'opens %s with no active row when the saved choice is gone, so Enter changes nothing',
+    async (name) => {
+      await setup();
+      const input = field(name);
+      const before = (input as HTMLInputElement).value;
+      fireEvent.focus(input);
+      expect(input).toHaveAttribute('aria-expanded', 'true');
+      expect(input).not.toHaveAttribute('aria-activedescendant');
+      expect(fireEvent.keyDown(input, { key: 'Enter' })).toBe(false);
+      expect(input).toHaveValue(before);
+      expect(saveButton()).toBeDisabled();
+    },
+  );
+
+  it('puts the warning of a model that is gone on the Model field', async () => {
+    const api = makeApi();
+    const fast = { provider: 'openai', model: 'retired', status: 'model_unavailable' };
+    api.getModelRouting.mockResolvedValue({ ...ROUTING, tiers: { fast, deep: fast } });
+    render(<DecisionsSection api={api as never} onUnauthorized={jest.fn()} />);
+    await waitFor(() => expect(offered('Fast tier provider')).toHaveLength(3));
+    expect(field('Fast tier provider')).toHaveValue('OpenAI');
+    expect(field('Fast tier model')).toHaveValue('retired (not connected)');
+    expect(field('Fast tier model')).toHaveAccessibleDescription(/no longer offered/);
   });
 
   it.each([
     ['ArrowDown', 'Not set'],
-    ['ArrowUp', 'Llama · openrouter'],
+    ['ArrowUp', 'OpenRouter'],
   ])('moves %s from no active row to "%s"', async (key, expected) => {
     await setup();
-    const deep = field('Deep tier');
+    const deep = field('Deep tier provider');
     fireEvent.focus(deep);
     fireEvent.keyDown(deep, { key });
     const row = document.getElementById(deep.getAttribute('aria-activedescendant') ?? '');
@@ -279,16 +298,31 @@ describe('DecisionsSection model search', () => {
     expect(deep).toHaveValue(expected);
   });
 
-  it('disables all four fields while saving', async () => {
+  it('disables every field while saving', async () => {
     const api = await setup();
     let finish: (value: unknown) => void = () => undefined;
     api.putModelRouting.mockReturnValue(new Promise((resolve) => (finish = resolve)));
-    pick('Fast tier', /Llama/);
+    pickTier('Fast tier', /OpenRouter/, /Llama/);
     fireEvent.click(saveButton());
-    const labels = ['Decider', 'Fast tier', 'Balanced tier', 'Deep tier'];
+    const labels = ['Decider', ...TIERS.map((tier) => `${tier} provider`), 'Fast tier model'];
     for (const label of labels) expect(field(label)).toBeDisabled();
     await act(async () => finish({ ...ROUTING, version: 4 }));
     for (const label of labels) expect(field(label)).toBeEnabled();
+  });
+
+  it('never saves a tier that has a provider but no model', async () => {
+    const api = await setup();
+    pick('Balanced tier provider', /OpenRouter/);
+    expect(field('Balanced tier model')).toHaveAccessibleDescription(
+      'Choose a model for this provider.',
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Allow stronger sub-agents' }));
+    expect(saveButton()).toBeDisabled();
+    expect(saveButton()).toHaveAccessibleDescription(/Choose a model for every tier/);
+    fireEvent.submit(saveButton().closest('form') as HTMLFormElement);
+    expect(api.putModelRouting).not.toHaveBeenCalled();
+    pick('Balanced tier model', /Llama/);
+    expect(saveButton()).toBeEnabled();
   });
 });
 
@@ -386,26 +420,24 @@ describe('DecisionsSection with only Google Gemini connected', () => {
 
   async function setupGemini(api = geminiOnlyApi()) {
     render(<DecisionsSection api={api as never} onUnauthorized={jest.fn()} />);
-    await screen.findByRole('combobox', { name: 'Fast tier' });
-    await waitFor(() => expect(offered('Fast tier')).toHaveLength(3));
+    await screen.findByRole('combobox', { name: 'Fast tier provider' });
+    await waitFor(() => expect(offered('Fast tier provider')).toHaveLength(2));
     return api;
   }
 
   it('offers the Gemini models for every tier and for the decider', async () => {
     await setupGemini();
-    for (const tier of ['Fast tier', 'Balanced tier', 'Deep tier']) {
-      expect(offered(tier)).toEqual([
-        'Not set',
-        'gemini-4-hydrogen · gemini',
-        'gemini-3.5-flash-lite · gemini',
-      ]);
+    for (const tier of TIERS) {
+      expect(offered(`${tier} provider`)).toEqual(['Not set', 'Google Gemini']);
+      pick(`${tier} provider`, /Gemini/);
+      expect(offered(`${tier} model`)).toEqual(['gemini-4-hydrogen', 'gemini-3.5-flash-lite']);
     }
     expect(offered('Decider')).toEqual(['None (use rule)', 'gemini-3.5-flash-lite · Chat model']);
   });
 
   it('saves a Gemini tier and a Gemini decider', async () => {
     const api = await setupGemini();
-    pick('Fast tier', /flash-lite/);
+    pickTier('Fast tier', /Gemini/, /flash-lite/);
     pick('Decider', /flash-lite/);
     fireEvent.click(screen.getByRole('button', { name: 'Save decisions' }));
     await waitFor(() => expect(api.putModelRouting).toHaveBeenCalledTimes(1));
@@ -432,7 +464,7 @@ describe('DecisionsSection save', () => {
 
   it('sends the edited routing with expected_version from the load', async () => {
     const api = await setup();
-    pick('Balanced tier', /Llama/);
+    pickTier('Balanced tier', /OpenRouter/, /Llama/);
     fireEvent.click(screen.getByRole('checkbox', { name: 'Allow stronger sub-agents' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save decisions' }));
     await waitFor(() => expect(api.putModelRouting).toHaveBeenCalledTimes(1));
@@ -469,7 +501,7 @@ describe('Decisions in Settings', () => {
       listModelProviders: jest.fn().mockResolvedValue({ providers: [] }),
     };
     render(<ChannelsSettings api={api as never} stepUp={jest.fn()} onUnauthorized={jest.fn()} />);
-    await screen.findByRole('combobox', { name: 'Fast tier' });
+    await screen.findByRole('combobox', { name: 'Fast tier provider' });
     const providersSection = document.getElementById('model-providers') as HTMLElement;
     const decisions = document.getElementById('decisions') as HTMLElement;
     expect(decisions).toHaveAccessibleName('Decisions');

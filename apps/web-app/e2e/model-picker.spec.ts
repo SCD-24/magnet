@@ -1,5 +1,6 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { signIn } from './support/a11y';
+import { expectNoViolations, signIn } from './support/a11y';
+import { pickProviderModel } from './support/providerModel';
 import { AGENT_HANDLE, MOCK_URL } from './support/visual';
 
 const PANEL_NAME = `@${AGENT_HANDLE} details`;
@@ -15,7 +16,7 @@ const RAIL_BADGE = 'nav[aria-label=Agents] .rail-item-model';
 const DEFAULT_BADGE = 'Default model';
 const NO_MODELS_TEXT = 'No models are available right now. This agent uses the platform default.';
 const NOT_LISTED_TEXT = /isn't in the current list/;
-const UNAVAILABLE_LABEL = 'gpt-4o (unavailable)';
+const UNAVAILABLE_LABEL = 'OpenAI (unavailable)';
 const SAVE_BUTTON = 'Save model';
 
 type Outcome = 'ok' | 'conflict';
@@ -58,18 +59,21 @@ async function seed(
   expect(response.ok()).toBe(true);
 }
 
-async function chooseOption(page: Page, select: Locator, label: string): Promise<void> {
-  await select.click();
-  const escaped = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  await page.getByRole('option', { name: new RegExp(`^${escaped}`) }).click();
+function providerField(page: Page): Locator {
+  return modelRegion(page).getByRole('combobox', { name: 'Provider' });
+}
+
+async function chooseProvider(page: Page, name: string): Promise<void> {
+  await providerField(page).click();
+  await page.getByRole('option', { name, exact: true }).click();
 }
 
 async function saveModel(page: Page): Promise<void> {
   await page.getByRole('button', { name: SAVE_BUTTON }).click();
 }
 
-async function pickAndSave(page: Page, select: Locator, label: string): Promise<void> {
-  await chooseOption(page, select, label);
+async function unpinAndSave(page: Page): Promise<void> {
+  await chooseProvider(page, UNPINNED_LABEL);
   await saveModel(page);
 }
 
@@ -87,15 +91,32 @@ function successTests(): void {
   test('saves a picked model and updates both badges', async ({ page }) => {
     const errors = collectPageErrors(page);
     await signIn(page, (p) => p.locator('.chat-header-model'));
-    const select = await openPanel(page);
+    await openPanel(page);
     const put = page.waitForRequest((req) => req.method() === 'PUT' && /\/model$/.test(req.url()));
-    await pickAndSave(page, select, SONNET_LABEL);
+    await pickProviderModel(page, modelRegion(page), 'Anthropic', SONNET_LABEL);
+    await saveModel(page);
     const body = (await put).postDataJSON() as { expected_version: number; acknowledge?: boolean };
     expect(body.expected_version).toBe(PINNED_VERSION);
     expect(body.acknowledge).toBeUndefined();
     await expect(modelStatus(page)).toHaveText('Model saved.');
     await expectBadges(page, 'claude-sonnet-4');
     expect(errors).toEqual([]);
+  });
+
+  test('a provider without a model cannot be saved, and going back restores the model', async ({
+    page,
+  }) => {
+    await signIn(page, (p) => p.locator('.chat-header-model'));
+    const select = await openPanel(page);
+    await expect(providerField(page)).toHaveValue('OpenAI');
+    await chooseProvider(page, 'Anthropic');
+    await expect(select).toHaveValue('');
+    await expect(select).toHaveAccessibleDescription(/Choose a model for this provider/);
+    await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeDisabled();
+    await expectNoViolations(page, '#model-select-fields');
+    await chooseProvider(page, 'OpenAI');
+    await expect(select).toHaveValue(OPENAI_LABEL);
+    await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeHidden();
   });
 }
 
@@ -105,14 +126,15 @@ function unpinTest(): void {
     await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
     const put = page.waitForRequest((req) => req.method() === 'PUT' && /\/model$/.test(req.url()));
-    await pickAndSave(page, select, UNPINNED_LABEL);
+    await unpinAndSave(page);
     expect((await put).postDataJSON()).toEqual({
       provider: '',
       model: '',
       expected_version: PINNED_VERSION,
     });
     await expect(modelStatus(page)).toHaveText('Model unpinned.');
-    await expect(select).toHaveValue(UNPINNED_LABEL);
+    await expect(providerField(page)).toHaveValue(UNPINNED_LABEL);
+    await expect(select).toBeDisabled();
     await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeHidden();
     await expectBadges(page, DEFAULT_BADGE);
     expect(errors).toEqual([]);
@@ -125,11 +147,12 @@ function emptyUnpinnedTest(): void {
     await seed(request, { models: 'empty', pinned: false });
     await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
-    await select.click();
+    await expect(select).toBeDisabled();
+    await providerField(page).click();
     const options = modelRegion(page).getByRole('option');
     await expect(options).toHaveCount(1);
     await expect(options).toHaveText(UNPINNED_LABEL);
-    await expect(select).toHaveValue(UNPINNED_LABEL);
+    await expect(providerField(page)).toHaveValue(UNPINNED_LABEL);
     await expect(page.getByText(NO_MODELS_TEXT)).toBeVisible();
     await expect(page.getByRole('button', { name: SAVE_BUTTON })).toBeHidden();
     await expect(modelRegion(page).getByRole('alert')).toHaveCount(0);
@@ -144,8 +167,9 @@ function emptyPinnedTest(): void {
     await seed(request, { models: 'empty' });
     await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
-    await expect(select).toHaveValue(UNAVAILABLE_LABEL);
-    await select.click();
+    await expect(select).toHaveValue('gpt-4o');
+    await expect(providerField(page)).toHaveValue(UNAVAILABLE_LABEL);
+    await providerField(page).click();
     await expect(page.getByRole('option', { name: UNAVAILABLE_LABEL })).toHaveCount(1);
     await expect(page.getByText(NOT_LISTED_TEXT)).toBeVisible();
     await expect(page.getByText(NO_MODELS_TEXT)).toHaveCount(0);
@@ -159,7 +183,7 @@ function failureTests(): void {
     await setOutcome(request, 'conflict');
     await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
-    await pickAndSave(page, select, UNPINNED_LABEL);
+    await unpinAndSave(page);
     await expect(page.getByText(/changed elsewhere/)).toBeVisible();
     await expect(select).toHaveValue(ANTHROPIC_LABEL);
     await expectBadges(page, 'claude-sonnet-4');
@@ -174,8 +198,9 @@ function largeSearchTest(): void {
     await seed(request, { models: 'large' });
     await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
+    await providerField(page).fill('openrouter');
+    await providerField(page).press('Enter');
     await select.fill('llama');
-    await expect(page.getByRole('group', { name: 'openrouter' })).toBeVisible();
     await expect(page.getByRole('option').first()).toContainText(LLAMA_MODEL);
     await select.press('ArrowDown');
     await select.press('ArrowUp');
@@ -200,6 +225,7 @@ function largeUnavailableTest(): void {
     await seed(request, { models: 'large' });
     await signIn(page, (p) => p.locator('.chat-header-model'));
     const select = await openPanel(page);
+    await chooseProvider(page, 'OpenRouter');
     await select.fill('llama');
     await select.press('Enter');
     await seed(request, { models: 'ok' });

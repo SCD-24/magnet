@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { BUILTIN_SETUPS } from '@magnet/api-contract/setups';
 import type { Agent, Api } from '../api';
+import { pickOption } from '../settings/modelSectionTestHelpers';
 import { NO_HISTORY } from '../test/appApi-harness';
 import { readFixture } from '../test/contractFixtures';
 import { ChatView } from './ChatView';
@@ -189,9 +190,8 @@ describe('ChatView agent panel model section', () => {
     await act(async () => {
       fireEvent.click(header().badge);
     });
-    fireEvent.focus(await screen.findByRole('combobox', { name: 'Model' }));
-    const options = await screen.findAllByRole('option');
-    fireEvent.click(options.find((o) => o.textContent?.startsWith('GPT-4o')) as HTMLElement);
+    await pickOption('Provider', 'OpenAI');
+    await pickOption('Model', 'GPT-4o');
     fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
     await screen.findByText('Model saved.');
     expect(onAgentChanged).toHaveBeenCalledWith(

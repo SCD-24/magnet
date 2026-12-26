@@ -8,7 +8,8 @@ import {
   type SavedChoice,
 } from './choiceSource';
 import { Combobox } from './Combobox';
-import { deciderValue, draftOf, sameDraft, TIERS } from './routingDraft';
+import { ProviderModelPicker } from './ProviderModelPicker';
+import { deciderValue, draftOf, hasIncompleteTier, sameDraft, TIERS } from './routingDraft';
 import type { Decisions, DecisionsData } from './useDecisions';
 import { pinValue, type ModelCatalog, type ModelOptions } from './useModelPicker';
 
@@ -27,7 +28,6 @@ const NOT_OK: Record<Exclude<ModelTierStatus, 'ok'>, string> = {
   model_unavailable: 'Not connected: this model is no longer offered.',
 };
 const NO_DECIDER = emptyChoice('None (use rule)');
-const NOT_SET = emptyChoice('Not set');
 const ALLOW_HELP = 'A sub-agent may run on a pricier model than its parent.';
 
 interface PickerProps {
@@ -55,9 +55,7 @@ function Picker(props: PickerProps) {
   const warn = status && status !== 'ok' && value === saved.value ? status : undefined;
   const describedBy = warn ? `${id}-warning` : undefined;
   const note = warn && <Warning id={`${id}-warning`} status={warn} />;
-  return (
-    <Combobox dropdown {...{ id, label, source, value, disabled, describedBy, note, onChange }} />
-  );
+  return <Combobox {...{ id, label, source, value, disabled, describedBy, note, onChange }} />;
 }
 
 function DeciderPicker({ d, data }: { d: Decisions; data: DecisionsData }) {
@@ -82,25 +80,30 @@ function DeciderPicker({ d, data }: { d: Decisions; data: DecisionsData }) {
 interface TierProps {
   d: Decisions;
   data: DecisionsData;
-  models: ModelOptions;
+  models: ModelOptions | null;
   tier: ModelTier;
 }
 
 function TierPicker({ d, data, models, tier }: TierProps) {
+  const id = `tier-${tier}-select`;
   const choice = data.routing.tiers[tier];
-  const choices = models.map((m) => modelChoice(pinValue(m.provider, m.model), m.provider, m));
-  const saved = choice
-    ? { value: pinValue(choice.provider, choice.model), label: choice.model, status: choice.status }
-    : { value: '', label: '' };
+  const status = choice?.status;
+  const saved = pinValue(choice?.provider, choice?.model);
+  const value = d.draft.tiers[tier] ?? '';
+  const warn = status && status !== 'ok' && value === saved ? status : undefined;
+  const noteId = `${id}-warning`;
+  const note = warn && { id: noteId, body: <Warning id={noteId} status={warn} /> };
   return (
-    <Picker
-      id={`tier-${tier}-select`}
-      label={TIER_LABEL[tier]}
-      value={d.draft.tiers[tier] ?? ''}
-      choices={[NOT_SET, ...choices]}
-      saved={saved}
+    <ProviderModelPicker
+      {...{ id, models, value, saved, status }}
+      providerName={`${TIER_LABEL[tier]} provider`}
+      modelName={`${TIER_LABEL[tier]} model`}
+      emptyLabel="Not set"
+      missing="not connected"
       disabled={d.saving}
-      onChange={(value) => d.setTier(tier, value)}
+      providerNote={warn === 'provider_disconnected' ? note : undefined}
+      modelNote={warn === 'model_unavailable' ? note : undefined}
+      onChange={(next) => d.setTier(tier, next)}
     />
   );
 }
@@ -127,14 +130,13 @@ export interface RoutingFormProps {
 }
 
 function TierPickers({ d, data, catalog }: RoutingFormProps) {
-  const models = catalog.models ?? [];
   return (
     <fieldset className="settings-fieldset">
       <legend>Tier models</legend>
       <p className="settings-help">Only models from your connected providers are offered.</p>
       <CatalogNote catalog={catalog} />
       {TIERS.map((tier) => (
-        <TierPicker key={tier} {...{ d, data, models, tier }} />
+        <TierPicker key={tier} {...{ d, data, tier }} models={catalog.models} />
       ))}
     </fieldset>
   );
@@ -162,30 +164,35 @@ function AllowStronger({ d }: { d: Decisions }) {
 }
 
 const SAVE_HINT_ID = 'decisions-save-hint';
-const SAVE_HINT = 'Change a setting to save.';
+const UNCHANGED_HINT = 'Change a setting to save.';
+const INCOMPLETE_HINT = 'Choose a model for every tier that has a provider.';
 
-function SaveButton({ unchanged, saving }: { unchanged: boolean; saving: boolean }) {
+function SaveButton({ hint, saving }: { hint: string; saving: boolean }) {
   return (
     <div className="settings-actions">
       <button
         type="submit"
         className="button button-primary"
-        disabled={unchanged || saving}
-        aria-describedby={unchanged ? SAVE_HINT_ID : undefined}
+        disabled={hint !== '' || saving}
+        aria-describedby={hint ? SAVE_HINT_ID : undefined}
       >
         Save decisions
       </button>
-      {unchanged && (
+      {hint && (
         <p id={SAVE_HINT_ID} className="settings-help">
-          {SAVE_HINT}
+          {hint}
         </p>
       )}
     </div>
   );
 }
 
+function saveHint(d: Decisions, data: DecisionsData): string {
+  if (hasIncompleteTier(d.draft)) return INCOMPLETE_HINT;
+  return sameDraft(d.draft, draftOf(data.routing)) ? UNCHANGED_HINT : '';
+}
+
 export function RoutingForm({ d, data, catalog }: RoutingFormProps) {
-  const unchanged = sameDraft(d.draft, draftOf(data.routing));
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     d.save();
@@ -200,7 +207,7 @@ export function RoutingForm({ d, data, catalog }: RoutingFormProps) {
           {d.error}
         </p>
       )}
-      <SaveButton unchanged={unchanged} saving={d.saving} />
+      <SaveButton hint={saveHint(d, data)} saving={d.saving} />
     </form>
   );
 }

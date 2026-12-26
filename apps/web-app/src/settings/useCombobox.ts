@@ -1,20 +1,17 @@
 import { useMemo, useState, type ChangeEvent, type KeyboardEvent } from 'react';
 import {
   CLOSED,
-  NO_ACTIVE,
   nextActive,
   openNav,
   type ComboboxProps,
   type ComboSource,
   type Item,
   type Nav,
-  type View,
 } from './comboboxModel';
 
 interface KeyContext {
   nav: Nav;
-  view: View;
-  holdEnter: boolean;
+  items: Item[];
   select: (item: Item) => void;
   open: () => void;
   search: (query: string) => void;
@@ -22,27 +19,27 @@ interface KeyContext {
 }
 
 function moveKey(event: KeyboardEvent<HTMLInputElement>, c: KeyContext): void {
-  const { nav, view } = c;
+  const { nav, items } = c;
   if (!nav.open && event.key === 'ArrowDown') {
     event.preventDefault();
     return c.open();
   }
-  const next = nav.open ? nextActive(event.key, nav.active, view.flat) : null;
+  const next = nav.open ? nextActive(event.key, nav.active, items) : null;
   if (next === null) return;
   event.preventDefault();
   c.setNav({ ...nav, active: next });
 }
 
 function handleKey(event: KeyboardEvent<HTMLInputElement>, c: KeyContext): void {
-  const { nav, view } = c;
+  const { nav, items } = c;
   if (event.key === 'Escape' && nav.open) {
     event.preventDefault();
     event.stopPropagation();
     return c.setNav(CLOSED);
   }
   if (event.key === 'Enter' && nav.open) {
-    const item = view.flat[nav.active];
-    if (item || c.holdEnter) event.preventDefault();
+    const item = items[nav.active];
+    event.preventDefault();
     if (item) c.select(item);
     return;
   }
@@ -60,27 +57,30 @@ function makeHandlers(c: KeyContext) {
 }
 
 function firstMatch(source: ComboSource, query: string): number {
-  if (query.trim() === '') return 0;
-  const at = source.view(query).flat.findIndex((item) => item.value !== '');
-  return Math.max(at, 0);
+  const items = source.view(query);
+  if (query.trim() === '') return items.findIndex((item) => item.value === '');
+  return Math.max(
+    items.findIndex((item) => item.value !== ''),
+    0,
+  );
 }
 
 export function useCombobox(props: ComboboxProps) {
-  const { source, value, dropdown = false, onChange } = props;
+  const { source, value, onChange } = props;
   const [nav, setNav] = useState<Nav>(CLOSED);
-  const view = useMemo(() => source.view(nav.query ?? ''), [source, nav.query]);
+  const items = useMemo(() => source.view(nav.query ?? ''), [source, nav.query]);
   const select = (item: Item): void => {
     if (item.disabled) return;
     onChange(item.value);
     setNav(CLOSED);
   };
   const open = (): void => {
-    if (!nav.open) setNav(openNav(source, value, dropdown ? NO_ACTIVE : 0));
+    if (!nav.open) setNav(openNav(source, value));
   };
   const search = (query: string): void =>
-    setNav({ open: true, query, active: dropdown ? firstMatch(source, query) : 0 });
-  const handlers = makeHandlers({ nav, view, holdEnter: dropdown, select, open, search, setNav });
-  return { nav, view, select, handlers };
+    setNav({ open: true, query, active: firstMatch(source, query) });
+  const handlers = makeHandlers({ nav, items, select, open, search, setNav });
+  return { nav, items, select, handlers };
 }
 
 export type ComboboxState = ReturnType<typeof useCombobox>;

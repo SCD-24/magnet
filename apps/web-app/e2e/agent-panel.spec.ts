@@ -168,7 +168,7 @@ function sectionTests(): void {
     await openPanel(page);
     const save = page.getByRole('button', { name: 'Save model' });
     await expect(save).toBeHidden();
-    await page.getByRole('combobox', { name: 'Model' }).click();
+    await page.getByRole('combobox', { name: 'Provider' }).click();
     await page.getByRole('option').nth(1).click();
     await expect(save).toBeVisible();
     expect(errors).toEqual([]);
