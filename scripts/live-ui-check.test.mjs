@@ -108,6 +108,7 @@ function fakeBrowser(pages) {
       screenshot: async () => {
         state.shots += 1;
         if (site.noScreenshot) throw new Error('cannot capture');
+        if ('screenshotThrows' in site) throw site.screenshotThrows;
       },
     };
   };
@@ -218,6 +219,25 @@ test('a thrown value that is not an Error fails its page and the next page repor
   assert.match(lines[0], /"check failed: null"$/);
   assert.match(lines[2], /"check failed: plain text"$/);
   assert.match(lines[4], /^\[PASS\] /);
+});
+
+test('a screenshot that throws null fails its page and the next page reports', async (t) => {
+  const out = mkdtempSync(path.join(tmpdir(), 'live-ui-'));
+  try {
+    const { code, lines } = await smoke(
+      t,
+      { 'https://null.test/': { screenshotThrows: null }, 'https://up.test/': {} },
+      ['--out', out],
+    );
+    assert.equal(code, 1);
+    assert.equal(lines.length, 4);
+    for (const line of lines.slice(0, 2)) {
+      assert.match(line, /^\[FAIL\] .*"screenshot failed: null"$/);
+    }
+    for (const line of lines.slice(2)) assert.match(line, /^\[PASS\] /);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
 });
 
 test('an overflow value that is not a finite number fails without being printed', async (t) => {
