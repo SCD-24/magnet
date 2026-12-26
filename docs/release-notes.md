@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 Entries are keyed by the change that introduced them, not by version tag (the only tag so far is `v0.1.0`).
 
+## Keep-awake checks keep the routine they come from (#299)
+
+**Who:** operators whose agents keep background programs awake. **Deploy `agent-runtime` only. Optional: stop programs that a routine was already keeping awake.**
+
+- A keep-awake check now takes over the routine of the task that last renewed the program. The secret's "Allow routines" switch and its audit event now apply to the check and, with `ROUTINE_GRANT_MODE=enforce`, so does the routine's command grant. A routine that relied on such a check to use a secret may need the switch turned on.
+- Checks that were already repeating at the upgrade have no stored routine, and neither do the checks that follow from them. This lasts until the program stops, its VM cold boots, or a task that comes from a routine renews it. To end it sooner, stop the program and, if you still need it, start it again from a chat.
+- Every check, from a routine or not, now starts with the outside-content labels of the task that last renewed the program. With `GATE_MODE` and `EGRESS_VM_GATE_MODE` both on `enforce` (the Compose and Helm default) and egress-proxy reporting, renewing and stopping a program still need no approval because of those labels. Otherwise a labelled check asks for approval; if nobody answers, the program may freeze when the VM sleeps.
+- Every check now also belongs to the run of that task. "Allow for this run" covers later checks too, for at most 24 hours after it was given.
+
 ## Default agent instructions and development skills (#284)
 
 **Who:** everyone who creates agents or uses the built-in development skills. **Nothing to do.**
