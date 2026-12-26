@@ -1,5 +1,8 @@
 #![allow(dead_code)]
 
+#[path = "../common/pki.rs"]
+mod pki;
+
 use std::sync::Arc;
 
 use computer_runtime::api::ComputerService;
@@ -16,22 +19,16 @@ use guard_proto::guard::v1::{ActionOutcome, ActionRequest, GrantMode, Outcome};
 use policy_guard::api::propose_action;
 use policy_guard::store::Store;
 use policy_guard::token::unix_now;
-use service_kit::mtls::MtlsConfig;
-use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::PgPool;
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::TcpListenerStream;
-use tonic::transport::{Channel, Endpoint, Server};
+use tonic::transport::Channel;
 
 use crate::guard_common::{self, Harness, Seed};
+use pki::Pki;
 
 pub const CLICK: &[u8] = br#"{"button":"1"}"#;
-
-pub fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
-    let svid = ca.issue(uri);
-    MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
-}
 
 pub struct Chain {
     pub seed: Seed,
@@ -39,7 +36,7 @@ pub struct Chain {
     pub store: PgStore,
     pub clock: Arc<FakeClock>,
     pub desktops: Arc<FakeDesktopDriver>,
-    pub ca: TestCa,
+    pub pki: Pki,
     pub port: u16,
 }
 
@@ -49,12 +46,7 @@ impl Chain {
     }
 
     pub fn client(&self, uri: &str) -> ComputerClient<Channel> {
-        let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{}", self.port))
-            .unwrap()
-            .tls_config(cfg(&self.ca, uri).client_tls(TEST_DNS_NAME))
-            .unwrap()
-            .connect_lazy();
-        ComputerClient::new(channel)
+        ComputerClient::new(self.pki.channel(self.port, uri))
     }
 
     pub fn click(&self) -> ActionRequest {
@@ -286,12 +278,11 @@ pub async fn chain(mode: GrantMode, ttl: i64) -> Option<Chain> {
         .with_locks(Arc::new(store.clone())),
     );
 
-    let ca = TestCa::new();
+    let pki = Pki::new();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let server = Server::builder()
-        .tls_config(cfg(&ca, "spiffe://magnet.local/computer-runtime").server_tls())
-        .unwrap()
+    let server = pki
+        .server()
         .add_service(
             ComputerService::new(lifecycle)
                 .with_keys(runtime_keys(&guard))
@@ -305,7 +296,7 @@ pub async fn chain(mode: GrantMode, ttl: i64) -> Option<Chain> {
         store,
         clock,
         desktops,
-        ca,
+        pki,
         port,
     })
 }
