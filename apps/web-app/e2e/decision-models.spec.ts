@@ -5,6 +5,12 @@ import { MOCK_URL } from './support/visual';
 const PHONE = { width: 375, height: 812 };
 const DESKTOP = { width: 1280, height: 800 };
 const FULLY_VISIBLE = 0.99;
+const LIST_MOVES = [
+  ['End', 1],
+  ['Home', 1],
+  ['ArrowDown', 12],
+  ['ArrowUp', 9],
+] as const;
 const TOUCH_TARGET = 44;
 const PIXEL_SLACK = 1;
 const WARNING_GAP = 8;
@@ -112,8 +118,11 @@ test('a list opened at the bottom of the window scrolls into view', async ({ pag
   await expect(options).toBeInViewport({ ratio: FULLY_VISIBLE });
   const { height } = await boxOf(options);
   expect(before.y + before.height + height).toBeGreaterThan(DESKTOP.height);
-  await page.keyboard.press('End');
-  await expect(options.locator('[data-active]')).toBeInViewport({ ratio: FULLY_VISIBLE });
+  const active = options.locator('[data-active]');
+  for (const [key, presses] of LIST_MOVES) {
+    for (let press = 0; press < presses; press += 1) await page.keyboard.press(key);
+    await expect(active, `${key} x${presses}`).toBeInViewport({ ratio: FULLY_VISIBLE });
+  }
 });
 
 test('the open list fits a phone and has touch-sized rows', async ({ page }) => {

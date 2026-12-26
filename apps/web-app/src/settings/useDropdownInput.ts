@@ -12,9 +12,11 @@ function reveal(option: HTMLElement | null): void {
   const list = option?.closest('[role="listbox"]');
   if (!option || !list) return;
   const row = option.getBoundingClientRect();
-  const box = list.getBoundingClientRect();
-  if (row.top < box.top) list.scrollTop -= box.top - row.top;
-  else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom;
+  // The border covers the edge of the box, and scrollTop drops half pixels: round outwards.
+  const top = list.getBoundingClientRect().top + list.clientTop;
+  const bottom = top + list.clientHeight;
+  if (row.top < top) list.scrollTop -= Math.ceil(top - row.top);
+  else if (row.bottom > bottom) list.scrollTop += Math.ceil(row.bottom - bottom);
   list.scrollIntoView?.({ block: 'nearest' });
 }
 
