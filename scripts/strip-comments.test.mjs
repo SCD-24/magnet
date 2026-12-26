@@ -531,3 +531,11 @@ test('skill source documents and connector fixtures are data and stay excluded',
     !isExcluded('packages/api-contract/src/builtin-skills/engineering/caching-strategy.ts'),
   );
 });
+
+test('shell: a here-string is not a heredoc', () => {
+  for (const word of ['"$b"', "'b'", 'b', '$b', ' "$b"']) {
+    removed('a.sh', `cat <<<${word}\n# gone\nx=1\n`, `cat <<<${word}\nx=1\n`);
+  }
+  removed('a.sh', 'x=$(cat <<<"$b")\n# gone\n', 'x=$(cat <<<"$b")\n');
+  kept('a.sh', 'cat <<<"$b"\ncat <<EOF\n# body\nEOF\n');
+});

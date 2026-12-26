@@ -125,8 +125,6 @@ check_once() {
   done <<<"$services"
 }
 
-# Time is counted in polls, not read from the clock (bash's SECONDS has whole-second steps): at least wait_s
-# seconds pass before the last check.
 waited=0
 while :; do
   check_once
@@ -142,14 +140,11 @@ if [ "$FAILED" = 0 ] && [ "$UNCHECKED" = 0 ]; then
   exit 0
 fi
 if [ "$FAILED" = 0 ]; then
-  # An on-demand one-shot run with --rm leaves no container, so whether its last run succeeded is unknown here.
   echo "status: healthy: $((TOTAL - UNCHECKED)) of $TOTAL services are running and healthy, or finished with exit code 0;" \
     "$UNCHECKED on-demand service(s) have no container, so their last run was not checked"
   exit 0
 fi
 echo "status: NOT healthy: $FAILED of $TOTAL services failed (the lines marked FAIL above)" >&2
-# The first FAIL line names the service to read first. The command is the installer's flags plus `logs`, run from the
-# install directory. This script prints no log itself, so no secret is copied by it.
 first_failed="$(printf '%s' "$REPORT" | awk '$1 == "FAIL" { print $2; exit }')"
 echo "status: to read why a service failed, run this in $ROOT (SERVICE is the name on a FAIL line):" >&2
 echo "status:   ${COMPOSE[*]} logs --tail 50 ${first_failed:-SERVICE}" >&2

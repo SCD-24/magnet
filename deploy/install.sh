@@ -277,12 +277,7 @@ has_project_data() {
   grep -Fxq -- "$(compose_project)_postgres18-data" <<<"$vols"
 }
 
-# Earlier Magnet state in Docker volumes stops both the domain install and the local one. $1 (optional): only the
-# volumes of this Compose project count (local mode: another checkout or another project on a laptop is not ours).
 check_no_old_volumes() {
-  # The realm is imported only once and an old volume would keep sign-up open.
-  # main() stops on an existing .env before this, so here there is no .env: uninstall.sh and backup.sh both need
-  # one and cannot help. The message names the exact volumes instead, only those of the project that was found.
   local all vols="" p v only="${1:-}"
   all="$(docker volume ls -q)"
   [ -z "$only" ] || all="$(awk -v p="${only}_" 'index($0, p) == 1' <<<"$all")"
@@ -297,8 +292,6 @@ check_no_old_volumes() {
   fi
 }
 
-# An image tag for --pull: plain tag characters, and a real release: empty, dev and latest are what the Compose
-# files use for a local build (same rule as deploy/update.sh). The tag goes into .env and a command line.
 validate_image_tag() {
   local t="$1"
   [ -n "$t" ] || die "--pull needs an image tag: pass --image-tag TAG or set MAGNET_IMAGE_TAG (CI tags its images with the commit sha)"
@@ -308,9 +301,6 @@ validate_image_tag() {
   [[ "$t" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "image tag '$t' is not a valid Docker tag (letters, digits, _ . -; at most 128 characters)"
 }
 
-# A tag that is a full commit sha (`<sha>` or the `sha-<sha>` that publish-images.yml pushes for main) must be the
-# commit of this checkout: the Compose files, the migrations and the images have to match. Skipped when this is not a
-# git checkout (a release tarball) or git is missing.
 check_tag_matches_checkout() {
   local t="$1" head
   [[ "$t" =~ ^(sha-)?[0-9a-f]{40}$ ]] || return 0
@@ -320,8 +310,6 @@ check_tag_matches_checkout() {
   [ "$head" = "$t" ] || die "image tag $t is not the commit of this checkout ($head). Check out that commit, or pass the tag that belongs to this checkout."
 }
 
-# The Magnet images the Compose files name, one per line, without the tag. web-app is left out unless $1 is
-# with-web-app: a domain install builds it (the domain is baked in), the published image does not need that.
 magnet_images() {
   local web="${1:-}"
   [ -f "$COMPOSE_SERVICES_FILE" ] || die "missing $COMPOSE_SERVICES_FILE"
@@ -329,9 +317,6 @@ magnet_images() {
     | { if [ "$web" = with-web-app ]; then cat; else grep -v -- '-web-app:$' || true; fi; } | sed 's/:$//' || true
 }
 
-# Pull every prebuilt image. Options after the tag: --with-web-app (the published web-app image reads its URLs when
-# it starts, so local mode pulls it too) and --soft (return 1 with a message instead of stopping: the caller builds).
-# Nothing has been written when this runs.
 pull_images() {
   local tag="$1" img n=0 web="" soft=0
   shift
@@ -356,11 +341,6 @@ pull_images() {
   say "pulled $n images"
 }
 
-# The tag of the published images that belong to this checkout, for `local` without --pull or --build: a release tag
-# (vX.Y.Z, vX.Y.Z-rc.1) on HEAD, else sha-<HEAD> (what .github/workflows/publish-images.yml pushes for a main commit).
-# Prints the tag and returns 0; or prints the reason and returns 1 when the checkout cannot have published images: not
-# a git checkout of its own (a release tarball), or uncommitted changes to tracked files (the images would not match).
-# Called in a command substitution, so the answer, not a global, carries the reason.
 RELEASE_TAG_RE='^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'
 auto_image_tag() {
   local top head tag
@@ -374,15 +354,12 @@ auto_image_tag() {
     || { printf '%s' "tracked files have uncommitted changes, so no published image matches this checkout"; return 1; }
   head="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || true)"
   [[ "$head" =~ ^[0-9a-f]{40}$ ]] || { printf '%s' "cannot read the commit of this checkout"; return 1; }
-  # A final release (vX.Y.Z) wins over a pre-release (vX.Y.Z-rc.1) on the same commit; sort -V alone would put the rc last.
   tag="$({ git -C "$ROOT" tag --points-at HEAD 2>/dev/null || true; } | { grep -E "$RELEASE_TAG_RE" || true; } | sort -V | { grep -v -- '-' || true; } | tail -n 1)"
   [ -n "$tag" ] || tag="$({ git -C "$ROOT" tag --points-at HEAD 2>/dev/null || true; } | { grep -E "$RELEASE_TAG_RE" || true; } | sort -V | tail -n 1)"
   [ -n "$tag" ] || tag="sha-$head"
   printf '%s' "$tag"
 }
 
-# Make MAGNET_IMAGE_TAG of an existing .env the tag that was just pulled. env-gen.sh never changes a value, so an
-# upgrade to newer images would otherwise keep running the old ones. Announced, and only for `local`.
 pin_env_image_tag() {
   local tag="$1" old
   old="$(env_value MAGNET_IMAGE_TAG)"
@@ -391,14 +368,8 @@ pin_env_image_tag() {
   ( . "$ROOT/deploy/env-gen.sh" && replace_last "$ENV_FILE" MAGNET_IMAGE_TAG "$tag" ) || die "cannot update MAGNET_IMAGE_TAG in $ENV_FILE"
 }
 
-# Compose with the installer's flags, from the repository root.
 compose_cmd() { (cd "$ROOT" && docker compose --env-file .env --env-file deploy/compose/production.env -f docker-compose.yml -f deploy/compose/proxy.yml "$@"); }
 
-# Runs inside the keycloak container as `sh -c SCRIPT sh WAIT_SECONDS`. stdin: line 1 the user JSON, line 2 the
-# reset-password JSON (the temporary password). The admin login comes from the container's own environment
-# (KC_BOOTSTRAP_ADMIN_USERNAME / _PASSWORD, set by docker-compose.yml) and goes to kcadm through KC_CLI_PASSWORD,
-# never an argument. Exit codes: 10 cannot log in to the admin API, 11 user exists, 12 create failed, 13 password
-# not set (the half-made user is deleted again), 14 unexpected answer, 20 no input, 21 no admin credentials.
 read -r -d '' KC_CREATE_USER_SCRIPT <<'EOS' || true
 set -u
 KCADM="${KCADM:-/opt/keycloak/bin/kcadm.sh}"
@@ -441,7 +412,6 @@ if ! printf '%s' "$PW_JSON" | kc update "users/$ID/reset-password" -r magnet -n 
 fi
 EOS
 
-# An email as the user name: one @, a dotted domain, only plain characters (it goes into JSON and a log line).
 validate_email() {
   local e="$1" re='^[A-Za-z0-9._%+-]+@([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z]{2,}$'
   [ -n "$e" ] || die "--create-user needs an email address"
@@ -449,14 +419,11 @@ validate_email() {
   [[ "$e" =~ $re ]] || die "--create-user '$e' is not a plain email address (letters, digits and . _ % + - before the @, a dotted domain after it)"
 }
 
-# A display name: no quote, backslash or control character (it goes into JSON), at most 100 characters.
 validate_name() {
   local n="$1" re='^[^"\\[:cntrl:]]{1,100}$'
   [[ "$n" =~ $re ]] || die "--name must be 1 to 100 characters with no double quote, backslash or control character"
 }
 
-# Create the user in realm "magnet", print the temporary password once. $1 email, $2 name (may be empty), $3 the
-# wait for Keycloak in seconds. Returns 0 or dies with a message; the password is only ever printed on success.
 create_user() {
   local email="$1" name="$2" wait_s="$3" first="" last="" pw rc=0 user_json pw_json
   email="$(printf '%s' "$email" | tr 'A-Z' 'a-z')"
@@ -488,7 +455,6 @@ install: user created. Sign in at https://$(env_value MAGNET_DOMAIN)/ with:
 This password is shown ONCE and is not stored anywhere. Keycloak asks for a new password at the first login.
 It is now in this terminal's scrollback: clear it after you have signed in.
 EOF
-  # A new account waits for approval unless its verified email is a listed admin (see render step above).
   if ! printf ',%s,' "$(env_value MAGNET_ADMIN_EMAILS | tr 'A-Z' 'a-z' | tr -d ' ')" | grep -qF ",$email,"; then
     cat <<EOF
 
@@ -499,28 +465,20 @@ EOF
   fi
 }
 
-# ---- agent computer size ----------------------------------------------------------------------------------------
-# The default size of a new agent computer and the most a user may give one in its settings, written to .env as the
-# FIRECRACKER_* variables computer-runtime reads (services/computer-runtime/src/driver/firecracker/config.rs, size.rs;
-# deploy/services.yaml passes them through). A value comes from its flag, else from the existing .env (an upgrade
-# keeps it), else from the answer on the terminal, else from the default. The max vCPUs are not written: the runtime
-# keeps them at 8 or the default, whichever is larger.
 AGENT_DEFAULT_MEM_MIB=2048
 AGENT_DEFAULT_VCPUS=2
-AGENT_LEGACY_VCPUS=8 # what deploy/services.yaml hardcoded before (#735); kept for an install that ran before this
+AGENT_LEGACY_VCPUS=8
 AGENT_DEFAULT_WORKSPACE_GIB=100
 AGENT_DEFAULT_MAX_WORKSPACE_GIB=100
-AGENT_MAX_MEM_CEIL_MIB=16384 # the runtime's own default cap
-AGENT_SERVICES_MEM_MIB=4800  # about what the rest of the stack needs; not measured
-AGENT_MEM_BOUND_MIB=1048576  # the runtime refuses more (1 TiB)
+AGENT_MAX_MEM_CEIL_MIB=16384
+AGENT_SERVICES_MEM_MIB=4800
+AGENT_MEM_BOUND_MIB=1048576
 AGENT_WORKSPACE_BOUND_GIB=16384
 AGENT_VCPU_BOUND=32
-MEMINFO_FILE="${MAGNET_MEMINFO_FILE:-/proc/meminfo}" # a test hook; leave it unset on a real host
-# The flags (empty when not given) and --yes, set by size_opt; the resolved values, set by resolve_agent_size.
+MEMINFO_FILE="${MAGNET_MEMINFO_FILE:-/proc/meminfo}"
 AGENT_MEM_MIB="" AGENT_MAX_MEM_MIB="" AGENT_WORKSPACE_GIB="" AGENT_VCPUS="" ASSUME_YES=0 SIZE_FLAGS=0 SIZE_SHIFT=1
 SIZE_MEM="" SIZE_MAX_MEM="" SIZE_WORKSPACE="" SIZE_MAX_WORKSPACE="" SIZE_VCPUS=""
 
-# One size option at "$@" (shared by both modes): stores it and sets SIZE_SHIFT to the words it used.
 size_opt() {
   local name="${1%%=*}" value
   if [ "$1" = --yes ] || [ "$1" = --non-interactive ]; then ASSUME_YES=1; SIZE_SHIFT=1; return 0; fi
@@ -532,7 +490,6 @@ size_opt() {
     value="${1#*=}"
     SIZE_SHIFT=1
   fi
-  # An empty value is refused here: further on, empty means "no flag".
   [ -n "$value" ] || die "$name needs a value (a whole number)"
   case "$name" in
     --agent-mem-mib) AGENT_MEM_MIB="$value" ;;
@@ -547,7 +504,6 @@ size_opt() {
 host_mem_mib() { awk '/^MemTotal:/ {print int($2/1024)}' "$MEMINFO_FILE" 2>/dev/null || true; }
 host_cpus() { if [ -n "${MAGNET_HOST_CPUS:-}" ]; then printf '%s' "$MAGNET_HOST_CPUS"; else nproc 2>/dev/null || true; fi; }
 
-# The RAM-based max memory: min(16384, (host RAM in MiB - 4800) / 2), not below 0; 16384 when the RAM is unknown.
 ram_max_mem_mib() {
   local ram half
   ram="$(host_mem_mib)"
@@ -558,15 +514,11 @@ ram_max_mem_mib() {
   printf '%s' "$half"
 }
 
-# Is $1 a whole number from $2 to $3? No sign, no leading zero, at most 9 digits.
 in_range() { [[ "$1" =~ ^[1-9][0-9]{0,8}$ ]] && [ "$1" -ge "$2" ] && [ "$1" -le "$3" ]; }
-check_size() { # what (for the message), value, low, high
+check_size() {
   in_range "$2" "$3" "$4" || die "$1 must be a whole number from $3 to $4, not '$2'"
 }
 
-# Where to ask: fd 3 reads the answers, fd 4 shows the questions. Never with --yes or --no-kvm, in CI, or when no
-# standard stream is a terminal; then on /dev/tty (not stdin, so `curl ... | sh` still asks) if it opens.
-# MAGNET_TTY (a test hook; leave it unset on a real host) names a file of answers instead.
 SIZE_ASK=0
 open_size_tty() {
   local kvm="$1"
@@ -579,15 +531,12 @@ open_size_tty() {
   fi
   [ -z "${CI:-}" ] || return 0
   { [ -t 0 ] || [ -t 1 ] || [ -t 2 ]; } || return 0
-  # No controlling terminal (setsid, cron, some CI runners) makes the open fail: then do not ask.
   ( exec 3</dev/tty ) 2>/dev/null || return 0
   exec 3</dev/tty 4>/dev/tty
   SIZE_ASK=1
 }
 close_size_tty() { [ "$SIZE_ASK" = 0 ] || exec 3<&- 4>&-; SIZE_ASK=0; }
 
-# Ask for one value on the terminal: question, default, low, high. Enter (or end of input) takes the default; a wrong
-# answer is asked again, three times at most.
 ask_size() {
   local q="$1" def="$2" lo="$3" hi="$4" ans tries=0
   while [ "$tries" -lt 3 ]; do
@@ -603,8 +552,6 @@ ask_size() {
   die "no valid answer for '$q'; run again, or give the value as a flag"
 }
 
-# One value: the flag, else the .env, else the terminal, else the default. Args: flag value, flag name, .env key,
-# question, default, low, high.
 size_value() {
   local flag="$1" flag_name="$2" key="$3" q="$4" def="$5" lo="$6" hi="$7" cur=""
   if [ -n "$flag" ]; then check_size "$flag_name" "$flag" "$lo" "$hi"; printf '%s' "$flag"; return 0; fi
@@ -614,18 +561,14 @@ size_value() {
   printf '%s' "$def"
 }
 
-# Decide every size value (asks on the terminal when it may) and check them together. Writes nothing. $1 kvm.
 resolve_agent_size() {
   local kvm="$1" cpus cap cpu_hi="$AGENT_VCPU_BOUND" max_def cur_max_ws="" cpu_def="$AGENT_DEFAULT_VCPUS"
   cpus="$(host_cpus)"
   if [[ "$cpus" =~ ^[0-9]+$ ]] && [ "$cpus" -ge 1 ] && [ "$cpus" -lt "$cpu_hi" ]; then cpu_hi="$cpus"; fi
-  # An install from before these settings (a re-run of `local`) ran with the 8 vCPUs deploy/services.yaml used to
-  # set: keep that, within the host's cores, rather than shrinking running installs to 2. An .env alone is no
-  # evidence (deploy/env-gen.sh may have written it a minute ago); the database volume of this Compose project is.
   if [ -f "$ENV_FILE" ] && [ -z "$(env_value FIRECRACKER_VCPUS)" ] && has_project_data; then
     cpu_def="$AGENT_LEGACY_VCPUS"
   fi
-  [ "$cpu_def" -le "$cpu_hi" ] || cpu_def="$cpu_hi" # a one-core host
+  [ "$cpu_def" -le "$cpu_hi" ] || cpu_def="$cpu_hi"
   cap="$(ram_max_mem_mib)"
   open_size_tty "$kvm"
   [ "$SIZE_ASK" = 0 ] || printf 'Agent computer size (Enter keeps the value in brackets):\n' >&4
@@ -644,8 +587,6 @@ resolve_agent_size() {
   close_size_tty
   [ "$SIZE_MAX_MEM" -ge "$SIZE_MEM" ] \
     || die "the agent max memory ($SIZE_MAX_MEM MiB, --agent-max-mem-mib or FIRECRACKER_MAX_MEM_MIB) is below the default ($SIZE_MEM MiB, --agent-mem-mib or FIRECRACKER_MEM_MIB); nothing was changed"
-  # The workspace cap has no flag: it is kept, and raised to the default when that is larger (the runtime refuses
-  # a cap below the default).
   [ ! -f "$ENV_FILE" ] || cur_max_ws="$(env_value FIRECRACKER_MAX_WORKSPACE_GIB)"
   [ -z "$cur_max_ws" ] || check_size "FIRECRACKER_MAX_WORKSPACE_GIB in $ENV_FILE" "$cur_max_ws" 1 "$AGENT_WORKSPACE_BOUND_GIB"
   SIZE_MAX_WORKSPACE="${cur_max_ws:-$AGENT_DEFAULT_MAX_WORKSPACE_GIB}"
@@ -655,7 +596,6 @@ resolve_agent_size() {
   fi
 }
 
-# One key of .env: replaced in place when a line sets it, else appended.
 set_env_key() {
   # shellcheck disable=SC2034 # FILE is read by env-gen.sh's file_has and file_value
   ( . "$ROOT/deploy/env-gen.sh" && FILE="$ENV_FILE" \
@@ -673,9 +613,6 @@ agent_size_summary() {
     "$SIZE_MEM" "$SIZE_VCPUS" "$SIZE_WORKSPACE" "$SIZE_MAX_MEM" "$SIZE_MAX_WORKSPACE"
 }
 
-# Write the resolved values to .env (which must exist) and say what they are. $1 kvm: with --no-kvm there are no
-# agent computers, so nothing is written unless an --agent-* flag asked for it (the .env then stays exactly what
-# deploy/env-gen.sh writes, and the Compose fallbacks apply if KVM is turned on later).
 write_agent_size() {
   local k
   if [ "${1:-yes}" = no ] && [ "$SIZE_FLAGS" = 0 ]; then
@@ -696,37 +633,17 @@ write_agent_size() {
   say "$(agent_size_summary)"
 }
 
-# ---- local mode -------------------------------------------------------------------------------------------------
-# `deploy/install.sh local`: one machine, one user, the browser on the same machine. In this order:
-#   1. Preflight (every problem is listed at once; nothing is written or started if there is one): Linux, x86-64 or
-#      ARM, Docker with a reachable daemon, Compose v2.20+, /dev/kvm (unless --no-kvm), the host tools to build the
-#      agent VM image when there is none, disk, memory, every host port the stack publishes free, and no Magnet
-#      volumes of this Compose project without an .env.
-#   2. deploy/env-gen.sh --mode local: writes .env with every secret on the first run; on a later run it adds only the
-#      keys that are missing and never changes a value.
-#   2b. When the agent VM image is missing (and KVM is wanted): builds it like `pnpm vm:image:dev` (build_local_vm_image).
-#      That needs .env (Compose reads every service's variables for `run tls-init`), so it cannot come before step 2.
-#   3. docker compose up -d (production overlay, no proxy overlay), then deploy/status.sh --local --wait.
-# The stack is Compose production mode on loopback (docs/self-hosting.md, "Compose production mode"): single user,
-# plain HTTP on localhost, OIDC_ALLOW_INSECURE_HTTP=1 for that reason. Not for a server other people reach.
 LOCAL_COMPOSE_FLAGS=(--env-file .env --env-file deploy/compose/production.env -f docker-compose.yml)
-# Every host port docker-compose.yml and deploy/compose/services.generated.yml publish (on 127.0.0.1).
-# scripts/install-local.test.mjs compares this list with the Compose files, so a new published port that is not
-# listed here fails the test.
 LOCAL_PORTS="4000 4010 4030 4040 4050 4060 4070 4080 4090 4100 4101 4102 4103 4200 4210 4220 4240 5173 5432 7233 8080 8210 9000 9001"
-LOCAL_KVM_DEVICE="${MAGNET_KVM_DEVICE:-/dev/kvm}" # a test hook; leave it unset on a real host
-LOCAL_MIN_COMPOSE="2.20" # docker-compose.yml uses `include:`
+LOCAL_KVM_DEVICE="${MAGNET_KVM_DEVICE:-/dev/kvm}"
+LOCAL_MIN_COMPOSE="2.20"
 
 local_compose() { (cd "$ROOT" && docker compose "${LOCAL_COMPOSE_FLAGS[@]}" "$@"); }
 
-# Host ports that something listens on, one per line, from ss. Empty when none.
 listening_ports() { ss -ltn 2>/dev/null | awk 'NR > 1 {print $4}' | sed -E 's/.*[:.]([0-9]+)$/\1/' | sort -un; }
 
-# Appends one problem line to PROBLEMS (a global of local_preflight).
 problem() { PROBLEMS+=("$*"); }
 
-# Does version $1 (like 2.29.1 or v2.29.1-desktop.1) satisfy the minimum $2 (major.minor)? An unparsable version counts
-# as yes: an unknown version must not block an install that would work.
 version_at_least() {
   local v="${1#v}" min="$2" vmaj vmin
   [[ "$v" =~ ^([0-9]+)\.([0-9]+) ]] || return 0
@@ -734,9 +651,6 @@ version_at_least() {
   [ "$vmaj" -gt "${min%%.*}" ] || { [ "$vmaj" -eq "${min%%.*}" ] && [ "$vmin" -ge "${min#*.}" ]; }
 }
 
-# The VM image the computer-runtime container mounts: <dir>/<version>/{rootfs.ext4,vmlinux}. The dir is
-# AGENT_VM_IMAGE_DIR (relative to deploy/compose/), else ./.agent-vm-image; the version is VM_IMAGE_VERSION, else dev.
-# Both come from the environment or an existing .env.
 local_vm_image_dir() {
   local dir="${AGENT_VM_IMAGE_DIR:-}" ver="${VM_IMAGE_VERSION:-}"
   [ -n "$dir" ] || { [ ! -f "$ENV_FILE" ] || dir="$(env_value AGENT_VM_IMAGE_DIR)"; }
@@ -752,8 +666,6 @@ local_vm_image_present() {
   [ -f "$img/rootfs.ext4" ] && [ -f "$img/vmlinux" ]
 }
 
-# The host tools scripts/agent-vm-image.sh needs besides docker, as " name" words; empty when every one is there.
-# Node and pnpm are not among them: the installer runs the build itself (build_local_vm_image), not `pnpm vm:image`.
 vm_image_missing_tools() {
   local t missing=""
   for t in curl tar sha256sum truncate; do
@@ -764,10 +676,6 @@ vm_image_missing_tools() {
   printf '%s' "$missing"
 }
 
-# Builds the agent VM image at local_vm_image_dir, the same steps as `pnpm vm:image:dev` (package.json) without
-# Node or pnpm: tls-init makes the dev policy-guard key (the .env must exist: Compose reads every service's
-# variables), its public key is baked into the image. Runs before `up`, so Docker never creates the image directory
-# root-owned.
 build_local_vm_image() {
   local img dir ver pub
   img="$(local_vm_image_dir)"
@@ -783,8 +691,6 @@ build_local_vm_image() {
   say "agent VM image: built at $img"
 }
 
-# Runs every check and records every problem in PROBLEMS, so one run tells the whole story. $1 kvm (yes|no).
-# Returns 1 when there is a problem. Sets VM_IMAGE_BUILD=1 when the agent VM image must be built.
 VM_IMAGE_BUILD=0
 local_preflight() {
   local kvm="$1" arch kernel docker_ok=0 ver img
@@ -828,7 +734,6 @@ local_preflight() {
     fi
     img="$(local_vm_image_dir)"
     if ! local_vm_image_present; then
-      # There is no downloadable image: local_main builds it after .env is written. Here only what that build needs.
       local missing
       missing="$(vm_image_missing_tools)"
       if [ -n "$missing" ]; then
@@ -853,8 +758,6 @@ local_preflight() {
     problem "only ${mem_mib} MiB of memory, need $MIN_MEM_MIB (an estimate, not measured yet)."
   fi
 
-  # A stack of this checkout that is already up holds its own ports: that is an upgrade, not a clash. Old volumes
-  # count only without an .env: with one they belong to this install; without one an old realm would keep its sign-up.
   if [ "$docker_ok" = 1 ] && [ -f "$ENV_FILE" ] && [ -n "$(local_compose ps -q 2>/dev/null || true)" ]; then
     say "the stack of this checkout is already running: skipping the port check (this is an upgrade)"
   else
@@ -902,8 +805,6 @@ local_main() {
   [[ "$wait_s" =~ ^[0-9]{1,4}$ ]] || die "MAGNET_LOCAL_WAIT_S must be a number of seconds"
   [ "$preflight_only" = 0 ] || [ "$no_start" = 0 ] || die "--preflight-only and --no-start cannot be combined"
   [ "$pull" = 0 ] || [ "$build" = 0 ] || die "--pull and --build cannot be combined (--build builds every image from this checkout)"
-  # images: pull (the published images of a tag, required), auto (published images of this checkout when there are
-  # any, else build) or build.
   local images=auto auto_tag=""
   if [ "$pull" = 1 ]; then
     images=pull
@@ -927,7 +828,6 @@ local_main() {
   say "preflight: ok"
   [ "$VM_IMAGE_BUILD" = 0 ] \
     || say "agent VM image: none at $(local_vm_image_dir) yet; it is built from this checkout after .env is written, before the stack starts"
-  # Which images, said before anything is pulled or written (and by --preflight-only, which pulls nothing).
   case "$images" in
     pull) say "images: the published images of tag $image_tag (--pull)" ;;
     build) say "images: building every image from this checkout (--build)" ;;
@@ -940,14 +840,10 @@ local_main() {
         images=build
       fi ;;
   esac
-  # The agent computer size: checked (and asked for) before anything is pulled or written. --preflight-only only
-  # checks the flags and the .env values; it never asks.
   [ "$preflight_only" = 0 ] || ASSUME_YES=1
   resolve_agent_size "$kvm"
   [ "$preflight_only" = 0 ] || { say "$(agent_size_summary)"; exit 0; }
 
-  # Pull before anything is written: a failed required pull stops with nothing written; a failed automatic pull
-  # falls back to a build and records no tag.
   local pulled=0
   case "$images" in
     pull)
@@ -973,8 +869,6 @@ local_main() {
   [ "$VM_IMAGE_BUILD" = 0 ] || build_local_vm_image
 
   if [ "$pulled" = 1 ]; then
-    # Every Magnet image is here, web-app included: it reads its URLs from .env when the container starts. `up`
-    # still builds the few local-only helper images (tls-init, the spire ones) that no registry holds.
     say "starting the stack with the published images"
     local_compose up -d
   else
@@ -1047,8 +941,6 @@ main() {
   fi
 
   if [ "$render_realm_only" = 1 ]; then
-    # After a restore (#1020, S5): backup.sh does not save deploy/rendered, and the proxy overlay mounts it. The
-    # domain is the one in the restored .env; nothing else is written and no secret is touched.
     [ "$verify_only" = 0 ] && [ "$render_only" = 0 ] || die "--render-realm cannot be combined with --verify or --render-only"
     [ -f "$ENV_FILE" ] || die "--render-realm needs the .env of the install (restore it first); there is none at $ENV_FILE"
     local env_domain
@@ -1068,7 +960,6 @@ main() {
   fi
 
   if [ "$create_user" = 1 ] && [ -z "$domain" ]; then
-    # Only the user, on the running install of this checkout.
     [ "$pull" = 0 ] && [ -z "$image_tag" ] || die "--pull and --image-tag are for an install; --create-user alone only adds a user"
     [ -f "$ENV_FILE" ] || die "no $ENV_FILE: there is no install here. Run the install first, or give --domain to install and create the user in one go."
     create_user "$create_user_email" "$create_user_name" "${MAGNET_CREATE_USER_WAIT_S:-120}"
@@ -1098,8 +989,6 @@ main() {
   render_env "$domain" "$kvm" "$image_tag"
   write_agent_size "$kvm"
   if [ "$create_user" = 1 ]; then
-    # A new account stays `pending` unless its VERIFIED email is in MAGNET_ADMIN_EMAILS (migration 0251), and
-    # the stack that is about to start reads this file, so the first user is approved at the first sign-in.
     printf '\n# --create-user: this address is a Magnet admin (approved at first sign-in).\nMAGNET_ADMIN_EMAILS=%s\n' \
       "$(printf '%s' "$create_user_email" | tr 'A-Z' 'a-z')" >>"$ENV_FILE"
   fi
@@ -1115,8 +1004,6 @@ main() {
   local -a compose=(docker compose --env-file .env --env-file deploy/compose/production.env
     -f docker-compose.yml -f deploy/compose/proxy.yml)
   if [ "$pull" = 1 ]; then
-    # The Magnet images are already here. Build only web-app (the domain is baked in) and let `up` build the few
-    # local-only helper images (tls-init and the spire ones, which are not on any registry) when they are missing.
     say "building the web-app image for $domain (the other images were pulled)"
     "${compose[@]}" build web-app
     say "starting the stack"
@@ -1136,8 +1023,6 @@ main() {
      Sign in as KEYCLOAK_ADMIN_USER with KEYCLOAK_ADMIN_PASSWORD (both in $ENV_FILE; do not print the whole file,
      it holds every secret), realm \"magnet\", Users > Add user."
   if [ "$create_user" = 1 ]; then
-    # The stack was only just started: Keycloak may still be coming up, so this waits for it. If it fails, the
-    # stack is still up and the message says how to retry.
     say "stack started; creating the first user (waits for Keycloak)"
     create_user "$create_user_email" "$create_user_name" "${MAGNET_CREATE_USER_WAIT_S:-300}"
     first_user_step="  1. The first user was created above."
