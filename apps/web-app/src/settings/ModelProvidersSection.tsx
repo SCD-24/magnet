@@ -3,35 +3,28 @@ import type { ModelProvider, ModelProviderStatus } from '../api';
 import { AuthModeSwitch } from './AuthModeSwitch';
 import { ConfirmRemove } from './ConfirmRemove';
 import { KeyEntry, KeyOpener, KeyRow, RowStatus, useKeyEntry, type KeyEntryState } from './KeyRow';
+import { providerLabel } from './providerNames';
 import { useModelProviders, type ModelProviders } from './useModelProviders';
 import { WebSearchRow } from './WebSearchRow';
 import { WhereIcon } from './WhereChip';
 
 interface Copy {
-  name: string;
   subscriptionButton?: string;
   codeLabel?: string;
 }
 
 const COPY: Record<ModelProvider, Copy> = {
   anthropic: {
-    name: 'Anthropic',
     subscriptionButton: 'Use my Claude subscription',
     codeLabel: 'Paste the code',
   },
   openai: {
-    name: 'OpenAI',
     subscriptionButton: 'Use my ChatGPT subscription',
     codeLabel: 'Paste the address you were sent to',
   },
-  openrouter: { name: 'OpenRouter' },
-  gemini: { name: 'Google Gemini' },
+  openrouter: {},
+  gemini: {},
 };
-export function providerLabel(provider: string): string {
-  return Object.prototype.hasOwnProperty.call(COPY, provider)
-    ? COPY[provider as ModelProvider].name
-    : provider;
-}
 
 const AUTH_LABEL = { api_key: 'API key', subscription: 'Subscription' } as const;
 const REAUTH_TEXT = 'Sign-in expired. Reconnect to keep using this provider.';
@@ -55,7 +48,7 @@ function ErrorText({ id, text }: { id: string; text?: string }) {
 }
 
 function DisconnectCell({ row, mp }: RowProps) {
-  const name = COPY[row.provider].name;
+  const name = providerLabel(row.provider);
   return (
     <ConfirmRemove
       action="Disconnect"
@@ -172,7 +165,7 @@ function partsOf(row: ModelProviderStatus, mp: ModelProviders): Parts {
 function RowActions(props: RowProps & { entry: KeyEntryState; parts: Parts; detailId: string }) {
   const { row, mp, entry, parts, detailId } = props;
   const label = subscriptionLabel(row);
-  const name = COPY[row.provider].name;
+  const name = providerLabel(row.provider);
   return (
     <>
       {parts.addKey && (
@@ -256,7 +249,7 @@ function ProviderRow({ row, mp }: RowProps) {
     <KeyRow
       as="li"
       className={`provider-${row.provider}`}
-      name={COPY[row.provider].name}
+      name={providerLabel(row.provider)}
       headingRef={entry.heading}
       status={<RowStatusLine row={row} />}
       actions={<RowActions {...detail} detailId={detailId} />}

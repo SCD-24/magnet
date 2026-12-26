@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { ApiError, type Agent } from '../api';
 import { readFixture } from '../test/contractFixtures';
 import { ModelSection } from './ModelSection';
+import { providerLabel } from './providerNames';
 
 export const STALE_TEXT = 'This agent was changed elsewhere. Showing its current model.';
 export const OPENAI = JSON.stringify(['openai', 'gpt-4o']);
@@ -12,7 +13,6 @@ export const DEFAULT_LABEL = 'Platform default (not pinned)';
 const LABELS: Record<string, string> = {
   [OPENAI]: OPENAI_LABEL,
   [ANTHROPIC]: ANTHROPIC_LABEL,
-  '': DEFAULT_LABEL,
 };
 export const AGENT: Agent = {
   id: '01J0000000000000000000AGNT',
@@ -49,13 +49,19 @@ export function fixtureAgent(name: string): Agent {
   return readFixture(name) as Agent;
 }
 
-export async function pick(value: string) {
-  const select = await screen.findByRole('combobox', { name: 'Model' });
-  fireEvent.focus(select);
+export async function pickOption(field: string, label: string): Promise<HTMLElement> {
+  const input = await screen.findByRole('combobox', { name: field });
+  fireEvent.focus(input);
   const options = await screen.findAllByRole('option');
-  const name = LABELS[value];
-  fireEvent.click(options.find((o) => o.textContent?.startsWith(name)) as HTMLElement);
-  return select;
+  fireEvent.click(options.find((o) => o.textContent?.startsWith(label)) as HTMLElement);
+  return input;
+}
+
+export async function pick(value: string): Promise<HTMLElement> {
+  if (value === '') return pickOption('Provider', DEFAULT_LABEL);
+  const [provider] = JSON.parse(value) as [string];
+  await pickOption('Provider', providerLabel(provider));
+  return pickOption('Model', LABELS[value]);
 }
 
 export function save(): void {

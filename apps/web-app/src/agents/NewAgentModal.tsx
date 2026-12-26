@@ -5,7 +5,7 @@ import { ConfirmDeleteDialog } from '../chat/ConfirmDeleteDialog';
 import { formatHandle } from '../chat/handle';
 import type { AgentTemplatesApi } from '../agentsPage/agentTemplatesApi';
 import { useAgentTemplates } from '../agentsPage/useAgentTemplates';
-import { ModelCombobox } from '../settings/ModelCombobox';
+import { ProviderModelPicker } from '../settings/ProviderModelPicker';
 import { defaultModelValue, useNewAgentForm, type NewAgentForm } from './useNewAgentForm';
 import { HANDLE_MAX, TITLE_MAX } from './agentHandle';
 import { DelegatePicker, delegateOptions } from './DelegatesSection';
@@ -108,12 +108,15 @@ function ModelField({ form }: { form: NewAgentForm }) {
     );
   }
   return (
-    <ModelCombobox
+    <ProviderModelPicker
       id="new-agent-model"
-      label="Model"
+      providerName="Provider"
+      modelName="Model"
+      emptyLabel="Platform default (not pinned)"
+      missing="unavailable"
       models={catalog.models}
       value={form.model}
-      savedValue={defaultModelValue(catalog)}
+      saved={defaultModelValue(catalog)}
       disabled={form.submitting}
       onChange={form.setModel}
     />

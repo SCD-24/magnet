@@ -2,6 +2,7 @@ import type { ListModelsResponse, SetAgentModelRequest } from '@magnet/api-contr
 import { useEffect, useRef, useState } from 'react';
 import { isUnauthorized, type Agent, type Api } from '../api';
 import { classifySaveError } from '../modelsApi';
+import { isIncomplete } from './modelPin';
 import { usePatchState } from './usePatchState';
 
 const STALE = 'This agent was changed elsewhere. Showing its current model.';
@@ -105,7 +106,7 @@ function applySaved(next: Pinned, patch: Patch, onApplied: (next: Pinned) => voi
 
 function saveDraft(deps: SaveDeps, state: EditorState): void {
   const { api, agentId, patch, onApplied } = deps;
-  if (state.version === null || state.saving) return;
+  if (state.version === null || state.saving || isIncomplete(state.draft)) return;
   patch({ saving: true, status: '', error: '', invalid: false });
   api
     .setAgentModel(agentId, toRequest(state.draft, state.version))

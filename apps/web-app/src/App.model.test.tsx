@@ -1,5 +1,6 @@
 import { act, fireEvent, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { ApiError, type Agent } from './api';
+import { pick } from './settings/modelSectionTestHelpers';
 import { readFixture } from './test/contractFixtures';
 import { NO_BUDGET } from './test/appApi-harness';
 import { baseAppApi, makeAuth, renderApp as renderHarness } from './test/appHarness';
@@ -15,7 +16,6 @@ const AGENT = {
 } as Agent;
 const OPENAI = JSON.stringify(['openai', 'gpt-4o']);
 const ANTHROPIC = JSON.stringify(['anthropic', 'claude-sonnet-4']);
-const LABELS: Record<string, string> = { [OPENAI]: 'GPT-4o', [ANTHROPIC]: 'Claude Sonnet 4' };
 const DEFAULT_BADGE = 'Model: Default model';
 const SETTINGS_HEADING = 'Account';
 
@@ -84,11 +84,7 @@ async function openPanelFromBadge(): Promise<HTMLElement> {
 }
 
 async function pickAndSave(value: string): Promise<HTMLElement> {
-  const input = await screen.findByRole('combobox', { name: 'Model' });
-  fireEvent.focus(input);
-  const options = await screen.findAllByRole('option');
-  const name = LABELS[value] as string;
-  fireEvent.click(options.find((o) => o.textContent?.startsWith(name)) as HTMLElement);
+  const input = await pick(value);
   fireEvent.click(screen.getByRole('button', { name: 'Save model' }));
   return input;
 }

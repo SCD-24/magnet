@@ -6,7 +6,7 @@ import type {
 } from '@magnet/api-contract';
 import { useCallback, useEffect, useRef } from 'react';
 import { ApiError, isUnauthorized, type Api } from '../api';
-import { bodyOf, draftOf, sameDraft, type RoutingDraft } from './routingDraft';
+import { bodyOf, draftOf, hasIncompleteTier, sameDraft, type RoutingDraft } from './routingDraft';
 import { usePatchState } from './usePatchState';
 
 const HTTP_CONFLICT = 409;
@@ -107,7 +107,7 @@ function failSave(deps: Deps, error: unknown): Promise<unknown> | void {
 async function save(deps: Deps): Promise<void> {
   const { api, patch } = deps;
   const { data, draft, saving } = deps.state.current;
-  if (!data || saving) return;
+  if (!data || saving || hasIncompleteTier(draft)) return;
   patch({ saving: true, status: '', error: '' });
   try {
     const routing = await api.putModelRouting(bodyOf(draft, data.routing.version));

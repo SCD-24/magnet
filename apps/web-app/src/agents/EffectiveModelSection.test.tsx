@@ -1,6 +1,8 @@
 import type { AgentDetail, EffectiveModel, ListModelsResponse } from '@magnet/api-contract';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ApiError } from '../api';
+import { ModelSection } from '../settings/ModelSection';
+import { makeApi as makeModelApi } from '../settings/modelSectionTestHelpers';
 import { EffectiveModelSection } from './EffectiveModelSection';
 
 const AGENT = { id: 'A1', model_provider: null, model_id: null, version: 1 };
@@ -120,6 +122,28 @@ describe('EffectiveModelSection', () => {
     expect(screen.queryByRole('link')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Choose a model' }));
     expect(screen.getByRole('textbox', { name: 'Model' })).toHaveFocus();
+  });
+
+  it.each([
+    ['sonnet', 'Model'],
+    [null, 'Provider'],
+  ])('lands on an enabled field when the pinned model is %s', async (model, expected) => {
+    const pinned = {
+      id: 'A1',
+      handle: 'atlas',
+      status: 'active',
+      version: 1,
+      model_provider: model && 'openai',
+      model_id: model,
+    } as const;
+    render(
+      <ModelSection api={makeModelApi() as never} agent={pinned} onUnauthorized={jest.fn()} />,
+    );
+    await screen.findByRole('combobox', { name: 'Provider' });
+    setup({ ...OK, status: 'model_not_allowed' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Choose a model' }));
+    expect(screen.getByRole('combobox', { name: expected })).toHaveFocus();
+    expect(screen.getByRole('combobox', { name: expected })).toBeEnabled();
   });
 
   it('opens Settings in the app when the action is clicked and a handler is given', async () => {

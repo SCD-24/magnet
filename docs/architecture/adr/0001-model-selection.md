@@ -18,7 +18,7 @@ The product goal is that every agent can run on a different model. Most of the m
 | Per-user credentials in Vault (`secret/users/<uid>/llm/<provider>`), with no operator keys and no operator fallback | `services/model-gateway/src/vault.ts`, `services/model-gateway/README.md` |
 | Per-agent override stored in the agent definition `spec.model {provider, id}`, set through `AgentAdmin.SetAgentModel` with `expected_version` | `proto/registry/v1/agent_admin.proto`, `services/agent-registry/src/definitions.ts` |
 | REST: `GET /v1/models` and `PUT /v1/agents/{id}/model` | `services/platform-api/src/models.ts`, `agent-model.ts` |
-| Model picker UI | `apps/web-app/src/settings/ModelCombobox.tsx`, `ModelSection.tsx` |
+| Model picker UI | `apps/web-app/src/settings/ProviderModelPicker.tsx`, `ModelSection.tsx` |
 | Agent isolation of model settings | `packages/integration-tests/src/platform-api/agent-model-isolation.db.test.ts` |
 | agent-worker passes `spec.model` and the task class to the gateway | `buildGenerateRequest` in `services/agent-worker/src/activities/step-request.ts` |
 | Token usage per call, recorded in `step.model_call` (provider, model, input, output and cache tokens) | `services/agent-worker/src/activities/step.ts`, `packages/runtime-contracts/src/task-events.ts` |

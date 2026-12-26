@@ -7,6 +7,7 @@ import {
   type Api,
   type CreateAgentInput,
 } from '../api';
+import { isIncomplete } from '../settings/modelPin';
 import { pinValue, useModels, type ModelCatalog } from '../settings/useModelPicker';
 import { usePatchState } from '../settings/usePatchState';
 import { validateHandle } from './agentHandle';
@@ -239,7 +240,8 @@ export function useNewAgentForm(deps: NewAgentFormDeps): NewAgentForm {
   const catalog = useModels(api, onUnauthorized);
   const model = state.model ?? defaultModelValue(catalog);
   const { handleError, ownMatch, ok } = handleStatus(state, ownAgents);
-  const valid = state.choice !== null && ok && !state.submitting && state.createdAgent === null;
+  const idle = !state.submitting && state.createdAgent === null;
+  const valid = state.choice !== null && ok && idle && !isIncomplete(model);
   const submit = submitFor({ state, model, valid }, deps, patch);
   const pickChoice = pickChoiceFor(state, deps.options, patch);
   usePreselect(deps, pickChoice);

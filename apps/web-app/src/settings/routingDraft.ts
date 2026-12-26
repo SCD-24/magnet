@@ -4,6 +4,7 @@ import {
   type ModelRouting,
   type PutModelRouting,
 } from '@magnet/api-contract';
+import { isIncomplete } from './modelPin';
 import { pinValue } from './useModelPicker';
 
 export const TIERS: readonly ModelTier[] = ModelTier.options;
@@ -44,6 +45,10 @@ export function bodyOf(draft: RoutingDraft, version: number): PutModelRouting {
   }
   const decider = deciderOf(draft.decider);
   return { tiers, decider, allow_stronger: draft.allowStronger, expected_version: version };
+}
+
+export function hasIncompleteTier(draft: RoutingDraft): boolean {
+  return TIERS.some((tier) => isIncomplete(draft.tiers[tier] ?? ''));
 }
 
 export function sameDraft(a: RoutingDraft, b: RoutingDraft): boolean {

@@ -2,7 +2,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { expectNoViolations, signIn } from './support/a11y';
 import { MOCK_URL } from './support/visual';
 
-const PHONE = { width: 375, height: 812 };
+const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 const FULLY_VISIBLE = 0.99;
 const LIST_MOVES = [
@@ -36,7 +36,7 @@ async function openDecisions(page: Page): Promise<string[]> {
   });
   await signIn(page);
   await page.goto('/settings/account');
-  await expect(field(page, 'Balanced tier')).toHaveValue('Not set');
+  await expect(field(page, 'Balanced tier provider')).toHaveValue('Not set');
   await expect(page.getByText('Loading models…')).toHaveCount(0);
   return writes;
 }
@@ -44,6 +44,11 @@ async function openDecisions(page: Page): Promise<string[]> {
 async function seedLongCatalogue(request: APIRequestContext): Promise<void> {
   const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { models: 'large' } });
   expect(seeded.ok()).toBe(true);
+}
+
+async function chooseProvider(page: Page, tier: string, name: string): Promise<void> {
+  await field(page, `${tier} provider`).click();
+  await page.getByRole('option', { name, exact: true }).click();
 }
 
 async function boxOf(locator: Locator) {
@@ -56,17 +61,21 @@ test('typing searches one tier, Enter picks without submitting, and Save sends t
   page,
 }) => {
   const writes = await openDecisions(page);
-  const balanced = field(page, 'Balanced tier');
+  await chooseProvider(page, 'Balanced tier', 'Anthropic');
+  const balanced = field(page, 'Balanced tier model');
+  await expect(balanced).toHaveAccessibleDescription(/Choose a model for this provider/);
+  await expect(page.getByRole('button', { name: 'Save decisions' })).toBeDisabled();
+  await expectNoViolations(page, '#decisions');
   await balanced.click();
   await page.keyboard.type('zzzz');
   await expect(balanced).toHaveValue('zzzz');
   await page.keyboard.press('Enter');
   await balanced.fill('sonnet');
-  const first = list(page, 'Balanced tier').getByRole('option').first();
+  const first = list(page, 'Balanced tier model').getByRole('option').first();
   await expect(first).toContainText(/sonnet/i);
   await page.keyboard.press('Enter');
   await expect(balanced).toHaveValue(/sonnet/i);
-  await expect(list(page, 'Balanced tier')).toBeHidden();
+  await expect(list(page, 'Balanced tier model')).toBeHidden();
   expect(writes).toEqual([]);
   const saved = page.waitForResponse(ROUTING);
   await page.getByRole('button', { name: 'Save decisions' }).click();
@@ -86,16 +95,17 @@ test('Tab and Escape leave a search without changing the choice', async ({ page 
   await decider.fill('jev');
   await page.keyboard.press('Tab');
   await expect(decider).toHaveValue(before);
-  await expect(field(page, 'Fast tier')).toBeFocused();
+  await expect(field(page, 'Fast tier provider')).toBeFocused();
   await expect(page.getByRole('button', { name: 'Save decisions' })).toBeDisabled();
 });
 
 test('arrow keys keep the active option in view', async ({ page, request }) => {
   await seedLongCatalogue(request);
   await openDecisions(page);
-  await field(page, 'Balanced tier').click();
+  await chooseProvider(page, 'Balanced tier', 'OpenRouter');
+  await field(page, 'Balanced tier model').click();
   await page.keyboard.press('End');
-  const options = list(page, 'Balanced tier');
+  const options = list(page, 'Balanced tier model');
   const active = options.locator('[data-active]');
   await expect(active).toHaveCount(1);
   const overflow = await options.evaluate((el) => el.scrollHeight - el.clientHeight);
@@ -110,11 +120,11 @@ test('a list opened at the bottom of the window scrolls into view', async ({ pag
   await page.setViewportSize(DESKTOP);
   await seedLongCatalogue(request);
   await openDecisions(page);
-  const deep = field(page, 'Deep tier');
+  const deep = field(page, 'Deep tier model');
   await deep.evaluate((el) => el.scrollIntoView({ block: 'end' }));
   const before = await boxOf(deep);
   await deep.click();
-  const options = list(page, 'Deep tier');
+  const options = list(page, 'Deep tier model');
   await expect(options).toBeInViewport({ ratio: FULLY_VISIBLE });
   const { height } = await boxOf(options);
   expect(before.y + before.height + height).toBeGreaterThan(DESKTOP.height);
@@ -135,12 +145,12 @@ test('a saved model that is gone opens at the top with no active row', async ({
     if (route.request().method() !== 'GET') return route.fallback();
     const response = await route.fetch();
     const routing = await response.json();
-    const deep = { provider: 'anthropic', model: 'retired', status: 'model_unavailable' };
+    const deep = { provider: 'openrouter', model: 'retired', status: 'model_unavailable' };
     await route.fulfill({ response, json: { ...routing, tiers: { ...routing.tiers, deep } } });
   });
   const writes = await openDecisions(page);
-  const deep = field(page, 'Deep tier');
-  const options = list(page, 'Deep tier');
+  const deep = field(page, 'Deep tier model');
+  const options = list(page, 'Deep tier model');
   await deep.evaluate((el) => el.scrollIntoView({ block: 'end' }));
   await deep.click();
   await expect(options).toBeInViewport({ ratio: FULLY_VISIBLE });
@@ -157,11 +167,16 @@ test('a saved model that is gone opens at the top with no active row', async ({
   expect(writes).toEqual([]);
 });
 
-test('the open list fits a phone and has touch-sized rows', async ({ page }) => {
+test('the two fields stack on a phone and the open list has touch-sized rows', async ({ page }) => {
   await page.setViewportSize(PHONE);
   await openDecisions(page);
-  await field(page, 'Balanced tier').click();
-  const options = list(page, 'Balanced tier');
+  const provider = field(page, 'Balanced tier provider');
+  const model = field(page, 'Balanced tier model');
+  const [upper, lower] = [await boxOf(provider), await boxOf(model)];
+  expect(lower.y).toBeGreaterThan(upper.y + upper.height);
+  expect(lower.x).toBe(upper.x);
+  await provider.click();
+  const options = list(page, 'Balanced tier provider');
   await expect(options).toBeVisible();
   const box = await boxOf(options);
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -171,19 +186,33 @@ test('the open list fits a phone and has touch-sized rows', async ({ page }) => 
   await expectNoViolations(page, '#decisions');
   await options.getByRole('option').nth(1).click();
   await expect(options).toBeHidden();
-  await expect(field(page, 'Balanced tier')).not.toHaveValue('Not set');
+  await expect(provider).not.toHaveValue('Not set');
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(overflow).toBe(0);
+});
+
+test('the two fields sit side by side on a desktop', async ({ page }) => {
+  await page.setViewportSize(DESKTOP);
+  await openDecisions(page);
+  const provider = await boxOf(field(page, 'Balanced tier provider'));
+  const model = await boxOf(field(page, 'Balanced tier model'));
+  expect(model.y).toBe(provider.y);
+  expect(model.x).toBeGreaterThanOrEqual(provider.x + provider.width);
 });
 
 test('the not connected warning sits directly under its own field', async ({ page }) => {
   await page.route(ROUTING, async (route) => {
     const response = await route.fetch();
     const routing = await response.json();
-    routing.tiers.deep = { provider: 'openai', model: 'opus', status: 'provider_disconnected' };
+    routing.tiers.deep = { provider: 'gemini', model: 'opus', status: 'provider_disconnected' };
     await route.fulfill({ response, json: routing });
   });
   await openDecisions(page);
-  const deep = field(page, 'Deep tier');
-  await expect(deep).toHaveValue('opus (not connected)');
+  const deep = field(page, 'Deep tier provider');
+  await expect(deep).toHaveValue('Google Gemini (not connected)');
+  await expect(field(page, 'Deep tier model')).toHaveValue('opus');
   await expect(deep).toHaveAccessibleDescription(/Not connected/);
   const [input, warning] = [
     await boxOf(deep),

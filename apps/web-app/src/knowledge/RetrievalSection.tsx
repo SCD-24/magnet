@@ -2,7 +2,7 @@ import { useEffect, useRef, type FormEvent, type MouseEvent } from 'react';
 import { EMBEDDING_PROVIDERS } from '@magnet/api-contract/retrieval';
 import type { Api, ModelProviderStatus } from '../api';
 import { usePatchState } from '../settings/usePatchState';
-import { providerLabel } from '../settings/ModelProvidersSection';
+import { providerLabel } from '../settings/providerNames';
 import { useModelProviders } from '../settings/useModelProviders';
 import { settingsHref } from '../settings/useSettingsRoute';
 import { EmbeddingModelCombobox } from './EmbeddingModelCombobox';

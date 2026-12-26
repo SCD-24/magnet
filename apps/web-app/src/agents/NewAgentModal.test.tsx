@@ -3,6 +3,7 @@ import { BUILTIN_AGENT_TEMPLATES } from '@magnet/api-contract/agent-templates';
 import type { AgentTemplateItem, AgentTemplatesApi } from '../agentsPage/agentTemplatesApi';
 import { ApiError, type Agent, type Api } from '../api';
 import { NewAgentModal } from './NewAgentModal';
+import { pickOption } from '../settings/modelSectionTestHelpers';
 import { buildInput, defaultModelValue } from './useNewAgentForm';
 
 const MODELS = [
@@ -140,6 +141,25 @@ describe('NewAgentModal', () => {
       model: 'sonnet',
     });
     expect(onCreated).toHaveBeenCalledWith(CREATED);
+  });
+
+  it('blocks Create while a provider has no model', async () => {
+    const { api } = setup();
+    await ready();
+    fireEvent.click(screen.getByRole('radio', { name: /Dev/ }));
+    expect(screen.getByRole('combobox', { name: 'Provider' })).toHaveValue('Anthropic');
+    await pickOption('Provider', 'OpenAI');
+    const model = screen.getByRole('combobox', { name: 'Model' });
+    expect(model).toHaveValue('');
+    expect(model).toHaveAccessibleDescription('Choose a model for this provider.');
+    expect(create()).toBeDisabled();
+    fireEvent.submit(create().closest('form') as HTMLFormElement);
+    expect(api.createAgent).not.toHaveBeenCalled();
+    await pickOption('Model', 'GPT-4o');
+    await act(async () => fireEvent.click(create()));
+    expect(api.createAgent).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'openai', model: 'gpt-4o' }),
+    );
   });
 
   it('keeps a handle the user edited when another card is picked', async () => {
