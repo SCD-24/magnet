@@ -129,7 +129,7 @@ function formatRoomMember(m: NonNullable<RunContext['roomMembers']>[number]): st
 }
 
 const ACTIVE_PEERS_GUIDANCE =
-  'Teammates marked active: are running in this room right now. Before merging, closing, deploying or overwriting shared work they may be touching, wait for their run to finish or re-read the latest room messages and PR state first; never merge over an open hold or in-flight fix.';
+  'Teammates marked active have unfinished work in this room; the status after the mark says whether it is running, queued or waiting. Before merging, closing, deploying or overwriting shared work they may be touching, wait for that work to finish or re-read the latest room messages and PR state first; never merge over an open hold or in-flight fix.';
 
 function activePeersLine(roomMembers: NonNullable<RunContext['roomMembers']>): string {
   return roomMembers.some((m) => m.busy !== undefined && m.busy !== '')

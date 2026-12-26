@@ -232,11 +232,13 @@ describe('volatileContext room members', () => {
     const busyMembers = [
       { handle: 'coord', title: 'Coordinator', description: 'Leads', self: true, lead: true },
       { handle: 'dev', title: 'Developer', description: 'Codes', busy: 'running' },
+      { handle: 'ops', title: 'Operator', description: 'Deploys', busy: 'awaiting_approval' },
     ];
     const idleText = volatileContext({ ...base, roomMembers });
-    expect(idleText).not.toContain('Teammates marked active:');
+    expect(idleText).not.toContain('Teammates marked active');
     const busyText = volatileContext({ ...base, roomMembers: busyMembers });
-    expect(busyText).toContain('Teammates marked active: are running in this room right now.');
+    expect(busyText).toContain('Teammates marked active have unfinished work in this room');
+    expect(busyText).toContain('active: awaiting_approval');
     expect(busyText).toContain('never merge over an open hold or in-flight fix');
   });
 
