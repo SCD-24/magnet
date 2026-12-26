@@ -1,4 +1,11 @@
-import { useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+} from 'react';
 import { clampWidth } from './columnWidths';
 
 const KEY_STEP = 16;
@@ -44,7 +51,18 @@ export function ColumnResizeHandle(props: ColumnResizeHandleProps) {
   const { edge, label, value, min, max, offsetCssVar, onChange, onReset, onDragStateChange } =
     props;
   const dragRef = useRef<DragState | null>(null);
+  const onDragStateChangeRef = useRef(onDragStateChange);
+  onDragStateChangeRef.current = onDragStateChange;
   const [dragging, setDragging] = useState(false);
+
+  useEffect(
+    () => () => {
+      if (!dragRef.current) return;
+      dragRef.current = null;
+      onDragStateChangeRef.current?.(false);
+    },
+    [],
+  );
 
   const endDrag = (target?: HTMLDivElement, pointerId?: number): void => {
     const active = dragRef.current;

@@ -18,8 +18,14 @@ function dispatchPointer(
   fireEvent(target, event);
 }
 
-function ChatColumnsHarness({ panelOpen }: { panelOpen: boolean }) {
-  const columns = useChatColumns({ scope: 'test-scope', panelOpen, active: true });
+function ChatColumnsHarness({
+  panelOpen,
+  resizable = true,
+}: {
+  panelOpen: boolean;
+  resizable?: boolean;
+}) {
+  const columns = useChatColumns({ scope: 'test-scope', panelOpen, active: resizable });
   return (
     <div
       ref={columns.containerRef}
@@ -27,14 +33,16 @@ function ChatColumnsHarness({ panelOpen }: { panelOpen: boolean }) {
       style={columns.style}
       data-resizing={columns.resizing ? 'true' : undefined}
     >
-      <ColumnResizeHandle
-        edge="left"
-        label="Resize agents and rooms sidebar"
-        offsetCssVar="--rail-width"
-        onDragStateChange={columns.setResizing}
-        {...columns.rail}
-      />
-      {panelOpen && (
+      {resizable && (
+        <ColumnResizeHandle
+          edge="left"
+          label="Resize agents and rooms sidebar"
+          offsetCssVar="--rail-width"
+          onDragStateChange={columns.setResizing}
+          {...columns.rail}
+        />
+      )}
+      {panelOpen && resizable && (
         <ColumnResizeHandle
           edge="right"
           label="Resize agent details panel"
@@ -152,5 +160,42 @@ describe('ColumnResizeHandle', () => {
 
     fireEvent.doubleClick(railHandle);
     expect(grid.style.getPropertyValue('--rail-width')).toBe('');
+  });
+
+  it('leaves resizing mode when the agent panel closes during a drag of its handle', () => {
+    const { rerender } = render(<ChatColumnsHarness panelOpen />);
+    const grid = screen.getByTestId('chat-grid');
+    const panelHandle = screen.getByRole('slider', { name: 'Resize agent details panel' });
+    dispatchPointer(panelHandle, 'pointerdown', { clientX: 900 });
+    expect(grid).toHaveAttribute('data-resizing', 'true');
+
+    rerender(<ChatColumnsHarness panelOpen={false} />);
+
+    expect(panelHandle).not.toBeInTheDocument();
+    expect(grid).not.toHaveAttribute('data-resizing');
+  });
+
+  it('leaves resizing mode when the window crosses the breakpoint during a drag', () => {
+    const { rerender } = render(<ChatColumnsHarness panelOpen />);
+    const grid = screen.getByTestId('chat-grid');
+    const railHandle = screen.getByRole('slider', { name: 'Resize agents and rooms sidebar' });
+    dispatchPointer(railHandle, 'pointerdown', { clientX: 248 });
+    expect(grid).toHaveAttribute('data-resizing', 'true');
+
+    rerender(<ChatColumnsHarness panelOpen resizable={false} />);
+
+    expect(railHandle).not.toBeInTheDocument();
+    expect(grid).not.toHaveAttribute('data-resizing');
+  });
+
+  it('stays in resizing mode when a handle that is not being dragged disappears', () => {
+    const { rerender } = render(<ChatColumnsHarness panelOpen />);
+    const grid = screen.getByTestId('chat-grid');
+    const railHandle = screen.getByRole('slider', { name: 'Resize agents and rooms sidebar' });
+    dispatchPointer(railHandle, 'pointerdown', { clientX: 248 });
+
+    rerender(<ChatColumnsHarness panelOpen={false} />);
+
+    expect(grid).toHaveAttribute('data-resizing', 'true');
   });
 });
