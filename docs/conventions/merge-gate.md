@@ -51,7 +51,7 @@ The skip is not in the result file, so a sandbox run can still record PASS. The 
 
 ### Run the tests as a job
 
-On a Magnet agent computer, `exec` refuses binds on 127.0.0.1, but `run_job` allows them. Both refuse unix sockets. If tests fail in `exec` with `EPERM` or `EAFNOSUPPORT` on a bind, run them again with `run_job` before you look for a defect.
+On a Magnet agent computer, `exec` refuses binds on 127.0.0.1, but `run_job` allows them. `run_job` refuses unix sockets, and so does `exec` in an unattended run. If tests fail in `exec` with `EPERM` on a bind, run them again with `run_job` before you look for a defect. `EAFNOSUPPORT` means that a unix socket was refused; a job does not help there.
 
 A job has no network, so run `pnpm install` and `cargo fetch` first. Set `minutes` high enough (at most 120) and write the output to a file. Start one job at a time, from the repository root:
 
