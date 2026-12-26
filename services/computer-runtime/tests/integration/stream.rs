@@ -3,6 +3,7 @@ use super::common;
 use std::sync::Arc;
 use std::time::Duration;
 
+use common::pki::Pki;
 use common::{Fixture, AGENT, IMAGE, USER};
 use computer_runtime::api::ComputerService;
 use computer_runtime::desktop::{FakeDesktopDriver, FAKE_RFB_BANNER};
@@ -11,17 +12,10 @@ use guard_proto::computer::v1::computer_client::ComputerClient;
 use guard_proto::computer::v1::{
     ControlLock, EnsureRunningRequest, GetStatusRequest, OpenStreamRequest, SleepRequest,
 };
-use service_kit::mtls::MtlsConfig;
-use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::{ReceiverStream, TcpListenerStream};
-use tonic::transport::{Channel, Endpoint, Server};
+use tonic::transport::Channel;
 use tonic::Code;
-
-fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
-    let svid = ca.issue(uri);
-    MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
-}
 
 struct Env {
     client: ComputerClient<Channel>,
@@ -29,7 +23,7 @@ struct Env {
 }
 
 async fn serve() -> Env {
-    let ca = TestCa::new();
+    let pki = Pki::new();
     let f = Fixture::new();
     let desktops = Arc::new(FakeDesktopDriver::new());
     let lifecycle = Arc::new(
@@ -45,19 +39,12 @@ async fn serve() -> Env {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(
-        Server::builder()
-            .tls_config(cfg(&ca, "spiffe://magnet.local/computer-runtime").server_tls())
-            .unwrap()
+        pki.server()
             .add_service(ComputerService::new(lifecycle).into_server())
             .serve_with_incoming(TcpListenerStream::new(listener)),
     );
-    let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
-        .unwrap()
-        .tls_config(cfg(&ca, "spiffe://magnet.local/platform-api").client_tls(TEST_DNS_NAME))
-        .unwrap()
-        .connect_lazy();
     Env {
-        client: ComputerClient::new(channel),
+        client: ComputerClient::new(pki.channel(port, "spiffe://magnet.local/platform-api")),
         desktops,
     }
 }

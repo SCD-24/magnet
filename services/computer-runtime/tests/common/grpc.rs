@@ -7,26 +7,20 @@ use guard_proto::computer::v1::computer_client::ComputerClient;
 use guard_proto::computer::v1::{
     EnsureRunningRequest, GetStatusRequest, UpdateComputerSettingsRequest,
 };
-use service_kit::mtls::MtlsConfig;
-use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
 use token_verify::keys::KeyState;
 use tokio_stream::wrappers::TcpListenerStream;
-use tonic::transport::{Channel, Endpoint, Server};
+use tonic::transport::Channel;
 
 use super::actions::{self, token_keys};
+use super::pki::Pki;
 use super::{Fixture, USER};
 
 pub const AGENT2: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB0";
 pub const OTHER_USER: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB1";
 pub const OTHER_AGENT: &str = "01ARZ3NDEKTSV4RRFFQ69G5FB2";
 
-pub fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
-    let svid = ca.issue(uri);
-    MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
-}
-
 pub struct Env<F = Fixture> {
-    pub ca: TestCa,
+    pub pki: Pki,
     pub port: u16,
     pub fixture: F,
 }
@@ -61,26 +55,20 @@ pub async fn serve_actions(keys: Option<Arc<KeyState>>) -> Env<actions::Env<Fixt
 }
 
 pub async fn spawn<F>(service: ComputerService, fixture: F) -> Env<F> {
-    let ca = TestCa::new();
+    let pki = Pki::new();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let server = Server::builder()
-        .tls_config(cfg(&ca, "spiffe://magnet.local/computer-runtime").server_tls())
-        .unwrap()
+    let server = pki
+        .server()
         .add_service(service.into_server())
         .serve_with_incoming(TcpListenerStream::new(listener));
     tokio::spawn(server);
-    Env { ca, port, fixture }
+    Env { pki, port, fixture }
 }
 
 impl<F> Env<F> {
     pub fn client(&self, uri: &str) -> ComputerClient<Channel> {
-        let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{}", self.port))
-            .unwrap()
-            .tls_config(cfg(&self.ca, uri).client_tls(TEST_DNS_NAME))
-            .unwrap()
-            .connect_lazy();
-        ComputerClient::new(channel)
+        ComputerClient::new(self.pki.channel(self.port, uri))
     }
 
     pub fn worker(&self) -> ComputerClient<Channel> {

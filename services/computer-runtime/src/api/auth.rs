@@ -176,26 +176,48 @@ mod tests {
         use service_kit::mtls::MtlsConfig;
         use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
         use tokio_stream::wrappers::TcpListenerStream;
-        use tonic::transport::{Channel, Endpoint, Server};
+        use tonic::transport::{Channel, Endpoint};
         use tonic::{Code, Status};
 
         use super::USER;
         use crate::api::ComputerService;
         use crate::clock::FakeClock;
+        use crate::driver::firecracker::identity::VM_SPIFFE_PREFIX;
         use crate::driver::FakeDriver;
         use crate::lifecycle::Lifecycle;
         use crate::memory::MemStore;
+        use crate::peer_issuer::{self, PeerIssuer};
 
         const SHARED_RPCS: usize = 4;
         const START: i64 = 1_000_000;
 
-        fn cfg(ca: &TestCa, uri: &str) -> MtlsConfig {
-            let svid = ca.issue(uri);
-            MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, ca.ca_pem())
+        struct Pki {
+            root: TestCa,
+            vm_issuer: TestCa,
         }
 
-        async fn serve() -> (TestCa, u16) {
-            let ca = TestCa::new();
+        impl Pki {
+            fn new() -> Self {
+                let root = TestCa::new();
+                let vm_issuer = root.intermediate("vm-issuer");
+                Self { root, vm_issuer }
+            }
+
+            fn config(&self, uri: &str) -> MtlsConfig {
+                let issuer = if uri.starts_with(VM_SPIFFE_PREFIX) {
+                    &self.vm_issuer
+                } else {
+                    &self.root
+                };
+                let svid = issuer.issue(uri);
+                MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, self.root.ca_pem())
+            }
+        }
+
+        async fn serve() -> (Pki, u16) {
+            let pki = Pki::new();
+            let tls = pki.config("spiffe://magnet.local/computer-runtime");
+            let peers = PeerIssuer::from_pem(&pki.vm_issuer.ca_pem(), tls.cert_pem()).unwrap();
             let lifecycle = Lifecycle::new(
                 Arc::new(MemStore::new()),
                 Arc::new(FakeDriver::new()),
@@ -204,19 +226,18 @@ mod tests {
             );
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();
-            let server = Server::builder()
-                .tls_config(cfg(&ca, "spiffe://magnet.local/computer-runtime").server_tls())
+            let server = peer_issuer::server(&tls, peers)
                 .unwrap()
                 .add_service(ComputerService::new(Arc::new(lifecycle)).into_server())
                 .serve_with_incoming(TcpListenerStream::new(listener));
             tokio::spawn(server);
-            (ca, port)
+            (pki, port)
         }
 
-        fn client(ca: &TestCa, port: u16, uri: &str) -> ComputerClient<Channel> {
+        fn client(pki: &Pki, port: u16, uri: &str) -> ComputerClient<Channel> {
             let channel = Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{port}"))
                 .unwrap()
-                .tls_config(cfg(ca, uri).client_tls(TEST_DNS_NAME))
+                .tls_config(pki.config(uri).client_tls(TEST_DNS_NAME))
                 .unwrap()
                 .connect_lazy();
             ComputerClient::new(channel)
@@ -253,8 +274,8 @@ mod tests {
 
         #[tokio::test]
         async fn only_the_platform_api_gets_past_the_caller_check() {
-            let (ca, port) = serve().await;
-            let api = codes(client(&ca, port, "spiffe://magnet.local/platform-api")).await;
+            let (pki, port) = serve().await;
+            let api = codes(client(&pki, port, "spiffe://magnet.local/platform-api")).await;
             let no_packages = Code::Unavailable;
             assert_eq!(api, [Code::Ok, Code::NotFound, no_packages, no_packages]);
             for uri in [
@@ -264,7 +285,7 @@ mod tests {
                 "spiffe://magnet.local/agent/01ARZ3NDEKTSV4RRFFQ69G5FAW",
                 "spiffe://magnet.local/vm/01ARZ3NDEKTSV4RRFFQ69G5FAX",
             ] {
-                let denied = codes(client(&ca, port, uri)).await;
+                let denied = codes(client(&pki, port, uri)).await;
                 assert_eq!(denied, [Code::PermissionDenied; SHARED_RPCS], "{uri}");
             }
         }
