@@ -2682,7 +2682,7 @@
                   "path": "/v1/secrets/:id/value"
                 },
                 {
-                  "desc": "Change a secret's routing: body (strict, at least one of) `pathPrefixes`, `agentIds`, `unscopedDefault`, `respectExistingAuth`, `askEachTime`, `allowUnattended` (default false: lets an unattended routine run open a secret window for `exec` with `with_secret`). Turning `askEachTime` off or `allowUnattended` on needs a fresh step-up, else 403 `step_up_required`. `allowUnattended` and `askEachTime` cannot both be on: 400 from the request check, 409 `unattended_exclusive` against the stored row. 409 `secret_revoked` for a revoked secret",
+                  "desc": "Change a secret's routing: body (strict, at least one of) `pathPrefixes`, `agentIds`, `unscopedDefault`, `respectExistingAuth`, `askEachTime`, `allowUnattended` (default false: lets an unattended routine run open a secret window for `exec` with `with_secret`; it is not read for an unattended task that does not come from a routine, such as a wake set from a chat). Turning `askEachTime` off or `allowUnattended` on needs a fresh step-up, else 403 `step_up_required`. `allowUnattended` and `askEachTime` cannot both be on: 400 from the request check, 409 `unattended_exclusive` against the stored row. 409 `secret_revoked` for a revoked secret",
                   "method": "PATCH",
                   "path": "/v1/secrets/:id/routing"
                 },
