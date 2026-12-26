@@ -10,7 +10,8 @@ export interface PrReadinessView {
   isDraft?: boolean;
   reviewDecision?: string | null;
   labels?: readonly { name?: string }[];
-  comments?: readonly { body?: string }[];
+  comments?: readonly { body?: string; createdAt?: string; authorAssociation?: string }[];
+  reviews?: readonly { body?: string; submittedAt?: string | null; authorAssociation?: string }[];
 }
 export function verifyAgentLine(body: string | null | undefined): {
   ok: boolean;

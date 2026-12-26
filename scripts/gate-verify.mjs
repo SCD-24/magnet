@@ -26,8 +26,11 @@ function notPassedCount(tests) {
 const AGENT_LINE = /^Agent:[ \t]*(.*?)[ \t]*$/im;
 const AGENT_VALUE = /^(?:@?[A-Za-z0-9][A-Za-z0-9_.-]*|outside Magnet: \S.*)$/;
 const HOLD_LABEL = /^(?:hold|do[- ]?not[- ]?merge|wip)$/i;
-const HOLD_COMMENT = /^[ \t]*(?:hold(?:\b|:)|do[ \t]+not[ \t]+merge\b)/im;
-const UNHOLD_COMMENT = /^[ \t]*(?:unhold\b|hold[ \t]+cleared\b|clear[ \t]+hold\b)/im;
+const MARKER_PREFIX = /^(?:[^\p{L}@>`~<]|@[\w-]+)*/u;
+const HOLD_LINE =
+  /^(?:(?:on[- \t]+)?hold\b(?![ \t]+cleared\b|[ \t]+on[ \t]*(?:[,.!]|$))|do(?:[- \t]*not|n['’]?t)[- \t]*merge\b)/i;
+const CLEAR_LINE = /^(?:unhold|hold[ \t]+cleared|clear[ \t]+hold)$/i;
+const CLEAR_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 
 export function verifyAgentLine(body) {
@@ -37,14 +40,34 @@ export function verifyAgentLine(body) {
   return { ok: true, message: 'agent line ok' };
 }
 
-function hasActiveHoldComment(comments) {
-  let held = false;
-  for (const comment of comments ?? []) {
-    const text = typeof comment?.body === 'string' ? comment.body : '';
-    if (UNHOLD_COMMENT.test(text)) held = false;
-    else if (HOLD_COMMENT.test(text)) held = true;
+function markerLines(body) {
+  if (typeof body !== 'string') return [];
+  return body
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '')
+    .map((line) => line.replace(/[*_]/g, '').replace(MARKER_PREFIX, '').trim());
+}
+
+function hasActiveHold(view) {
+  const entries = [
+    ...(view?.comments ?? []).map((entry) => ({ entry, time: Date.parse(entry?.createdAt) })),
+    ...(view?.reviews ?? []).map((entry) => ({ entry, time: Date.parse(entry?.submittedAt) })),
+  ];
+  let latestHold = -Infinity;
+  let latestClear = -Infinity;
+  for (const { entry, time } of entries) {
+    const lines = markerLines(entry?.body);
+    if (lines.some((line) => HOLD_LINE.test(line))) {
+      latestHold = Math.max(latestHold, Number.isNaN(time) ? Infinity : time);
+    } else if (
+      CLEAR_LINE.test(lines[0] ?? '') &&
+      CLEAR_ASSOCIATIONS.has(entry?.authorAssociation) &&
+      !Number.isNaN(time)
+    ) {
+      latestClear = Math.max(latestClear, time);
+    }
   }
-  return held;
+  return latestHold !== -Infinity && latestHold >= latestClear;
 }
 
 export function verifyMergeReadiness(view, expectedHead) {
@@ -67,7 +90,7 @@ export function verifyMergeReadiness(view, expectedHead) {
   if (holdLabel) {
     return { ok: false, message: `HOLD: label ${holdLabel.name}` };
   }
-  if (hasActiveHoldComment(view?.comments)) {
+  if (hasActiveHold(view)) {
     return { ok: false, message: 'HOLD: active hold comment on PR' };
   }
   return { ok: true, message: 'merge ready' };
@@ -102,7 +125,7 @@ export async function verifyPr(pr, deps = {}) {
   const runner = deps.runner ?? execRunner;
   const res = await runner(
     'gh',
-    ['pr', 'view', pr, '--json', 'headRefOid,body,isDraft,reviewDecision,labels,comments'],
+    ['pr', 'view', pr, '--json', 'headRefOid,body,isDraft,reviewDecision,labels,comments,reviews'],
     { cwd: deps.root },
   );
   if (res.status !== 0) {
