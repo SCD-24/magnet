@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { createRequire } from 'node:module';
+import { clearTimeout, setTimeout } from 'node:timers';
 import { URL } from 'node:url';
 import { isEntry } from './is-entry.mjs';
 
@@ -94,6 +95,32 @@ async function settle(page) {
   }
 }
 
+function errorText(err) {
+  return String(err?.message ?? err);
+}
+
+async function measureOverflow(page, timeoutMs) {
+  let timer;
+  const expired = new Promise((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`overflow not measured within ${String(timeoutMs)}ms`)),
+      timeoutMs,
+    );
+  });
+  try {
+    const overflowPx = await Promise.race([
+      page.evaluate(
+        'Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)',
+      ),
+      expired,
+    ]);
+    if (!Number.isFinite(overflowPx)) throw new Error('overflow is not a finite number');
+    return overflowPx;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function saveScreenshot(page, url, viewport, outDir) {
   mkdirSync(outDir, { recursive: true });
   const file = path.join(outDir, `${slugOf(url)}-${viewport.name}.png`);
@@ -126,17 +153,15 @@ async function checkOne(browser, url, viewport, opts) {
       sample.finalUrl = page.url();
       await settle(page);
       sample.finalUrl = page.url();
-      sample.overflowPx = await page.evaluate(
-        'Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)',
-      );
+      sample.overflowPx = await measureOverflow(page, opts.timeoutMs);
     } catch (err) {
-      sample.failures.push(`check failed: ${err.message}`);
+      sample.failures.push(`check failed: ${errorText(err)}`);
     }
     if (opts.outDir) {
       try {
         sample.screenshot = await saveScreenshot(page, url, viewport, opts.outDir);
       } catch (err) {
-        sample.failures.push(`screenshot failed: ${err.message}`);
+        sample.failures.push(`screenshot failed: ${errorText(err)}`);
       }
     }
     return { ...sample, ...evaluateCheck(sample) };
