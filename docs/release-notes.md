@@ -3,6 +3,15 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 Entries are keyed by the change that introduced them, not by version tag (the only tag so far is `v0.1.0`).
 
+## `restore.sh` could miss a link or the version marker in a backup
+
+**Who:** Compose installs that restore backups with `deploy/backup/restore.sh`. **Action:** update the checkout before the next restore. Backups do not change.
+
+- The script could read a match in the member list as "not found". The longer the list, the more likely this was. An archive with a symbolic or hard link could then be restored instead of refused, and the check that a backup is not newer than the checkout could be skipped with the warning "this backup has no files/VERSION".
+- A good backup could also be refused with "the archive has no volumes" or "the archive has no TLS directory". Nothing was changed in that case; run the restore again with the updated script.
+- If you restored a backup you did not make yourself with an older script, list its members with `age -d -i KEY FILE | tar -tvf -` and look for links and devices.
+- `deploy/update.sh --rollback` runs the `restore.sh` of the release it goes back to, so a rollback to an older release still uses the old checks.
+
 ## Choose the provider first, then its model (follow-up of #291)
 
 **Who:** everyone who sets a model for a tier or for an agent. **Nothing to do.** Saved choices stay as they are.

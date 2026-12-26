@@ -172,7 +172,13 @@ types=$(age -d -i "$identity" "$snap" | tar -tvf -) || die "cannot decrypt or re
 names=$(age -d -i "$identity" "$snap" | tar -tf -) || die "cannot decrypt or read $file with that identity"
 [ -n "$names" ] || die "the archive is empty"
 
-if printf '%s\n' "$types" | grep -q -e '^[^-d]' -e ' -> ' -e ' link to '; then
+has_match() {
+  local text=$1 count
+  shift
+  count=$(printf '%s\n' "$text" | { grep -c "$@" || [ $? -eq 1 ]; }) || die "a check of the archive or of the volume list failed to run. No data was restored."
+  [ "$count" -gt 0 ]
+}
+if has_match "$types" -e '^[^-d]' -e ' -> ' -e ' link to '; then
   die "refusing the archive: it holds links, devices or other special members. Nothing was changed."
 fi
 vol_alt=$(IFS='|'; printf '%s' "${VOLUMES[*]} ${LIGHT_VOLUMES[*]} ${OPTIONAL_VOLUMES[*]}" | tr ' ' '|')
@@ -185,15 +191,15 @@ while IFS= read -r name; do
   fi
 done <<< "$names"
 [ "$(printf '%s\n' "$names" | grep -cx 'files/repo/\.env')" -eq 1 ] || die "the archive must hold exactly one .env; it was not made by backup.sh. Nothing was changed."
-printf '%s\n' "$names" | grep -Eq '^volumes/' || die "the archive has no volumes; it was not made by backup.sh. Nothing was changed."
-printf '%s\n' "$names" | grep -Eq '^files/tls(/|$)' || die "the archive has no TLS directory; it was not made by backup.sh. Nothing was changed."
+has_match "$names" -E '^volumes/' || die "the archive has no volumes; it was not made by backup.sh. Nothing was changed."
+has_match "$names" -E '^files/tls(/|$)' || die "the archive has no TLS directory; it was not made by backup.sh. Nothing was changed."
 members=(volumes files/tls)
 
 # files/VERSION: refuse a backup that is newer than this checkout, before anything is touched. It is read
 # from the archive like .env (tar -O to stdout, capped at 4 KiB) and never written to disk or the repo.
 # A directory entry (files/VERSION/) counts too: it would pass the allow-list below, skip the check and leave no marker.
 [ "$(printf '%s\n' "$names" | grep -Ecx 'files/VERSION/?')" -le 1 ] || die "the archive holds more than one files/VERSION. Nothing was changed."
-if printf '%s\n' "$names" | grep -Eqx 'files/VERSION/?'; then
+if has_match "$names" -Ex 'files/VERSION/?'; then
   marker=$(age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/VERSION | head -c 4096) || die "cannot read files/VERSION from the archive. Nothing was changed."
   marker_get() { printf '%s\n' "$marker" | sed -n "s/^$1=//p" | head -n 1; }
   b_format=$(marker_get magnet-backup-format)
@@ -213,7 +219,7 @@ else
   echo "restore: WARNING: this backup has no files/VERSION (made before the version marker). It cannot be checked against this checkout: make sure this checkout is the release that made the backup, or a newer one. Migrations only go forward." >&2
 fi
 has_vm=0
-if printf '%s\n' "$names" | grep -Eq '^files/repo/\.agent-vm-image(/|$)'; then
+if has_match "$names" -E '^files/repo/\.agent-vm-image(/|$)'; then
   has_vm=1
   members+=(files/repo/.agent-vm-image)
 fi
@@ -324,7 +330,7 @@ for v in "${VOLUMES[@]}"; do
   mounts+=(-v "$name:/restore/volumes/$v")
 done
 for v in "${LIGHT_VOLUMES[@]}" "${OPTIONAL_VOLUMES[@]}"; do
-  if printf '%s\n' "$names" | grep -Eq "^volumes/$v(/|\$)"; then
+  if has_match "$names" -E "^volumes/$v(/|\$)"; then
     name="${project}_${v}"
     docker volume create "$name" > /dev/null
     mounts+=(-v "$name:/restore/volumes/$v")
@@ -335,9 +341,9 @@ done
 # them: otherwise the restored database would sit next to an old object store and old computer state (#1097).
 if existing_volumes=$(docker volume ls -q); then
   for v in "${LIGHT_VOLUMES[@]}"; do
-    printf '%s\n' "$names" | grep -Eq "^volumes/$v(/|\$)" && continue
+    has_match "$names" -E "^volumes/$v(/|\$)" && continue
     name="${project}_${v}"
-    if printf '%s\n' "$existing_volumes" | grep -Fxq -- "$name"; then
+    if has_match "$existing_volumes" -Fx -- "$name"; then
       echo "restore: this backup has no $v but the volume $name exists on this host$([ "$force" -eq 0 ] || printf '; --force empties it')" >&2
       mounts+=(-v "$name:/restore/volumes/$v")
     fi
@@ -412,7 +418,8 @@ MSG
 # nothing. Information only: a restore never refuses an old backup.
 if command -v age-inspect > /dev/null; then
   inspected=$(age-inspect --json "$snap" 2> /dev/null) || inspected=
-  if printf '%s\n' "$inspected" | grep -Eq '"postquantum": *"no"'; then
+  classical='"postquantum": *"no"'
+  if [[ "$inspected" =~ $classical ]]; then
     echo "restore: NOTE: this backup was encrypted to a classical (not post-quantum) recipient. Whoever keeps a copy of it can decrypt it later with a quantum computer. See deploy/backup/README.md, \"Backups made before this change\"." >&2
   fi
 fi
