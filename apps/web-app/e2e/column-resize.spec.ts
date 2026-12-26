@@ -102,6 +102,30 @@ test('every panel tab stays inside the panel at its minimum width', async ({ pag
   expect(errors).toEqual([]);
 });
 
+test('an agent menu open across the divider stays above the handle', async ({ page }) => {
+  const errors = collectPageErrors(page);
+  await signIn(page);
+  await expectWidth(rail(page), RAIL_DEFAULT);
+  await rail(page)
+    .getByRole('button', { name: `@${AGENT_HANDLE}` })
+    .click({ button: 'right' });
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+
+  const handle = await edges(railHandle(page));
+  const box = await edges(menu);
+  const point = { x: (handle.left + handle.right) / 2, y: (box.top + box.bottom) / 2 };
+  expect(box.left).toBeLessThan(handle.left);
+  expect(box.right).toBeGreaterThan(handle.right);
+
+  const menuIsOnTop = await menu.evaluate(
+    (node, { x, y }) => node.contains(document.elementFromPoint(x, y)),
+    point,
+  );
+  expect(menuIsOnTop).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 test('the rail handle leaves the rail scrollbar free', async ({ page }) => {
   const errors = collectPageErrors(page);
   await signIn(page);
