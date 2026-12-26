@@ -31,7 +31,7 @@ const HOLD_LINE =
   /^(?:(?:on[- \t]+)?hold\b(?![ \t]+cleared\b|[ \t]+on[ \t]*(?:[,.!]|$))|do(?:[- \t]*not|n['’]?t)[- \t]*merge\b)/i;
 const CLEAR_LINE = /^(?:unhold|hold[ \t]+cleared|clear[ \t]+hold)$/i;
 const CLEAR_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
-const HEX_SHA = /^[0-9a-f]{7,40}$/i;
+const HEX_SHA = /^[0-9a-f]{40}$/i;
 
 export function verifyAgentLine(body) {
   const match = AGENT_LINE.exec((body ?? '').replace(/<!--[\s\S]*?-->/g, ''));
@@ -73,7 +73,7 @@ function hasActiveHold(view) {
 export function verifyMergeReadiness(view, expectedHead) {
   if (expectedHead !== undefined) {
     const head = String(view?.headRefOid ?? '');
-    if (!head.toLowerCase().startsWith(expectedHead.toLowerCase())) {
+    if (head.toLowerCase() !== expectedHead.toLowerCase()) {
       return {
         ok: false,
         message: `HEAD MOVED: expected ${expectedHead.slice(0, SHORT_SHA)}, PR head is ${head.slice(0, SHORT_SHA)}`,

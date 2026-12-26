@@ -279,7 +279,9 @@ describe('gate:verify', () => {
       expect(verifyMergeReadiness({ headRefOid: OTHER }, SHA).message).toBe(
         `HEAD MOVED: expected ${SHA.slice(0, 7)}, PR head is ${OTHER.slice(0, 7)}`,
       );
-      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA.slice(0, 12)).ok).toBe(true);
+      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA).ok).toBe(true);
+      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA.toUpperCase()).ok).toBe(true);
+      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA.slice(0, 12)).ok).toBe(false);
     });
 
     it.each<[number, string, boolean]>([
@@ -473,8 +475,10 @@ describe('gate:verify', () => {
       });
       vi.spyOn(console, 'log').mockImplementation(() => undefined);
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      expect(await verifyMain(['5', '--head', SHA.slice(0, 10)], { runner: okRunner })).toBe(0);
-      expect(await verifyMain(['5', '--head', OTHER.slice(0, 10)], { runner: okRunner })).toBe(1);
+      expect(await verifyMain(['5', '--head', SHA], { runner: okRunner })).toBe(0);
+      expect(await verifyMain(['5', '--head', SHA.toUpperCase()], { runner: okRunner })).toBe(0);
+      expect(await verifyMain(['5', '--head', OTHER], { runner: okRunner })).toBe(1);
+      expect(await verifyMain(['5', '--head', SHA.slice(0, 7)], { runner: okRunner })).toBe(2);
     });
   });
 });
