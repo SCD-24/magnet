@@ -8,6 +8,10 @@ import {
 } from 'react';
 import { SETTINGS_PAGES, type SettingsPageId, type SettingsRoute } from './settingsRoutes';
 import { searchSettings, type SettingsSearchEntry } from './settingsSearchIndex';
+import { MOBILE_QUERY } from '../chat/breakpoints';
+import { useMediaQuery } from '../chat/useMediaQuery';
+import { ColumnResizeHandle } from '../layout/ColumnResizeHandle';
+import { useSettingsSidebarColumn } from '../layout/useResizableColumns';
 
 export interface SettingsShellProps {
   pages: ReadonlyArray<SettingsPageId>;
@@ -207,8 +211,16 @@ function NavGroups(props: {
 export function SettingsShell(props: SettingsShellProps) {
   const { pages, current, onNavigate, onChat, children } = props;
   const { ref, fades } = useScrollingNav(current);
+  const mobile = useMediaQuery(MOBILE_QUERY);
+  const resizable = !mobile;
+  const columns = useSettingsSidebarColumn(resizable);
   return (
-    <div className="settings-shell">
+    <div
+      ref={columns.containerRef}
+      className="settings-shell"
+      style={columns.style}
+      data-resizing={columns.resizing ? 'true' : undefined}
+    >
       <div className="settings-shell-sidebar">
         <ShellSearch pages={pages} onNavigate={onNavigate} />
         <nav
@@ -224,6 +236,15 @@ export function SettingsShell(props: SettingsShellProps) {
           <NavGroups pages={pages} current={current} onNavigate={onNavigate} />
         </nav>
       </div>
+      {resizable && (
+        <ColumnResizeHandle
+          edge="left"
+          label="Resize settings sidebar"
+          offsetCssVar="--settings-sidebar-width"
+          onDragStateChange={columns.setResizing}
+          {...columns.sidebar}
+        />
+      )}
       <div className="settings-shell-page">{children}</div>
     </div>
   );

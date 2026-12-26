@@ -1,0 +1,74 @@
+.chat,
+.settings-shell {
+  position: relative;
+}
+
+.chat[data-resizing='true'],
+.settings-shell[data-resizing='true'] {
+  cursor: col-resize;
+  user-select: none;
+}
+
+.chat[data-resizing='true'] iframe,
+.chat[data-resizing='true'] canvas {
+  pointer-events: none;
+}
+
+.column-resizer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 10;
+  width: 9px;
+  cursor: col-resize;
+  touch-action: none;
+  background: transparent;
+}
+
+.column-resizer-left {
+  left: calc(var(--resizer-offset) - 4px);
+}
+
+.column-resizer-right {
+  right: calc(var(--resizer-offset) - 4px);
+}
+
+.column-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 4px;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--motion-fast);
+}
+
+.column-resizer:hover::after,
+.column-resizer[data-dragging='true']::after,
+.column-resizer:focus-visible::after {
+  background: var(--color-accent);
+}
+
+.column-resizer:focus-visible {
+  outline: var(--focus-width) solid var(--color-accent);
+  outline-offset: -2px;
+}
+
+@media (max-width: 1023px) {
+  .chat > .column-resizer {
+    display: none;
+  }
+}
+
+@media (max-width: 639px) {
+  .settings-shell > .column-resizer {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .column-resizer::after {
+    transition: none;
+  }
+}
