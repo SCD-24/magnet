@@ -9,6 +9,7 @@ import { isEntry } from './is-entry.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const ARGS_OFFSET = 2;
+const USAGE_EXIT = 2;
 
 const DOC_MAPPINGS = [
   { match: /^services\/platform-api\/src\//, docs: ['docs/reference/api.md'] },
@@ -141,6 +142,10 @@ function main(argv) {
   const diffIdx = argv.indexOf('--diff');
   if (diffIdx !== -1) {
     const base = argv[diffIdx + 1] ?? 'origin/main';
+    if (base.startsWith('-')) {
+      console.error('usage: node scripts/check-docs-drift.mjs [--diff [<base>]]');
+      return USAGE_EXIT;
+    }
     return diffSuggestions(base);
   }
   const problems = checkAllDocs();

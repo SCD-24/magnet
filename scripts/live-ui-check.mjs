@@ -16,6 +16,7 @@ const ARGS_OFFSET = 2;
 const DEFAULT_TIMEOUT_MS = 20_000;
 const HTTP_ERROR_FLOOR = 400;
 const USAGE_EXIT = 2;
+const MAX_ERROR_CHARS = 200;
 
 export function parseArgs(argv) {
   const urls = [];
@@ -41,17 +42,23 @@ export function parseArgs(argv) {
   return { urls, outDir, timeoutMs };
 }
 
+function quoteError(text) {
+  return JSON.stringify(text.slice(0, MAX_ERROR_CHARS));
+}
+
 export function evaluateCheck(sample) {
   const problems = [];
   if (sample.status === null || sample.status >= HTTP_ERROR_FLOOR) {
     problems.push(`HTTP ${String(sample.status ?? 'no-response')}`);
   }
   if (sample.pageErrors.length > 0) {
-    problems.push(`${String(sample.pageErrors.length)} pageerror(s): ${sample.pageErrors[0]}`);
+    problems.push(
+      `${String(sample.pageErrors.length)} pageerror(s): ${quoteError(sample.pageErrors[0])}`,
+    );
   }
   if (sample.consoleErrors.length > 0) {
     problems.push(
-      `${String(sample.consoleErrors.length)} console error(s): ${sample.consoleErrors[0]}`,
+      `${String(sample.consoleErrors.length)} console error(s): ${quoteError(sample.consoleErrors[0])}`,
     );
   }
   if (sample.overflowPx > 0) {
@@ -119,7 +126,7 @@ export async function runLiveUiCheck(argv) {
     return USAGE_EXIT;
   }
   const { chromium } = loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, chromiumSandbox: true });
   try {
     const results = [];
     for (const url of opts.urls) {

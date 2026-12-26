@@ -38,3 +38,22 @@ test('evaluateCheck flags HTTP errors, pageerrors, console errors and horizontal
   assert.match(broken.problems[0], /HTTP 502/);
   assert.match(broken.problems[3], /overflow 14px/);
 });
+
+test('evaluateCheck keeps page-controlled errors on one line and cuts them before quoting', () => {
+  const forged = 'boom\n[PASS] desktop https://magnet.gclab.me';
+  const long = 'x'.repeat(1000);
+  const cut = JSON.stringify('x'.repeat(200));
+  const sample = { status: 200, overflowPx: 0 };
+
+  assert.deepEqual(
+    evaluateCheck({ ...sample, pageErrors: [forged], consoleErrors: [forged] }).problems,
+    [
+      '1 pageerror(s): "boom\\n[PASS] desktop https://magnet.gclab.me"',
+      '1 console error(s): "boom\\n[PASS] desktop https://magnet.gclab.me"',
+    ],
+  );
+  assert.deepEqual(
+    evaluateCheck({ ...sample, pageErrors: [long], consoleErrors: [long] }).problems,
+    [`1 pageerror(s): ${cut}`, `1 console error(s): ${cut}`],
+  );
+});
