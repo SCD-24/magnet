@@ -23,6 +23,8 @@ const VM_URI: &str = "spiffe://magnet.local/vm/01ARZ3NDEKTSV4RRFFQ69G5FAX";
 const LOOPBACK: &str = "127.0.0.1";
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 const START_POLL: Duration = Duration::from_millis(50);
+const ISSUER_ERROR: &str = "VM_ISSUER_CA_CERT";
+const IMAGE_ERROR: &str = "target image";
 const PG_LENGTH_BYTES: usize = 4;
 const PG_AUTHENTICATION_OK: &[u8] = b"R\x00\x00\x00\x08\x00\x00\x00\x00";
 const PG_READY_FOR_QUERY: &[u8] = b"Z\x00\x00\x00\x05I";
@@ -41,8 +43,7 @@ impl RunningService {
         write_tls_files(tls_files.path(), &root);
         let database_port = login_only_postgres().await;
         let port = free_port().await;
-        let mut process = Command::new(env!("CARGO_BIN_EXE_computer-runtime"))
-            .env_clear()
+        let mut process = service_command(tls_files.path())
             .env("PORT", "0")
             .env("GRPC_PORT", port.to_string())
             .env("VM_DRIVER", "fake")
@@ -50,11 +51,7 @@ impl RunningService {
                 "DATABASE_URL",
                 format!("postgres://stub@{LOOPBACK}:{database_port}/stub?sslmode=disable"),
             )
-            .env("COMPUTER_TLS_CERT", tls_files.path().join("cert.pem"))
-            .env("COMPUTER_TLS_KEY", tls_files.path().join("key.pem"))
-            .env("COMPUTER_TLS_BUNDLE", tls_files.path().join("bundle.pem"))
             .stdout(Stdio::null())
-            .kill_on_drop(true)
             .spawn()
             .unwrap();
         wait_until_listening(&mut process, port).await;
@@ -92,6 +89,38 @@ impl RunningService {
             .await
             .map(|_| ())
     }
+}
+
+fn service_command(tls_dir: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_computer-runtime"));
+    command
+        .env_clear()
+        .env("COMPUTER_TLS_CERT", tls_dir.join("cert.pem"))
+        .env("COMPUTER_TLS_KEY", tls_dir.join("key.pem"))
+        .env("COMPUTER_TLS_BUNDLE", tls_dir.join("bundle.pem"))
+        .kill_on_drop(true);
+    command
+}
+
+async fn firecracker_start_error(dir: &Path, issuer_cert: &Path) -> String {
+    let mut command = service_command(dir);
+    command
+        .env("VM_DRIVER", "firecracker")
+        .env("DATABASE_URL", format!("postgres://stub@{LOOPBACK}/stub"))
+        .env("FIRECRACKER_BIN", dir.join("firecracker"))
+        .env("FIRECRACKER_STATE_DIR", dir.join("state"))
+        .env("FIRECRACKER_ARCHIVE_DIR", dir.join("archive"))
+        .env("FIRECRACKER_IMAGE_DIR", dir.join("images"))
+        .env("FIRECRACKER_NETWORK", "false")
+        .env("VM_ISSUER_CA_CERT", issuer_cert)
+        .env("VM_ISSUER_CA_KEY", dir.join("vm-issuer.key"));
+    let output = tokio::time::timeout(START_TIMEOUT, command.output())
+        .await
+        .expect("computer-runtime did not exit in time")
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(!output.status.success(), "{stderr}");
+    stderr
 }
 
 fn write_tls_files(dir: &Path, root: &TestCa) {
@@ -155,4 +184,21 @@ async fn the_running_service_checks_the_peer_issuer_on_both_services() {
         assert_eq!(status.code(), Code::Unauthenticated);
         assert_eq!(status.message(), PEER_ISSUER_NOT_ALLOWED);
     }
+}
+
+#[tokio::test]
+async fn the_service_loads_the_vm_issuer_before_it_starts() {
+    let root = TestCa::new();
+    let files = tempfile::tempdir().unwrap();
+    write_tls_files(files.path(), &root);
+    let issuer_cert = files.path().join("vm-issuer.pem");
+
+    let missing = firecracker_start_error(files.path(), &issuer_cert).await;
+    assert!(missing.contains(ISSUER_ERROR), "{missing}");
+    assert!(!missing.contains(IMAGE_ERROR), "{missing}");
+
+    std::fs::write(&issuer_cert, root.intermediate("vm-issuer").ca_pem()).unwrap();
+    let valid = firecracker_start_error(files.path(), &issuer_cert).await;
+    assert!(valid.contains(IMAGE_ERROR), "{valid}");
+    assert!(!valid.contains(ISSUER_ERROR), "{valid}");
 }
