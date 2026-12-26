@@ -12,7 +12,7 @@ const OFF_DONE =
 const STEP_UP_TEXT = "Confirm it's you to turn this on.";
 const STEP_UP_FAILED_TEXT = "Could not confirm it's you. Try again.";
 const HELP =
-  'Lets an agent run commands that ask for this secret in routines, where nobody approves each use. While a command\'s window is open (up to 10 minutes), anything running as that agent on its computer can use the secret, not only that command. Each command that uses it is logged. Turning this on needs you to confirm it is you. Turning it off stops new commands; one already open can last up to 10 minutes. An agent with its own computer has the secret all the time, with this on or off, unless "Ask me each time" is on.';
+  'Lets an agent run commands that ask for this secret in routines, where nobody approves each use. While a command\'s window is open (up to 10 minutes), anything running as that agent on its computer can use the secret, not only that command. Each command that uses it is logged. Turning this on needs you to confirm it is you. Turning it off stops new commands; one already open can last up to 10 minutes. An agent with its own computer has the secret all the time, with this on or off, unless "Ask me each time" is on. That use is not listed under Activity.';
 const ASKING_HELP = 'Turn off "Ask me each time" first: a run with nobody there cannot be asked.';
 
 const needsStepUp = (error: unknown): boolean =>

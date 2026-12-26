@@ -176,7 +176,7 @@ describe('SecretAllowUnattended', () => {
     expect(help).toHaveTextContent('Turning it off stops new commands');
     expect(help).not.toHaveTextContent('stops new uses');
     expect(help).toHaveTextContent(
-      'An agent with its own computer has the secret all the time, with this on or off, unless "Ask me each time" is on.',
+      'An agent with its own computer has the secret all the time, with this on or off, unless "Ask me each time" is on. That use is not listed under Activity.',
     );
   });
 

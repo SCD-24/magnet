@@ -125,7 +125,9 @@ describe('SecretUnattendedLog', () => {
     setup(ROW, [{ rows: [], next: null }]);
     await open();
     expect(
-      screen.getByText('No activity yet. Routines have not used this secret.'),
+      screen.getByText(
+        "No activity yet. No routine has run a command that asks for this secret. Use on an agent's own computer is not listed.",
+      ),
     ).toBeInTheDocument();
   });
 
