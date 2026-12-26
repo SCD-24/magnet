@@ -84,7 +84,7 @@ export async function handleKeepAwakeCheck(deps: RoutingDeps, row: EventRow): Pr
     requestedBy: REQUESTED_BY,
     hop: 0,
     correlationId: null,
-    run: { root: row.id },
+    run: { parentTaskId: check.task_id },
     input: { threadId, mode: 'normal', unattended: true, userText: keepAwakeUserText(check) },
   });
 }
