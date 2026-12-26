@@ -13,6 +13,9 @@ const ARGV_START = 2;
 
 const RELEASE_RE = /^v[0-9]/;
 
+const PUSHED_TAG_TRIES = 6;
+const FIRST_WAIT_MS = 1000;
+
 export function parseTags(list) {
   if (list.length === 0) throw new Error('no tags given (use --tag TAG, once per tag)');
   for (const tag of list) {
@@ -145,14 +148,41 @@ function assertReleasesFree(merged, tags) {
   }
 }
 
+const inspectRaw = (reference) =>
+  execFileSync('docker', ['buildx', 'imagetools', 'inspect', reference, '--raw'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+export function readPushedTag(reference, inspect = inspectRaw, wait = sleep) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return inspect(reference);
+    } catch (error) {
+      const stderr = String(error.stderr ?? '').trim();
+      if (!isAbsentAnswer(stderr, reference)) {
+        throw new Error(`cannot read ${reference} after the push: ${stderr || error.message}`, {
+          cause: error,
+        });
+      }
+      if (attempt === PUSHED_TAG_TRIES) {
+        throw new Error(`${reference} is still not found after ${attempt} tries`, { cause: error });
+      }
+    }
+    const ms = FIRST_WAIT_MS * 2 ** (attempt - 1);
+    console.log(`merge-images: ${reference} is not visible yet, next try in ${ms} ms`);
+    wait(ms);
+  }
+}
+
 function mergeImage(repository, digests, tags, platforms) {
   const sources = digests.map((digest) => `${repository}@${digest}`);
   const tagArgs = tags.flatMap((tag) => ['--tag', `${repository}:${tag}`]);
   docker('buildx', 'imagetools', 'create', ...tagArgs, ...sources);
   for (const tag of tags) {
-    const have = indexPlatforms(
-      docker('buildx', 'imagetools', 'inspect', `${repository}:${tag}`, '--raw'),
-    );
+    const have = indexPlatforms(readPushedTag(`${repository}:${tag}`));
     const missing = platforms.filter((p) => !have.includes(p));
     if (missing.length > 0)
       throw new Error(`${repository}:${tag} lacks ${missing.join(', ')} after the merge`);
