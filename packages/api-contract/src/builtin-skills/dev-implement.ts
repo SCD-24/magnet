@@ -87,6 +87,9 @@ const BUILD: readonly string[] = [
     'instead of cloning whole payloads, and keep heavy new UI routes code-split.',
   '     * Fix root causes instead of scattering per-file lint or compiler suppressions; if a ' +
     'repository rule is miscalibrated, report it instead of silencing it file by file.',
+  '     * Keep declared docs and READMEs current in the same task when changing behaviour, ' +
+    'endpoints, schema, config or flags; if a matching doc file was left out of the task, ' +
+    'block (step 13) so the lead adds it.',
 ];
 
 const CHECK: readonly string[] = [

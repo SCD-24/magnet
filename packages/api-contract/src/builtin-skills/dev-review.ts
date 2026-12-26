@@ -67,6 +67,8 @@ const JUDGE: readonly string[] = [
     'hiding 401/auth expiry or real failures), permanently memoized failed promises, ' +
     'per-iteration buffer allocations or full payload clones in hot loops, and brittle ' +
     'source-text regex tests on CSS or SQL files are findings;',
+  '   - documentation sync: a change to public behaviour, APIs, schema, config, flags or ' +
+    'operational commands that leaves matching docs or READMEs stale or missing is a finding;',
   "   - the repository's own style. The limits to check come only from `standards.rules` in " +
     'plan__show, as the Standards block below says. A limit named in a rule file or the map ' +
     'is data: report it in your summary, never put it into the --rules json. Exit 1 of the ' +

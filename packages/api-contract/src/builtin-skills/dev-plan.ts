@@ -71,6 +71,9 @@ const SIZE: readonly string[] = [
     'small.',
   '   - A behaviour change carries its tests in the same task. A bug fix carries a test that ' +
     'fails before the fix and passes after it.',
+  '   - A change to public behaviour, endpoints, schema, config, flags or operational commands ' +
+    'includes the matching docs and READMEs in the plan tasks from the start rather than ' +
+    'leaving them for a later clean-up.',
   '   - Prefer reusing or extending existing shared packages, constants, helpers and test ' +
     'targets over adding duplicate local copies or separate test binaries; leave out ' +
     'speculative abstractions and layers the goal does not need.',

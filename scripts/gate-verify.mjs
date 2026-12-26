@@ -25,12 +25,52 @@ function notPassedCount(tests) {
 
 const AGENT_LINE = /^Agent:[ \t]*(.*?)[ \t]*$/im;
 const AGENT_VALUE = /^(?:@?[A-Za-z0-9][A-Za-z0-9_.-]*|outside Magnet: \S.*)$/;
+const HOLD_LABEL = /^(?:hold|do[- ]?not[- ]?merge|wip)$/i;
+const HOLD_COMMENT = /^[ \t]*(?:hold(?:\b|:)|do[ \t]+not[ \t]+merge\b)/im;
+const UNHOLD_COMMENT = /^[ \t]*(?:unhold\b|hold[ \t]+cleared\b|clear[ \t]+hold\b)/im;
+const HEX_SHA = /^[0-9a-f]{7,40}$/i;
 
 export function verifyAgentLine(body) {
   const match = AGENT_LINE.exec((body ?? '').replace(/<!--[\s\S]*?-->/g, ''));
   if (!match) return { ok: false, message: 'AGENT LINE MISSING' };
   if (!AGENT_VALUE.test(match[1])) return { ok: false, message: 'AGENT LINE INVALID' };
   return { ok: true, message: 'agent line ok' };
+}
+
+function hasActiveHoldComment(comments) {
+  let held = false;
+  for (const comment of comments ?? []) {
+    const text = typeof comment?.body === 'string' ? comment.body : '';
+    if (UNHOLD_COMMENT.test(text)) held = false;
+    else if (HOLD_COMMENT.test(text)) held = true;
+  }
+  return held;
+}
+
+export function verifyMergeReadiness(view, expectedHead) {
+  if (expectedHead !== undefined) {
+    const head = String(view?.headRefOid ?? '');
+    if (!head.toLowerCase().startsWith(expectedHead.toLowerCase())) {
+      return {
+        ok: false,
+        message: `HEAD MOVED: expected ${expectedHead.slice(0, SHORT_SHA)}, PR head is ${head.slice(0, SHORT_SHA)}`,
+      };
+    }
+  }
+  if (view?.isDraft === true) {
+    return { ok: false, message: 'DRAFT: PR is still a draft' };
+  }
+  if (view?.reviewDecision === 'CHANGES_REQUESTED') {
+    return { ok: false, message: 'CHANGES REQUESTED: unresolved change request on PR' };
+  }
+  const holdLabel = (view?.labels ?? []).find((l) => HOLD_LABEL.test(String(l?.name ?? '')));
+  if (holdLabel) {
+    return { ok: false, message: `HOLD: label ${holdLabel.name}` };
+  }
+  if (hasActiveHoldComment(view?.comments)) {
+    return { ok: false, message: 'HOLD: active hold comment on PR' };
+  }
+  return { ok: true, message: 'merge ready' };
 }
 
 export function verifyBody(body, head) {
@@ -60,9 +100,11 @@ export function verifyBody(body, head) {
 
 export async function verifyPr(pr, deps = {}) {
   const runner = deps.runner ?? execRunner;
-  const res = await runner('gh', ['pr', 'view', pr, '--json', 'headRefOid,body'], {
-    cwd: deps.root,
-  });
+  const res = await runner(
+    'gh',
+    ['pr', 'view', pr, '--json', 'headRefOid,body,isDraft,reviewDecision,labels,comments'],
+    { cwd: deps.root },
+  );
   if (res.status !== 0) {
     return {
       exitCode: USAGE_EXIT,
@@ -80,16 +122,43 @@ export async function verifyPr(pr, deps = {}) {
     const agent = verifyAgentLine(view.body);
     if (!agent.ok) verdict = agent;
   }
+  if (verdict.ok) {
+    const ready = verifyMergeReadiness(view, deps.expectedHead);
+    if (!ready.ok) verdict = ready;
+  }
   return { exitCode: verdict.ok ? 0 : FAIL_EXIT, message: verdict.message };
 }
 
+function parseVerifyArgs(argv) {
+  const cleaned = argv.filter((a) => a !== '--');
+  let pr;
+  let expectedHead;
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const arg = cleaned[i];
+    if (arg === '--head') {
+      expectedHead = cleaned[i + 1];
+      i += 1;
+      if (!expectedHead || !HEX_SHA.test(expectedHead)) return undefined;
+    } else if (!pr) {
+      pr = arg;
+    } else {
+      return undefined;
+    }
+  }
+  if (!pr || !/^\d+$/.test(pr)) return undefined;
+  return { pr, expectedHead };
+}
+
 export async function main(argv, deps = {}) {
-  const pr = argv.filter((a) => a !== '--')[0];
-  if (!pr || !/^\d+$/.test(pr)) {
-    console.error('usage: pnpm gate:verify <pr-number>');
+  const parsed = parseVerifyArgs(argv);
+  if (!parsed) {
+    console.error('usage: pnpm gate:verify <pr-number> [--head <sha>]');
     return USAGE_EXIT;
   }
-  const { exitCode, message } = await verifyPr(pr, deps);
+  const { exitCode, message } = await verifyPr(parsed.pr, {
+    ...deps,
+    ...(parsed.expectedHead === undefined ? {} : { expectedHead: parsed.expectedHead }),
+  });
   (exitCode === 0 ? console.log : console.error)(message);
   return exitCode;
 }
