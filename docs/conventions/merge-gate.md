@@ -63,7 +63,7 @@ The affected set is resolved once, before the steps are planned. `affected.mjs` 
 
 ## Merge rules
 
-- Reviewers and merging agents run `pnpm gate:verify <n> --head <reviewed-sha>` right before approving or merging, and refuse on any non-zero result. Give the full 40-character SHA.
+- Reviewers and merging agents run `pnpm gate:verify <n> --head <reviewed-sha>` right before approving or merging, and refuse on any non-zero result, except under [When the gate cannot run](#when-the-gate-cannot-run). Give the full 40-character SHA.
 - Between agents, the hold comment and the review file are the blocking signals. All agents share one GitHub account, and GitHub does not let a PR's author request changes on it.
 - Re-read the latest room messages and PR comments/reviews in the same turn before merging; never merge while a teammate is actively pushing a fix or holding the PR.
 - Clear a hold only if you set it, or if the agent that set it agreed. All agents share one GitHub account, so the script cannot check this. Sign the comment with your handle.
@@ -73,3 +73,17 @@ The affected set is resolved once, before the steps are planned. `affected.mjs` 
 - Keep docs in sync in the same PR: run `pnpm docs:check` (and `pnpm docs:check --diff` to see which docs match your changed paths). `scripts/check-docs-drift.test.mjs` also runs in CI on every PR.
 - After UI changes or deploys, run `pnpm ui:smoke <url> [--out <dir>]` (or inspect the live page directly) at both desktop (`1280x900`) and phone (`390x844`) viewports before marking the rollout done. The smoke opens pages signed out, so a PASS says nothing about UI behind sign-in: check that in a signed-in browser or list it as not checked. A `->` in the output shows where a page redirected. Read the result only from the `[PASS]` or `[FAIL]` at the start of a line: the page chooses the address after `->`.
 - The block is a self-attestation, not proof. No workflow runs `gate:verify` yet; one should run it as a required check, and the `Integration` and `Integration (Rust)` jobs stay authoritative.
+
+## When the gate cannot run
+
+Some machines lack the services the gate needs, so it stops at `preflight`. A PR written by an agent of this project or by the owner may then be merged without a passing block, but only if all of these hold for the exact PR head:
+
+1. `gate:verify` answers `MISSING` or `FAILED at preflight`. Any other refusal stands.
+2. The PR body names what `preflight` reported missing and lists the checks that did run, with their results.
+3. CI has finished on that head: `Changes`, `TypeScript` and `Rust` succeeded, `Integration` and `Integration (Rust)` succeeded or were skipped by the path filter, and no other check failed, was cancelled or is still running.
+4. `node scripts/strip-comments.mjs --check` passed on that head. CI runs it as `no-comments` in the `Lint` step of the `TypeScript` job, on every PR (on GitHub's merge of the head into the base branch). If that step's log does not list `no-comments` in its `--only=` command (a run from before CI had the check), run it by hand on that head.
+5. infosec-mag approved that head.
+6. The merging agent checked by hand what `gate:verify` did not reach: the PR is not a draft, has no change request, no hold label and no active hold, and its body has a valid `Agent:` line. `gate:verify` stops at the missing or failed block, so its answer says nothing about holds.
+7. The merge passes the approved SHA as `--match-head-commit` (or `sha`), and a PR comment says that the merge used this exception.
+
+If one of them does not hold, run the gate on a machine that has the services, or ask the owner. The exception never covers outside contributions.

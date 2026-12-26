@@ -72,7 +72,7 @@ jobs:
 
       # Same step list as `pnpm gate` (scripts/lint.mjs); rustfmt and clippy run in the rust job.
       - name: Lint
-        run: pnpm lint --only=prettier,eslint,web-app,buf
+        run: pnpm lint --only=prettier,no-comments,eslint,web-app,buf
 
       - name: Typecheck
         run: pnpm typecheck

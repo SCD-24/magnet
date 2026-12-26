@@ -86,6 +86,22 @@ describe('ci.yml scopes a pull request to its own changes', () => {
   });
 });
 
+describe('ci.yml runs the no-comments check on every pull request', () => {
+  const job = ci.jobs['typescript'];
+  const lint = job?.steps?.find((s) => s.name === 'Lint');
+
+  it('lists no-comments in the Lint step', () => {
+    const only = /^pnpm lint --only=(\S+)$/.exec(lint?.run ?? '')?.[1];
+    expect(only?.split(',')).toContain('no-comments');
+  });
+
+  it('has no path filter on the job, the step or the workflow', () => {
+    expect(job).not.toHaveProperty('if');
+    expect(lint).not.toHaveProperty('if');
+    expect(ci.on.pull_request ?? {}).toEqual({});
+  });
+});
+
 describe('web-e2e.yml runs Playwright only for changes that reach the web app', () => {
   const changes = webE2e.jobs['changes'];
   const filterStep = changes?.steps?.find((s) => s.uses?.startsWith('dorny/paths-filter@'));
