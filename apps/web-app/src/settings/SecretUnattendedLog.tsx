@@ -8,7 +8,8 @@ type Props = Pick<RowProps, 'row' | 'secrets'>;
 type Phase = 'closed' | 'loading' | 'ready' | 'failed';
 
 const LOAD_ERROR = 'Could not load activity.';
-const EMPTY = 'No activity yet. Routines have not used this secret.';
+const EMPTY =
+  "No activity yet. No routine has run a command that asks for this secret. Use on an agent's own computer is not listed.";
 const HASH_HELP = 'Each code stands for one command. The command text is not stored here.';
 
 export function whenText(at: string, now: Date = new Date()): string {

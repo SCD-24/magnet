@@ -692,6 +692,11 @@
   line-height: 1.45;
 }
 
+.secret-card .secret-toggle-help {
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
 .secret-card-actions {
   margin-top: auto;
   padding-top: var(--space-3);
