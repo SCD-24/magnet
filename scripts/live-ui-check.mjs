@@ -18,6 +18,8 @@ const HTTP_ERROR_FLOOR = 400;
 const USAGE_EXIT = 2;
 const MAX_ERROR_CHARS = 200;
 const SETTLE_TIMEOUT_MS = 5_000;
+const UNICODE_ESCAPE_DIGITS = 4;
+const HEX_RADIX = 16;
 
 export function parseArgs(argv) {
   const urls = [];
@@ -44,7 +46,10 @@ export function parseArgs(argv) {
 }
 
 function quoteError(text) {
-  return JSON.stringify(text.slice(0, MAX_ERROR_CHARS));
+  return JSON.stringify(text.slice(0, MAX_ERROR_CHARS)).replace(
+    /[^\x20-\x7e]/g,
+    (ch) => `\\u${ch.charCodeAt(0).toString(HEX_RADIX).padStart(UNICODE_ESCAPE_DIGITS, '0')}`,
+  );
 }
 
 export function evaluateCheck(sample) {

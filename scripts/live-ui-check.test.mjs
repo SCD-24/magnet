@@ -63,6 +63,22 @@ test('evaluateCheck keeps page-controlled errors on one line and cuts them befor
   );
 });
 
+test('evaluateCheck prints page-controlled errors in ASCII and keeps the original text', () => {
+  const original = 'a\u2028b\u009bc\u202ed\u{1f6d1}e';
+  const { problems } = evaluateCheck({
+    status: 200,
+    overflowPx: 0,
+    failures: [original],
+    pageErrors: [original],
+    consoleErrors: [original],
+  });
+  assert.equal(problems.length, 3);
+  for (const problem of problems) {
+    assert.match(problem, /^[ -~]+$/);
+    assert.equal(JSON.parse(problem.slice(problem.indexOf('"'))), original);
+  }
+});
+
 function fakeBrowser(pages) {
   const state = { closed: false, shots: 0 };
   const newPage = async () => {
