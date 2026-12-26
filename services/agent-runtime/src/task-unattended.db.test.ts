@@ -207,6 +207,45 @@ describe.skipIf(!DATABASE_URL)('runtime.task.unattended (postgres)', () => {
     TIMEOUT_MS,
   );
 
+  const checkFrom = async (parent: string): Promise<string> => {
+    const payload = {
+      ...{ vm_id: ulid(), agent_id: agentId, name: 'sync', check_at: 1_800_000_000 },
+      task_id: parent,
+    };
+    const row = { ...rowOf(), payload };
+    await handleKeepAwakeCheck(deps, row);
+    return withUserContext(runtime, userId, async (c) => {
+      const res = await c.query<{ id: string }>(
+        'SELECT id FROM runtime.task WHERE source_event_id = $1 AND owner_agent_id = $2',
+        [row.id, agentId],
+      );
+      return res.rows[0]?.id ?? '';
+    });
+  };
+
+  it(
+    'a keep-awake check of a routine run stores the routine as its origin, and so does the next check',
+    async () => {
+      const parent = await routineTask();
+      const routine = await routineOf(parent);
+      expect(routine).toBeDefined();
+      const check = await checkFrom(parent);
+      expect(await originOfTask(check)).toBe(routine);
+      expect(await originOfTask(await checkFrom(check))).toBe(routine);
+    },
+    TIMEOUT_MS,
+  );
+
+  it(
+    'a keep-awake check of a task with no routine stores no origin and stays unattended',
+    async () => {
+      const check = await checkFrom(await taskWith(false));
+      expect(await originOfTask(check)).toBeNull();
+      expect(await unattendedOfTask(check)).toBe(true);
+    },
+    TIMEOUT_MS,
+  );
+
   const wakeFrom = async (senderTaskId: string): Promise<boolean | undefined> => {
     const row = rowOf();
     const wake: AgentWake = {
