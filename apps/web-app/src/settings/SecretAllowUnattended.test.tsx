@@ -155,7 +155,9 @@ describe('SecretAllowUnattended', () => {
     setup(ROW);
     const note = screen.getByText(OWN_COMPUTER_NOTE);
     expect(note).not.toHaveClass('visually-hidden');
-    expect(note).toHaveTextContent('in routines too');
+    expect(note).toHaveTextContent(
+      'Those allowed this secret have it all the time, in routines too.',
+    );
     expect(note).toHaveTextContent('To stop that, turn on "Ask me each time".');
     expect(screen.getByRole('switch')).toHaveAccessibleDescription(OWN_COMPUTER_NOTE);
   });
@@ -166,6 +168,16 @@ describe('SecretAllowUnattended', () => {
   ])('shows no own-computer note while %s', (_state, row) => {
     setup(row);
     expect(screen.queryByText(OWN_COMPUTER_NOTE)).toBeNull();
+  });
+
+  it('says in the help that off stops only new commands, not an agent with its own computer', () => {
+    setup(ON);
+    const help = screen.getByText(/Lets an agent run commands that ask for this secret/);
+    expect(help).toHaveTextContent('Turning it off stops new commands');
+    expect(help).not.toHaveTextContent('stops new uses');
+    expect(help).toHaveTextContent(
+      'An agent with its own computer has the secret all the time, with this on or off, unless "Ask me each time" is on.',
+    );
   });
 
   it('says after turning off that an agent with its own computer still has the secret', async () => {
