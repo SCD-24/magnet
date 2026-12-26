@@ -11,7 +11,7 @@ use guard_proto::guard::v1::key_distribution_client::KeyDistributionClient;
 use guard_proto::guard::v1::key_distribution_server::KeyDistributionServer;
 use guard_proto::guard::v1::KeySet;
 use service_kit::mtls::MtlsConfig;
-use service_kit::test_certs::{TestCa, TEST_DNS_NAME};
+use service_kit::test_certs::{TestCa, TestSvid, TEST_DNS_NAME};
 use token_verify::keys::{KeyPublisher, KeyState};
 use tokio_stream::wrappers::TcpListenerStream;
 use tonic::transport::{Channel, Endpoint};
@@ -56,8 +56,7 @@ impl Served {
         }
     }
 
-    fn channel(&self, issuer: &TestCa, uri: &str) -> Channel {
-        let svid = issuer.issue(uri);
+    fn channel(&self, svid: TestSvid) -> Channel {
         let tls = MtlsConfig::from_pems(svid.cert_pem, svid.key_pem, self.root.ca_pem());
         Endpoint::from_shared(format!("https://{TEST_DNS_NAME}:{}", self.port))
             .unwrap()
@@ -67,7 +66,11 @@ impl Served {
     }
 
     async fn answers(&self, issuer: &TestCa, uri: &str) -> [Result<(), Status>; 2] {
-        let channel = self.channel(issuer, uri);
+        self.answers_to(issuer.issue(uri)).await
+    }
+
+    async fn answers_to(&self, svid: TestSvid) -> [Result<(), Status>; 2] {
+        let channel = self.channel(svid);
         let request = GetSharedComputerRequest {
             user_id: USER.to_owned(),
         };
@@ -101,6 +104,16 @@ async fn a_vm_from_the_vm_issuer_reaches_the_workload_checks() {
 async fn a_vm_from_the_service_root_is_refused_by_both_services() {
     let served = Served::start().await;
     assert_issuer_refused(served.answers(&served.root, VM_URI).await, "root");
+}
+
+#[tokio::test]
+async fn a_root_signed_leaf_with_the_vm_issuer_appended_is_refused_by_both_services() {
+    let served = Served::start().await;
+    for uri in [VM_URI, API_URI] {
+        let mut svid = served.root.issue(uri);
+        svid.cert_pem.push_str(&served.vm_issuer.ca_pem());
+        assert_issuer_refused(served.answers_to(svid).await, uri);
+    }
 }
 
 #[tokio::test]

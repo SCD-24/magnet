@@ -406,9 +406,9 @@ A refused call is `UNAUTHENTICATED` (`peer_issuer_not_allowed`), logged with the
 the reason. An accepted call still goes through the workload checks of its RPC.
 
 The service refuses to start when `VM_ISSUER_CA_CERT` is unreadable or not a CA certificate, or when
-that CA also issued `COMPUTER_TLS_CERT`. The file is read once, at start: restart the service after
-replacing the issuer. A VM restored with a leaf from the old issuer cannot sync `/shared` until its
-next cold boot.
+that CA also issued `COMPUTER_TLS_CERT`. The file is read once, at start. When replacing the issuer,
+keep its subject name or replace the root, and restart computer-runtime. A VM restored with a leaf
+from the old issuer cannot sync `/shared` until its next cold boot.
 
 ## Shared-file RPCs (agent writes)
 
