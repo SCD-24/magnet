@@ -1,8 +1,10 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { expectNoViolations, signIn } from './support/a11y';
 import { MOCK_URL } from './support/visual';
 
 const PHONE = { width: 375, height: 812 };
+const DESKTOP = { width: 1280, height: 800 };
+const FULLY_VISIBLE = 0.99;
 const TOUCH_TARGET = 44;
 const PIXEL_SLACK = 1;
 const WARNING_GAP = 8;
@@ -31,6 +33,11 @@ async function openDecisions(page: Page): Promise<string[]> {
   await expect(field(page, 'Balanced tier')).toHaveValue('Not set');
   await expect(page.getByText('Loading models…')).toHaveCount(0);
   return writes;
+}
+
+async function seedLongCatalogue(request: APIRequestContext): Promise<void> {
+  const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { models: 'large' } });
+  expect(seeded.ok()).toBe(true);
 }
 
 async function boxOf(locator: Locator) {
@@ -78,8 +85,7 @@ test('Tab and Escape leave a search without changing the choice', async ({ page 
 });
 
 test('arrow keys keep the active option in view', async ({ page, request }) => {
-  const seeded = await request.post(`${MOCK_URL}/__mock/seed`, { data: { models: 'large' } });
-  expect(seeded.ok()).toBe(true);
+  await seedLongCatalogue(request);
   await openDecisions(page);
   await field(page, 'Balanced tier').click();
   await page.keyboard.press('End');
@@ -88,9 +94,26 @@ test('arrow keys keep the active option in view', async ({ page, request }) => {
   await expect(active).toHaveCount(1);
   const overflow = await options.evaluate((el) => el.scrollHeight - el.clientHeight);
   expect(overflow).toBeGreaterThan(0);
+  expect(await options.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
   const [row, box] = [await boxOf(active), await boxOf(options)];
   expect(row.y).toBeGreaterThanOrEqual(box.y - PIXEL_SLACK);
   expect(row.y + row.height).toBeLessThanOrEqual(box.y + box.height + PIXEL_SLACK);
+});
+
+test('a list opened at the bottom of the window scrolls into view', async ({ page, request }) => {
+  await page.setViewportSize(DESKTOP);
+  await seedLongCatalogue(request);
+  await openDecisions(page);
+  const deep = field(page, 'Deep tier');
+  await deep.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+  const before = await boxOf(deep);
+  await deep.click();
+  const options = list(page, 'Deep tier');
+  await expect(options).toBeInViewport({ ratio: FULLY_VISIBLE });
+  const { height } = await boxOf(options);
+  expect(before.y + before.height + height).toBeGreaterThan(DESKTOP.height);
+  await page.keyboard.press('End');
+  await expect(options.locator('[data-active]')).toBeInViewport({ ratio: FULLY_VISIBLE });
 });
 
 test('the open list fits a phone and has touch-sized rows', async ({ page }) => {
