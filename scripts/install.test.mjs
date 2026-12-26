@@ -1032,10 +1032,79 @@ describe('deploy/compose/proxy.yml wiring (static)', () => {
   });
 });
 
+describe('deploy/acceptance.sh sign-up check with a fake curl', () => {
+  const DOM = 'magnet.test';
+  const fakeCurl = `#!/usr/bin/env bash
+out=/dev/stdout format= url=
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    -w) format="$2"; shift 2 ;;
+    -H | --max-time | --connect-to) shift 2 ;;
+    -*) shift ;;
+    *) url="$1"; shift ;;
+  esac
+done
+auth=https://auth.${DOM}
+oidc=$auth/realms/magnet/protocol/openid-connect
+query='client_id=magnet-web&response_type=code&scope=openid&redirect_uri=https%3A%2F%2F${DOM}%2Fcallback'
+status=200 body=ok
+case "$url" in
+  "$oidc/registrations?$query") status="$FAKE_REGISTRATION_STATUS" body="$FAKE_REGISTRATION_BODY" ;;
+  "$oidc/auth?$query&"*) status=302 body= ;;
+  "$oidc/auth?"*) status=400 body='Invalid parameter: redirect_uri' ;;
+  "$auth/realms/magnet/.well-known/openid-configuration") body='{"issuer":"'$auth'/realms/magnet"}' ;;
+  "$auth/resources/") ;;
+  "$auth/"*) status=404 body= ;;
+  */v1/stream) status=101 body= ;;
+esac
+printf '%s' "$body" > "$out"
+printf '%s' "\${format//'%{http_code}'/$status}"
+[ "$status" != 000 ] || exit 7
+`;
+  let binDir;
+  before(() => {
+    binDir = mkdtempSync(join(tmpdir(), 'magnet-fake-curl-'));
+    tmpDirs.push(binDir);
+    writeFileSync(join(binDir, 'curl'), fakeCurl, { mode: 0o755 });
+  });
+  const accept = (status, body) =>
+    spawnSync('bash', [join(root, 'deploy/acceptance.sh'), '--domain', DOM], {
+      encoding: 'utf8',
+      env: {
+        PATH: `${binDir}:${process.env.PATH}`,
+        MAGNET_ACCEPT_SKIP_PORTS: '1',
+        FAKE_REGISTRATION_STATUS: status,
+        FAKE_REGISTRATION_BODY: body,
+      },
+    });
+
+  test('passes when Keycloak refuses registration with 400', () => {
+    const r = accept('400', '<p>Registration not allowed</p>');
+    assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
+    assert.match(r.stdout, /all checks passed/);
+  });
+
+  for (const [name, status, body] of [
+    ['a redirect (open sign-up, no PKCE challenge)', '302', ''],
+    ['a registration form', '200', '<input name="password-confirm">'],
+    ['no answer', '000', ''],
+  ])
+    test(`fails only the sign-up check on ${name}`, () => {
+      const r = accept(status, body);
+      assert.equal(r.status, 1, `${r.stdout}\n${r.stderr}`);
+      const failed = r.stderr.split('\n').filter((l) => l.startsWith('FAIL'));
+      assert.equal(failed.length, 1, r.stderr);
+      assert.match(failed[0], /^FAIL {2}auth registrations /);
+    });
+});
+
 const caddyBin = process.env.CADDY_BIN ?? 'caddy';
 const hasCaddy = spawnSync(caddyBin, ['version']).status === 0;
 if (!hasCaddy)
-  console.warn('WARNING: caddy not installed (set CADDY_BIN), skipping acceptance.sh tests');
+  console.warn(
+    'WARNING: caddy not installed (set CADDY_BIN), skipping the acceptance.sh tests that need it',
+  );
 
 function fakeKeycloak(domain, { openSignup }) {
   const server = http.createServer((req, res) => {
@@ -1050,11 +1119,12 @@ function fakeKeycloak(domain, { openSignup }) {
         JSON.stringify({ issuer: `http://auth.${domain}/realms/magnet` }),
         'application/json',
       );
-    if (url.pathname.endsWith('/registrations'))
-      return send(
-        200,
-        openSignup ? '<input name="password-confirm">' : '<p>Registration not allowed</p>',
-      );
+    if (url.pathname.endsWith('/registrations')) {
+      if (!openSignup) return send(400, '<p>Registration not allowed</p>');
+      return url.searchParams.get('code_challenge_method') === 'S256'
+        ? send(200, '<input name="password-confirm">')
+        : send(302, '');
+    }
     if (url.pathname.endsWith('/protocol/openid-connect/auth')) {
       const ru = url.searchParams.get('redirect_uri');
       return ru === `http://${domain}/callback`
@@ -1162,7 +1232,10 @@ suite('deploy/acceptance.sh against a real Caddy and fake upstreams', () => {
     test('fails and says why', async () => {
       const r = await accept();
       assert.equal(r.status, 1);
-      assert.match(r.stderr, /FAIL {2}auth registrations shows a registration form/);
+      assert.match(
+        r.stderr,
+        /FAIL {2}auth registrations \(400 = sign-up closed\) -> 302 \(expected 400\)/,
+      );
     });
   });
 });
