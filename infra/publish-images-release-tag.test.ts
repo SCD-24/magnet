@@ -61,6 +61,13 @@ describe('sameManifests', () => {
   it('refuses a tag that is a single image and not an index', () => {
     expect(sameManifests(JSON.stringify({ config: {} }), JSON.stringify(built))).toBe(false);
   });
+
+  it('refuses two answers that list no manifest digest', () => {
+    for (const answer of [{ config: {} }, { manifests: [] }, { manifests: [{}] }]) {
+      expect(sameManifests(JSON.stringify(answer), JSON.stringify(answer))).toBe(false);
+    }
+    expect(sameManifests(JSON.stringify({ config: {} }), '5')).toBe(false);
+  });
 });
 
 describe('a release tag that already exists', () => {

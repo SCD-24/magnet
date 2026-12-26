@@ -106,7 +106,11 @@ const manifestDigests = (rawIndex) =>
 export function sameManifests(rawIndex, otherRawIndex) {
   const digests = manifestDigests(rawIndex);
   const others = manifestDigests(otherRawIndex);
-  return digests.size === others.size && [...digests].every((digest) => others.has(digest));
+  return (
+    digests.size > 0 &&
+    digests.size === others.size &&
+    [...digests].every((digest) => DIGEST_RE.test(digest) && others.has(digest))
+  );
 }
 
 const sourcesOf = (repository, digests) => digests.map((digest) => `${repository}@${digest}`);
