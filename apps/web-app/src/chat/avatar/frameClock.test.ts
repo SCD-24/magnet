@@ -132,6 +132,28 @@ describe('frameClock', () => {
     expect(slow.draw).toHaveBeenCalledTimes(2);
   });
 
+  it('does not draw a delayed subscriber before it is due while another one draws every frame', () => {
+    const busy = join();
+    const slow = join(() => 0.1);
+    for (let frame = 0; frame < 6; frame += 1) step();
+    expect(busy.draw).toHaveBeenCalledTimes(6);
+    expect(slow.draw).toHaveBeenCalledTimes(1);
+    step();
+    expect(slow.draw).toHaveBeenCalledTimes(2);
+  });
+
+  it('draws staggered delayed subscribers together on the next multiple of their interval', () => {
+    const first = join(() => 0.1);
+    step(10);
+    const second = join(() => 0.1);
+    step(20);
+    expect(second.draw).toHaveBeenCalledTimes(1);
+    const drawsBefore = first.draw.mock.calls.length;
+    step(70);
+    expect(first.draw).toHaveBeenCalledTimes(drawsBefore + 1);
+    expect(second.draw).toHaveBeenCalledTimes(2);
+  });
+
   it('phase-aligns staggered delayed subscribers onto one shared frame', () => {
     const first = join(() => 0.1);
     step(10);
