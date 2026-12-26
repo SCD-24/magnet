@@ -100,7 +100,11 @@ function fakeBrowser(pages) {
         }
         if (site.crashes) throw new Error('Target crashed');
       },
-      evaluate: async () => site.overflowPx ?? 0,
+      evaluate: async () => {
+        if (site.hangs) return new Promise(() => undefined);
+        if ('throws' in site) throw site.throws;
+        return 'overflowPx' in site ? site.overflowPx : 0;
+      },
       screenshot: async () => {
         state.shots += 1;
         if (site.noScreenshot) throw new Error('cannot capture');
@@ -186,5 +190,66 @@ test('an HTTP error, overflow or failed screenshot exits 1', async (t) => {
     }
   } finally {
     rmSync(out, { recursive: true, force: true });
+  }
+});
+
+test('a hung overflow measurement fails its page and the next page reports', async (t) => {
+  const { code, lines } = await smoke(
+    t,
+    { 'https://hung.test/': { hangs: true }, 'https://up.test/': {} },
+    ['--timeout-ms', '20'],
+  );
+  assert.equal(code, 1);
+  assert.equal(lines.length, 4);
+  for (const line of lines.slice(0, 2)) {
+    assert.match(line, /^\[FAIL\] .*"check failed: overflow not measured within 20ms"$/);
+  }
+  for (const line of lines.slice(2)) assert.match(line, /^\[PASS\] /);
+});
+
+test('a thrown value that is not an Error fails its page and the next page reports', async (t) => {
+  const { code, lines } = await smoke(t, {
+    'https://null.test/': { throws: null },
+    'https://text.test/': { throws: 'plain text' },
+    'https://up.test/': {},
+  });
+  assert.equal(code, 1);
+  assert.equal(lines.length, 6);
+  assert.match(lines[0], /"check failed: null"$/);
+  assert.match(lines[2], /"check failed: plain text"$/);
+  assert.match(lines[4], /^\[PASS\] /);
+});
+
+test('an overflow value that is not a finite number fails without being printed', async (t) => {
+  for (const overflowPx of [['5\n'], '0', null, undefined, Number.NaN, Infinity]) {
+    const { code, lines } = await smoke(t, { 'https://odd.test/': { overflowPx } });
+    assert.equal(code, 1);
+    for (const line of lines) {
+      assert.match(line, /"check failed: overflow is not a finite number"$/);
+    }
+    t.mock.restoreAll();
+  }
+});
+
+test('a page that ends on an unreadable or non-web address fails and the next page reports', async (t) => {
+  const cases = [
+    ['http://[bad/', undefined, ''],
+    ['https://app.test/', 'http://[bad/', ' -> (unreadable address)'],
+    ['https://app.test/', 'chrome-error://chromewebdata/', ' -> chrome-error:'],
+    ['https://app.test/', 'about:blank', ' -> about:'],
+    ['https://app.test/', 'data:text/html,s3cret [PASS]', ' -> data:'],
+    ['https://app.test/', 'blob:https://app.test/0a1b', ' -> blob:'],
+  ];
+  for (const [url, finalUrl, shown] of cases) {
+    const { code, lines } = await smoke(t, { [url]: { finalUrl }, 'https://up.test/': {} });
+    assert.equal(code, 1);
+    assert.deepEqual(lines, [
+      ...VIEWPORTS.map(
+        (v) =>
+          `[FAIL] ${v.name} ${url}${shown} — "check failed: the page did not end on a readable http or https address"`,
+      ),
+      ...VIEWPORTS.map((v) => `[PASS] ${v.name} https://up.test/ — HTTP 200, overflow 0px`),
+    ]);
+    t.mock.restoreAll();
   }
 });

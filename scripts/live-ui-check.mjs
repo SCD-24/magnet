@@ -4,6 +4,7 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { createRequire } from 'node:module';
+import { clearTimeout, setTimeout } from 'node:timers';
 import { URL } from 'node:url';
 import { isEntry } from './is-entry.mjs';
 
@@ -20,6 +21,7 @@ const MAX_ERROR_CHARS = 200;
 const SETTLE_TIMEOUT_MS = 5_000;
 const UNICODE_ESCAPE_DIGITS = 4;
 const HEX_RADIX = 16;
+const WEB_PROTOCOLS = ['http:', 'https:'];
 
 export function parseArgs(argv) {
   const urls = [];
@@ -86,11 +88,49 @@ function slugOf(url) {
     .replace(/^_|_$/g, '');
 }
 
+function pageAddress(url) {
+  if (!URL.canParse(url)) return '(unreadable address)';
+  const { protocol, origin, pathname } = new URL(url);
+  return WEB_PROTOCOLS.includes(protocol) ? `${origin}${pathname}` : protocol;
+}
+
+function requireWebAddress(url) {
+  if (!URL.canParse(url) || !WEB_PROTOCOLS.includes(new URL(url).protocol)) {
+    throw new Error('the page did not end on a readable http or https address');
+  }
+}
+
 async function settle(page) {
   try {
     await page.waitForLoadState('networkidle', { timeout: SETTLE_TIMEOUT_MS });
   } catch (err) {
     if (err.name !== 'TimeoutError') throw err;
+  }
+}
+
+function errorText(err) {
+  return String(err?.message ?? err);
+}
+
+async function measureOverflow(page, timeoutMs) {
+  let timer;
+  const expired = new Promise((_resolve, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`overflow not measured within ${String(timeoutMs)}ms`)),
+      timeoutMs,
+    );
+  });
+  try {
+    const overflowPx = await Promise.race([
+      page.evaluate(
+        'Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)',
+      ),
+      expired,
+    ]);
+    if (!Number.isFinite(overflowPx)) throw new Error('overflow is not a finite number');
+    return overflowPx;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -126,28 +166,22 @@ async function checkOne(browser, url, viewport, opts) {
       sample.finalUrl = page.url();
       await settle(page);
       sample.finalUrl = page.url();
-      sample.overflowPx = await page.evaluate(
-        'Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth)',
-      );
+      requireWebAddress(sample.finalUrl);
+      sample.overflowPx = await measureOverflow(page, opts.timeoutMs);
     } catch (err) {
-      sample.failures.push(`check failed: ${err.message}`);
+      sample.failures.push(`check failed: ${errorText(err)}`);
     }
     if (opts.outDir) {
       try {
         sample.screenshot = await saveScreenshot(page, url, viewport, opts.outDir);
       } catch (err) {
-        sample.failures.push(`screenshot failed: ${err.message}`);
+        sample.failures.push(`screenshot failed: ${errorText(err)}`);
       }
     }
     return { ...sample, ...evaluateCheck(sample) };
   } finally {
     await context.close();
   }
-}
-
-function pageAddress(url) {
-  const { origin, pathname } = new URL(url);
-  return `${origin}${pathname}`;
 }
 
 function formatResult(r) {
