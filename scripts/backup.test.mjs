@@ -1178,8 +1178,13 @@ suite('backup.sh and restore.sh', () => {
     assert.equal(readFileSync(join(dst.repo, '.env'), 'utf8'), ENV_SECRET + '\n');
   });
 
-  function assertVersionRefused(name, marker, message) {
-    const file = craft(name, { ...GOOD, 'files/VERSION': marker });
+  function assertVersionRefused(
+    name,
+    marker,
+    message,
+    entries = { ...GOOD, 'files/VERSION': marker },
+  ) {
+    const file = craft(name, entries);
     for (const extra of [[], ['--force']]) {
       const dst = makeInstall(base, `vref-`);
       writeFileSync(join(dst.repo, '.env'), 'OLD=1\n');
@@ -1942,6 +1947,108 @@ suite('backup.sh and restore.sh', () => {
       }),
       /links, devices or other special members/,
     );
+  });
+
+  const filler = (prefix, count, width) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, i) => [`${prefix}${String(i).padStart(width, '0')}`, '']),
+    );
+
+  test('restore refuses a link that comes first in a long member list, in every kind of allowed path', () => {
+    for (const [name, link] of [
+      ['volume', 'volumes/vault-data/0'],
+      ['tls', 'files/tls/0'],
+      ['vm', 'files/repo/.agent-vm-image/0'],
+    ])
+      assertRefused(
+        `long-link-${name}`,
+        craft(`long-link-${name}`, {
+          [link]: { link: '/etc' },
+          ...filler('volumes/vault-data/f', 2500, 4),
+          ...GOOD,
+        }),
+        /links, devices or other special members/,
+      );
+  });
+
+  test('restore checks files/VERSION when it comes first in a long member list', () => {
+    const marker =
+      'magnet-backup-format=1\ncommit=unknown\nnewest-migration=0011_from_the_future.sql\n';
+    assertVersionRefused('long-version', marker, /newer release than this checkout/, {
+      'files/VERSION': marker,
+      ...filler('files/repo/.agent-vm-image/', 2500, 180),
+      ...GOOD,
+    });
+  });
+
+  test('restore puts back every part of a backup with a long member list', () => {
+    const src = makeInstall(base, 'long-src');
+    seed(src);
+    const last = 'f'.padEnd(180, '9');
+    for (const v of ['minio-data', 'computer-runtime-state', 'vault-data'])
+      for (const rel of Object.keys(filler('f', 1500, 179)))
+        writeFileSync(join(src.state, 'volumes', `p_${v}`, rel), '');
+    mkdirSync(join(src.repo, '.agent-vm-image'));
+    for (const rel of [...Object.keys(filler('f', 1500, 179)), last])
+      writeFileSync(join(src.repo, '.agent-vm-image', rel), 'vm');
+    mkdirSync(join(src.state, 'volumes/p_proxy-data'), { recursive: true });
+    writeFileSync(join(src.state, 'volumes/p_proxy-data/cert'), 'cert');
+    const out = join(src.dir, 'out');
+    const b = sh(src, 'backup.sh', ['--out', out, '--recipient', pub]);
+    assert.equal(b.status, 0, b.stderr);
+    const file = backupIn(out);
+    const dst = makeInstall(base, 'long-dst');
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.doesNotMatch(r.stderr, /this backup has no/);
+    const count = (dir) => readdirSync(dir).filter((n) => n.length === 180).length;
+    for (const v of ['minio-data', 'computer-runtime-state', 'vault-data'])
+      assert.equal(count(join(dst.state, 'volumes', `p_${v}`)), 1500, v);
+    assert.equal(count(join(dst.repo, '.agent-vm-image')), 1501);
+    assert.equal(readFileSync(join(dst.state, 'volumes/p_proxy-data/cert'), 'utf8'), 'cert');
+    assert.equal(readFileSync(join(dst.tls, 'ca/ca.key'), 'utf8'), CA_KEY);
+  });
+
+  test('restore finds the old light volumes of this install in a long volume list', () => {
+    const file = craft('long-volumes', GOOD);
+    const dst = makeInstall(base, 'long-volumes-dst');
+    for (const v of ['minio-data', 'computer-runtime-state', 'computer-runtime-cold-tier']) {
+      mkdirSync(join(dst.state, 'volumes', `p_${v}`), { recursive: true });
+      writeFileSync(join(dst.state, 'volumes', `p_${v}`, 'old'), 'OLD');
+    }
+    for (const rel of Object.keys(filler('q_', 2500, 180)))
+      mkdirSync(join(dst.state, 'volumes', rel));
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.notEqual(r.status, 0);
+    for (const v of ['minio-data', 'computer-runtime-state', 'computer-runtime-cold-tier'])
+      assert.match(r.stderr, new RegExp(`no ${v} but the volume p_${v} exists`));
+    assert.match(r.stderr, /not empty, nothing changed/);
+  });
+
+  test('restore prints the classical-recipient note also when age-inspect prints a long report', () => {
+    const file = craft('long-inspect', GOOD);
+    const dst = makeInstall(base, 'long-inspect-dst');
+    const report = join(dst.dir, 'report.json');
+    writeFileSync(report, `{\n"postquantum": "no",\n${'"x": "y",\n'.repeat(50_000)}}\n`);
+    const stub = join(dst.dir, 'bin/age-inspect');
+    writeFileSync(stub, `#!/bin/sh\ncat "${report}"\n`);
+    chmodSync(stub, 0o755);
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stderr, /not post-quantum/);
+  });
+
+  test('restore stops when a member check cannot run, instead of reading that as no match', () => {
+    const file = craft('grep-fails', GOOD);
+    const dst = makeInstall(base, 'grep-fails-dst');
+    const stub = join(dst.dir, 'bin/grep');
+    writeFileSync(stub, '#!/bin/sh\ncat > /dev/null\nexit 2\n');
+    chmodSync(stub, 0o755);
+    const r = sh(dst, 'restore.sh', ['--identity', identity, '--sha256', sha256(file), file]);
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(r.stderr, /failed to run\. No data was restored/);
+    assert.equal(existsSync(join(dst.state, 'volumes')), false, 'no volume may be created');
+    assert.equal(existsSync(join(dst.repo, '.env')), false);
   });
 
   test('restore refuses an archive that is not a backup.sh archive (no .env, no TLS)', () => {

@@ -290,7 +290,8 @@ volumes or proxy-data>`, `files/tls`, `files/VERSION`, `files/repo/.env` and `fi
   anything is changed, if it holds anything else: another path (for example `docker-compose.yml` or a script in the
   checkout), a `..` or absolute path, a symbolic or hard link, a device. The container never gets the repository
   checkout: `.env` is streamed out of the archive and written by the script, and only the volumes, the TLS directory
-  and `.agent-vm-image` are mounted.
+  and `.agent-vm-image` are mounted. If one of these checks cannot run, restore stops with "failed to run" and no data is
+  restored; it does not go on as if nothing was found.
 - The helper image (`alpine:3.24`) is pinned by digest in both scripts, so a moved tag cannot change what runs as root
   on the volumes. Update the tag and digest together (`MAGNET_BACKUP_IMAGE` overrides it).
 
