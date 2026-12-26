@@ -3,6 +3,14 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 Entries are keyed by the change that introduced them, not by version tag (the only tag so far is `v0.1.0`).
 
+## The outside sign-up check now needs a clear refusal from Keycloak
+
+**Who:** Compose installs with a public domain. **Action:** run the new `deploy/acceptance.sh --domain <name>` once from another host. No service needs a deploy or restart.
+
+- An earlier PASS on the sign-up line did not prove that sign-up is closed. The old check passed whenever the answer had no registration form in it, also on a redirect or on no answer, and open sign-up normally answers this request with a redirect.
+- The check now passes only when Keycloak answers 400. If the line `auth registrations (400 = sign-up closed)` says FAIL with 200 or 302, turn "User registration" off in the Keycloak admin console (realm `magnet`, Realm settings, Login) and run the script again.
+- The expected answers come from reading the Keycloak 26.8.2 source. The new check has not run against a real Keycloak.
+
 ## `restore.sh` could miss a link or the version marker in a backup
 
 **Who:** Compose installs that restore backups with `deploy/backup/restore.sh`. **Action:** update the checkout before the next restore. Backups do not change.
@@ -582,8 +590,8 @@ cluster, Vault or Keycloak.**
      Keycloak admin console (realm `magnet`, Realm settings, Login). The proxy does not publish `/admin`: use an SSH
      tunnel to `127.0.0.1:8080` (`KC_HOSTNAME_ADMIN`).
    - **Check:** `https://auth.<domain>/realms/magnet/protocol/openid-connect/registrations?client_id=magnet-web&response_type=code`
-     shows no registration form. Create users in the admin console afterwards; they still wait for Magnet admin
-     approval. Not run here.
+     must answer "Registration not allowed" (HTTP 400). If you land on the app or on any other page, sign-up may be
+     open. Create users in the admin console afterwards; they still wait for Magnet admin approval. Not run here.
 2. **Set the names in the host `.env`** (list in the proxy README): `MAGNET_DOMAIN`, `KC_HOSTNAME=https://auth.<domain>`,
    `OIDC_ISSUER`, `VITE_OIDC_ISSUER`, `VITE_PLATFORM_API_URL`, `VITE_PLATFORM_WS_URL`, `VITE_EVENT_INGESTION_URL`,
    `WEB_ORIGIN`, `OAUTH_REDIRECT_URI`. The `VITE_*` values are build arguments: **the web-app image must be rebuilt**.

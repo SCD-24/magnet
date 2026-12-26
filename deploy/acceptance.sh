@@ -67,8 +67,7 @@ for p in '/realms/magnet%2F..%2Fmaster/' '/realms/magnet/../master/' '/realms/ma
 done
 
 echo "== sign-up closed"
-reg="$(body "$auth" "$realm/protocol/openid-connect/registrations?client_id=magnet-web&response_type=code&scope=openid&redirect_uri=$scheme%3A%2F%2F$domain%2Fcallback")"
-if printf '%s' "$reg" | grep -qiE 'password-confirm|name="username"|Register'; then fail "auth registrations shows a registration form"; else pass "auth registrations shows no registration form"; fi
+expect_code "auth registrations (400 = sign-up closed)" "$auth" "$realm/protocol/openid-connect/registrations?client_id=magnet-web&response_type=code&scope=openid&redirect_uri=$scheme%3A%2F%2F$domain%2Fcallback" "400"
 
 echo "== redirect URI must be exact"
 for ru in "$scheme%3A%2F%2F$domain.evil.example%2F" "$scheme%3A%2F%2F$domain%2Fx" "$scheme%3A%2F%2F$domain%2F%2A"; do
