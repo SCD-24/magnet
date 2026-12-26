@@ -7,7 +7,7 @@ gate (see [merge gate](conventions/merge-gate.md)).
 ## Integration tests
 
 Before merging, run the whole local gate with `pnpm gate --pr <n>` and verify it with
-`pnpm gate:verify <n>`. See [merge gate](conventions/merge-gate.md).
+`pnpm gate:verify <n> --head <reviewed-sha>`. See [merge gate](conventions/merge-gate.md).
 
 ### Run them locally
 

@@ -31,7 +31,9 @@ const HOLD_LINE =
   /^(?:(?:on[- \t]+)?hold\b(?![ \t]+cleared\b|[ \t]+on[ \t]*(?:[,.!]|$))|do(?:[- \t]*not|n['’]?t)[- \t]*merge\b)/i;
 const CLEAR_LINE = /^(?:unhold|hold[ \t]+cleared|clear[ \t]+hold)$/i;
 const CLEAR_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
-const HEX_SHA = /^[0-9a-f]{7,40}$/i;
+const LINE_BREAK = /\r\n|[\n\r\u2028\u2029]/;
+const LINE_LABEL = /^\p{L}[\w-]*[\]:]/u;
+const HEX_SHA = /^[0-9a-f]{40}$/i;
 
 export function verifyAgentLine(body) {
   const match = AGENT_LINE.exec((body ?? '').replace(/<!--[\s\S]*?-->/g, ''));
@@ -43,9 +45,18 @@ export function verifyAgentLine(body) {
 function markerLines(body) {
   if (typeof body !== 'string') return [];
   return body
-    .split(/\r?\n/)
+    .split(LINE_BREAK)
     .filter((line) => line.trim() !== '')
     .map((line) => line.replace(/[*_]/g, '').replace(MARKER_PREFIX, '').trim());
+}
+
+function isHoldLine(line) {
+  let rest = line;
+  while (!HOLD_LINE.test(rest)) {
+    if (!LINE_LABEL.test(rest)) return false;
+    rest = rest.replace(LINE_LABEL, '').replace(MARKER_PREFIX, '');
+  }
+  return true;
 }
 
 function hasActiveHold(view) {
@@ -57,7 +68,7 @@ function hasActiveHold(view) {
   let latestClear = -Infinity;
   for (const { entry, time } of entries) {
     const lines = markerLines(entry?.body);
-    if (lines.some((line) => HOLD_LINE.test(line))) {
+    if (lines.some(isHoldLine)) {
       latestHold = Math.max(latestHold, Number.isNaN(time) ? Infinity : time);
     } else if (
       CLEAR_LINE.test(lines[0] ?? '') &&
@@ -73,7 +84,7 @@ function hasActiveHold(view) {
 export function verifyMergeReadiness(view, expectedHead) {
   if (expectedHead !== undefined) {
     const head = String(view?.headRefOid ?? '');
-    if (!head.toLowerCase().startsWith(expectedHead.toLowerCase())) {
+    if (head.toLowerCase() !== expectedHead.toLowerCase()) {
       return {
         ok: false,
         message: `HEAD MOVED: expected ${expectedHead.slice(0, SHORT_SHA)}, PR head is ${head.slice(0, SHORT_SHA)}`,

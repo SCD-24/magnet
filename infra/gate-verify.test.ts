@@ -279,7 +279,9 @@ describe('gate:verify', () => {
       expect(verifyMergeReadiness({ headRefOid: OTHER }, SHA).message).toBe(
         `HEAD MOVED: expected ${SHA.slice(0, 7)}, PR head is ${OTHER.slice(0, 7)}`,
       );
-      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA.slice(0, 12)).ok).toBe(true);
+      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA).ok).toBe(true);
+      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA.toUpperCase()).ok).toBe(true);
+      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA.slice(0, 12)).ok).toBe(false);
     });
 
     it.each<[number, string, boolean]>([
@@ -313,6 +315,22 @@ describe('gate:verify', () => {
       [59, 'No longer on hold', false],
       [60, 'Blocker found.\nDO NOT MERGE.', true],
       [61, 'Blocker found. DO NOT MERGE.', false],
+      [64, ':warning: HOLD: bug', true],
+      [65, ':no_entry: DO NOT MERGE', true],
+      [66, '- [x] HOLD: bug', true],
+      [67, 'infosec-mag: HOLD: bug', true],
+      [68, '[infosec-mag] HOLD: bug', true],
+      [69, '**Verdict:** HOLD', true],
+      [70, ':warning: [infosec-mag] Verdict: DO-NOT-MERGE: bug', true],
+      [71, 'Review done.\rHOLD: bug', true],
+      [72, 'Review done.\u2028HOLD: bug', true],
+      [73, 'Review done.\u2029HOLD: bug', true],
+      [74, 'Status: hold cleared', false],
+      [75, 'Note: hold on, nice work', false],
+      [76, 'Quote: > HOLD: bug', false],
+      [77, 'Marker: `HOLD:`', false],
+      [78, 'Verdict for this PR: HOLD', false],
+      [79, 'infosec-mag HOLD: bug', false],
     ])('case %i: a single comment %j has held = %s', (_case, body, held) => {
       expectHeld({ comments: [comment(body, 1)] }, held);
     });
@@ -335,6 +353,14 @@ describe('gate:verify', () => {
       [36, '> UNHOLD', true],
       [62, 'UNHOLD\n\nWas on hold for F1', false],
       [63, "UNHOLD\nDon't merge until CI is green", true],
+      [80, ':white_check_mark: UNHOLD', true],
+      [81, 'Verdict: UNHOLD', true],
+      [82, '- [x] UNHOLD', true],
+      [83, 'UNHOLD\n\nFixed: see abc1234', false],
+      [84, 'UNHOLD\n\nReason: hold was for F1', true],
+      [85, 'UNHOLD\r\rFixed at abc1234', false],
+      [86, 'UNHOLD\rHOLD: still broken', true],
+      [87, 'UNHOLD\u2028HOLD: still broken', true],
     ])('case %i: after a hold, the comment %j has held = %s', (_case, body, held) => {
       expectHeld({ comments: [HOLD_BUG, comment(body, 2)] }, held);
     });
@@ -473,8 +499,10 @@ describe('gate:verify', () => {
       });
       vi.spyOn(console, 'log').mockImplementation(() => undefined);
       vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      expect(await verifyMain(['5', '--head', SHA.slice(0, 10)], { runner: okRunner })).toBe(0);
-      expect(await verifyMain(['5', '--head', OTHER.slice(0, 10)], { runner: okRunner })).toBe(1);
+      expect(await verifyMain(['5', '--head', SHA], { runner: okRunner })).toBe(0);
+      expect(await verifyMain(['5', '--head', SHA.toUpperCase()], { runner: okRunner })).toBe(0);
+      expect(await verifyMain(['5', '--head', OTHER], { runner: okRunner })).toBe(1);
+      expect(await verifyMain(['5', '--head', SHA.slice(0, 7)], { runner: okRunner })).toBe(2);
     });
   });
 });
