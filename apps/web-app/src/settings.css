@@ -484,6 +484,10 @@
   font-weight: var(--weight-medium);
 }
 
+.field .provider-warning {
+  margin: 0;
+}
+
 .provider-hint {
   font-family: var(--font-mono);
 }
@@ -810,10 +814,15 @@
   right: 0;
   left: 0;
   overscroll-behavior: contain;
+  box-shadow: var(--shadow-2);
 }
 
 .combobox-dropdown .model-list:empty {
   display: none;
+}
+
+.combobox-dropdown ~ .settings-help:empty {
+  margin: 0;
 }
 
 @media (pointer: coarse), (max-width: 639px) {

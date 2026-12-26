@@ -243,6 +243,13 @@ describe('DecisionsSection model search', () => {
     expect(field('Deep tier')).toHaveValue('Llama · openrouter');
   });
 
+  it('opens a saved model that is gone on the first row, not on its disabled row', async () => {
+    await setup();
+    fireEvent.focus(field('Deep tier'));
+    const first = screen.getByRole('option', { name: 'Not set' });
+    expect(field('Deep tier')).toHaveAttribute('aria-activedescendant', first.id);
+  });
+
   it('disables all four fields while saving', async () => {
     const api = await setup();
     let finish: (value: unknown) => void = () => undefined;

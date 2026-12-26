@@ -3,7 +3,7 @@ import { ComboInput, Listbox } from './ModelComboboxParts';
 import { useCombobox } from './useCombobox';
 
 export function Combobox(props: ComboboxProps) {
-  const { id, label, value, dropdown } = props;
+  const { id, label, value, dropdown, note } = props;
   const combo = useCombobox(props);
   const { nav, view, select } = combo;
   const active = nav.open ? view.flat[nav.active] : undefined;
@@ -18,6 +18,7 @@ export function Combobox(props: ComboboxProps) {
     <div className="field model-combobox">
       <label htmlFor={id}>{label}</label>
       {dropdown ? <div className="combobox-dropdown">{control}</div> : control}
+      {note}
       <p role="status" className="settings-help">
         {nav.open ? statusText(view) : ''}
       </p>

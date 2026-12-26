@@ -5,6 +5,7 @@ import { MOCK_URL } from './support/visual';
 const PHONE = { width: 375, height: 812 };
 const TOUCH_TARGET = 44;
 const PIXEL_SLACK = 1;
+const WARNING_GAP = 8;
 const ROUTING = '**/v1/me/model-routing';
 
 const field = (page: Page, name: string): Locator => page.getByRole('combobox', { name });
@@ -107,4 +108,24 @@ test('the open list fits a phone and has touch-sized rows', async ({ page }) => 
   await options.getByRole('option').nth(1).click();
   await expect(options).toBeHidden();
   await expect(field(page, 'Balanced tier')).not.toHaveValue('Not set');
+});
+
+test('the not connected warning sits directly under its own field', async ({ page }) => {
+  await page.route(ROUTING, async (route) => {
+    const response = await route.fetch();
+    const routing = await response.json();
+    routing.tiers.deep = { provider: 'openai', model: 'opus', status: 'provider_disconnected' };
+    await route.fulfill({ response, json: routing });
+  });
+  await openDecisions(page);
+  const deep = field(page, 'Deep tier');
+  await expect(deep).toHaveValue('opus (not connected)');
+  await expect(deep).toHaveAccessibleDescription(/Not connected/);
+  const [input, warning] = [
+    await boxOf(deep),
+    await boxOf(page.locator('#decisions').getByText(/^Not connected:/)),
+  ];
+  const gap = warning.y - (input.y + input.height);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThanOrEqual(WARNING_GAP);
 });

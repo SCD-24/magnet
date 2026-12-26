@@ -54,11 +54,9 @@ function Picker(props: PickerProps) {
   const status = saved.status;
   const warn = status && status !== 'ok' && value === saved.value ? status : undefined;
   const describedBy = warn ? `${id}-warning` : undefined;
+  const note = warn && <Warning id={`${id}-warning`} status={warn} />;
   return (
-    <>
-      <Combobox dropdown {...{ id, label, source, value, disabled, describedBy, onChange }} />
-      {warn && <Warning id={`${id}-warning`} status={warn} />}
-    </>
+    <Combobox dropdown {...{ id, label, source, value, disabled, describedBy, note, onChange }} />
   );
 }
 

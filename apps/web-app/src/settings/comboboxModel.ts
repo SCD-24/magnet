@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { capResults, filterModels, groupByProvider, type SearchableModels } from './modelSearch';
 import { pinValue } from './useModelPicker';
 
@@ -62,6 +63,7 @@ export interface ComboboxProps {
   invalid?: boolean;
   describedBy?: string;
   dropdown?: boolean;
+  note?: ReactNode;
   onChange: (value: string) => void;
 }
 
@@ -107,7 +109,7 @@ export interface Nav {
 export const CLOSED: Nav = { open: false, query: null, active: 0 };
 
 export function openNav(source: ComboSource, value: string): Nav {
-  const at = source.view('').flat.findIndex((i) => i.value === value);
+  const at = source.view('').flat.findIndex((i) => i.value === value && !i.disabled);
   return { open: true, query: null, active: Math.max(at, 0) };
 }
 
