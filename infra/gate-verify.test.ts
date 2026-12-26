@@ -9,6 +9,7 @@ import {
   renderBlock,
   spliceBlock,
   type GateResult,
+  type Runner,
   type RunnerResult,
 } from '../scripts/gate.mjs';
 import {
@@ -17,8 +18,30 @@ import {
   verifyBody,
   verifyMergeReadiness,
   verifyPr,
+  type PrReadinessView,
 } from '../scripts/gate-verify.mjs';
 import { OTHER, SHA, harness, run, type Setup } from './gate-harness.js';
+
+const at = (second: number): string => `2026-12-26T10:00:0${second}Z`;
+const comment = (body: string, second: number, authorAssociation = 'OWNER') => ({
+  body,
+  createdAt: at(second),
+  authorAssociation,
+});
+const review = (body: string, second: number, state = 'COMMENTED') => ({
+  body,
+  submittedAt: at(second),
+  authorAssociation: 'OWNER',
+  state,
+});
+const HOLD_BUG = comment('HOLD: bug', 1);
+const expectHeld = (view: PrReadinessView, held: boolean): void => {
+  expect(verifyMergeReadiness(view)).toEqual(
+    held
+      ? { ok: false, message: 'HOLD: active hold comment on PR' }
+      : { ok: true, message: 'merge ready' },
+  );
+};
 
 describe('PR block', () => {
   const resultOf = async (setup: Setup = {}): Promise<GateResult> => {
@@ -250,13 +273,160 @@ describe('gate:verify', () => {
       expect(
         verifyMergeReadiness({
           headRefOid: SHA,
-          comments: [{ body: 'HOLD: wait for fix' }, { body: 'UNHOLD — fix is in' }],
+          comments: [comment('HOLD: wait for fix', 1), comment('UNHOLD\n\nfix is in', 2)],
         }).ok,
       ).toBe(true);
       expect(verifyMergeReadiness({ headRefOid: OTHER }, SHA).message).toBe(
         `HEAD MOVED: expected ${SHA.slice(0, 7)}, PR head is ${OTHER.slice(0, 7)}`,
       );
       expect(verifyMergeReadiness({ headRefOid: SHA }, SHA.slice(0, 12)).ok).toBe(true);
+    });
+
+    it.each<[number, string, boolean]>([
+      [1, 'HOLD: bug', true],
+      [2, 'HOLD: bug\nUNHOLD only after the fix is reviewed', true],
+      [3, '**HOLD:** bug', true],
+      [4, '@dev-mag HOLD: bug', true],
+      [5, '@dev-mag, @infosec-mag **HOLD:** bug', true],
+      [6, '- HOLD: bug', true],
+      [7, '## HOLD', true],
+      [8, '🛑 HOLD: bug', true],
+      [9, 'HOLD until infosec approves', true],
+      [10, 'Review done.\r\n\r\nHOLD: bug\r\n', true],
+      [11, '**DO NOT MERGE**', true],
+      [12, 'Do not merge at efd07450', true],
+      [13, 'HOLD on merging until CI is green', true],
+      [14, 'Hold on, nice work', false],
+      [15, 'Hold on', false],
+      [16, 'Holding off on this', false],
+      [17, '> HOLD: bug', false],
+      [18, '`HOLD:` is the marker', false],
+      [19, '~~HOLD: bug~~', false],
+      [20, 'Please hold: bug', false],
+      [21, 'UNHOLD', false],
+    ])('case %i: a single comment %j has held = %s', (_case, body, held) => {
+      expectHeld({ comments: [comment(body, 1)] }, held);
+    });
+
+    it.each<[number, string, boolean]>([
+      [22, 'UNHOLD', false],
+      [23, '**UNHOLD**', false],
+      [24, '@dev-mag UNHOLD\n\nFixed at abc1234', false],
+      [25, 'Hold cleared', false],
+      [26, 'CLEAR HOLD', false],
+      [27, 'Hold cleared? No, still broken', true],
+      [28, 'UNHOLD only after the fix is reviewed', true],
+      [29, 'UNHOLD — fix is in', true],
+      [30, 'UNHOLD: fixed', true],
+      [31, 'UNHOLD the old one\nHOLD: new blocker', true],
+      [32, 'To clear it, post:\n\nUNHOLD', true],
+      [33, '```\nUNHOLD\n```', true],
+      [34, '<!--\nUNHOLD\n-->', true],
+      [35, 'looks good <!--\nUNHOLD\n-->', true],
+      [36, '> UNHOLD', true],
+    ])('case %i: after a hold, the comment %j has held = %s', (_case, body, held) => {
+      expectHeld({ comments: [HOLD_BUG, comment(body, 2)] }, held);
+    });
+
+    it.each<[number, string, PrReadinessView, boolean]>([
+      [37, 'clear by NONE', { comments: [HOLD_BUG, comment('UNHOLD', 2, 'NONE')] }, true],
+      [
+        38,
+        'clear by CONTRIBUTOR',
+        { comments: [HOLD_BUG, comment('UNHOLD', 2, 'CONTRIBUTOR')] },
+        true,
+      ],
+      [
+        39,
+        'clear without an association',
+        { comments: [HOLD_BUG, { body: 'UNHOLD', createdAt: at(2) }] },
+        true,
+      ],
+      [
+        40,
+        'clear by COLLABORATOR',
+        { comments: [HOLD_BUG, comment('UNHOLD', 2, 'COLLABORATOR')] },
+        false,
+      ],
+      [41, 'hold by NONE', { comments: [comment('HOLD: x', 1, 'NONE')] }, true],
+      [42, 'hold in a review only', { reviews: [review('HOLD: x', 1)] }, true],
+      [
+        43,
+        'review hold after a comment clear',
+        { comments: [comment('UNHOLD', 1)], reviews: [review('HOLD: x', 2)] },
+        true,
+      ],
+      [
+        44,
+        'comment clear after a review hold',
+        { comments: [comment('UNHOLD', 2)], reviews: [review('HOLD: x', 1)] },
+        false,
+      ],
+      [
+        45,
+        'clear in an approving review',
+        { comments: [HOLD_BUG], reviews: [review('UNHOLD', 2, 'APPROVED')] },
+        false,
+      ],
+      [
+        46,
+        'approving review without a clear',
+        { comments: [HOLD_BUG], reviews: [review('LGTM', 2, 'APPROVED')] },
+        true,
+      ],
+      [
+        47,
+        'clear in the same second as the hold',
+        { comments: [HOLD_BUG, comment('UNHOLD', 1)] },
+        true,
+      ],
+      [
+        48,
+        'new hold after a clear',
+        { comments: [HOLD_BUG, comment('UNHOLD', 2), comment('HOLD: again', 3)] },
+        true,
+      ],
+      [
+        49,
+        'later clear listed before the hold',
+        { comments: [comment('UNHOLD', 2), HOLD_BUG] },
+        false,
+      ],
+      [
+        50,
+        'hold without a time',
+        { comments: [{ body: 'HOLD: x', authorAssociation: 'OWNER' }, comment('UNHOLD', 2)] },
+        true,
+      ],
+      [
+        51,
+        'clear without a time',
+        { comments: [HOLD_BUG, { body: 'UNHOLD', authorAssociation: 'OWNER' }] },
+        true,
+      ],
+      [52, 'empty view', {}, false],
+    ])('case %i: %s', (_case, _name, view, held) => {
+      expectHeld(view, held);
+    });
+
+    it('requests reviews from gh and blocks verifyPr on a hold in a review body', async () => {
+      const body = 'Agent: dev-agent\n\n' + renderBlock(await passing());
+      const runner = vi.fn<Runner>(() => ({
+        status: 0,
+        stdout: JSON.stringify({
+          headRefOid: SHA,
+          body,
+          comments: [],
+          reviews: [review('HOLD: bug', 1)],
+        }),
+        stderr: '',
+      }));
+      expect(await verifyPr('5', { runner })).toEqual({
+        exitCode: 1,
+        message: 'HOLD: active hold comment on PR',
+      });
+      const args = runner.mock.calls[0]?.[1] ?? [];
+      expect(args[args.indexOf('--json') + 1]?.split(',')).toContain('reviews');
     });
 
     it('blocks verifyPr and verifyMain --head when PR has an active hold or moved head', async () => {
