@@ -20,6 +20,8 @@
     "db:migrate": "pnpm --filter @magnet/db migrate",
     "deploy:gen": "node scripts/gen-deploy.mjs",
     "deploy:check": "node scripts/gen-deploy.mjs --check",
+    "docs:check": "node scripts/check-docs-drift.mjs",
+    "ui:smoke": "node scripts/live-ui-check.mjs",
     "vm:image": "docker compose run --rm tls-init && KEYSET_ROOT_PUBKEY=\"$(docker compose run --rm -T --entrypoint sh tls-init -c 'openssl pkey -in /tls/policy-guard/guard-root-key/root.pem -pubout -outform DER | tail -c 32 | od -An -tx1 -v | tr -dc 0-9a-f')\" OUT=./.agent-vm-image bash scripts/agent-vm-image.sh",
     "vm:image:dev": "VM_IMAGE_VERSION=dev ALLOW_OVERWRITE=1 pnpm vm:image",
     "infra:up": "node scripts/infra-up.mjs",

@@ -51,7 +51,15 @@ export const BUILTIN_SETUPS: readonly BuiltinSetup[] = [
       {
         tool_id: 'computer',
         version: 1,
-        actions: ['exec', 'run_job', 'list_programs', 'program_logs', 'wake_when', 'screenshot'],
+        actions: [
+          'exec',
+          'run_job',
+          'list_programs',
+          'program_logs',
+          'wake_when',
+          'screenshot',
+          'read_page',
+        ],
       },
       {
         tool_id: 'files',
@@ -98,7 +106,15 @@ export const BUILTIN_SETUPS: readonly BuiltinSetup[] = [
       {
         tool_id: 'computer',
         version: 1,
-        actions: ['exec', 'run_job', 'list_programs', 'program_logs', 'wake_when'],
+        actions: [
+          'exec',
+          'run_job',
+          'list_programs',
+          'program_logs',
+          'wake_when',
+          'screenshot',
+          'read_page',
+        ],
       },
       { tool_id: 'files', version: 1, actions: ['read', 'list', 'grep', 'glob', 'write', 'edit'] },
       { tool_id: 'skills', version: 1, actions: ['read'] },

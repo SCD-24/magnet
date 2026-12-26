@@ -15,6 +15,7 @@ import {
   main as verifyMain,
   verifyAgentLine,
   verifyBody,
+  verifyMergeReadiness,
   verifyPr,
 } from '../scripts/gate-verify.mjs';
 import { OTHER, SHA, harness, run, type Setup } from './gate-harness.js';
@@ -225,5 +226,74 @@ describe('gate:verify', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     expect(await verifyMain([])).toBe(2);
     expect(await verifyMain(['abc'])).toBe(2);
+    expect(await verifyMain(['5', '--head'])).toBe(2);
+    expect(await verifyMain(['5', '--head', 'not-a-sha'])).toBe(2);
+  });
+
+  describe('merge readiness checks', () => {
+    it('rejects draft, change requests, hold labels, hold comments, and moved heads', () => {
+      expect(verifyMergeReadiness({ headRefOid: SHA, isDraft: true }).message).toBe(
+        'DRAFT: PR is still a draft',
+      );
+      expect(
+        verifyMergeReadiness({ headRefOid: SHA, reviewDecision: 'CHANGES_REQUESTED' }).message,
+      ).toBe('CHANGES REQUESTED: unresolved change request on PR');
+      expect(
+        verifyMergeReadiness({ headRefOid: SHA, labels: [{ name: 'do-not-merge' }] }).message,
+      ).toBe('HOLD: label do-not-merge');
+      expect(
+        verifyMergeReadiness({
+          headRefOid: SHA,
+          comments: [{ body: 'HOLD: wait for follow-up fix' }],
+        }).message,
+      ).toBe('HOLD: active hold comment on PR');
+      expect(
+        verifyMergeReadiness({
+          headRefOid: SHA,
+          comments: [{ body: 'HOLD: wait for fix' }, { body: 'UNHOLD — fix is in' }],
+        }).ok,
+      ).toBe(true);
+      expect(verifyMergeReadiness({ headRefOid: OTHER }, SHA).message).toBe(
+        `HEAD MOVED: expected ${SHA.slice(0, 7)}, PR head is ${OTHER.slice(0, 7)}`,
+      );
+      expect(verifyMergeReadiness({ headRefOid: SHA }, SHA.slice(0, 12)).ok).toBe(true);
+    });
+
+    it('blocks verifyPr and verifyMain --head when PR has an active hold or moved head', async () => {
+      const block = 'Agent: dev-agent\n\n' + renderBlock(await passing());
+      const heldRunner = (): RunnerResult => ({
+        status: 0,
+        stdout: JSON.stringify({
+          headRefOid: SHA,
+          body: block,
+          isDraft: false,
+          reviewDecision: 'APPROVED',
+          labels: [],
+          comments: [{ body: 'HOLD: teammate still pushing a fix' }],
+        }),
+        stderr: '',
+      });
+      expect(await verifyPr('5', { runner: heldRunner })).toEqual({
+        exitCode: 1,
+        message: 'HOLD: active hold comment on PR',
+      });
+
+      const okRunner = (): RunnerResult => ({
+        status: 0,
+        stdout: JSON.stringify({
+          headRefOid: SHA,
+          body: block,
+          isDraft: false,
+          reviewDecision: 'APPROVED',
+          labels: [],
+          comments: [],
+        }),
+        stderr: '',
+      });
+      vi.spyOn(console, 'log').mockImplementation(() => undefined);
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      expect(await verifyMain(['5', '--head', SHA.slice(0, 10)], { runner: okRunner })).toBe(0);
+      expect(await verifyMain(['5', '--head', OTHER.slice(0, 10)], { runner: okRunner })).toBe(1);
+    });
   });
 });

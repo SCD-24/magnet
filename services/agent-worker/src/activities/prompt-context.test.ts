@@ -228,6 +228,18 @@ describe('volatileContext room members', () => {
     );
   });
 
+  it('warns against merging or overwriting shared work while a teammate is marked active', () => {
+    const busyMembers = [
+      { handle: 'coord', title: 'Coordinator', description: 'Leads', self: true, lead: true },
+      { handle: 'dev', title: 'Developer', description: 'Codes', busy: 'running' },
+    ];
+    const idleText = volatileContext({ ...base, roomMembers });
+    expect(idleText).not.toContain('Teammates marked active:');
+    const busyText = volatileContext({ ...base, roomMembers: busyMembers });
+    expect(busyText).toContain('Teammates marked active: are running in this room right now.');
+    expect(busyText).toContain('never merge over an open hold or in-flight fix');
+  });
+
   it('adds no block or room guidance outside rooms', () => {
     expect(volatileContext(base)).not.toContain('room_members');
     expect(volatileContext({ ...base, roomMembers: [] })).not.toContain('room_members');

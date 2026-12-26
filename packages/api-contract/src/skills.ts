@@ -176,6 +176,10 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
       '3. Report in three parts: done (with the proof), not done (with the reason), not checked ' +
         '(what you could not verify).',
       '4. If a step failed, say so and show the output; never report success you did not see.',
+      '5. For UI changes or post-deploy checks, inspect the live rendered page at both desktop ' +
+        '(~1280px) and phone (~390px) viewports for layout overflow, console or network errors ' +
+        'and the changed flow. If auth or environment blocks live inspection, list it under ' +
+        'not checked instead of claiming it looks right.',
       'A report of how it will be done is not done.',
       'Before you say something cannot be done, run the cheapest direct check (run the command ' +
         'once, call the API once, read the file). If you did not, write "untested guess" before ' +
@@ -218,7 +222,10 @@ export const BUILTIN_SKILLS: readonly BuiltinSkill[] = [
         'github.com instead. If a write gets 403 use_connector, stop, save the text in your ' +
         'own folder /shared/agents/<agentId>/ (in a room, /shared/rooms/<roomId>/) and tell the ' +
         'user. Make only the writes the user or task asked for. A merge ' +
-        'asks the user; an unattended run cannot merge.',
+        'asks the user; an unattended run cannot merge. Immediately before any merge, re-read ' +
+        'the PR comments, reviews, labels and head SHA from the API: do not merge over an open ' +
+        'HOLD, DO NOT MERGE, CHANGES_REQUESTED or an active teammate fix, and pass the reviewed ' +
+        'commit SHA so a merge fails if the head moved.',
       '8. After a merge or other write, read the item again from the API and report the state ' +
         '(for example `merged`) from that read, not from the result of the call. The account ' +
         'may be shared, so the author shown on GitHub does not tell you which agent wrote a ' +
