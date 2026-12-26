@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::CertificateDer;
 use service_kit::ca_cert::is_ca;
-use service_kit::mtls::{is_ulid, single_uri_san, MtlsConfig, SpiffeId};
+use service_kit::mtls::{is_ulid, leaf_spiffe_id, MtlsConfig, SpiffeId};
 use tonic::service::{Interceptor, InterceptorLayer};
 use tonic::transport::Server;
 use tonic::{Request, Status};
@@ -137,8 +137,7 @@ fn parse<'a>(der: &'a CertificateDer<'_>) -> Option<X509Certificate<'a>> {
 
 fn identity<'a, 'b>(certs: &'a [CertificateDer<'b>]) -> Option<(&'a CertificateDer<'b>, SpiffeId)> {
     let leaf = certs.first()?;
-    let uri = single_uri_san(leaf.as_ref()).ok()?;
-    Some((leaf, SpiffeId::parse(&uri).ok()?))
+    Some((leaf, leaf_spiffe_id(leaf.as_ref()).ok()?))
 }
 
 fn invalid(key: &str) -> ConfigError {

@@ -7,7 +7,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::WebPkiClientVerifier;
 use rustls::{ClientConfig, RootCertStore, ServerConfig};
 
-use crate::mtls::{single_uri_san, MtlsConfig, SpiffeId};
+use crate::mtls::{leaf_spiffe_id, MtlsConfig};
 use crate::tls_provider;
 
 #[derive(Debug)]
@@ -89,8 +89,7 @@ pub fn client_config(mtls: &MtlsConfig) -> Result<Arc<ClientConfig>, MtlsStreamE
 #[must_use]
 pub fn peer_workload(certs: Option<&[CertificateDer<'_>]>) -> Option<String> {
     let leaf = certs?.first()?;
-    let uri = single_uri_san(leaf.as_ref()).ok()?;
-    SpiffeId::parse(&uri)
+    leaf_spiffe_id(leaf.as_ref())
         .ok()
         .map(|id| id.workload().to_owned())
 }

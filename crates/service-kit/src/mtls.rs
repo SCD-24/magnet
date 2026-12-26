@@ -159,7 +159,7 @@ impl SpiffeId {
     }
 }
 
-pub fn single_uri_san(der: &[u8]) -> Result<String, Status> {
+fn single_uri_san(der: &[u8]) -> Result<String, Status> {
     let (_, cert) = x509_parser::parse_x509_certificate(der)
         .map_err(|_| Status::unauthenticated("unparseable peer certificate"))?;
     let san = cert
@@ -177,6 +177,11 @@ pub fn single_uri_san(der: &[u8]) -> Result<String, Status> {
     }
 }
 
+pub fn leaf_spiffe_id(der: &[u8]) -> Result<SpiffeId, Status> {
+    let uri = single_uri_san(der)?;
+    SpiffeId::parse(&uri).map_err(|e| Status::unauthenticated(e.to_string()))
+}
+
 pub fn peer_spiffe_id<T>(request: &Request<T>) -> Result<SpiffeId, Status> {
     let certs = request
         .peer_certs()
@@ -184,8 +189,7 @@ pub fn peer_spiffe_id<T>(request: &Request<T>) -> Result<SpiffeId, Status> {
     let der = certs
         .first()
         .ok_or_else(|| Status::unauthenticated("empty peer certificate chain"))?;
-    let uri = single_uri_san(der.as_ref())?;
-    SpiffeId::parse(&uri).map_err(|e| Status::unauthenticated(e.to_string()))
+    leaf_spiffe_id(der.as_ref())
 }
 
 pub fn check_workload(peer: &SpiffeId, allowed: &[&str]) -> Result<(), Status> {
