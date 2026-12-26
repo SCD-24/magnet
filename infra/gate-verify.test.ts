@@ -304,6 +304,15 @@ describe('gate:verify', () => {
       [19, '~~HOLD: bug~~', false],
       [20, 'Please hold: bug', false],
       [21, 'UNHOLD', false],
+      [53, 'DO-NOT-MERGE: blocker', true],
+      [54, 'DO_NOT_MERGE', true],
+      [55, "Don't merge: blocker", true],
+      [56, 'Don’t merge yet', true],
+      [57, '**On hold** until infosec review lands', true],
+      [58, 'On-hold: blocker', true],
+      [59, 'No longer on hold', false],
+      [60, 'Blocker found.\nDO NOT MERGE.', true],
+      [61, 'Blocker found. DO NOT MERGE.', false],
     ])('case %i: a single comment %j has held = %s', (_case, body, held) => {
       expectHeld({ comments: [comment(body, 1)] }, held);
     });
@@ -324,6 +333,8 @@ describe('gate:verify', () => {
       [34, '<!--\nUNHOLD\n-->', true],
       [35, 'looks good <!--\nUNHOLD\n-->', true],
       [36, '> UNHOLD', true],
+      [62, 'UNHOLD\n\nWas on hold for F1', false],
+      [63, "UNHOLD\nDon't merge until CI is green", true],
     ])('case %i: after a hold, the comment %j has held = %s', (_case, body, held) => {
       expectHeld({ comments: [HOLD_BUG, comment(body, 2)] }, held);
     });

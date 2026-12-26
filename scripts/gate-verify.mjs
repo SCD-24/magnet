@@ -28,7 +28,7 @@ const AGENT_VALUE = /^(?:@?[A-Za-z0-9][A-Za-z0-9_.-]*|outside Magnet: \S.*)$/;
 const HOLD_LABEL = /^(?:hold|do[- ]?not[- ]?merge|wip)$/i;
 const MARKER_PREFIX = /^(?:[^\p{L}@>`~<]|@[\w-]+)*/u;
 const HOLD_LINE =
-  /^(?:hold\b(?![ \t]+cleared\b|[ \t]+on[ \t]*(?:[,.!]|$))|do[ \t]+not[ \t]+merge\b)/i;
+  /^(?:(?:on[- \t]+)?hold\b(?![ \t]+cleared\b|[ \t]+on[ \t]*(?:[,.!]|$))|do(?:[- \t]*not|n['’]?t)[- \t]*merge\b)/i;
 const CLEAR_LINE = /^(?:unhold|hold[ \t]+cleared|clear[ \t]+hold)$/i;
 const CLEAR_ASSOCIATIONS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR']);
 const HEX_SHA = /^[0-9a-f]{7,40}$/i;
