@@ -83,7 +83,7 @@ describe('readPushedTag', () => {
 });
 
 describe('merge-images.mjs after the push', () => {
-  const push = (tag: string, index: string, missesAfterPush: number) => {
+  const push = (tag: string, index: string, missesAfterPush: number, readError = '') => {
     const dir = scratch();
     const digests = scratch();
     for (const [slug, c] of [
@@ -106,6 +106,7 @@ describe('merge-images.mjs after the push', () => {
         'echo "$3" >>"$FAKE_DIR/calls.log"',
         'if [ "$3" = create ]; then exit 0; fi',
         'if grep -q create "$FAKE_DIR/calls.log"; then',
+        '  if [ -n "$FAKE_READ_ERROR" ]; then echo "$FAKE_READ_ERROR" >&2; exit 1; fi',
         '  echo miss >>"$FAKE_DIR/reads.log"',
         '  if [ "$(wc -l <"$FAKE_DIR/reads.log")" -gt "$FAKE_MISSES" ]; then',
         '    cat "$FAKE_DIR/index.json"; exit 0',
@@ -127,6 +128,7 @@ describe('merge-images.mjs after the push', () => {
           PATH: `${dir}:${process.env['PATH'] ?? ''}`,
           FAKE_DIR: dir,
           FAKE_MISSES: String(missesAfterPush),
+          FAKE_READ_ERROR: readError,
         },
       },
     );
@@ -151,6 +153,14 @@ describe('merge-images.mjs after the push', () => {
     const r = push(SHA_TAG, indexOf('amd64'), 0);
     expect(r.status).toBe(1);
     expect(r.stderr).toContain('lacks linux/arm64 after the merge');
+    expect(r.calls).toEqual(['create', 'inspect']);
+  });
+
+  it('fails at once, without pushing again, when the registry refuses the read', () => {
+    const refusal = 'ERROR: unexpected status: 401 Unauthorized';
+    const r = push(SHA_TAG, indexOf('amd64', 'arm64'), 0, refusal);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain(`cannot read ${REFERENCE} after the push: ${refusal}`);
     expect(r.calls).toEqual(['create', 'inspect']);
   });
 });
