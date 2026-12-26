@@ -12,7 +12,7 @@ const OFF_DONE =
 const STEP_UP_TEXT = "Confirm it's you to turn this on.";
 const STEP_UP_FAILED_TEXT = "Could not confirm it's you. Try again.";
 const HELP =
-  'Lets an agent run commands that ask for this secret in routines, where nobody approves each use. While a command\'s window is open (up to 10 minutes), anything running as that agent on its computer can use the secret, not only that command. Each command that uses it is logged. Turning this on needs you to confirm it is you. Turning it off stops new commands; one already open can last up to 10 minutes. An agent with its own computer has the secret all the time, with this on or off, unless "Ask me each time" is on. That use is not listed under Activity.';
+  'Lets an agent run commands that ask for this secret in routines, where nobody approves each use. While a command\'s window is open (up to 10 minutes), anything running as that agent on its computer can use the secret, not only that command. Each command that uses it is logged. Turning this on needs you to confirm it is you. Turning it off stops new commands; one already open can last up to 10 minutes. An agent with its own computer has the secret all the time, and an agent that wakes itself later from a chat can still run commands that ask for it, with this on or off, unless "Ask me each time" is on. Neither use is listed under Activity.';
 const ASKING_HELP = 'Turn off "Ask me each time" first: a run with nobody there cannot be asked.';
 
 const needsStepUp = (error: unknown): boolean =>
@@ -119,7 +119,8 @@ function OwnComputerNote({ id }: { id: string }) {
   return (
     <p id={id} className="settings-help secret-toggle-help">
       Off does not cover agents with their own computer. Those allowed this secret have it all the
-      time, in routines too. To stop that, turn on &quot;Ask me each time&quot;.
+      time, in routines too. Off also does not cover an agent that wakes itself later from a chat.
+      To stop both, turn on &quot;Ask me each time&quot;.
     </p>
   );
 }

@@ -151,32 +151,38 @@ describe('SecretAllowUnattended', () => {
     expect(screen.getByRole('switch').getAttribute('aria-describedby')).toBe(helpId);
   });
 
-  it('says while off that agents with their own computer still have the secret, and how to stop it', () => {
+  it('says while off that own computers and wakes from a chat are not covered, and how to stop both', () => {
     setup(ROW);
     const note = screen.getByText(OWN_COMPUTER_NOTE);
     expect(note).not.toHaveClass('visually-hidden');
     expect(note).toHaveTextContent(
       'Those allowed this secret have it all the time, in routines too.',
     );
-    expect(note).toHaveTextContent('To stop that, turn on "Ask me each time".');
-    expect(screen.getByRole('switch')).toHaveAccessibleDescription(OWN_COMPUTER_NOTE);
+    expect(note).toHaveTextContent(
+      'Off also does not cover an agent that wakes itself later from a chat. To stop both, turn on "Ask me each time".',
+    );
+    const described = screen.getByRole('switch');
+    expect(described).toHaveAccessibleDescription(OWN_COMPUTER_NOTE);
+    expect(described).toHaveAccessibleDescription(
+      /Off also does not cover an agent that wakes itself later from a chat/,
+    );
   });
 
   it.each([
     ['the switch is on', ON],
     ['"Ask me each time" is on', { ...ROW, askEachTime: true }],
-  ])('shows no own-computer note while %s', (_state, row) => {
+  ])('shows no note about what off does not cover while %s', (_state, row) => {
     setup(row);
     expect(screen.queryByText(OWN_COMPUTER_NOTE)).toBeNull();
   });
 
-  it('says in the help that off stops only new commands, not an agent with its own computer', () => {
+  it('says in the help that off stops only new commands, not own computers or wakes from a chat', () => {
     setup(ON);
     const help = screen.getByText(/Lets an agent run commands that ask for this secret/);
     expect(help).toHaveTextContent('Turning it off stops new commands');
     expect(help).not.toHaveTextContent('stops new uses');
     expect(help).toHaveTextContent(
-      'An agent with its own computer has the secret all the time, with this on or off, unless "Ask me each time" is on. That use is not listed under Activity.',
+      'An agent with its own computer has the secret all the time, and an agent that wakes itself later from a chat can still run commands that ask for it, with this on or off, unless "Ask me each time" is on. Neither use is listed under Activity.',
     );
   });
 
