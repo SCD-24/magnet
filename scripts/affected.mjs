@@ -22,6 +22,8 @@ const PROTO_DIR = 'proto/';
 const PROTO_CARGO_CRATE = 'guard-proto';
 const PROTO_PNPM_PACKAGE = '@magnet/guard-proto';
 const INFRA_PNPM_PACKAGE = '@magnet/infra';
+const NOTICES_FILE = 'THIRD_PARTY.md';
+const NOTICES_PNPM_PACKAGES = [INFRA_PNPM_PACKAGE, '@magnet/web-app'];
 const INFRA_PREFIXES = ['deploy/', '.github/workflows/'];
 const INFRA_FILES = ['docker-compose.yml', '.env.example'];
 
@@ -111,6 +113,10 @@ function seedSpecial(file, pnpm, cargo) {
   if (file.startsWith(PROTO_DIR)) {
     pnpm.add(PROTO_PNPM_PACKAGE);
     cargo.add(PROTO_CARGO_CRATE);
+    return true;
+  }
+  if (file === NOTICES_FILE) {
+    for (const name of NOTICES_PNPM_PACKAGES) pnpm.add(name);
     return true;
   }
   if (isInfraSeed(file)) {

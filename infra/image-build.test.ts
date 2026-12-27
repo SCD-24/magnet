@@ -221,9 +221,11 @@ describe('third-party notices', () => {
       stages.at(-1)?.push(line);
     }
     const from = (selected: string[][]) => selected.map(([first]) => first);
-    const runtime = stages.filter(
-      ([first = '']) => !used.has(/ AS (\S+)$/i.exec(first)?.[1] ?? ''),
-    );
+    const runtime = stages.filter(([first = '']) => {
+      const alias = / AS (\S+)$/i.exec(first)?.[1];
+      return !alias || !used.has(alias);
+    });
+    expect(runtime).not.toHaveLength(0);
     const withNotices = stages.filter((s) => s.includes('COPY THIRD_PARTY.md /licenses/'));
     expect(from(withNotices)).toEqual(from(runtime));
     const ignore = read(`deploy/docker/${name}.Dockerfile.dockerignore`).split('\n');

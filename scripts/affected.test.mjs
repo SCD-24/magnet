@@ -154,6 +154,21 @@ test('a docs-only change yields empty sets and all flags false', () => {
   );
 });
 
+test('THIRD_PARTY.md seeds the packages whose build and tests read it', () => {
+  const result = computeAffected({ changed: ['THIRD_PARTY.md'], ...GRAPHS });
+  assert.deepEqual(
+    { ...result, reason: '' },
+    {
+      full: false,
+      pnpm: ['@magnet/infra', '@magnet/web-app'],
+      cargo: [],
+      integration: false,
+      deploy: false,
+      reason: '',
+    },
+  );
+});
+
 test('a trigger path forces a full run naming it', () => {
   const result = computeAffected({ changed: ['apps/web/a.ts', 'pnpm-lock.yaml'], ...GRAPHS });
   assert.deepEqual(result, {
