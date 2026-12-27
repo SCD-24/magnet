@@ -29,9 +29,9 @@ All agents push through one shared GitHub account, so the author of a commit doe
 
 ## Merge rules
 
-GitHub Actions also runs CI, but the local gate is still required; see [merge gate](merge-gate.md).
+GitHub Actions also runs CI, but the local gate is still required, with one exception: [When the gate cannot run](merge-gate.md#when-the-gate-cannot-run). See [merge gate](merge-gate.md).
 
 - Authors run `pnpm gate --pr <n>` after the last push.
-- Reviewers and merging agents run `pnpm gate:verify <n> --head <reviewed-sha>` right before approving or merging, and refuse on any non-zero result. The results are listed in [merge gate](merge-gate.md#the-pr-block).
+- Reviewers and merging agents run `pnpm gate:verify <n> --head <reviewed-sha>` right before approving or merging, and refuse on any non-zero result, except under [When the gate cannot run](merge-gate.md#when-the-gate-cannot-run). The results are listed in [merge gate](merge-gate.md#the-pr-block).
 - Any push after the gate makes the result stale, so the gate has to be rerun.
 - The block is a self-attestation, not proof. No workflow runs `gate:verify` yet; one should run it as a required check, and the `Integration` job stays authoritative.

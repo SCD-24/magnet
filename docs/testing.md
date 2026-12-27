@@ -2,7 +2,7 @@
 
 GitHub Actions runs the workflows described [below](#ci-workflows). `deploy.yml` is disabled in the
 repository's Actions settings, although the file still has a push trigger. Merges still need the local
-gate (see [merge gate](conventions/merge-gate.md)).
+gate, with one exception (see [merge gate](conventions/merge-gate.md#when-the-gate-cannot-run)).
 
 ## Integration tests
 

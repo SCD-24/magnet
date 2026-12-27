@@ -21,7 +21,7 @@
       "id": "lint",
       "name": "Lint (ci.yml)",
       "kind": "lint",
-      "command": "COREPACK_HOME=/tmp/corepack pnpm lint --only=prettier,eslint,web-app,buf",
+      "command": "COREPACK_HOME=/tmp/corepack pnpm lint --only=prettier,no-comments,eslint,web-app,buf",
       "enabled": true,
       "scope": "repo"
     },
