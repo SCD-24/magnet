@@ -65,6 +65,7 @@ jobs:
               - 'crates/**'
               - 'proto/**'
               - 'infra/spire/**'
+              - 'infra/tls-init/**'
               - 'infra/agent-guard-e2e.test.ts'
               - 'docker-compose.yml'
               - 'deploy/**'

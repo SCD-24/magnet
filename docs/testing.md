@@ -129,9 +129,9 @@ Recommended: require `TypeScript`, `Rust`, `Integration` and `Integration (Rust)
 
 The full-stack e2e job (`.github/workflows/full-stack-e2e.yml`) brings up the whole compose stack and
 runs `infra/agent-guard-e2e.test.ts`. It runs on PRs and pushes that touch `agent-worker`,
-`agent-runtime`, `policy-guard`, `crates`, `proto`, SPIRE config, `docker-compose.yml`, `deploy`, `packages`,
-`.env.example`, the test itself, `scripts/dev-all-smoke-env.mjs` or the workflow file, nightly, and via
-`workflow_dispatch`.
+`agent-runtime`, `policy-guard`, `crates`, `proto`, SPIRE config, the tls-init image, `docker-compose.yml`,
+`deploy`, `packages`, `.env.example`, the test itself, `scripts/dev-all-smoke-env.mjs` or the workflow file,
+nightly, and via `workflow_dispatch`.
 
 To run it locally, use an isolated compose project so the dev stack is not touched:
 
