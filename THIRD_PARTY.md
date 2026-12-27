@@ -1,10 +1,10 @@
 # Third-party components
 
-Except for the source copied into this repository (the Open Bot Avatar and Kubernetes schemas
-sections below), Magnet runs the components in the container sections as separate, unmodified
-containers or binaries, and none of them is linked into Magnet's own code. Rust crates are the
-exception: they are compiled into the Rust service binaries (see the Rust crates section below).
-Each keeps its own license.
+This file lists the third-party source copied or adapted into this repository, and the components
+that need a note of their own. It is not a full list of dependencies. The npm packages are in
+`pnpm-lock.yaml`, the Rust crates in `Cargo.lock`, the Go modules in
+`infra/temporal-server/go.mod`, and the containers in `docker-compose.yml` and the Helm chart. Each
+component keeps its own license.
 
 ## PGSTY Silo (bundled object store, local/dev Docker Compose only)
 
@@ -63,6 +63,52 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+```
+
+## SPIRE API protos (copied files)
+
+- Project: https://github.com/spiffe/spire-api-sdk
+- License: Apache-2.0, Copyright The SPIRE Contributors
+- License text: https://github.com/spiffe/spire-api-sdk/blob/v1.15.3/LICENSE
+- Version: tag v1.15.3
+- Magnet files: the `.proto` files in `proto/spire/`, unmodified except for a `// Source:` line
+  added at the top of each, and the TypeScript generated from them in
+  `packages/guard-proto/src/gen/spire/`, which is part of the Node service images.
+
+## Temporal (adapted source)
+
+Both projects are MIT licensed. The license text is the same for both and follows the list.
+
+- `infra/temporal-server/main.go`, adapted from `cmd/server/main.go` of
+  https://github.com/temporalio/temporal at tag v1.32.3. It is compiled into Magnet's
+  `temporal-server` binary, which also links that project as a Go module.
+  - Copyright (c) 2025 Temporal Technologies Inc. All rights reserved.
+  - Copyright (c) 2020 Uber Technologies, Inc.
+- `proto/vendor/temporal/`, a hand-written subset of the protos of
+  https://github.com/temporalio/api at tag v1.37.0. The Rust code generated from it is part of
+  `crates/guard-proto`.
+  - Copyright (c) 2020 Temporal Technologies Inc. All rights reserved.
+
+```text
+The MIT License
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
 ```
 
 ## Kubernetes schemas (copied files, CI only)
