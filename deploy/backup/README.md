@@ -193,14 +193,20 @@ A restore of a newer backup onto a host that still has the volume stops, like an
 `--force`, which empties it so old archives are not paired with the restored database.
 
 **Before you use `--force` or `update.sh --rollback` on a host that has this volume**, look for archives:
-`docker run --rm -v VOLUME:/v:ro alpine:3.24 ls /v`, with VOLUME copied from `docker volume ls`. Each directory is the
-archive of one computer, named by its VM id (`computer.vm` in the database has its `user_id`). No directory means there
-is nothing to lose. Both commands delete all of them, also archives older than the backup, and no backup holds them.
+`docker run --rm --network none -v VOLUME:/v:ro alpine:3.24 ls -A /v`, with VOLUME, the name of this install's
+`computer-runtime-cold-tier` volume, copied from `docker volume ls`. The list must show the file `.magnet-cold-tier`. If
+it does not, stop and check the name: Docker creates a new empty volume for a mistyped name, and that looks like a cold
+tier without archives. The right volume is empty only if the stack has not started since the volume was created or since
+a restore emptied it.
+
+Each directory is the archive of one computer, named by its VM id (`computer.vm` in the database has its `user_id`). If
+the list shows the file and no directory, there is nothing to lose. A restore with `--force` and a rollback delete all
+archives, also those older than the backup, and no backup holds them.
 To save one, start the stack and have its user choose **Wake and watch** on the agent's Computer tab, which shows the
 computer as asleep (older versions: **Watch live** and offline), or ask the agent to use its computer. That moves the
 disk back to `computer-runtime-state`. Go on only when the disk is there. This command must print the path:
-`docker run --rm -v STATE:/s:ro alpine:3.24 ls /s/firecracker/VM_ID/root/workspace.ext4`, with STATE the name of the
-`computer-runtime-state` volume from `docker volume ls` and VM_ID the name of the directory. Do not go by the
+`docker run --rm --network none -v STATE:/s:ro alpine:3.24 ls /s/firecracker/VM_ID/root/workspace.ext4`, with STATE the
+name of the `computer-runtime-state` volume from `docker volume ls` and VM_ID the name of the directory. Do not go by the
 directory: it can stay in the list after the disk is back, with or without its `manifest.json`.
 
 - **The command prints the path, but the computer does not wake, now or after a later restore:** its user chooses
