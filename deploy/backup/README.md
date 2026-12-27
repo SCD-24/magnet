@@ -207,6 +207,9 @@ another computer at any time:
 2. List the archives again. If one is there that you want to keep, start the stack, wake that computer and go back to
    step 1. Ignore a name with `.tmp-` after the VM id: with the stack stopped, that is an unfinished copy from an
    interrupted archive. The disk is still in `computer-runtime-state`, and a wake does not remove the copy.
+   Also ignore a directory that has no `manifest.json` in it (`ls /v/VM_ID` in the command above): its disk is already
+   back in `computer-runtime-state`. If that computer does not wake, its user chooses **Reset system disk**, which keeps
+   the home folder.
 3. Make a new backup, which holds the disks. Leave out `--keep` and `--max-age-days`: they can delete the older backup
    you want to restore.
 4. Copy the new backup and its `.sha256` file to a directory outside `--out` and outside the checkout, on a disk that is
