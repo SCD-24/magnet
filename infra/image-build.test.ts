@@ -194,22 +194,40 @@ describe('tls-init image', () => {
 });
 
 describe('third-party notices', () => {
-  it.each([
-    ['node-service', ['FROM ${NODE_IMAGE}']],
-    [
-      'rust-service',
-      ['FROM ${DEBIAN_IMAGE} AS computer-runtime-firecracker', 'FROM ${RUNTIME_IMAGE}'],
-    ],
-    ['temporal-server', [expect.stringMatching(/^FROM temporalio\/server:/)]],
-    ['web-app', ['FROM ${NGINX_IMAGE}']],
-  ])('ship in every runtime stage of the %s image', (name, runtimeStages) => {
+  const NO_COPIED_SOURCE = ['agent-vm', 'migrator'];
+  const images = readdirSync(`${root}deploy/docker`)
+    .filter((file) => file.endsWith('.Dockerfile'))
+    .map((file) => file.replace('.Dockerfile', ''))
+    .filter((name) => !NO_COPIED_SOURCE.includes(name));
+
+  it.each(images)('ship in every runtime stage of the %s image', (name) => {
+    const lines = instructions(read(`deploy/docker/${name}.Dockerfile`));
+    const args = new Map(
+      lines.flatMap((line) => {
+        const [, key, value] = /^ARG (\w+)=(\S+)$/.exec(line) ?? [];
+        return key && value ? [[key, value] as const] : [];
+      }),
+    );
+    const used = new Set(
+      lines
+        .flatMap((line) => [...line.matchAll(/(?:^FROM (?:--\S+ )*|\bfrom=)([^\s,]+)/g)])
+        .map(([, ref = '']) =>
+          ref.replace(/\$\{(\w+)\}/g, (_, key: string) => args.get(key) ?? ''),
+        ),
+    );
     const stages: string[][] = [];
-    for (const line of instructions(read(`deploy/docker/${name}.Dockerfile`))) {
+    for (const line of lines) {
       if (line.startsWith('FROM ')) stages.push([]);
       stages.at(-1)?.push(line);
     }
+    const from = (selected: string[][]) => selected.map(([first]) => first);
+    const runtime = stages.filter(([first = '']) => {
+      const alias = / AS (\S+)$/i.exec(first)?.[1];
+      return !alias || !used.has(alias);
+    });
+    expect(runtime).not.toHaveLength(0);
     const withNotices = stages.filter((s) => s.includes('COPY THIRD_PARTY.md /licenses/'));
-    expect(withNotices.map(([from]) => from)).toEqual(runtimeStages);
+    expect(from(withNotices)).toEqual(from(runtime));
     const ignore = read(`deploy/docker/${name}.Dockerfile.dockerignore`).split('\n');
     expect(ignore.includes('!THIRD_PARTY.md')).toBe(ignore.includes('*'));
   });
