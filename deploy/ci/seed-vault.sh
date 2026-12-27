@@ -38,8 +38,6 @@ curl -fsS "${addr}/v1/sys/health" >/dev/null
 
 vault_api() { curl -fsS -H "X-Vault-Token: ${VAULT_TOKEN}" "$@"; }
 
-# service -> "<postgres role>:<password key under rolesPath>" (roles: infra/postgres/init/01-databases.sh;
-# the migrator uses the `magnet` role).
 declare -A role_of=(
   [platform-api]=magnet_platform_api:platform_api
   [event-ingestion]=magnet_event_ingestion:event_ingestion
@@ -55,7 +53,6 @@ declare -A role_of=(
 )
 init_sql=infra/postgres/init/01-databases.sh
 
-# One password per *_DB_PASSWORD variable the bootstrap script requires (key = lower(name - suffix)).
 declare -A pw
 while IFS= read -r var; do
   key=${var%_DB_PASSWORD}
@@ -64,17 +61,15 @@ while IFS= read -r var; do
   mask "${pw[$key]}"
 done < <(grep -oE '[A-Z_]+_DB_PASSWORD' "$init_sql" | sort -u)
 
-# Accumulated JSON object per Vault path; written once per path at the end.
 declare -A data
-put() { # path key value
+put() {
   local cur=${data[$1]:-}
   [ -n "$cur" ] || cur='{}'
   data["$1"]=$(jq -c --arg k "$2" --arg v "$3" '. + {($k): $v}' <<<"$cur")
 }
 
-# --- test material -------------------------------------------------------------------------
 ca_ready=
-gen_tls() { # service name -> tls.crt, tls.key, bundle.pem under $work
+gen_tls() {
   local n=$1
   if [ -z "$ca_ready" ]; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3 \
@@ -82,7 +77,6 @@ gen_tls() { # service name -> tls.crt, tls.key, bundle.pem under $work
       -addext 'basicConstraints=critical,CA:TRUE' -addext 'keyUsage=critical,keyCertSign,cRLSign' 2>/dev/null
     ca_ready=1
   fi
-  # URI SAN: the SPIFFE ID service-kit reads as the peer identity (requireCaller / requireHttpCaller).
   printf 'subjectAltName=URI:spiffe://magnet.local/%s,DNS:%s,DNS:%s.magnet,DNS:%s.magnet.svc,DNS:%s.magnet.svc.cluster.local,DNS:localhost,IP:127.0.0.1\nextendedKeyUsage=serverAuth,clientAuth\nbasicConstraints=CA:FALSE\n' \
     "$n" "$n" "$n" "$n" "$n" >"$work/$n.ext"
   openssl req -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
@@ -92,16 +86,14 @@ gen_tls() { # service name -> tls.crt, tls.key, bundle.pem under $work
 }
 
 declare -A tls_done
-gen_ed25519() { # <path> <key>: PKCS#8 Ed25519 key (format read by services/policy-guard/src/token/keys.rs), one per path/key
+gen_ed25519() {
   pem_file="$work/ed25519-${1//\//-}-${2}.pem"
   [ -f "$pem_file" ] || openssl genpkey -algorithm ed25519 -out "$pem_file"
 }
 
-# The one VM CA shared by egress-proxy (cert + key) and computer-runtime (cert only). A CA already
-# in Vault is reused, so a rerun never rotates it; the key is masked and never printed.
 vm_ca_source=magnet/egress-proxy/vm-ca
 vm_ca_ready=
-ensure_vm_ca() { # -> $work/vm-ca.crt, $work/vm-ca.key
+ensure_vm_ca() {
   [ -z "$vm_ca_ready" ] || return 0
   local old
   old=$(vault_api "${addr}/v1/${mount}/data/${vm_ca_source}" 2>/dev/null || true)
@@ -117,7 +109,6 @@ ensure_vm_ca() { # -> $work/vm-ca.crt, $work/vm-ca.key
   vm_ca_ready=1
 }
 
-# --- plan: <path>\t<key>\t<kind> rows derived from the manifest and chart values ------------
 plan=$(node --input-type=module - <<'JS'
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
@@ -173,7 +164,7 @@ while IFS=$'\t' read -r path key kind; do
       mask "$dsn"
       put "$path" "$key" "$dsn"
       ;;
-    temporal-codec) # Temporal payload key: <keyId>:<base64 of 32 bytes> (service-kit temporal-codec.ts), not hex
+    temporal-codec)
       v="k1:$(openssl rand -base64 32)"
       mask "$v"
       mask "${v#k1:}"
@@ -184,14 +175,12 @@ while IFS=$'\t' read -r path key kind; do
       mask "$v"
       put "$path" "$key" "$v"
       ;;
-    temporal-tls:*) # Temporal server cert (tls.crt, tls.key, ca.crt) whose SAN is the chart's serverName
+    temporal-tls:*)
       svc=${kind#temporal-tls:}
       if [ -z "${tls_done[$svc]:-}" ]; then gen_tls "$svc"; tls_done[$svc]=1; fi
       mask "$(cat "$work/$svc.key")"
       put "$path" tls.crt "$(cat "$work/$svc.crt")"
       put "$path" tls.key "$(cat "$work/$svc.key")"
-      # The smoke CA signs the service client certificates and these server certificates, so one ca.crt
-      # serves as clientCaFiles and rootCaFiles. Production should use separate issuers (chart README).
       put "$path" ca.crt "$(cat "$work/ca.crt")"
       ;;
     tls:*)
@@ -219,7 +208,6 @@ while IFS=$'\t' read -r path key kind; do
   esac
 done <<<"$plan"
 
-# The admin entry (host/port/username/password/dsn) is owned by tofu; fail early if it is absent.
 vault_api "${addr}/v1/${mount}/data/${admin_path}" >/dev/null ||
   { echo "::error::${admin_path} missing in Vault - run the tofu smoke apply first"; exit 1; }
 

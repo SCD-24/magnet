@@ -30,7 +30,6 @@ expect_refused() {
   ok "$name refused (exit $rc, names the variable, hides the value)"
 }
 
-# Start a container that must serve; sets CID. Extra docker run arguments (-e ...) follow.
 start_serving() {
   CID="$(docker run -d --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges "$@" "$IMAGE")"
   CONTAINERS+=("$CID")
@@ -49,18 +48,17 @@ start_serving() {
   return 1
 }
 
-# GET path: prints the response headers, a blank line, then the body.
 fetch() { docker exec "$CID" curl -sS -i "http://127.0.0.1:$PORT$1"; }
 
-header_of() { # response, header name: the value of the first such header (case-insensitive)
+header_of() {
   { grep -i -m1 "^$2:" <<<"$1" || true; } | tr -d '\r' | sed -E 's/^[^:]*:[[:space:]]*//'
 }
 
-expect_contains() { # label, text, fragment
+expect_contains() {
   if grep -qF -- "$3" <<<"$2"; then ok "$1"; else fail "$1: expected '$3'"; fi
 }
 
-check_headers() { # label, response
+check_headers() {
   local csp
   csp="$(header_of "$2" content-security-policy)"
   [ -n "$csp" ] || fail "$1: no Content-Security-Policy header"
@@ -72,7 +70,6 @@ check_headers() { # label, response
 
 echo "smoke: image $IMAGE"
 
-# 1. Bad values.
 expect_refused VITE_PLATFORM_API_URL 'javascript:alert(1)' 'alert(1)'
 expect_refused VITE_PLATFORM_API_URL 'https://api.example.com";alert(2);//' 'alert(2)'
 expect_refused VITE_PLATFORM_WS_URL 'http://ws-plain.example.com' 'ws-plain.example.com'
@@ -81,7 +78,6 @@ expect_refused VITE_TOOL_REQUEST_URL 'http://tool-plain.example.com' 'tool-plain
 expect_refused VITE_EVENT_INGESTION_URL 'https://user:secretpw@events.example.com' 'secretpw'
 expect_refused VITE_OIDC_ISSUER "https://id.example.com/realms/magnet;add_header X-Evil 1" 'X-Evil'
 
-# 2. Good values.
 API=https://api.example.test:4000
 WS=wss://api.example.test:4000
 EVENTS=https://events.example.test:4010
@@ -114,7 +110,6 @@ else
   fail "the container with good values did not serve"
 fi
 
-# 3. No values at all: still serves, with an empty config and connect-src 'self'.
 if start_serving; then
   config="$(fetch /config.js)"
   expect_contains "empty start: /config.js is an empty config" "$config" "Object.freeze({})"

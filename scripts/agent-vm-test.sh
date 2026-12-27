@@ -27,7 +27,6 @@ cleanup() {
       echo "::endgroup::" >&2
     done
   fi
-  # `stop -t` and `rm -f` work under both engines; only podman accepts `-t` on `rm` (docker rejects it).
   for c in "${containers[@]}"; do
     "${engine[@]}" stop -t 1 "$c" >/dev/null 2>&1 || true
     "${engine[@]}" rm -f "$c" >/dev/null 2>&1 || true
@@ -42,20 +41,18 @@ case "${engine[*]}" in *podman*) is_podman=true ;; esac
 
 if [ "${AGENT_VM_SKIP_BUILD:-}" != 1 ]; then
   build=("${engine[@]}" build -f deploy/docker/agent-vm.Dockerfile -t "$image")
-  # Rootful podman has no working default bridge for RUN steps on some hosts (apt-get needs network).
   if $is_podman; then build+=(--network=host); fi
   echo "==> building $image" >&2
   "${build[@]}" .
 fi
 
-# --- mTLS material ---------------------------------------------------------------------------
 tls="$work/tls"
 mkdir -p "$tls"
-new_ca() { # name
+new_ca() {
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 1 \
     -subj "/CN=$1" -keyout "$tls/$1.key" -out "$tls/$1.pem" 2>/dev/null
 }
-issue() { # name ca spiffe-uri
+issue() {
   local name=$1 ca=$2 uri=$3
   printf 'subjectAltName=DNS:localhost,URI:%s\nextendedKeyUsage=serverAuth,clientAuth\nbasicConstraints=CA:FALSE\n' \
     "$uri" >"$tls/$name.ext"
@@ -72,7 +69,6 @@ issue platform-api ca spiffe://magnet.local/platform-api
 issue rogue rogue-ca spiffe://magnet.local/computer-runtime
 chmod -R a+rX "$tls"
 
-# What the VMs mount at /etc/magnet (read by vm-daemon.service's EnvironmentFile).
 vm_etc="$work/etc-magnet"
 mkdir -p "$vm_etc/tls"
 cp "$tls/server.pem" "$vm_etc/tls/server.pem"
@@ -86,8 +82,6 @@ LOG_LEVEL=debug
 EOF
 chmod -R a+rX "$vm_etc"
 
-# --- throwaway key-set root --------------------------------------------------------------------
-# Public key = last 32 bytes of the DER SubjectPublicKeyInfo, seed = last 32 bytes of the PKCS#8 DER.
 openssl genpkey -algorithm ed25519 -out "$work/keyset-root.pem" 2>/dev/null
 openssl pkey -in "$work/keyset-root.pem" -pubout -outform DER 2>/dev/null | tail -c 32 \
   | od -An -tx1 -v | tr -d ' \n' >"$work/keyset-root.pub"
@@ -95,8 +89,7 @@ root_seed=$(openssl pkey -in "$work/keyset-root.pem" -outform DER 2>/dev/null | 
   | od -An -tx1 -v | tr -d ' \n')
 chmod a+r "$work/keyset-root.pub"
 
-# --- boot the VMs ----------------------------------------------------------------------------
-host_port() { # container container-port -> host port
+host_port() {
   "${engine[@]}" port "$1" "$2/tcp" | head -n1 | sed 's/.*://'
 }
 
@@ -124,7 +117,6 @@ for role in "${roles[@]}"; do
   test_env+=("AGENT_VM_${role}_CONTAINER=$name" "AGENT_VM_${role}_GRPC=127.0.0.1:$grpc")
 done
 
-# --- run the Rust suite ----------------------------------------------------------------------
 echo "==> running services/vm-daemon/tests/image*.rs" >&2
 args=()
 if [ -n "${AGENT_VM_TEST_ARGS:-}" ]; then read -r -a args <<<"$AGENT_VM_TEST_ARGS"; fi

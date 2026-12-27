@@ -195,9 +195,6 @@ has_match "$names" -E '^volumes/' || die "the archive has no volumes; it was not
 has_match "$names" -E '^files/tls(/|$)' || die "the archive has no TLS directory; it was not made by backup.sh. Nothing was changed."
 members=(volumes files/tls)
 
-# files/VERSION: refuse a backup that is newer than this checkout, before anything is touched. It is read
-# from the archive like .env (tar -O to stdout, capped at 4 KiB) and never written to disk or the repo.
-# A directory entry (files/VERSION/) counts too: it would pass the allow-list below, skip the check and leave no marker.
 [ "$(printf '%s\n' "$names" | grep -Ecx 'files/VERSION/?')" -le 1 ] || die "the archive holds more than one files/VERSION. Nothing was changed."
 if has_match "$names" -Ex 'files/VERSION/?'; then
   marker=$(age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/VERSION | head -c 4096) || die "cannot read files/VERSION from the archive. Nothing was changed."
@@ -208,7 +205,6 @@ if has_match "$names" -Ex 'files/VERSION/?'; then
   [[ "$b_format" =~ ^[0-9]{1,6}$ ]] || die "files/VERSION has no valid backup format number. Nothing was changed."
   [[ "$b_migration" =~ ^[0-9]{4}_[A-Za-z0-9_.-]+\.sql$ ]] || die "files/VERSION has no valid newest migration name. Nothing was changed."
   [[ "$b_commit" =~ ^([0-9a-f]{40}|unknown)$ ]] || b_commit='(not a commit id)'
-  # 10# keeps a leading zero from being read as octal.
   if [ $((10#$b_format)) -gt "$FORMAT" ]; then
     die "this backup has format $b_format, this restore.sh knows format $FORMAT: use the restore.sh of the release that made it, or a newer one. Nothing was changed."
   fi
@@ -224,18 +220,12 @@ if has_match "$names" -E '^files/repo/\.agent-vm-image(/|$)'; then
   members+=(files/repo/.agent-vm-image)
 fi
 
-# .env is the one file that lands in the repository. The container has no mount for it: tar writes it to
-# stdout (-O) and this script saves it to a temporary file next to .env, moved into place at the end.
 envtmp=$(mktemp "$root/.env.restore.XXXXXX")
 age -d -i "$identity" "$snap" | docker run --rm -i "$IMAGE" tar -xOf - files/repo/.env > "$envtmp"
 [ -s "$envtmp" ] || die "the .env in the archive is empty or not a file. Nothing was changed."
 project=$(compose_project "$envtmp" archive)
 check_stopped "$project"
 
-# The TLS directory (#1020, R2). Compose reads MAGNET_TLS_DIR from .env, so the TLS files must land where the
-# restored .env points, not where this shell happens to point. An exported MAGNET_TLS_DIR is accepted only when
-# it names the same directory as the restored .env (or the .env sets none); a different one is refused, because
-# the files would be restored where Compose does not look. No .env value and no export: infra/tls/dev.
 tls_norm() {
   local d=$1
   case "$d" in /*) ;; *) d=$root/$d ;; esac
@@ -243,8 +233,6 @@ tls_norm() {
   while [ "${#d}" -gt 1 ] && [ "${d%/}" != "$d" ]; do d=${d%/}; done
   printf '%s' "$d"
 }
-# Compose also accepts spaces around the key and a ':' for '=' (MAGNET_TLS_DIR = /x, MAGNET_TLS_DIR: /x, export ...),
-# and uninstall.sh reads them the same way; reading only 'KEY=value' would restore the keys to the default directory.
 env_tls=$(grep -E '^[[:space:]]*(export[[:space:]]+)?MAGNET_TLS_DIR[[:space:]]*[=:]' "$envtmp" | tail -n 1 |
   sed -E 's/^[[:space:]]*(export[[:space:]]+)?MAGNET_TLS_DIR[[:space:]]*[=:][[:space:]]*//' || true)
 cr=$(printf '\r')
@@ -263,8 +251,6 @@ else
   tls_dir=${shell_tls:-infra/tls/dev}
 fi
 tls_dir=$(tls_norm "$tls_dir")
-# Resolve symlinks and '.' of a directory that exists, so '/' cannot hide behind a link or '/.'.
-# The directory may not exist yet (mkdir -p creates it below), so the nearest existing parent is resolved.
 tls_resolve() {
   local d=$1 rest=
   while [ ! -d "$d" ] && [ "$d" != / ]; do rest=/$(basename "$d")$rest; d=$(dirname "$d"); done
@@ -273,15 +259,8 @@ tls_resolve() {
 tls_dir=$(tls_resolve "$tls_dir")
 while [ "${#tls_dir}" -gt 1 ] && [ "${tls_dir%/}" != "$tls_dir" ]; do tls_dir=${tls_dir%/}; done
 root_real=$(cd "$root" && pwd -P)
-# A '..' that is still there after resolving (it follows a directory that does not exist yet, as in /nx/..) would
-# make mkdir -p and the mount point at the parent: refuse it, for a shell value as well as a .env value (#1020 I5).
 [[ "$tls_dir" =~ (^|/)\.\.(/|$) ]] && die "MAGNET_TLS_DIR '${env_tls:-$shell_tls}' (resolved to '$tls_dir') is refused: it has a '..' component. Nothing was changed."
 
-# The .env comes from the backup, which anyone with the public key can make (see above), and --force empties
-# the TLS directory. So a value from the .env is refused when it is the filesystem root, has a '..' component
-# or does not resolve to a directory inside the checkout (the checkout itself is refused too). A directory
-# outside the checkout is accepted only when this shell exports the same value: that is the operator saying
-# so, not the backup. A shell value alone is the operator's own and is only checked for '/'.
 tls_refuse() {
   die "MAGNET_TLS_DIR '$1' (resolved to '$tls_dir') is refused: $2. Nothing was changed."
 }
@@ -296,24 +275,14 @@ if [ -n "$env_tls" ]; then
         tls_refuse "$env_tls" "it is not inside the checkout $root_real; if it is right, export MAGNET_TLS_DIR=$env_tls and run again"
       ;;
   esac
-  # Inside the checkout is still not safe: --force empties the directory, so a forged .env must not aim it at
-  # .git (hooks) or at code (#1020 I4). Refused: .git and anything under it, and any directory with a file
-  # that git tracks (needs git; a checkout without .git has nothing tracked to protect). Both checks are only for a
-  # directory inside the checkout: outside it nothing is tracked, and git ls-files exits 128 for such a path.
-  # The .git test is on the lower-cased path, so a case-insensitive file system (macOS, Windows) cannot reach .git
-  # as .GIT (#1020).
   if [ "$tls_inside" -eq 1 ]; then
     tls_lower=$(printf '%s' "$tls_dir" | tr '[:upper:]' '[:lower:]')
     root_lower=$(printf '%s' "$root_real" | tr '[:upper:]' '[:lower:]')
     case "$tls_lower" in
       "$root_lower"/.git | "$root_lower"/.git/*) tls_refuse "$env_tls" "it is inside .git" ;;
     esac
-  # A checkout that has a .git must answer `git ls-files`: if git is missing or refuses the repository (for
-  # example "dubious ownership" after sudo), the answer is unknown and the .env value is refused, not accepted.
-  # safe.directory on the command line applies to this one call only and changes no git config.
     if [ -e "$root_real/.git" ]; then
       command -v git > /dev/null || tls_refuse "$env_tls" "the checkout has a .git but git is not installed, so tracked files cannot be checked"
-      # :(icase) so a case-insensitive file system cannot reach tracked files as ./SCRIPTS (#1020).
       tracked=$(git -c "safe.directory=$root_real" -C "$root_real" ls-files -- ":(icase)$tls_dir" 2> /dev/null) ||
         tls_refuse "$env_tls" "git ls-files failed in the checkout, so tracked files cannot be checked"
       [ -z "$tracked" ] || tls_refuse "$env_tls" "it holds files that git tracks in the checkout"
@@ -322,7 +291,6 @@ if [ -n "$env_tls" ]; then
 fi
 echo "restore: TLS directory: $tls_dir$([ "$force" -eq 0 ] || printf ' (--force empties it before the restore)')" >&2
 
-# Mounts: the volumes, the TLS directory and (when the archive has it) .agent-vm-image. Never the repository.
 mounts=()
 for v in "${VOLUMES[@]}"; do
   name="${project}_${v}"
@@ -336,9 +304,6 @@ for v in "${LIGHT_VOLUMES[@]}" "${OPTIONAL_VOLUMES[@]}"; do
     mounts+=(-v "$name:/restore/volumes/$v")
   fi
 done
-# A light backup (#1017) holds none of the light volumes. When this host still has them from a full stack, they are
-# mounted too, so a restore without --force stops on them like on any other non-empty volume, and --force empties
-# them: otherwise the restored database would sit next to an old object store and old computer state (#1097).
 if existing_volumes=$(docker volume ls -q); then
   for v in "${LIGHT_VOLUMES[@]}"; do
     has_match "$names" -E "^volumes/$v(/|\$)" && continue
@@ -370,8 +335,6 @@ if [ "$force" -eq 0 ]; then
 $nonempty"
 fi
 
-# D4 (#179): hold the proxy back while erasures are not re-applied. The marker lists the subject hashes only. With
-# entries it is written BEFORE the first destructive step, so a restore that fails half-way still leaves the guard.
 pending=$root/deploy/rendered/erasure-pending
 if [ -n "$ledger_entries" ]; then
   mkdir -p "$root/deploy/rendered"
@@ -379,13 +342,9 @@ if [ -n "$ledger_entries" ]; then
   printf '%s\n' "$ledger_entries" > "$pendingtmp"
   mv -f "$pendingtmp" "$pending"
 fi
-# A progress note (and the user ids of reapply-erasures.sh --store uids) belong to the data of an earlier restore: this restore brings the erased
-# accounts back again, so the note must not suggest a store is already clean. Removed on every restore, also one with
-# no ledger entries that keeps an existing marker.
 rm -f "$root/deploy/rendered/erasure-reapplied" "$root/deploy/rendered/erasure-uids"
 
 if [ "$force" -eq 1 ]; then
-  # --force replaces, it does not merge: empty the targets first so no stale file survives.
   docker run --rm "${mounts[@]}" "$IMAGE" sh -c \
     'for d in /restore/volumes/* /restore/files/tls /restore/files/repo/.agent-vm-image; do
        if [ -d "$d" ]; then find "$d" -mindepth 1 -delete; fi
@@ -395,8 +354,6 @@ fi
 age -d -i "$identity" "$snap" | docker run --rm -i "${mounts[@]}" "$IMAGE" tar -C /restore -xpf - "${members[@]}"
 mv -f "$envtmp" "$root/.env"
 envtmp=
-# The marker is removed only when a ledger was read in full and holds no entries; a missing ledger or an empty
-# MAGNET_ERASURE_LEDGER cannot show that an existing marker is stale, so it is kept.
 if [ -n "$ledger_entries" ]; then
   echo "restore: $(printf '%s\n' "$ledger_entries" | wc -l | tr -d ' ') completed erasure(s) in $ledger must be re-applied to this restored data BEFORE the service takes traffic. DO NOT START THE FULL STACK YET: the erasure-guard holds back only the proxy (while $pending exists); every other service (for example task-scheduler, agent-runtime, agent-worker, channel-gateway, connector-runner, computer-runtime, oauth-broker) would still start and could act for those accounts. Run install.sh --render-realm, start only the data stores (postgres, vault, minio, keycloak), erase each listed account again with deploy/backup/reapply-erasures.sh, one --store at a time: uids, postgres, vault, minio, computer, keycloak (the erasure worker runs in agent-runtime/agent-worker, which must stay stopped), delete that file once every store has its note in deploy/rendered/erasure-reapplied, then start the stack (deploy/backup/README.md, \"Erasures and restore\")." >&2
 elif [ "$ledger_read" -eq 1 ]; then
@@ -413,9 +370,6 @@ The proxy starts only if sign-up is closed in the restored database (signup-guar
 proxy stays down: close it in the Keycloak admin console (ssh -L 8080:127.0.0.1:8080), then run 2 again.
 A Compose install without the bundled proxy: docker compose up -d
 MSG
-# Say so when the archive was made for a classical recipient (made before the post-quantum default, or with
-# --allow-legacy-recipient). age-inspect is not in every age release (the plan says 1.4.0; 1.3.1 has it); when it is missing, or on any doubt, say
-# nothing. Information only: a restore never refuses an old backup.
 if command -v age-inspect > /dev/null; then
   inspected=$(age-inspect --json "$snap" 2> /dev/null) || inspected=
   classical='"postquantum": *"no"'

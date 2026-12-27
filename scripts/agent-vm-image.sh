@@ -35,7 +35,6 @@ printf '%s' "$KEYSET_ROOT_PUBKEY" | grep -Eqx '[0-9a-fA-F]{64}' \
 keyset_root_pubkey=$KEYSET_ROOT_PUBKEY
 
 case "$version" in */* | "" | . | .. | .*) echo "invalid VM_IMAGE_VERSION: $version" >&2; exit 2 ;; esac
-# Versions are immutable once written: a host may already run VMs on them.
 if [ -e "$out/$version" ] && [ "${ALLOW_OVERWRITE:-}" != 1 ]; then
   echo "$out/$version already exists; pick a new VM_IMAGE_VERSION, or set ALLOW_OVERWRITE=1 for a local dev rebuild" >&2
   exit 1
@@ -53,7 +52,6 @@ fi
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/agent-vm-image.XXXXXX")
 container=""
-# The version is written here and renamed into place once complete, so a failed build leaves nothing.
 stage=$out/.$version.partial
 cleanup() {
   status=$?
@@ -66,7 +64,6 @@ trap cleanup EXIT
 log() { echo "==> $*" >&2; }
 fetch() { [ -s "$2" ] || { curl -fsSL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; }; }
 
-# A root-owned $out (created by rootful docker bind-mounting it before this ran) cannot be written.
 if [ -d "$out" ] && [ ! -w "$out" ]; then
   echo "$out is not writable (root-owned? compose created it before the first vm:image). Run: sudo chown -R \"\$(id -u):\$(id -g)\" $out" >&2
   exit 1
@@ -106,7 +103,6 @@ container=$("${engine[@]}" create "$tag")
 log "packing rootfs.ext4 ($size)"
 mkfs_opts=(-E root_owner=0:0)
 if [ "$git_sha" != unknown ]; then
-  # A UUID derived from the commit replaces the random one mkfs.ext4 stamps on every run.
   seed=$(printf '%s' "$git_sha" | sha256sum | cut -c1-32)
   fs_uuid=${seed:0:8}-${seed:8:4}-${seed:12:4}-${seed:16:4}-${seed:20:12}
   mkfs_opts=(-U "$fs_uuid" -E "root_owner=0:0,hash_seed=$fs_uuid")
@@ -115,7 +111,6 @@ staging=$work/staging
 mkdir -p "$staging"
 rootfs=$work/rootfs.ext4
 truncate -s "$size" "$rootfs"
-# One fakeroot session keeps the tar's uid/gid through to mkfs.ext4 -d.
 # shellcheck disable=SC2016 # the body expands its own positional parameters
 "${wrap[@]}" bash -euo pipefail -c '
   tar -xpf "$1" -C "$2" --numeric-owner --exclude=./.dockerenv
@@ -132,8 +127,6 @@ cp --sparse=always "$rootfs" "$stage/rootfs.ext4"
 log "writing manifest.json"
 rootfs_sha=$(sha256sum "$stage/rootfs.ext4" | awk '{print $1}')
 kernel_sha=$(sha256sum "$stage/vmlinux" | awk '{print $1}')
-# The image's identity. Outside a git checkout mkfs.ext4 stamps a fresh UUID, so every such build
-# differs even when VM_IMAGE_VERSION (the directory name) stays the same.
 digest=sha256:$(printf 'rootfs.ext4 %s\nvmlinux %s\n' "$rootfs_sha" "$kernel_sha" | sha256sum | awk '{print $1}')
 esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 cat >"$stage/manifest.json" <<JSON
@@ -150,6 +143,6 @@ cat >"$stage/manifest.json" <<JSON
   "digest": "$digest"
 }
 JSON
-if [ -e "$out/$version" ]; then rm -rf "${out:?}/$version"; fi # only reached with ALLOW_OVERWRITE=1
+if [ -e "$out/$version" ]; then rm -rf "${out:?}/$version"; fi
 mv -T "$stage" "$out/$version"
 log "done: $out/$version ($digest)"

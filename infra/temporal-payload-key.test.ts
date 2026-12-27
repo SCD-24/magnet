@@ -114,7 +114,7 @@ describe('kind smoke Vault seeding writes an acceptable payload key (#906)', () 
   });
 
   it('the temporal-codec case writes <keyId>:<base64 of 32 bytes>', () => {
-    const body = /temporal-codec\) [^\n]*\n([\s\S]*?);;/.exec(script)?.[1];
+    const body = /temporal-codec\)[^\n]*\n([\s\S]*?);;/.exec(script)?.[1];
     expect(body).toBeDefined();
     const line = /v="(k1:\$\(openssl rand -base64 32\))"/.exec(body ?? '');
     expect(line).not.toBeNull();
