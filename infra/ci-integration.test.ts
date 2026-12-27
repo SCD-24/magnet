@@ -255,3 +255,33 @@ describe('typecheck cache', () => {
     for (const f of files) expect(f).toMatch(/^node_modules\/\.cache\/tsc\/.+\.tsbuildinfo$/);
   });
 });
+
+describe('ci.yml script unit tests', () => {
+  const steps = ci.jobs['typescript']?.steps ?? [];
+  const install = steps.findIndex((s) => s.name === 'Install age and Caddy');
+  const tests = steps.findIndex((s) => s.name === 'Script unit tests');
+
+  it('installs the tools before the tests', () => {
+    expect(install).toBeGreaterThan(-1);
+    expect(tests).toBeGreaterThan(install);
+  });
+
+  it('pins age, and the Caddy release that Compose runs, by SHA-256', () => {
+    const env = steps[install]?.env ?? {};
+    const proxy = parse(read('../deploy/compose/proxy.yml')) as typeof compose;
+    expect(proxy.services['proxy']?.image).toContain(
+      `caddy:${String(env['CADDY_VERSION'])}-alpine@`,
+    );
+    expect(env['AGE_SHA256']).toMatch(/^[0-9a-f]{64}$/);
+    expect(env['CADDY_SHA256']).toMatch(/^[0-9a-f]{64}$/);
+    expect(steps[install]?.run).toContain('sha256sum --strict -c -');
+  });
+
+  it('fails on a skipped test and cannot be ignored', () => {
+    expect(steps[tests]?.run).toContain('--test-reporter=./scripts/fail-on-skip-reporter.mjs');
+    for (const step of [steps[install], steps[tests]]) {
+      expect(step).not.toHaveProperty('if');
+      expect(step).not.toHaveProperty('continue-on-error');
+    }
+  });
+});
