@@ -124,3 +124,5 @@ Tests do not check these pairs, so change both sides in one pull request.
 - tls-init: the base image tag in `infra/tls-init/Dockerfile` must match `TLS_INIT_IMAGE` in `scripts/gen-deploy.mjs`.
 - Node in the agent image: `NODE_MAJOR` in `deploy/docker/agent-vm.Dockerfile` follows the current Node LTS line. A new major goes LTS each October, so check it then.
 - NodeSource key: the build checks the key's fingerprint against `NODESOURCE_KEY_FPR` in `deploy/docker/agent-vm.Dockerfile`. When NodeSource rotates its signing key, update the fingerprint from the key at `https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key`.
+
+The packages that `apk add` and `apt-get install` put into an image have no version pin, on purpose. Alpine and Debian drop a package version from their mirrors when they publish a fix, so a pin would break the build and hold the fix back. The package manager checks the signatures. Two builds of the same commit can therefore contain different package versions.

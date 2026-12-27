@@ -171,15 +171,21 @@ describe('node-service.Dockerfile builds the workspace once', () => {
 
 describe('tls-init image', () => {
   it('installs yaml from a lockfile, at the version and hash pnpm-lock.yaml pins', () => {
-    const installs = instructions(read('infra/tls-init/Dockerfile')).filter((line) =>
-      /\bnpm\b/.test(line),
-    );
-    expect(installs).toEqual(['RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund']);
+    const [base, ...steps] = instructions(read('infra/tls-init/Dockerfile'));
+    expect(base).toMatch(/^FROM node:\S+@sha256:[0-9a-f]{64}$/);
+    expect(steps).toEqual([
+      'RUN apk add --no-cache openssl',
+      'WORKDIR /opt/tls-init',
+      'COPY package.json package-lock.json ./',
+      'RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund',
+      'ENTRYPOINT ["node", "scripts/dev-tls-init.mjs", "deploy/services.yaml", "/tls"]',
+    ]);
     const { packages } = JSON.parse(read('infra/tls-init/package-lock.json')) as {
-      packages: Record<string, { version?: string; integrity?: string }>;
+      packages: Record<string, { version?: string; resolved?: string; integrity?: string }>;
     };
     expect(Object.keys(packages)).toEqual(['', 'node_modules/yaml']);
     const locked = packages['node_modules/yaml'];
+    expect(locked?.resolved).toBe(`https://registry.npmjs.org/yaml/-/yaml-${locked?.version}.tgz`);
     expect(locked?.integrity).toMatch(/^sha512-/);
     expect(read('pnpm-lock.yaml')).toContain(
       `\n  yaml@${locked?.version}:\n    resolution: {integrity: ${locked?.integrity}}\n`,

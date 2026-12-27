@@ -71,6 +71,8 @@ jobs:
               - 'deploy/**'
               - 'packages/**'
               - 'scripts/dev-all-smoke-env.mjs'
+              - 'scripts/dev-tls-init.mjs'
+              - 'scripts/dev-all-tls*.mjs'
               - '.env.example'
               - '.github/workflows/full-stack-e2e.yml'
 

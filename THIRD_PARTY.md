@@ -4,9 +4,12 @@ This file lists the third-party source copied or adapted into this repository, a
 that need a note of their own. It is not a full list of dependencies. The npm packages are in
 `pnpm-lock.yaml` and `infra/tls-init/package-lock.json`, the Rust crates in `Cargo.lock`, and the Go
 modules in `infra/temporal-server/go.mod`. The containers Magnet runs are in `docker-compose.yml`,
-`deploy/compose/` and the Helm chart. The base images, and the other packages installed into the
-images Magnet builds, are in the Dockerfiles in `deploy/docker/` and `infra/`. Each component keeps
-its own license.
+`deploy/compose/` and the Helm chart, and the helper image of the backup, restore and uninstall
+scripts is in `deploy/backup/` and `deploy/uninstall.sh`. The base images, and the other packages
+installed into the images Magnet builds, are in the Dockerfiles in `deploy/docker/` and `infra/`, and
+in the inline ones in `docker-compose.yml`. Firecracker and the guest kernel are in
+`scripts/agent-vm-image.sh`. The Helm charts, images, providers and modules
+of a cluster install, and k3s on Hetzner, are in `infra/tofu/`. Each component keeps its own license.
 
 ## PGSTY Silo (bundled object store, local/dev Docker Compose only)
 
