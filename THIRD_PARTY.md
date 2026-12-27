@@ -1,9 +1,10 @@
 # Third-party components
 
-Except for the adapted source in the Open Bot Avatar section below, Magnet runs the components in
-the container sections as separate, unmodified containers or binaries, and none of them is linked
-into Magnet's own code. Rust crates are the exception: they are compiled into the Rust service
-binaries (see the Rust crates section below). Each keeps its own license.
+Except for the source copied into this repository (the Open Bot Avatar and Kubernetes schemas
+sections below), Magnet runs the components in the container sections as separate, unmodified
+containers or binaries, and none of them is linked into Magnet's own code. Rust crates are the
+exception: they are compiled into the Rust service binaries (see the Rust crates section below).
+Each keeps its own license.
 
 ## PGSTY Silo (bundled object store, local/dev Docker Compose only)
 
@@ -63,3 +64,15 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Kubernetes schemas (copied files, CI only)
+
+Unmodified JSON schemas that the `Helm chart` CI job validates the rendered chart against. They are
+not part of any Magnet image or binary. `docs/infrastructure.md` names the pinned commits.
+
+- `deploy/ci/schemas/kubernetes/`: https://github.com/yannh/kubernetes-json-schema
+  - License: Apache-2.0, Copyright (C) 2017 Gareth Rushgrove, Copyright (C) 2017 Yanh Hamon
+  - Upstream license notice: `deploy/ci/schemas/kubernetes/LICENSE`
+- `deploy/ci/schemas/crds/`: https://github.com/datreeio/CRDs-catalog
+  - License: MIT, Copyright (c) 2022 datree.io
+  - License text: `deploy/ci/schemas/crds/LICENSE`
