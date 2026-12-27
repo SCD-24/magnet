@@ -96,7 +96,7 @@ describe('Temporal authorizer values (#946)', () => {
     },
   );
 
-  it('builds the image from deploy/docker with a Go module only context, bases pinned by digest', () => {
+  it('builds the image from deploy/docker with a minimal context, bases pinned by digest', () => {
     const dockerfile = read('deploy/docker/temporal-server.Dockerfile');
     expect(dockerfile).toMatch(/^FROM golang:\S+@sha256:[0-9a-f]{64} AS build$/m);
     expect(dockerfile).toMatch(/^FROM temporalio\/server:\S+@sha256:[0-9a-f]{64}$/m);

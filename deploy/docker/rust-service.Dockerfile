@@ -42,6 +42,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends e2fsprogs iproute2 \
  && rm -rf /var/lib/apt/lists/*
 COPY --from=bins-in /${BIN} /usr/local/bin/service
+COPY THIRD_PARTY.md /licenses/
 USER 0:0
 ENTRYPOINT ["/usr/local/bin/service"]
 
@@ -52,5 +53,6 @@ LABEL org.opencontainers.image.source="https://github.com/SCD-24/magnet" \
       org.opencontainers.image.revision="${GIT_SHA}" \
       org.opencontainers.image.title="magnet-${BIN}"
 COPY --from=bins-in /${BIN} /usr/local/bin/service
+COPY THIRD_PARTY.md /licenses/
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/service"]

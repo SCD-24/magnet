@@ -193,6 +193,39 @@ describe('tls-init image', () => {
   });
 });
 
+describe('third-party notices', () => {
+  it.each([
+    ['node-service', ['FROM ${NODE_IMAGE}']],
+    [
+      'rust-service',
+      ['FROM ${DEBIAN_IMAGE} AS computer-runtime-firecracker', 'FROM ${RUNTIME_IMAGE}'],
+    ],
+    ['temporal-server', [expect.stringMatching(/^FROM temporalio\/server:/)]],
+    ['web-app', ['FROM ${NGINX_IMAGE}']],
+  ])('ship in every runtime stage of the %s image', (name, runtimeStages) => {
+    const stages: string[][] = [];
+    for (const line of instructions(read(`deploy/docker/${name}.Dockerfile`))) {
+      if (line.startsWith('FROM ')) stages.push([]);
+      stages.at(-1)?.push(line);
+    }
+    const withNotices = stages.filter((s) => s.includes('COPY THIRD_PARTY.md /licenses/'));
+    expect(withNotices.map(([from]) => from)).toEqual(runtimeStages);
+    const ignore = read(`deploy/docker/${name}.Dockerfile.dockerignore`).split('\n');
+    expect(ignore.includes('!THIRD_PARTY.md')).toBe(ignore.includes('*'));
+  });
+
+  it('hold the unchanged Apache License 2.0 text', () => {
+    const text = /^## Apache License 2\.0\n[\s\S]*?^```text\n([\s\S]*?)^```$/m.exec(
+      read('THIRD_PARTY.md'),
+    )?.[1];
+    expect(
+      createHash('sha256')
+        .update(text ?? '')
+        .digest('hex'),
+    ).toBe('cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30');
+  });
+});
+
 describe('per-Dockerfile ignore files', () => {
   it('exist for the node and web-app images', () => {
     for (const name of ['node-service', 'web-app']) {

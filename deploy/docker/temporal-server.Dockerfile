@@ -11,3 +11,4 @@ RUN CGO_ENABLED=0 go test ./... \
 
 FROM temporalio/server:${TEMPORAL_VERSION}@sha256:58396de462cc6bba5fc9590412ca1a1e7a112f2a1ae048b1db93b0ca5d8aa3a3
 COPY --from=build /out/temporal-server /usr/local/bin/temporal-server
+COPY THIRD_PARTY.md /licenses/
