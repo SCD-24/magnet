@@ -121,5 +121,6 @@ mv -f "$tmp/config.js" "$dir/config.js"
 mv -f "$tmp/csp.conf" "$dir/csp.conf"
 ENTRYPOINT
 COPY --from=build /app/apps/web-app/dist /usr/share/nginx/html
+COPY THIRD_PARTY.md /licenses/
 EXPOSE 5173
 USER 101

@@ -38,5 +38,6 @@ ENV MAGNET_BUILT_AT=$BUILT_AT
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
 COPY --from=build --chown=10001:10001 /out ./
+COPY THIRD_PARTY.md /licenses/
 USER 10001:10001
 CMD ["node", "dist/main.js"]
