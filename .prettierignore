@@ -14,7 +14,7 @@ deploy/ci/schemas
 # Helm templates are Go templates, not plain YAML
 **/charts/*/templates
 deploy/helm/**/templates
-# Recorded upstream responses: kept byte-for-byte as captured
+# Hand-written test pages: whitespace is part of the test
 services/connector-runner/src/connectors/fixtures/linkedin-jobs
 # The engineering pattern skills as supplied: kept byte-for-byte
 packages/api-contract/src/builtin-skills/sources

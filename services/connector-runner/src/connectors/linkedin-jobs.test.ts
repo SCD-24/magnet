@@ -8,13 +8,13 @@ import { DESCRIPTION_MAX_CHARS } from './linkedin-jobs-html.js';
 
 const fixture = (name: string): string =>
   readFileSync(new URL(`./fixtures/linkedin-jobs/${name}`, import.meta.url), 'utf8');
-const SEARCH_HTML = fixture('search-software-engineer-berlin.html');
-const POSTING_HTML = fixture('job-posting-4474086156.html');
+const SEARCH_HTML = fixture('search.html');
+const POSTING_HTML = fixture('job-posting.html');
 
 const SEARCH_DEST = 'https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search';
 const POSTING_DEST = 'https://www.linkedin.com/jobs-guest/jobs/api/jobPosting';
-const POSTING_API = `${POSTING_DEST}/4474086156`;
-const JOB_ID = '4474086156';
+const POSTING_API = `${POSTING_DEST}/9000000001`;
+const JOB_ID = '9000000001';
 
 function res(status: number, body = ''): EgressResponse {
   return { status, headers: { 'content-type': 'text/html' }, body: Buffer.from(body) };
@@ -48,7 +48,7 @@ const run = (input: ConnectorInput): Promise<unknown> =>
   Promise.resolve(createLinkedinJobsConnector().execute(input));
 
 describe('linkedin_jobs search', () => {
-  it('parses the recorded search page into plain-text rows after one GET', async () => {
+  it('parses the search page into plain-text rows after one GET', async () => {
     const calls: string[] = [];
     const args = { keywords: 'software engineer', location: 'Berlin' };
     const out = (await run(inputFor('search', args, res(200, SEARCH_HTML), calls))) as {
@@ -57,10 +57,10 @@ describe('linkedin_jobs search', () => {
     expect(calls).toEqual([`${SEARCH_DEST}?keywords=software+engineer&location=Berlin&start=0`]);
     expect(out.rows).toHaveLength(10);
     expect(out.rows[0]).toEqual({
-      title: 'Senior Backend Developer (m/w/d) – C# / .NET',
-      company: 'Vivecti Group',
+      title: 'Harbour Systems Engineer (f/m/x) – C# & Tooling',
+      company: 'Quillmoor Example Ferries',
       location: 'Berlin, Berlin, Germany',
-      posted: '2026-10-06',
+      posted: '2026-11-03',
       url: `https://www.linkedin.com/jobs/view/${JOB_ID}`,
       job_id: JOB_ID,
     });
@@ -129,7 +129,7 @@ describe('linkedin_jobs search', () => {
 });
 
 describe('linkedin_jobs read', () => {
-  it('parses the recorded posting into plain-text fields', async () => {
+  it('parses the posting page into plain-text fields', async () => {
     const calls: string[] = [];
     const jobUrl = `https://www.linkedin.com/jobs/view/${JOB_ID}`;
     const out = (await run(
@@ -139,20 +139,21 @@ describe('linkedin_jobs read', () => {
     expect(out).toMatchObject({
       job_id: JOB_ID,
       url: jobUrl,
-      title: 'Senior Backend Developer (m/w/d) – C# / .NET',
-      company: 'Vivecti Group',
+      title: 'Harbour Systems Engineer (f/m/x) – C# & Tooling',
+      company: 'Quillmoor Example Ferries',
       location: 'Berlin, Berlin, Germany',
-      posted: '1 month ago',
+      posted: '3 weeks ago',
       description_truncated: false,
       criteria: [
-        { name: 'Seniority level', value: 'Mid-Senior level' },
-        { name: 'Employment type', value: 'Full-time' },
-        { name: 'Industries', value: 'IT Services and IT Consulting' },
+        { name: 'Seniority level', value: 'Associate' },
+        { name: 'Employment type', value: 'Part-time' },
+        { name: 'Industries', value: 'Ferry Timetables and Foghorns' },
       ],
     });
     const description = String(out.description);
-    expect(description).toMatch(/^Du liebst sauberen Code/);
-    expect(description).toContain('Sport & Gesundheit');
+    expect(description).toMatch(/^Quillmoor keeps eleven imaginary ferries/);
+    expect(description).toContain('Ropes & Rigging, next to the harbour café');
+    expect(description).toMatch(/We supply the biscuits\.$/);
     expect(JSON.stringify(out)).not.toMatch(/[<>]/);
   });
 
@@ -171,7 +172,7 @@ describe('linkedin_jobs read', () => {
       JOB_ID,
       `https://www.linkedin.com/jobs/view/${JOB_ID}`,
       `https://www.linkedin.com/jobs/view/${JOB_ID}/?trk=x&refId=y`,
-      `https://www.linkedin.com/jobs/view/senior-backend-developer-m-w-d-%E2%80%93-c%23-net-at-vivecti-group-${JOB_ID}`,
+      `https://www.linkedin.com/jobs/view/harbour-systems-engineer-f-m-x-%E2%80%93-c%23-tooling-at-quillmoor-example-ferries-${JOB_ID}`,
       `https://linkedin.com/jobs/view/some-title-${JOB_ID}#frag`,
     ];
     for (const jobUrl of forms) {
