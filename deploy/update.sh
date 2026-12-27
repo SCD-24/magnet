@@ -330,7 +330,7 @@ do_rollback() {
   command -v age >/dev/null || die "age is not installed (Debian/Ubuntu: apt install age)"
   (age -d -i "$identity" "$out/$file" | tar -tf - >/dev/null) || die "cannot decrypt $out/$file with that identity. Nothing was changed."
   say "rolling back to commit $commit with $out/$file, checked against $src"
-  echo "update: THIS LOSES EVERYTHING WRITTEN AFTER THE UPDATE: database rows, files, Vault changes, sign-ups. The stack is stopped and the volumes are replaced." >&2
+  echo "update: THIS LOSES EVERYTHING WRITTEN AFTER THE UPDATE: database rows, files, Vault changes, sign-ups. It also deletes every archived agent computer disk in computer-runtime-cold-tier, even from before the update; no backup holds them (deploy/backup/README.md, 'What the backup does not hold'). The stack is stopped and the volumes are replaced." >&2
   if [ "$yes" != 1 ]; then
     [ -t 0 ] || die "no terminal: give --yes to confirm the rollback"
     local answer
