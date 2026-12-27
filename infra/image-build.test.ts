@@ -169,6 +169,24 @@ describe('node-service.Dockerfile builds the workspace once', () => {
   });
 });
 
+describe('tls-init image', () => {
+  it('installs yaml from a lockfile, at the version and hash pnpm-lock.yaml pins', () => {
+    const installs = instructions(read('infra/tls-init/Dockerfile')).filter((line) =>
+      /\bnpm\b/.test(line),
+    );
+    expect(installs).toEqual(['RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund']);
+    const { packages } = JSON.parse(read('infra/tls-init/package-lock.json')) as {
+      packages: Record<string, { version?: string; integrity?: string }>;
+    };
+    expect(Object.keys(packages)).toEqual(['', 'node_modules/yaml']);
+    const locked = packages['node_modules/yaml'];
+    expect(locked?.integrity).toMatch(/^sha512-/);
+    expect(read('pnpm-lock.yaml')).toContain(
+      `\n  yaml@${locked?.version}:\n    resolution: {integrity: ${locked?.integrity}}\n`,
+    );
+  });
+});
+
 describe('per-Dockerfile ignore files', () => {
   it('exist for the node and web-app images', () => {
     for (const name of ['node-service', 'web-app']) {
