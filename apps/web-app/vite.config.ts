@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
@@ -60,6 +61,12 @@ if (process.env.E2E_RFB_STUB === '1') aliases['@novnc/novnc'] = RFB_STUB;
 
 const BUILD_TARGETS = ['chrome89', 'edge89', 'firefox89', 'safari15'];
 
+const AVATAR_LICENSE = /^## Open Bot Avatar [\s\S]*?^```text\n([\s\S]*?)^```$/m.exec(
+  readFileSync(new URL('../../THIRD_PARTY.md', import.meta.url), 'utf8'),
+)?.[1];
+if (!AVATAR_LICENSE) throw new Error('THIRD_PARTY.md has no Open Bot Avatar license text');
+const AVATAR_BANNER = `/*!\nOpen Bot Avatar (adapted)\n\n${AVATAR_LICENSE}*/`;
+
 const CACHE_DIR = process.env.E2E_VITE_CACHE_DIR;
 
 export default defineConfig({
@@ -68,7 +75,15 @@ export default defineConfig({
     port: DEV_PORT,
     headers: { 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "frame-ancestors 'none'" },
   },
-  build: { target: BUILD_TARGETS },
+  build: {
+    target: BUILD_TARGETS,
+    rolldownOptions: {
+      output: {
+        postBanner: ({ moduleIds }) =>
+          moduleIds.some((id) => id.includes('/src/chat/avatar/')) ? AVATAR_BANNER : '',
+      },
+    },
+  },
   optimizeDeps: { rolldownOptions: { transform: { target: BUILD_TARGETS } } },
   resolve: { alias: aliases },
   plugins: [
