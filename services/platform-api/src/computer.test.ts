@@ -139,6 +139,7 @@ describe('toViewStatus', () => {
     expect(of(VmState.RUNNING, ControlLock.USER).state).toBe('user');
     expect(of(VmState.PAUSED).state).toBe('asleep');
     expect(of(VmState.HIBERNATED).state).toBe('asleep');
+    expect(of(VmState.ARCHIVED)).toMatchObject({ state: 'asleep', eta_seconds: 5 });
     expect(of(VmState.FAILED).state).toBe('offline');
   });
 });

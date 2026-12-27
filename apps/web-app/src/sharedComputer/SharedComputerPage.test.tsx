@@ -49,6 +49,7 @@ describe('SharedComputerPage', () => {
     ['STARTING', 'Waking up'],
     ['PAUSED', 'Asleep'],
     ['HIBERNATED', 'Asleep'],
+    ['ARCHIVED', 'Asleep'],
     ['FAILED', 'Offline'],
   ])('describes %s in the agent tab words', async (state, words) => {
     renderPage(makeShared(statusFixture({ state })));

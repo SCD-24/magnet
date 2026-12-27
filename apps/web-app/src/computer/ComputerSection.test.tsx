@@ -8,7 +8,7 @@ import { ApiError } from '../api';
 import type { ComputerAccess } from '../computerApi';
 import { settingsFixture } from './computerFixtures';
 import { COMPUTER_DOCS_URL, ComputerSection } from './ComputerSection';
-import { SLEEP_POLL_MS } from './statusPoller';
+import { SLEEP_POLL_MS, WAKING_POLL_MS } from './statusPoller';
 import { HIDDEN_DISCONNECT_MS } from './useLiveView';
 
 class FakeRfb extends EventTarget {
@@ -193,6 +193,52 @@ describe('ComputerSection', () => {
     await settle();
     expect(createViewTicket).toHaveBeenCalledTimes(1);
     expect(FakeSocket.last?.url).toContain('ticket=tk');
+  });
+
+  async function wakeHeld(read: ComputerStatus['state']) {
+    const { access, createViewTicket, getComputerStatus } = setup('asleep');
+    const answer = (state: ComputerStatus['state'], eta_seconds: number) =>
+      getComputerStatus.mockResolvedValue({ state, eta_seconds, lock_version: 1 });
+    answer('asleep', 60);
+    let issue: (ticket: ComputerViewTicket) => void = () => undefined;
+    createViewTicket.mockReturnValue(new Promise((resolve) => (issue = resolve)));
+    renderSection(access);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Wake and watch' }));
+    answer(read, 60);
+    await act(async () => {
+      jest.advanceTimersByTime(WAKING_POLL_MS);
+      await Promise.resolve();
+    });
+    await settle();
+    return { getComputerStatus, issue: () => issue({ ticket: 'tk', expires_in: 60 }) };
+  }
+
+  it('keeps saying waking while the stored state is still asleep, then reads the status again', async () => {
+    const { getComputerStatus, issue } = await wakeHeld('asleep');
+    expect(getComputerStatus).toHaveBeenCalledTimes(2);
+    expect(statusLine()).toHaveTextContent('Waking up, about 60 s');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    let read: () => void = () => undefined;
+    getComputerStatus.mockReturnValue(
+      new Promise((resolve) => {
+        read = () => resolve({ state: 'agent', eta_seconds: 0, lock_version: 1 });
+      }),
+    );
+    issue();
+    await settle();
+    expect(getComputerStatus).toHaveBeenCalledTimes(3);
+    expect(statusLine()).toHaveTextContent('Waking up, about 60 s');
+    read();
+    await settle();
+    expect(statusLine()).toHaveTextContent('Agent is working');
+    act(() => void FakeRfb.last?.dispatchEvent(new Event('connect')));
+    expect(screen.getByRole('button', { name: 'Take over' })).toBeInTheDocument();
+  });
+
+  it('ends the wake when the computer reads offline', async () => {
+    await wakeHeld('offline');
+    expect(screen.getByRole('alert')).toHaveTextContent('The computer is offline.');
   });
 
   it.each([

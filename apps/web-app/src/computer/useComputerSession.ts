@@ -172,6 +172,7 @@ function useSessionLive(
     onLeaveKeyboard: focusHandBack,
     onViewer: (id) => void (viewer.current = id),
     onWake: () => polled.assume('waking'),
+    onWoken: () => polled.refresh(),
     onEnded: (end) => {
       setExpanded(false);
       control.stopDriving();

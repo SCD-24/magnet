@@ -42,6 +42,7 @@ export interface LiveViewOptions {
   active: boolean;
   onViewer?: (viewerId: string | undefined) => void;
   onWake: () => void;
+  onWoken: () => void;
   onEnded: (end: LiveEnd) => void;
   driving?: boolean;
   beforeDisconnect?: () => void;
@@ -201,6 +202,7 @@ export class LiveSession {
       const issued = await access.api.createViewTicket(agentId);
       if (this.session !== s) return;
       clearTimeout(s.timer);
+      this.options().onWoken();
       await this.connect(s, issued);
     } catch (error) {
       this.finish(s, endOf(error));
