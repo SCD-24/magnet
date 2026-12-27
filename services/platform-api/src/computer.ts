@@ -120,6 +120,7 @@ const OWN_STATES: Partial<Record<VmState, OwnComputerState>> = {
   [VmState.STARTING]: 'waking',
   [VmState.PAUSED]: 'asleep',
   [VmState.HIBERNATED]: 'asleep',
+  [VmState.ARCHIVED]: 'asleep',
 };
 
 function ownStatus({ ownComputer: own }: RuntimeStatus): { own_computer?: OwnComputer } {
@@ -151,6 +152,7 @@ export function toViewStatus(s: RuntimeStatus): ComputerStatus {
     }
     case VmState.PAUSED:
     case VmState.HIBERNATED:
+    case VmState.ARCHIVED:
       return { ...base, state: 'asleep' };
     default:
       return { ...base, state: 'offline', eta_seconds: 0 };

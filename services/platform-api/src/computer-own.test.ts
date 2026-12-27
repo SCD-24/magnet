@@ -106,6 +106,17 @@ describe('own computer', () => {
     });
   });
 
+  it('GET reports an archived own computer as asleep', async () => {
+    reset();
+    getStatus = () =>
+      Promise.resolve({
+        ...running,
+        ownComputer: { vmId: 'own1', state: VmState.ARCHIVED, lastActiveAt: 1_700_000_123n },
+      });
+    const res = await call('GET', `/v1/agents/${AGENT}/computer`);
+    expect(ComputerStatus.parse(await res.json()).own_computer?.state).toBe('asleep');
+  });
+
   it('GET reports a never-started placement as asleep, with the own computer', async () => {
     reset();
     getStatus = () => Promise.resolve(neverStartedWithOwn);

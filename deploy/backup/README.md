@@ -196,9 +196,10 @@ A restore of a newer backup onto a host that still has the volume stops, like an
 `docker run --rm -v VOLUME:/v:ro alpine:3.24 ls /v`, with VOLUME copied from `docker volume ls`. Each directory is the
 archive of one computer, named by its VM id (`computer.vm` in the database has its `user_id`). No directory means there
 is nothing to lose. Both commands delete all of them, also archives older than the backup, and no backup holds them.
-To save one, start the stack and have its user choose **Watch live** on the agent's Computer tab, which shows the
-computer as offline, or ask the agent to use its computer. That moves the disk back to `computer-runtime-state`. Go on
-only when the directory is gone from the list. Then make a new backup, which holds the disk.
+To save one, start the stack and have its user choose **Wake and watch** on the agent's Computer tab, which shows the
+computer as asleep (older versions: **Watch live** and offline), or ask the agent to use its computer. That moves the
+disk back to `computer-runtime-state`. Go on only when the directory is gone from the list. Then make a new backup,
+which holds the disk.
 The older backup still does not: after you restore it, only a restore of the new backup brings the disk back. So keep
 the new one, and before an update wake the computers first, so that the pre-update backup holds their disks.
 
