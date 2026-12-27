@@ -198,10 +198,26 @@ archive of one computer, named by its VM id (`computer.vm` in the database has i
 is nothing to lose. Both commands delete all of them, also archives older than the backup, and no backup holds them.
 To save one, start the stack and have its user choose **Wake and watch** on the agent's Computer tab, which shows the
 computer as asleep (older versions: **Watch live** and offline), or ask the agent to use its computer. That moves the
-disk back to `computer-runtime-state`. Go on only when the directory is gone from the list. Then make a new backup,
-which holds the disk.
-The older backup still does not: after you restore it, only a restore of the new backup brings the disk back. So keep
-the new one, and before an update wake the computers first, so that the pre-update backup holds their disks.
+disk back to `computer-runtime-state`. Go on only when the directory is gone from the list. Then keep the stack stopped
+from the last look at the list until the restore, because a running stack can archive another computer at any time:
+
+1. Stop the stack: `docker compose stop`, with the `--env-file` and `-f` flags you start it with. With the same flags,
+   `docker compose ps --status running -q` must print nothing; otherwise `backup.sh` starts the stack again after the copy.
+2. List the archives again. If one is there that you want to keep, start the stack, wake that computer and go back to
+   step 1.
+3. Make a new backup, which holds the disks. Leave out `--keep` and `--max-age-days`: they can delete the older backup
+   you want to restore.
+4. Copy the new backup and its `.sha256` file to a directory outside `--out` and outside the checkout. In `--out`, a
+   later backup with `--keep` or `--max-age-days` can delete it.
+5. Run the restore or the rollback.
+
+The older backup does not hold those disks, so after step 5 the new backup is their only copy. Only a restore of the new
+backup brings them back, and it replaces everything written since step 5. The 30-day limit (see "Retention") also applies
+to the copy outside `--out`, and nothing deletes it for you: delete it at the latest 30 days after the date in its name.
+A disk you have not brought back by then is lost. After a rollback, `restore.sh` refuses the new backup if the older
+checkout lacks its newest migration: update again first, then restore it.
+
+Before an update, wake the computers first, so that the pre-update backup holds their disks.
 
 **`computer-runtime-state` is backed up, and it can hold guest memory.** It holds the VMs' home disks, which is why
 it stays in. It also holds the local snapshots of hibernated VMs (`mem` is the guest's RAM, unencrypted). So:
@@ -531,8 +547,8 @@ deploy/update.sh --rollback --out /srv/magnet-backups --identity magnet-backup-k
 
 Rollback stops the stack, checks out the commit recorded before the update, restores that backup with `restore.sh
 --force`, renders the realm and starts the stack. **Everything written after the update is lost**; it asks you to type
-`ROLLBACK` (`--yes` without a terminal). It also deletes the archived disks of agent computers that were idle for 30
-days, even those archived before the update (see "What the backup does not hold").
+`ROLLBACK` (`--yes` without a terminal). It also deletes the archived disks of agent computers that were idle, or in
+a failed state, for 30 days, even those archived before the update (see "What the backup does not hold").
 The age private key is asked for every time and never stored or deleted by the
 script: take it off the server afterwards. Prefer a `--sha256` you recorded off the server; the one in `update.log`
 only protects against corruption, which is enough for a backup made minutes earlier on the same host.
