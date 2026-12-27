@@ -70,6 +70,14 @@ variables. Production also requires staging to be configured, since it deploys a
 - `tofu-plan-staging`: a sticky plan comment on same-repo pull requests when the plan variables are set,
   a job summary on forks.
 - `helm`: lint, template, kubeconform and the rendered-secret scan via `deploy/ci/render-chart.sh`.
+  - kubeconform reads its schemas from `deploy/ci/schemas` only, never from the network. The files are unchanged
+    copies: `kubernetes/` from `yannh/kubernetes-json-schema` at `d1c4696e4196b30341bd6831f1eaead0585ce936`, and
+    `crds/` from `datreeio/CRDs-catalog` at `949aa8790a8382b195262b7b0655f7c91989fb62`.
+  - A rendered kind without a schema fails the job with `could not find schema for <kind>`. Copy the missing file
+    from the same commit, under the same path. To move to a newer commit, replace every file of that source and
+    change the commit here.
+  - `ClusterSPIFFEID` is the only kind that is not validated: neither source has a schema for it. It is named in
+    `kubeconform_args` in the script.
 - `agent-vm-image`: builds the agent VM container image and runs its tests (`scripts/agent-vm-test.sh`).
 - `smoke-kind`: builds every image, installs the chart on kind against CloudNativePG, dev Vault and
   External Secrets, checks migrations, readiness, health endpoints and Temporal mTLS, then uninstalls.
