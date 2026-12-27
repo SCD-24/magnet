@@ -199,8 +199,12 @@ it does not, stop and check the name: Docker creates a new empty volume for a mi
 tier without archives. The right volume is empty only if the stack has not started since the volume was created or since
 a restore emptied it.
 
+If `docker volume ls` shows more than one name that ends in `computer-runtime-cold-tier`, run the command for each of
+them. The volume of every install has that file, so the file does not tell you which volume belongs to this install. The
+restore empties the one named after the project (see "Limits").
+
 Each directory is the archive of one computer, named by its VM id (`computer.vm` in the database has its `user_id`). If
-the list shows the file and no directory, there is nothing to lose. A restore with `--force` and a rollback delete all
+every list shows the file and no directory, there is nothing to lose. A restore with `--force` and a rollback delete all
 archives, also those older than the backup, and no backup holds them.
 To save one, start the stack and have its user choose **Wake and watch** on the agent's Computer tab, which shows the
 computer as asleep (older versions: **Watch live** and offline), or ask the agent to use its computer. That moves the
