@@ -70,9 +70,25 @@ variables. Production also requires staging to be configured, since it deploys a
 - `tofu-plan-staging`: a sticky plan comment on same-repo pull requests when the plan variables are set,
   a job summary on forks.
 - `helm`: lint, template, kubeconform and the rendered-secret scan via `deploy/ci/render-chart.sh`.
+  - kubeconform reads its schemas from `deploy/ci/schemas` only, never from the network. The files are unchanged
+    copies: `kubernetes/` from `yannh/kubernetes-json-schema` at `d1c4696e4196b30341bd6831f1eaead0585ce936`, and
+    `crds/` from `datreeio/CRDs-catalog` at `949aa8790a8382b195262b7b0655f7c91989fb62`.
+  - A rendered kind without a schema fails the job with `could not find schema for <kind>`. Copy the missing file
+    from the same commit, under the same path. To move to a newer commit, replace every file of that source and
+    change the commit here.
+  - `ClusterSPIFFEID` is the only kind that is not validated: neither source has a schema for it. It is named in
+    `kubeconform_args` in the script.
 - `agent-vm-image`: builds the agent VM container image and runs its tests (`scripts/agent-vm-test.sh`).
 - `smoke-kind`: builds every image, installs the chart on kind against CloudNativePG, dev Vault and
-  External Secrets, checks migrations, readiness and health endpoints, then uninstalls.
+  External Secrets, checks migrations, readiness, health endpoints and Temporal mTLS, then uninstalls.
+  - The add-ons are applied in three steps: Vault, the CloudNativePG operator, then everything. Before the last
+    step, `deploy/ci/wait-cnpg-webhook.sh` creates a `Cluster` as a server-side dry run until the API server
+    reaches the operator's webhook. The operator's Helm release can be complete before that works. The wait is in
+    this job only: `modules/postgres` has none, so a real install can still meet the same refusal.
+  - `deploy/ci/check-temporal-tls.sh` accepts a Temporal client that exited up to 20 s after both the namespace Job
+    completed and the public frontend was Ready. The Job uses the internal frontend, so it can finish while
+    clients cannot connect yet. After that, a client that exits fails the job, and each client must run in the
+    same container for at least 90 s.
 
 The `Deploy manifest drift` step in `.github/workflows/ci.yml` fails when generated files are stale.
 
@@ -108,3 +124,5 @@ Tests do not check these pairs, so change both sides in one pull request.
 - tls-init: the base image tag in `infra/tls-init/Dockerfile` must match `TLS_INIT_IMAGE` in `scripts/gen-deploy.mjs`.
 - Node in the agent image: `NODE_MAJOR` in `deploy/docker/agent-vm.Dockerfile` follows the current Node LTS line. A new major goes LTS each October, so check it then.
 - NodeSource key: the build checks the key's fingerprint against `NODESOURCE_KEY_FPR` in `deploy/docker/agent-vm.Dockerfile`. When NodeSource rotates its signing key, update the fingerprint from the key at `https://deb.nodesource.com/gpgkey/nodesource-repo.gpg.key`.
+
+The packages that `apk add` and `apt-get install` put into an image have no version pin, on purpose. Alpine and Debian drop a package version from their mirrors when they publish a fix, so a pin would break the build and hold the fix back. The package manager checks the signatures. Two builds of the same commit can therefore contain different package versions.

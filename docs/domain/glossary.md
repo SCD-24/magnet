@@ -418,7 +418,7 @@ The commands, hosts and limits the user approved for unattended runs of one rout
 
 ### Secret
 
-A credential the user stored for one host. The Egress Proxy adds it to matching requests. Agents never see the value. `askEachTime` requires the user's approval for each use: a Secret Window opened for one command, or one `secrets` send. `allowUnattended` lets an unattended routine run open a Secret Window for it (`exec` with `with_secret`). It is not read where a secret is attached without a window: on an agent's own computer the Egress Proxy adds an attached secret to matching requests, in unattended runs too, unless `askEachTime` is on.
+A credential the user stored for one host. The Egress Proxy adds it to matching requests. Agents never see the value. `askEachTime` requires the user's approval for each use: a Secret Window opened for one command, or one `secrets` send. `allowUnattended` lets an unattended routine run open a Secret Window for it (`exec` with `with_secret`). It is not read where a secret is attached without a window: on an agent's own computer the Egress Proxy adds an attached secret to matching requests, in unattended runs too, unless `askEachTime` is on. It is also not read for an unattended task that does not come from a routine, such as a wake set from a chat: that task can open a Secret Window unless `askEachTime` is on.
 
 **Structure:** runtime.user_secret: host, path_prefixes, agent_ids, status
 

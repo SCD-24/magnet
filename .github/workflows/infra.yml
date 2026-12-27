@@ -438,7 +438,6 @@ jobs:
           docker buildx prune -af >/dev/null
           df -h /
 
-      # Two-phase apply (infra/tofu/smoke/main.tf): Vault first, then everything once Vault is reachable.
       # Local state lives in RUNNER_TEMP; the smoke root declares no backend.
       - name: Apply smoke add-ons (CNPG, Vault, External Secrets)
         working-directory: infra/tofu/smoke
@@ -454,6 +453,8 @@ jobs:
             curl -fsS http://127.0.0.1:8200/v1/sys/health >/dev/null 2>&1 && break
             sleep 1
           done
+          tofu apply -auto-approve -input=false -state="$state" -target=module.smoke.module.postgres.helm_release.cnpg
+          "$GITHUB_WORKSPACE/deploy/ci/wait-cnpg-webhook.sh"
           tofu apply -auto-approve -input=false -state="$state"
 
       - name: Seed Vault

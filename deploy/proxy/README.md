@@ -239,7 +239,7 @@ one-shots is in the script; `scripts/status.test.mjs` fails when it drifts from 
 Run from another host. It checks: 200 for the web root, `/oauth/callback`, `/callback`, `api` `/healthz`, a
 WebSocket upgrade on `/v1/stream`, `events` `/v1/messages`, and the discovery document (its `issuer` must equal
 `https://auth.<domain>/realms/magnet`); 400 or 404 for `auth.<domain>/`, `/admin`, `/realms/master`,
-`/realms/MASTER/` and the encoded-slash and dot-segment variants; that the registration page shows no form;
+`/realms/MASTER/` and the encoded-slash and dot-segment variants; that Keycloak refuses the registration page with 400;
 that a redirect URI of `https://<domain>.evil.example/`, `https://<domain>/x` or with a wildcard is refused and
 the exact one is accepted; that the internal ports (5432, 7233, 8080, 8200, 8210, 8233, 8443, 9000, 9001,
 4000-4240) are closed. Not checked, do by hand: that a forged `X-Forwarded-For` is ignored in the Keycloak
@@ -265,10 +265,11 @@ login event, and that the login page renders its CSS (a `/resources/` asset path
 
 ```sh
 node --test scripts/proxy.test.mjs          # CADDY_BIN=/path/to/caddy if it is not on the PATH
-node --test scripts/install.test.mjs        # the installer, the guard and acceptance.sh (acceptance needs Caddy)
+node --test scripts/install.test.mjs        # the installer, the guard and acceptance.sh (the acceptance.sh tests through the proxy need Caddy)
 ```
 
-The static checks always run. The routing tests need Caddy and are skipped with a warning without it.
+The static checks always run. The routing tests need Caddy and are skipped with a warning without it. CI installs
+Caddy and fails if any of these tests is skipped.
 
 ## Not verified
 
@@ -280,8 +281,9 @@ The static checks always run. The routing tests need Caddy and are skipped with 
 - Whether platform-api, event-ingestion and policy-guard start when `https://auth.<domain>` is not yet
   reachable (first boot, before the certificate), and whether Node and the Rust services accept the Let's
   Encrypt chain, are not checked. The network alias is the answer to #905 on paper only.
-- `deploy/acceptance.sh` ran against a real Caddy and fake upstreams, not against Keycloak: what Keycloak
-  answers to the registration page and to a bad `redirect_uri` is assumed (a 400 or an error page).
+- `deploy/acceptance.sh` ran against a real Caddy and fake upstreams, not against Keycloak. That
+  Keycloak answers 400 to the registration page when sign-up is closed comes from reading its 26.8.2 source; what
+  it answers to a bad `redirect_uri` is assumed (a 400 or an error page).
 - No `docker compose` run: the overlay, the service names and ports, `depends_on`, and that Keycloak accepts
   `KC_PROXY_HEADERS=xforwarded` together with `--hostname-backchannel-dynamic=true` were read, not run.
 - No TLS, ACME or HTTP-to-HTTPS redirect (the tests use plain `http://` site blocks).

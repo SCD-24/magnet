@@ -126,7 +126,7 @@ describe('SecretUnattendedLog', () => {
     await open();
     expect(
       screen.getByText(
-        "No activity yet. No routine has run a command that asks for this secret. Use on an agent's own computer is not listed.",
+        "No activity yet. No routine has run a command that asks for this secret. Use on an agent's own computer, or by an agent that woke itself later from a chat, is not listed.",
       ),
     ).toBeInTheDocument();
   });

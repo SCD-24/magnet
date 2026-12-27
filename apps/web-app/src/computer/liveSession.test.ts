@@ -60,6 +60,7 @@ async function start(renew?: Renew): Promise<LiveSession> {
     state: 'agent',
     active: true,
     onWake: jest.fn(),
+    onWoken: jest.fn(),
     onEnded,
   } as unknown as LiveViewOptions;
   const live = new LiveSession(

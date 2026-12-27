@@ -52,7 +52,8 @@ export function SecretsHelp() {
         <li>
           <strong>Allow routines</strong> lets unattended routines use the secret without prompting;
           add path prefixes in Edit routing to restrict which endpoints a routine can reach. An
-          agent with its own computer has the secret all the time, with this on or off, unless
+          agent with its own computer has the secret all the time, and an agent that wakes itself
+          later from a chat can still run commands that ask for it, with this on or off, unless
           &quot;Ask me each time&quot; is on.
         </li>
       </ul>

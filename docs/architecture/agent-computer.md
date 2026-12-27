@@ -96,7 +96,7 @@ Uploading to `/shared` does **not** wake the VM, because files are stored platfo
 
 **Idle** means no input from an agent or the user, no open stream and no active lease for N minutes. The default is 10 minutes. Idle detection lives in computer-runtime, not in the VM. Two exceptions, both for background programs (§5). A running VM is not paused while the owner of a background program on it has an unfinished task and the daemon reports a running program. It is also not paused while the daemon reports running a program with a keep-awake check time that is not yet due, is due but not yet asked, or was asked less than the grace time ago (`PROGRAM_KEEP_AWAKE_GRACE_SECS`, 15 minutes by default). An owner whose programs must stop never holds the VM.
 
-Every state change appends a `computer.state_changed` event (trust `system`, source `computer-runtime`). The Computer tab shows these states directly: asleep, waking (with an estimate taken from the restore path), agent driving, you driving, offline.
+Every state change appends a `computer.state_changed` event (trust `system`, source `computer-runtime`). The Computer tab shows these states directly: asleep (paused, hibernated or archived), waking (with an estimate taken from the restore path), agent driving, you driving, offline.
 
 ## 5. Per-agent desktop isolation inside the VM
 

@@ -192,6 +192,61 @@ copy of the cold-tier volume, it must be encrypted at rest and erasable per acco
 A restore of a newer backup onto a host that still has the volume stops, like any non-empty volume, until you add
 `--force`, which empties it so old archives are not paired with the restored database.
 
+**Before you use `--force` or `update.sh --rollback` on a host that has this volume**, look for archives:
+`docker run --rm --network none -v VOLUME:/v:ro alpine:3.24 ls -A /v`, with VOLUME, the name of this install's
+`computer-runtime-cold-tier` volume, copied from `docker volume ls`. The list must show the file `.magnet-cold-tier`. If
+it does not, stop and check the name: Docker creates a new empty volume for a mistyped name, and that looks like a cold
+tier without archives. The right volume is empty only if the stack has not started since the volume was created or since
+a restore emptied it.
+
+If `docker volume ls` shows more than one name that ends in `computer-runtime-cold-tier`, run the command for each of
+them. The volume of every install has that file, so the file does not tell you which volume belongs to this install. The
+restore empties the one named after the project (see "Limits").
+
+Each directory is the archive of one computer, named by its VM id (`computer.vm` in the database has its `user_id`). If
+every list shows the file and no directory, there is nothing to lose. A restore with `--force` and a rollback delete all
+archives, also those older than the backup, and no backup holds them.
+To save one, start the stack and have its user choose **Wake and watch** on the agent's Computer tab, which shows the
+computer as asleep (older versions: **Watch live** and offline), or ask the agent to use its computer. That moves the
+disk back to `computer-runtime-state`. Go on only when the disk is there. This command must print the path:
+`docker run --rm --network none -v STATE:/s:ro alpine:3.24 ls /s/firecracker/VM_ID/root/workspace.ext4`, with VM_ID the
+name of the directory and STATE the `computer-runtime-state` volume from `docker volume ls` with the same prefix as the
+cold-tier volume that lists the directory. Another install's volume can hold an old disk with the same VM id. Do not go
+by the directory: it can stay in the list after the disk is back, with or without its `manifest.json`.
+
+- **The command prints the path, but the computer does not wake, now or after a later restore:** its user chooses
+  **Restart computer** (**Restart to apply** for an agent's own computer), which keeps the disk.
+- **The file is missing and `manifest.json` is there (`ls /v/VM_ID` in the first command):** the archive is the only copy
+  of the disk. Wake the computer.
+- **Both are missing:** a wake cannot bring the disk back. This is what is left when the deletion of a computer was
+  interrupted. If nobody deleted that computer or its account, stop here and do not run the restore.
+
+Then keep the stack stopped from the last look at the list until the restore, because a running stack can archive
+another computer at any time:
+
+1. Stop the stack: `docker compose stop`, with the `--env-file` and `-f` flags you start it with. With the same flags,
+   `docker compose ps --status running -q` must print nothing; otherwise `backup.sh` starts the stack again after the copy.
+2. List the archives again, in every cold-tier volume, and run the command for the disk for each one that you want to
+   keep. If a disk is not in the `computer-runtime-state` volume with the same prefix, start the stack, wake that
+   computer and go back to step 1. Ignore a name with `.tmp-` after the VM id: with the stack stopped, that is an
+   unfinished copy from an interrupted archive. The disk is still in `computer-runtime-state`, and a wake does not
+   remove the copy.
+3. Make a new backup, which holds the disks. Leave out `--keep` and `--max-age-days`: they can delete the older backup
+   you want to restore.
+4. Copy the new backup and its `.sha256` file to a directory outside `--out` and outside the checkout, on a disk that is
+   encrypted at rest. In `--out`, a later backup with `--keep` or `--max-age-days` can delete it.
+5. Run the restore or the rollback.
+
+The older backup does not hold those disks, so after step 5 the new backup is their only copy. Only a restore of the new
+backup brings them back, and it replaces everything written since step 5. The 30-day limit (see "Retention") also applies
+to the copy outside `--out`, and nothing deletes it for you: delete it at the latest 30 days after the date in its name.
+A disk you have not brought back by then is lost. After a rollback, `restore.sh` refuses the new backup if the older
+checkout lacks its newest migration: update again first, then restore it.
+
+Before an update, wake the computers first, so that the pre-update backup holds their disks. A wake needs a running
+stack: if the updated stack does not start, you cannot save the archived disks this way, and a rollback deletes them. To
+keep them, get the updated stack running before you decide on a rollback.
+
 **`computer-runtime-state` is backed up, and it can hold guest memory.** It holds the VMs' home disks, which is why
 it stays in. It also holds the local snapshots of hibernated VMs (`mem` is the guest's RAM, unencrypted). So:
 
@@ -290,7 +345,8 @@ volumes or proxy-data>`, `files/tls`, `files/VERSION`, `files/repo/.env` and `fi
   anything is changed, if it holds anything else: another path (for example `docker-compose.yml` or a script in the
   checkout), a `..` or absolute path, a symbolic or hard link, a device. The container never gets the repository
   checkout: `.env` is streamed out of the archive and written by the script, and only the volumes, the TLS directory
-  and `.agent-vm-image` are mounted.
+  and `.agent-vm-image` are mounted. If one of these checks cannot run, restore stops with "failed to run" and no data is
+  restored; it does not go on as if nothing was found.
 - The helper image (`alpine:3.24`) is pinned by digest in both scripts, so a moved tag cannot change what runs as root
   on the volumes. Update the tag and digest together (`MAGNET_BACKUP_IMAGE` overrides it).
 
@@ -519,7 +575,9 @@ deploy/update.sh --rollback --out /srv/magnet-backups --identity magnet-backup-k
 
 Rollback stops the stack, checks out the commit recorded before the update, restores that backup with `restore.sh
 --force`, renders the realm and starts the stack. **Everything written after the update is lost**; it asks you to type
-`ROLLBACK` (`--yes` without a terminal). The age private key is asked for every time and never stored or deleted by the
+`ROLLBACK` (`--yes` without a terminal). It also deletes the archived disks of agent computers that were idle, or in
+a failed state, for 30 days, even those archived before the update (see "What the backup does not hold").
+The age private key is asked for every time and never stored or deleted by the
 script: take it off the server afterwards. Prefer a `--sha256` you recorded off the server; the one in `update.log`
 only protects against corruption, which is enough for a backup made minutes earlier on the same host.
 

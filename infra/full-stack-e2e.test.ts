@@ -57,6 +57,9 @@ describe('full-stack-e2e workflow', () => {
     expect(e2e.if).toContain('needs.changes.outputs.e2e');
     expect(e2e['timeout-minutes']).toBeGreaterThan(0);
     expect(filters).toContain('services/agent-worker/**');
+    expect(filters).toContain("'infra/tls-init/**'");
+    expect(filters).toContain("'scripts/dev-tls-init.mjs'");
+    expect(filters).toContain("'scripts/dev-all-tls*.mjs'");
     expect(filters).toContain('.github/workflows/full-stack-e2e.yml');
   });
 

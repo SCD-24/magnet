@@ -95,6 +95,12 @@ merge: that is a branch protection setting, not in the repository.
 | `agent-vm-image.yml` | `main` when the image's inputs change, manual               | no                  | Builds and pushes the Firecracker agent VM image per environment                                                                                                      |
 | `deploy.yml`         | nothing: disabled in the Actions settings                   | no                  | Would build and push the images, then apply staging and production                                                                                                    |
 
+### Script tests
+
+The `TypeScript` job installs pinned, checksummed releases of `age` and Caddy, then runs `scripts/*.test.mjs`.
+There, any skipped test or suite fails the job. Without these tools a local run skips the suites that need them.
+To skip a script test, use `skip`, never `todo` or an `if` around the test: CI does not notice those.
+
 ### Integration
 
 Two path-filtered jobs in `ci.yml` run `pnpm test:integration`, each with its own Postgres:
@@ -123,7 +129,8 @@ Recommended: require `TypeScript`, `Rust`, `Integration` and `Integration (Rust)
 
 The full-stack e2e job (`.github/workflows/full-stack-e2e.yml`) brings up the whole compose stack and
 runs `infra/agent-guard-e2e.test.ts`. It runs on PRs and pushes that touch `agent-worker`,
-`agent-runtime`, `policy-guard`, `crates`, `proto`, SPIRE config, `docker-compose.yml`, `deploy`, `packages`,
+`agent-runtime`, `policy-guard`, `crates`, `proto`, SPIRE config, the tls-init image and its scripts
+(`scripts/dev-tls-init.mjs`, `scripts/dev-all-tls*.mjs`), `docker-compose.yml`, `deploy`, `packages`,
 `.env.example`, the test itself, `scripts/dev-all-smoke-env.mjs` or the workflow file, nightly, and via
 `workflow_dispatch`.
 

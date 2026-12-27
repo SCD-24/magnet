@@ -3,6 +3,25 @@
 Upgrade-time changes for operators, newest first. Each entry says who is affected and what to do.
 Entries are keyed by the change that introduced them, not by version tag (the only tag so far is `v0.1.0`).
 
+## The outside sign-up check now needs a clear refusal from Keycloak
+
+**Who:** Compose installs with a public domain. **Action:** run the new `deploy/acceptance.sh --domain <name>` once from another host. No service needs a deploy or restart.
+
+- An earlier PASS on the sign-up line did not prove that sign-up is closed. The old check passed whenever the answer had no registration form in it, also on a redirect or on no answer, and open sign-up normally answers this request with a redirect.
+- The check now passes only when Keycloak answers 400. If the line `auth registrations (400 = sign-up closed)` says FAIL with 200 or 302, turn "User registration" off in the Keycloak admin console (realm `magnet`, Realm settings, Login) and run the script again.
+- The expected answers come from reading the Keycloak 26.8.2 source. The new check has not run against a real Keycloak.
+
+## `restore.sh` could restore only part of a backup, or miss a link or the version marker
+
+**Who:** Compose installs that restore backups with `deploy/backup/restore.sh`. **Action:** update the checkout before the next restore. If you have already restored or rolled back with an older script, check that restore as described below. Backups do not change.
+
+- An older script could print "restore: done" although `minio-data` (shared files), `computer-runtime-state` (agent computers), `proxy-data` (certificates) or `.agent-vm-image` was not restored. There was no warning. If the host already had that volume or directory, its old content could stay.
+- To check an earlier restore, compare it with the backup. `age -d -i KEY FILE | tar -tf -` lists what the backup holds. `docker volume ls` shows the volume names, and `docker run --rm --network none -v VOLUME:/v:ro alpine:3.24 find /v -type f` lists the files in one. Copy VOLUME from the `docker volume ls` output: a mistyped name creates a new empty volume, which looks like missing data. `.agent-vm-image` is a directory, not a volume: run `find .agent-vm-image -type f` in the checkout. That a volume exists proves nothing, because starting the stack creates missing volumes empty. Matching names do not rule out old content if the host had data before the restore. If something is missing or you are not sure, restore again with the updated script and `--force`. That replaces everything written since the first restore. So first copy the backup you want to restore, with its `.sha256` file, to a directory outside `--out`, and then make a new backup. The new backup does not hold `computer-runtime-cold-tier`, the disks of agent computers that were idle, or in a failed state, for 30 days, and `--force` empties that volume. To keep those disks, follow "What the backup does not hold" in `deploy/backup/README.md` before you make the new backup. A backup run with `--max-age-days` or `--keep`, also a scheduled one, can delete the old file from `--out`.
+- The script could read a match in the member list as "not found". The longer the list, the more likely this was. An archive with a symbolic or hard link could then be restored instead of refused, and the check that a backup is not newer than the checkout could be skipped with the warning "this backup has no files/VERSION".
+- A good backup could also be refused with "the archive has no volumes" or "the archive has no TLS directory". Nothing was changed in that case; run the restore again with the updated script.
+- If you restored a backup you did not make yourself with an older script, list its members with `age -d -i KEY FILE | tar -tvf -` and look for links and devices.
+- `deploy/update.sh --rollback` runs the `restore.sh` of the release it goes back to, so a rollback to an older release still uses the old checks and can leave out the same parts. The checkout then holds the old script. To restore again, run `git fetch --tags origin` and `git checkout REF -- deploy/backup/restore.sh` in the checkout first, where REF is a release or commit that has this note. After the restore, run `git checkout HEAD -- deploy/backup/restore.sh` to put the old file back, because `update.sh` refuses a checkout with changes.
+
 ## Choose the provider first, then its model (follow-up of #291)
 
 **Who:** everyone who sets a model for a tier or for an agent. **Nothing to do.** Saved choices stay as they are.
@@ -573,8 +592,8 @@ cluster, Vault or Keycloak.**
      Keycloak admin console (realm `magnet`, Realm settings, Login). The proxy does not publish `/admin`: use an SSH
      tunnel to `127.0.0.1:8080` (`KC_HOSTNAME_ADMIN`).
    - **Check:** `https://auth.<domain>/realms/magnet/protocol/openid-connect/registrations?client_id=magnet-web&response_type=code`
-     shows no registration form. Create users in the admin console afterwards; they still wait for Magnet admin
-     approval. Not run here.
+     must answer "Registration not allowed" (HTTP 400). If you land on the app or on any other page, sign-up may be
+     open. Create users in the admin console afterwards; they still wait for Magnet admin approval. Not run here.
 2. **Set the names in the host `.env`** (list in the proxy README): `MAGNET_DOMAIN`, `KC_HOSTNAME=https://auth.<domain>`,
    `OIDC_ISSUER`, `VITE_OIDC_ISSUER`, `VITE_PLATFORM_API_URL`, `VITE_PLATFORM_WS_URL`, `VITE_EVENT_INGESTION_URL`,
    `WEB_ORIGIN`, `OAUTH_REDIRECT_URI`. The `VITE_*` values are build arguments: **the web-app image must be rebuilt**.

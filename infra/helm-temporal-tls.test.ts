@@ -238,7 +238,7 @@ describe('Temporal client mTLS values (#906)', () => {
       const rows = res.stdout.split('\n');
       expect(rows).toContain('magnet/temporal/frontend-tls\t-\ttemporal-tls:temporal-frontend');
       expect(rows).toContain('magnet/temporal/internode-tls\t-\ttemporal-tls:temporal-internode');
-      const body = /temporal-tls:\*\) [^\n]*\n([\s\S]*?);;/.exec(script)?.[1] ?? '';
+      const body = /temporal-tls:\*\)[^\n]*\n([\s\S]*?);;/.exec(script)?.[1] ?? '';
       for (const key of ['tls.crt', 'tls.key', 'ca.crt']) {
         expect(body).toContain(`put "$path" ${key} `);
       }

@@ -151,9 +151,7 @@ if [ "$store" = uids ]; then
     echo "reapply-erasures: dry run, nothing written. Run again with --apply to write $uidsfile." >&2
     exit 0
   fi
-  # An empty registry is a wrong or half-done restore (infosec L1): writing "resolved, none" would let later stores skip every erasure.
   [ "$total" -gt 0 ] || die "the restored registry has no user with an OIDC subject: wrong or half-done restore? nothing written"
-  # An erased user who never signed in to Magnet has no row, so fewer resolved than entries is possible: warn, do not fail.
   if [ "$nresolved" -lt "$nentries" ]; then
     echo "reapply-erasures: warning: $((nentries - nresolved)) of $nentries pending erasure entr$([ "$nentries" -eq 1 ] && echo y || echo ies) matched no registry user (a user who never signed in to Magnet has no row); written anyway." >&2
   fi
@@ -166,12 +164,8 @@ if [ "$store" = uids ]; then
   exit 0
 fi
 
-# --store postgres: re-open the erasure of every user in erasure-uids (nothing is deleted; see the header).
-# Every SQL text below is a constant. The validated user ids (and the request ids made here) reach psql as COPY data on
-# stdin after the constant SQL, never inside it; no marker value, hash, argument or environment variable is ever SQL text.
 uidsfile=$root/deploy/rendered/erasure-uids
 load_erasure_uids() {
-  # 1. Re-validate erasure-uids before any database call (infosec N2): it is read again here, so it is checked again.
   check_private_file "$uidsfile" ": run --store uids --apply first (nothing to re-open)"
   uentries=$(grep -Ev '^[[:space:]]*(#.*)?$' "$uidsfile" || true)
   [ -n "$uentries" ] || die "$uidsfile has no entries: run --store uids --apply first; nothing to re-open"
@@ -182,8 +176,6 @@ load_erasure_uids() {
   stale=0
   while IFS=' ' read -r h _; do [ -n "${inmarker[$h]-}" ] || stale=$((stale + 1)); done <<< "$uentries"
   [ "$stale" -eq 0 ] || die "$stale line(s) of $uidsfile name a hash that is not in the marker: the file is stale or edited; run --store uids --apply again; nothing was changed"
-  # 2. One hash must map to one user id (infosec N1). A subject under two issuers resolves to both users, and an entry
-  # has no issuer, so one of them may be another person's account: fail closed, count only, no override flag.
   nmulti=$(printf '%s\n' "$uentries" | awk '{print $1}' | sort | uniq -d | wc -l | tr -d ' ')
   [ "$nmulti" -eq 0 ] || die "$nmulti hash(es) in $uidsfile map to more than one user id: one of them may be another person's account. Resolve each by hand (check the issuer of the erased subject), then remove the extra lines; nothing was changed"
   ndupuid=$(printf '%s\n' "$uentries" | awk '{print $2}' | sort | uniq -d | wc -l | tr -d ' ')
@@ -194,13 +186,9 @@ load_erasure_uids() {
 if [ "$store" = postgres ]; then
   load_erasure_uids
 
-  # 3. Postgres must be running (and only the data stores).
   [ -n "$(compose_cmd ps -q postgres 2> /dev/null)" ] || die "the postgres container is not running; start only the data stores first (postgres vault minio keycloak)"
-  # psql runs inside the container; $POSTGRES_USER is that container's superuser, so the single quotes keep it unexpanded here.
   PG_RO='PGOPTIONS="-c default_transaction_read_only=on" psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d magnet -At -F " "'
   PG_RW='psql -X -q -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d magnet -At -F " "'
-  # Constant SQL. A read-only session cannot CREATE a temp table, so the transaction opens read-write only to make the
-  # (transaction-local) table and is read-only before any data is loaded; PGOPTIONS keeps the session default read-only.
   SQL_RO_HEAD='BEGIN READ WRITE;
 CREATE TEMP TABLE reopen_in (user_id public.ulid PRIMARY KEY) ON COMMIT DROP;
 SET TRANSACTION READ ONLY;
@@ -212,7 +200,6 @@ COPY reopen_in (user_id) FROM STDIN;'
        count(*) FILTER (WHERE u.id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM registry.erasure_request e WHERE e.user_id = i.user_id AND e.state IN ('"'pending'"', '"'running'"')))
   FROM reopen_in i LEFT JOIN registry."user" u ON u.id = i.user_id;
 ROLLBACK;'
-  # Read back: of the ids that have a user row, how many have exactly one open request, and it is running with its grace over.
   SQL_READBACK_TAIL='SELECT count(*) FILTER (WHERE u.id IS NOT NULL),
        count(*) FILTER (WHERE u.id IS NOT NULL
          AND (SELECT count(*) FROM registry.erasure_request e WHERE e.user_id = i.user_id AND e.state IN ('"'pending'"', '"'running'"')) = 1
@@ -253,8 +240,6 @@ SELECT (SELECT count(*) FROM reopen_in),
        (SELECT count(*) FROM upd);
 COMMIT;'
 
-  # psql with the constant head SQL, the COPY data ($3, "\n"-separated lines, may hold tabs) and the constant tail SQL on stdin.
-  # Its stderr is filtered: only ERROR/FATAL lines that carry no 26-character id and no 64-hex string are shown.
   psql_run() {
     local cmd=$1 head=$2 data=$3 tail=$4 errf rc=0
     errf=$(mktemp) || die "cannot create a temporary file"
@@ -264,7 +249,6 @@ COMMIT;'
     rm -f "$errf"
   }
 
-  # 4. Dry run: counts only, one read-only session.
   psql_run "$PG_RO" "$SQL_RO_HEAD" "$uids" "$SQL_DRY_TAIL"
   [ "$PSQL_RC" -eq 0 ] || die "psql in the postgres container failed (exit $PSQL_RC); nothing was written${PSQL_ERR:+ ($PSQL_ERR)}"
   [[ "$PSQL_OUT" =~ ^[0-9]+\ [0-9]+\ [0-9]+\ [0-9]+\ [0-9]+$ ]] || die "Postgres answered with something other than five counts; nothing was written"
@@ -278,7 +262,6 @@ COMMIT;'
     exit 0
   fi
 
-  # 5. --apply: ONE transaction, read-write, constant SQL, ids on stdin. A fresh request id (ULID) is made here for each user.
   b32=0123456789ABCDEFGHJKMNPQRSTVWXYZ
   new_ulid() {
     local ms hex bits d i out= v
@@ -317,15 +300,12 @@ COMMIT;'
   a_reopened=$((a_inserted + a_updated))
   a_already=$((a_total - a_nouser - a_reopened))
 
-  # 6. Read back in a second, read-only session: every id with a user row has exactly one open request, running, grace over.
   psql_run "$PG_RO" "$SQL_RO_HEAD" "$uids" "$SQL_READBACK_TAIL"
   [ "$PSQL_RC" -eq 0 ] || die "the read-back failed (psql exit $PSQL_RC); the re-open was committed but is not confirmed: run the dry run to see the counts${PSQL_ERR:+ ($PSQL_ERR)}"
   [[ "$PSQL_OUT" =~ ^[0-9]+\ [0-9]+$ ]] || die "the read-back answered with something other than two counts; nothing was noted"
   read -r b_users b_ok <<< "$PSQL_OUT"
   [ "$b_users" -eq "$b_ok" ] || die "read-back: $b_ok of $b_users user(s) with a registry row have exactly one running erasure request with its grace over; nothing was noted. Run the dry run to see the counts"
 
-  # 7. Progress note: every hash of the file (all its ids are re-opened or have no row, as the read-back shows). The label is
-  # postgres-reopened, not postgres: no row was deleted and the note must not suggest it.
   stamp=$(date -u +%Y%m%dT%H%M%SZ)
   touch "$reapplied"
   chmod 600 "$reapplied"
@@ -333,7 +313,6 @@ COMMIT;'
     grep -Fxq -- "$h postgres-reopened" <(awk '{print $1, $2}' "$reapplied") || printf '%s postgres-reopened %s\n' "$h" "$stamp" >> "$reapplied"
   done <<< "$(printf '%s\n' "$uentries" | awk '{print $1}' | sort -u)"
 
-  # 8. Final message: counts only, never an id or a hash.
   echo "reapply-erasures: $a_reopened account(s) re-opened ($a_inserted new running request(s), $a_updated pending moved to running), $a_already already had a running request, $a_nouser had no registry row." >&2
   echo "reapply-erasures: NO ROW WAS DELETED. Each re-opened account is blocked (erasure_pending: no sign-in, API or routine, no new VM, tool actions refused; a wake still starts a model run: #179 N-b); the erasure worker removes its rows once its row stages exist (#1430, slice 3). Progress noted in $reapplied as postgres-reopened." >&2
   echo "reapply-erasures: the marker $pending and $uidsfile stay and the proxy stays held back. Still to run: --store vault, minio, computer and keycloak (deploy/backup/README.md, \"Erasures and restore\")." >&2
@@ -698,9 +677,6 @@ EOS
   exit 0
 fi
 
-# Runs inside the keycloak container as `sh -c SCRIPT sh REALM OP`. OP list: print every user id of the realm, one per
-# line (pages of up to 100; the server may return fewer, so only an empty page ends the list). OP delete: read ids on stdin (one per line, UUIDs only), delete each, print nothing.
-# Exit codes: 10 cannot log in, 14 unexpected answer, 21 no admin credentials, 22 bad argument, 23 a delete failed.
 read -r -d '' KC_SCRIPT <<'EOS' || true
 set -u
 KCADM="${KCADM:-/opt/keycloak/bin/kcadm.sh}"
@@ -772,11 +748,8 @@ explain() {
 
 [ -n "$(compose_cmd ps -q keycloak 2> /dev/null)" ] || die "the keycloak container is not running; start only the data stores first (postgres vault minio keycloak)"
 
-# ids of the realm whose hash is in the marker, one per line (stdout), the realm's user count on fd 3 is not needed.
 matching_ids() {
   local listing rc=0 id h
-  # The marker's hashes as a set. No `printf | grep -q` here: under pipefail, grep -q exiting early gives printf a
-  # SIGPIPE, so a match is read as "no match" once the marker is larger than the pipe buffer (infosec H1).
   local -A want=()
   while IFS= read -r h; do [ -z "$h" ] || want[$h]=1; done <<< "$hashes"
   listing=$(kc_run list) || rc=$?
@@ -810,7 +783,6 @@ if [ -n "$ids" ]; then
   printf '%s\n' "$ids" | kc_run delete || rc=$?
   [ "$rc" -eq 0 ] || explain "$rc"
 fi
-# Read back: a user that is still listed (even one a failed delete reported as done) stops the run before anything is recorded.
 left=$(matching_ids)
 [ -z "$left" ] || die "$(printf '%s\n' "$left" | wc -l | tr -d ' ') matching user(s) are still in realm $realm after the delete; nothing was recorded"
 

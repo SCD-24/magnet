@@ -9,7 +9,7 @@ type Phase = 'closed' | 'loading' | 'ready' | 'failed';
 
 const LOAD_ERROR = 'Could not load activity.';
 const EMPTY =
-  "No activity yet. No routine has run a command that asks for this secret. Use on an agent's own computer is not listed.";
+  "No activity yet. No routine has run a command that asks for this secret. Use on an agent's own computer, or by an agent that woke itself later from a chat, is not listed.";
 const HASH_HELP = 'Each code stands for one command. The command text is not stored here.';
 
 export function whenText(at: string, now: Date = new Date()): string {

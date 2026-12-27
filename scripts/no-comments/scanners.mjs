@@ -321,7 +321,12 @@ class ShellScanner {
         if (this.firstCode === -1 && !inSubshell) this.firstCode = i;
         i = this.command(i + 1);
         wordStart = false;
-      } else if (c === '<' && text.startsWith('<<', i) && text[i + 2] !== '<') {
+      } else if (
+        c === '<' &&
+        text.startsWith('<<', i) &&
+        text[i + 2] !== '<' &&
+        text[i - 1] !== '<'
+      ) {
         i = this.heredocStart(i);
         wordStart = true;
       } else {

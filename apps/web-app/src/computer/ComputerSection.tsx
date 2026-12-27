@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import type { ComputerStatus } from '@magnet/api-contract';
 import type { StepUpState } from '../auth';
 import { formatHandle } from '../chat/handle';
 import type { ComputerAccess } from '../computerApi';
@@ -227,10 +228,15 @@ function Frame({ session, handle, owner }: MessagesProps & OwnerProps) {
 }
 
 function StatusLine({ session }: { session: ComputerSession }) {
-  const { control } = session;
+  const { control, live } = session;
+  const opening = live.phase === 'waking' || live.phase === 'connecting';
+  const status: ComputerStatus | null =
+    opening && control.status?.state === 'asleep'
+      ? { ...control.status, state: 'waking' }
+      : control.status;
   return (
     <ComputerStatusLine
-      status={control.status}
+      status={status}
       loading={session.loading}
       failed={session.failed}
       driving={control.driving}

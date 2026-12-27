@@ -169,6 +169,81 @@ describe('node-service.Dockerfile builds the workspace once', () => {
   });
 });
 
+describe('tls-init image', () => {
+  it('installs yaml from a lockfile, at the version and hash pnpm-lock.yaml pins', () => {
+    const [base, ...steps] = instructions(read('infra/tls-init/Dockerfile'));
+    expect(base).toMatch(/^FROM node:\S+@sha256:[0-9a-f]{64}$/);
+    expect(steps).toEqual([
+      'RUN apk add --no-cache openssl',
+      'WORKDIR /opt/tls-init',
+      'COPY package.json package-lock.json ./',
+      'RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund',
+      'ENTRYPOINT ["node", "scripts/dev-tls-init.mjs", "deploy/services.yaml", "/tls"]',
+    ]);
+    const { packages } = JSON.parse(read('infra/tls-init/package-lock.json')) as {
+      packages: Record<string, { version?: string; resolved?: string; integrity?: string }>;
+    };
+    expect(Object.keys(packages)).toEqual(['', 'node_modules/yaml']);
+    const locked = packages['node_modules/yaml'];
+    expect(locked?.resolved).toBe(`https://registry.npmjs.org/yaml/-/yaml-${locked?.version}.tgz`);
+    expect(locked?.integrity).toMatch(/^sha512-/);
+    expect(read('pnpm-lock.yaml')).toContain(
+      `\n  yaml@${locked?.version}:\n    resolution: {integrity: ${locked?.integrity}}\n`,
+    );
+  });
+});
+
+describe('third-party notices', () => {
+  const NO_COPIED_SOURCE = ['agent-vm', 'migrator'];
+  const images = readdirSync(`${root}deploy/docker`)
+    .filter((file) => file.endsWith('.Dockerfile'))
+    .map((file) => file.replace('.Dockerfile', ''))
+    .filter((name) => !NO_COPIED_SOURCE.includes(name));
+
+  it.each(images)('ship in every runtime stage of the %s image', (name) => {
+    const lines = instructions(read(`deploy/docker/${name}.Dockerfile`));
+    const args = new Map(
+      lines.flatMap((line) => {
+        const [, key, value] = /^ARG (\w+)=(\S+)$/.exec(line) ?? [];
+        return key && value ? [[key, value] as const] : [];
+      }),
+    );
+    const used = new Set(
+      lines
+        .flatMap((line) => [...line.matchAll(/(?:^FROM (?:--\S+ )*|\bfrom=)([^\s,]+)/g)])
+        .map(([, ref = '']) =>
+          ref.replace(/\$\{(\w+)\}/g, (_, key: string) => args.get(key) ?? ''),
+        ),
+    );
+    const stages: string[][] = [];
+    for (const line of lines) {
+      if (line.startsWith('FROM ')) stages.push([]);
+      stages.at(-1)?.push(line);
+    }
+    const from = (selected: string[][]) => selected.map(([first]) => first);
+    const runtime = stages.filter(([first = '']) => {
+      const alias = / AS (\S+)$/i.exec(first)?.[1];
+      return !alias || !used.has(alias);
+    });
+    expect(runtime).not.toHaveLength(0);
+    const withNotices = stages.filter((s) => s.includes('COPY THIRD_PARTY.md /licenses/'));
+    expect(from(withNotices)).toEqual(from(runtime));
+    const ignore = read(`deploy/docker/${name}.Dockerfile.dockerignore`).split('\n');
+    expect(ignore.includes('!THIRD_PARTY.md')).toBe(ignore.includes('*'));
+  });
+
+  it('hold the unchanged Apache License 2.0 text', () => {
+    const text = /^## Apache License 2\.0\n[\s\S]*?^```text\n([\s\S]*?)^```$/m.exec(
+      read('THIRD_PARTY.md'),
+    )?.[1];
+    expect(
+      createHash('sha256')
+        .update(text ?? '')
+        .digest('hex'),
+    ).toBe('cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30');
+  });
+});
+
 describe('per-Dockerfile ignore files', () => {
   it('exist for the node and web-app images', () => {
     for (const name of ['node-service', 'web-app']) {

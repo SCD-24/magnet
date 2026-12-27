@@ -15,6 +15,7 @@ const STATES: Record<string, { tone: string; text: string }> = {
   STARTING: { tone: 'waking', text: 'Waking up' },
   PAUSED: { tone: 'asleep', text: 'Asleep' },
   HIBERNATED: { tone: 'asleep', text: 'Asleep' },
+  ARCHIVED: { tone: 'asleep', text: 'Asleep' },
 };
 const OFFLINE = { tone: 'offline', text: 'Offline' };
 

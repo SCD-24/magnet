@@ -91,8 +91,28 @@ jobs:
           if [ "$PNPM_FLAGS" != "-r" ]; then allow="--allow-none"; fi
           node scripts/assert-no-skipped-tests.mjs $allow "$VITEST_REPORT_DIR"
 
+      - name: Install age and Caddy
+        env:
+          AGE_VERSION: v1.3.2
+          AGE_SHA256: cbe24006683f8eb669266162894b9a522a1af52f2665fbc63a4bb032ed26ac10
+          CADDY_VERSION: 2.11.9
+          CADDY_SHA256: 5b8cb7faf8726a2028ad96a66e54e6e81e8f361bc6175e5d22bbd997cc5177fb
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -o age.tar.gz "https://github.com/FiloSottile/age/releases/download/${AGE_VERSION}/age-${AGE_VERSION}-linux-amd64.tar.gz"
+          curl -fsSL --retry 3 -o caddy.tar.gz "https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}/caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          printf '%s  %s\n' "$AGE_SHA256" age.tar.gz "$CADDY_SHA256" caddy.tar.gz | sha256sum --strict -c -
+          mkdir script-test-tools
+          tar -xzf age.tar.gz -C script-test-tools --strip-components=1 age/age age/age-keygen age/age-inspect
+          tar -xzf caddy.tar.gz -C script-test-tools caddy
+          echo "$RUNNER_TEMP/script-test-tools" >> "$GITHUB_PATH"
+
       - name: Script unit tests
-        run: node --test scripts/*.test.mjs
+        run: >-
+          node --test
+          --test-reporter=spec --test-reporter-destination=stdout
+          --test-reporter=./scripts/fail-on-skip-reporter.mjs --test-reporter-destination=stderr
+          scripts/*.test.mjs
 
       - name: Deploy manifest drift
         run: |

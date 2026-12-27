@@ -8,6 +8,12 @@ chart=deploy/helm/magnet
 out=${1:-$(mktemp -d)}
 helm_bin=${HELM:-helm}
 kubeconform_bin=${KUBECONFORM:-kubeconform}
+kubeconform_args=(
+  -strict -summary
+  -skip spire.spiffe.io/v1alpha1/ClusterSPIFFEID
+  -schema-location deploy/ci/schemas/kubernetes
+  -schema-location 'deploy/ci/schemas/crds/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+)
 mkdir -p "$out"
 
 dummy="sha256:$(printf '0%.0s' $(seq 1 64))"
@@ -42,10 +48,7 @@ for entry in "${overlays[@]}"; do
   echo "::group::render ${label}"
   "$helm_bin" template magnet "$chart" --namespace magnet "${args[@]}" >"$file"
   if [ -z "${SKIP_KUBECONFORM:-}" ]; then
-    "$kubeconform_bin" -strict -summary -ignore-missing-schemas \
-      -schema-location default \
-      -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-      "$file"
+    "$kubeconform_bin" "${kubeconform_args[@]}" "$file"
   fi
   node scripts/check-rendered-secrets.mjs "$file"
   node --input-type=module -e "
@@ -91,10 +94,7 @@ fi
 echo "::group::render long-release-name"
 "$helm_bin" template "$long_name" "$chart" --namespace magnet >"$out/long-release-name.yaml"
 if [ -z "${SKIP_KUBECONFORM:-}" ]; then
-  "$kubeconform_bin" -strict -summary -ignore-missing-schemas \
-    -schema-location default \
-    -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-    "$out/long-release-name.yaml"
+  "$kubeconform_bin" "${kubeconform_args[@]}" "$out/long-release-name.yaml"
 fi
 node scripts/check-rendered-secrets.mjs "$out/long-release-name.yaml"
 node --input-type=module -e "
@@ -139,10 +139,7 @@ for variant in 'max-release-name|' "max-release-name-selfhost|-f ${chart}/values
   echo "::group::render ${label}"
   "$helm_bin" template "$max_name" "$chart" --namespace magnet "${args[@]}" >"$file"
   if [ -z "${SKIP_KUBECONFORM:-}" ]; then
-    "$kubeconform_bin" -strict -summary -ignore-missing-schemas \
-      -schema-location default \
-      -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
-      "$file"
+    "$kubeconform_bin" "${kubeconform_args[@]}" "$file"
   fi
   node scripts/check-rendered-secrets.mjs "$file"
   node --input-type=module -e "

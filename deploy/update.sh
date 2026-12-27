@@ -120,7 +120,6 @@ oneshot_exit() {
   done
 }
 
-# True when every long-running service the proxy waits for is running.
 others_running() {
   local svc id
   for svc in keycloak web-app platform-api event-ingestion; do
@@ -144,9 +143,6 @@ wait_vault_healthy() {
   done
 }
 
-# Compose refuses to run without a variable the .env must set (`:?set in .env`). Names only: plain
-# `docker compose config` would print every secret, so its output is discarded and only the names of missing
-# variables are taken from its error.
 check_compose_vars() {
   local err
   if err="$(compose config --quiet 2>&1 >/dev/null)"; then return 0; fi
@@ -155,7 +151,6 @@ check_compose_vars() {
   return 1
 }
 
-# Pinned = set, and not empty, dev or latest. Echoes pinned or unpinned.
 tag_state() {
   local tag
   if [ "${MAGNET_IMAGE_TAG+x}" = x ]; then tag="$MAGNET_IMAGE_TAG"
@@ -165,8 +160,6 @@ tag_state() {
   case "$(printf '%s' "$tag" | tr 'A-Z' 'a-z')" in "" | dev | latest) echo unpinned ;; *) echo pinned ;; esac
 }
 
-# Check the one-shots after `up` and say what happened. $1 is the exit code of `up`.
-# Prints nothing and returns 0 on success, 5 when the proxy is held back, 1 on failure.
 check_started() {
   local up_rc="$1" mig vi sg eg
   mig="$(oneshot_exit migrate "$up_rc")"
@@ -178,8 +171,6 @@ check_started() {
   if [ "$mig" != 0 ]; then echo "update: the database migration did not complete (migrate: $mig). Services that need it are not running." >&2; return 1; fi
   if [ "$vi" != 0 ]; then echo "update: vault-init did not complete (exit $vi): model-gateway, oauth-broker and egress-proxy cannot start. Read the vault-init container log yourself to see why (this script does not print or save it)." >&2; return 1; fi
   if [ "$sg" = 5 ]; then
-    # `up` exits non-zero in this case too (the proxy depends on signup-guard). That is only the held-back proxy
-    # when the rest of the stack is running; otherwise it is a failed start and must not look like one.
     if [ "$up_rc" != 0 ] && ! others_running; then
       echo "update: signup-guard exited 5, but docker compose up failed (exit $up_rc) and keycloak, web-app, platform-api and event-ingestion are not all running: this is a failed start, not only a held-back proxy." >&2
       return 1
@@ -188,7 +179,6 @@ check_started() {
     return 5
   fi
   if [ "$eg" = 6 ]; then
-    # Same shape as the signup-guard case: `up` exits non-zero because the proxy waits on the guard (#179, D4).
     if [ "$up_rc" != 0 ] && ! others_running; then
       echo "update: erasure-guard exited 6, but docker compose up failed (exit $up_rc) and keycloak, web-app, platform-api and event-ingestion are not all running: this is a failed start, not only a held-back proxy." >&2
       return 1
@@ -202,9 +192,6 @@ check_started() {
   return 0
 }
 
-# Bring the stack up the way install.sh does. The third-party images are pulled (the ones with a build section
-# are not: `--ignore-buildable`), the Magnet images are built from the checkout, as install.sh does. Returns 11
-# when the pull fails, before anything is started, otherwise the exit code of `up`.
 start_stack() {
   local rc=0
   say "pulling the images that are not built here"
@@ -221,16 +208,13 @@ do_update() {
   [ -n "$ref" ] || die "--ref is required: the tag or commit to update to"
   [ -n "$out" ] || die "--out DIR is required: backups and update.log go there"
   [ "${#backup_args[@]}" -gt 0 ] || [ -n "${MAGNET_BACKUP_RECIPIENT:-}" ] || die "a backup is taken first and is always encrypted: give --recipient or --recipient-file"
-  # --keep is added only after the recipient check above: on its own it is not a recipient (#1020, infosec I1/N1).
   [ -z "$keep" ] || backup_args+=(--keep "$keep")
   [ -z "$max_age" ] || backup_args+=(--max-age-days "$max_age")
-  # Like --keep, the legacy flag is not a recipient (the check above); it reaches backup.sh unchanged, next to --recipient.
   [ "$legacy" != 1 ] || backup_args+=(--allow-legacy-recipient)
   command -v git >/dev/null || die "git is not installed"
   command -v docker >/dev/null || die "docker is not installed"
   [ -f "$ROOT/.env" ] || die "no $ROOT/.env: this is not an install made by deploy/install.sh"
 
-  # 1. Checks. Nothing is changed.
   dirty && die "the git tree is not clean (git status --porcelain). Local edits to infra/vault, infra/keycloak-upgrade or the compose files would run with root or Keycloak's trust. Commit or discard them first."
   bash "$ROOT/deploy/install.sh" --verify || die "install.sh --verify failed; fix the install first. Nothing was changed."
   local mode
@@ -243,7 +227,6 @@ do_update() {
   elif [[ "$ref" =~ ^[A-Za-z0-9][A-Za-z0-9._/+-]*$ ]]; then sha="refs/tags/$ref"
   else die "--ref must be a tag or a commit"; fi
 
-  # 2. Fetch, then require a fast-forward, so a bad ref stops the update before the stack is touched.
   say "fetching"
   git -C "$ROOT" fetch --tags --quiet origin || die "git fetch failed. Nothing was changed."
   local old new
@@ -252,13 +235,11 @@ do_update() {
   [ "$new" != "$old" ] || die "already at $ref ($old): nothing to update"
   git -C "$ROOT" merge-base --is-ancestor "$old" "$new" || die "$ref ($new) is not a fast-forward of HEAD ($old): the checkout has diverged or '$ref' is older. Nothing was changed."
 
-  # 3. The backup. Any failure stops here.
   mkdir -p "$out"
   chmod 700 "$out"
   LOG="$out/update.log"
   [ -e "$LOG" ] || : >"$LOG"
   chmod 600 "$LOG"
-  # The Magnet images are built from the checkout in both modes, so the notice is always true.
   say "images: built from this checkout at $new (not signed, not pinned by digest; there is no release signature to check yet)"
   say "backing up first (the stack is stopped for a moment)"
   local -a vm=()
@@ -280,7 +261,6 @@ do_update() {
   say "pre-update backup: $path"
   say "pre-update backup sha256: $sum (recorded in $LOG; keep your own copy off this server)"
 
-  # 4. Move the checkout. A fast-forward on a clean tree cannot lose local work.
   git -C "$ROOT" merge --ff-only --quiet "$new" || die "git merge --ff-only failed. The checkout is unchanged."
   log_rec "merged from=$old to=$new"
   say "checkout: $old -> $new"
@@ -293,14 +273,12 @@ do_update() {
     say "note: the realm template changed. The live realm is not re-imported or re-rendered by an update; read docs/release-notes.md."
   fi
 
-  # 5. Vault first when its config or entrypoint changed (it reads them only at start).
   if ! git -C "$ROOT" diff --quiet "$old" "$new" -- infra/vault/config.hcl infra/vault/entrypoint.sh; then
     say "Vault config or entrypoint changed: recreating vault first (its volumes are kept)"
     compose up -d --force-recreate vault || fail_update "recreating vault failed" "$out"
     wait_vault_healthy || fail_update "vault is not healthy after ${WAIT_S}s" "$out"
   fi
 
-  # 6 and 7. Start, check, verify.
   local rc=0 up_rc=0
   RUN_START="$(now_utc)"
   start_stack || up_rc=$?
@@ -348,13 +326,11 @@ do_rollback() {
     use_sha="$(printf '%s' "$sha_arg" | tr 'A-F' 'a-f')"
     src="the sha256 you gave"
   fi
-  # Checked before anything is stopped, so a wrong hash or key leaves the running stack alone. restore.sh
-  # checks both again, on its own private copy of the file.
   [ "$(sha_of "$out/$file")" = "$use_sha" ] || die "sha256 of $out/$file is not $use_sha. Nothing was changed."
   command -v age >/dev/null || die "age is not installed (Debian/Ubuntu: apt install age)"
   (age -d -i "$identity" "$out/$file" | tar -tf - >/dev/null) || die "cannot decrypt $out/$file with that identity. Nothing was changed."
   say "rolling back to commit $commit with $out/$file, checked against $src"
-  echo "update: THIS LOSES EVERYTHING WRITTEN AFTER THE UPDATE: database rows, files, Vault changes, sign-ups. The stack is stopped and the volumes are replaced." >&2
+  echo "update: THIS LOSES EVERYTHING WRITTEN AFTER THE UPDATE: database rows, files, Vault changes, sign-ups. It also deletes every archived agent computer disk in computer-runtime-cold-tier, even from before the update; no backup holds them (deploy/backup/README.md, 'What the backup does not hold'). The stack is stopped and the volumes are replaced." >&2
   if [ "$yes" != 1 ]; then
     [ -t 0 ] || die "no terminal: give --yes to confirm the rollback"
     local answer
@@ -363,8 +339,6 @@ do_rollback() {
   fi
   log_rec "rollback-start commit=$commit file=$file"
 
-  # Stop, check out the old code, restore with it, render the realm, start. The old restore.sh and the old
-  # backup belong together, so the version check of a newer restore.sh passes by construction.
   say "stopping the stack"
   compose stop || die "docker compose stop failed; nothing else was changed"
   git -C "$ROOT" checkout --detach --quiet "$commit" || die "git checkout $commit failed (the stack is stopped)"
@@ -433,6 +407,4 @@ main() {
   fi
 }
 
-# The script may be replaced by the update it applies: bash reads the file as it runs, so `exit` sits on
-# the same line as the call and nothing after it is ever read.
 main "$@"; exit $?
