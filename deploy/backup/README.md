@@ -209,9 +209,10 @@ archives, also those older than the backup, and no backup holds them.
 To save one, start the stack and have its user choose **Wake and watch** on the agent's Computer tab, which shows the
 computer as asleep (older versions: **Watch live** and offline), or ask the agent to use its computer. That moves the
 disk back to `computer-runtime-state`. Go on only when the disk is there. This command must print the path:
-`docker run --rm --network none -v STATE:/s:ro alpine:3.24 ls /s/firecracker/VM_ID/root/workspace.ext4`, with STATE the
-name of the `computer-runtime-state` volume from `docker volume ls` and VM_ID the name of the directory. Do not go by the
-directory: it can stay in the list after the disk is back, with or without its `manifest.json`.
+`docker run --rm --network none -v STATE:/s:ro alpine:3.24 ls /s/firecracker/VM_ID/root/workspace.ext4`, with VM_ID the
+name of the directory and STATE the `computer-runtime-state` volume from `docker volume ls` with the same prefix as the
+cold-tier volume that lists the directory. Another install's volume can hold an old disk with the same VM id. Do not go
+by the directory: it can stay in the list after the disk is back, with or without its `manifest.json`.
 
 - **The command prints the path, but the computer does not wake, now or after a later restore:** its user chooses
   **Restart computer** (**Restart to apply** for an agent's own computer), which keeps the disk.
@@ -225,10 +226,11 @@ another computer at any time:
 
 1. Stop the stack: `docker compose stop`, with the `--env-file` and `-f` flags you start it with. With the same flags,
    `docker compose ps --status running -q` must print nothing; otherwise `backup.sh` starts the stack again after the copy.
-2. List the archives again, and run the command for the disk for each one that you want to keep. If a disk is not in
-   `computer-runtime-state`, start the stack, wake that computer and go back to step 1. Ignore a name with `.tmp-` after
-   the VM id: with the stack stopped, that is an unfinished copy from an interrupted archive. The disk is still in
-   `computer-runtime-state`, and a wake does not remove the copy.
+2. List the archives again, in every cold-tier volume, and run the command for the disk for each one that you want to
+   keep. If a disk is not in the `computer-runtime-state` volume with the same prefix, start the stack, wake that
+   computer and go back to step 1. Ignore a name with `.tmp-` after the VM id: with the stack stopped, that is an
+   unfinished copy from an interrupted archive. The disk is still in `computer-runtime-state`, and a wake does not
+   remove the copy.
 3. Make a new backup, which holds the disks. Leave out `--keep` and `--max-age-days`: they can delete the older backup
    you want to restore.
 4. Copy the new backup and its `.sha256` file to a directory outside `--out` and outside the checkout, on a disk that is
