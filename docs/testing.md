@@ -99,6 +99,7 @@ merge: that is a branch protection setting, not in the repository.
 
 The `TypeScript` job installs pinned, checksummed releases of `age` and Caddy, then runs `scripts/*.test.mjs`.
 There, any skipped test or suite fails the job. Without these tools a local run skips the suites that need them.
+To skip a script test, use `skip`, never `todo` or an `if` around the test: CI does not notice those.
 
 ### Integration
 

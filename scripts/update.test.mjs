@@ -800,6 +800,7 @@ suite('deploy/update.sh', () => {
       assert.ok(existsSync(identity), 'the identity file is not deleted');
       assert.match(r.stdout, /Take the age private key .* off this server/);
       assert.match(r.stderr, /LOSES EVERYTHING WRITTEN AFTER THE UPDATE/);
+      assert.match(r.stderr, /deletes every archived agent computer disk/);
       assert.match(r.stdout, /protects against corruption only|sha256 recorded in update\.log/);
       const c = calls(inst).slice(callsBefore);
       const stop = idx(c, /^compose stop/);
