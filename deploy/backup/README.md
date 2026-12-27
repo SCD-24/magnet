@@ -198,17 +198,19 @@ archive of one computer, named by its VM id (`computer.vm` in the database has i
 is nothing to lose. Both commands delete all of them, also archives older than the backup, and no backup holds them.
 To save one, start the stack and have its user choose **Wake and watch** on the agent's Computer tab, which shows the
 computer as asleep (older versions: **Watch live** and offline), or ask the agent to use its computer. That moves the
-disk back to `computer-runtime-state`. Go on only when the directory is gone from the list. Then keep the stack stopped
-from the last look at the list until the restore, because a running stack can archive another computer at any time:
+disk back to `computer-runtime-state`. Go on only when the directory named exactly by its VM id is gone from the
+list. Then keep the stack stopped from the last look at the list until the restore, because a running stack can archive
+another computer at any time:
 
 1. Stop the stack: `docker compose stop`, with the `--env-file` and `-f` flags you start it with. With the same flags,
    `docker compose ps --status running -q` must print nothing; otherwise `backup.sh` starts the stack again after the copy.
 2. List the archives again. If one is there that you want to keep, start the stack, wake that computer and go back to
-   step 1.
+   step 1. Ignore a name with `.tmp-` after the VM id: with the stack stopped, that is an unfinished copy from an
+   interrupted archive. The disk is still in `computer-runtime-state`, and a wake does not remove the copy.
 3. Make a new backup, which holds the disks. Leave out `--keep` and `--max-age-days`: they can delete the older backup
    you want to restore.
-4. Copy the new backup and its `.sha256` file to a directory outside `--out` and outside the checkout. In `--out`, a
-   later backup with `--keep` or `--max-age-days` can delete it.
+4. Copy the new backup and its `.sha256` file to a directory outside `--out` and outside the checkout, on a disk that is
+   encrypted at rest. In `--out`, a later backup with `--keep` or `--max-age-days` can delete it.
 5. Run the restore or the rollback.
 
 The older backup does not hold those disks, so after step 5 the new backup is their only copy. Only a restore of the new
@@ -217,7 +219,9 @@ to the copy outside `--out`, and nothing deletes it for you: delete it at the la
 A disk you have not brought back by then is lost. After a rollback, `restore.sh` refuses the new backup if the older
 checkout lacks its newest migration: update again first, then restore it.
 
-Before an update, wake the computers first, so that the pre-update backup holds their disks.
+Before an update, wake the computers first, so that the pre-update backup holds their disks. A wake needs a running
+stack: if the updated stack does not start, you cannot save the archived disks this way, and a rollback deletes them. To
+keep them, get the updated stack running before you decide on a rollback.
 
 **`computer-runtime-state` is backed up, and it can hold guest memory.** It holds the VMs' home disks, which is why
 it stays in. It also holds the local snapshots of hibernated VMs (`mem` is the guest's RAM, unencrypted). So:
