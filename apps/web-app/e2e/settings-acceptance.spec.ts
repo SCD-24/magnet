@@ -59,18 +59,22 @@ async function linkTops(links: Locator): Promise<number[]> {
   return boxes;
 }
 
-async function expectEveryPageReachableFrom(
+type SettingsPage = (typeof MOCK_SETTINGS_PAGES)[number];
+
+async function expectRoundTrips(
   page: Page,
-  from: (typeof MOCK_SETTINGS_PAGES)[number],
+  from: SettingsPage,
+  others: SettingsPage[],
 ): Promise<void> {
   await settingsLink(page, from.label).click();
   await expect(settingsLink(page, from.label)).toHaveAttribute('aria-current', 'page');
-  for (const to of MOCK_SETTINGS_PAGES.filter((other) => other.id !== from.id)) {
+  for (const to of others) {
     await expect(settingsLink(page, to.label)).toBeVisible();
     await settingsLink(page, to.label).click();
     await expect(page).toHaveURL(new RegExp(`${to.path}$`));
     await expect(settingsLink(page, to.label)).toHaveAttribute('aria-current', 'page');
     await settingsLink(page, from.label).click();
+    await expect(page).toHaveURL(new RegExp(`${from.path}$`));
     await expect(settingsLink(page, from.label)).toHaveAttribute('aria-current', 'page');
   }
 }
@@ -99,7 +103,9 @@ test.describe('S1 + S2 + S4 desktop settings pages', () => {
         expect(await rowsMixDangerAndPrimary(page)).toBe(false);
       }
     }
-    for (const from of MOCK_SETTINGS_PAGES) await expectEveryPageReachableFrom(page, from);
+    for (const [index, from] of MOCK_SETTINGS_PAGES.entries()) {
+      await expectRoundTrips(page, from, MOCK_SETTINGS_PAGES.slice(index + 1));
+    }
   });
 });
 
