@@ -1,7 +1,6 @@
 #![allow(clippy::cast_possible_truncation, clippy::many_single_char_names)]
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
-use std::os::fd::IntoRawFd;
 
 use super::*;
 use crate::snapshot_pack::{write_pack, PackMeta, PackSummary, SnapshotOwner, FRAME_MAX};
@@ -249,11 +248,6 @@ fn fake_fd() -> OwnedFd {
     unsafe { OwnedFd::from_raw_fd(ends[0]) }
 }
 
-fn fd_is_open(fd: RawFd) -> bool {
-    // SAFETY: `fcntl(F_GETFD)` only reads descriptor flags.
-    unsafe { libc::fcntl(fd, libc::F_GETFD) != -1 }
-}
-
 #[test]
 fn receives_the_layout_and_the_fd_over_a_socketpair() {
     let (tx, rx) = UnixStream::pair().unwrap();
@@ -340,15 +334,17 @@ fn refuses_a_truncated_or_garbage_layout_and_closes_the_fd() {
 #[test]
 fn does_not_leak_the_received_fd_on_an_invalid_layout() {
     let (tx, rx) = UnixStream::pair().unwrap();
-    let probe = fake_fd();
-    let expected = probe.into_raw_fd();
-    // SAFETY: closing the probe frees its number again.
-    unsafe { libc::close(expected) };
-    send_with_fds(&tx, b"{}", &[fake_fd().as_raw_fd()]);
+    let (mut watch, sent) = UnixStream::pair().unwrap();
+    watch
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    send_with_fds(&tx, b"{}", &[sent.as_raw_fd()]);
+    drop(sent);
     assert!(recv_handshake(&rx).is_err());
+    let end = watch.read_to_end(&mut Vec::new());
     assert!(
-        !fd_is_open(expected),
-        "the fd received with a bad layout was closed"
+        matches!(end, Ok(0)),
+        "the fd received with a bad layout is still open: {end:?}"
     );
 }
 
